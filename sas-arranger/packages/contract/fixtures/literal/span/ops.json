@@ -1,0 +1,48 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-span",
+    "projectId": "proj-literal",
+    "name": "span"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-span:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-span:v1",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-span:v1",
+    "lengthBars": 16
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-span:v1",
+    "trackId": "t_b_lead",
+    "play": {
+      "mask": "0011110000000000"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-span:v1",
+    "trackId": "t_b_kick",
+    "play": {
+      "mask": "1111000000000000"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-span:v1",
+    "trackId": "t_b_chords",
+    "play": {
+      "mask": "1111111111110000"
+    }
+  }
+]

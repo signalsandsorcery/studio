@@ -1,0 +1,733 @@
+{
+ "contract": {
+  "contract_version": "arrangement/0",
+  "bundle_hash": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+  "project_bpm": 120.0,
+  "sample_rate": 48000,
+  "generator": {
+   "name": "sas-arranger-flat",
+   "version": "flat-0.1.0",
+   "seed": 0
+  },
+  "stem_refs": {
+   "s_sc_a_0": {
+    "content_hash": "750191c12c16a250b8cbe8d088d6b37233c4f0509eeb54d782038332716083ad",
+    "scene_id": "sc_a",
+    "track_id": "t_kick_a",
+    "role": "kicks",
+    "family": "neutral",
+    "bars": 8
+   },
+   "s_sc_a_1": {
+    "content_hash": "270b2b7472ae57269e188ba8949e49fd8f6a7471cf72507ed57b0540c79de697",
+    "scene_id": "sc_a",
+    "track_id": "t_bass_a",
+    "role": "bass",
+    "family": "harmonic",
+    "bars": 8
+   },
+   "s_sc_a_2": {
+    "content_hash": "c8a1d1553af48cd22abccefb1b3baf3398d891b38f2ac1e89e62ee2a6ca968dd",
+    "scene_id": "sc_a",
+    "track_id": "t_pads_a",
+    "role": "pads",
+    "family": "harmonic",
+    "bars": 8
+   },
+   "s_sc_b_0": {
+    "content_hash": "6d9d40625798520f9f8ab2829a859f0baa543cf75d5f44d09649eeed28bf08f4",
+    "scene_id": "sc_b",
+    "track_id": "t_kick_b",
+    "role": "kicks",
+    "family": "neutral",
+    "bars": 8
+   },
+   "s_sc_b_1": {
+    "content_hash": "603aee835347b43cb121b4dfff0a3fe41093fe2f10b80aa3631972dcc303e12d",
+    "scene_id": "sc_b",
+    "track_id": "t_lead_b",
+    "role": "lead",
+    "family": "harmonic",
+    "bars": 8
+   }
+  },
+  "blocks": [
+   {
+    "block_id": "blk_01",
+    "kind": "section",
+    "scene_id": "sc_a",
+    "length_bars": 16,
+    "time_signature": "4/4",
+    "lanes": [
+     {
+      "stem_ref": "s_sc_a_0",
+      "enter_bar": 1,
+      "fade_in_beats": 0.0
+     },
+     {
+      "stem_ref": "s_sc_a_1",
+      "enter_bar": 1,
+      "fade_in_beats": 0.0
+     },
+     {
+      "stem_ref": "s_sc_a_2",
+      "enter_bar": 9,
+      "fade_in_beats": 4.0
+     }
+    ]
+   },
+   {
+    "block_id": "blk_02",
+    "kind": "blend",
+    "from_scene": "sc_a",
+    "to_scene": "sc_b",
+    "length_bars": 4,
+    "time_signature": "4/4",
+    "lanes": [
+     {
+      "stem_ref": "s_sc_a_0",
+      "direction": "out"
+     },
+     {
+      "stem_ref": "s_sc_a_1",
+      "direction": "out"
+     },
+     {
+      "stem_ref": "s_sc_a_2",
+      "direction": "out"
+     },
+     {
+      "stem_ref": "s_sc_b_0",
+      "direction": "in"
+     },
+     {
+      "stem_ref": "s_sc_b_1",
+      "direction": "in"
+     }
+    ]
+   },
+   {
+    "block_id": "blk_03",
+    "kind": "section",
+    "scene_id": "sc_b",
+    "length_bars": 8,
+    "time_signature": "4/4",
+    "lanes": [
+     {
+      "stem_ref": "s_sc_b_0",
+      "enter_bar": 1,
+      "fade_in_beats": 0.0
+     },
+     {
+      "stem_ref": "s_sc_b_1",
+      "enter_bar": 1,
+      "fade_in_beats": 0.0
+     }
+    ]
+   }
+  ],
+  "mix": {
+   "stem_gain_db": {
+    "s_sc_a_0": -0.5,
+    "s_sc_a_1": 3.0,
+    "s_sc_a_2": 2.0,
+    "s_sc_b_0": 0.0,
+    "s_sc_b_1": 3.0
+   },
+   "master": {
+    "target_lufs_i": -14.0,
+    "limiter_ceiling_dbfs": -1.0
+   }
+  }
+ },
+ "blob_paths": {
+  "270b2b7472ae57269e188ba8949e49fd8f6a7471cf72507ed57b0540c79de697": "/blobs/270b2b7472ae57269e188ba8949e49fd8f6a7471cf72507ed57b0540c79de697",
+  "603aee835347b43cb121b4dfff0a3fe41093fe2f10b80aa3631972dcc303e12d": "/blobs/603aee835347b43cb121b4dfff0a3fe41093fe2f10b80aa3631972dcc303e12d",
+  "6d9d40625798520f9f8ab2829a859f0baa543cf75d5f44d09649eeed28bf08f4": "/blobs/6d9d40625798520f9f8ab2829a859f0baa543cf75d5f44d09649eeed28bf08f4",
+  "750191c12c16a250b8cbe8d088d6b37233c4f0509eeb54d782038332716083ad": "/blobs/750191c12c16a250b8cbe8d088d6b37233c4f0509eeb54d782038332716083ad",
+  "c8a1d1553af48cd22abccefb1b3baf3398d891b38f2ac1e89e62ee2a6ca968dd": "/blobs/c8a1d1553af48cd22abccefb1b3baf3398d891b38f2ac1e89e62ee2a6ca968dd"
+ },
+ "work_dir": "/tmp/golden-work",
+ "plan": {
+  "steps": [
+   {
+    "op": "mix",
+    "spec": {
+     "mode": "sum",
+     "headroom_db": -6.0,
+     "length_frames": 1536000,
+     "inputs": [
+      {
+       "path": "/blobs/750191c12c16a250b8cbe8d088d6b37233c4f0509eeb54d782038332716083ad",
+       "offset_frames": 0,
+       "gain": 0.944061
+      },
+      {
+       "path": "/blobs/750191c12c16a250b8cbe8d088d6b37233c4f0509eeb54d782038332716083ad",
+       "offset_frames": 768000,
+       "gain": 0.944061
+      },
+      {
+       "path": "/blobs/270b2b7472ae57269e188ba8949e49fd8f6a7471cf72507ed57b0540c79de697",
+       "offset_frames": 0,
+       "gain": 1.412538
+      },
+      {
+       "path": "/blobs/270b2b7472ae57269e188ba8949e49fd8f6a7471cf72507ed57b0540c79de697",
+       "offset_frames": 768000,
+       "gain": 1.412538
+      },
+      {
+       "path": "/blobs/c8a1d1553af48cd22abccefb1b3baf3398d891b38f2ac1e89e62ee2a6ca968dd",
+       "offset_frames": 768000,
+       "gain": 1.258925,
+       "envelope": [
+        {
+         "frame": 768000,
+         "gain": 0.0
+        },
+        {
+         "frame": 774000,
+         "gain": 0.098017
+        },
+        {
+         "frame": 780000,
+         "gain": 0.19509
+        },
+        {
+         "frame": 786000,
+         "gain": 0.290285
+        },
+        {
+         "frame": 792000,
+         "gain": 0.382683
+        },
+        {
+         "frame": 798000,
+         "gain": 0.471397
+        },
+        {
+         "frame": 804000,
+         "gain": 0.55557
+        },
+        {
+         "frame": 810000,
+         "gain": 0.634393
+        },
+        {
+         "frame": 816000,
+         "gain": 0.707107
+        },
+        {
+         "frame": 822000,
+         "gain": 0.77301
+        },
+        {
+         "frame": 828000,
+         "gain": 0.83147
+        },
+        {
+         "frame": 834000,
+         "gain": 0.881921
+        },
+        {
+         "frame": 840000,
+         "gain": 0.92388
+        },
+        {
+         "frame": 846000,
+         "gain": 0.95694
+        },
+        {
+         "frame": 852000,
+         "gain": 0.980785
+        },
+        {
+         "frame": 858000,
+         "gain": 0.995185
+        },
+        {
+         "frame": 864000,
+         "gain": 1.0
+        }
+       ]
+      }
+     ]
+    },
+    "output": "/tmp/golden-work/blk_01.wav"
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/750191c12c16a250b8cbe8d088d6b37233c4f0509eeb54d782038332716083ad",
+    "output": "/tmp/golden-work/blk_02_s_sc_a_0_out.wav",
+    "bpm": 120.0,
+    "start_beat": 16.0,
+    "duration_beats": 16.0
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/270b2b7472ae57269e188ba8949e49fd8f6a7471cf72507ed57b0540c79de697",
+    "output": "/tmp/golden-work/blk_02_s_sc_a_1_out.wav",
+    "bpm": 120.0,
+    "start_beat": 16.0,
+    "duration_beats": 16.0
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/c8a1d1553af48cd22abccefb1b3baf3398d891b38f2ac1e89e62ee2a6ca968dd",
+    "output": "/tmp/golden-work/blk_02_s_sc_a_2_out.wav",
+    "bpm": 120.0,
+    "start_beat": 16.0,
+    "duration_beats": 16.0
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/6d9d40625798520f9f8ab2829a859f0baa543cf75d5f44d09649eeed28bf08f4",
+    "output": "/tmp/golden-work/blk_02_s_sc_b_0_in.wav",
+    "bpm": 120.0,
+    "start_beat": 16.0,
+    "duration_beats": 16.0
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/603aee835347b43cb121b4dfff0a3fe41093fe2f10b80aa3631972dcc303e12d",
+    "output": "/tmp/golden-work/blk_02_s_sc_b_1_in.wav",
+    "bpm": 120.0,
+    "start_beat": 16.0,
+    "duration_beats": 16.0
+   },
+   {
+    "op": "mix",
+    "spec": {
+     "mode": "sum",
+     "headroom_db": -6.0,
+     "length_frames": 384000,
+     "inputs": [
+      {
+       "path": "/tmp/golden-work/blk_02_s_sc_a_0_out.wav",
+       "offset_frames": 0,
+       "gain": 0.944061,
+       "envelope": [
+        {
+         "frame": 0,
+         "gain": 1.0
+        },
+        {
+         "frame": 24000,
+         "gain": 0.995185
+        },
+        {
+         "frame": 48000,
+         "gain": 0.980785
+        },
+        {
+         "frame": 72000,
+         "gain": 0.95694
+        },
+        {
+         "frame": 96000,
+         "gain": 0.92388
+        },
+        {
+         "frame": 120000,
+         "gain": 0.881921
+        },
+        {
+         "frame": 144000,
+         "gain": 0.83147
+        },
+        {
+         "frame": 168000,
+         "gain": 0.77301
+        },
+        {
+         "frame": 192000,
+         "gain": 0.707107
+        },
+        {
+         "frame": 216000,
+         "gain": 0.634393
+        },
+        {
+         "frame": 240000,
+         "gain": 0.55557
+        },
+        {
+         "frame": 264000,
+         "gain": 0.471397
+        },
+        {
+         "frame": 288000,
+         "gain": 0.382683
+        },
+        {
+         "frame": 312000,
+         "gain": 0.290285
+        },
+        {
+         "frame": 336000,
+         "gain": 0.19509
+        },
+        {
+         "frame": 360000,
+         "gain": 0.098017
+        },
+        {
+         "frame": 384000,
+         "gain": 0.0
+        }
+       ]
+      },
+      {
+       "path": "/tmp/golden-work/blk_02_s_sc_a_1_out.wav",
+       "offset_frames": 0,
+       "gain": 1.412538,
+       "envelope": [
+        {
+         "frame": 0,
+         "gain": 1.0
+        },
+        {
+         "frame": 24000,
+         "gain": 0.995185
+        },
+        {
+         "frame": 48000,
+         "gain": 0.980785
+        },
+        {
+         "frame": 72000,
+         "gain": 0.95694
+        },
+        {
+         "frame": 96000,
+         "gain": 0.92388
+        },
+        {
+         "frame": 120000,
+         "gain": 0.881921
+        },
+        {
+         "frame": 144000,
+         "gain": 0.83147
+        },
+        {
+         "frame": 168000,
+         "gain": 0.77301
+        },
+        {
+         "frame": 192000,
+         "gain": 0.707107
+        },
+        {
+         "frame": 216000,
+         "gain": 0.634393
+        },
+        {
+         "frame": 240000,
+         "gain": 0.55557
+        },
+        {
+         "frame": 264000,
+         "gain": 0.471397
+        },
+        {
+         "frame": 288000,
+         "gain": 0.382683
+        },
+        {
+         "frame": 312000,
+         "gain": 0.290285
+        },
+        {
+         "frame": 336000,
+         "gain": 0.19509
+        },
+        {
+         "frame": 360000,
+         "gain": 0.098017
+        },
+        {
+         "frame": 384000,
+         "gain": 0.0
+        }
+       ]
+      },
+      {
+       "path": "/tmp/golden-work/blk_02_s_sc_a_2_out.wav",
+       "offset_frames": 0,
+       "gain": 1.258925,
+       "envelope": [
+        {
+         "frame": 0,
+         "gain": 1.0
+        },
+        {
+         "frame": 24000,
+         "gain": 0.995185
+        },
+        {
+         "frame": 48000,
+         "gain": 0.980785
+        },
+        {
+         "frame": 72000,
+         "gain": 0.95694
+        },
+        {
+         "frame": 96000,
+         "gain": 0.92388
+        },
+        {
+         "frame": 120000,
+         "gain": 0.881921
+        },
+        {
+         "frame": 144000,
+         "gain": 0.83147
+        },
+        {
+         "frame": 168000,
+         "gain": 0.77301
+        },
+        {
+         "frame": 192000,
+         "gain": 0.707107
+        },
+        {
+         "frame": 216000,
+         "gain": 0.634393
+        },
+        {
+         "frame": 240000,
+         "gain": 0.55557
+        },
+        {
+         "frame": 264000,
+         "gain": 0.471397
+        },
+        {
+         "frame": 288000,
+         "gain": 0.382683
+        },
+        {
+         "frame": 312000,
+         "gain": 0.290285
+        },
+        {
+         "frame": 336000,
+         "gain": 0.19509
+        },
+        {
+         "frame": 360000,
+         "gain": 0.098017
+        },
+        {
+         "frame": 384000,
+         "gain": 0.0
+        }
+       ]
+      },
+      {
+       "path": "/tmp/golden-work/blk_02_s_sc_b_0_in.wav",
+       "offset_frames": 0,
+       "gain": 1.0,
+       "envelope": [
+        {
+         "frame": 0,
+         "gain": 0.0
+        },
+        {
+         "frame": 24000,
+         "gain": 0.098017
+        },
+        {
+         "frame": 48000,
+         "gain": 0.19509
+        },
+        {
+         "frame": 72000,
+         "gain": 0.290285
+        },
+        {
+         "frame": 96000,
+         "gain": 0.382683
+        },
+        {
+         "frame": 120000,
+         "gain": 0.471397
+        },
+        {
+         "frame": 144000,
+         "gain": 0.55557
+        },
+        {
+         "frame": 168000,
+         "gain": 0.634393
+        },
+        {
+         "frame": 192000,
+         "gain": 0.707107
+        },
+        {
+         "frame": 216000,
+         "gain": 0.77301
+        },
+        {
+         "frame": 240000,
+         "gain": 0.83147
+        },
+        {
+         "frame": 264000,
+         "gain": 0.881921
+        },
+        {
+         "frame": 288000,
+         "gain": 0.92388
+        },
+        {
+         "frame": 312000,
+         "gain": 0.95694
+        },
+        {
+         "frame": 336000,
+         "gain": 0.980785
+        },
+        {
+         "frame": 360000,
+         "gain": 0.995185
+        },
+        {
+         "frame": 384000,
+         "gain": 1.0
+        }
+       ]
+      },
+      {
+       "path": "/tmp/golden-work/blk_02_s_sc_b_1_in.wav",
+       "offset_frames": 0,
+       "gain": 1.412538,
+       "envelope": [
+        {
+         "frame": 0,
+         "gain": 0.0
+        },
+        {
+         "frame": 24000,
+         "gain": 0.098017
+        },
+        {
+         "frame": 48000,
+         "gain": 0.19509
+        },
+        {
+         "frame": 72000,
+         "gain": 0.290285
+        },
+        {
+         "frame": 96000,
+         "gain": 0.382683
+        },
+        {
+         "frame": 120000,
+         "gain": 0.471397
+        },
+        {
+         "frame": 144000,
+         "gain": 0.55557
+        },
+        {
+         "frame": 168000,
+         "gain": 0.634393
+        },
+        {
+         "frame": 192000,
+         "gain": 0.707107
+        },
+        {
+         "frame": 216000,
+         "gain": 0.77301
+        },
+        {
+         "frame": 240000,
+         "gain": 0.83147
+        },
+        {
+         "frame": 264000,
+         "gain": 0.881921
+        },
+        {
+         "frame": 288000,
+         "gain": 0.92388
+        },
+        {
+         "frame": 312000,
+         "gain": 0.95694
+        },
+        {
+         "frame": 336000,
+         "gain": 0.980785
+        },
+        {
+         "frame": 360000,
+         "gain": 0.995185
+        },
+        {
+         "frame": 384000,
+         "gain": 1.0
+        }
+       ]
+      }
+     ]
+    },
+    "output": "/tmp/golden-work/blk_02.wav"
+   },
+   {
+    "op": "mix",
+    "spec": {
+     "mode": "sum",
+     "headroom_db": -6.0,
+     "length_frames": 768000,
+     "inputs": [
+      {
+       "path": "/blobs/6d9d40625798520f9f8ab2829a859f0baa543cf75d5f44d09649eeed28bf08f4",
+       "offset_frames": 0,
+       "gain": 1.0
+      },
+      {
+       "path": "/blobs/603aee835347b43cb121b4dfff0a3fe41093fe2f10b80aa3631972dcc303e12d",
+       "offset_frames": 0,
+       "gain": 1.412538
+      }
+     ]
+    },
+    "output": "/tmp/golden-work/blk_03.wav"
+   },
+   {
+    "op": "concat",
+    "inputs": [
+     "/tmp/golden-work/blk_01.wav",
+     "/tmp/golden-work/blk_02.wav",
+     "/tmp/golden-work/blk_03.wav"
+    ],
+    "output": "/tmp/golden-work/arrangement.wav"
+   },
+   {
+    "op": "normalize",
+    "input": "/tmp/golden-work/arrangement.wav",
+    "output": "/tmp/golden-work/normalized.wav",
+    "target_lufs": -14.0
+   },
+   {
+    "op": "limit",
+    "input": "/tmp/golden-work/normalized.wav",
+    "output": "/tmp/golden-work/master.wav",
+    "threshold_db": -1.0
+   }
+  ],
+  "master_wav": "/tmp/golden-work/master.wav",
+  "total_frames": 2688000,
+  "sample_rate": 48000,
+  "silent_blocks": []
+ }
+}

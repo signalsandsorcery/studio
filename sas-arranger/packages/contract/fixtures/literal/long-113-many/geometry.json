@@ -1,0 +1,3456 @@
+{
+  "bpm": 113,
+  "totalBeats": 576,
+  "blocks": [
+    {
+      "blockId": "arr-long-113-many:i1",
+      "kind": "section",
+      "startBeat": 0,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 0,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i2",
+      "kind": "section",
+      "startBeat": 16,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 407788,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i3",
+      "kind": "section",
+      "startBeat": 32,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 815575,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i4",
+      "kind": "section",
+      "startBeat": 48,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 1223363,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i5",
+      "kind": "section",
+      "startBeat": 64,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 1631150,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i6",
+      "kind": "section",
+      "startBeat": 80,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 2038938,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i7",
+      "kind": "section",
+      "startBeat": 96,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 2446726,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i8",
+      "kind": "section",
+      "startBeat": 112,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 2854513,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i9",
+      "kind": "section",
+      "startBeat": 128,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 3262301,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i10",
+      "kind": "section",
+      "startBeat": 144,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 3670088,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i11",
+      "kind": "section",
+      "startBeat": 160,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 4077876,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i12",
+      "kind": "section",
+      "startBeat": 176,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 4485664,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i13",
+      "kind": "section",
+      "startBeat": 192,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 4893451,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i14",
+      "kind": "section",
+      "startBeat": 208,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 5301239,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i15",
+      "kind": "section",
+      "startBeat": 224,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 5709027,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i16",
+      "kind": "section",
+      "startBeat": 240,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 6116814,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i17",
+      "kind": "section",
+      "startBeat": 256,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 6524602,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i18",
+      "kind": "section",
+      "startBeat": 272,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 6932389,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i19",
+      "kind": "section",
+      "startBeat": 288,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 7340177,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i20",
+      "kind": "section",
+      "startBeat": 304,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 7747965,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i21",
+      "kind": "section",
+      "startBeat": 320,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 8155752,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i22",
+      "kind": "section",
+      "startBeat": 336,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 8563540,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i23",
+      "kind": "section",
+      "startBeat": 352,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 8971327,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i24",
+      "kind": "section",
+      "startBeat": 368,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 9379115,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i25",
+      "kind": "section",
+      "startBeat": 384,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 9786903,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i26",
+      "kind": "section",
+      "startBeat": 400,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 10194690,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i27",
+      "kind": "section",
+      "startBeat": 416,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 10602478,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i28",
+      "kind": "section",
+      "startBeat": 432,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 11010265,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i29",
+      "kind": "section",
+      "startBeat": 448,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 11418053,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i30",
+      "kind": "section",
+      "startBeat": 464,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 11825841,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i31",
+      "kind": "section",
+      "startBeat": 480,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 12233628,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i32",
+      "kind": "section",
+      "startBeat": 496,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 12641416,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i33",
+      "kind": "section",
+      "startBeat": 512,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 13049204,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i34",
+      "kind": "section",
+      "startBeat": 528,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 13456991,
+      "lengthFrames": 407788
+    },
+    {
+      "blockId": "arr-long-113-many:i35",
+      "kind": "section",
+      "startBeat": 544,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 13864779,
+      "lengthFrames": 407787
+    },
+    {
+      "blockId": "arr-long-113-many:i36",
+      "kind": "section",
+      "startBeat": 560,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 14272566,
+      "lengthFrames": 407788
+    }
+  ],
+  "layers": [
+    {
+      "stemRef": "t_kick",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i1",
+          "blockIndex": 0,
+          "startBeat": 0,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 0,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 0,
+              "lengthFrames": 407788
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "continue",
+          "startFrame": 0,
+          "endFrame": 407788,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 407788
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i2",
+          "blockIndex": 1,
+          "startBeat": 16,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 16,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 407788,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 407788,
+          "endFrame": 815575,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i3",
+          "blockIndex": 2,
+          "startBeat": 32,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 32,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 815575,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 815575,
+          "endFrame": 1223363,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i4",
+          "blockIndex": 3,
+          "startBeat": 48,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 48,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1223363,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 1223363,
+          "endFrame": 1631150,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i5",
+          "blockIndex": 4,
+          "startBeat": 64,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 64,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1631150,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 1631150,
+          "endFrame": 2038938,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i6",
+          "blockIndex": 5,
+          "startBeat": 80,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 80,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2038938,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2038938,
+          "endFrame": 2446726,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i7",
+          "blockIndex": 6,
+          "startBeat": 96,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 96,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2446726,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2446726,
+          "endFrame": 2854513,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i8",
+          "blockIndex": 7,
+          "startBeat": 112,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 112,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2854513,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2854513,
+          "endFrame": 3262301,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i9",
+          "blockIndex": 8,
+          "startBeat": 128,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 128,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 3262301,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 3262301,
+          "endFrame": 3670088,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i10",
+          "blockIndex": 9,
+          "startBeat": 144,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 144,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 3670088,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 3670088,
+          "endFrame": 4077876,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i11",
+          "blockIndex": 10,
+          "startBeat": 160,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 160,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4077876,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4077876,
+          "endFrame": 4485664,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i12",
+          "blockIndex": 11,
+          "startBeat": 176,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 176,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4485664,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4485664,
+          "endFrame": 4893451,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i13",
+          "blockIndex": 12,
+          "startBeat": 192,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 192,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4893451,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4893451,
+          "endFrame": 5301239,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i14",
+          "blockIndex": 13,
+          "startBeat": 208,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 208,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 5301239,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 5301239,
+          "endFrame": 5709027,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i15",
+          "blockIndex": 14,
+          "startBeat": 224,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 224,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 5709027,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 5709027,
+          "endFrame": 6116814,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i16",
+          "blockIndex": 15,
+          "startBeat": 240,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 240,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6116814,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6116814,
+          "endFrame": 6524602,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i17",
+          "blockIndex": 16,
+          "startBeat": 256,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 256,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6524602,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6524602,
+          "endFrame": 6932389,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i18",
+          "blockIndex": 17,
+          "startBeat": 272,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 272,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6932389,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6932389,
+          "endFrame": 7340177,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i19",
+          "blockIndex": 18,
+          "startBeat": 288,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 288,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 7340177,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 7340177,
+          "endFrame": 7747965,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i20",
+          "blockIndex": 19,
+          "startBeat": 304,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 304,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 7747965,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 7747965,
+          "endFrame": 8155752,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i21",
+          "blockIndex": 20,
+          "startBeat": 320,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 320,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8155752,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8155752,
+          "endFrame": 8563540,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i22",
+          "blockIndex": 21,
+          "startBeat": 336,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 336,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8563540,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8563540,
+          "endFrame": 8971327,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i23",
+          "blockIndex": 22,
+          "startBeat": 352,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 352,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8971327,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8971327,
+          "endFrame": 9379115,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i24",
+          "blockIndex": 23,
+          "startBeat": 368,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 368,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 9379115,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 9379115,
+          "endFrame": 9786903,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i25",
+          "blockIndex": 24,
+          "startBeat": 384,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 384,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 9786903,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 9786903,
+          "endFrame": 10194690,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i26",
+          "blockIndex": 25,
+          "startBeat": 400,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 400,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 10194690,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 10194690,
+          "endFrame": 10602478,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i27",
+          "blockIndex": 26,
+          "startBeat": 416,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 416,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 10602478,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 10602478,
+          "endFrame": 11010265,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i28",
+          "blockIndex": 27,
+          "startBeat": 432,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 432,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11010265,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11010265,
+          "endFrame": 11418053,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i29",
+          "blockIndex": 28,
+          "startBeat": 448,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 448,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11418053,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11418053,
+          "endFrame": 11825841,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i30",
+          "blockIndex": 29,
+          "startBeat": 464,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 464,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11825841,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11825841,
+          "endFrame": 12233628,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i31",
+          "blockIndex": 30,
+          "startBeat": 480,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 480,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 12233628,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 12233628,
+          "endFrame": 12641416,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i32",
+          "blockIndex": 31,
+          "startBeat": 496,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 496,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 12641416,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 12641416,
+          "endFrame": 13049204,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i33",
+          "blockIndex": 32,
+          "startBeat": 512,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 512,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13049204,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13049204,
+          "endFrame": 13456991,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i34",
+          "blockIndex": 33,
+          "startBeat": 528,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 528,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13456991,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13456991,
+          "endFrame": 13864779,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i35",
+          "blockIndex": 34,
+          "startBeat": 544,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 544,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13864779,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13864779,
+          "endFrame": 14272566,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i36",
+          "blockIndex": 35,
+          "startBeat": 560,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 560,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 14272566,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "tail",
+          "startFrame": 14272566,
+          "endFrame": 14680354,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        }
+      ],
+      "trackId": "t_kick",
+      "sceneId": "sc_loop"
+    },
+    {
+      "stemRef": "t_pad",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i1",
+          "blockIndex": 0,
+          "startBeat": 0,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 0,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 0,
+              "lengthFrames": 407788
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "continue",
+          "startFrame": 0,
+          "endFrame": 407788,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 407788
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i2",
+          "blockIndex": 1,
+          "startBeat": 16,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 16,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 407788,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 407788,
+          "endFrame": 815575,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i3",
+          "blockIndex": 2,
+          "startBeat": 32,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 32,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 815575,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 815575,
+          "endFrame": 1223363,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i4",
+          "blockIndex": 3,
+          "startBeat": 48,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 48,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1223363,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 1223363,
+          "endFrame": 1631150,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i5",
+          "blockIndex": 4,
+          "startBeat": 64,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 64,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1631150,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 1631150,
+          "endFrame": 2038938,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i6",
+          "blockIndex": 5,
+          "startBeat": 80,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 80,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2038938,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2038938,
+          "endFrame": 2446726,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i7",
+          "blockIndex": 6,
+          "startBeat": 96,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 96,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2446726,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2446726,
+          "endFrame": 2854513,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i8",
+          "blockIndex": 7,
+          "startBeat": 112,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 112,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2854513,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2854513,
+          "endFrame": 3262301,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i9",
+          "blockIndex": 8,
+          "startBeat": 128,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 128,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 3262301,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 3262301,
+          "endFrame": 3670088,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i10",
+          "blockIndex": 9,
+          "startBeat": 144,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 144,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 3670088,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 3670088,
+          "endFrame": 4077876,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i11",
+          "blockIndex": 10,
+          "startBeat": 160,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 160,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4077876,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4077876,
+          "endFrame": 4485664,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i12",
+          "blockIndex": 11,
+          "startBeat": 176,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 176,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4485664,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4485664,
+          "endFrame": 4893451,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i13",
+          "blockIndex": 12,
+          "startBeat": 192,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 192,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4893451,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4893451,
+          "endFrame": 5301239,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i14",
+          "blockIndex": 13,
+          "startBeat": 208,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 208,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 5301239,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 5301239,
+          "endFrame": 5709027,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i15",
+          "blockIndex": 14,
+          "startBeat": 224,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 224,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 5709027,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 5709027,
+          "endFrame": 6116814,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i16",
+          "blockIndex": 15,
+          "startBeat": 240,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 240,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6116814,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6116814,
+          "endFrame": 6524602,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i17",
+          "blockIndex": 16,
+          "startBeat": 256,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 256,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6524602,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6524602,
+          "endFrame": 6932389,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i18",
+          "blockIndex": 17,
+          "startBeat": 272,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 272,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6932389,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6932389,
+          "endFrame": 7340177,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i19",
+          "blockIndex": 18,
+          "startBeat": 288,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 288,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 7340177,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 7340177,
+          "endFrame": 7747965,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i20",
+          "blockIndex": 19,
+          "startBeat": 304,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 304,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 7747965,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 7747965,
+          "endFrame": 8155752,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i21",
+          "blockIndex": 20,
+          "startBeat": 320,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 320,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8155752,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8155752,
+          "endFrame": 8563540,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i22",
+          "blockIndex": 21,
+          "startBeat": 336,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 336,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8563540,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8563540,
+          "endFrame": 8971327,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i23",
+          "blockIndex": 22,
+          "startBeat": 352,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 352,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8971327,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8971327,
+          "endFrame": 9379115,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i24",
+          "blockIndex": 23,
+          "startBeat": 368,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 368,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 9379115,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 9379115,
+          "endFrame": 9786903,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i25",
+          "blockIndex": 24,
+          "startBeat": 384,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 384,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 9786903,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 9786903,
+          "endFrame": 10194690,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i26",
+          "blockIndex": 25,
+          "startBeat": 400,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 400,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 10194690,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 10194690,
+          "endFrame": 10602478,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i27",
+          "blockIndex": 26,
+          "startBeat": 416,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 416,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 10602478,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 10602478,
+          "endFrame": 11010265,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i28",
+          "blockIndex": 27,
+          "startBeat": 432,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 432,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11010265,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11010265,
+          "endFrame": 11418053,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i29",
+          "blockIndex": 28,
+          "startBeat": 448,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 448,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11418053,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11418053,
+          "endFrame": 11825841,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i30",
+          "blockIndex": 29,
+          "startBeat": 464,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 464,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11825841,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11825841,
+          "endFrame": 12233628,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i31",
+          "blockIndex": 30,
+          "startBeat": 480,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 480,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 12233628,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 12233628,
+          "endFrame": 12641416,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i32",
+          "blockIndex": 31,
+          "startBeat": 496,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 496,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 12641416,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 12641416,
+          "endFrame": 13049204,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i33",
+          "blockIndex": 32,
+          "startBeat": 512,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 512,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13049204,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13049204,
+          "endFrame": 13456991,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i34",
+          "blockIndex": 33,
+          "startBeat": 528,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 528,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13456991,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13456991,
+          "endFrame": 13864779,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i35",
+          "blockIndex": 34,
+          "startBeat": 544,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 544,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13864779,
+              "lengthFrames": 407787
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13864779,
+          "endFrame": 14272566,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i36",
+          "blockIndex": 35,
+          "startBeat": 560,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 560,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 14272566,
+              "lengthFrames": 407788
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "tail",
+          "startFrame": 14272566,
+          "endFrame": 14680354,
+          "loopFrames": 407788,
+          "sourceOffsetFrames": 0
+        }
+      ],
+      "trackId": "t_pad",
+      "sceneId": "sc_loop"
+    },
+    {
+      "stemRef": "t_shaker",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i1",
+          "blockIndex": 0,
+          "startBeat": 0,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 0,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 0,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 12,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 305841,
+              "lengthFrames": 101947
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 12,
+          "exit": "continue",
+          "startFrame": 0,
+          "endFrame": 407788,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 305841
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i2",
+          "blockIndex": 1,
+          "startBeat": 16,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 16,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 407788,
+              "lengthFrames": 203894
+            },
+            {
+              "startBeat": 24,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 611682,
+              "lengthFrames": 203893
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 407788,
+          "endFrame": 815575,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101947
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i3",
+          "blockIndex": 2,
+          "startBeat": 32,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 32,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 815575,
+              "lengthFrames": 101948
+            },
+            {
+              "startBeat": 36,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 917523,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 815575,
+          "endFrame": 1223363,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203893
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i4",
+          "blockIndex": 3,
+          "startBeat": 48,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 48,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1223363,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 60,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1529204,
+              "lengthFrames": 101946
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 1223363,
+          "endFrame": 1631150,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i5",
+          "blockIndex": 4,
+          "startBeat": 64,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 64,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 1631150,
+              "lengthFrames": 203895
+            },
+            {
+              "startBeat": 72,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1835045,
+              "lengthFrames": 203893
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 1631150,
+          "endFrame": 2038938,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101946
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i6",
+          "blockIndex": 5,
+          "startBeat": 80,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 80,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 2038938,
+              "lengthFrames": 101948
+            },
+            {
+              "startBeat": 84,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2140886,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2038938,
+          "endFrame": 2446726,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203893
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i7",
+          "blockIndex": 6,
+          "startBeat": 96,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 96,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2446726,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 108,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2752567,
+              "lengthFrames": 101946
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2446726,
+          "endFrame": 2854513,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i8",
+          "blockIndex": 7,
+          "startBeat": 112,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 112,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 2854513,
+              "lengthFrames": 203895
+            },
+            {
+              "startBeat": 120,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 3058408,
+              "lengthFrames": 203893
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 2854513,
+          "endFrame": 3262301,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101946
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i9",
+          "blockIndex": 8,
+          "startBeat": 128,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 128,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 3262301,
+              "lengthFrames": 101948
+            },
+            {
+              "startBeat": 132,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 3364249,
+              "lengthFrames": 305839
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 3262301,
+          "endFrame": 3670088,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203893
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i10",
+          "blockIndex": 9,
+          "startBeat": 144,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 144,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 3670088,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 156,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 3975929,
+              "lengthFrames": 101947
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 3670088,
+          "endFrame": 4077876,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i11",
+          "blockIndex": 10,
+          "startBeat": 160,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 160,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 4077876,
+              "lengthFrames": 203894
+            },
+            {
+              "startBeat": 168,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4281770,
+              "lengthFrames": 203894
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4077876,
+          "endFrame": 4485664,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101947
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i12",
+          "blockIndex": 11,
+          "startBeat": 176,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 176,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 4485664,
+              "lengthFrames": 101947
+            },
+            {
+              "startBeat": 180,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4587611,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4485664,
+          "endFrame": 4893451,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203894
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i13",
+          "blockIndex": 12,
+          "startBeat": 192,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 192,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 4893451,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 204,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 5199292,
+              "lengthFrames": 101947
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 4893451,
+          "endFrame": 5301239,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i14",
+          "blockIndex": 13,
+          "startBeat": 208,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 208,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 5301239,
+              "lengthFrames": 203894
+            },
+            {
+              "startBeat": 216,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 5505133,
+              "lengthFrames": 203894
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 5301239,
+          "endFrame": 5709027,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101947
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i15",
+          "blockIndex": 14,
+          "startBeat": 224,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 224,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 5709027,
+              "lengthFrames": 101947
+            },
+            {
+              "startBeat": 228,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 5810974,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 5709027,
+          "endFrame": 6116814,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203894
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i16",
+          "blockIndex": 15,
+          "startBeat": 240,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 240,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6116814,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 252,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6422655,
+              "lengthFrames": 101947
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6116814,
+          "endFrame": 6524602,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i17",
+          "blockIndex": 16,
+          "startBeat": 256,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 256,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 6524602,
+              "lengthFrames": 203894
+            },
+            {
+              "startBeat": 264,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 6728496,
+              "lengthFrames": 203893
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6524602,
+          "endFrame": 6932389,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101947
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i18",
+          "blockIndex": 17,
+          "startBeat": 272,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 272,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 6932389,
+              "lengthFrames": 101948
+            },
+            {
+              "startBeat": 276,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 7034337,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 6932389,
+          "endFrame": 7340177,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203893
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i19",
+          "blockIndex": 18,
+          "startBeat": 288,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 288,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 7340177,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 300,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 7646018,
+              "lengthFrames": 101947
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 7340177,
+          "endFrame": 7747965,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i20",
+          "blockIndex": 19,
+          "startBeat": 304,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 304,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 7747965,
+              "lengthFrames": 203894
+            },
+            {
+              "startBeat": 312,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 7951859,
+              "lengthFrames": 203893
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 7747965,
+          "endFrame": 8155752,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101947
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i21",
+          "blockIndex": 20,
+          "startBeat": 320,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 320,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 8155752,
+              "lengthFrames": 101948
+            },
+            {
+              "startBeat": 324,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8257700,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8155752,
+          "endFrame": 8563540,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203893
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i22",
+          "blockIndex": 21,
+          "startBeat": 336,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 336,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8563540,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 348,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 8869381,
+              "lengthFrames": 101946
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8563540,
+          "endFrame": 8971327,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i23",
+          "blockIndex": 22,
+          "startBeat": 352,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 352,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 8971327,
+              "lengthFrames": 203895
+            },
+            {
+              "startBeat": 360,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 9175222,
+              "lengthFrames": 203893
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 8971327,
+          "endFrame": 9379115,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101946
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i24",
+          "blockIndex": 23,
+          "startBeat": 368,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 368,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 9379115,
+              "lengthFrames": 101948
+            },
+            {
+              "startBeat": 372,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 9481063,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 9379115,
+          "endFrame": 9786903,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203893
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i25",
+          "blockIndex": 24,
+          "startBeat": 384,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 384,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 9786903,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 396,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 10092744,
+              "lengthFrames": 101946
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 9786903,
+          "endFrame": 10194690,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i26",
+          "blockIndex": 25,
+          "startBeat": 400,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 400,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 10194690,
+              "lengthFrames": 203895
+            },
+            {
+              "startBeat": 408,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 10398585,
+              "lengthFrames": 203893
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 10194690,
+          "endFrame": 10602478,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101946
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i27",
+          "blockIndex": 26,
+          "startBeat": 416,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 416,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 10602478,
+              "lengthFrames": 101948
+            },
+            {
+              "startBeat": 420,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 10704426,
+              "lengthFrames": 305839
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 10602478,
+          "endFrame": 11010265,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203893
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i28",
+          "blockIndex": 27,
+          "startBeat": 432,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 432,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11010265,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 444,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11316106,
+              "lengthFrames": 101947
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11010265,
+          "endFrame": 11418053,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i29",
+          "blockIndex": 28,
+          "startBeat": 448,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 448,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 11418053,
+              "lengthFrames": 203894
+            },
+            {
+              "startBeat": 456,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11621947,
+              "lengthFrames": 203894
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11418053,
+          "endFrame": 11825841,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101947
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i30",
+          "blockIndex": 29,
+          "startBeat": 464,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 464,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 11825841,
+              "lengthFrames": 101947
+            },
+            {
+              "startBeat": 468,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 11927788,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 11825841,
+          "endFrame": 12233628,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203894
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i31",
+          "blockIndex": 30,
+          "startBeat": 480,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 480,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 12233628,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 492,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 12539469,
+              "lengthFrames": 101947
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 12233628,
+          "endFrame": 12641416,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i32",
+          "blockIndex": 31,
+          "startBeat": 496,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 496,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 12641416,
+              "lengthFrames": 203894
+            },
+            {
+              "startBeat": 504,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 12845310,
+              "lengthFrames": 203894
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 12641416,
+          "endFrame": 13049204,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101947
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i33",
+          "blockIndex": 32,
+          "startBeat": 512,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 512,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 13049204,
+              "lengthFrames": 101947
+            },
+            {
+              "startBeat": 516,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13151151,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13049204,
+          "endFrame": 13456991,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203894
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i34",
+          "blockIndex": 33,
+          "startBeat": 528,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 528,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13456991,
+              "lengthFrames": 305841
+            },
+            {
+              "startBeat": 540,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 0,
+              "startFrame": 13762832,
+              "lengthFrames": 101947
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13456991,
+          "endFrame": 13864779,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 0
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i35",
+          "blockIndex": 34,
+          "startBeat": 544,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 4,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 544,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 4,
+              "startFrame": 13864779,
+              "lengthFrames": 203894
+            },
+            {
+              "startBeat": 552,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 14068673,
+              "lengthFrames": 203893
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "continue",
+          "startFrame": 13864779,
+          "endFrame": 14272566,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 101947
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-long-113-many:i36",
+          "blockIndex": 35,
+          "startBeat": 560,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 12,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 560,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 8,
+              "startFrame": 14272566,
+              "lengthFrames": 101948
+            },
+            {
+              "startBeat": 564,
+              "lengthBeats": 12,
+              "sourceOffsetBeats": 0,
+              "startFrame": 14374514,
+              "lengthFrames": 305840
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "tail",
+          "startFrame": 14272566,
+          "endFrame": 14680354,
+          "loopFrames": 305841,
+          "sourceOffsetFrames": 203893
+        }
+      ],
+      "trackId": "t_shaker",
+      "sceneId": "sc_shaker"
+    }
+  ],
+  "renderedOnly": [],
+  "sampleRate": 48000,
+  "frameConvention": "j15",
+  "totalFrames": 14680354
+}

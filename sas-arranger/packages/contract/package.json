@@ -1,0 +1,40 @@
+{
+  "name": "@signalsandsorcery/arranger-contract",
+  "version": "0.14.0",
+  "private": true,
+  "description": "The arrangement contract shared by the desktop, the gateway and the web app: wire types, block-time math, and the local arranger's ArrangementDoc ops engine, literal lowering and timeline geometry.",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./export/*": "./export/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src",
+    "fixtures",
+    "export"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs && node scripts/check-dist.mjs",
+    "test": "vitest run && tsc --noEmit -p export/reader",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p export/reader"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^2.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.6.3",
+    "vitest": "^3.2.7"
+  }
+}

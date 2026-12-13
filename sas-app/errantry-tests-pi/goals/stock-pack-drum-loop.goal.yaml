@@ -1,0 +1,43 @@
+# S-393: provenance. "only from the stock sample packs, nothing I imported" = every sample track's library origin
+# is 'pack' (samples.origin, migration 085), none is 'import'.
+version: goal-1
+id: stock-pack-drum-loop
+title: 4-bar drum loop from the stock packs only
+sentence: a 4 bar drum loop made only from the stock sample packs, nothing I imported myself
+tags: [m0, bars, provenance, no_silence, samples]
+setup:
+  project: { kind: blank }
+  # The replay fixture puts one stock drum loop where only the app's pack installers ingest from
+  # (<userData>/sample-packs/, written by scripts/live-electron/s393-goal-replay.mjs); this LLM-less seed ingests it
+  # through the app's own library path, so samples.origin = 'pack' comes from the real code. `~` is the app's home.
+  seed:
+    - tool: import_samples_by_criteria
+      params: { rootPath: "~/Library/Application Support/signals-and-sorcery/sample-packs/stock-drums", bpm: 120 }
+budgets:
+  turns: 30
+  wallClockSeconds: 600
+  costUsd: 2
+thresholdsVersion: thresholds-v1
+outcome:
+  version: outcome-1
+  clauses:
+    - id: four-bars
+      kind: bars
+      mode: required
+      evidence:
+        - { id: structural-1, field: bars, op: eq, value: 4 }
+    - id: stock-packs-only
+      kind: provenance
+      mode: required
+      satisfy: all
+      evidence:
+        - { id: structural-1, field: "tracks[].sampleOrigin", op: contains, value: pack }
+        - { id: structural-1, field: "tracks[].sampleOrigin", op: not_contains, value: import }
+    - id: audible
+      kind: no_silence
+      mode: required
+      evidence:
+        - { id: silence-1, field: peakDb, op: gt, ref: "thresholds-v1:silence.max_peak_db" }
+collateral:
+  forbidTools: [project_delete, scene_delete, import_samples, user_sample_import]
+trace: traces/stock-pack-drum-loop.trace.json

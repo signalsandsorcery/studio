@@ -1,0 +1,2210 @@
+{
+  "fixture": "literal/wave-edits",
+  "bpm": 120,
+  "sample_rate": 48000,
+  "total_frames": 1536000,
+  "blocks": [
+    {
+      "block_id": "arr-wave-edits:i1",
+      "start_frame": 0,
+      "length_frames": 768000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 6000,
+              "gain": 0.0625
+            },
+            {
+              "frame": 12000,
+              "gain": 0.125
+            },
+            {
+              "frame": 18000,
+              "gain": 0.1875
+            },
+            {
+              "frame": 24000,
+              "gain": 0.25
+            },
+            {
+              "frame": 30000,
+              "gain": 0.3125
+            },
+            {
+              "frame": 36000,
+              "gain": 0.375
+            },
+            {
+              "frame": 42000,
+              "gain": 0.4375
+            },
+            {
+              "frame": 48000,
+              "gain": 0.5
+            },
+            {
+              "frame": 54000,
+              "gain": 0.5625
+            },
+            {
+              "frame": 60000,
+              "gain": 0.625
+            },
+            {
+              "frame": 66000,
+              "gain": 0.6875
+            },
+            {
+              "frame": 72000,
+              "gain": 0.75
+            },
+            {
+              "frame": 78000,
+              "gain": 0.8125
+            },
+            {
+              "frame": 84000,
+              "gain": 0.875
+            },
+            {
+              "frame": 90000,
+              "gain": 0.9375
+            },
+            {
+              "frame": 96000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 384000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 0.0,
+          "duration_beats": 12.0,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 1.0
+            },
+            {
+              "frame": 288000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 8.0,
+          "duration_beats": 8.0,
+          "offset_frames": 576000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 576000,
+              "gain": 0.501187
+            },
+            {
+              "frame": 579000,
+              "gain": 0.510894
+            },
+            {
+              "frame": 588000,
+              "gain": 0.541137
+            },
+            {
+              "frame": 597000,
+              "gain": 0.564901
+            },
+            {
+              "frame": 600000,
+              "gain": 0.572991
+            },
+            {
+              "frame": 606000,
+              "gain": 0.583903
+            },
+            {
+              "frame": 612000,
+              "gain": 0.594661
+            },
+            {
+              "frame": 615000,
+              "gain": 0.597323
+            },
+            {
+              "frame": 624000,
+              "gain": 0.604269
+            },
+            {
+              "frame": 636000,
+              "gain": 0.55063
+            },
+            {
+              "frame": 648000,
+              "gain": 0.489433
+            },
+            {
+              "frame": 660000,
+              "gain": 0.423029
+            },
+            {
+              "frame": 672000,
+              "gain": 0.353973
+            },
+            {
+              "frame": 684000,
+              "gain": 0.284916
+            },
+            {
+              "frame": 696000,
+              "gain": 0.218513
+            },
+            {
+              "frame": 708000,
+              "gain": 0.157316
+            },
+            {
+              "frame": 720000,
+              "gain": 0.103677
+            },
+            {
+              "frame": 732000,
+              "gain": 0.059655
+            },
+            {
+              "frame": 744000,
+              "gain": 0.026944
+            },
+            {
+              "frame": 756000,
+              "gain": 0.006801
+            },
+            {
+              "frame": 768000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 12000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 24000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 36000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 48000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 60000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 72000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 84000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 96000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 108000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 120000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 132000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 144000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 156000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 168000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 180000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 192000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 12.0,
+          "duration_beats": 4.0,
+          "offset_frames": 288000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 1.0
+            },
+            {
+              "frame": 384000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 384000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 384000,
+              "gain": 1.0
+            },
+            {
+              "frame": 768000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_pad",
+          "start_beat": 8.0,
+          "duration_beats": 0.5,
+          "offset_frames": 192000,
+          "gain": 0.69375,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 192240,
+              "gain": 1.0
+            },
+            {
+              "frame": 203760,
+              "gain": 1.0
+            },
+            {
+              "frame": 204000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_pad",
+          "start_beat": 8.0,
+          "duration_beats": 0.5,
+          "offset_frames": 204000,
+          "gain": 0.7375,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 204000,
+              "gain": 0.0
+            },
+            {
+              "frame": 204240,
+              "gain": 1.0
+            },
+            {
+              "frame": 215760,
+              "gain": 1.0
+            },
+            {
+              "frame": 216000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_pad",
+          "start_beat": 8.0,
+          "duration_beats": 0.5,
+          "offset_frames": 216000,
+          "gain": 0.78125,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 216000,
+              "gain": 0.0
+            },
+            {
+              "frame": 216240,
+              "gain": 1.0
+            },
+            {
+              "frame": 227760,
+              "gain": 1.0
+            },
+            {
+              "frame": 228000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_pad",
+          "start_beat": 8.0,
+          "duration_beats": 0.5,
+          "offset_frames": 228000,
+          "gain": 0.825,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 228000,
+              "gain": 0.0
+            },
+            {
+              "frame": 228240,
+              "gain": 1.0
+            },
+            {
+              "frame": 239760,
+              "gain": 1.0
+            },
+            {
+              "frame": 240000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_pad",
+          "start_beat": 8.0,
+          "duration_beats": 0.5,
+          "offset_frames": 240000,
+          "gain": 0.86875,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 240000,
+              "gain": 0.0
+            },
+            {
+              "frame": 240240,
+              "gain": 1.0
+            },
+            {
+              "frame": 251760,
+              "gain": 1.0
+            },
+            {
+              "frame": 252000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_pad",
+          "start_beat": 8.0,
+          "duration_beats": 0.5,
+          "offset_frames": 252000,
+          "gain": 0.9125,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 252000,
+              "gain": 0.0
+            },
+            {
+              "frame": 252240,
+              "gain": 1.0
+            },
+            {
+              "frame": 263760,
+              "gain": 1.0
+            },
+            {
+              "frame": 264000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_pad",
+          "start_beat": 8.0,
+          "duration_beats": 0.5,
+          "offset_frames": 264000,
+          "gain": 0.95625,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 264000,
+              "gain": 0.0
+            },
+            {
+              "frame": 264240,
+              "gain": 1.0
+            },
+            {
+              "frame": 275760,
+              "gain": 1.0
+            },
+            {
+              "frame": 276000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_pad",
+          "start_beat": 8.0,
+          "duration_beats": 0.5,
+          "offset_frames": 276000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 276000,
+              "gain": 0.0
+            },
+            {
+              "frame": 276240,
+              "gain": 1.0
+            },
+            {
+              "frame": 287760,
+              "gain": 1.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_bass",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 288000,
+          "gain": 0.69375,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288240,
+              "gain": 0.998346
+            },
+            {
+              "frame": 299760,
+              "gain": 0.91893
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_bass",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 300000,
+          "gain": 0.7375,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300240,
+              "gain": 0.915758
+            },
+            {
+              "frame": 311760,
+              "gain": 0.842913
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_bass",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 312000,
+          "gain": 0.78125,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312240,
+              "gain": 0.840003
+            },
+            {
+              "frame": 323760,
+              "gain": 0.773184
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_bass",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 324000,
+          "gain": 0.825,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324240,
+              "gain": 0.770515
+            },
+            {
+              "frame": 335760,
+              "gain": 0.709223
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_bass",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 336000,
+          "gain": 0.86875,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336240,
+              "gain": 0.706775
+            },
+            {
+              "frame": 347760,
+              "gain": 0.650553
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_bass",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 348000,
+          "gain": 0.9125,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348240,
+              "gain": 0.648308
+            },
+            {
+              "frame": 359760,
+              "gain": 0.596736
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_bass",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 360000,
+          "gain": 0.95625,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360240,
+              "gain": 0.594677
+            },
+            {
+              "frame": 371760,
+              "gain": 0.547372
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_bass",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 372000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372240,
+              "gain": 0.545483
+            },
+            {
+              "frame": 383760,
+              "gain": 0.502091
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": null,
+          "start_beat": null,
+          "duration_beats": null,
+          "offset_frames": 384000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 384000,
+              "gain": 0.501187
+            },
+            {
+              "frame": 396000,
+              "gain": 0.459727
+            },
+            {
+              "frame": 408000,
+              "gain": 0.421697
+            },
+            {
+              "frame": 420000,
+              "gain": 0.386812
+            },
+            {
+              "frame": 432000,
+              "gain": 0.354813
+            },
+            {
+              "frame": 444000,
+              "gain": 0.325462
+            },
+            {
+              "frame": 456000,
+              "gain": 0.298538
+            },
+            {
+              "frame": 468000,
+              "gain": 0.273842
+            },
+            {
+              "frame": 480000,
+              "gain": 0.251189
+            },
+            {
+              "frame": 489000,
+              "gain": 0.267994
+            },
+            {
+              "frame": 498000,
+              "gain": 0.285924
+            },
+            {
+              "frame": 507000,
+              "gain": 0.305053
+            },
+            {
+              "frame": 516000,
+              "gain": 0.325462
+            },
+            {
+              "frame": 525000,
+              "gain": 0.347236
+            },
+            {
+              "frame": 534000,
+              "gain": 0.370467
+            },
+            {
+              "frame": 543000,
+              "gain": 0.395253
+            },
+            {
+              "frame": 552000,
+              "gain": 0.421697
+            },
+            {
+              "frame": 561000,
+              "gain": 0.449909
+            },
+            {
+              "frame": 570000,
+              "gain": 0.48001
+            },
+            {
+              "frame": 576000,
+              "gain": 0.501187
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "arr-wave-edits:i2",
+      "start_frame": 768000,
+      "length_frames": 768000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.501187
+            },
+            {
+              "frame": 24000,
+              "gain": 0.523299
+            },
+            {
+              "frame": 48000,
+              "gain": 0.546387
+            },
+            {
+              "frame": 72000,
+              "gain": 0.570493
+            },
+            {
+              "frame": 96000,
+              "gain": 0.595662
+            },
+            {
+              "frame": 120000,
+              "gain": 0.621942
+            },
+            {
+              "frame": 144000,
+              "gain": 0.649382
+            },
+            {
+              "frame": 168000,
+              "gain": 0.678032
+            },
+            {
+              "frame": 192000,
+              "gain": 0.707946
+            },
+            {
+              "frame": 216000,
+              "gain": 0.73918
+            },
+            {
+              "frame": 240000,
+              "gain": 0.771792
+            },
+            {
+              "frame": 264000,
+              "gain": 0.805842
+            },
+            {
+              "frame": 288000,
+              "gain": 0.841395
+            },
+            {
+              "frame": 294000,
+              "gain": 0.700812
+            },
+            {
+              "frame": 300000,
+              "gain": 0.575969
+            },
+            {
+              "frame": 306000,
+              "gain": 0.466157
+            },
+            {
+              "frame": 312000,
+              "gain": 0.370624
+            },
+            {
+              "frame": 318000,
+              "gain": 0.288573
+            },
+            {
+              "frame": 324000,
+              "gain": 0.219162
+            },
+            {
+              "frame": 330000,
+              "gain": 0.161503
+            },
+            {
+              "frame": 336000,
+              "gain": 0.114659
+            },
+            {
+              "frame": 342000,
+              "gain": 0.077646
+            },
+            {
+              "frame": 348000,
+              "gain": 0.049427
+            },
+            {
+              "frame": 354000,
+              "gain": 0.028915
+            },
+            {
+              "frame": 360000,
+              "gain": 0.014965
+            },
+            {
+              "frame": 366000,
+              "gain": 0.006382
+            },
+            {
+              "frame": 372000,
+              "gain": 0.001911
+            },
+            {
+              "frame": 378000,
+              "gain": 0.000241
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_lead",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 576000,
+              "gain": 1.0
+            },
+            {
+              "frame": 588000,
+              "gain": 0.823975
+            },
+            {
+              "frame": 600000,
+              "gain": 0.669922
+            },
+            {
+              "frame": 612000,
+              "gain": 0.536377
+            },
+            {
+              "frame": 624000,
+              "gain": 0.421875
+            },
+            {
+              "frame": 636000,
+              "gain": 0.324951
+            },
+            {
+              "frame": 648000,
+              "gain": 0.244141
+            },
+            {
+              "frame": 660000,
+              "gain": 0.177979
+            },
+            {
+              "frame": 672000,
+              "gain": 0.125
+            },
+            {
+              "frame": 684000,
+              "gain": 0.08374
+            },
+            {
+              "frame": 696000,
+              "gain": 0.052734
+            },
+            {
+              "frame": 708000,
+              "gain": 0.030518
+            },
+            {
+              "frame": 720000,
+              "gain": 0.015625
+            },
+            {
+              "frame": 732000,
+              "gain": 0.006592
+            },
+            {
+              "frame": 744000,
+              "gain": 0.001953
+            },
+            {
+              "frame": 756000,
+              "gain": 0.000244
+            },
+            {
+              "frame": 768000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 6000,
+              "gain": 0.009607
+            },
+            {
+              "frame": 12000,
+              "gain": 0.03806
+            },
+            {
+              "frame": 18000,
+              "gain": 0.084265
+            },
+            {
+              "frame": 24000,
+              "gain": 0.146447
+            },
+            {
+              "frame": 30000,
+              "gain": 0.222215
+            },
+            {
+              "frame": 36000,
+              "gain": 0.308658
+            },
+            {
+              "frame": 42000,
+              "gain": 0.402455
+            },
+            {
+              "frame": 48000,
+              "gain": 0.5
+            },
+            {
+              "frame": 54000,
+              "gain": 0.597545
+            },
+            {
+              "frame": 60000,
+              "gain": 0.691342
+            },
+            {
+              "frame": 66000,
+              "gain": 0.777785
+            },
+            {
+              "frame": 72000,
+              "gain": 0.853553
+            },
+            {
+              "frame": 78000,
+              "gain": 0.915735
+            },
+            {
+              "frame": 84000,
+              "gain": 0.96194
+            },
+            {
+              "frame": 90000,
+              "gain": 0.990393
+            },
+            {
+              "frame": 96000,
+              "gain": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "treatments": [
+    {
+      "block_id": "arr-wave-edits:i1",
+      "stem_ref": "t_a_pad",
+      "bar": 3,
+      "type": "stutter",
+      "steps": [
+        {
+          "op": "trim-range",
+          "input": "stem",
+          "output": "src0",
+          "bpm": 120.0,
+          "start_beat": 8.0,
+          "duration_beats": 0.5
+        }
+      ],
+      "inputs": [
+        {
+          "source": "src0",
+          "offset_frames": 192000,
+          "gain": 0.69375,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 192240,
+              "gain": 1.0
+            },
+            {
+              "frame": 203760,
+              "gain": 1.0
+            },
+            {
+              "frame": 204000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 204000,
+          "gain": 0.7375,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 204000,
+              "gain": 0.0
+            },
+            {
+              "frame": 204240,
+              "gain": 1.0
+            },
+            {
+              "frame": 215760,
+              "gain": 1.0
+            },
+            {
+              "frame": 216000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 216000,
+          "gain": 0.78125,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 216000,
+              "gain": 0.0
+            },
+            {
+              "frame": 216240,
+              "gain": 1.0
+            },
+            {
+              "frame": 227760,
+              "gain": 1.0
+            },
+            {
+              "frame": 228000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 228000,
+          "gain": 0.825,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 228000,
+              "gain": 0.0
+            },
+            {
+              "frame": 228240,
+              "gain": 1.0
+            },
+            {
+              "frame": 239760,
+              "gain": 1.0
+            },
+            {
+              "frame": 240000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 240000,
+          "gain": 0.86875,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 240000,
+              "gain": 0.0
+            },
+            {
+              "frame": 240240,
+              "gain": 1.0
+            },
+            {
+              "frame": 251760,
+              "gain": 1.0
+            },
+            {
+              "frame": 252000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 252000,
+          "gain": 0.9125,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 252000,
+              "gain": 0.0
+            },
+            {
+              "frame": 252240,
+              "gain": 1.0
+            },
+            {
+              "frame": 263760,
+              "gain": 1.0
+            },
+            {
+              "frame": 264000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 264000,
+          "gain": 0.95625,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 264000,
+              "gain": 0.0
+            },
+            {
+              "frame": 264240,
+              "gain": 1.0
+            },
+            {
+              "frame": 275760,
+              "gain": 1.0
+            },
+            {
+              "frame": 276000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 276000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 276000,
+              "gain": 0.0
+            },
+            {
+              "frame": 276240,
+              "gain": 1.0
+            },
+            {
+              "frame": 287760,
+              "gain": 1.0
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "arr-wave-edits:i1",
+      "stem_ref": "t_a_bass",
+      "bar": 4,
+      "type": "stutter",
+      "steps": [
+        {
+          "op": "trim-range",
+          "input": "stem",
+          "output": "src0",
+          "bpm": 120.0,
+          "start_beat": 12.0,
+          "duration_beats": 0.5
+        }
+      ],
+      "inputs": [
+        {
+          "source": "src0",
+          "offset_frames": 288000,
+          "gain": 0.69375,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288240,
+              "gain": 0.998346
+            },
+            {
+              "frame": 299760,
+              "gain": 0.91893
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 300000,
+          "gain": 0.7375,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300240,
+              "gain": 0.915758
+            },
+            {
+              "frame": 311760,
+              "gain": 0.842913
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 312000,
+          "gain": 0.78125,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312240,
+              "gain": 0.840003
+            },
+            {
+              "frame": 323760,
+              "gain": 0.773184
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 324000,
+          "gain": 0.825,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324240,
+              "gain": 0.770515
+            },
+            {
+              "frame": 335760,
+              "gain": 0.709223
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 336000,
+          "gain": 0.86875,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336240,
+              "gain": 0.706775
+            },
+            {
+              "frame": 347760,
+              "gain": 0.650553
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 348000,
+          "gain": 0.9125,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348240,
+              "gain": 0.648308
+            },
+            {
+              "frame": 359760,
+              "gain": 0.596736
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 360000,
+          "gain": 0.95625,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360240,
+              "gain": 0.594677
+            },
+            {
+              "frame": 371760,
+              "gain": 0.547372
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 372000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372240,
+              "gain": 0.545483
+            },
+            {
+              "frame": 383760,
+              "gain": 0.502091
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "arr-wave-edits:i1",
+      "stem_ref": "t_a_bass",
+      "bar": 5,
+      "type": "hp_sweep",
+      "steps": [
+        {
+          "op": "trim-range",
+          "input": "stem",
+          "output": "p1",
+          "bpm": 120.0,
+          "start_beat": 0.0,
+          "duration_beats": 8.0
+        },
+        {
+          "op": "filter-sweep",
+          "input": "p1",
+          "output": "out",
+          "type": "highpass",
+          "start_hz": 20.0,
+          "end_hz": 1200.0,
+          "curve": "exp"
+        }
+      ],
+      "inputs": [
+        {
+          "source": "out",
+          "offset_frames": 384000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 384000,
+              "gain": 0.501187
+            },
+            {
+              "frame": 396000,
+              "gain": 0.459727
+            },
+            {
+              "frame": 408000,
+              "gain": 0.421697
+            },
+            {
+              "frame": 420000,
+              "gain": 0.386812
+            },
+            {
+              "frame": 432000,
+              "gain": 0.354813
+            },
+            {
+              "frame": 444000,
+              "gain": 0.325462
+            },
+            {
+              "frame": 456000,
+              "gain": 0.298538
+            },
+            {
+              "frame": 468000,
+              "gain": 0.273842
+            },
+            {
+              "frame": 480000,
+              "gain": 0.251189
+            },
+            {
+              "frame": 489000,
+              "gain": 0.267994
+            },
+            {
+              "frame": 498000,
+              "gain": 0.285924
+            },
+            {
+              "frame": 507000,
+              "gain": 0.305053
+            },
+            {
+              "frame": 516000,
+              "gain": 0.325462
+            },
+            {
+              "frame": 525000,
+              "gain": 0.347236
+            },
+            {
+              "frame": 534000,
+              "gain": 0.370467
+            },
+            {
+              "frame": 543000,
+              "gain": 0.395253
+            },
+            {
+              "frame": 552000,
+              "gain": 0.421697
+            },
+            {
+              "frame": 561000,
+              "gain": 0.449909
+            },
+            {
+              "frame": 570000,
+              "gain": 0.48001
+            },
+            {
+              "frame": 576000,
+              "gain": 0.501187
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

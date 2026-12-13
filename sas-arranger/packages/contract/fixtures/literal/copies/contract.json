@@ -1,0 +1,180 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "9397065db4b59055d8da16eecb9ea52e2cc258cd2fb7cc16b2cc8731297309ec",
+  "project_bpm": 120,
+  "sample_rate": 48000,
+  "generator": {
+    "name": "sas-local-arranger",
+    "version": "literal-1",
+    "seed": 0
+  },
+  "stem_refs": {
+    "t_a_kick": {
+      "content_hash": "2f20c2d3ff4d9d6f1284caf98ef6b3e434a92ae82a06e173ef47ca7efdffc4d1",
+      "scene_id": "sc_a",
+      "track_id": "t_a_kick",
+      "role": "kick",
+      "family": null,
+      "name": "kick1",
+      "source_name": "kick1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_a_bass": {
+      "content_hash": "2367909d1fd7573de9c57015e6308525d615f7f0342c75e19089928e451a2424",
+      "scene_id": "sc_a",
+      "track_id": "t_a_bass",
+      "role": "bass",
+      "family": null,
+      "name": "bass1",
+      "source_name": "bass1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_a_pad": {
+      "content_hash": "4f55a0605ce59223cfeecd1bca33bcaef84715051465cd392524d6f7b73ef98a",
+      "scene_id": "sc_a",
+      "track_id": "t_a_pad",
+      "role": "pads",
+      "family": null,
+      "name": "pad1",
+      "source_name": "pad1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_b_kick": {
+      "content_hash": "d48330fc4b376d4bba38988dc50d250cb67b6cfa8fe95fa03ccf2ceab447e91a",
+      "scene_id": "sc_b",
+      "track_id": "t_b_kick",
+      "role": "kick",
+      "family": null,
+      "name": "kick2",
+      "source_name": "kick2",
+      "bars": 8,
+      "time_signature": "4/4"
+    },
+    "t_b_lead": {
+      "content_hash": "bb61f829027ae8ec9d4177e09c2cf24090a3fff23803cdc5a441f3f802e80b0b",
+      "scene_id": "sc_b",
+      "track_id": "t_b_lead",
+      "role": "lead",
+      "family": null,
+      "name": "lead1",
+      "source_name": "lead1",
+      "bars": 8,
+      "time_signature": "4/4"
+    },
+    "t_b_chords": {
+      "content_hash": "9b717f1d7db2f7ca5b9b6995fa08b671902c0b9bc57bca0e2734cd3f4a7fdbd2",
+      "scene_id": "sc_b",
+      "track_id": "t_b_chords",
+      "role": "chords",
+      "family": null,
+      "name": "chord1",
+      "source_name": "chord1",
+      "bars": 8,
+      "time_signature": "4/4"
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "arr-copies:copy",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "scene_name": "chorus",
+      "section_handle": "B1",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_b_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_lead",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-copies:i1",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "scene_name": "verse",
+      "section_handle": "A1",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-copies:i2",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "scene_name": "chorus",
+      "section_handle": "B2",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_b_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-copies:linked",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "scene_name": "chorus",
+      "section_handle": "B3",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_b_chords",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {},
+    "master": {
+      "target_lufs_i": -14,
+      "limiter_ceiling_dbfs": -1
+    }
+  }
+}

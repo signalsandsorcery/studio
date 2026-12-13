@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "song_xyz",
+  "name": "abc",
+  "key": { "tonic": "C", "mode": "major" },
+  "timebase": "beat",
+  "tempoMap": [ { "atBar": 0, "bpm": 120 } ],
+  "meterMap": [ { "atBar": 0, "num": 4, "den": 4 } ],
+
+  "loops": {
+    "l1": {
+      "id": "l1",
+      "name": "verse motif",
+      "bars": 1,
+      "chordsPerBeat": ["C:maj","C:maj","A:min","A:min"]
+    },
+    "l2": {
+      "id": "l2",
+      "name": "subdom→dom",
+      "bars": 1,
+      "chordsPerBeat": ["F:maj","F:maj","G:7","G:7"]
+    },
+    "l3": {
+      "id": "l3",
+      "name": "turnaround",
+      "bars": 1,
+      "chordsPerBeat": ["E:min","E:min","F:maj","G:7"]
+    }
+  },
+
+  "sections": {
+    "a": {
+      "id": "a",
+      "name": "verse A",
+      "key": { "tonic": "C", "mode": "major" },
+      "loopSequence": ["l1","l1","l1","l1","l1","l1","l1","l1"]
+    },
+    "b": {
+      "id": "b",
+      "name": "verse B (alt)",
+      "key": { "tonic": "C", "mode": "major" },
+      "loopSequence": ["l1","l2","l1","l2","l1","l2","l1","l2"]
+    },
+    "c": {
+      "id": "c",
+      "name": "chorus",
+      "key": { "tonic": "C", "mode": "major" },
+      "loopSequence": ["l3","l3","l2","l2","l1","l1","l2","l2"]
+    }
+  },
+
+  "arrangement": [
+    { "sectionId": "a" },
+    { "sectionId": "b" },
+    { "sectionId": "a" },
+    { "sectionId": "a" },
+    { "sectionId": "b" },
+    { "sectionId": "c" },
+    { "sectionId": "b" },
+    { "sectionId": "a" }
+  ],
+
+  "createdAt": "2025-09-13T16:00:00Z",
+  "updatedAt": "2025-09-13T16:00:00Z"
+}

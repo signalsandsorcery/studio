@@ -1,0 +1,95 @@
+/**
+ * D-825: the hardware output device picker (Settings → Audio). Lists the machine's output devices through the tool
+ * registry (`audio_list_output_devices`, the engine core's `audio.listOutputDevices`) and picks one
+ * (`audio_use_output_device` through the routing context). "System default" follows the OS default output.
+ *
+ * Renders nothing when the engine has no device list (the classic engine), so the panel keeps its read-only device
+ * line there. A picked device that is not connected stays selected, marked, until another is picked.
+ */
+import React, { useCallback, useEffect, useState } from 'react';
+import { useAudioRouting } from '../contexts/AudioRoutingContext';
+import { parseOutputDeviceListing, type OutputDeviceListing } from '../../shared/types/audio-routing.types';
+
+/** The select's value for following the system default. */
+export const FOLLOW_DEFAULT_VALUE = 'default';
+
+async function fetchListing(): Promise<OutputDeviceListing | null> {
+  try {
+    const reply: unknown = await window.electronAPI.tools.execute('audio_list_output_devices', {});
+    if (typeof reply !== 'object' || reply === null) return null;
+    const r = reply as Record<string, unknown>;
+    return r.success === true ? parseOutputDeviceListing(r.changes) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function OutputDevicePicker(): JSX.Element | null {
+  const { config, pickOutputDevice } = useAudioRouting();
+  const [listing, setListing] = useState<OutputDeviceListing | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(async (): Promise<void> => {
+    setListing(await fetchListing());
+  }, []);
+
+  // Re-read on mount and whenever follow-system-default changes (the checkbox forgets a pick).
+  useEffect(() => {
+    void reload();
+  }, [reload, config.followSystemDefault]);
+
+  const onChange = useCallback(
+    async (id: string): Promise<void> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const r = await pickOutputDevice(id);
+        if (!r.success) setError(r.error ?? 'The output device was not changed');
+      } finally {
+        setBusy(false);
+        await reload();
+      }
+    },
+    [pickOutputDevice, reload]
+  );
+
+  if (!listing || listing.devices.length === 0) return null;
+  const value = listing.saved ?? FOLLOW_DEFAULT_VALUE;
+  return (
+    <div className="output-device-picker" data-testid="audio-routing-output-device">
+      <select
+        className="channel-select"
+        data-testid="audio-routing-output-device-select"
+        value={value}
+        disabled={busy}
+        onChange={(e) => void onChange(e.target.value)}
+      >
+        <option value={FOLLOW_DEFAULT_VALUE}>System default</option>
+        {listing.devices.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.name}
+            {d.isDefault ? ' (system default)' : ''}
+          </option>
+        ))}
+        {listing.savedMissing && listing.saved && (
+          <option value={listing.saved} disabled>
+            {listing.saved} (not connected)
+          </option>
+        )}
+      </select>
+      {listing.savedMissing && (
+        <span className="output-pair-hint" data-testid="audio-routing-output-device-missing">
+          The chosen output is not connected, so the default output plays. It is used again once it is back.
+        </span>
+      )}
+      {error && (
+        <span className="output-pair-hint" data-testid="audio-routing-output-device-error">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export default OutputDevicePicker;

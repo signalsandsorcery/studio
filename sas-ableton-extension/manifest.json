@@ -1,0 +1,7 @@
+{
+  "name": "sas-ableton-extension",
+  "author": "Signals & Sorcery",
+  "entry": "dist/extension.cjs",
+  "version": "1.4.1",
+  "minimumApiVersion": "1.0.0"
+}

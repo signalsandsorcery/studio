@@ -1,0 +1,37 @@
+{
+  "schema": "sas-ffmpeg-pins/1",
+  "comment": "The ffmpeg binary the app runs for process_audio's compress op (D-868: acompressor). One pinned upstream static build per platform: the archive's SHA-256 (download integrity) and the extracted binary's SHA-256 (the bytes that ship). scripts/stage-ffmpeg.js fetches, verifies both and stages resources/ffmpeg/<arch>/; a mismatch is refused. Platform package inputs must match these pins or their reviewed producer configuration.",
+  "version": "9.1",
+  "platforms": {
+    "darwin-arm64": {
+      "archDir": "arm64",
+      "binary": "ffmpeg",
+      "url": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip",
+      "archiveSha256": "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1",
+      "member": "ffmpeg",
+      "binarySha256": "bc18dd239c4e699e080f0d92d3707004a160da54e12f8d4946e4145080143d40",
+      "license": "GPL-3.0-or-later (configure --enable-gpl --enable-version3)",
+      "source": "Martin Riedl's FFmpeg build server, release 9.1 (https://ffmpeg.martin-riedl.de/); build scripts https://git.martin-riedl.de/ffmpeg/build-script"
+    },
+    "linux-x64": {
+      "archDir": "x86_64",
+      "binary": "ffmpeg",
+      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/ffmpeg-n9.1-7-gb19b76de55-linux64-lgpl-9.1.tar.xz",
+      "archiveSha256": "c9c3556012ec73c32c75bcdd014ff48de58c2cf3b3996e0bdd7467be80c6334c",
+      "member": "ffmpeg-n9.1-7-gb19b76de55-linux64-lgpl-9.1/bin/ffmpeg",
+      "binarySha256": "b6524251c347ec159a911105e558a1f315266cf9119eaf35431f6708326582fd",
+      "license": "LGPL-3.0-or-later",
+      "source": "BtbN/FFmpeg-Builds autobuild-2026-12-03-12-48, n9.1-7-gb19b76de55 lgpl (https://github.com/BtbN/FFmpeg-Builds)"
+    },
+    "win32-x64": {
+      "archDir": "win32-x64",
+      "binary": "ffmpeg.exe",
+      "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-9.1.zip",
+      "archiveSha256": "303050ca69624693e43f88941b26ea19cef4fa8a923ba4b3895fe2d4f1fe625f",
+      "member": "ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-9.1/bin/ffmpeg.exe",
+      "binarySha256": "2483994e7ee900ca8db4aad4066255fb172adcfdb4ae2ec87352210a5fb766ac",
+      "license": "LGPL-3.0-or-later",
+      "source": "BtbN/FFmpeg-Builds autobuild-2026-12-03-12-48, n9.1-7-gb19b76de55 lgpl (https://github.com/BtbN/FFmpeg-Builds)"
+    }
+  }
+}

@@ -1,0 +1,204 @@
+{
+  "fixture": "literal/pickup",
+  "bpm": 113,
+  "sample_rate": 44100,
+  "total_frames": 1404956,
+  "blocks": [
+    {
+      "block_id": "pickup",
+      "start_frame": 0,
+      "length_frames": 280991,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 6.0,
+          "duration_beats": 10.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": 2.0,
+          "offset_frames": 234159,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 20.0,
+          "duration_beats": 12.0,
+          "offset_frames": 0,
+          "gain": 1.122018,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 2927,
+              "gain": 0.098017
+            },
+            {
+              "frame": 5854,
+              "gain": 0.19509
+            },
+            {
+              "frame": 8781,
+              "gain": 0.290285
+            },
+            {
+              "frame": 11708,
+              "gain": 0.382683
+            },
+            {
+              "frame": 14635,
+              "gain": 0.471397
+            },
+            {
+              "frame": 17562,
+              "gain": 0.55557
+            },
+            {
+              "frame": 20489,
+              "gain": 0.634393
+            },
+            {
+              "frame": 23416,
+              "gain": 0.707107
+            },
+            {
+              "frame": 26343,
+              "gain": 0.77301
+            },
+            {
+              "frame": 29270,
+              "gain": 0.83147
+            },
+            {
+              "frame": 32197,
+              "gain": 0.881921
+            },
+            {
+              "frame": 35124,
+              "gain": 0.92388
+            },
+            {
+              "frame": 38051,
+              "gain": 0.95694
+            },
+            {
+              "frame": 40978,
+              "gain": 0.980785
+            },
+            {
+              "frame": 43905,
+              "gain": 0.995185
+            },
+            {
+              "frame": 46832,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 20.0,
+          "duration_beats": 12.0,
+          "offset_frames": 0,
+          "gain": 0.707946
+        }
+      ]
+    },
+    {
+      "block_id": "arr-pickup:i1",
+      "start_frame": 280991,
+      "length_frames": 749310,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 2.0,
+          "duration_beats": 14.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 327823,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": 2.0,
+          "offset_frames": 702478,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.122018
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_lead",
+          "start_beat": 8.0,
+          "duration_beats": 24.0,
+          "offset_frames": 187327,
+          "gain": 1.122018
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 0.707946
+        }
+      ]
+    },
+    {
+      "block_id": "arr-pickup:i2",
+      "start_frame": 1030301,
+      "length_frames": 374655,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

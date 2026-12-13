@@ -1,0 +1,148 @@
+/**
+ * @jest-environment node
+ *
+ * S-866 A1+A2: the recording-store tools' core handlers (core-recording-store-handlers.ts) and their lab routing:
+ * off, they are preview recording tools (D-714's words); on a core project under the switch they route to these
+ * handlers. Each tool is one `recStore.*` call with checked params; the stop points at recording_attach, never at
+ * dsl_sample_add (a loose copy with no provenance).
+ */
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import type { BridgeResult } from '../../../../audio-engine/bridge-interface';
+
+const mockEngine: { sent: Array<{ method: string; params: Record<string, unknown> }>; answer: (m: string, p: Record<string, unknown>) => BridgeResult<unknown> } = {
+  sent: [],
+  answer: () => ({ ok: true, data: {} }),
+};
+const mockStore = { attach: [] as unknown[][], live: null as string | null };
+jest.mock('../../../../audio-engine/engine-client', () => ({
+  getSharedEngine: async () => ({
+    getEngineSampleRate: async () => ({ ok: true, data: { sampleRate: 48_000 } }),
+    recStoreCall: async (method: string, params: Record<string, unknown>) => {
+      mockEngine.sent.push({ method, params });
+      return mockEngine.answer(method, params);
+    },
+  }),
+  onSharedEngineEvent: () => () => undefined,
+}));
+jest.mock('../../../services/core-recording-store', () => ({
+  liveStoreSession: () => mockStore.live,
+  storeTakeTiming: () => null,
+  startStoreTake: async () => ({ ok: true, data: { sessionId: 'a'.repeat(32) } }),
+  stopStoreTake: async () => ({ ok: true, sessionId: 'a'.repeat(32), data: { finalChunkPath: '/x/chunk-2.wav', chunkIndex: 2, durationMs: 2000 } }),
+  attachStoreChunk: async (...a: unknown[]) => {
+    mockStore.attach.push(a);
+    return { ok: true, clipId: 'c-1' };
+  },
+}));
+
+import { CORE_STORE_RECORDING_TOOL_HANDLERS as H } from '../core-recording-store-handlers';
+import { classifyToolForCore, isPreviewRecordingTool, storeRecordingToolRouted } from '../../tool-core-classification';
+import { STORE_RECORDING_ENV, STORE_RECORDING_TOOLS } from '../../../services/store-recording-lab';
+import { PREVIEW_LIMITATIONS } from '../../../../shared/preview/preview-limitations';
+import { recordingTools } from '../../recording-tools';
+import { audioRoutingTools } from '../../audio-routing-tools';
+import { setCurrentCoreProject } from '../../../services/core-project-state';
+import { coreState } from '../../../services/__tests__/fixtures/core-s4-fake-core';
+
+const SID = '0123456789abcdef0123456789abcdef';
+const TRACK = '0b5e0000-0000-4000-8000-00000000a001';
+const ISOLATED_AT_START = process.env.SAS_REQUIRE_ISOLATED_HOME;
+
+beforeEach(() => {
+  mockEngine.sent = [];
+  mockEngine.answer = () => ({ ok: true, data: {} });
+  mockStore.attach = [];
+});
+
+afterEach(() => {
+  process.env[STORE_RECORDING_ENV] = '0';
+  if (ISOLATED_AT_START === undefined) delete process.env.SAS_REQUIRE_ISOLATED_HOME;
+  else process.env.SAS_REQUIRE_ISOLATED_HOME = ISOLATED_AT_START;
+  setCurrentCoreProject(null);
+});
+
+describe('the ledgers', () => {
+  it('every store tool is registered, a preview recording tool, listed in the recording limitation, and has a handler', () => {
+    // #575: audio_set_input_device (choosing the input) is registered with the routing tools
+    const names = new Set([...recordingTools, ...audioRoutingTools].map((t) => t.name));
+    const item = PREVIEW_LIMITATIONS.find((l) => l.id === 'recording')!;
+    for (const t of STORE_RECORDING_TOOLS) {
+      expect([t, names.has(t)]).toEqual([t, true]);
+      expect([t, isPreviewRecordingTool(t)]).toEqual([t, true]);
+      expect(item.tools).toContain(t);
+      expect(typeof H[t]).toBe('function');
+    }
+    expect(Object.keys(H).sort()).toEqual([...STORE_RECORDING_TOOLS].sort());
+  });
+
+  it('off: refused on core (the recording family); on (with an isolated HOME): routed to core', () => {
+    for (const t of STORE_RECORDING_TOOLS) expect(classifyToolForCore(t)).toMatchObject({ core: 'unsupported', family: 'recording' });
+    process.env[STORE_RECORDING_ENV] = '1';
+    process.env.SAS_REQUIRE_ISOLATED_HOME = '1';
+    for (const t of STORE_RECORDING_TOOLS) {
+      expect(storeRecordingToolRouted(t)).toBe(true);
+      expect(classifyToolForCore(t)).toEqual({ core: 'native', route: 'core' });
+    }
+    // gain and the level tool stay refused under the switch; choosing the input and metering are served (#575)
+    for (const t of ['input_set_gain', 'audio_set_input_gain', 'recording_get_input_level']) expect(classifyToolForCore(t).core).toBe('unsupported');
+  });
+});
+
+describe('the handlers', () => {
+  it('recording_start needs a core project and answers the session', async () => {
+    expect(await H.recording_start!({})).toMatchObject({ success: false, error: 'NO_PROJECT' });
+    setCurrentCoreProject(coreState());
+    expect(await H.recording_start!({})).toMatchObject({ success: true, changes: { sessionId: 'a'.repeat(32), sampleRate: 48_000 } });
+    expect(await H.recording_start!({ deviceId: 7 })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
+  });
+
+  it('recording_stop points at recording_attach, never dsl_sample_add', async () => {
+    const r = await H.recording_stop!({});
+    expect(r).toMatchObject({ success: true, changes: { sessionId: 'a'.repeat(32), chunks: 2, durationMs: 2000 } });
+    expect(JSON.stringify(r.nextSteps)).toContain('recording_attach');
+    expect(JSON.stringify(r)).not.toContain('dsl_sample_add');
+  });
+
+  it('recording_attach checks its params, then attaches the chunk', async () => {
+    expect(await H.recording_attach!({ sessionId: 'nope', chunkIndex: 1, trackId: TRACK })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
+    expect(await H.recording_attach!({ sessionId: SID, chunkIndex: 0, trackId: TRACK })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
+    expect(await H.recording_attach!({ sessionId: SID, chunkIndex: 1, trackId: 'x' })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
+    expect(await H.recording_attach!({ sessionId: SID, chunkIndex: 1, trackId: TRACK, startFrames: -1 })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
+    expect(mockStore.attach).toEqual([]);
+    const r = await H.recording_attach!({ sessionId: SID, chunkIndex: 2, trackId: TRACK, startFrames: 960 });
+    expect(r).toMatchObject({ success: true, changes: { clipId: 'c-1' } });
+    expect(mockStore.attach).toEqual([[expect.objectContaining({ sessionId: SID, chunkIndex: 2 }), TRACK, 960, false]]);
+  });
+
+  it('retire: the whole session, or a subset (retireChunks); discard is checked', async () => {
+    mockEngine.answer = (m) => ({ ok: true, data: { ok: true, complete: m === 'recStore.retireSession', kept: 1, discarded: 1 } });
+    expect(await H.recording_session_retire!({ sessionId: SID, discard: [0] })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
+    await H.recording_session_retire!({ sessionId: SID, discard: [2] });
+    await H.recording_session_retire!({ sessionId: SID, chunks: [1] });
+    expect(mockEngine.sent).toEqual([
+      { method: 'recStore.retireSession', params: { sid: SID, discard: [2] } },
+      { method: 'recStore.retireChunks', params: { sid: SID, chunks: [1], discard: [] } },
+    ]);
+  });
+
+  it('a store refusal keeps its code and why, with the way out', async () => {
+    mockEngine.answer = () => ({ ok: false, error: 'the store is full', errorCode: 'RECORDING_REFUSED', retryable: false, details: { why: 'storeFull' } });
+    const r = await H.recording_audio_delete!({ sessionId: SID });
+    expect(r).toMatchObject({ success: false, error: 'RECORDING_REFUSED', details: { why: 'storeFull' } });
+    expect(r.remediation?.fix).toContain('recording_session_retire');
+  });
+
+  it('reads and resolve are single calls with checked params', async () => {
+    await H.recording_store_status!({});
+    await H.recording_sessions!({});
+    await H.recording_sessions!({ sessionId: SID });
+    await H.recording_store_resolve!({ kind: 'acceptHashMismatch', sessionId: SID, chunkIndex: 1 });
+    expect(await H.recording_store_resolve!({ kind: 'adoptOrphan' })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
+    expect(mockEngine.sent.map((s) => [s.method, s.params])).toEqual([
+      ['recStore.status', {}],
+      ['recStore.inventory', {}],
+      ['recStore.readSession', { sid: SID }],
+      ['recStore.resolve', { kind: 'acceptHashMismatch', sid: SID, chunkIndex: 1 }],
+    ]);
+  });
+});

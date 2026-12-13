@@ -1,0 +1,137 @@
+/**
+ * Per-track state model shared by every generator panel built on the
+ * panel-core. Verbatim generalization of the synth panel's SynthTrackState
+ * (SynthGeneratorPanel.tsx:67–100) — field names, defaults, and semantics are
+ * frozen by the Phase-0 behavior pin.
+ *
+ * @since SDK 2.35.0
+ */
+
+import type {
+  PluginTrackHandle,
+  PluginTrackRuntimeState,
+  PluginMidiNote,
+} from '../types/plugin-sdk.types';
+import type { DrawerTab } from '../components/TrackDrawer';
+import type { GenerationStep } from './generation-progress';
+
+/** Internal track state combining handle + runtime state + prompt. */
+export interface GeneratorTrackState {
+  handle: PluginTrackHandle;
+  prompt: string;
+  role: string;
+  runtimeState: PluginTrackRuntimeState;
+  // Unified drawer state (fx / pick / edit / history tabs).
+  drawerOpen: boolean;
+  drawerTab: DrawerTab;
+  editorStage: boolean;
+  isGenerating: boolean;
+  error: string | null;
+  hasMidi: boolean;
+  generationProgress: number;
+  /**
+   * Live step of the in-flight generation turn (label + optional counts /
+   * bar floor), or null when idle. Transient render state: set by the core's
+   * generation wrapper, never persisted, and rebuilt-to-null by loadTracks —
+   * a scene switch can never show a stale label. @since SDK 3.11.0
+   */
+  generationStep: GenerationStep | null;
+  // Piano-roll edit state. `editNotes` is the live, editable copy of the
+  // track's MIDI (loaded lazily when the Edit tab is first opened, or seeded
+  // from a fresh generation). `editBars`/`editBpm` size the grid + the save
+  // span; `editBeatsPerBar` is the scene meter's QUARTER notes per bar
+  // (panelQuarterNotesPerBar — 4 in 4/4, fractional for odd /8 meters) and
+  // sizes the piano-roll's bar width. @since SDK 2.50.0
+  editNotes: PluginMidiNote[];
+  editBars: number;
+  editBpm: number;
+  editBeatsPerBar: number;
+  instrumentPluginId: string | null;
+  instrumentName: string | null;
+  instrumentMissing: boolean;
+  /**
+   * Per-track shuffle history: sound/preset names already handed back since
+   * the track was created OR since the history was reset (which happens
+   * automatically when the pool is exhausted — the family shuffle adapter
+   * reports "exhausted" and the core wipes the history and retries). Cycle
+   * pattern: cycle through everything before any repeat.
+   */
+  shuffleHistory: Set<string>;
+}
+
+/**
+ * Fresh track state with the panel defaults (the add-track literal at
+ * SynthGeneratorPanel.tsx:634–654). `overrides` lets loadTracks hydrate
+ * prompt/role/runtime/fx/etc. from fetched state in one construction.
+ */
+export function newTrackState(
+  handle: PluginTrackHandle,
+  overrides: Partial<Omit<GeneratorTrackState, 'handle'>> = {},
+): GeneratorTrackState {
+  return {
+    handle,
+    prompt: '',
+    role: '',
+    runtimeState: { id: handle.id, muted: false, solo: false, volume: 0.75, pan: 0 },
+    drawerOpen: false,
+    drawerTab: 'fx',
+    editorStage: false,
+    isGenerating: false,
+    error: null,
+    hasMidi: false,
+    generationProgress: 0,
+    generationStep: null,
+    editNotes: [],
+    editBars: 4,
+    editBpm: 120,
+    editBeatsPerBar: 4,
+    instrumentPluginId: handle.instrumentPluginId ?? null,
+    instrumentName: handle.instrumentName ?? null,
+    instrumentMissing: false,
+    shuffleHistory: new Set<string>(),
+    ...overrides,
+  };
+}
+
+/**
+ * Merge a freshly loaded track list with the previous in-memory one, keyed by
+ * the stable DB UUID. `loadTracks` rebuilds every row from engine/DB state
+ * (`newTrackState` → `editNotes: []`, `drawerOpen: false`), so two kinds of
+ * purely in-memory state must ride across the reload for tracks that survive:
+ *
+ * - the piano-roll edit buffer (`editNotes/editBars/editBpm/editBeatsPerBar`) —
+ *   `editLoadStartedRef` is a permanent "loaded once" latch, so wiping the
+ *   buffer would leave the Edit tab empty while the MIDI sits safe in the
+ *   engine + DB;
+ * - the drawer's view state (`drawerOpen/drawerTab/editorStage`) — a reload is
+ *   a DATA refresh, not a UI reset. Any agent mutation (e.g. an ephemeral
+ *   `scene_set_loop_range` from the chat agent) fires `onAfterAgentMutation`
+ *   → reload; the user's open piano roll must not slam shut.
+ *
+ * Everything else (runtime state, hasMidi, instrument, progress) comes fresh
+ * from `next`. Tracks absent from `prev` (new, or a scene switch that emptied
+ * `prev`) are returned as loaded. Pure; row order follows `next`.
+ *
+ * @since SDK 3.16.0
+ */
+export function carryTrackViewState(
+  prev: readonly GeneratorTrackState[],
+  next: readonly GeneratorTrackState[],
+): GeneratorTrackState[] {
+  const prevByDbId = new Map<string, GeneratorTrackState>(prev.map((p) => [p.handle.dbId, p]));
+  return next.map((ts): GeneratorTrackState => {
+    const carry = prevByDbId.get(ts.handle.dbId);
+    return carry
+      ? {
+          ...ts,
+          editNotes: carry.editNotes,
+          editBars: carry.editBars,
+          editBpm: carry.editBpm,
+          editBeatsPerBar: carry.editBeatsPerBar,
+          drawerOpen: carry.drawerOpen,
+          drawerTab: carry.drawerTab,
+          editorStage: carry.editorStage,
+        }
+      : ts;
+  });
+}

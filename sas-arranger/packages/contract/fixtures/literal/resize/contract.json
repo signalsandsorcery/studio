@@ -1,0 +1,85 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "f31b4118fd4a84e294e2c2ecbcf91b30d448fced03dff1911af64cd5a39de753",
+  "project_bpm": 120,
+  "sample_rate": 48000,
+  "generator": {
+    "name": "sas-local-arranger",
+    "version": "literal-1",
+    "seed": 0
+  },
+  "stem_refs": {
+    "t_b_kick": {
+      "content_hash": "3d8228a09d34bf7fcaae2dee7197fa16c618e2cc57803175a63b817bbb7cabd5",
+      "scene_id": "sc_b",
+      "track_id": "t_b_kick",
+      "role": "kick",
+      "family": null,
+      "name": "kick2",
+      "source_name": "kick2",
+      "bars": 8,
+      "time_signature": "4/4"
+    },
+    "t_b_lead": {
+      "content_hash": "f1d7b2a0ce859bd008a8bbba7496a27602eb9d116259de474f362795d7eeab1c",
+      "scene_id": "sc_b",
+      "track_id": "t_b_lead",
+      "role": "lead",
+      "family": null,
+      "name": "lead1",
+      "source_name": "lead1",
+      "bars": 8,
+      "time_signature": "4/4"
+    },
+    "t_b_chords": {
+      "content_hash": "21878b3b2ba970ae5c80fcaaaa0654c3839b518e287886b44476d28f94f91e3f",
+      "scene_id": "sc_b",
+      "track_id": "t_b_chords",
+      "role": "chords",
+      "family": null,
+      "name": "chord1",
+      "source_name": "chord1",
+      "bars": 8,
+      "time_signature": "4/4"
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "arr-resize:i1",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "scene_name": "chorus",
+      "section_handle": "B1",
+      "length_bars": 10,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_b_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_lead",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 5,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "enter_bar": 5,
+          "fade_in_beats": 0,
+          "source_offset_beats": 16
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {},
+    "master": {
+      "target_lufs_i": -14,
+      "limiter_ceiling_dbfs": -1
+    }
+  }
+}

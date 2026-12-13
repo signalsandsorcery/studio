@@ -1,0 +1,138 @@
+/**
+ * usePanelBus hook (docs/panel-bus.md §11): feature gate, scene-change
+ * reload with stale-scene guard, lazy FX-list load on picker open, and the
+ * mutate→reload convergence loop.
+ */
+
+import React from 'react';
+import { render, act, waitFor } from '@testing-library/react';
+import { usePanelBus, type UsePanelBusResult } from '../../../../../sas-plugin-sdk/src/hooks/usePanelBus';
+import type { PanelBusState, PluginHost } from '../../../../../sas-plugin-sdk/src/types/plugin-sdk.types';
+
+function busState(over: Partial<PanelBusState> = {}): PanelBusState {
+  return { engaged: true, volume: -3, muted: false, soloed: false, fx: [], ...over };
+}
+
+let latest: UsePanelBusResult;
+function Probe({ host, sceneId }: { host: PluginHost; sceneId: string | null }): React.ReactElement {
+  latest = usePanelBus(host, sceneId);
+  return <div />;
+}
+
+function makeHost(overrides: Partial<Record<string, unknown>> = {}): PluginHost {
+  return {
+    getPanelBusState: jest.fn(async () => busState()),
+    getAvailableFx: jest.fn(async () => [
+      { pluginId: 'comp-id', name: 'GlueComp', manufacturer: 'T', type: 'vst3', category: 'Effect' },
+    ]),
+    setPanelBusVolume: jest.fn(async () => undefined),
+    setPanelBusMute: jest.fn(async () => undefined),
+    ...overrides,
+  } as unknown as PluginHost;
+}
+
+describe('usePanelBus', () => {
+  it('is unsupported (and inert) on hosts without the bus surface', async () => {
+    const host = { } as unknown as PluginHost; // pre-2.36 host: no methods at all
+    render(<Probe host={host} sceneId="scene-1" />);
+    expect(latest.supported).toBe(false);
+    expect(latest.bus).toBeNull();
+  });
+
+  it('loads state for the active scene and reloads on scene change', async () => {
+    const getPanelBusState = jest.fn(async (sceneId: string) =>
+      busState({ volume: sceneId === 'scene-1' ? -1 : -9 })
+    );
+    const host = makeHost({ getPanelBusState });
+
+    const { rerender } = render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.bus?.volume).toBe(-1));
+
+    rerender(<Probe host={host} sceneId="scene-2" />);
+    await waitFor(() => expect(latest.bus?.volume).toBe(-9));
+    expect(getPanelBusState).toHaveBeenCalledWith('scene-2');
+  });
+
+  it('lazy-loads the FX list only when the picker opens', async () => {
+    const host = makeHost();
+    render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.bus).not.toBeNull());
+    expect(host.getAvailableFx).not.toHaveBeenCalled();
+
+    act(() => latest.setFxPickerOpen(true));
+    await waitFor(() => expect(latest.availableFx).toHaveLength(1));
+    expect(host.getAvailableFx).toHaveBeenCalledTimes(1);
+
+    // Re-open does not re-fetch (cached); refreshFx forces it. On a host
+    // without rescanAvailableFx (pre-2.40), refreshFx falls back to getAvailableFx.
+    act(() => latest.setFxPickerOpen(false));
+    act(() => latest.setFxPickerOpen(true));
+    await waitFor(() => expect(host.getAvailableFx).toHaveBeenCalledTimes(1));
+    act(() => latest.refreshFx());
+    await waitFor(() => expect(host.getAvailableFx).toHaveBeenCalledTimes(2));
+  });
+
+  it('refreshFx() prefers host.rescanAvailableFx (real re-scan) when available', async () => {
+    const rescanAvailableFx = jest.fn(async () => [
+      { pluginId: 'comp-id', name: 'GlueComp', manufacturer: 'T', type: 'vst3', category: 'Effect' },
+      { pluginId: 'knock-id', name: 'KNOCK', manufacturer: 'Plugins That Knock', type: 'vst3', category: 'Effect' },
+    ]);
+    const host = makeHost({ rescanAvailableFx });
+    render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.bus).not.toBeNull());
+
+    // First open reads the cached list (getAvailableFx), never a rescan.
+    act(() => latest.setFxPickerOpen(true));
+    await waitFor(() => expect(latest.availableFx).toHaveLength(1));
+    expect(rescanAvailableFx).not.toHaveBeenCalled();
+
+    // Refresh takes the real re-scan path, surfacing a newly found / recovered FX.
+    act(() => latest.refreshFx());
+    await waitFor(() => expect(latest.availableFx).toHaveLength(2));
+    expect(rescanAvailableFx).toHaveBeenCalledTimes(1);
+    expect(host.getAvailableFx).toHaveBeenCalledTimes(1); // only the initial cache read
+    expect(latest.availableFx.map((f) => f.name)).toContain('KNOCK');
+  });
+
+  it('mutations call the host then re-read state (convergence loop)', async () => {
+    const states = [busState({ volume: 0 }), busState({ volume: -6 })];
+    const getPanelBusState = jest.fn(async () => states.shift() ?? busState({ volume: -6 }));
+    const host = makeHost({ getPanelBusState });
+
+    render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.bus?.volume).toBe(0));
+
+    act(() => latest.onVolumeChange(-6));
+    await waitFor(() => expect(latest.bus?.volume).toBe(-6));
+    expect(host.setPanelBusVolume).toHaveBeenCalledWith('scene-1', -6);
+  });
+
+  it('polls bus output levels only while engaged', async () => {
+    const getPanelBusLevels = jest.fn(async () => ({ leftDb: -6, rightDb: -9, clipped: false }));
+    const host = makeHost({ getPanelBusLevels });
+    render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.levels).toEqual({ leftDb: -6, rightDb: -9, clipped: false }));
+    expect(getPanelBusLevels).toHaveBeenCalledWith('scene-1');
+  });
+
+  it('keeps levels null for a disengaged bus (no polling)', async () => {
+    const getPanelBusLevels = jest.fn(async () => ({ leftDb: -6, rightDb: -9, clipped: false }));
+    const host = makeHost({
+      getPanelBusState: jest.fn(async () => busState({ engaged: false })),
+      getPanelBusLevels,
+    });
+    render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.bus?.engaged).toBe(false));
+    expect(latest.levels).toBeNull();
+    expect(getPanelBusLevels).not.toHaveBeenCalled();
+  });
+
+  it('mute toggle flips against current state', async () => {
+    const host = makeHost({ getPanelBusState: jest.fn(async () => busState({ muted: true })) });
+    render(<Probe host={host} sceneId="scene-1" />);
+    await waitFor(() => expect(latest.bus?.muted).toBe(true));
+
+    act(() => latest.onMuteToggle());
+    await waitFor(() => expect(host.setPanelBusMute).toHaveBeenCalledWith('scene-1', false));
+  });
+});

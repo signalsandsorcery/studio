@@ -1,0 +1,253 @@
+/**
+ * @jest-environment node
+ *
+ * S-639 B3 (D-499 headless parity): a synth track's Surge XT preset on a core project, through the registry, each
+ * step the owning panel's routed host method (recorded): dsl_shuffle_preset → shufflePreset (the previous name read
+ * from the panel's data), dsl_set_preset → (loadSynthPlugin when the track has no instrument) setPluginState then the
+ * name into the panel's data; another instrument is refused; dsl_list_presets runs as it is. The legacy replies, one
+ * plan group per call; never the music DB, the sound history or the legacy engine (D-452, D-488).
+ */
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+jest.mock('../../../../audio-engine/engine-client', () => ({
+  getSharedEngine: jest.fn(async () => {
+    throw new Error('the legacy engine was called on a core project');
+  }),
+  onSharedEngineEvent: jest.fn(() => () => undefined),
+}));
+jest.mock('../../../../music-engine/services/project-binding-service', () => ({
+  projectBindingService: { getCurrentProject: jest.fn(() => null), listScenesInCurrentProject: jest.fn(() => []) },
+}));
+const mockUserData: { dir: string } = { dir: '/nonexistent' };
+jest.mock('../../../../shared/paths', () => {
+  const actual = jest.requireActual('../../../../shared/paths') as Record<string, unknown>;
+  return { ...actual, getConsistentUserDataPath: () => mockUserData.dir };
+});
+jest.mock('electron', () => ({
+  ipcMain: { handle: jest.fn(), on: jest.fn() },
+  BrowserWindow: { getAllWindows: () => [] },
+  app: { getPath: () => mockUserData.dir, getVersion: () => '0.0.0-test', getName: () => 'sas-test', isPackaged: false, getAppPath: () => '/nonexistent' },
+}));
+/** The panel door: every host call the tools make, and what it answers (an Error: the host's refusal). */
+const mockHost: { calls: Array<{ pluginId: string; method: string; args: unknown[] }>; groups: Array<string | undefined>; answer: (method: string, args: unknown[]) => unknown } = {
+  calls: [],
+  groups: [],
+  answer: () => undefined,
+};
+jest.mock('../../../ipc-plugin-host', () => ({
+  invokePluginHostMethod: async (pluginId: string, method: string, args: unknown[]): Promise<unknown> => {
+    mockHost.calls.push({ pluginId, method, args });
+    const { currentCoreWrite } = jest.requireActual('../../../services/core-write-context') as typeof import('../../../services/core-write-context');
+    mockHost.groups.push(currentCoreWrite()?.group);
+    const a = mockHost.answer(method, args);
+    if (a instanceof Error) throw a;
+    return a;
+  },
+}));
+/** The core's scan list (plugin-scan-cache.ts): the name → id the C++ engine's load-by-name looked up. */
+jest.mock('../../../services/plugin-scan-cache', () => ({
+  pluginScanCache: { getAvailableFx: async (): Promise<Array<{ pluginId: string; name: string }>> => [{ pluginId: 'VST3-Warm Room-1a2b3c4d-5e6f7a8b', name: 'Warm Room' }] },
+}));
+const mockPreset: { byCategory: Record<string, string | null> } = { byCategory: {} };
+jest.mock('../../rack-operations', () => ({
+  getRandomPresetFromCategory: async (c: string): Promise<string | null> => mockPreset.byCategory[c] ?? null,
+}));
+
+/** The machine's Surge XT preset library (engine-preset-service.ts). */
+const mockLibrary: Record<string, Record<string, string>> = {};
+jest.mock('../../../../music-engine/services/engine-preset-service', () => ({
+  EnginePresetService: jest.fn().mockImplementation(() => ({
+    getCategories: async (): Promise<string[]> => Object.keys(mockLibrary),
+    getPresetsForCategory: async (c: string): Promise<string[]> => Object.keys(mockLibrary[c] ?? {}),
+    getPreset: async (c: string, n: string): Promise<{ name: string; category: string; state: string } | null> =>
+      mockLibrary[c]?.[n] !== undefined ? { name: n, category: c, state: mockLibrary[c][n] } : null,
+  })),
+}));
+/** What each track's instrument is (core-plugin-hosting.ts coreTrackInstrumentKind; its own suite tests the read). */
+const mockInstrument: Record<string, { kind: 'surge' } | { kind: 'none' } | { kind: 'other'; name: string }> = {};
+jest.mock('../../../services/core-plugin-hosting', () => ({
+  ...(jest.requireActual('../../../services/core-plugin-hosting') as Record<string, unknown>),
+  coreTrackInstrumentKind: async (id: string): Promise<unknown> => mockInstrument[id] ?? { kind: 'surge' },
+}));
+
+import type { OperationResult, ToolDefinition } from '../../../../shared/types/tool-registry.types';
+import { PluginError } from '../../../../shared/types/plugin-sdk.types';
+import { ToolRegistry } from '../../../services/tool-registry';
+import { IntentLog } from '../../../services/intent-log';
+import { JobManager } from '../../../services/job-manager';
+import { installFakeCore, uninstallFakeCore, FakeCore } from '../../../services/__tests__/fixtures/core-s4-fake-core';
+import { IDS } from '../../../services/__tests__/fixtures/core-s3-transcripts';
+import { CORE_ROUTED_TOOLS, classifyToolForCore } from '../../tool-core-classification';
+
+type Json = Record<string, unknown>;
+const SYNTH = '@signalsandsorcery/synth-generator';
+const BASS = '@signalsandsorcery/bass-generator';
+
+class OwnedFake extends FakeCore {
+  own(trackId: string, pluginId: string): void {
+    const t = this.track(trackId);
+    if (!t) throw new Error(`no track ${trackId}`);
+    (t.track as Json).meta = { 'app.owner': pluginId };
+  }
+}
+
+const registry = ToolRegistry.getInstance();
+let dir: string;
+
+function registerTools(): void {
+  registry.clear();
+  for (const name of CORE_ROUTED_TOOLS) {
+    const def: ToolDefinition = {
+      name,
+      description: name,
+      inputSchema: { type: 'object', properties: {}, required: [] },
+      handler: async (): Promise<OperationResult> => {
+        throw new Error(`the legacy handler of ${name} ran on a core project`);
+      },
+    };
+    registry.register(def);
+  }
+}
+
+const run = (name: string, params: Json = {}): Promise<OperationResult> => registry.execute(name, params, { provenance: 'agent' });
+
+async function job(r: OperationResult): Promise<OperationResult> {
+  const jobId = (r.changes as { jobId?: string } | undefined)?.jobId;
+  if (!jobId) throw new Error(`no job: ${JSON.stringify(r)}`);
+  for (let i = 0; i < 400; i++) {
+    const j = JobManager.getInstance().getJob(jobId);
+    if (j?.status === 'completed') return j.result as OperationResult;
+    if (j?.status === 'failed') return { success: false, action: 'job', message: String(j.error), error: String(j.error) };
+    await new Promise((res) => setTimeout(res, 5));
+  }
+  throw new Error('the job did not finish');
+}
+
+beforeEach(() => {
+  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  jest.spyOn(console, 'log').mockImplementation(() => undefined);
+  IntentLog.resetForTests();
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 's639-b3-'));
+  mockUserData.dir = dir;
+  const fake = new OwnedFake();
+  fake.own(IDS.lead, SYNTH);
+  fake.own(IDS.bass, BASS);
+  installFakeCore(fake);
+  mockHost.calls = [];
+  mockHost.groups = [];
+  mockHost.answer = () => undefined;
+  for (const k of Object.keys(mockLibrary)) delete mockLibrary[k];
+  Object.assign(mockLibrary, { 'Leads-Mid': { 'Warm Keys': 'STATE-WARM', 'Warm Lead': 'STATE-WARMLEAD' }, Keys: { 'Warm Keys': 'STATE-WARM-K', Glass: 'STATE-GLASS' } });
+  for (const k of Object.keys(mockInstrument)) delete mockInstrument[k];
+  mockPreset.byCategory = {};
+  registerTools();
+});
+
+afterEach(() => {
+  uninstallFakeCore();
+  registry.clear();
+  fs.rmSync(dir, { recursive: true, force: true });
+  jest.restoreAllMocks();
+});
+
+describe('the ledger', () => {
+  it('routes the two preset writes; the library listing runs as it is', () => {
+    for (const t of ['dsl_shuffle_preset', 'dsl_set_preset']) expect([t, classifyToolForCore(t)]).toEqual([t, { core: 'native', route: 'core' }]);
+    expect(classifyToolForCore('dsl_list_presets')).toEqual({ core: 'native', route: 'as-is', why: 'machine' });
+  });
+});
+
+describe('dsl_shuffle_preset', () => {
+  it("is the panel's shuffle, excluding the panel's current preset; the legacy reply", async () => {
+    mockHost.answer = (m) => (m === 'getSceneData' ? 'Old Lead' : m === 'shufflePreset' ? { presetName: 'Glass', presetCategory: 'leads-mid' } : undefined);
+    const r = await job(await run('dsl_shuffle_preset', { track: IDS.lead }));
+    expect(r).toMatchObject({
+      success: true,
+      action: 'shuffle_preset',
+      message: 'Shuffled preset on "Synth Lead" → Glass (leads-mid)',
+      changes: { track: 'Synth Lead', trackId: IDS.lead, presetName: 'Glass', presetCategory: 'leads-mid', previousPresetName: 'Old Lead' },
+    });
+    expect(mockHost.calls.map((c) => [c.pluginId, c.method, ...c.args])).toEqual([
+      [SYNTH, 'getSceneData', IDS.verse, `track:${IDS.lead}:presetName`],
+      [SYNTH, 'shufflePreset', IDS.lead, ['Old Lead']],
+    ]);
+  });
+
+  it("a host refusal is the job's failure in its words; a track no panel owns is refused before any job", async () => {
+    mockHost.answer = (m) => (m === 'shufflePreset' ? new PluginError('INCOMPATIBLE', 'Preset shuffle applies to the default Surge XT synth.') : null);
+    const r = await job(await run('dsl_shuffle_preset', { track: IDS.bass }));
+    expect(r.success).toBe(false);
+    expect(String(r.message)).toMatch(/Failed to shuffle preset: .*default Surge XT synth/);
+    mockHost.calls = [];
+    const n = await run('dsl_shuffle_preset', { track: IDS.lead2 });
+    expect(n.success).toBe(false);
+    expect(mockHost.calls).toEqual([]);
+  });
+});
+
+describe('dsl_set_preset', () => {
+  it('applies the named preset with setPluginState, keeps its name in the panel data, all in ONE plan group', async () => {
+    mockHost.answer = (m) => (m === 'getSceneData' ? null : undefined);
+    const r = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'glass' }));
+    expect(r).toMatchObject({
+      success: true,
+      action: 'set_preset',
+      message: 'Set preset on "Synth Lead" → Glass (Keys)',
+      changes: { track: 'Synth Lead', trackId: IDS.lead, presetName: 'Glass', presetCategory: 'Keys' },
+    });
+    expect(mockHost.calls.map((c) => [c.method, ...c.args])).toEqual([
+      ['getSceneData', IDS.verse, `track:${IDS.lead}:presetName`],
+      ['setPluginState', IDS.lead, 0, 'STATE-GLASS'],
+      ['setSceneData', IDS.verse, `track:${IDS.lead}:presetName`, 'Glass'],
+      ['setSceneData', IDS.verse, `track:${IDS.lead}:presetCategory`, 'Keys'],
+    ]);
+    expect(mockHost.groups[0]).toMatch(/^plan:/);
+    expect(new Set(mockHost.groups).size).toBe(1);
+  });
+
+  it('loads Surge XT first on a track with no instrument; refuses another instrument and changes nothing', async () => {
+    mockInstrument[IDS.lead] = { kind: 'none' };
+    const r = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Warm Lead' }));
+    expect(r.success).toBe(true);
+    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setPluginState', 'setSceneData', 'setSceneData']);
+    expect(mockHost.calls[1].args).toEqual([IDS.lead, 'Surge XT']);
+    // the four host writes (load, state, name, category) are ONE plan group: one undo step (red team B3 NIT)
+    const writes = mockHost.calls.map((c, i) => [c.method, mockHost.groups[i]] as const).filter(([m]) => m !== 'getSceneData');
+    expect(writes.map(([m]) => m)).toEqual(['loadSynthPlugin', 'setPluginState', 'setSceneData', 'setSceneData']);
+    expect(writes[0][1]).toMatch(/^plan:/);
+    expect(new Set(writes.map(([, g]) => g)).size).toBe(1);
+    mockHost.calls = [];
+    mockHost.groups = [];
+    mockInstrument[IDS.bass] = { kind: 'other', name: 'TAL-BassLine-101' };
+    const o = await job(await run('dsl_set_preset', { track: IDS.bass, preset: 'Glass' }));
+    expect(o.success).toBe(false);
+    expect(String(o.message)).toMatch(/plays "TAL-BassLine-101".*nothing was changed/);
+    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData']);
+  });
+
+  it('Surge XT loaded but its state refused: the reply says the load happened (red team B3 NIT)', async () => {
+    mockInstrument[IDS.lead] = { kind: 'none' };
+    mockHost.answer = (m) => (m === 'setPluginState' ? new PluginError('ENGINE_ERROR', 'the new engine could not read this state.') : null);
+    const r = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Glass' }));
+    expect(String(r.message)).toMatch(/Surge XT was loaded on "Synth Lead"; its preset was not applied: .*could not read this state\.$/);
+    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'loadSynthPlugin', 'setPluginState']);
+  });
+
+  it("the legacy selection replies: not found (with the list pointer), ambiguous (the options), an engine refusal", async () => {
+    const nf = await run('dsl_set_preset', { track: IDS.lead, preset: 'Nope' });
+    expect(nf).toMatchObject({ success: false, message: "Preset not found: 'Nope'", error: 'Preset not found', changes: { availableCategories: ['Leads-Mid', 'Keys'] } });
+    const amb = await run('dsl_set_preset', { track: IDS.lead, preset: 'warm keys' });
+    expect(amb).toMatchObject({ success: false, error: 'Clarification required', changes: { candidates: [{ name: 'Warm Keys', category: 'Leads-Mid' }, { name: 'Warm Keys', category: 'Keys' }] } });
+    const cat = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Warm Keys', category: 'keys' }));
+    expect(cat).toMatchObject({ success: true, changes: { presetName: 'Warm Keys', presetCategory: 'Keys' } });
+    expect(mockHost.calls.find((c) => c.method === 'setPluginState')?.args).toEqual([IDS.lead, 0, 'STATE-WARM-K']);
+    mockHost.calls = [];
+    mockHost.answer = (m) => (m === 'setPluginState' ? new PluginError('ENGINE_ERROR', 'the new engine could not read this state') : null);
+    const bad = await job(await run('dsl_set_preset', { track: IDS.lead, preset: 'Glass' }));
+    expect(String(bad.message)).toMatch(/Surge XT rejected the preset state for "Synth Lead": .*could not read/);
+    expect(mockHost.calls.map((c) => c.method)).toEqual(['getSceneData', 'setPluginState']);
+  });
+});

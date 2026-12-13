@@ -1,0 +1,63 @@
+{
+ "algorithm": "sha256",
+ "tracks": [
+  {
+   "plugins": [
+    {
+     "applyVerdict": {
+      "appliedBytes": 4891,
+      "applyId": 1,
+      "basis": "digest",
+      "liveBytes": 4891,
+      "state": "verified",
+      "waitedMs": 1001.7962909936905
+     },
+     "applyVerified": true,
+     "bytes": 4891,
+     "digest": "bfdfcf0bc30a3e8517cf6df72c938ed67ca82b244ae9fb88c73fae9f8efa9319",
+     "enabled": true,
+     "fullDigest": "bcfe6c5c8888c5337a10ef41fb21a18115dcc71c470149715026ad85236d89b3",
+     "host": {
+      "automated": {
+       "dry": false,
+       "wet": false
+      },
+      "dry": 0.0,
+      "wet": 1.0
+     },
+     "hosting": "sandbox",
+     "index": 0,
+     "name": "TDR Nova",
+     "pluginId": "1020",
+     "rawDigest": "00375c33c88a0366e1e160b62ce35c9b71b37b73389d3b96f43f8a0518ce4d85",
+     "source": "live",
+     "type": "vst",
+     "untouched": true
+    },
+    {
+     "bytes": 88,
+     "digest": "08a250a86700bd196dc6c9a230d214aba0ea9d0933c1fb854d5044e6b90da036",
+     "enabled": true,
+     "hosting": "built-in",
+     "index": 1,
+     "name": "Level Meter",
+     "pluginId": "1019",
+     "source": "live",
+     "type": "level"
+    },
+    {
+     "bytes": 148,
+     "digest": "1aeeb20ac8ae30c947468b4f543a027ca127b5ad46dbbf1c7ae0d67f6b4f0bc5",
+     "enabled": true,
+     "hosting": "built-in",
+     "index": 2,
+     "name": "Volume & Pan Plugin",
+     "pluginId": "1018",
+     "source": "live",
+     "type": "volume"
+    }
+   ],
+   "trackId": "1017"
+  }
+ ]
+}

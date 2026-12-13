@@ -1,0 +1,74 @@
+{
+ "algorithm": "sha256",
+ "tracks": [
+  {
+   "plugins": [
+    {
+     "bytes": 508,
+     "digest": "4c99c156dbec693cec4c4e0fbb90f0eeff61ce6560eb2afad929dcee49fc8f2b",
+     "enabled": true,
+     "hosting": "built-in",
+     "index": 0,
+     "name": "Sampler",
+     "pluginId": "1020",
+     "source": "live",
+     "type": "sampler"
+    },
+    {
+     "bytes": 88,
+     "digest": "08a250a86700bd196dc6c9a230d214aba0ea9d0933c1fb854d5044e6b90da036",
+     "enabled": true,
+     "hosting": "built-in",
+     "index": 1,
+     "name": "Level Meter",
+     "pluginId": "1019",
+     "source": "live",
+     "type": "level"
+    },
+    {
+     "applyVerdict": {
+      "appliedBytes": 12229,
+      "applyId": 1,
+      "basis": "size",
+      "liveBytes": 12451,
+      "state": "verified",
+      "waitedMs": 401.4499160051346
+     },
+     "applyVerified": true,
+     "bytes": 12229,
+     "digest": "0f2341709e2597811e86e829e28c356bb4f371cd82a52298e263d6ffe994e300",
+     "enabled": true,
+     "fullDigest": "b5de9bea0c8f917796a2882f2f3c037a32b946f1ca53dace8e07601f133f4876",
+     "host": {
+      "automated": {
+       "dry": false,
+       "wet": false
+      },
+      "dry": 0.0,
+      "wet": 1.0
+     },
+     "hosting": "sandbox",
+     "index": 2,
+     "name": "Rift",
+     "pluginId": "1022",
+     "rawDigest": "8439acabdebb79313772c608746892ee14c76fb8d9ff2d5084b8d444f10c844b",
+     "source": "live",
+     "type": "vst",
+     "untouched": true
+    },
+    {
+     "bytes": 148,
+     "digest": "1aeeb20ac8ae30c947468b4f543a027ca127b5ad46dbbf1c7ae0d67f6b4f0bc5",
+     "enabled": true,
+     "hosting": "built-in",
+     "index": 3,
+     "name": "Volume & Pan Plugin",
+     "pluginId": "1018",
+     "source": "live",
+     "type": "volume"
+    }
+   ],
+   "trackId": "1017"
+  }
+ ]
+}

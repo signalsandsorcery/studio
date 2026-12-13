@@ -1,0 +1,1122 @@
+{
+  "fixture": "s078-edges",
+  "bpm": 113,
+  "sample_rate": 44100,
+  "total_frames": 772725,
+  "blocks": [
+    {
+      "block_id": "blk_a",
+      "start_frame": 0,
+      "length_frames": 374655,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 11708,
+              "gain": 0.098017
+            },
+            {
+              "frame": 23416,
+              "gain": 0.19509
+            },
+            {
+              "frame": 35124,
+              "gain": 0.290285
+            },
+            {
+              "frame": 46832,
+              "gain": 0.382683
+            },
+            {
+              "frame": 58540,
+              "gain": 0.471397
+            },
+            {
+              "frame": 70248,
+              "gain": 0.55557
+            },
+            {
+              "frame": 81956,
+              "gain": 0.634393
+            },
+            {
+              "frame": 93664,
+              "gain": 0.707107
+            },
+            {
+              "frame": 105371,
+              "gain": 0.77301
+            },
+            {
+              "frame": 117079,
+              "gain": 0.83147
+            },
+            {
+              "frame": 128787,
+              "gain": 0.881921
+            },
+            {
+              "frame": 140495,
+              "gain": 0.92388
+            },
+            {
+              "frame": 152203,
+              "gain": 0.95694
+            },
+            {
+              "frame": 163911,
+              "gain": 0.980785
+            },
+            {
+              "frame": 175619,
+              "gain": 0.995185
+            },
+            {
+              "frame": 187327,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 93664,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 11708,
+              "gain": 0.098017
+            },
+            {
+              "frame": 23416,
+              "gain": 0.19509
+            },
+            {
+              "frame": 35124,
+              "gain": 0.290285
+            },
+            {
+              "frame": 46832,
+              "gain": 0.382683
+            },
+            {
+              "frame": 58540,
+              "gain": 0.471397
+            },
+            {
+              "frame": 70248,
+              "gain": 0.55557
+            },
+            {
+              "frame": 81956,
+              "gain": 0.634393
+            },
+            {
+              "frame": 93664,
+              "gain": 0.707107
+            },
+            {
+              "frame": 105371,
+              "gain": 0.77301
+            },
+            {
+              "frame": 117079,
+              "gain": 0.83147
+            },
+            {
+              "frame": 128787,
+              "gain": 0.881921
+            },
+            {
+              "frame": 140495,
+              "gain": 0.92388
+            },
+            {
+              "frame": 152203,
+              "gain": 0.95694
+            },
+            {
+              "frame": 163911,
+              "gain": 0.980785
+            },
+            {
+              "frame": 175619,
+              "gain": 0.995185
+            },
+            {
+              "frame": 187327,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 187327,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 280991,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 0.794328,
+          "envelope": [
+            {
+              "frame": 140495,
+              "gain": 1.0
+            },
+            {
+              "frame": 155130,
+              "gain": 0.995185
+            },
+            {
+              "frame": 169765,
+              "gain": 0.980785
+            },
+            {
+              "frame": 184400,
+              "gain": 0.95694
+            },
+            {
+              "frame": 199035,
+              "gain": 0.92388
+            },
+            {
+              "frame": 213670,
+              "gain": 0.881921
+            },
+            {
+              "frame": 228305,
+              "gain": 0.83147
+            },
+            {
+              "frame": 242940,
+              "gain": 0.77301
+            },
+            {
+              "frame": 257575,
+              "gain": 0.707107
+            },
+            {
+              "frame": 272209,
+              "gain": 0.634393
+            },
+            {
+              "frame": 286844,
+              "gain": 0.55557
+            },
+            {
+              "frame": 301479,
+              "gain": 0.471397
+            },
+            {
+              "frame": 316114,
+              "gain": 0.382683
+            },
+            {
+              "frame": 330749,
+              "gain": 0.290285
+            },
+            {
+              "frame": 345384,
+              "gain": 0.19509
+            },
+            {
+              "frame": 360019,
+              "gain": 0.098017
+            },
+            {
+              "frame": 374654,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 187327,
+          "gain": 0.794328,
+          "envelope": [
+            {
+              "frame": 140495,
+              "gain": 1.0
+            },
+            {
+              "frame": 155130,
+              "gain": 0.995185
+            },
+            {
+              "frame": 169765,
+              "gain": 0.980785
+            },
+            {
+              "frame": 184400,
+              "gain": 0.95694
+            },
+            {
+              "frame": 199035,
+              "gain": 0.92388
+            },
+            {
+              "frame": 213670,
+              "gain": 0.881921
+            },
+            {
+              "frame": 228305,
+              "gain": 0.83147
+            },
+            {
+              "frame": 242940,
+              "gain": 0.77301
+            },
+            {
+              "frame": 257575,
+              "gain": 0.707107
+            },
+            {
+              "frame": 272209,
+              "gain": 0.634393
+            },
+            {
+              "frame": 286844,
+              "gain": 0.55557
+            },
+            {
+              "frame": 301479,
+              "gain": 0.471397
+            },
+            {
+              "frame": 316114,
+              "gain": 0.382683
+            },
+            {
+              "frame": 330749,
+              "gain": 0.290285
+            },
+            {
+              "frame": 345384,
+              "gain": 0.19509
+            },
+            {
+              "frame": 360019,
+              "gain": 0.098017
+            },
+            {
+              "frame": 374654,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 93664,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 93664,
+              "gain": 0.0
+            },
+            {
+              "frame": 96591,
+              "gain": 0.098017
+            },
+            {
+              "frame": 99518,
+              "gain": 0.19509
+            },
+            {
+              "frame": 102445,
+              "gain": 0.290285
+            },
+            {
+              "frame": 105372,
+              "gain": 0.382683
+            },
+            {
+              "frame": 108299,
+              "gain": 0.471397
+            },
+            {
+              "frame": 111226,
+              "gain": 0.55557
+            },
+            {
+              "frame": 114153,
+              "gain": 0.634393
+            },
+            {
+              "frame": 117080,
+              "gain": 0.707107
+            },
+            {
+              "frame": 120007,
+              "gain": 0.77301
+            },
+            {
+              "frame": 122934,
+              "gain": 0.83147
+            },
+            {
+              "frame": 125861,
+              "gain": 0.881921
+            },
+            {
+              "frame": 128788,
+              "gain": 0.92388
+            },
+            {
+              "frame": 131715,
+              "gain": 0.95694
+            },
+            {
+              "frame": 134642,
+              "gain": 0.980785
+            },
+            {
+              "frame": 137569,
+              "gain": 0.995185
+            },
+            {
+              "frame": 140495,
+              "gain": 1.0
+            },
+            {
+              "frame": 149276,
+              "gain": 0.995185
+            },
+            {
+              "frame": 158057,
+              "gain": 0.980785
+            },
+            {
+              "frame": 166838,
+              "gain": 0.95694
+            },
+            {
+              "frame": 175619,
+              "gain": 0.92388
+            },
+            {
+              "frame": 184400,
+              "gain": 0.881921
+            },
+            {
+              "frame": 193181,
+              "gain": 0.83147
+            },
+            {
+              "frame": 201962,
+              "gain": 0.77301
+            },
+            {
+              "frame": 210743,
+              "gain": 0.707107
+            },
+            {
+              "frame": 219524,
+              "gain": 0.634393
+            },
+            {
+              "frame": 228305,
+              "gain": 0.55557
+            },
+            {
+              "frame": 237086,
+              "gain": 0.471397
+            },
+            {
+              "frame": 245867,
+              "gain": 0.382683
+            },
+            {
+              "frame": 254648,
+              "gain": 0.290285
+            },
+            {
+              "frame": 263429,
+              "gain": 0.19509
+            },
+            {
+              "frame": 272210,
+              "gain": 0.098017
+            },
+            {
+              "frame": 280991,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 187327,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 140495,
+              "gain": 1.0
+            },
+            {
+              "frame": 149276,
+              "gain": 0.995185
+            },
+            {
+              "frame": 158057,
+              "gain": 0.980785
+            },
+            {
+              "frame": 166838,
+              "gain": 0.95694
+            },
+            {
+              "frame": 175619,
+              "gain": 0.92388
+            },
+            {
+              "frame": 184400,
+              "gain": 0.881921
+            },
+            {
+              "frame": 193181,
+              "gain": 0.83147
+            },
+            {
+              "frame": 201962,
+              "gain": 0.77301
+            },
+            {
+              "frame": 210743,
+              "gain": 0.707107
+            },
+            {
+              "frame": 219524,
+              "gain": 0.634393
+            },
+            {
+              "frame": 228305,
+              "gain": 0.55557
+            },
+            {
+              "frame": 237086,
+              "gain": 0.471397
+            },
+            {
+              "frame": 245867,
+              "gain": 0.382683
+            },
+            {
+              "frame": 254648,
+              "gain": 0.290285
+            },
+            {
+              "frame": 263429,
+              "gain": 0.19509
+            },
+            {
+              "frame": 272210,
+              "gain": 0.098017
+            },
+            {
+              "frame": 280991,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "blk_b",
+      "start_frame": 374655,
+      "length_frames": 187327,
+      "inputs": [
+        {
+          "kind": "blend",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 93664,
+          "gain": 0.69375,
+          "envelope": [
+            {
+              "frame": 93664,
+              "gain": 0.0
+            },
+            {
+              "frame": 93885,
+              "gain": 1.0
+            },
+            {
+              "frame": 105151,
+              "gain": 1.0
+            },
+            {
+              "frame": 105372,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 105372,
+          "gain": 0.7375,
+          "envelope": [
+            {
+              "frame": 105372,
+              "gain": 0.0
+            },
+            {
+              "frame": 105593,
+              "gain": 1.0
+            },
+            {
+              "frame": 116859,
+              "gain": 1.0
+            },
+            {
+              "frame": 117080,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 117080,
+          "gain": 0.78125,
+          "envelope": [
+            {
+              "frame": 117080,
+              "gain": 0.0
+            },
+            {
+              "frame": 117301,
+              "gain": 1.0
+            },
+            {
+              "frame": 128567,
+              "gain": 1.0
+            },
+            {
+              "frame": 128788,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 128788,
+          "gain": 0.825,
+          "envelope": [
+            {
+              "frame": 128788,
+              "gain": 0.0
+            },
+            {
+              "frame": 129009,
+              "gain": 1.0
+            },
+            {
+              "frame": 140275,
+              "gain": 1.0
+            },
+            {
+              "frame": 140496,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 140496,
+          "gain": 0.86875,
+          "envelope": [
+            {
+              "frame": 140496,
+              "gain": 0.0
+            },
+            {
+              "frame": 140717,
+              "gain": 1.0
+            },
+            {
+              "frame": 151983,
+              "gain": 1.0
+            },
+            {
+              "frame": 152204,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 152204,
+          "gain": 0.9125,
+          "envelope": [
+            {
+              "frame": 152204,
+              "gain": 0.0
+            },
+            {
+              "frame": 152425,
+              "gain": 1.0
+            },
+            {
+              "frame": 163691,
+              "gain": 1.0
+            },
+            {
+              "frame": 163912,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 163912,
+          "gain": 0.95625,
+          "envelope": [
+            {
+              "frame": 163912,
+              "gain": 0.0
+            },
+            {
+              "frame": 164133,
+              "gain": 1.0
+            },
+            {
+              "frame": 175399,
+              "gain": 1.0
+            },
+            {
+              "frame": 175620,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 175620,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 175620,
+              "gain": 0.0
+            },
+            {
+              "frame": 175841,
+              "gain": 1.0
+            },
+            {
+              "frame": 187107,
+              "gain": 1.0
+            },
+            {
+              "frame": 187328,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "blend",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "blend",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": 2.0,
+          "offset_frames": 93664,
+          "gain": 1.0
+        },
+        {
+          "kind": "blend",
+          "stem_ref": "pad",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 0.794328,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 1.0
+            },
+            {
+              "frame": 11708,
+              "gain": 0.995185
+            },
+            {
+              "frame": 23416,
+              "gain": 0.980785
+            },
+            {
+              "frame": 35124,
+              "gain": 0.95694
+            },
+            {
+              "frame": 46832,
+              "gain": 0.92388
+            },
+            {
+              "frame": 58540,
+              "gain": 0.881921
+            },
+            {
+              "frame": 70248,
+              "gain": 0.83147
+            },
+            {
+              "frame": 81956,
+              "gain": 0.77301
+            },
+            {
+              "frame": 93664,
+              "gain": 0.707107
+            },
+            {
+              "frame": 105371,
+              "gain": 0.634393
+            },
+            {
+              "frame": 117079,
+              "gain": 0.55557
+            },
+            {
+              "frame": 128787,
+              "gain": 0.471397
+            },
+            {
+              "frame": 140495,
+              "gain": 0.382683
+            },
+            {
+              "frame": 152203,
+              "gain": 0.290285
+            },
+            {
+              "frame": 163911,
+              "gain": 0.19509
+            },
+            {
+              "frame": 175619,
+              "gain": 0.098017
+            },
+            {
+              "frame": 187327,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "blk_c",
+      "start_frame": 561982,
+      "length_frames": 210743,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 10245,
+              "gain": 0.098017
+            },
+            {
+              "frame": 20489,
+              "gain": 0.19509
+            },
+            {
+              "frame": 30734,
+              "gain": 0.290285
+            },
+            {
+              "frame": 40978,
+              "gain": 0.382683
+            },
+            {
+              "frame": 51223,
+              "gain": 0.471397
+            },
+            {
+              "frame": 61467,
+              "gain": 0.55557
+            },
+            {
+              "frame": 71712,
+              "gain": 0.634393
+            },
+            {
+              "frame": 81956,
+              "gain": 0.707107
+            },
+            {
+              "frame": 92201,
+              "gain": 0.77301
+            },
+            {
+              "frame": 102445,
+              "gain": 0.83147
+            },
+            {
+              "frame": 112690,
+              "gain": 0.881921
+            },
+            {
+              "frame": 122934,
+              "gain": 0.92388
+            },
+            {
+              "frame": 133179,
+              "gain": 0.95694
+            },
+            {
+              "frame": 143423,
+              "gain": 0.980785
+            },
+            {
+              "frame": 153668,
+              "gain": 0.995185
+            },
+            {
+              "frame": 163912,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 70248,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 10245,
+              "gain": 0.098017
+            },
+            {
+              "frame": 20489,
+              "gain": 0.19509
+            },
+            {
+              "frame": 30734,
+              "gain": 0.290285
+            },
+            {
+              "frame": 40978,
+              "gain": 0.382683
+            },
+            {
+              "frame": 51223,
+              "gain": 0.471397
+            },
+            {
+              "frame": 61467,
+              "gain": 0.55557
+            },
+            {
+              "frame": 71712,
+              "gain": 0.634393
+            },
+            {
+              "frame": 81956,
+              "gain": 0.707107
+            },
+            {
+              "frame": 92201,
+              "gain": 0.77301
+            },
+            {
+              "frame": 102445,
+              "gain": 0.83147
+            },
+            {
+              "frame": 112690,
+              "gain": 0.881921
+            },
+            {
+              "frame": 122934,
+              "gain": 0.92388
+            },
+            {
+              "frame": 133179,
+              "gain": 0.95694
+            },
+            {
+              "frame": 143423,
+              "gain": 0.980785
+            },
+            {
+              "frame": 153668,
+              "gain": 0.995185
+            },
+            {
+              "frame": 163912,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 140496,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 10245,
+              "gain": 0.098017
+            },
+            {
+              "frame": 20489,
+              "gain": 0.19509
+            },
+            {
+              "frame": 30734,
+              "gain": 0.290285
+            },
+            {
+              "frame": 40978,
+              "gain": 0.382683
+            },
+            {
+              "frame": 51223,
+              "gain": 0.471397
+            },
+            {
+              "frame": 61467,
+              "gain": 0.55557
+            },
+            {
+              "frame": 71712,
+              "gain": 0.634393
+            },
+            {
+              "frame": 81956,
+              "gain": 0.707107
+            },
+            {
+              "frame": 92201,
+              "gain": 0.77301
+            },
+            {
+              "frame": 102445,
+              "gain": 0.83147
+            },
+            {
+              "frame": 112690,
+              "gain": 0.881921
+            },
+            {
+              "frame": 122934,
+              "gain": 0.92388
+            },
+            {
+              "frame": 133179,
+              "gain": 0.95694
+            },
+            {
+              "frame": 143423,
+              "gain": 0.980785
+            },
+            {
+              "frame": 153668,
+              "gain": 0.995185
+            },
+            {
+              "frame": 163912,
+              "gain": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

@@ -1,0 +1,105 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-guest-run",
+    "projectId": "proj-literal",
+    "name": "guest-run"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-guest-run:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-guest-run:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-guest-run:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-guest-run:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-guest-run:i3",
+    "orderKey": "a2",
+    "newVariant": {
+      "variantId": "arr-guest-run:v3",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-guest-run:i4",
+    "orderKey": "a3",
+    "newVariant": {
+      "variantId": "arr-guest-run:v4",
+      "sceneId": "sc_c",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-guest-run:v1",
+    "lengthBars": 6
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-guest-run:v2",
+    "lengthBars": 6
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-guest-run:v3",
+    "lengthBars": 7
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-guest-run:v2",
+    "trackId": "t_a_kick",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-guest-run:v3",
+    "trackId": "t_a_kick",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-guest-run:v4",
+    "trackId": "t_a_kick",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_phase",
+    "variantId": "arr-guest-run:v3",
+    "trackId": "t_b_chords",
+    "phase": "run"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-guest-run:v2",
+    "trackId": "t_a_pad",
+    "play": {
+      "mask": "000111"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-guest-run:v4",
+    "trackId": "t_c_bell",
+    "play": "off"
+  }
+]

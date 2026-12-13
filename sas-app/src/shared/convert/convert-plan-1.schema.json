@@ -1,0 +1,634 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://signalsandsorcery.com/schema/convert-plan-1.schema.json",
+  "title": "convert-plan/1",
+  "description": "The plan stage A (the app) writes to <tmp>/plan/plan.json and sas-convert plan reads (ADR 0012 D4, S-550). Intents are the core's own {command, params} (sas_model::command, decoded strictly after the placeholders are resolved). Beside it: files.json ($defs/files), blobs/<sha256>.bin (bytes named by their hash: legacy plugin states; since Round 3 also arrangement documents ($arrangementDoc) and entity data values ($data), each as JSON) and report.json (stage A's report object, carried verbatim; hashed ids only, R2-N1). Bounds: plan.json <= 256 MiB, <= 1,000,000 intents and legacy ids; files.json <= 16 MiB, <= 100,000 files. Red team B1: the plan lives at exactly <home>/Library/Caches/sas-convert/<runId>/plan (canonical, no link anywhere, the cache root a 0700 folder of the home's owner) and runId must equal that folder's name.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "runId",
+    "snapshotSha",
+    "project",
+    "intents",
+    "legacyIds",
+    "protectedRoots"
+  ],
+  "properties": {
+    "schema": {
+      "const": "convert-plan/1"
+    },
+    "runId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "128 random bits; every fresh entity id derives from it (note §2.0)."
+    },
+    "snapshotSha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "project": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "\"<name> (copy)\", 1-256 bytes, no control character."
+        }
+      }
+    },
+    "intents": {
+      "type": "array",
+      "maxItems": 1000000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "command",
+          "params"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "not": {
+              "enum": [
+                "arrangement.remove",
+                "intent.undo",
+                "intent.redo"
+              ]
+            },
+            "description": "A core intent name. arrangement.remove, intent.undo and intent.redo are refused in this build (ADR 0012 Divergence 4). Since Round 3, arrangement.insert {arrangementId, doc: $arrangementDoc} adds an arrangement as the core's writer does, and entity.setData {target, key, ref: $data, undo} sets a value; neither may stand inside an intent.batch. Since S-677, convert.freeze {trackId, clipId, file, gainDb, freezeHash, frozenAt} (the converter's own command, never inside an intent.batch) carries a v1-frozen track frozen: stage B expands it into the core's track.freezeSwap batch (the stem at index 0 with its gain, every slot that is on switched off, the dormant marker, the track meta app.freeze record), one line (ADR 0012 amendment S-677). No intent may name the key app.freeze. Since S-685, convert.putData {value: $data} (the converter's own command, never inside an intent.batch) stores a value on its own as the live core's data.put does (data/<sha256 of its compact canonical JSON>.json; no line), so a later entity.setData value naming that ref (S-655's {\"$blob\": ref, \"enc\": \"base64\"} marker) is carried; a part that cannot be stored is reported in stageB.dataNotCarried {index, command, value, why}, and stageB.dataParts / dataPartRefs list the parts stored."
+          },
+          "params": {
+            "type": "object",
+            "description": "The command's params as the core decodes them, where any value may instead be one of the placeholders in $defs, at the place each allows (a $file as a zone's sample; an $audioClip as an element of audioClips; an $external as an element of chain or as slot.insert's slot; a $faderCurve or, since S-628, a $derivedFaderCurve as a track's volumeAutomation; since Round 3, a $arrangementDoc as arrangement.insert's own doc, which it must be, and a $data as entity.setData's own ref, which it must be unless ref is null (a delete), with no blobs and no ids beside it; since S-685, a $data as convert.putData's own value, which it must be). Any other object with a key starting with $ is refused."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "const": "arrangement.insert"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "params": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "arrangementId",
+                    "doc"
+                  ],
+                  "properties": {
+                    "arrangementId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256
+                    },
+                    "doc": {
+                      "$ref": "#/$defs/$arrangementDoc"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "const": "entity.setData"
+                },
+                "params": {
+                  "required": [
+                    "ref"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "params": {
+                  "properties": {
+                    "ref": {
+                      "$ref": "#/$defs/$data"
+                    }
+                  },
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "blobs"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "ids"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "const": "entity.setData"
+                },
+                "params": {
+                  "required": [
+                    "ref"
+                  ],
+                  "properties": {
+                    "ref": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "then": false
+          },
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "const": "convert.putData"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "params": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "value"
+                  ],
+                  "properties": {
+                    "value": {
+                      "$ref": "#/$defs/$data"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "command": {
+                  "const": "convert.freeze"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "params": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "trackId",
+                    "clipId",
+                    "file",
+                    "gainDb",
+                    "freezeHash",
+                    "frozenAt"
+                  ],
+                  "properties": {
+                    "trackId": {
+                      "$ref": "#/$defs/uuid",
+                      "description": "A track an earlier intent of the plan inserted; each track frozen once."
+                    },
+                    "clipId": {
+                      "$ref": "#/$defs/uuid",
+                      "description": "The stem clip's fresh id."
+                    },
+                    "file": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "description": "A file id of files.json: v1's stem (track_freezes.wav_path) copied to <tmp>/files/."
+                    },
+                    "gainDb": {
+                      "type": "number",
+                      "description": "track_freezes.clip_gain_db (0 when NULL)."
+                    },
+                    "freezeHash": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9._:+-]+$",
+                      "description": "Carried verbatim into the record."
+                    },
+                    "frozenAt": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z0-9._:+-]+$",
+                      "description": "ISO-8601 (v1's created_at), carried verbatim."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "legacyIds": {
+      "type": "array",
+      "maxItems": 1000000,
+      "items": {
+        "type": "string",
+        "minLength": 8,
+        "maxLength": 128,
+        "pattern": "^[\\x21-\\x7e]+$"
+      },
+      "description": "Every legacy id the remap replaced (scene, track, clip, bus, slot, audio clip, arrangement, project). Never written to the package; verify fails if any appears in any byte of it, in any letter case (T15). At most 1,024 of them may be other than uuid-shaped (red team S6)."
+    },
+    "protectedRoots": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "string",
+        "pattern": "^/",
+        "maxLength": 4096
+      },
+      "description": "Red team B1: every folder stage A's sources came from (the v1 project's folder, its sample and media folders). The destination's parent may not lie in or under any of them, nor under the built-in v1 trees (the app's data, the engine's settings, the masters, ~/Desktop/SignalsAndSorcery-*, the converter's cache root)."
+    },
+    "sideFiles": {
+      "type": "array",
+      "maxItems": 4096,
+      "items": {
+        "$ref": "#/$defs/sideFile"
+      },
+      "description": "Round 3 (ADR 0006 amendment 2026-11-04, D28): optional; absent = none. The package's side files, in order, each the wire's own request: journal.put {body} (notes.md) or pluginData.put {pluginId, scope: \"arrangement\", scopeId, key, value} (plugin-data/<plugin>/arrangement/<scope>/<key>.json). Read and built by the core's own functions (sas_engine_core::side::op_of, file_bytes): its name bounds, value check and normalisation, SIDE_NAME_COLLISION and caps (256 plugin data files, 32 MiB, 1 MiB each). A later entry for the same path replaces an earlier one. One the core refuses, or that names an entity not carried, is reported (stageB.sideFilesNotCarried); the run goes on (D-454)."
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "fileId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "files": {
+      "description": "files.json: file id -> its path relative to <tmp>/, always files/<one plain component>.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files"
+      ],
+      "properties": {
+        "files": {
+          "type": "object",
+          "maxProperties": 100000,
+          "propertyNames": {
+            "$ref": "#/$defs/fileId"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^files/[^/.\\u0000-\\u001f][^/\\u0000-\\u001f]{0,254}$"
+          }
+        }
+      }
+    },
+    "$file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$file"
+      ],
+      "properties": {
+        "$file": {
+          "$ref": "#/$defs/fileId"
+        }
+      },
+      "description": "Stands for audio/<sha256>.<wav|aiff> after the file is imported (the same bytes under two file ids are one blob). A file that cannot be carried drops the zone holding it, reported in zonesNotCarried with its slotId, zone index, trackId and trackName (S-559). A sampler.setZones left with no zone, and a batch left with no member, is dropped (intentsDropped), never a refusal of the run; the slot it names stays when it holds no zone, and is otherwise removed (droppedSlots: v1 replaced its zones, the replacement was not carried; later intents naming it are dropped). A sampler slot left with no zone is carried empty (D21). Stage A sends zones sorted ascending, disjoint, keys clamped to 0-127, and never a zone v1 cannot play as the core would (min > max, an overlap, a non-zero gainDb, pan, startTime or length): it reports those itself (ADR 0012 R4-3)."
+    },
+    "$audioClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$audioClip"
+      ],
+      "properties": {
+        "$audioClip": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "file",
+            "startFrames",
+            "offsetFrames",
+            "lengthFrames",
+            "gainDb",
+            "meta",
+            "tileToScene"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "file": {
+              "$ref": "#/$defs/fileId"
+            },
+            "startFrames": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 281474976710655
+            },
+            "offsetFrames": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 281474976710655
+            },
+            "lengthFrames": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 281474976710655
+                }
+              ],
+              "description": "null: the rest of the file after offsetFrames."
+            },
+            "gainDb": {
+              "type": "number"
+            },
+            "meta": {
+              "type": "object"
+            },
+            "tileToScene": {
+              "type": "boolean",
+              "description": "Repeat the clip end to end up to its scene's length (S14), at most 64 clips per track; tile k > 0 gets a derived id."
+            }
+          }
+        }
+      },
+      "description": "An audio clip whose source and rate come from the imported file's header. Frames are at the file's own rate."
+    },
+    "$external": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$external"
+      ],
+      "properties": {
+        "$external": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "enabled",
+            "legacy"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "legacy": {
+              "description": "Either the Edit's six PLUGIN attributes, or (S-559) just the single identifier property defined below, as stored in the legacy track-FX blob (VST3-<name>-<hex(hash(fileOrIdentifier))>-<hex(uid)>), resolved by the core's own app id rule (plugin.load's pluginId: the path-hash and uid suffix, any case, else the bare name); hits naming different classes are ambiguous; either miss drops the slot, reported by the id's name part and the identifier (D-454).",
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "juceIdentifier"
+                  ],
+                  "properties": {
+                    "juceIdentifier": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 1024,
+                      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "type",
+                    "filename",
+                    "uniqueId",
+                    "uid",
+                    "name",
+                    "manufacturer"
+                  ],
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "maxLength": 64
+                    },
+                    "filename": {
+                      "type": "string",
+                      "maxLength": 4096
+                    },
+                    "uniqueId": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "uid": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 1024
+                    },
+                    "manufacturer": {
+                      "type": "string",
+                      "maxLength": 1024
+                    }
+                  }
+                }
+              ]
+            },
+            "state": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "blob",
+                    "encoding"
+                  ],
+                  "properties": {
+                    "blob": {
+                      "$ref": "#/$defs/sha256"
+                    },
+                    "encoding": {
+                      "enum": [
+                        "juce-memoryblock",
+                        "vst3-vc2",
+                        "valuetree",
+                        "au-classinfo",
+                        "raw"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "description": "An external plugin slot, resolved through the scan record to {type: external, format, identifier, stateRef}; unresolvable: dropped and reported (D-454). An unconvertible state carries as stateRef null, reported."
+    },
+    "$faderCurve": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$faderCurve"
+      ],
+      "properties": {
+        "$faderCurve": {
+          "type": "array",
+          "maxItems": 65536,
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "description": "[seconds from the scene start, legacy-engine fader position] points, non-decreasing in time; converted to dB (20 ln p + 6) and densified within 0.05 dB (S4). Over 1,024 source points: not carried (reported)."
+    },
+    "$derivedFaderCurve": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$derivedFaderCurve"
+      ],
+      "properties": {
+        "$derivedFaderCurve": {
+          "type": "array",
+          "maxItems": 65536,
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      },
+      "description": "S-628 C10(a): a $faderCurve whose lane Animate pushed (stage A's rule A2). Resolved exactly as $faderCurve; a non-empty lane also sets the core-reserved app.sasLaneDerived on the same track value, in the same line. Allowed only as a track value's volumeAutomation."
+    },
+    "$arrangementDoc": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$arrangementDoc"
+      ],
+      "properties": {
+        "$arrangementDoc": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "description": "Round 3: arrangement.insert's doc. plan/blobs/<sha>.bin holds the arrangement's document as JSON (any form; the package keeps the contract's canonical bytes): checked as a client's (sas_engine_core::arrangements::check_doc: ADR 0002 A2's numbers and form, id = arrangementId, the contract's rules, validate_doc) and its projectId must be the plan's project.id. Then added as the writer adds one (writer::put_add: intent-data/<docSha>.json and an empty log). One that cannot be carried is reported (stageB.arrangementsNotCarried) and its id dropped: a later intent or side file naming it is dropped too."
+    },
+    "$data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$data"
+      ],
+      "properties": {
+        "$data": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "description": "Round 3: entity.setData's ref (since S-685 also convert.putData's value). plan/blobs/<sha>.bin holds the value as JSON: checked, normalised and scanned by sas_model::entity_data::check_value (D27: not null, <= 32 deep, <= 1 MiB canonical), every store path it names held by the copy, D27's 256 MiB of distinct data bytes; stored as data/<sha>.json and ref, blobs and ids filled from the check. One that cannot be carried is reported (stageB.dataNotCarried); absolute-path strings are named in stageB.dataWarnings."
+    },
+    "sideFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "params"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "journal.put",
+            "pluginData.put"
+          ]
+        },
+        "params": {
+          "type": "object",
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "ifSha"
+                ]
+              },
+              {
+                "required": [
+                  "delete"
+                ]
+              }
+            ]
+          },
+          "description": "The method's params as the wire takes them, without ifSha or delete (the copy starts with no side file)."
+        }
+      }
+    }
+  }
+}

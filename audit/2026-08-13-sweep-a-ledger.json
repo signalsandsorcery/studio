@@ -1,0 +1,1794 @@
+{
+ "sweep": "A (sas-app main process)",
+ "range": "c2d8c612..64231e8f",
+ "rawFindings": 58,
+ "adjudication": {
+  "ledger": [
+   {
+    "id": "x-render-lock-01",
+    "file": "sas-app/src/main/workflows/render-to-performance.ts",
+    "lines": "216-222, 284-303",
+    "severity": "P0",
+    "fixClass": "mechanical",
+    "category": "lock-lifecycle",
+    "status": "confirmed",
+    "claim": "render_to_performance (also reached via play_scene deck='main') runs an engine render (performanceDeckLoadScene, plus the renderAvailable gate's ungated ensureSceneRenderCached) AND starts loop-b (performanceDeckPlay) with no isTransitionRenderInProgress/requireTransitionNotRendering check anywhere in the chain; nested execution inside a lock-held pumping render is possible via the IPC drain re-entrancy.",
+    "evidenceQuote": "id: 'performance_deck_play',\n      execute: async () => {\n        const engine = await getSharedOEEngine();\n        const result = await engine.performanceDeckPlay();",
+    "proposedFix": "Add `const gate = await requireTransitionNotRendering('render_to_performance'); if (!gate.ok) return gate.errorResult;` at the top of renderToPerformanceTool.handler AND inside runRenderToPerformance (for the play_scene delegation path), identical to deck_play.",
+    "regressionTestSketch": "configureTransitionRenderLock, start a never-resolving withLock, execute render_to_performance via ToolRegistry, assert success:false with error TRANSITION_RENDER_IN_PROGRESS and performanceDeckLoadScene/performanceDeckPlay never called."
+   },
+   {
+    "id": "x-render-lock-02",
+    "file": "sas-app/src/main/tools/transport-controls.ts",
+    "lines": "32-49",
+    "severity": "P0",
+    "fixClass": "mechanical",
+    "category": "lock-lifecycle",
+    "status": "confirmed",
+    "claim": "dsl_play \u2014 the primary agent 'play it' tool \u2014 starts the OE transport with no render-lock gate (only requireActiveScene + requireSceneHasTracks); no registry middleware or engine-side refusal exists, and the resulting transport event is silently dropped by the suppressed bridge, so PlaybackRuleEngine never learns.",
+    "evidenceQuote": "const sceneCheck = requireActiveScene('dsl_play');\n    ...\n      const engine = await getSharedOEEngine();\n      const result = await engine.transportPlay();",
+    "proposedFix": "Add `const renderGate = await requireTransitionNotRendering('dsl_play'); if (!renderGate.ok) return renderGate.errorResult;` after the tracks check \u2014 the exact deck_play pattern.",
+    "regressionTestSketch": "Hold the lock via pending withLock; execute dsl_play; assert error==='TRANSITION_RENDER_IN_PROGRESS' and engine.transportPlay not called."
+   },
+   {
+    "id": "x-render-lock-03",
+    "file": "sas-app/src/main/workflows/play-scene.ts",
+    "lines": "199-236",
+    "severity": "P1",
+    "fixClass": "mechanical",
+    "category": "lock-lifecycle",
+    "status": "confirmed",
+    "claim": "play_scene starts the transport with no render-lock gate, and its activate_scene step flips setSceneMute on EVERY scene mid-render (setSceneMute/transportPlay can execute nested inside a pumping lock-held render). [downgraded P0\u2192P1: the corrupted-frozen-stem leg is unproven since freeze renders use per-track trackIds filters and the renderer force-unmutes at start; certain harms are audible playback during a stop-the-world window and mute-state clobbering between the render's save/restore and play_scene's sweep]",
+    "evidenceQuote": "for (const scene of listResult.data) {\n            await engine.setSceneMute(scene.id, scene.id !== sceneId);\n          }",
+    "proposedFix": "Add a first workflow step (or facade check in runPlayScene) calling requireTransitionNotRendering('play_scene') and returning its errorResult before any engine mutation.",
+    "regressionTestSketch": "Hold the lock; run runPlayScene; assert refusal with TRANSITION_RENDER_IN_PROGRESS and zero setSceneMute/transportPlay calls."
+   },
+   {
+    "id": "freeze-trim-01",
+    "file": "sas-app/src/main/services/scene-service.ts",
+    "lines": "212-330",
+    "severity": "P1",
+    "fixClass": "risky",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "Duplicating a scene containing an actively frozen track produces a permanently SILENT clone: the C++ copy deep-copies plugin state (including freeze's enabled=false flags), does NOT copy the stem audio clip, and no track_freezes row is created for the clone \u2014 disabled chain, no stem, reports frozen:false, no auto-unfreeze rescue, persists across reopen.",
+    "evidenceQuote": "auto pluginState = sourcePlugin->state.createCopy();\n    ...\n        // Audio clips are reconstructed from the DB file path by the app's\n        // reload path ... \u2014 see track-import-tools.ts.",
+    "proposedFix": "Design decision in duplicateSceneWithEngine: for each source track with an active freeze either (a) re-enable the clone's chain and re-apply pre-freeze bypass flags from chain_state_json, or (b) clone the track_freezes row + addAudioClip(cloneEngineId, wav_path, 0, clip_gain_db) so the clone stays frozen (must decide stem file sharing vs copy).",
+    "regressionTestSketch": "Seed a synth track, freeze it (mock engine records setSoundChainEnabled/addAudioClip), run duplicateSceneWithEngine, assert either chain re-enabled with bypass flags OR a track_freezes row + stem clip exist for the clone, and getTrackFreezeStateByEngineId(clone) is consistent."
+   },
+   {
+    "id": "arranger-client-01",
+    "file": "sas-app/src/main/tools/arranger-tools.ts",
+    "lines": "69-114",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "race",
+    "status": "confirmed",
+    "claim": "The playback-active guard runs at enqueue time, but with dependsOn the job body runs minutes later, at which point withLock force-stops both decks \u2014 killing a live performance the tool's contract promises to refuse.",
+    "evidenceQuote": "if (params.force !== true) {\n      const { getDeckOperationManager } = await import('../services/deck-operation-manager');\n      if (getDeckOperationManager().isAnyDeckActiveOrBusy()) {",
+    "proposedFix": "Re-run isAnyDeckActiveOrBusy() (honoring params.force) at the top of the async workflow body in arranger_push, returning { ok:false, error:'playback_active', remediation } so a deferred job fails loudly instead of stopping live decks.",
+    "regressionTestSketch": "Enqueue arranger_push with dependsOn on a controllable job; flip isAnyDeckActiveOrBusy true before completing the dependency; assert the push job fails with 'playback_active' and withRenderLock was never invoked."
+   },
+   {
+    "id": "arranger-client-02",
+    "file": "sas-app/src/main/services/arranger/push-service.ts",
+    "lines": "326-352, 647-648",
+    "severity": "P2",
+    "fixClass": "risky",
+    "category": "lock-lifecycle",
+    "status": "confirmed",
+    "claim": "The whole-project render loop holds the lock under a hard 30-minute cap with no per-iteration abort check; on RenderLockTimeoutError the lock force-releases while the detached loop keeps rendering every remaining scene, contending with now-permitted deck playback and re-enabling the transport\u2192play-button bridge mid-render.",
+    "evidenceQuote": "withRenderLock: (fn) =>\n      getTransitionRenderLock().withLock(fn, { kind: 'arranger-push', timeoutMs: 30 * 60_000 }),",
+    "proposedFix": "Thread a cancellation signal: withLock exposes an aborted flag (set on timeout/forceRelease) via ctx; check it between scene iterations (and ideally per-track renders) in pushProjectToArranger. Ctx shape change affects all lock callers \u2014 needs design decision.",
+    "regressionTestSketch": "withRenderLock impl that rejects (simulated timeout) after the first scene while letting fn continue; assert renderSceneLayers is NOT called for subsequent scenes once the lock reports released."
+   },
+   {
+    "id": "freeze-trim-03",
+    "file": "sas-app/src/main/tools/track-freeze-tools.ts",
+    "lines": "306, 369-381",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "scene_freeze's description states 'Transition scenes work too (they are scenes).' while the same tool's handler (and freezeSceneTracksByDbSceneId) unconditionally refuses transition scenes with error transition_unsupported.",
+    "evidenceQuote": "Transition scenes work too (they are scenes).\n...\n    if (sceneRow.scene_type === 'transition') {",
+    "proposedFix": "Replace the sentence with the truth, mirroring track_freeze: 'Transition scenes are refused (their fades are live volume automation \u2014 freeze the source/target scenes instead).'",
+    "regressionTestSketch": "Description-accuracy pin: assert scene_freeze.description does not claim transition support while the handler returns transition_unsupported for a scene_type='transition' row."
+   },
+   {
+    "id": "playback-hot-path-01",
+    "file": "sas-app/src/main/services/alt-track-playback-service.ts",
+    "lines": "227-253",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "cache-staleness",
+    "status": "confirmed",
+    "claim": "The appliedMutes diff cache desyncs from engine reality when any other actor flips a track's engine mute (track:setMute/dsl_track_mute never notify the service), so rotation permanently skips re-muting an inactive alt member the user un-muted mid-playback \u2014 two alternatives sound simultaneously on every subsequent loop until a force:true path runs.",
+    "evidenceQuote": "if (!options.force && this.appliedMutes.get(engineId) === muted) continue;",
+    "proposedFix": "handleLoopBoundary already fetches engine.getTrackList() (carrying live muted flags) \u2014 seed/refresh appliedMutes from that list before diffing, or force-apply group members per boundary (bounded chatter).",
+    "regressionTestSketch": "enforceForScene \u2192 simulate external engine.setTrackMute(inactiveMember,false) \u2192 fire a boundary \u2192 assert setTrackMute(inactiveMember,true) IS re-sent."
+   },
+   {
+    "id": "interop-seams-03",
+    "file": "sas-app/src/main/services/scene-render-mastering-service.ts",
+    "lines": "133-146",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "cache-staleness",
+    "status": "confirmed",
+    "claim": "The scene-mastering re-render is a whole-scene sceneRenderOnly with no altTrackRenderOptions spread, so it bakes ALL alt-group members stacked and commits that WAV to the renders row under the normal DB content hash \u2014 deck-load-service serves the poisoned artifact as a fresh cache hit with no invalidation path. The sole omission among all whole-scene render sites. [merged: playback-hot-path-02]",
+    "evidenceQuote": "const renderResult = await engine.sceneRenderOnly(sceneId, {\n          loopBars: bars,\n          bpm,\n          sampleRate,\n          restorePluginState: true,\n          ...",
+    "proposedFix": "Spread `...(await altTrackRenderOptions(sceneId, projectId))` into the sceneRenderOnly options, exactly as render-cache-service.ts:199-202 does.",
+    "regressionTestSketch": "Seed a scene with a 2-member alt group, stub engine capturing sceneRenderOnly options, run reRenderSceneWithConfig, assert options.trackIds excludes the non-bake member."
+   },
+   {
+    "id": "playback-hot-path-03",
+    "file": "sas-app/src/main/handlers/engine-load.ts",
+    "lines": "780-800",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "Alt-track enforcement is wired into only ONE deck-start path (deck:play IPC): the mid-playback scene-switch fast path activates the new scene without enforceForScene/applyForScene, so the rotation context stays on the old scene \u2014 the new scene's groups stop rotating and members can play stacked; agent deck_play/dsl_play share the bypass.",
+    "evidenceQuote": "const activateResult = await activateSceneResolved(engine, currentActiveSceneId, 'IPC:fast-path');",
+    "proposedFix": "In the fast path (and full-reload completion), after successful activation call getAltTrackPlaybackService().enforceForScene(projectId, sceneId) \u2014 applies without advancing, safe whether or not the deck is playing; ideally route the agent deck_play/dsl_play legs through the same enforcement.",
+    "regressionTestSketch": "Play scene A, switch active scene to B via synth-track:load-to-engine, fire a deckBoundary \u2014 assert the service's active pointer tracks scene B and B's non-active members received setTrackMute(true)."
+   },
+   {
+    "id": "playback-hot-path-04",
+    "file": "sas-app/src/main/services/plugin-host-mixins/stems.ts",
+    "lines": "203-215",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "exportTrackAudio isolates the target track by muting siblings, but the C++ SceneRenderer force-unmutes every track before rendering (and this render passes no trackIds), so the 'single-track' export captures the whole scene mix \u2014 including stacked alt-group members. The agent-tool twin export_track_audio already uses trackIds and documents that mute juggling does not isolate. [merged: interop-seams-08]",
+    "evidenceQuote": "for (const id of siblingIds) {\n        if (priorMutes.get(id) === false) {\n          await engine.setTrackMute(id, true);\n        }\n      }\n\n      const renderResult = await engine.sceneRenderOnly(sceneId, {\n        bpm,\n        restorePluginState: true,\n      });",
+    "proposedFix": "Replace sibling muting with `trackIds: [trackId]` in the sceneRenderOnly options (the include-list every other single-track render uses) and drop the mute/restore dance.",
+    "regressionTestSketch": "Stub-engine test asserting exportTrackAudio passes trackIds=[target] to sceneRenderOnly instead of pre-muting siblings."
+   },
+   {
+    "id": "animate-mattergraph-01",
+    "file": "sas-app/src/main/tools/mattergraph-tools.ts",
+    "lines": "401-413",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "loopSamples hardcodes 4 quarter-notes per bar, ignoring loop_sections.time_signature, so the --loop-samples tail-fold lands at the wrong sample position for any non-4/4 scene (audible seam when the placed clip loops).",
+    "evidenceQuote": "if (row?.length_bars && row.length_bars > 0) {\n          loopSamples = Math.round(row.length_bars * 4 * (60 / bpm) * 48000);\n        }",
+    "proposedFix": "SELECT time_signature alongside length_bars and compute loopSamples = length_bars * (N*4/D) * (60/bpm) * 48000, reusing/exporting parseMeterToBarQn from kick-onset-service.",
+    "regressionTestSketch": "Seed loop_sections with time_signature='6/8', length_bars=8, bpm=120; assert the derivation yields 576000 samples, not 768000."
+   },
+   {
+    "id": "animate-mattergraph-02",
+    "file": "sas-app/src/main/tools/mattergraph-tools.ts",
+    "lines": "546-553 (also 73, 493-500)",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "Success envelopes and the tool description tell agents to place the render with `add_sample_track -p filePath=<audioPath>`, but add_sample_track accepts only sampleId|sampleName (no filePath, no alias, no registry coercion) \u2014 the advertised primary next step always fails; working flow is import_samples then add_sample_track.",
+    "evidenceQuote": "cli: `sas run add_sample_track -p filePath=${rendered.audioPath}`,\n            mcp: { tool: 'add_sample_track', args: { filePath: rendered.audioPath } },",
+    "proposedFix": "Change nextSteps and the description NEXT line to the two-step chain: import_samples paths=[audioPath] (primary) then add_sample_track sampleName=<basename>; same fix in the invent-branch nextSteps.",
+    "regressionTestSketch": "Generic guard: for every registered tool, walk nextSteps[].mcp and assert each args key exists in the target tool's inputSchema properties/aliases (would also catch the audio-texture-tools instance)."
+   },
+   {
+    "id": "animate-mattergraph-03",
+    "file": "sas-app/src/main/tools/animate-tools.ts",
+    "lines": "40-57",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "error-envelope",
+    "status": "confirmed",
+    "claim": "hostFailure classifies PluginHost errors by substring-matching the message instead of the structural PluginError.code available in-process, so most validation failures ('does not use param', 'Unknown shape', 'Pattern too long', ...) are mislabeled 'engine_unreachable' with retryable:true \u2014 violating the no-string-pattern-matching rule.",
+    "evidenceQuote": "remediation: mkRemediation(\n      msg.includes('conflicts with') || msg.includes('not available yet') || msg.includes('not found')\n        ? 'unsupported_value'\n        : 'engine_unreachable',\n      { retryable: !inactive }\n    ),",
+    "proposedFix": "Branch on `err instanceof PluginError` and map code VALIDATION_ERROR/NO_ACTIVE_SCENE \u2192 'unsupported_value' retryable:false, keeping the string fallback only for genuine non-PluginError transport failures.",
+    "regressionTestSketch": "Unit-test hostFailure with new PluginError('VALIDATION_ERROR', \"Animation 'x' does not use param 'y'\") \u2014 assert remediation kind unsupported_value and retryable false."
+   },
+   {
+    "id": "animate-mattergraph-04",
+    "file": "sas-app/src/main/services/mattergraph-service.ts",
+    "lines": "53-60",
+    "severity": "P2",
+    "fixClass": "report-only",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "Packaged builds resolve mattergraph assets from process.resourcesPath/mattergraph, but build.extraResources has no resources/mattergraph entry (and no afterPack hook or verify-resources awareness), so every release build ships the whole surface dev-only, disclosed only at runtime.",
+    "evidenceQuote": "if (app.isPackaged) {\n    return path.join(process.resourcesPath, 'mattergraph');\n  }",
+    "proposedFix": "Decision needed: either add {from: 'resources/mattergraph/', to: 'mattergraph/'} to extraResources (+ verify-resources check), or make isMattergraphEnabled() return false when packaged until the spike graduates."
+   },
+   {
+    "id": "interop-seams-01",
+    "file": "sas-app/src/main/services/arranger/push-service.ts",
+    "lines": "404-414",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "The arranger-push silence belt is dead for every synth track: its content gate keys on tracks.midi_hash, a column nothing in the app ever writes (NULL on every real track) \u2014 silent synth stems get hashed, uploaded, SEALED, and cache-served on every subsequent push; only sample_tracks are protected.",
+    "evidenceQuote": "const hasContent = !!(trackMeta.midi_hash || trackMeta.sample_id);\n      if ((deps.measureStemLoudness || loudnessFromCache) && hasContent &&\n          (!loudness || loudness.peakDb <= SILENT_PEAK_DB)) {",
+    "proposedFix": "Gate on trackMidiDigest(db, projectId, trackId) or tracks.midi_data IS NOT NULL, mirroring the freeze belt's note-presence check.",
+    "regressionTestSketch": "Seeded DB: synth track with midi_data set and midi_hash NULL; fake renderSceneLayers returning a stem; measureStemLoudness returning { lufs:-70, peakDb:-120 }; expect ArrangerSilentStemsError and the layer_stems row marked stale."
+   },
+   {
+    "id": "interop-seams-02",
+    "file": "sas-app/src/main/services/track-freeze-service.ts",
+    "lines": "728-731, 839-855, 1015-1019",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "lock-lifecycle",
+    "status": "confirmed",
+    "claim": "Freeze/unfreeze perform lock-free engine surgery (clearAudioClips/addAudioClip/setTrackSoundChainEnabled) with no isTransitionRenderInProgress check, and none of the entry points (tools, freeze:scene IPC, PluginHost mixin) gate on the lock \u2014 so cached-stem freezes and all unfreezes interleave with a held 30-minute arranger-push render, and a stale re-freeze even restores the live chain BEFORE withLock refuses it.",
+    "evidenceQuote": "const restoredForRender = existingActive !== undefined;\n    if (restoredForRender) {\n      await restoreLiveSoundChain(engine, engineTrackId, readChainState(existingActive));\n    }\n\n    try {\n      await getTransitionRenderLock().withLock(",
+    "proposedFix": "At the top of freezeTrackByEngineId, unfreezeTrackByEngineId and freezeSceneTracksByDbSceneId (before any engine RPC), refuse when isTransitionRenderInProgress() with a typed code carrying describeActiveRender(getActiveRenderKind()) \u2014 same pattern as loadSceneToDeck.",
+    "regressionTestSketch": "Hold the lock via withLock, then call freezeTrackByEngineId on a track with a cached fresh stem \u2014 assert typed refusal BEFORE any spy-engine method is invoked; same for unfreezeTrackByEngineId."
+   },
+   {
+    "id": "interop-seams-04",
+    "file": "sas-app/src/main/services/audio-preview-service.ts",
+    "lines": "279-292, 341-351",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "resolveSceneBars queries a nonexistent `scenes` table (real table: loop_sections), the prepare() throws, the catch swallows it, and every agent audio preview without an explicit bars override renders 4 bars regardless of scene length (agents audition truncated audio); buildSummary's key lookup and inspect-tools.ts:569 share the same dead table.",
+    "evidenceQuote": ".prepare('SELECT length_bars FROM scenes WHERE id = ? AND project_id = ?')\n      .get(sceneId, projectId) as { length_bars: number } | undefined;",
+    "proposedFix": "Query loop_sections (SELECT length_bars FROM loop_sections WHERE id = ? AND project_id = ?), fix buildSummary's key lookup, and fix the twin dead query in inspect-tools.ts:569.",
+    "regressionTestSketch": "Seed loop_sections with an 8-bar scene; call getOrRender({sceneId}) against a stub engine; assert sceneRenderOnly options carry loopBars: 8."
+   },
+   {
+    "id": "interop-seams-05",
+    "file": "sas-app/src/main/services/deck-load-service.ts",
+    "lines": "565-629",
+    "severity": "P2",
+    "fixClass": "risky",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "The cloned-track mapping/volume-restore block queries `tracks WHERE loop_section_id = ?` \u2014 a column that exists nowhere in the schema \u2014 so prepare() throws, the catch labels it non-fatal, and cloned-track engine\u2192DB mappings plus saved-volume restoration silently never happen on any clone load. Even if the column were fixed, the block omits project_id scoping and correlates by display_name (both invariant violations, currently masked).",
+    "evidenceQuote": "const originalTracks = db.prepare(`\n            SELECT id, display_name FROM tracks WHERE loop_section_id = ?\n          `).all(params.sceneId)",
+    "proposedFix": "Fix the column to scene_id + add project_id scoping (mechanical half), but the display_name correlation needs a real identity channel (e.g. cloneSceneToDeck returning an originalTrackId\u2192cloneTrackId map from C++) \u2014 that half is a design decision.",
+    "regressionTestSketch": "Seed two tracks in a scene, clone to loop-a via loadSceneToDeck against the real engine harness, assert resolveTrackIdToEngineId translates clone ids and clone volumes match tracks.volume."
+   },
+   {
+    "id": "interop-seams-06",
+    "file": "sas-app/src/main/services/arranger/push-service.ts",
+    "lines": "316-352",
+    "severity": "P2",
+    "fixClass": "risky",
+    "category": "cache-staleness",
+    "status": "confirmed",
+    "claim": "The arranger push has no freeze awareness: rendering a track whose freeze is ACTIVE but STALE captures the OLD frozen stem (the C++ renderer never re-enables a disabled sound chain) while salting the layer_stems cache and manifest recipe_hash with the NEW DB sound \u2014 sealing wrong audio labelled fresh, with the snapshot heartbeat reporting in_sync.",
+    "evidenceQuote": "for (const [trackId, meta] of metaByScene.get(scene.id) ?? []) {\n        recipeSalts[trackId] = meta.recipeHash;\n        if (meta.muted) mutedTrackIds.push(trackId);\n      }",
+    "proposedFix": "Design decision: (a) refuse/warn when any pushed track has an active stale freeze (cheap track_freezes hash compare), (b) restore-live-chain-around-render like freezeTrackByEngineId does, or (c) salt frozen tracks with the ACTIVE freeze row's hash so the manifest is honestly labelled.",
+    "regressionTestSketch": "Track with active track_freezes row whose freeze_hash differs from the current computed hash; assert push either refuses or the manifest recipe_hash equals the FROZEN hash, not the live one."
+   },
+   {
+    "id": "panels-ui-04",
+    "file": "sas-app/src/main/tools/audio-texture-tools.ts",
+    "lines": "190-244",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "The agent tool twin of the host-mixin generateAudioTexture was not updated with the chunk/splice plan: it sends the scene's full bar_count straight to Lyria (cap ~28s) and omits the targetBars 5th argument, so long scenes yield truncated/failed-trim textures on the agent path where the panel path works; the legacy IPC twin (ipc-handlers/audio-texture.ts:38) has the same gap.",
+    "evidenceQuote": "bar_count: barCount, ... const result = await generateAndSaveAudioTexture(request, projectPath, projectId, sceneId);",
+    "proposedFix": "In the tool handler (and IPC twin), call computeLyriaChunkBars(barCount, bpm), send chunkBars as bar_count, and pass barCount as generateAndSaveAudioTexture's targetBars \u2014 identical to the mixin.",
+    "regressionTestSketch": "Handler request construction with barCount=16, bpm=120: assert bar_count sent is 8 and targetBars is 16 (mock the service capturing args)."
+   },
+   {
+    "id": "panels-ui-05",
+    "file": "sas-app/src/main/services/audio-texture-service.ts",
+    "lines": "66-95, 674-680; samples.ts 655",
+    "severity": "P2",
+    "fixClass": "risky",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "The texture length pipeline assumes 4/4 while time_sig is faithfully sent to Lyria: computeLyriaChunkBars budgets at 240/bpm s/bar, generateAndSaveAudioTexture hardcodes meter=4 for the trim, and samples.ts computes durationSeconds via barsToSeconds without the meter \u2014 in non-4/4 scenes the file/duration disagree with the scene loop, and >4qn/bar meters can exceed the Lyria ceiling; no assertSceneMeterSupported gate on this path (Regenerate + agent tool fully exposed).",
+    "evidenceQuote": "const chunkBarsCeiling = Math.floor((MAX_LYRIA_SECONDS * bpm) / 240);  \u2026  const meter = 4; // Hardcoded 4/4 time signature  \u2026  const durationSeconds = request.durationSeconds ?? barsToSeconds(targetBars, bpm);",
+    "proposedFix": "Thread the parsed meter through (chunk budget uses quarterNotesPerBar\u00b760/bpm, processAudio receives the scene meter, samples.ts passes context.timeSignature to barsToSeconds) \u2014 or minimally gate generateAudioTexture with assertSceneMeterSupported until the math is meter-aware; chunk divisibility for fractional-qn meters needs a design decision.",
+    "regressionTestSketch": "Meter-aware overload: 7/4 @200 must not select a chunk exceeding 28s; integration: time_sig '3/4', bars 4, bpm 120 produces a 6s file (mock processor), not 8s."
+   },
+   {
+    "id": "x-render-lock-04",
+    "file": "sas-app/src/main/services/arrangement-export-service.ts",
+    "lines": "148-171",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "lock-lifecycle",
+    "status": "confirmed",
+    "claim": "Whole-arrangement export renders every un-cached scene fresh via sceneRenderOnly WITHOUT acquiring or checking the render lock \u2014 no stop-the-world, no mutual exclusion, so a freeze/transition/push started mid-export acquires the lock legitimately and interleaves (potentially nested via the IPC pump drain). [downgraded P1\u2192P2: the watchdog-restart leg is refuted \u2014 pings answer on the dedicated reader thread and pumpMessageLoop:true resets the 120s stall clock throughout]",
+    "evidenceQuote": "const renderResult = await engine.sceneRenderOnly(sceneId, {\n        loopBars: lengthBars,\n        ...\n        ...(await altTrackRenderOptions(sceneId, project.id)),\n      });",
+    "proposedFix": "Wrap the per-scene render loop in getTransitionRenderLock().withLock(..., { kind: 'freeze-export' or a new 'arrangement-export' kind, silent: true, timeoutMs: 30*60_000 }), mapping ConcurrentTransitionRenderError to the existing render_failed envelope.",
+    "regressionTestSketch": "Stub engine + lock; run exportArrangementToPath with one cold scene; assert the lock was held around sceneRenderOnly, and a pre-held lock yields a typed refusal instead of a render."
+   },
+   {
+    "id": "x-render-lock-06",
+    "file": "sas-app/src/main/services/engine-state-manager.ts",
+    "lines": "516-550",
+    "severity": "P2",
+    "fixClass": "mechanical",
+    "category": "lock-lifecycle",
+    "status": "confirmed",
+    "claim": "Transport\u2192play-button bridge events are dropped (not deferred) while the render lock is held, and nothing re-syncs after release/timeout/forceRelease \u2014 no listener on the render-finished broadcast calls refreshState(), so a transport transition during the hold leaves the play button and PlaybackRuleEngine desynced (freeze-playback-guard's activeDecks() can miss loop-a) until the next genuine transport edge.",
+    "evidenceQuote": "private handleTransportPlayingChanged(playing: boolean): void {\n    if (isTransitionRenderInProgress()) {\n      ...\n      return;\n    }",
+    "proposedFix": "In the index.ts broadcaster (or an EngineStateManager subscription), on 'transition:render-finished' call stateManager.refreshState() \u2014 or query transport isPlaying once and feed handleTransportPlayingChanged with the fresh value.",
+    "regressionTestSketch": "Hold lock, emit transport playing=true (assert dropped), release lock, fire render-finished, assert a resync path updates decks['loop-a'].playing from engine truth."
+   },
+   {
+    "id": "x-render-lock-07",
+    "file": "sas-app/src/main/services/transition-render-lock.ts",
+    "lines": "268-301",
+    "severity": "P2",
+    "fixClass": "report-only",
+    "category": "resource-lifecycle",
+    "status": "confirmed",
+    "claim": "The documented stuck-lock recovery affordance is unwired: forceRelease()/getHeldSince() have zero non-test callers \u2014 no IPC handler, no renderer affordance \u2014 while this window raised worst-case holds to 30 minutes with no cancel path; a wedged push disables all playback until timeout or force-quit.",
+    "evidenceQuote": "* Manually clear the lock without running a render. Used by the user-facing\n   * \"render appears stuck \u2014 reset\" recovery path",
+    "proposedFix": "Wire ipcMain.handle('transition:forceReleaseRenderLock') calling forceRelease(), and surface a 'render appears stuck \u2014 reset' button gated on Date.now()-getHeldSince() exceeding a threshold."
+   },
+   {
+    "id": "arranger-client-03",
+    "file": "sas-app/src/renderer/components/ArrangerPanel.tsx",
+    "lines": "388-428",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "race",
+    "status": "confirmed",
+    "claim": "The push job poll starts while jobId is still '' (unlike the export poll's `|| !exportState.jobId` guard), so a slow arranger_push response (>3s) polls get_job_status with an empty jobId \u2192 success:false \u2192 transient 'failed' UI; a late get_job_status('') response can overwrite the real running state. Mitigation: the resolving arranger_push envelope overwrites the failed state, so the wrong diagnosis is transient; the double-click duplicate push dies cleanly on the render lock. [merged: panels-ui-02]",
+    "evidenceQuote": "useEffect(() => {\n    if (push.kind !== 'running') return;\n    const { jobId } = push;\n    const interval = setInterval(() => {",
+    "proposedFix": "Mirror the export poll's guard (`|| !push.jobId`) and ignore poll responses whose jobId no longer matches pushRef.current.jobId.",
+    "regressionTestSketch": "RTL test with a mocked tools bridge: delay arranger_push resolution past one fake-timer poll tick; assert no get_job_status call with jobId '' and push state never shows 'failed' while the tool call is pending."
+   },
+   {
+    "id": "arranger-client-04",
+    "file": "sas-app/src/main/services/arranger/push-service.ts",
+    "lines": "397-415, 655-663",
+    "severity": "P3",
+    "fixClass": "risky",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "A loudness-measurement FAILURE is indistinguishable from a measured-silent stem: measureStemLoudness returns null for both a failed sas-audio-tool subprocess and legitimately-silent audio, so a broken/missing audio-tool binary makes pushes fail with the misleading 'sample kits may still be loading' diagnosis while staling good never-analyzed cache rows, forcing re-render thrash on retry.",
+    "evidenceQuote": "if ((deps.measureStemLoudness || loudnessFromCache) && hasContent &&\n          (!loudness || loudness.peakDb <= SILENT_PEAK_DB)) {\n        silentLayers.push(trackMeta.display_name);",
+    "proposedFix": "Return a discriminated result ({status:'measured'|'silent'|'unavailable'}) so the silence belt only fires on 'silent' and 'unavailable' degrades to shipping without lufs_i (matching deps-absent behavior). Requires deciding whether -Inf LUFS with finite peak counts as silent.",
+    "regressionTestSketch": "measureStemLoudness returns 'unavailable' for a content-bearing track: assert the push SUCCEEDS without lufs_i and the layer_stems row is NOT staled; 'silent' still aborts with ArrangerSilentStemsError."
+   },
+   {
+    "id": "arranger-client-05",
+    "file": "sas-app/src/main/tools/arranger-tools.ts",
+    "lines": "260-264, 331-335, 410-414, 482-486, 556-560, 157",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "error-envelope",
+    "status": "confirmed",
+    "claim": "Every arranger tool's generic catch returns error === message (raw gateway/network prose, up to 500 chars of body, no stable code, no remediation) \u2014 network/5xx failures reach agents with nothing actionable, unlike the tools' own good branches; no registry middleware normalizes failures.",
+    "evidenceQuote": "const msg = err instanceof Error ? err.message : String(err);\n      return { success: false, action, message: msg, error: msg };",
+    "proposedFix": "Add a shared gatewayFailure(action, err) helper: error:'gateway_unreachable' (or status-derived code), trimmed message, mkRemediation retryable:true; use it in all six catch-alls.",
+    "regressionTestSketch": "Stub upload client throwing Error('Gateway POST ... failed (500): ...'): assert result.error is a stable code, result.remediation exists, message contains the prose."
+   },
+   {
+    "id": "arranger-client-06",
+    "file": "sas-app/src/main/services/arranger/upload-client.ts",
+    "lines": "18-20, 254-277",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "perf",
+    "status": "confirmed",
+    "claim": "putBlob applies a fixed 120s total-transfer timeout regardless of blob size (uncompressed 24-bit WAV stems, 4 concurrent lanes sharing the uplink), so long stems on slow uplinks abort at the same byte-count on all three attempts \u2014 a systematic push failure retries cannot fix.",
+    "evidenceQuote": "const PUT_TIMEOUT_MS = 120_000;\n...\n        signal: AbortSignal.timeout(PUT_TIMEOUT_MS),",
+    "proposedFix": "Scale the per-attempt timeout by size (e.g. base 60s + size-proportional term) or switch to an idle timeout; keep the 120s floor.",
+    "regressionTestSketch": "Mock fetch resolving after a delay derived from byte length; assert the computed signal budget exceeds the transfer time for a 25 MB blob."
+   },
+   {
+    "id": "freeze-trim-02",
+    "file": "sas-app/src/main/services/track-freeze-service.ts",
+    "lines": "679-689, 789-801",
+    "severity": "P3",
+    "fixClass": "report-only",
+    "category": "cache-staleness",
+    "status": "confirmed",
+    "claim": "Nothing binds hash v4 to an engine that implements trimToCeiling: a freeze against a genuinely pre-trim engine binary would mint a hard-clipped stem recorded as a trusted v4 row (clip_gain_db=0) reused forever \u2014 even though peakDb > ceiling with absent appliedTrimDb is positive evidence of a pre-trim binary. [downgraded P2\u2192P3 report-only: the primary cited instance is disproven \u2014 the staged Aug-12 binary already contains the trim markers ('trimToCeiling', 'appliedTrimDb', 'trim-to-ceiling armed'); survives only as a latent dev-only hazard since resources/ is gitignored and releases rebuild natives]",
+    "evidenceQuote": "clipGainDb = existingSameHash.clip_gain_db ?? 0;\n...\n        clipGainDb = typeof appliedTrimDb === 'number' ? -appliedTrimDb : 0;",
+    "proposedFix": "Durable belt (design decision): when peakDb > peakLimitCeilingDb and appliedTrimDb is absent, refuse to install the stem or record the row under a non-reusable marker; alternatively an engine feature/version handshake gating v4 recording.",
+    "regressionTestSketch": "Mock engine returns { success:true, peakDb:+2.1 } with NO appliedTrimDb: assert freeze refuses (or does not persist a reusable v4 row) and a later trim-capable freeze re-renders instead of hash-hitting."
+   },
+   {
+    "id": "freeze-trim-04",
+    "file": "sas-app/src/main/services/track-freeze-service.ts",
+    "lines": "463-501, 660-667",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "latentFreshFreeze is a bare hash match without the freezeRecipeIsDescriptive gate, so a constant-hash (non-descriptive) track advertises 'instant re-freeze' (SDK renders 'freezing is instant') even though the freeze path correctly refuses the cache and renders a full stem \u2014 wrong promise/ETA, never wrong audio.",
+    "evidenceQuote": "const latent = db.prepare('SELECT id FROM track_freezes WHERE project_id = ? AND track_id = ? AND is_active = 0 AND freeze_hash = ?')...\n  const mayReuseStem = descriptive && !force;",
+    "proposedFix": "Compute latentFreshFreeze as `latent !== undefined && freezeRecipeIsDescriptive(components)` in getTrackFreezeStateByEngineId (components already in scope).",
+    "regressionTestSketch": "Seed a non-descriptive track, freeze then unfreeze (row kept); assert latentFreshFreeze:false while a descriptive track in the same state reports true."
+   },
+   {
+    "id": "playback-hot-path-05",
+    "file": "sas-app/src/main/tools/mattergraph-tools.ts",
+    "lines": "190-206",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "The complement-aware retrieval context render includes every scene track except the target with no alt filtering, so scenes with alt groups feed a context WAV with all alternatives stacked, skewing spectral/transient analysis toward density never audible (analysis-only; MatterGraph currently dev-only).",
+    "evidenceQuote": "const others = allIds.filter((id) => id !== engineTrackId);\n\u2026\n                      trackIds: others,",
+    "proposedFix": "Subtract getAltTrackPlaybackService().computeRenderExclusions(projectId, sceneDbId) from `others` before rendering (or spread altTrackRenderOptions and remove the target id from its include list)."
+   },
+   {
+    "id": "playback-hot-path-06",
+    "file": "sas-app/src/main/services/project-switch-service.ts",
+    "lines": "239-247",
+    "severity": "P3",
+    "fixClass": "risky",
+    "category": "correctness",
+    "status": "confirmed",
+    "claim": "Project switch stops only the OE transport (loop-a); loop-b's SimpleLoopPlayer is never stopped (neither TS-side nor in C++ project.load, which never touches m_performancePlayer) \u2014 a performing loop-b keeps playing the OLD project's mixdown through the new project's load. Pre-existing but live.",
+    "evidenceQuote": "await engine.transportStop();\n      console.log('[IPC] Playback stopped');",
+    "proposedFix": "Call engine.performanceDeckStopAndReset() alongside transportStop() in the pre-switch safety stop \u2014 needs a product decision on whether a performing main output should ever survive a project switch."
+   },
+   {
+    "id": "playback-hot-path-07",
+    "file": "sas-app/src/main/services/plugin-host-mixins/alt-tracks.ts",
+    "lines": "83-90",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "The panel path's ungroup lifts removed members' engine mutes but never re-applies the remaining group's plan, while the agent tool's ungroup calls applyForScene \u2014 the 'can never drift' twins already drift, and the panel path can leave a still-playing group with zero audible members for up to one loop cycle.",
+    "evidenceQuote": "for (const member of cleared) {\n        if (member.engineTrackId && !member.dbMuted) {\n          await engine.setTrackMute(member.engineTrackId, false);\n        }\n      }",
+    "proposedFix": "Mirror the agent tool: after the unmute loop, `await getAltTrackPlaybackService().applyForScene(this.projectId, sceneId)` (sceneId in scope).",
+    "regressionTestSketch": "Group 3 tracks, make member 0 active, removeTrackAlternative(member0) \u2192 assert one REMAINING member got setTrackMute(false)."
+   },
+   {
+    "id": "animate-mattergraph-05",
+    "file": "sas-app/src/main/services/mattergraph-service.ts",
+    "lines": "213-215",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "resource-lifecycle",
+    "status": "confirmed",
+    "claim": "Output filenames `${outputName}-${skin}-s${seed}.wav` are not unique per render: genome-based renders use literal 'genome'/'invent'/'refine' with default seed 7, so a later render with a DIFFERENT genome silently overwrites the WAV+sidecar behind a previously returned audioPath (and concurrent renders race copyFileSync on the same path).",
+    "evidenceQuote": "const fileName = `${options.outputName ?? 'render'}-${options.skin}-s${seed}.wav`;",
+    "proposedFix": "Append a short content hash of (skinJson ?? skin, clipSpecJson, seed) to fileName so identical recipes dedupe and different recipes never collide.",
+    "regressionTestSketch": "Call renderClipSpec twice with same outputName/seed but different skinJson; assert the first returned audioPath still contains the first render's bytes."
+   },
+   {
+    "id": "animate-mattergraph-06",
+    "file": "sas-app/src/main/services/mattergraph-refine-service.ts",
+    "lines": "29-46",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "race",
+    "status": "confirmed",
+    "claim": "All probe renders inside pushTowardConstraints share one output path (refine-<seed>-refine-s<seed>.wav) with no serialization, so two overlapping constraint renders with the default seed cross-read each other's probe audio or hit the other run's rmSync \u2014 silently steering the hill-climb with wrong measurements.",
+    "evidenceQuote": "const r = await renderClipSpec({\n      clipSpecJson: MINI_PROBE,\n      skin: 'refine',\n      skinJson: genomeJson,\n      seed,\n      outputName: `refine-${seed}`,\n    });",
+    "proposedFix": "Pass a per-call outputDir (fs.mkdtempSync) into renderClipSpec from measure() and rm the dir after analysis.",
+    "regressionTestSketch": "Two concurrent pushTowardConstraints with the same seed against a mocked renderClipSpec writing distinguishable audio with latency; assert each run's measured features match its own genome's audio."
+   },
+   {
+    "id": "animate-mattergraph-07",
+    "file": "sas-app/src/main/tools/animate-tools.ts",
+    "lines": "504-509",
+    "severity": "P3",
+    "fixClass": "risky",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "The four dsl_animate_* tools carry no deferLoading and sit on the default agent surface while the Animate panel ships defaultEnabled:false \u2014 on a default install every one of these always-visible tools fails every call with panel_not_active (four dead tools inflating every agent prompt; the remediation targets a human-only Settings surface).",
+    "evidenceQuote": "export const animateTools: ToolDefinition[] = [\n  dsl_animate_list,\n  dsl_animate_add,\n  dsl_animate_update,\n  dsl_animate_remove,\n];",
+    "proposedFix": "Design decision: defer the animate tools until the plugin ships enabled, or filter tool listing by backing-plugin enablement. Watch Errantry friction diffs either way."
+   },
+   {
+    "id": "animate-mattergraph-08",
+    "file": "sas-app/src/main/services/mattergraph-index-service.ts",
+    "lines": "86-111",
+    "severity": "P3",
+    "fixClass": "report-only",
+    "category": "perf",
+    "status": "confirmed",
+    "claim": "The first prompt-based render synchronously computes all-pairs cosine over ~1.1k skins (self-documented ~1-2s) plus a synchronous full-pack JSON.parse on the Electron main process \u2014 a 1-2s+ whole-app IPC/UI stall on first prompt render, recurring every launch (process-lifetime cache). Audio itself does not glitch (separate engine process).",
+    "evidenceQuote": "for (let i = 0; i < vs.length; i++) {\n      const sims: number[] = [];\n      for (let j = 0; j < vs.length; j++) {",
+    "proposedFix": "Precompute rarity percentiles in export_pack.py and ship them in skin-index.json (drops the runtime O(n^2) entirely), or compute lazily in a worker thread."
+   },
+   {
+    "id": "animate-mattergraph-09",
+    "file": "sas-app/src/main/tools/mattergraph-tools.ts",
+    "lines": "462-468",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "resource-lifecycle",
+    "status": "confirmed",
+    "claim": "The invent loop deletes losing candidates' WAVs but not their `${audioPath}.json` recipe sidecars, leaving ~6 orphaned genome sidecars in userData/mattergraph-renders per invent invocation with no cleanup sweep anywhere (refine-service correctly removes both).",
+    "evidenceQuote": "if (best.path) fsMod.rmSync(best.path, { force: true });\n              ...\n            } else {\n              fsMod.rmSync(r.audioPath, { force: true });\n            }",
+    "proposedFix": "Also rmSync(`${path}.json`, {force:true}) at both deletion sites, mirroring refine-service's measure()."
+   },
+   {
+    "id": "animate-mattergraph-10",
+    "file": "sas-app/src/main/services/mattergraph-service.ts",
+    "lines": "97-104",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "resolveSkinPath prefers the bundled dir over the user dir and mattergraph_save_skin doesn't reject bundled-name collisions, so a user skin saved under a bundled name (glass, membrane, ...) succeeds ('renderable by name forever') but is permanently shadowed, and the deduped listing never discloses it.",
+    "evidenceQuote": "for (const dir of [mattergraphSkinsDir(), userMattergraphSkinsDir()]) {\n    const p = path.join(dir, `${name}.json`);\n    if (fs.existsSync(p)) return p;\n  }",
+    "proposedFix": "In mattergraph_save_skin, refuse names that resolve to a bundled skin (validation_failed naming the conflict) \u2014 safer than flipping resolveSkinPath precedence."
+   },
+   {
+    "id": "animate-mattergraph-11",
+    "file": "sas-app/src/main/tools/animate-tools.ts",
+    "lines": "71-81",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "error-envelope",
+    "status": "confirmed",
+    "claim": "dsl_animate_add type=duck with sources omitted hits resolveSelectorsToDbIds' generic 'No tracks given...' error which never names `sources` \u2014 the duck-specific guidance at lines 348-355 is provably unreachable for the omitted-entirely case (dead code).",
+    "evidenceQuote": "message: 'No tracks given. Pass one or more track selectors (comma-separated), e.g. \"pads\" or \"wobble lead, texture loop\".',",
+    "proposedFix": "Pre-check duck+midi-onsets for absent/empty params.sources BEFORE calling resolveSelectorsToDbIds and return the existing duck-specific message; or pass a paramName into resolveSelectorsToDbIds for the empty-case text.",
+    "regressionTestSketch": "Invoke dsl_animate_add with {type:'duck', targets:'pads'} and assert the error message mentions 'sources'."
+   },
+   {
+    "id": "gateway-client-perf-01",
+    "file": "sas-app/src/main/services/audio-engine-manager.ts",
+    "lines": "480-515",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "cache-staleness",
+    "status": "confirmed",
+    "claim": "The ping cache's lifecycle invalidation does not cover a ping already in flight: invalidatePingCache() nulls only lastPing, so a ping opened before a stop()/doStart() transition repopulates lastPing post-invalidation with a pre-transition observation (fresh timestamp) and is served via pingInFlight to fresh-requiring lifecycle callers \u2014 contradicting the module's own documented guarantee.",
+    "evidenceQuote": "const result = await inFlight;\n      this.lastPing = { at: Date.now(), result };\n  ...\n  private invalidatePingCache(): void {\n    this.lastPing = null;\n  }",
+    "proposedFix": "Add a lifecycle generation counter; invalidatePingCache() increments it and nulls pingInFlight; pingDetailed captures the generation before awaiting and only writes lastPing / reuses pingInFlight when unchanged.",
+    "regressionTestSketch": "Fake-socket harness: start a ping with delayed pong; call stop() while pending; deliver pong; assert a subsequent pingDetailed({maxAgeMs:4000}) does NOT return the pre-transition result and a fresh caller opens a new socket."
+   },
+   {
+    "id": "gateway-client-perf-03",
+    "file": "sas-app/src/main/connection-manager.ts",
+    "lines": "596-614",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "perf",
+    "status": "confirmed",
+    "claim": "The 5s health-check interval unconditionally emits two console.log lines per tick (~1,440/hour into the rotated main.log), reintroducing ~40% of the rotation-churn volume the in-range chatter-filter commit was written to stop (main-process console.log is patched into the 10MB-rotating electron-log file transport).",
+    "evidenceQuote": "console.log('[ConnectionManager] Running health check interval...');\n ...\n        console.log('[ConnectionManager] Checking bridge health with forceCheck=true');",
+    "proposedFix": "Demote both per-tick lines to logger.debug (matching the interval's existing error handling).",
+    "regressionTestSketch": "Spy on console.log, advance fake timers through several 5s ticks with a healthy ping, assert zero per-tick console.log output."
+   },
+   {
+    "id": "gateway-client-perf-04",
+    "file": "sas-app/src/main/services/audio-engine-manager.ts",
+    "lines": "251-271, 312",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "race",
+    "status": "confirmed",
+    "claim": "Pre-existing but live: the concurrent-start guard requires BOTH isStarting and startupPromise, yet isStarting only becomes true deep inside doStart() after killProcessOnPort + 500ms sleep + findAvailablePort \u2014 two start() calls within that window (crash auto-restart vs user restart, all call sites unserialized) both spawn engines on the same resolved port; the loser exits non-zero and queues a spurious auto-restart.",
+    "evidenceQuote": "if (this.isStarting && this.startupPromise) {\n ...\n    this.startupPromise = this.doStart();\n ...\n    this.isStarting = true;  // (only reached after killProcessOnPort + 500ms sleep + findAvailablePort)",
+    "proposedFix": "Guard on `this.startupPromise` alone (assigned synchronously), and ensure every doStart exit path \u2014 including the binary-missing early return \u2014 clears it.",
+    "regressionTestSketch": "Call start() twice in the same macrotask with spawn mocked; assert exactly one spawn and both callers receive the same promise/result."
+   },
+   {
+    "id": "panels-ui-03",
+    "file": "sas-app/src/main/services/plugin-host-mixins/bus.ts",
+    "lines": "758-783, 796-898, 930-934, 1018-1046",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "race",
+    "status": "confirmed",
+    "claim": "An ensurePanelBus escaped past the plugin lock via the fire-and-forget panelBusRetryRealize path (getPanelBusLevels) can, after a completed disengagePanelBus, take the REBUILD branch, re-create the destroyed bus, and resurrect the deleted blob via panelBusUpdateBlob's `?? defaultBlob()` \u2014 leaving the bus engaged with the disengaged key stale (only consulted when no blob exists). [downgraded P2\u2192P3: the direct getPanelBusState-vs-disengage interleaving is serialized by withPluginLock; only the poll-retry escape path reaches it, and re-disengaging recovers]",
+    "evidenceQuote": "async panelBusUpdateBlob(sceneId: string, mutate: (blob: PanelBusBlob) => void): Promise<void> {\n      const blob = (await this.panelBusReadBlob(sceneId)) ?? defaultBlob();",
+    "proposedFix": "Re-check panelBusReadBlob (and the disengaged key) after ensurePanelBus's awaits \u2014 bail before the REBUILD create \u2014 and make panelBusRefreshBlobFx skip the blob write when no blob exists (never resurrect via defaultBlob).",
+    "regressionTestSketch": "Fake engine whose listPanelBuses blocks on a deferred; start ensurePanelBus via the retry path, run disengagePanelBus to completion, release the deferred; assert no createPanelBus after destroy and panelBusReadBlob stays null with the disengaged key set."
+   },
+   {
+    "id": "panels-ui-06",
+    "file": "sas-app/src/renderer/components/ArrangerPanel.tsx",
+    "lines": "180-222, 512-514",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "race",
+    "status": "confirmed",
+    "claim": "Push phase is component-local with no mount-time discovery of an already-running arranger_push job: unmounting mid-push resets to 'idle', sync shows 'stale', SYNC re-enables \u2014 a second push fails on the render lock's concurrent-acquire rejection with a generic message while the original completes invisibly (its notifySpaRefresh never fires; the 60s sync poll eventually corrects the badge).",
+    "evidenceQuote": "const [push, setPush] = useState<PushPhase>({ kind: 'idle' });  \u2026  const syncEnabled =\n    (sync.kind === 'stale' || sync.kind === 'never_pushed') && ...",
+    "proposedFix": "On mount, executeTool('list_jobs', \u2026) (or get_job_status via a persisted last-jobId) and re-enter { kind:'running', jobId } when an arranger_push job is queued/running.",
+    "regressionTestSketch": "Render the panel with a bridge whose list_jobs reports a running arranger_push; assert SYNC renders disabled/'SYNCING\u2026' and the poll resumes against that jobId."
+   },
+   {
+    "id": "panels-ui-07",
+    "file": "sas-app/src/main/services/plugin-host-mixins/bus.ts",
+    "lines": "311-339",
+    "severity": "P3",
+    "fixClass": "report-only",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "getPanelBusState now writes DB state (panelBus blob) and realizes an engine folder as a side effect of a read, while the plugin-host coverage ledger still classifies it kind:'read' and dsl_bus_inspect presents as a pure read ('engaged:false ... routes flat') \u2014 classification drift the ledger exists to prevent; auto-engage path also skips scheduleProjectSave.",
+    "evidenceQuote": "blob = defaultBlob();\n        await this.panelBusWriteBlob(sceneId, blob);  \u2014 while the ledger reads: getPanelBusState: { tools: ['dsl_bus_inspect'], kind: 'read',",
+    "proposedFix": "Reclassify getPanelBusState in the ledger (or split auto-engage into an explicit host call), note the engage side effect in dsl_bus_inspect's description, and add scheduleProjectSave after a successful auto-engage realize."
+   },
+   {
+    "id": "x-render-lock-08",
+    "file": "sas-app/src/main/services/transition-render-lock.ts",
+    "lines": "358-375",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "error-envelope",
+    "status": "confirmed",
+    "claim": "describeActiveRender has no case for kind 'arranger-push' \u2014 the longest holder in the codebase (30-minute pushes) \u2014 so every deck-start refusal, prerequisite envelope, busy toast and ConcurrentTransitionRenderError message reads 'Transition render in progress', violating the function's own contract that copy must name the actual operation; no exhaustiveness guard prevents future kinds falling through. [merged: interop-seams-07]",
+    "evidenceQuote": "case 'anchor-mix':\n      return 'Anchor Mix measurement in progress';\n    default:\n      return 'Transition render in progress';\n  }",
+    "proposedFix": "Add `case 'arranger-push': return 'Arranger push render in progress';` plus an exhaustiveness check (satisfies/never); give mattergraph-tools' withLock an explicit kind; optionally seed ConcurrentTransitionRenderError with describeActiveRender(activeKind).",
+    "regressionTestSketch": "Extend transition-render-lock.kind-label.test.ts to iterate every RenderLockKind and assert none maps to the transition default except 'transition' itself."
+   },
+   {
+    "id": "x-render-lock-09",
+    "file": "sas-app/src/renderer/components/RenderLockToastListener.tsx",
+    "lines": "49-71",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "error-envelope",
+    "status": "confirmed",
+    "claim": "The acquire-toast copy map lacks entries for the window's new kinds \u2014 'arranger-push', 'anchor-mix', 'track-bounce-export' \u2014 so all three toast 'Transition render in progress / Playback paused while the transition renders.' (lifecycle broadcasts always fire, even for silent holds).",
+    "evidenceQuote": "const chosen = (kind && copy[kind]) || {\n        title: 'Transition render in progress',\n        message: 'Playback paused while the transition renders.',\n      };",
+    "proposedFix": "Add copy entries for the three kinds and update useTransitionRenderState's stale kind union."
+   },
+   {
+    "id": "x-render-lock-10",
+    "file": "sas-app/src/main/services/deck-load-service.ts",
+    "lines": "80-88",
+    "severity": "P3",
+    "fixClass": "mechanical",
+    "category": "contract-drift",
+    "status": "confirmed",
+    "claim": "The render-lock refusals in loadSceneToDeck and performance-deck.ts queueSceneWithRender return only a human-readable error string with no code:'TRANSITION_RENDER_IN_PROGRESS' (deck:play carries the machine code), forcing callers to string-match eight kind-polymorphic messages \u2014 contradicting the lock module's own wire-contract comment.",
+    "evidenceQuote": "if (isTransitionRenderInProgress()) {\n        return { success: false, error: describeActiveRender(getActiveRenderKind()) };\n      }",
+    "proposedFix": "Add `code: 'TRANSITION_RENDER_IN_PROGRESS'` to both refusal envelopes, matching deck.ts:99.",
+    "regressionTestSketch": "Pin machine-readable code on both refusal envelopes."
+   },
+   {
+    "id": "x-render-lock-11",
+    "file": "sas-app/src/main/services/plugin-host-mixins/stems.ts",
+    "lines": "203-214",
+    "severity": "P3",
+    "fixClass": "report-only",
+    "category": "lock-lifecycle",
+    "status": "confirmed",
+    "claim": "PluginHost.exportTrackAudio runs an engine sceneRenderOnly plus sibling mute/unmute surgery with neither render-lock acquisition nor an isTransitionRenderInProgress refusal (its agent-tool twin export_track_audio DOES take the lock), so a plugin can mutate mutes and launch a possibly-nested render while a lock holder is mid-render. (Freeze stem content unaffected \u2014 freeze renders use trackIds filters.)",
+    "evidenceQuote": "const renderResult = await engine.sceneRenderOnly(sceneId, {\n        bpm,\n        restorePluginState: true,\n      });",
+    "proposedFix": "Refuse (PluginError) when isTransitionRenderInProgress(), mirroring startTrackRecording; optionally acquire the lock with a short timeout for the render itself."
+   }
+  ],
+  "killed": [
+   {
+    "id": "panels-ui-01",
+    "claim": "panelBusOwnedTrackEngineIds makes AND project_id conditional on this.projectId, allegedly leaking cross-project tracks when the host is unbound.",
+    "reason": "Both refuters independently proved the projectId-null branch unreachable: projectId and dataService are set/cleared in lockstep (constructor + _setProjectId are the only assignments), and every path to the query \u2014 getPanelBusState, ensurePanelBus, refreshPanelBusSidechain, refreshPanelBusMotion \u2014 first executes panelBusReadBlob \u2192 assertDataService(), which throws PluginError('NO_ACTIVE_SCENE') when dataService is null. Whenever execution survives to the query, projectId is non-null and the clause IS appended. The conditional clause is dead defensive code (hygiene note only, no reachable leakage)."
+   },
+   {
+    "id": "gateway-client-perf-02",
+    "claim": "A 200 response missing usage/usage_info throws a success-path TypeError misclassified as transient, re-POSTing the chat completion up to 3 more times.",
+    "reason": "Refuted: sas-gateway's route declares response_model=GeminiChatCompletionResponse whose usage and usage_info are REQUIRED pydantic fields with a single success return that always constructs both \u2014 a missing field surfaces as 5xx, never a 200 lacking usage. Every non-200 branch sets `retryable` before throwing, so the TypeError classification is only reached after a 2xx; TLS to sas-gateway.fly.dev blocks middlebox-injected 200s. Optional-chaining the log would be free hardening but no reachable bug exists."
+   },
+   {
+    "id": "x-render-lock-05",
+    "claim": "render_to_performance starts loop-b without prepareForPlayback, allegedly causing sustained Solo-mode audio bleed and freeze-playback-guard blindness to loop-b.",
+    "reason": "Split verdict resolved by adjudicator re-read: both named P1 harms are covered elsewhere. (1) C++ DeckManager::playPerformanceDeck pushes DeckCommand::stop(LOOP_DECK_A_ID) in Solo mode (mode synced engine-side via playback-mode-service), so no sustained two-scene bleed. (2) Verified by direct read: the C++ performanceDeck.play handler broadcasts performanceDeckStateChanged{playing:true} (IPCServer_DeckMethods.cpp:489-495) and handlePerformanceDeckStateChanged (engine-state-manager.ts:357-378) calls PlaybackRuleEngine.syncPlayingState('loop-b', true) with NO render-lock gating \u2014 so the freeze-guard's activeDecks() DOES see loop-b, disproving the downgrader's residual-harm rationale. What remains (skipping the prepareForPlayback convention; deck-bus mute reconciliation delta) is a minor deviation, not the filed defect."
+   }
+  ],
+  "contested": [],
+  "fixQueue": [
+   "x-render-lock-01 \u2014 workflows/render-to-performance(+tool): add requireTransitionNotRendering gate (P0)",
+   "x-render-lock-02 \u2014 tools/transport-controls dsl_play: add requireTransitionNotRendering gate (P0)",
+   "x-render-lock-03 \u2014 workflows/play-scene: add requireTransitionNotRendering gate before setSceneMute sweep + transportPlay (P1)",
+   "interop-seams-02 \u2014 services/track-freeze-service: refuse freeze/unfreeze/scene-batch while render lock held (shared service, P2)",
+   "playback-hot-path-01 \u2014 services/alt-track-playback-service: seed appliedMutes from live engine.getTrackList() per boundary (shared service, P2)",
+   "interop-seams-03 \u2014 services/scene-render-mastering-service: spread altTrackRenderOptions into the whole-scene render (shared service, P2) [also fixes playback-hot-path-02]",
+   "interop-seams-01 \u2014 services/arranger/push-service: replace dead midi_hash gate with trackMidiDigest/midi_data presence (shared service, P2)",
+   "interop-seams-04 \u2014 services/audio-preview-service (+tools/inspect-tools.ts:569 twin): fix dead `scenes` table queries to loop_sections (shared service, P2)",
+   "x-render-lock-04 \u2014 services/arrangement-export-service: wrap render loop in withLock (shared service, P2)",
+   "x-render-lock-06 \u2014 services/engine-state-manager + index.ts broadcaster: post-release transport resync on render-finished (shared service, P2)",
+   "playback-hot-path-04 \u2014 plugin-host-mixins/stems exportTrackAudio: replace sibling-mute dance with trackIds:[trackId] (shared mixin, P2) [also fixes interop-seams-08]",
+   "playback-hot-path-03 \u2014 handlers/engine-load fast path: call enforceForScene after activation (handler, P2)",
+   "arranger-client-01 \u2014 tools/arranger-tools: re-check isAnyDeckActiveOrBusy at deferred workflow start (leaf tool, P2)",
+   "panels-ui-04 \u2014 tools/audio-texture-tools + ipc-handlers/audio-texture: wire computeLyriaChunkBars + targetBars like the mixin (leaf tool, P2)",
+   "animate-mattergraph-03 \u2014 tools/animate-tools hostFailure: branch on PluginError.code instead of message substrings (leaf tool, P2)",
+   "animate-mattergraph-01 \u2014 tools/mattergraph-tools: meter-aware loopSamples via parseMeterToBarQn (leaf tool, P2)",
+   "animate-mattergraph-02 \u2014 tools/mattergraph-tools: fix nextSteps/description to import_samples \u2192 add_sample_track chain (leaf tool, P2)",
+   "freeze-trim-03 \u2014 tools/track-freeze-tools scene_freeze description: remove false transition-support sentence (leaf tool, P2)",
+   "gateway-client-perf-01 \u2014 services/audio-engine-manager: lifecycle generation counter for ping cache/in-flight sharing (shared service, P3)",
+   "gateway-client-perf-04 \u2014 services/audio-engine-manager: guard start() on startupPromise alone, clear on all doStart exits (shared service, P3)",
+   "gateway-client-perf-03 \u2014 connection-manager: demote per-tick health-check console.log to logger.debug (shared service, P3)",
+   "freeze-trim-04 \u2014 services/track-freeze-service: gate latentFreshFreeze on freezeRecipeIsDescriptive (shared service, P3)",
+   "playback-hot-path-07 \u2014 plugin-host-mixins/alt-tracks removeTrackAlternative: add applyForScene after unmute loop (shared mixin, P3)",
+   "panels-ui-03 \u2014 plugin-host-mixins/bus: re-check blob/disengaged key after ensurePanelBus awaits; never resurrect via defaultBlob (shared mixin, P3)",
+   "x-render-lock-08 \u2014 services/transition-render-lock describeActiveRender: add 'arranger-push' case + exhaustiveness guard (shared service, P3) [also fixes interop-seams-07]",
+   "x-render-lock-10 \u2014 services/deck-load-service + handlers/performance-deck: add code:'TRANSITION_RENDER_IN_PROGRESS' to refusal envelopes (shared service, P3)",
+   "x-render-lock-09 \u2014 renderer/RenderLockToastListener: add copy for arranger-push/anchor-mix/track-bounce-export + fix stale kind union (renderer, P3)",
+   "arranger-client-05 \u2014 tools/arranger-tools: shared gatewayFailure helper with stable code + remediation in all six catch-alls (leaf tool, P3)",
+   "arranger-client-06 \u2014 services/arranger/upload-client: size-scaled or idle-based PUT timeout (leaf service, P3)",
+   "arranger-client-03 \u2014 renderer/ArrangerPanel: add `|| !push.jobId` poll guard + jobId match on responses (renderer, P3) [also fixes panels-ui-02]",
+   "panels-ui-06 \u2014 renderer/ArrangerPanel: mount-time running arranger_push job discovery via list_jobs (renderer, P3)",
+   "playback-hot-path-05 \u2014 tools/mattergraph-tools complement render: subtract computeRenderExclusions from `others` (leaf tool, P3)",
+   "animate-mattergraph-05 \u2014 services/mattergraph-service: content-hash suffix in render filenames (leaf service, P3)",
+   "animate-mattergraph-06 \u2014 services/mattergraph-refine-service: per-call mkdtemp outputDir for probe renders (leaf service, P3)",
+   "animate-mattergraph-09 \u2014 tools/mattergraph-tools invent loop: also rmSync the .json sidecars (leaf tool, P3)",
+   "animate-mattergraph-10 \u2014 tools/mattergraph-tools save_skin: refuse bundled-name collisions (leaf tool, P3)",
+   "animate-mattergraph-11 \u2014 tools/animate-tools: duck-specific message when sources omitted (leaf tool, P3)"
+  ],
+  "coverageGaps": [
+   "sas-app/src/main/services/scene-service.ts \u2014 only skimmed (freeze-trim unit) yet hosts the P1 duplicateSceneWithEngine finding; full read warranted before designing the freeze-trim-01 fix (other copy paths may share the gap).",
+   "sas-app/src/main/handlers/engine-load.ts \u2014 skimmed by every unit that touched it despite hosting the confirmed fast-path finding (playback-hot-path-03), three whole-scene render sites, and render:getOrCreate reachability; no unit gave it a full read.",
+   "sas-app/src/renderer/components/LoopWorkstation.tsx \u2014 skim/lines-only everywhere; the mid-playback scene-switch flow (pendingTrackLoadSceneId \u2192 switchActiveScene) that feeds playback-hot-path-03 was never fully read.",
+   "sas-app/src/main/tools/inspect-tools.ts \u2014 covered by NO unit; interop-seams-04 identified the same dead `FROM scenes` query at line 569, so the rest of the file deserves a read.",
+   "sas-app/src/main/ipc-handlers/audio-texture.ts \u2014 legacy IPC twin carrying the same chunk-plan gap as panels-ui-04; referenced but never reviewed.",
+   "sas-app/src/main/services/async-job-helper.ts \u2014 skim only; it is the mechanism behind arranger-client-01's dependsOn TOCTOU and panels-ui-06's missing same-tool dedupe (no singleton/duplicate-job guard was ever verified in full).",
+   "sas-app/src/main/services/tool-registry.ts \u2014 skim only; its lack of gating middleware underlies both P0s, and a full read should confirm no other invariant silently assumes registry-level enforcement (success-only enrichment at line 233 already surprised one refuter).",
+   "sas-app/src/main/tools/deck-operations.ts \u2014 skim; deck_play/dsl_play alt-enforcement and prepareForPlayback gaps were folded into findings without a full read of the file.",
+   "sas-app/src/main/services/render-cache-service.ts \u2014 skim by x-render-lock; the noted residual unlocked single-render via audio:exportScene was never examined.",
+   "sas-app/src/main/services/plugin-host-impl.ts \u2014 skim only (x-db-scoping); the setTrackRole engine_track_id-only UPDATE fallback flagged 'for the plugin-host reviewer' was never adjudicated by anyone.",
+   "sas-app/src/main/tools/tools-mcp.ts (in-process MCP adapter) \u2014 grep-only coverage; it is the third adapter over ToolRegistry and the tool-surface-parity invariant makes it worth a unit-owned read.",
+   "sas-app/src/main/workflows/workflow-engine.ts \u2014 grep-only; both P0 workflows execute through it and no unit verified its error/step semantics.",
+   "sas-audio-engine/src/IPCRequestQueue.h + IPCServer.cpp drain re-entrancy \u2014 load-bearing for multiple P0/P2 verdicts (nested renders during message-loop pumps) but only read as evidence fragments; no unit owned a full read of the queue/drain contract."
+  ],
+  "testGapsForPart3": [
+   "push-service: putBlob lane failure mid-pool \u2014 assert uploadPlanBlobs rejects, the push job fails, and a subsequent push reconciles via the storage-verified plan.",
+   "push-service: a SECOND IncompletePushError from the retry finalize propagates (self-heal termination); only the successful re-seal is covered.",
+   "push-service: distinguish loudness-measurement failure (unavailable) from true silence \u2014 measurement-unavailable must ship without lufs_i and not stale the cache; 'silent' still aborts (arranger-client-04 regression).",
+   "push-service: RenderLockTimeoutError mid-loop \u2014 job fails and (once fixed) remaining scene renders abort instead of continuing detached (arranger-client-02 regression).",
+   "push-service: silence belt with a SYNTH track that has midi_data content and midi_hash NULL rendering silent \u2014 must throw ArrangerSilentStemsError (interop-seams-01 regression).",
+   "push-service: render of a scene containing an active (fresh/stale) frozen track \u2014 fresh must equal the compensated stem, stale-active must be refused or honestly labelled (interop-seams-06).",
+   "push-service: fader/bus edit between meta-load and hash phase yields a manifest mix_hash consistent with the immediately-posted snapshot.",
+   "push-service: second push with full layer_stems cache hit reproduces artist_gain_db from persisted applied_trim_db.",
+   "push-service: manifest includes ALL alt-group members while local bake renders exclude non-bake members (contract currently holds only by convention).",
+   "arranger-tools: arranger_push with dependsOn re-checks deck activity when the deferred workflow starts (arranger-client-01 regression).",
+   "arranger-tools: envelope-shape tests asserting stable error codes + remediation on gateway 5xx/network failures across the five sync tools.",
+   "ArrangerPanel: SYNC state machine has zero tests \u2014 empty-jobId poll guard, stale get_job_status('') response race, arm/confirm timeout expiry, blocked\u2192retry, and remount-during-running-push job discovery.",
+   "scene-service: duplicating a scene containing a frozen track \u2014 pin the chosen fix (chain re-enabled with bypass flags OR cloned freeze row + stem clip) (freeze-trim-01 regression).",
+   "track-freeze-service: engine returning peakDb over ceiling with NO appliedTrimDb (pre-trim binary) \u2014 pin refusal/non-reusable-row behavior (freeze-trim-02).",
+   "track-freeze-service: latentFreshFreeze:false for non-descriptive recipes while descriptive tracks report true (freeze-trim-04 regression).",
+   "track-freeze-service: freeze/unfreeze/scene-batch refuse (zero engine RPCs) while the render lock is held by another kind (interop-seams-02 regression).",
+   "track-freeze scene batch: deck restarted between batch members re-triggers the playback stop guard.",
+   "project-import: archive hand-edited with MULTIPLE is_active=1 track_freezes rows for one track \u2014 pin single-active enforcement at the import boundary.",
+   "track-sound-recipe: canary test enumerating panel key suffixes against NON_AUDIO_TRACK_DATA_SUFFIXES so new keys staling freezes/renders is a conscious choice.",
+   "alt-tracks: rotation across a mid-playback scene switch (fast-path activation) \u2014 B's group rotates and non-active members are engine-muted (playback-hot-path-03 regression).",
+   "alt-tracks: appliedMutes vs external mute flips \u2014 UI unmute of an engine-muted member is re-muted at the next boundary (playback-hot-path-01 regression).",
+   "scene-render-mastering-service: sceneRenderOnly options exclude non-bake alt members (interop-seams-03/playback-hot-path-02 regression).",
+   "plugin-host stems exportTrackAudio: assert trackIds=[target] is passed (or real-engine isolation), plus refusal while the render lock is held (playback-hot-path-04 + x-render-lock-11).",
+   "project-switch: loop-b/SimpleLoopPlayer stopped on project switch (or the deliberate keep-playing behavior documented) (playback-hot-path-06).",
+   "engine-state-manager: lock-timeout/forceRelease tail \u2014 suppressed-then-released transport transitions reconcile play button + PlaybackRuleEngine; also allDecksStopped sync (x-render-lock-06 regression).",
+   "anchor-mix: explicitly-selected fader-off anchor excluded from its own move list; multi-kick tie-break where all candidates render silent.",
+   "agent playback surface: deck_play/dsl_play-initiated playback \u2014 alt enforcement applies and (once gated) both refuse while the render lock is held, alongside play_scene and render_to_performance (x-render-lock-01/02/03 regressions).",
+   "track-alternatives status action: transition scenes excluded; active/pin state with dissolved (singleton) groups.",
+   "animate-tools: direct handler tests \u2014 selector resolution across all three track tables, duck sources omitted/empty/ghost-derive branches (message names 'sources'), ambiguous type addressing, hostFailure PluginError-code classification (animate-mattergraph-03/11 regressions).",
+   "mattergraph-tools: availability ladder (embed failure \u2192 offline retrieval, empty index \u2192 anchor fallback, genome failure \u2192 rescue), invent scoring + winner/loser + sidecar cleanup, complement render-lock usage and alt-member exclusion.",
+   "mattergraph: non-4/4 loopSamples regression (6/8 scene \u2192 576000 samples, not 768000).",
+   "generic guard: every registered tool's nextSteps/remediation mcp args validate against the target tool's inputSchema properties/aliases (catches animate-mattergraph-02 and the audio-texture-tools twin).",
+   "mattergraph services: unit tests for index (constraint filter, anchor epsilon, offline determinism, complement re-rank), refine (loss/hinge, early stop), genome (bounds, determinism), soundspec (JSON extraction, cache).",
+   "mattergraph concurrency: renderClipSpec path collisions and two overlapping pushTowardConstraints runs sharing the refine probe path (animate-mattergraph-05/06 regressions).",
+   "sidechain-refresh-service: debounce timer refiring while a previous runRefresh is still awaiting (overlapping refresh loops).",
+   "kick-onset deriveTrackOnsets: listen sources living in sample_tracks/audio_tracks (currently contribute 0 onsets silently).",
+   "packaged-build assertion (verify-resources or release script) for resources/mattergraph presence (animate-mattergraph-04).",
+   "audio-engine-manager: ping straddling a stop()/start() transition cannot repopulate lastPing or be shared via pingInFlight to fresh-requiring callers (gateway-client-perf-01 regression).",
+   "gateway-client: a 200 response missing usage/usage_info is NOT retried as transient (hardening; misclassification path currently unreachable server-side).",
+   "connection-manager: maxPingAgeMs=4000 plumb-through from the 5s tick to AudioEngineManager.ping; zero per-tick console.log after the demotion (gateway-client-perf-03 regression).",
+   "audio-engine-manager: filterEngineChatter with a method-line split across two stdout chunks (fragments bypass the filter).",
+   "gateway-client: piOptionsFromToolUseRequest spread actually reaches pi-ai complete() at the call site (a dropped spread would silently regress mode:'ANY' forcing).",
+   "audio-engine-manager: concurrent start() calls inside doStart()'s pre-isStarting window spawn exactly once (gateway-client-perf-04 regression).",
+   "audio-preview getOrRender: seeded-DB test that loopBars comes from loop_sections for non-4-bar scenes + cache-freshness parity with deck-load's bars/timeSignature key (interop-seams-04 regression).",
+   "deck-load clone path: cloned-track engine\u2192DB mappings registered and clone volumes restored (block has been throwing on a phantom column undetected \u2014 interop-seams-05).",
+   "describeActiveRender + RenderLockToastListener copy map: exhaustiveness over every RenderLockKind member (x-render-lock-08/09 regressions).",
+   "deck-load-service / performance-deck refusal envelopes: pin machine-readable code:'TRANSITION_RENDER_IN_PROGRESS' (x-render-lock-10 regression).",
+   "exportArrangementToPath: lock held around renders / typed refusal when pre-held (x-render-lock-04 regression).",
+   "forceRelease wiring: once the IPC + UI affordance lands, cover stuck-holder force-release \u2192 next render acquires cleanly \u2192 UI re-enables (x-render-lock-07).",
+   "arranger-push holder: regression guard that its lock scope stays render-only (hashing/upload outside the hold).",
+   "panel-bus: interleaved disengagePanelBus vs escaped in-flight ensurePanelBus (blocked deferred) \u2014 disengage can never be resurrected (panels-ui-03 regression).",
+   "panel-bus: panelBusOwnedTrackEngineIds with null projectId (two-project seed sharing a scene_id) returns [] / throws, never foreign rows.",
+   "panel-bus: getPanelBusState fallback branch when ensurePanelBus returns null (persisted-blob view with index-less fx entries).",
+   "audio-texture: non-4/4 pins for generateAndSaveAudioTexture trim meter and samples.ts durationSeconds, plus a tool-vs-mixin parity test of the Lyria request/targetBars (panels-ui-04/05 regressions).",
+   "sample-track:create-with-auto-fit IPC handler: seed-data envelope test (attachedSampleFilePath/operation fields).",
+   "DB scoping: static sweep guard test scanning src/main prepare() SQL literals on tracks/audio_tracks/sample_tracks for project_id or PK-id form (makes the scoping audit mechanical at npm test time).",
+   "migration 080 down() no-op: pre-080 reader tolerates the alt_group columns being present.",
+   "ableton-mix-export resolveLocalStem: collision path where a stale/foreign layer_stems row with matching scene_id+track_id but wrong bytes is skipped via the sha256 check."
+  ]
+ },
+ "coverage": [
+  {
+   "unit": "arranger-client",
+   "coverage": [
+    {
+     "file": "sas-app/src/main/services/arranger/push-service.ts",
+     "depth": "full",
+     "verdict": "Findings: 30-min lock timeout detachment (lock-lifecycle P2), measurement-failure-as-silence (correctness P3). H1 REFUTED with evidence: the shared-cursor lane pool (lines 522-539) is safe \u2014 `const index = cursor++` is a single synchronous step with no await between read and increment, putBlob's retries are internal to the entry and never touch the cursor, and each uploadPlanBlobs call owns a fresh cursor, so no double-consume or skip is possible; on a lane failure Promise.all rejects while surviving lanes drain harmlessly (idempotent content-addressed PUTs). H3 REFUTED: the self-heal is a single retry \u2014 the second finalizePush (line 569) is outside any catch, so a second IncompletePushError propagates and terminates; begin-by-manifest idempotency means the retry plan lists only server-verified-missing blobs (only the uploadedFiles stat double-counts). H4 confirmed benign client-side: a permanent PUT failure leaves an unsealed server bundle + persisted local analysis columns; re-running push re-begins with the same manifest and the storage-verified plan uploads only what is missing. Analysis-freshness reuse verified safe: layer-render-service nulls file_sha256/lufs_i/peak_db on every re-render UPSERT (lines 664-669), so size-match cannot serve a stale sha for re-rendered stems. DB scoping clean (tracks/sample_tracks/plugin_data/performance_stacks all project-scoped; layer_stems updates by PK id). Sample-rate cache-key concern refuted: `sr=` is part of the stem content hash."
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/manifest-builder.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 pure transformation; ALLOWED_SCENE_BARS enforced; sha256 format validated; repeat_count clamped [1,16]; additive fields (artist_gain_db, mix_hash, alt_group, asset) correctly gated so legacy manifests stay byte-identical; stack falls back to scene order when all stack nodes reference dropped scenes; Number.isFinite guards keep -Inf/NaN out of the canonical JSON"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/snapshot-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 every tracks/sample_tracks query includes project_id; trackMixHash inputs (volume/pan/busDb) are sourced identically to the push path's seal-time mixHash (samples consistently pass no plugin_id on both sides), so no false-staleness oscillation; recipe hashes delegate to the freeze-hash service"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/upload-client.ts",
+     "depth": "full",
+     "verdict": "Finding: fixed 120s PUT timeout vs blob size (perf P3, low confidence). Otherwise clean: 401\u2192ArrangerAuthError, 409 bundle_incomplete\u2192typed IncompletePushError with fall-through on parse failure, presigned URLs carry no auth header, non-transient 4xx short-circuits retries"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/ableton-mix-export-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 resolveLocalStem queries layer_stems (not a project_id-mandated table) by scene_id+track_id, and every candidate is re-hashed and accepted only on an exact byte match against the contract's content hash, so cross-project scene_id reuse cannot leak wrong audio; planner is pure/deterministic with un-representable details routed to warnings + renderedOnly; contract stem_refs keys come from the first-party gateway (path traversal via ref names noted as theoretical only)"
+    },
+    {
+     "file": "sas-app/src/main/tools/arranger-tools.ts",
+     "depth": "full",
+     "verdict": "Findings: deck-guard TOCTOU across dependsOn-deferred job start (race P2), generic catch-all envelopes lack codes/remediation (error-envelope P3). H5 partially confirmed: dedicated branches (auth, no_sealed_bundle, missing params, silent stems, playback_active) all carry stable codes + mkRemediation and no stack strings; the gap is confined to the generic catches. All 7 tools registered via ToolRegistry (register-all-tools.ts:294) \u2192 single-surface invariant holds; no new IPC handlers so no ledger entries owed; arranger_export_ableton declares emits and routes its DomainEventBus broadcast best-effort; no entity-resolver-shaped lookups (exact IDs only); no chord/role handling"
+    },
+    {
+     "file": "sas-app/src/renderer/components/ArrangerPanel.tsx",
+     "depth": "full",
+     "verdict": "Finding: push poll runs with empty jobId, unlike the guarded export poll (race P3). Otherwise clean: postMessage token handoff is origin-targeted and inbound messages are checked against both event.origin and the iframe's contentWindow; all mutations (arranger_push, create_transition_scene, arranger_export_ableton) ride the tools:execute bridge \u2192 ToolRegistry chokepoint; result.error code matching ('playback_active', 'never_pushed') is structural, not prose pattern-matching; cover derivation is stateless and recovers from late handshakes"
+    },
+    {
+     "file": "sas-app/src/renderer/components/ArrangerCover.tsx",
+     "depth": "full",
+     "verdict": "clean \u2014 purely presentational; variants match the panel's derivation; no data access, no invariant surface"
+    },
+    {
+     "file": "sas-app/src/main/services/transition-render-lock.ts",
+     "depth": "skim",
+     "verdict": "read as callee for H2: release always in finally (no stranded lock on error; app crash clears in-memory state); timeoutMs is a hard hold cap with documented detached-continuation semantics \u2014 the arranger-push interaction is reported against push-service, not this file"
+    },
+    {
+     "file": "sas-app/src/main/services/engine-state-manager.ts",
+     "depth": "skim",
+     "verdict": "read for H2: transport\u2192play-button bridge suppression while the lock is held (line 517) is correct and deliberate during a push's render phase; the only bad interaction is post-timeout detached renders (captured in the push-service P2). During a push render the user cannot start decks (TRANSITION_RENDER_IN_PROGRESS refusals), freeze, or run other renders; DB/UI editing stays available; the upload phase runs lock-free"
+    },
+    {
+     "file": "sas-app/src/main/services/layer-render-service.ts",
+     "depth": "skim",
+     "verdict": "read as callee: re-render UPSERT nulls file_sha256/lufs_i/peak_db (refutes stale-analysis-on-size-match), sample rate is baked into the stem content hash (refutes mixed-rate manifest concern)"
+    },
+    {
+     "file": "sas-app/src/main/services/async-job-helper.ts",
+     "depth": "skim",
+     "verdict": "read as callee: workflow runs immediately without dependsOn but is parked in pendingWorkflows with them \u2014 evidence for the arranger_push TOCTOU finding"
+    },
+    {
+     "file": "sas-app/src/main/tools/job-tools.ts",
+     "depth": "skim",
+     "verdict": "read as callee: get_job_status with empty jobId returns success:false \u2014 evidence for the ArrangerPanel poll finding"
+    },
+    {
+     "file": "sas-app/src/main/services/anchor-mix-service.ts",
+     "depth": "skim",
+     "verdict": "readBusDb is project-scoped and disengaged/malformed-safe; anchor-mix measure-once fix (4740a58f) not re-verified beyond its callsites here per suppression list"
+    },
+    {
+     "file": "sas-app/src/shared/utils/volume-conversion.ts",
+     "depth": "skim",
+     "verdict": "sliderToDb clamps to DB_MIN=-60 (finite), refuting a suspected -Infinity artistGainDb for zeroed faders \u2014 a fader at 0 carries -60 dB into the manifest as intended"
+    }
+   ],
+   "testGaps": [
+    "push-service: no test for a putBlob lane failure mid-pool \u2014 assert uploadPlanBlobs rejects, the push job fails, and a subsequent push reconciles via the storage-verified plan (H4 path).",
+    "push-service: no test that a SECOND IncompletePushError from the retry finalize propagates (self-heal termination) \u2014 only the successful re-seal is covered.",
+    "push-service: no test distinguishing loudness-measurement failure (measureStemLoudness returns null for a content-bearing track with non-silent bytes) from true silence \u2014 currently both abort the push and stale the cache.",
+    "push-service: no test for RenderLockTimeoutError mid-loop \u2014 assert the job fails and (once fixed) that remaining scene renders abort instead of continuing detached.",
+    "arranger-tools: no test that arranger_push with dependsOn re-checks deck activity when the deferred workflow actually starts (the TOCTOU finding's regression guard).",
+    "ArrangerPanel: only the cover has tests (ArrangerPanel.cover.test.tsx) \u2014 no coverage of the SYNC arm/confirm flow, the push job poll (including the empty-jobId guard and stale-response race), the export poll, or the compose-transition message handling.",
+    "arranger-tools: no envelope-shape tests asserting stable error codes + remediation on gateway 5xx/network failures across the five sync tools (feeds the Errantry legibility ledger).",
+    "push-service: no test that a fader/bus edit made between meta-load and the hash phase yields a manifest mix_hash consistent with the immediately-posted snapshot (currently old-fader/new-bus can disagree for one push cycle before freshness self-corrects)."
+   ]
+  },
+  {
+   "unit": "freeze-trim",
+   "coverage": [
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/track-freeze-service.ts",
+     "depth": "full",
+     "verdict": "Findings 2 (v4 trust vs stale pre-trim binary) and 4 (latentFreshFreeze). H1 confirmed-carried for all four in-service install paths: fresh install (addAudioClip(...,clipGainDb) line 843), failed-re-render rollback (clip_gain_db ?? 0, line 820-825), hash reuse (line 685), and the batch (fans into the same primitive); grep of every setTrackSoundChainEnabled call site found no sixth app-side installer. H3 confirmed complete: guard runs in freezeTrackByEngineId (after the touches-nothing idempotent return), unfreezeTrackByEngineId, and once per scene batch; auto-unfreeze funnels through unfreeze. H4 clean: every query project-scoped or keyed on globally-unique DB UUIDs. Refuted: suspicion that the idempotent early-return silently trusts constant hashes in the 08-09 bug shape (auto-unfreeze clears the active row on DB-visible edits; force is the documented escape for invisible ones)."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/freeze-playback-guard.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 wired at bootstrap (main/index.ts:541-544); fail-open on activeDecks() probe failure and fail-closed on stop failure are both deliberate and documented; post-stop verification present; stopAll mirrors deck:stop (PlaybackRuleEngine.stopAllDecks \u2192 forceIdle \u2192 transportStop + midiPanic), consistent with deck rules (uses the rule engine's complete path incl. performanceDeckStopAndReset for loop-b). The check\u2192swap TOCTOU is the suppressed known item."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/track-sound-recipe.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 LIKE-escape correct; exact-prefix re-check guards over-match; digest hashes key suffix + scope only (import-stable); excludeMix (64231e8f) is correctly conditional so pre-existing callers keep byte-identical digests; over-invalidation from history-ish panel keys is the module's documented bias (noted in test gaps)."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/layer-render-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 cache hits serve applied_trim_db from the row into LayerStem.appliedTrimDb (line 728) so second-push manifests keep correct compensation; upsert refreshes applied_trim_db and clears stale analysis columns. Refuted hypothesis: 'bit-honest rows rendered pre-trim survive without a version bump' \u2014 bitHonest, excludeMix and trimToCeiling all entered in the same commit (git log -S), so no pre-trim bit-honest row can exist and the bitHonest=1 hash key separates them from old normalized stems. display_name/engine_track_id in the content hash cause benign pre-existing over-invalidation only."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/render-cache-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 the only in-window change is the alt-track render filter spread (e2feb923); markRenderStarted completed in finally; queries delegate to project-bound services. Rendering without the transition render lock predates the window and mirrors the render:getOrCreate handler it extracts."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/content-hash-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 soundHash/midiDataHash are conditional-append preserving pre-fix hashes; all direct queries carry project_id. Refuted hypothesis: getSampleTracksForTransition drops project scoping \u2014 it resolves the owning project via the transitions PK then scopes sample_tracks by transition_id AND project_id (sample-library-service.ts:395-408)."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/plugin-host-mixins/freeze.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 assertOwned on all three methods; force plumbed as boolean-coerced; domain events emitted with user provenance so document-dirty/agent observers see drawer freezes; PluginError wrapping preserves the service's typed messages."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/project-import-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H1 import path carries fr.clipGainDb ?? 0 into both the row insert and addAudioClip (lines 861-887); retention applied per imported freeze track at the trust boundary (d717b0ae); active-frozen tracks correctly excluded from the scene-fallback trigger; rollback path cascade-deletes. Hand-edited-archive multi-active edge noted in test gaps only."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/tools/track-freeze-tools.ts",
+     "depth": "full",
+     "verdict": "Finding 3 (scene_freeze description claims transition support the handler refuses). Otherwise clean: selectors go through findTrackBySelector/findSceneBySelector; playback_active mapped to a typed retryable remediation; precheck queries project-scoped; async-job envelope consistent."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/music-engine/migrations/081_track_freeze_clip_gain.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H2 confirmed: PRAGMA-guarded idempotent ALTER; NOT NULL DEFAULT 0 is the correct value for pre-trim rows (their true trim is 0; the baked clipping is invalidated by the hash v4 bump, not the migration); registered in migration-runner after 080."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/music-engine/migrations/082_layer_stem_trim.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H2 confirmed: same idempotent pattern; DEFAULT 0 correct because no bit-honest (trimmed) layer stem can predate the column (feature and column shipped in the same commit)."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/arranger/push-service.ts",
+     "depth": "skim",
+     "verdict": "clean (trim seam only) \u2014 artistGainDb = -(stem.appliedTrimDb ?? 0) + trackFaderDb(volume) + readBusDb(...); works on cache hits because appliedTrimDb rides the LayerStem row; bitHonest: true passed to renderSceneLayers; deep arranger review belongs to that unit's reviewer."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/arranger/snapshot-service.ts",
+     "depth": "skim",
+     "verdict": "clean (seam) \u2014 trackMixHash {volume,pan,busDb} project/scene-scoped; recipe_hash still excludes mix per \u00a74.2 while mix_hash covers the metadata push."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/arranger/manifest-builder.ts",
+     "depth": "skim",
+     "verdict": "clean (seam) \u2014 artist_gain_db/mix_hash additive and conditional; absent fields keep old manifests byte-identical."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/arranger/ableton-mix-export-service.ts",
+     "depth": "skim",
+     "verdict": "clean (seam) \u2014 applies contract.mix.stem_gain_db per track (the brain folds artist gain incl. -trim into it); local stem resolution re-hashes bytes against the contract sha so recipe-hash rows can't serve wrong bytes."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/audio-engine/engine-mixins/audio.ts",
+     "depth": "skim",
+     "verdict": "clean (seam) \u2014 addAudioClip gained gainDb=0 default; resample-before-add preserved so imported stems at foreign rates still land compensated."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/audio-engine/engine-mixins/performance-render.ts",
+     "depth": "skim",
+     "verdict": "clean (seam) \u2014 sceneRenderOnly forwards the options object verbatim (no whitelist), so trimToCeiling/bitHonest flags reach the engine from every caller including the wrapRealEngineForLayerRender adapter."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/handlers/project-binding.ts",
+     "depth": "skim",
+     "verdict": "clean (freeze handlers only) \u2014 freeze:scene/scene-states share freezeSceneTracksByDbSceneId verbatim with the tool and are classified in the tool-coverage ledger; anchor-mix handlers are another reviewer's unit."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/handlers/engine-load.ts",
+     "depth": "skim",
+     "verdict": "clean (freeze seam) \u2014 hasActiveFreezeForEngineTrack carve-out and pruneOrphanTrackFreezes are read/prune only; no stem re-add path exists here (reopen relies on the saved Edit, incl. the clip-gain CachedValue)."
+    },
+    {
+     "file": "<home>/sas-platform/sas-app/src/main/services/scene-service.ts",
+     "depth": "skim",
+     "verdict": "Finding 1 \u2014 duplicateSceneWithEngine has zero freeze handling while the C++ copy carries disabled plugin state and drops the stem clip (verified in sas-audio-engine/src/SceneManager.cpp copyTrackInto + PluginManager.cpp setSoundChainEnabled)."
+    }
+   ],
+   "testGaps": [
+    "No test covers duplicating a scene that contains a frozen track \u2014 the clone ships a disabled plugin chain (state deep-copy) with no stem clip and no track_freezes row, i.e. a silent track that reports frozen:false (finding 1); an integration test through duplicateSceneWithEngine with a mock engine that mimics state-copy semantics would pin whatever fix is chosen.",
+    "No test pins the engine-capability edge of migration 081/hash v4: a render result with peakDb above the ceiling but NO appliedTrimDb field (a pre-trim engine binary) currently mints a trusted v4 row with clip_gain_db=0 (finding 2); a mock-engine test should assert the chosen behavior (refuse / non-reusable record).",
+    "Import trust boundary: an archive hand-edited to carry MULTIPLE is_active=1 track_freezes rows (distinct hashes) for one track imports both as active; unfreeze flips only the arbitrary .get() row so the track stays 'frozen' \u2014 retention keeps every active row (applyFreezeRetention filter `r.is_active === 1 || i <= 1`). A test should pin single-active enforcement at the import boundary.",
+    "No end-to-end push-service test that a SECOND arranger push with a full layer_stems cache hit reproduces artist_gain_db from the persisted applied_trim_db column (unit mapping in rowToLayerStem is tested; the push-level hit path is not explicitly pinned).",
+    "latentFreshFreeze truthfulness (finding 4): no test that a non-descriptive recipe reports latentFreshFreeze:false even when an inactive hash-matching row exists.",
+    "freezeSceneTracksByDbSceneId mid-batch playback restart: the batch stops playback once and relies on the per-track guard to re-stop if the user restarts a deck between members; no test simulates a deck becoming active between batch iterations.",
+    "Over-invalidation surface of trackPanelSoundDigest: any new `track:<id>:` panel key (e.g. history/favorites-style bookkeeping) silently stales freezes and renders by design; a canary test enumerating current panel key suffixes against NON_AUDIO_TRACK_DATA_SUFFIXES would make additions a conscious choice."
+   ]
+  },
+  {
+   "unit": "playback-hot-path",
+   "coverage": [
+    {
+     "file": "sas-app/src/main/services/alt-track-group-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 every query scoped by project_id (+ scene_id for membership); group/extend/dissolve semantics sound; AltGroupError taxonomy consistent with both consumers"
+    },
+    {
+     "file": "sas-app/src/main/services/alt-track-playback-service.ts",
+     "depth": "full",
+     "verdict": "FINDING (appliedMutes diff cache desyncs from external mute flips \u2192 persistent stacked alternatives). H1 boundary arithmetic otherwise sound: enforce-without-advance on play, fresh DB read per boundary, normalizeActive handles membership churn; the processing-guard drops (not queues) an overlapping boundary \u2014 deliberate, member holds one extra loop, not reported"
+    },
+    {
+     "file": "sas-app/src/main/services/alt-track-render-filter.ts",
+     "depth": "full",
+     "verdict": "clean in itself \u2014 DB-deterministic bake member, engine\u222aDB include list, empty-include guard, project-scoped scene resolve; the H2 holes are at call sites that never invoke it (see mastering/mattergraph/stems findings)"
+    },
+    {
+     "file": "sas-app/src/shared/alt-tracks/rotation.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 pure; pool excludes DB-muted; normalize resets stale/ineligible actives; advance modular with pin hold; mutePlan never touches DB-muted members; verified first-cycle/seam/pin edge cases by hand"
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-mixins/alt-tracks.ts",
+     "depth": "full",
+     "verdict": "FINDING (removeTrackAlternative omits the applyForScene the agent twin performs). Ownership via assertOwned per track; project/scene gates present; documented no-broadcast matches host precedent"
+    },
+    {
+     "file": "sas-app/src/main/tools/track-alternatives-tools.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 selectors via findTrackBySelector (invariant 3), lookupDbRow scoped engine_track_id+project_id (invariant 1), registered in register-all-tools + both coverage ledgers, remediation envelopes on all failure paths"
+    },
+    {
+     "file": "sas-app/src/main/services/engine-state-manager.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H3 REFUTED: the transport\u2192loop-a bridge is gated on isTransitionRenderInProgress (line 517) and release does not re-sync, but deckStateChanged (ungated) keeps the button truthful in every normal flow; a lock TIMEOUT/forceRelease while a detached render still drives the transport produces only a transient wrong playing=true that the render's own final stop event corrects \u2014 no permanent strand constructed"
+    },
+    {
+     "file": "sas-app/src/main/handlers/lib/activate-scene-resolved.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 numeric-id fast path, cache-first resolveLiveEngineId with live-list verify, raw-id passthrough documented as best-effort; matches the deck:play path's resolution"
+    },
+    {
+     "file": "sas-app/src/main/services/project-switch-service.ts",
+     "depth": "full",
+     "verdict": "FINDING (loop-b never stopped on switch \u2014 pre-existing, in-range change was only the orphan-scene recovery block, which itself is clean: getOrCreateScene by DB UUID, assignSceneToDeck is not a deck start). Tier-2 display_name rebind is a uniqueness-guarded legacy fallback explicitly documented, not reported; all track/scene queries project-scoped"
+    },
+    {
+     "file": "sas-app/src/main/services/anchor-mix-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H4 CONFIRMED BENIGN: single withLock acquisition per plan (multi-candidate tie-break shares one), release via withLock's finally, deck starts refuse via TRANSITION_RENDER_IN_PROGRESS guards + the agent tool's transition_not_rendering prerequisite; scheduleProjectSave runs debounced after release; every DB read project-scoped; roles via isKickRole/normalizePluginRole. Minor un-reported edge: an explicitly-selected fader-off anchor is skipped from its own move list (buildMoves fader-off skip) \u2014 noted for tests"
+    },
+    {
+     "file": "sas-app/src/main/tools/anchor-mix-tools.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 selector through findTrackBySelector, target bounds validated, partial-success discipline, ledgered (anchorMix:plan/apply), deliberately outside SOUND_EDIT_TOOL_ACTIONS per \u00a74.2 slider invariant"
+    },
+    {
+     "file": "sas-app/src/shared/utils/anchor-mix-math.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 global clamp preserves relative balance and invertibility; recomputePlanForTarget reuses fader-neutral measurement soundly; movable-set consistency with the service verified"
+    },
+    {
+     "file": "sas-app/src/main/ipc-handlers/deck.ts",
+     "depth": "skim",
+     "verdict": "clean (alt enforce hook correctly placed AFTER prepareForPlayback + scene unmute, before deckPlay) \u2014 the sole enforceForScene call site, which is the root of the enforcement-gap finding filed against engine-load.ts"
+    },
+    {
+     "file": "sas-app/src/main/handlers/engine-load.ts",
+     "depth": "skim",
+     "verdict": "FINDING (scene-switch fast path activates without alt enforcement); its three whole-scene render sites correctly spread altTrackRenderOptions (e982cd85)"
+    },
+    {
+     "file": "sas-app/src/main/services/scene-render-mastering-service.ts",
+     "depth": "skim",
+     "verdict": "FINDING (whole-scene re-render missing the alt filter; poisoned renders-row cache)"
+    },
+    {
+     "file": "sas-app/src/main/tools/mattergraph-tools.ts",
+     "depth": "skim",
+     "verdict": "FINDING (complement context render includes all alt members; analysis-only)"
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-mixins/stems.ts",
+     "depth": "skim",
+     "verdict": "FINDING (exportTrackAudio sibling-mute isolation defeated by SceneRenderer force-unmute; pre-existing)"
+    },
+    {
+     "file": "sas-app/src/main/services/transition-render-lock.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 held flag cleared in finally, timeout force-release documented, decks stopped before critical section, lifecycle broadcasts always fire"
+    },
+    {
+     "file": "sas-app/src/main/tools/deck-operations.ts",
+     "depth": "skim",
+     "verdict": "deck_play/dsl_play start loop-a audio without prepareForPlayback or alt enforcement \u2014 pre-existing (untouched in range), C++ DeckManager Solo-mode exclusivity is the operating backstop; folded into the enforcement-gap finding rather than filed separately"
+    },
+    {
+     "file": "sas-app/src/main/handlers/project-binding.ts",
+     "depth": "skim",
+     "verdict": "clean (anchorMix:plan/apply handlers share runAnchorMix verbatim with the tool; apply re-measures by design; domain events emitted for the UI path)"
+    },
+    {
+     "file": "sas-app/src/main/services/content-hash-service.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 alt_group_id/order/muted are folded into the scene content hash, so group edits correctly invalidate cached renders (closes the group-edit staleness hole)"
+    },
+    {
+     "file": "sas-app/src/main/services/deck-load-service.ts + render-cache-service.ts + audio-preview-service.ts + arrangement-export-service.ts + workflows/render-to-performance.ts + tools/export-audio.ts",
+     "depth": "skim",
+     "verdict": "clean for H2 \u2014 all six spread altTrackRenderOptions into their whole-scene renders; per-track paths (freeze, layer stems, anchor measure, track bounce) pass their own single-track trackIds and are correctly exempt"
+    },
+    {
+     "file": "sas-app/src/renderer/components/AnchorMixModal.tsx",
+     "depth": "skim",
+     "verdict": "suppressed item verified \u2014 4740a58f holds: measure-on-open effect depends on `open` alone, onPlan/defaultTarget read through refs; not re-reported"
+    },
+    {
+     "file": "sas-audio-engine/src/SceneRenderer.cpp + SceneManager.cpp + DeckManager.cpp + IPCServer.cpp",
+     "depth": "skim",
+     "verdict": "read as supporting evidence only (out of unit scope): force-unmute-all confirmed at SceneRenderer.cpp:378-395 with trackIds filter upstream; activateScene=setSceneSolo flips scene FOLDER mutes only; project.load never stops m_performancePlayer"
+    }
+   ],
+   "testGaps": [
+    "No test covers alt rotation across a mid-playback scene switch: play scene A, fast-path activate scene B, fire deckBoundary \u2014 assert B's group rotates and its non-active members are engine-muted (currently fails: enforcement only wired into deck:play).",
+    "No test covers the appliedMutes diff cache against external mute flips: rotation mutes member B, UI un-mutes B mid-playback, next boundary must re-mute B (currently skipped by the stale diff entry).",
+    "scene-render-mastering-service has no test asserting its sceneRenderOnly options exclude non-bake alt members (the only whole-scene render path with zero alt coverage).",
+    "plugin-host-mixins/stems.ts exportTrackAudio has no test proving the rendered WAV contains only the target track \u2014 a stub-engine assertion on trackIds (or a fixture render peak comparison) would have caught the sibling-mute/force-unmute contradiction.",
+    "No test that project switch stops loop-b/SimpleLoopPlayer (or a documented assertion that it deliberately keeps playing) \u2014 switchToProjectById tests only cover transportStop.",
+    "engine-state-manager transport bridge: no test for the lock-timeout tail (detached render still driving the transport after release) asserting the transient playing=true self-corrects; also none for allDecksStopped not syncing PlaybackRuleEngine.",
+    "anchor-mix: no test for an explicitly-selected fader-off anchor (anchor excluded from its own move list while its silent fader inflates the requested delta) nor for a multi-kick tie-break where all candidates render silent.",
+    "Agent playback surface: deck_play / dsl_play start loop-a without prepareForPlayback or alt enforcement \u2014 no test pins whether alternatives can stack when playback is agent-initiated.",
+    "track-alternatives-tools status action: no test that transition scenes are excluded and that active/pin state survives a scene with dissolved (singleton) groups."
+   ]
+  },
+  {
+   "unit": "animate-mattergraph",
+   "coverage": [
+    {
+     "file": "sas-app/src/main/tools/animate-tools.ts",
+     "depth": "full",
+     "verdict": "Findings 3 (hostFailure string-matching), 7 (default-surface exposure while panel opt-in), 11 (duck sources message). H5 otherwise CONFIRMED-clean: registered in register-all-tools.ts:240, mutations broadcast via ToolRegistry by construction, EntityResolver used for all selectors, DB lookups project-scoped, engine ops by engine_track_id/DB UUID only. Zero direct handler tests (see testGaps)."
+    },
+    {
+     "file": "sas-app/src/main/services/animate-compiler.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 pure compiler; validation/slot/clamp logic sound; animateDigestForTrack correctly project+scene-scoped and wired into freeze (track-freeze-service.ts:305) and layer-stems (layer-render-service.ts:575) hashes; fade math and ghost grids consistent with kick-onset-service."
+    },
+    {
+     "file": "sas-app/src/main/services/sidechain-refresh-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H1 REFUTED: all animate/bus host calls (panel, tools, refresh) serialize per-plugin through invokePluginHostMethod's withPluginLock (ipc-plugin-host.ts:115-132; none in UNLOCKED_METHODS), and every refresh re-derives shape/onsets from the DB inside the serialized method, so overlapping debounce timers converge idempotently; scheduleProjectSave only snapshots engine state after pushes. activeSceneId=undefined correctly avoids repointing panel scene context. Overlapping runRefresh executions possible (timer refires mid-flight) but harmless \u2014 noted as a test gap."
+    },
+    {
+     "file": "sas-app/src/main/services/kick-onset-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 all queries carry project_id; roles via normalizePluginRole/isKickRole (no hardcoded lists); deriveTrackOnsets reads only `tracks` so sample/audio-track listen sources silently yield 0 onsets (disclosed via onsetCount; logged as test gap, not a finding)."
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-mixins/animate.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 capability-gated (crossTrackAutomation), all three track tables project-scoped, pushState diff clears without creating idle plugins, freeze auto-unfreeze on enable, engine addressing via resolveTrackIdToEngineId; all four methods classified in plugin-host-coverage-ledger.ts (104/109/114/486); mixin composed into PluginHostImpl (plugin-host-impl.ts:2749)."
+    },
+    {
+     "file": "sas-app/src/main/services/mattergraph-service.ts",
+     "depth": "full",
+     "verdict": "Findings 4 (not in extraResources \u2014 release builds ship without the feature), 5 (non-unique output filenames overwrite prior renders), 10 (resolveSkinPath bundled-first shadows saved skins). H2 workdir-leak claims REFUTED: unknown-skin path rmSyncs before throw (line 177); fidelity failure and malformed render_result.json throw inside try with rmSync in finally (240-242); only residual leak is a writeFileSync failure between mkdtemp and try (disk-full edge, not reported). execFile with array args, no shell \u2014 invariant 9 clean."
+    },
+    {
+     "file": "sas-app/src/main/services/mattergraph-index-service.ts",
+     "depth": "full",
+     "verdict": "Finding 8 (synchronous O(n^2) rarity compute + sync pack parse on the main process). H3 otherwise REFUTED: caches are bounded by the build-staged static pack (no runtime mutation path exists \u2014 user-saved skins go to a separate dir and never enter the index by design), so no invalidation or growth issue."
+    },
+    {
+     "file": "sas-app/src/main/services/mattergraph-context-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 WAV parser handles PCM16/24/f32 with chunk-length clamping; scaleWavGainInPlace deliberately restricted to own f32 renders; pure analysis, no DB/engine access."
+    },
+    {
+     "file": "sas-app/src/main/services/mattergraph-refine-service.ts",
+     "depth": "full",
+     "verdict": "Finding 6 (shared probe path across concurrent runs). H4 REFUTED for the engine-loaded concern: rmSync targets are only the loop's own just-created probe renders, never handed to the engine or returned to callers; sidecars deleted correctly here."
+    },
+    {
+     "file": "sas-app/src/main/services/mattergraph-genome-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 seeded mulberry32 PRNG, deep-copy mutation, bounds clamped; identity-preserving fields untouched as documented; deterministic per (genome, strength, seed)."
+    },
+    {
+     "file": "sas-app/src/main/services/mattergraph-soundspec-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 best-effort with 4s hard timeout, strict numeric validation of LLM output, silent fallback to the keyword table, per-session prompt cache (bounded by distinct prompts; negligible). geminiChatCompletion signature and options verified (gateway-client.ts:153-156)."
+    },
+    {
+     "file": "sas-app/src/main/tools/mattergraph-tools.ts",
+     "depth": "full",
+     "verdict": "Findings 1 (loopSamples 4/4 assumption), 2 (nextSteps advertise add_sample_track filePath which cannot succeed), 9 (invent sidecar orphans). Complement path correctly holds the transition render lock via withLock (lines 190-209, invariant 4); findTrackBySelector used (invariant 3); loop_sections queries by id PK + project_id (invariant 1 OK); deferLoading:true on all three tools; registered at register-all-tools.ts:274."
+    },
+    {
+     "file": "sas-app/src/main/ipc-plugin-host.ts (caller, skim for H1/H5)",
+     "depth": "skim",
+     "verdict": "clean for this review \u2014 per-plugin serialization confirmed; animate methods take the locked default path."
+    },
+    {
+     "file": "sas-app/src/main/tools/sample-tools.ts (callee, skim for finding 2)",
+     "depth": "skim",
+     "verdict": "confirms add_sample_track has no filePath support and import_samples copies into the library (mitigates finding 5's placed-sample corruption)."
+    },
+    {
+     "file": "sas-app/src/main/tools/register-all-tools.ts + package.json build config + plugin-host-coverage-ledger.ts (skim)",
+     "depth": "skim",
+     "verdict": "registration/ledger clean; extraResources gap feeds finding 4; animate defaultEnabled:false + undeferred tools feed finding 7."
+    }
+   ],
+   "testGaps": [
+    "animate-tools.ts has zero direct tests (only registration smoke in register-all-tools.test.ts): cover selector->DB-id resolution across all three track tables, duck sources omitted/empty/ghost-derive branches, ambiguous type addressing, and hostFailure's classification of PluginError codes vs transport errors.",
+    "mattergraph-tools.ts handler is untested beyond registration: the availability ladder (embed failure -> offline retrieval, empty index -> anchor fallback, chosen-genome failure -> alternate/anchor rescue), invent scoring + winner/loser cleanup, and complement's render-lock usage all lack coverage.",
+    "No test renders a non-4/4 scene through the mattergraph loopSamples derivation \u2014 a meter regression test would have caught the 4-qn-per-bar assumption (finding 1).",
+    "No guard test asserts that every tool's nextSteps/remediation mcp args validate against the target tool's inputSchema \u2014 such a generic test would have caught the add_sample_track filePath drift in both mattergraph-tools and audio-texture-tools (finding 2).",
+    "mattergraph-index-service (constraint filtering, anchor epsilon tie-break, offline fallback determinism, complement re-rank weights), refine-service (loss/hinge, dry-generation early stop), genome-service (bounds, determinism), and soundspec-service (JSON extraction, cache) have no unit tests; only wireNotesToClipSpec is covered in mattergraph-service.test.ts.",
+    "No concurrency test exercises renderClipSpec path collisions or two overlapping pushTowardConstraints runs sharing the refine-<seed> probe path (findings 5/6).",
+    "sidechain-refresh-service.test.ts does not cover a debounce timer refiring while a previous runRefresh is still awaiting (two overlapping refresh loops interleaving on the host chain).",
+    "kick-onset deriveTrackOnsets: no test for listen sources that live in sample_tracks/audio_tracks (silently contributes 0 onsets \u2014 duck goes inert with only an onsetCount hint).",
+    "No packaged-build assertion (verify-resources or release script) covers resources/mattergraph presence, so the extraResources gap (finding 4) is invisible to every automated gate."
+   ]
+  },
+  {
+   "unit": "gateway-client-perf",
+   "coverage": [
+    {
+     "file": "sas-app/src/main/services/gateway-client.ts",
+     "depth": "full",
+     "verdict": "H1 CONFIRMED and substantially sound: new retry loop in geminiChatCompletion (commit 4e5b8f23) is bounded (RETRY_BACKOFFS_MS [2s,5s,10s], 4 attempts max), per-attempt AbortError is explicitly NOT retried so a hanging gateway still costs only one 5-min timeout, 401/429/auth-body-500/deterministic-4xx throw immediately without entering the retry path, and the x-upstream-transient header contract is real and verified in sas-gateway/app/routes/gemini_proxy.py ('1'/'0' on every error response, structural APIError.code classification server-side). No idempotency keys on retried POSTs \u2014 a connection fault after the gateway processed the request can double-bill token quota (bounded 4x, accepted inference-retry tradeoff, noted not filed). Post-loop `throw lastError` lines are unreachable dead code (final attempt always returns/throws in-loop) \u2014 harmless. One finding: TypeError-based transient classification also catches success-path property-access TypeErrors (finding #2). PI-path retry loop, isTransientUpstream body-sniffing, and quota string-matching all predate the range (only the shared backoff constant and piOptions spread are new)."
+    },
+    {
+     "file": "sas-app/src/main/services/gemini-3-shim.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 range change is piOptionsFromToolUseRequest (commit b7d998bf): temperature/maxOutputTokens/toolConfig.functionCallingConfig.mode/thinkingLevel correctly mapped onto pi-ai options; field names verified against LLMToolUseRequest in src/shared/types/plugin-sdk.types.ts (thinkingLevel 'LOW'|'HIGH' at line 3015); mapping unit-tested in gemini-3-shim.test.ts and actually spread into complete() at the gateway-client call site. buildFunctionNameMapping collision suffixing stays within the 128-char wire grammar. The toolResult.toolCallId-uses-wire-name-while-toolCall.id-is-random quirk predates the range (Gemini correlates functionResponse by name, not id)."
+    },
+    {
+     "file": "sas-app/src/main/services/audio-engine-manager.ts",
+     "depth": "full",
+     "verdict": "findings #1 (straddling-ping cache staleness) and #4 (pre-existing start() guard race). H2 caller enumeration COMPLETE: (a) own 10s health timer \u2014 pingDetailed({maxAgeMs:4000}), safe: restart gated on 3 consecutive strikes (~30s) or STALL_RESTART_MS=120s from engine-health-policy.ts, so \u22644s staleness cannot flip a verdict; (b) waitForReady \u2014 fresh (gates start success) \u2713; (c) getStatus x2 incl. port-in-use check \u2014 fresh \u2713; (d) ConnectionManager 5s tick \u2014 4000 (pure poller) \u2713; (e) ConnectionManager one-shots (post-MCP bind, scheduled reconnect, initialize, manual reconnect) \u2014 all default 0/fresh \u2713. No caller gating a state transition accepts stale \u2014 H2's dangerous case REFUTED except the straddle gap in finding #1. filterEngineChatter is correct per-line (regex anchored to full method-line shape, tested); chunk-split lines pass through unfiltered (cosmetic, in test gaps). Render-lock usage is read-only grace-window checks \u2014 no deck-start path here. Engine spawn uses spawn(binary, string[]) with no shell \u2713; POSIX killProcessOnPort execSync interpolation takes PIDs only from lsof -ti output (pre-existing, low risk; win32 twin regex-validates)."
+    },
+    {
+     "file": "sas-app/src/main/connection-manager.ts",
+     "depth": "full",
+     "verdict": "finding #3 (per-tick log chatter undermining the range's own churn fix). H4 REFUTED: the 5s tick (maxAgeMs 4000) and the engine's 10s timer share data at most ~4-5s old; a real ping still occurs at least every ~5s because a >4s-old cache forces a fresh socket; dead-engine agreement window is bounded by one tick + the 2-consecutive-failure bridge threshold (~10s) and 3-strike engine threshold (~30s), and no deck/lifecycle action gates on the cached value \u2014 the only both-say-alive-while-dead window is finding #1's straddle (\u2264~5s, one tick). maxPingAgeMs plumb-through is correct: only the periodic tick passes 4000; all decision-gating call sites (lines 92, 372, 582, 669) stay fresh, matching the documented convention. No DB queries, no name-based track lookups, no new IPC surface in range."
+    },
+    {
+     "file": "sas-app/src/main/services/preset-retrieval-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H3 REFUTED: the breaker half-opens by cooldown expiry (embedBreakerOpenUntil passing lets the next getQueryVector attempt a real embed), escalates 30s\u219260s\u2192120s\u2192240s\u2192300s cap so a recovered gateway is picked up within \u22645min without restart, and any success fully resets via resetEmbedBreaker(); prewarm skips while open and its failures deliberately don't trip (first per-voice embed does, so an outage costs one extra 4s timeout, not one per voice) \u2014 all behaviors covered by preset-retrieval-embed-breaker.test.ts. Trip conditions are structural (throw from deps.embed), never error-text matching. Vector/description index alignment in prewarm is correct (pending sliced to EMBED_BATCH_MAX=16, matching the gateway cap in app/routes/embed.py). Minor accepted behavior: a model-mismatch pack pays one fast successful embed per shuffle press (no negative cache) \u2014 rare misconfiguration, deliberate per in-code comment, not filed. Incidental out-of-unit check: plugin-host-impl.ts setTrackRole's engine_track_id-only UPDATE fallback is gated on projectId being null and predates the range (introduced in 04ad1092, outside c2d8c612..64231e8f) \u2014 noted for the plugin-host reviewer, not filed here."
+    }
+   ],
+   "testGaps": [
+    "audio-engine-manager: no test that a ping straddling a stop()/start() lifecycle transition cannot repopulate lastPing or be served via pingInFlight to a fresh-requiring caller \u2014 audio-engine-manager-ping-coalescing.test.ts's 'drops the cached result when the engine stops' only covers already-resolved pings, not one whose pong arrives after invalidatePingCache().",
+    "gateway-client: no test that a 200 response missing usage/usage_info is NOT retried as transient \u2014 gateway-client-retry.test.ts covers header verdicts, status sniffing, abort, and undici TypeErrors, but not the success-path property-access TypeError misclassification.",
+    "connection-manager.test.ts has no coverage of the new maxPingAgeMs=4000 plumb-through from the 5s tick to AudioEngineManager.ping (the churn-reduction behavior at the ConnectionManager seam is untested; only the manager-side coalescing is).",
+    "audio-engine-manager: filterEngineChatter has no test for a '[IPCServer] Calling method:' line split across two stdout 'data' chunks \u2014 such fragments bypass the filter (cosmetic log leakage).",
+    "gateway-client: geminiGenerateWithToolsPI's spread of piOptionsFromToolUseRequest output into complete()'s options is untested at the call site \u2014 the shim mapping is unit-tested, but nothing asserts toolChoice:'any'/temperature/maxTokens actually reach the pi-ai complete() call (a dropped spread would silently regress the mode:'ANY' forcing that commit b7d998bf exists to guarantee).",
+    "audio-engine-manager: no test for concurrent start() calls inside doStart()'s pre-isStarting window (the double-spawn race in finding #4)."
+   ]
+  },
+  {
+   "unit": "interop-seams",
+   "coverage": [
+    {
+     "file": "sas-app/src/main/services/track-freeze-service.ts",
+     "depth": "full",
+     "verdict": "Finding F2 (lock-free engine surgery vs held render lock). H1 verified clean here: clip_gain_db compensation is passed on every stem re-add path (install line 843, failure rollback lines 818-825, .sasproj import project-import-service.ts:882-889); hash v4 bump quarantines pre-trim stems; positive-trim refusal correct. All DB queries project-scoped; engine ops by engine_track_id; retention/prune logic sound."
+    },
+    {
+     "file": "sas-app/src/main/services/alt-track-render-filter.ts",
+     "depth": "full",
+     "verdict": "Clean. H3 REFUTED: rotation only flips engine mutes (never clips/freeze rows), bake selection is DB-deterministic (lowest order, prefer non-DB-muted) and the scene content hash covers alt_group_id:order:muted (content-hash-service.ts:414-416), so cached renders and the filter agree. However its 'every whole-scene render spreads this' contract is broken by scene-render-mastering-service (finding F3) and incidentally by stems.ts exportTrackAudio (F8)."
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/push-service.ts",
+     "depth": "full",
+     "verdict": "Findings F1 (dead synth silence belt) and F6 (frozen-track blindness). H4 otherwise CONFIRMED working: all alt members ride the manifest (rotation mutes are engine-only, never DB), DB-muted layers skip render+manifest consistently, and trim compensation composes correctly (artistGainDb = \u2212appliedTrimDb + fader + bus mirrors anchor-mix's effective-level math; cached rows serve persisted applied_trim_db). Upload retry/self-heal and analysis-reuse logic sound; all queries scoped."
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/manifest-builder.ts",
+     "depth": "full",
+     "verdict": "Clean. Additive-field conditional-appends preserve byte-identity for legacy manifests; sha validation, stack filtering/renumbering and repeat clamping correct; canonicalJson mirrors the gateway form."
+    },
+    {
+     "file": "sas-app/src/main/services/anchor-mix-service.ts",
+     "depth": "full",
+     "verdict": "Clean. H1 REFUTED for anchor-mix: measurement is fader-neutral and clip-gain (freeze compensation) rides the clip not the fader, so a frozen anchor measures at its true audible level; bus dB folded into effective peak consistently with the push's artistGainDb; global headroom clamp and animated-fade skips correct; all queries project-scoped; anchor selection goes through findTrackBySelector at the tool layer. The 4740a58f measure-once fix lives in the renderer modal (not re-reviewed here per suppression). Lock refusal legibility folded into F7."
+    },
+    {
+     "file": "sas-app/src/main/services/deck-load-service.ts",
+     "depth": "full",
+     "verdict": "Finding F5 (dead loop_section_id clone-mapping block \u2014 pre-existing but live; also unscoped + name-matching if ever un-broken). In-range change (alt filter on fresh loop-b renders) correct and cache-consistent; render-lock entry guard present with kind-aware copy; cross-deck mute of the original applied on both load paths."
+    },
+    {
+     "file": "sas-app/src/main/services/audio-preview-service.ts",
+     "depth": "full",
+     "verdict": "Finding F4 (nonexistent `scenes` table \u2192 4-bar fallback for every sas_audition preview + dead key lookup in summaries). In-range alt-filter addition on the scene-wide branch correct; per-track branch correctly bypasses the filter."
+    },
+    {
+     "file": "sas-app/src/main/services/document-dirty-service.ts",
+     "depth": "full",
+     "verdict": "Clean. H5 CONFIRMED: alt pin \u2192 transient (in-memory, resets on relaunch) and alt membership \u2192 dirty are both correct; anchor-mix apply reaches the bus as track:volume-changed from BOTH the tool (registry events) and the anchorMix:apply IPC handler; freeze/unfreeze emit track:frozen/unfrozen from tools, freeze:scene IPC, the PluginHost mixin AND autoUnfreezeForSoundEdit; animate writes ride plugin:data-changed. No new mutation path found that persists state without a classified dirty event."
+    },
+    {
+     "file": "sas-app/src/main/services/layer-render-service.ts",
+     "depth": "full",
+     "verdict": "Clean in itself: bitHonest + trimToCeiling entered together in 64231e8f with a new hash namespace (bitHonest=1 conditional-append), so no pre-trim bit-honest stems can be cache-served; applied_trim_db persisted on the row and refreshed on upsert; excludeMix keeps fader moves metadata-only; conditional-append hash rules preserve every pre-existing cache. Participates in F6 (no freeze awareness) as the mechanism, anchored on push-service."
+    }
+   ],
+   "testGaps": [
+    "push-service silence belt: no test with a SYNTH track that has midi_data content (midi_hash NULL) rendering silent \u2014 the seeded test that would have caught the dead hasContent gate (F1).",
+    "No test that freeze/unfreeze refuse (or at minimum issue zero engine RPCs) while the transition render lock is held by another kind (arranger-push, ableton-export) \u2014 F2.",
+    "scene-render-mastering-service has no test asserting sceneRenderOnly receives the alt-track trackIds filter for scenes with alt groups (F3).",
+    "audio-preview getOrRender has no seeded-DB test asserting loopBars comes from loop_sections for non-4-bar scenes (would catch the dead `scenes` query, F4) \u2014 nor one asserting cache-freshness parity with deck-load's bars/timeSignature cache key.",
+    "loadSceneToDeck clone path: no test that cloned-track engine\u2192DB mappings are registered and clone volumes restored (the block has been throwing on a phantom column undetected \u2014 F5).",
+    "Arranger push vs freeze: no test rendering a scene containing an active (fresh or stale) frozen track \u2014 assert the layer stem equals the live-chain sound (fresh) and that a stale-active freeze is refused or honestly labelled (F6).",
+    "describeActiveRender has no exhaustiveness test over RenderLockKind (F7 \u2014 'arranger-push' silently falls to the transition default).",
+    "No real-engine test of stems-mixin exportTrackAudio isolation against SceneRenderer's unmute-all (F8).",
+    "No test asserting arranger push manifest includes ALL alt-group members while local bake renders exclude non-bake members (the H4 contract currently holds only by convention).",
+    "Snapshot/push recipe-hash parity: both loadTrackMeta and buildProjectSnapshot omit instrument_name from the row fed to computeTrackFreezeComponents, so arranger recipe hashes differ from the freeze service's own hash for the same track \u2014 untested and easy to drift further."
+   ]
+  },
+  {
+   "unit": "panels-ui",
+   "coverage": [
+    {
+     "file": "sas-app/src/renderer/components/ArrangerPanel.tsx",
+     "depth": "full",
+     "verdict": "2 findings (push poll empty-jobId race; remount forgets in-flight push). H1 state machine enumerated: SyncState{loading,in_sync,stale,never_pushed,unavailable} \u00d7 PushPhase{idle,armed,running,blocked,failed}. Refuted H1 sub-cases: push-fails-mid-upload is handled (job status poll surfaces failed+progressMessage); app-restart stale marker is refuted \u2014 nothing is persisted, restarts are clean. Token handoff origin checks (exact-origin postMessage, source===contentWindow) are sound; refreshSync correctly guarded while running; all mutations ride the tools bridge \u2192 ToolRegistry (broadcast for free)."
+    },
+    {
+     "file": "sas-app/src/renderer/components/LoopWorkstation.tsx",
+     "depth": "skim",
+     "verdict": "clean \u2014 full review of the range diff plus targeted whole-file greps. H5 renderer side confirmed consistent: animate/mix-assets added to DEFAULT_BUILTIN_PANEL_ORDER + builtinPanelById; builtinEnabled seeds match main defaultEnabled (animate:false, mix-assets:true, chat-panel corrected to false); accordion mutually-exclusive group now derived from the same list (fixes the Timbre-Graph-class drift); no timbre-graph remnants. handleAddSample correctly switched to sample-track:create-with-auto-fit (ledger-classified 'mutating' with add_sample_track parity) and attaches the fit sample's path for engine load. Anchor-mix suppressed item verified fixed and holding (AnchorMixModal reads onPlan via refs, measure keyed off open alone). Track lookups are id-based."
+    },
+    {
+     "file": "sas-app/src/plugins/index.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H5 refuted: 13 builtins registered (animate sortOrder 7 defaultEnabled:false, mix-assets 8 true, chat 12 false), DB-persisted enabled/order precedence intact, activate() no-op for disabled, timbre-graph registration (added 9dc89c54) cleanly removed in 58dceb87 with no dangling imports; renderer order/enabled seeds match."
+    },
+    {
+     "file": "sas-app/src/main/services/sample-track-add-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 H2 confirmed compliant: all three callers accounted for (add_sample_track tool \u2192 ToolRegistry broadcast; sample-track:create-with-auto-fit IPC ledger-classified mutating with tool parity, renderer updates its own state; PluginHost createSampleTrack via sample-track-create). createSampleTrack INSERT carries project_id; scene lookup is by loop_sections UUID PK; best-effort fallbacks (no-bpm / engine-bpm-unavailable / fit-failure passthrough) are deliberate and logged."
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-mixins/samples.ts",
+     "depth": "full",
+     "verdict": "shares the non-4/4 duration finding (barsToSeconds without ts, no meter gate on generateAudioTexture \u2014 see audio-texture finding). Range changes (autoFit:true, getAudioFileInfo, chunk-plan wiring) otherwise clean; getAudioFileInfo ledger-classified. The deleteSampleTrack/reresolveSampleEngineId name fallback is the documented sasTrackId-primary legacy migration path (unique truncation-tolerant match, stamps the id after healing) \u2014 accepted design, not reported."
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-mixins/bus.ts",
+     "depth": "full",
+     "verdict": "3 findings (disengage/ensure race resurrection; conditional project_id on the tracks ownership query; read-that-mutates ledger drift). H3 confirmed on the sequential path: PANEL_BUS_DISENGAGED_KEY exists, getPanelBusState honors it, panelBusEngage clears it on explicit engage, guard tests cover disengage-sticks + engage-retires-opt-out; the auto-re-engage concern survives only as the async race (finding). Levels-poll retry is properly cooldown+in-flight guarded; route write-off strikes reset on adopt/rebuild correctly."
+    },
+    {
+     "file": "sas-app/src/renderer/services/renderer-plugin-host.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 range diff is proxy plumbing; verified positional-arg parity against main-side signatures for setSynthParameters (trackId, params, pluginIndex=0, options), applySurgeFxpPreset, freezeTrack(trackId, options) (the declared-optional-param .length>=2 feature-detect contract holds), animate + alt-track + FX-automation methods; all new PluginHost methods classified in plugin-host-coverage-ledger."
+    },
+    {
+     "file": "sas-app/src/main/services/audio-texture-service.ts",
+     "depth": "full",
+     "verdict": "2 findings (non-4/4 meter math incl. hardcoded meter=4; agent-tool twin missing the chunk/splice plan \u2014 anchored at audio-texture-tools.ts). H4 4/4 math verified correct for scene lengths {2,4,8,16}: chunk always divides target (both power-of-two sets), 28s budget honored at boundary BPMs, cue tiling uses per-channel frames computed before chunk unlink, wav-concat honors repeatCount with format-chunk equality checks, splice-failure fallback keeps chunk-level cues consistent with the chunk file. spawn uses args-array without shell (invariant 9 ok); missing windowsHide is on the suppressed Windows list."
+    }
+   ],
+   "testGaps": [
+    "ArrangerPanel has no component tests at all for the SYNC state machine: poll-before-jobId (get_job_status with ''), arm-timeout expiry, blocked\u2192retry, and remount-during-running-push discovery are all untested.",
+    "plugin-host-bus-auto-engage.test.ts covers only sequential orderings \u2014 no test interleaves disengagePanelBus with an in-flight ensurePanelBus (blocked listPanelBuses/createPanelBus deferred) to pin that a disengage can never be resurrected.",
+    "audio-texture-splice.test.ts and plugin-host-audio-texture-bars.test.ts are 4/4-only: nothing pins generateAndSaveAudioTexture's trim meter or samples.ts durationSeconds for a non-4/4 scene, and no parity test compares the audio_texture_generate tool's Lyria request/targetBars against the host mixin (the chunk-plan drift would have been caught).",
+    "No test asserts panelBusOwnedTrackEngineIds behavior when this.projectId is null (unscoped-query guard) \u2014 a two-project seed with a shared scene_id would pin the scoping rule.",
+    "sample-track:create-with-auto-fit IPC handler has no seed-data test of its envelope (attachedSampleFilePath/operation fields) \u2014 the LoopWorkstation caller's shape assumptions are only implicitly covered.",
+    "No test covers the getPanelBusState fallback branch when ensurePanelBus returns null (persisted-blob view with index-less fx entries) feeding the strip's FX list."
+   ]
+  },
+  {
+   "unit": "x-db-scoping",
+   "coverage": [
+    {
+     "file": "sas-app/src/main/services/alt-track-group-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 all 7 new tracks queries carry AND project_id = ? (membership queries triple-scoped id/alt_group_id + scene_id + project_id; UPDATEs by id UUID PK plus project_id)"
+    },
+    {
+     "file": "sas-app/src/main/services/alt-track-playback-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 loadSceneEngineIds iterates a fixed literal table list with WHERE project_id = ? AND scene_id = ?; group loads delegate to alt-track-group-service"
+    },
+    {
+     "file": "sas-app/src/main/services/anchor-mix-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 censusSceneTracks 3-leg UNION over tracks/sample_tracks/audio_tracks, every leg WHERE scene_id = ? AND project_id = ? AND binding_status != 'deleted'; loop_sections read also project-scoped"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/push-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 loadTrackMeta queries on tracks and sample_tracks both WHERE scene_id = ? AND project_id = ?"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/snapshot-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 per-scene tracks and sample_tracks snapshot queries both WHERE scene_id = ? AND project_id = ?"
+    },
+    {
+     "file": "sas-app/src/main/services/kick-onset-service.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 new deriveTrackOnsets scopes WHERE id IN (...) AND scene_id = ? AND project_id = ?; pre-existing deriveKickOnsets also scoped"
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-impl.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 only in-window query change is line 699 (alt_group columns added to SELECT), scoped WHERE project_id = ? AND scene_id = ? AND plugin_id = ?; other tracks-table query lines blame pre-window"
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-mixins/animate.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 animateSceneTrackRows 3-leg UNION, every leg WHERE scene_id = ? AND project_id = ? AND binding_status != 'deleted'"
+    },
+    {
+     "file": "sas-app/src/main/services/track-sound-recipe.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 trackMidiDigest and trackSoundRecipeDigest query tracks WHERE id = ? AND project_id = ?; sample leg WHERE st.id = ? AND st.project_id = ? (JOIN samples is by samples.id UUID PK)"
+    },
+    {
+     "file": "sas-app/src/main/tools/animate-tools.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 engine-id\u2192DB-id lookup UNION over all three tables, every leg WHERE engine_track_id = ? AND project_id = ?"
+    },
+    {
+     "file": "sas-app/src/main/tools/track-alternatives-tools.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 lookupDbRow queries tracks WHERE engine_track_id = ? AND project_id = ?"
+    },
+    {
+     "file": "sas-app/src/main/services/track-freeze-service.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 new track_freezes lookup (line 676) is WHERE scene_id = ? AND track_id = ? AND freeze_hash = ? where track_id is the tracks.id DB UUID (globally unique), and track_freezes is not a protected table; the removed project_id diff line was a loop_sections query reformat that retained AND project_id = ?"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/ableton-mix-export-service.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 resolveLocalStem queries layer_stems (not a protected table) WHERE scene_id = ? AND track_id = ?; layer_stems.track_id is the DB UUID (migration 053 stores engine_track_id separately) so no cross-project collision, and every candidate file is additionally byte-verified against the contract sha256 before use"
+    },
+    {
+     "file": "sas-app/src/main/services/sidechain-refresh-service.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 the removed 'WHERE project_id = ?' diff line was a plugin_data query reformat; replacement is WHERE project_id = ? AND scope = 'scene' AND key IN ('panelBus', ?)"
+    },
+    {
+     "file": "sas-app/src/music-engine/migrations/080_track_alternatives.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 additive ALTER TABLE ADD COLUMN only (alt_group_id, alt_group_order), no backfill queries; cross-project-backfill hypothesis REFUTED"
+    },
+    {
+     "file": "sas-app/src/music-engine/migrations/081_track_freeze_clip_gain.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 additive clip_gain_db column on track_freezes with DEFAULT 0, no backfill queries; cross-project-backfill hypothesis REFUTED"
+    },
+    {
+     "file": "sas-app/src/music-engine/migrations/082_layer_stem_trim.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 additive applied_trim_db column on layer_stems with DEFAULT 0, no backfill queries; cross-project-backfill hypothesis REFUTED"
+    },
+    {
+     "file": "sas-app/src/music-engine/migrations/__tests__/080_track_alternatives.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test-only seeds and asserts on a minimal in-memory tracks table, queries by id (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/alt-track-group-service.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds/asserts, queries by id UUID PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/alt-track-playback-service.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds/asserts by id UUID PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/alt-track-render-filter.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds/asserts by id UUID PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/anchor-mix-service.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds/asserts by id UUID PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/freeze-sound-cache-invalidation.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test mutation helpers all UPDATE tracks WHERE id = ? (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/plugin-host-alt-tracks.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 asserts by id PK or deliberately by project_id (pk-exempt/scoped)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/plugin-host-animate.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds/asserts by id UUID PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/project-roundtrip.integration.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 seeds by PK; roundtrip assertion query deliberately WHERE project_id = ? (scoped)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/render-cache-sound-invalidation.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test mutation helpers UPDATE by id PK (pk-exempt); one sample_tracks SELECT scoped by scene+project in the seeded fixture"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/track-freeze-playback-guard.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds by id UUID PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/track-freeze-service.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seed UPDATE by id UUID PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/track-onsets.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds by id UUID PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/__tests__/track-sound-recipe.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 parameterized mutation table all UPDATE ... WHERE id = ? (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/__tests__/arranger-push-changed-sound.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds/mutations by hardcoded id PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/__tests__/arranger-push-service.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 test seeds/mutations by id PK (pk-exempt)"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/__tests__/arranger-recipe-salt.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 INSERT seeds with explicit project_id values (pk-exempt seeds)"
+    },
+    {
+     "file": "sas-app/src/main/tools/__tests__/anchor-mix-tools.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 assertion SELECT deliberately WHERE project_id = ? (scoped)"
+    },
+    {
+     "file": "sas-app/src/main/tools/__tests__/track-alternatives-tools.test.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 seeds by PK; two whole-table assertion SELECTs run against a single-project in-memory fixture DB (acceptable in tests)"
+    },
+    {
+     "file": "sas-app/src (remaining ~90 touched production files: engine-load.ts, project-binding.ts, tools-mcp.ts, content-hash-service.ts, deck-load-service.ts, engine-state-manager.ts, groove-digest.ts, layer-render-service.ts, plugin-host-mixins/bus.ts, plugin-host-mixins/instrument.ts, project-export/import/switch-service.ts, track-sound-apply.ts, export-audio.ts, fill-tools.ts, generation-midi-tools.ts, preset-tools.ts, track-freeze-tools.ts, plugin-sdk.types.ts, et al)",
+     "depth": "skim",
+     "verdict": "clean for this audit's scope \u2014 multiline-aware grep over every touched file found their tracks/audio_tracks/sample_tracks query lines all blame to pre-window commits (no scoping edits in range), and the diff contains no removed project_id predicates in any of them; no dynamic-table SQL added except the scoped alt-track-playback-service loop"
+    }
+   ],
+   "testGaps": [
+    "No automated guard enforces the project_id scoping rule itself: the codebase's most-repeated CRITICAL invariant (every tracks/audio_tracks/sample_tracks query carries AND project_id = ?) is verified only by convention and review. A static sweep test in the style of no-virtual-mocks-of-installed-modules.test.ts \u2014 scan src/main for prepare() SQL string literals referencing the three tables and assert each carries project_id or a WHERE id = ? PK form \u2014 would have made this entire audit mechanical and would catch future regressions at npm test time.",
+    "Migration 080's down() is a documented no-op (columns retained); no test asserts that a pre-080 reader tolerates the alt_group columns being present, which is the property the no-op relies on.",
+    "resolveLocalStem (ableton-mix-export-service.ts) relies on layer_stems.track_id being the DB UUID for its effective uniqueness plus a sha256 byte-check; no test exercises the collision path where a stale/foreign layer_stems row with matching scene_id+track_id but wrong bytes is correctly skipped."
+   ]
+  },
+  {
+   "unit": "x-render-lock",
+   "coverage": [
+    {
+     "file": "sas-app/src/main/services/transition-render-lock.ts",
+     "depth": "full",
+     "verdict": "Core sound: single-threaded acquire (held set before awaits \u2014 no TOCTOU), release + timeout-clear in finally, Promise.race attaches handlers so no unhandled rejection, lastReleasedAt set after clearing held. Findings: describeActiveRender missing 'arranger-push' (P3); forceRelease/getHeldSince recovery path unwired (P2). HOLDER MAP (all 8 acquire sites, all released via withLock's finally): [1] scene-render-mastering-service.ts:118 kind=scene-mastering silent default-5min-timeout \u2014 one sceneRenderOnly + mastering chain + DB txn inside; [2] ableton-export-service.ts:668 kind=ableton-export 30min \u2014 full export deps run inside, progress via ctx.reportProgress; [3] project-export-service.ts:487 kind=freeze-export 30min \u2014 serial ensureSceneRenderCached loop inside, errors downgraded to warnings via outer catch; [4] track-freeze-service.ts:734 kind=track-freeze 10min \u2014 single-track sceneRenderOnly + copyFile inside, catch restores prior stem then rethrows; [5] arranger/push-service.ts:647 (deps at 326) kind=arranger-push 30min \u2014 ALL scene layer renders under ONE hold, hash/manifest/upload correctly OUTSIDE the lock, progress via deps.onProgress, no cancel (P2 forceRelease finding); [6] anchor-mix-service.ts:777 kind=anchor-mix silent 10min \u2014 measurement renders only (multi-candidate tie-break under one hold), apply runs outside; [7] export-audio.ts:711 kind=track-bounce-export 120s \u2014 one single-track sceneRenderOnly, copy outside; [8] mattergraph-tools.ts:192 kind=DEFAULT 'transition' default-timeout \u2014 complement context render; ConcurrentTransitionRenderError gracefully degraded by outer catch (mislabeled kind noted in P3 finding)."
+    },
+    {
+     "file": "sas-app/src/main/index.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 configureTransitionRenderLock wiring correct: stopCueDeck via deckStop('loop-a'), stopMainDeck via performanceDeckStopAndReset (deck rule 2 honored); broadcaster forwards to mainWindow only; freeze-playback-guard configured at bootstrap"
+    },
+    {
+     "file": "sas-app/src/main/services/scene-render-mastering-service.ts",
+     "depth": "full",
+     "verdict": "clean holder \u2014 silent:true with lifecycle broadcasts still firing (regression-documented); render-started/finished re-enable UI on failure"
+    },
+    {
+     "file": "sas-app/src/main/services/ableton-export-service.ts",
+     "depth": "full",
+     "verdict": "clean holder \u2014 ConcurrentTransitionRenderError mapped to friendly envelope; reportProgress doubles as UI channel"
+    },
+    {
+     "file": "sas-app/src/main/services/project-export-service.ts",
+     "depth": "full",
+     "verdict": "clean holder \u2014 freeze renders serialized under one 30-min hold; lock failure degrades to warning, export continues"
+    },
+    {
+     "file": "sas-app/src/main/services/track-freeze-service.ts",
+     "depth": "full",
+     "verdict": "clean holder \u2014 restoredForRender catch path reinstalls the previous stem with recorded clip_gain_db before rethrow; silence belt + positive-trim refusal inside the hold; freeze-hash reuse path correctly bypasses the lock and is covered by freeze-playback-guard instead"
+    },
+    {
+     "file": "sas-app/src/main/services/arranger/push-service.ts",
+     "depth": "full",
+     "verdict": "holder clean re lock scope (render-only hold, upload outside); user-patience gap folded into the forceRelease P2; kind-label gap in describeActiveRender P3"
+    },
+    {
+     "file": "sas-app/src/main/services/anchor-mix-service.ts",
+     "depth": "full",
+     "verdict": "clean holder; HYPOTHESIS CHECK: the 4740a58f measure-once-per-open fix HOLDS \u2014 AnchorMixModal.measure has [] deps reading onPlan/defaultTarget through refs, effect depends on [open, measure] only (verified in AnchorMixModal.tsx:60-111); not re-reported per suppression list"
+    },
+    {
+     "file": "sas-app/src/main/tools/export-audio.ts",
+     "depth": "full",
+     "verdict": "clean holder \u2014 120s timeout appropriate for single-track bounce; errors propagate to async-job envelope"
+    },
+    {
+     "file": "sas-app/src/main/tools/mattergraph-tools.ts",
+     "depth": "full",
+     "verdict": "lock usage safe (graceful degradation on concurrent acquisition); default kind 'transition' mislabels the toast/refusals \u2014 folded into describeActiveRender/toast P3 findings"
+    },
+    {
+     "file": "sas-app/src/main/tools/lib/prerequisites.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 requireTransitionNotRendering emits stable error TRANSITION_RENDER_IN_PROGRESS with kind-aware message; unconfigured-lock fallback safe (describeActiveRender only called when busy=true implies configured singleton)"
+    },
+    {
+     "file": "sas-app/src/main/ipc-handlers/deck.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 deck:play guard present with machine code; alt-track rotation and transportPlay all downstream of the guard; deck:stop/stopAll intentionally ungated (stops are always allowed)"
+    },
+    {
+     "file": "sas-app/src/main/handlers/performance-deck.ts",
+     "depth": "full",
+     "verdict": "queueSceneWithRender guarded but refusal omits code \u2014 P3 contract-drift finding (filed under deck-load-service.ts)"
+    },
+    {
+     "file": "sas-app/src/main/services/deck-load-service.ts",
+     "depth": "full",
+     "verdict": "guard present at entry (refuse-don't-hold design for deck-load renders); refusal omits code:'TRANSITION_RENDER_IN_PROGRESS' \u2014 P3 finding"
+    },
+    {
+     "file": "sas-app/src/main/tools/deck-operations.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 deck_play and deck_set_global_bpm both gate via requireTransitionNotRendering"
+    },
+    {
+     "file": "sas-app/src/main/tools/deck-queue-tools.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 deck_queue_scene gates at line 63"
+    },
+    {
+     "file": "sas-app/src/main/tools/deck-load-tools.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 deck_load_scene gates before resolving the scene"
+    },
+    {
+     "file": "sas-app/src/main/tools/transport-controls.ts",
+     "depth": "full",
+     "verdict": "P0 finding \u2014 dsl_play starts the transport with no render-lock gate (dsl_stop correctly ungated)"
+    },
+    {
+     "file": "sas-app/src/main/workflows/play-scene.ts",
+     "depth": "full",
+     "verdict": "P0 finding \u2014 no render-lock gate before setSceneMute churn + transportPlay; gates present are tracksLoaded/engineReady/graphReady only"
+    },
+    {
+     "file": "sas-app/src/main/workflows/render-to-performance.ts",
+     "depth": "full",
+     "verdict": "P0 finding (ungated render + loop-b start) and P1 finding (no prepareForPlayback before performanceDeckPlay); both pre-date the window but file was modified in it (e982cd85)"
+    },
+    {
+     "file": "sas-app/src/main/workflows/render-to-performance-tool.ts",
+     "depth": "full",
+     "verdict": "no gate in the tool wrapper either \u2014 part of the render_to_performance P0"
+    },
+    {
+     "file": "sas-app/src/main/workflows/play-scene-tool.ts",
+     "depth": "skim",
+     "verdict": "no gate \u2014 part of the play_scene P0"
+    },
+    {
+     "file": "sas-app/src/main/workflows/gates.ts",
+     "depth": "full",
+     "verdict": "clean in itself \u2014 no render-lock gate factory exists (root cause of the workflow P0s); tracksLoaded/engineReady/graphReady behave as documented"
+    },
+    {
+     "file": "sas-app/src/main/services/engine-state-manager.ts",
+     "depth": "full",
+     "verdict": "P2 finding \u2014 transport-bridge suppression during lock hold has no post-release resync; suppression itself and syncPlayingState wiring otherwise correct"
+    },
+    {
+     "file": "sas-app/src/main/services/audio-engine-manager.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 health-check + getStatus lock/grace suppression consistent (counter reset prevents stale-failure carryover); ping-cache maxAgeMs design accepted per suppression list, no concrete stale-accepting caller found; '~60s worst case' comment stale vs 30-min holders (style, not reported)"
+    },
+    {
+     "file": "sas-app/src/main/services/freeze-playback-guard.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 refuse-on-unstoppable semantics verified, post-stop verification present; documented TOCTOU suppressed per instructions and reality is not worse than documented; note its activeDecks() depends on rule-engine bookkeeping that the engine-state-manager P2 can starve"
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-mixins/recording.ts",
+     "depth": "full",
+     "verdict": "clean \u2014 getRecordingTargetInfo exposes isRenderLocked; startTrackRecording refuses while lock held"
+    },
+    {
+     "file": "sas-app/src/main/services/plugin-host-mixins/stems.ts",
+     "depth": "full",
+     "verdict": "P3 report-only \u2014 exportTrackAudio renders + mutates sibling mutes with no lock participation (pre-existing SDK 1.2.0 surface)"
+    },
+    {
+     "file": "sas-app/src/main/services/arrangement-export-service.ts",
+     "depth": "full",
+     "verdict": "P1 finding \u2014 multi-scene fresh renders entirely outside the lock; watchdog-restart exposure documented by sibling code"
+    },
+    {
+     "file": "sas-app/src/main/services/render-cache-service.ts",
+     "depth": "skim",
+     "verdict": "renders unlocked by design; primary callers are either guarded at entry (deck-load) or hold the lock (project-export freeze); residual unlocked single-render via audio:exportScene noted inside the arrangement-export finding's class, not separately filed"
+    },
+    {
+     "file": "sas-app/src/main/handlers/engine-load.ts",
+     "depth": "skim",
+     "verdict": "clean re render lock \u2014 deck-assignment:load-scene-to-deck delegates to the guarded deck-load-service; render:getOrCreate reachable only from guarded/disabled surfaces checked"
+    },
+    {
+     "file": "sas-app/src/main/services/sequence-playback-controller.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 scaffold only, no engine calls"
+    },
+    {
+     "file": "sas-app/src/main/services/alt-track-playback-service.ts",
+     "depth": "skim",
+     "verdict": "clean re lock \u2014 rotation runs inside the guarded deck:play handler (deck.ts:489)"
+    },
+    {
+     "file": "sas-app/src/main/tools/transition-designer-tools.ts",
+     "depth": "skim",
+     "verdict": "clean \u2014 mutating designer tools gate via requireTransitionNotRendering (lines 381/627/891); no direct lock acquisition remains (transition content renders on guarded deck load)"
+    },
+    {
+     "file": "sas-app/src/main/services/tool-registry.ts",
+     "depth": "skim",
+     "verdict": "confirmed NO execute-path middleware applies render-lock gating \u2014 prerequisite graph is descriptive metadata; this is what makes the ungated-tool P0s real"
+    },
+    {
+     "file": "sas-app/src/renderer/hooks/useTransitionRenderState.ts",
+     "depth": "full",
+     "verdict": "clean behavior (progress-implies-rendering recovery for missed start events; finish always clears); kind union stale \u2014 folded into toast P3"
+    },
+    {
+     "file": "sas-app/src/renderer/components/RenderLockToastListener.tsx",
+     "depth": "full",
+     "verdict": "P3 finding \u2014 copy map missing arranger-push/anchor-mix/track-bounce-export"
+    },
+    {
+     "file": "sas-app/src/renderer/components/AnchorMixModal.tsx",
+     "depth": "full",
+     "verdict": "clean \u2014 4740a58f fix verified intact (suppression-list hypothesis confirmed-fixed, not re-reported)"
+    },
+    {
+     "file": "sas-app/src/renderer/components/PerformanceSceneCard.tsx",
+     "depth": "skim",
+     "verdict": "clean \u2014 play controls disable on renderLockState.isRendering"
+    },
+    {
+     "file": "sas-app/src/renderer/components/LoopWorkstation.tsx",
+     "depth": "skipped",
+     "verdict": "only lock-relevant lines checked (4741-4753: controls disable while isRendering) \u2014 full file out of scope for this cross-cut"
+    },
+    {
+     "file": "sas-app/src/__tests__/integration/transition/transition-stop-the-world.integration.test.ts",
+     "depth": "skim",
+     "verdict": "covers deck:play refusal + code only \u2014 gap for tool/workflow starters recorded in testGapsForPart3"
+    }
+   ],
+   "testGaps": [
+    "No test asserts the agent-facing starters refuse while the lock is held: dsl_play, play_scene, and render_to_performance are all untested against a held render lock (transition-stop-the-world.integration.test.ts covers only IPC deck:play) \u2014 add once the gates land.",
+    "No exhaustiveness test that describeActiveRender (and the RenderLockToastListener copy map) handles every member of RenderLockKind; kind-label.test.ts checks only the kinds that existed when it was written.",
+    "No test for post-release transport/deck-state reconciliation in engine-state-manager: suppressed-then-released sequences (transport transition during hold; timeout; forceRelease) have no coverage of what the play button and PlaybackRuleEngine show afterwards.",
+    "No test that exportArrangementToPath serializes against the render lock (or refuses when held) \u2014 currently untestable because it never touches the lock; add alongside the fix.",
+    "forceRelease/getHeldSince have unit tests but no wiring/integration test, because no production wiring exists \u2014 once an IPC + UI affordance is added, cover the 'stuck holder force-released, next render acquires cleanly, UI re-enables' sequence.",
+    "No regression guard that the arranger-push holder keeps its lock scope render-only (a refactor moving hashing/upload inside deps.withRenderLock would triple worst-case playback lockout unnoticed).",
+    "No test that a plugin-host exportTrackAudio call during a held lock is refused (pairs with the stems.ts report-only finding).",
+    "The deck-load-service / performance-deck refusal envelopes have no test pinning a machine-readable code, which is how the code:'TRANSITION_RENDER_IN_PROGRESS' asymmetry with deck:play went unnoticed."
+   ]
+  }
+ ]
+}

@@ -1,0 +1,107 @@
+{
+  "bpm": 120,
+  "totalBeats": 24,
+  "blocks": [
+    {
+      "blockId": "arr-beats-6-8:i1",
+      "kind": "section",
+      "startBeat": 0,
+      "lengthBeats": 12,
+      "lengthBars": 4,
+      "meter": "6/8",
+      "startFrame": 0,
+      "lengthFrames": 288000
+    },
+    {
+      "blockId": "arr-beats-6-8:i2",
+      "kind": "section",
+      "startBeat": 12,
+      "lengthBeats": 12,
+      "lengthBars": 4,
+      "meter": "6/8",
+      "startFrame": 288000,
+      "lengthFrames": 288000
+    }
+  ],
+  "layers": [
+    {
+      "stemRef": "t_d_fiddle",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-beats-6-8:i1",
+          "blockIndex": 0,
+          "startBeat": 4.5,
+          "lengthBeats": 6.5,
+          "sourceOffsetBeats": 4.5,
+          "loopBeats": 6,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 4.5,
+              "lengthBeats": 1.5,
+              "sourceOffsetBeats": 4.5,
+              "startFrame": 108000,
+              "lengthFrames": 36000
+            },
+            {
+              "startBeat": 6,
+              "lengthBeats": 5,
+              "sourceOffsetBeats": 0,
+              "startFrame": 144000,
+              "lengthFrames": 120000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 6,
+          "exit": "cut",
+          "startFrame": 108000,
+          "endFrame": 264000,
+          "loopFrames": 144000,
+          "sourceOffsetFrames": 108000,
+          "coldEndFrame": 144000
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-beats-6-8:i2",
+          "blockIndex": 1,
+          "startBeat": 12,
+          "lengthBeats": 12,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 6,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 12,
+              "lengthBeats": 6,
+              "sourceOffsetBeats": 0,
+              "startFrame": 288000,
+              "lengthFrames": 144000
+            },
+            {
+              "startBeat": 18,
+              "lengthBeats": 6,
+              "sourceOffsetBeats": 0,
+              "startFrame": 432000,
+              "lengthFrames": 144000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 18,
+          "exit": "tail",
+          "startFrame": 288000,
+          "endFrame": 576000,
+          "loopFrames": 144000,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 432000
+        }
+      ],
+      "trackId": "t_d_fiddle",
+      "sceneId": "sc_d"
+    }
+  ],
+  "renderedOnly": [],
+  "sampleRate": 48000,
+  "frameConvention": "j15",
+  "totalFrames": 576000
+}

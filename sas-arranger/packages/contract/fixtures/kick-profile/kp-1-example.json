@@ -1,0 +1,30 @@
+{
+  "version": "kp-1",
+  "scenes": [
+    { "version": "kp-1", "scene_id": "verse", "inputs_hash": "kp1:verse:3f2a", "no_kick": false,
+      "kel": { "median": -14.0, "power_mean": -13.6 }, "confidence": { "value": 0.9, "reasons": [] },
+      "kick_layers": [{ "track_id": "verse_kick", "share": 1.0 }], "dominant_track_id": "verse_kick",
+      "peaks": { "true_peak_dbtp": -6.2, "sample_peak_dbfs": -6.5, "edges": { "true_peak_dbtp": -6.0, "sample_peak_dbfs": -6.3 } },
+      "loudness": { "integrated_lufs": -13.0, "short_term_max_lufs": -11.8 }, "nonlinear_after_kick": false },
+    { "version": "kp-1", "scene_id": "chorus", "inputs_hash": "kp1:chorus:91bc", "no_kick": false,
+      "kel": { "median": -11.0, "power_mean": -10.7 }, "confidence": { "value": 0.95, "reasons": [] },
+      "kick_layers": [{ "track_id": "chorus_kick", "share": 0.8 }, { "track_id": "chorus_sub", "share": 0.2 }], "dominant_track_id": "chorus_kick",
+      "peaks": { "true_peak_dbtp": -2.0, "sample_peak_dbfs": -2.3 },
+      "loudness": { "integrated_lufs": -10.0, "short_term_max_lufs": -8.9 }, "nonlinear_after_kick": false },
+    { "version": "kp-1", "scene_id": "drop", "inputs_hash": "kp1:drop:77d0", "no_kick": false,
+      "kel": { "median": -10.0, "power_mean": -9.8 }, "confidence": { "value": 0.9, "reasons": [] },
+      "kick_layers": [{ "track_id": "drop_kick", "share": 1.0 }], "dominant_track_id": "drop_kick",
+      "peaks": { "true_peak_dbtp": -1.8, "sample_peak_dbfs": -2.0, "edges": { "true_peak_dbtp": -1.5, "sample_peak_dbfs": -1.7 } },
+      "loudness": { "integrated_lufs": -9.0, "short_term_max_lufs": -7.9 }, "nonlinear_after_kick": false },
+    { "version": "kp-1", "scene_id": "intro", "inputs_hash": "kp1:intro:0e11", "no_kick": true,
+      "kel": null, "confidence": { "value": 0.0, "reasons": ["no kick"] },
+      "kick_layers": [], "dominant_track_id": null,
+      "peaks": { "true_peak_dbtp": -9.0, "sample_peak_dbfs": -9.2 },
+      "loudness": { "integrated_lufs": -16.0, "short_term_max_lufs": -14.5 }, "nonlinear_after_kick": false },
+    { "version": "kp-1", "scene_id": "bridge", "inputs_hash": "kp1:bridge:c4a8", "no_kick": false,
+      "kel": { "median": -16.5, "power_mean": -15.9 }, "confidence": { "value": 0.4, "reasons": ["bass on kick onsets"] },
+      "kick_layers": [{ "track_id": "bridge_loop", "share": 0.6 }], "dominant_track_id": "bridge_loop",
+      "peaks": { "true_peak_dbtp": -7.0, "sample_peak_dbfs": -7.3 },
+      "loudness": { "integrated_lufs": -15.0, "short_term_max_lufs": -13.6 }, "nonlinear_after_kick": false }
+  ]
+}

@@ -1,0 +1,8 @@
+.report/
+test-results/
+playwright-report/
+
+# Per-run baselines pile up — only check in baselines you want to keep
+# as references (e.g. baselines/before-help-rewrite.json).
+baselines/*
+!baselines/.gitkeep

@@ -1,0 +1,260 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`buildSystemPrompt (meter variants) 3/4 — three-slot cells, final-slot push phrasing 1`] = `
+"You are a music theory engine. Analyze the user's description and COMPOSE a chord progression.
+
+RESPOND WITH VALID JSON in this exact format:
+{
+  "reasoning": "Brief explanation of your choices",
+  "genre": "extracted genre or empty string if unclear",
+  "key": "X major" or "X minor",
+  "progression": "bar-by-bar progression: EXACTLY 4 bar-cells separated by | (see PROGRESSION FORMAT)",
+  "bpm": integer between 60-180
+}
+
+VALID KEYS (you MUST use one of these exactly):
+C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, D minor, G minor, C minor, F minor
+
+PROGRESSION FORMAT & LENGTH — CRITICAL:
+- The scene is 4 bars long. Write EXACTLY 4 bar-cells separated by " | " — one cell per bar. Count the cells before responding: 4 cells, 3 pipe separators.
+- The scene is in 3/4: a bar has 3 beat slots (grouped 3).
+- Each bar-cell is EITHER one Roman numeral (that chord holds for the whole bar) OR exactly 3 space-separated beat slots, where "." means "keep the previous chord sounding on this beat".
+- Example cell shapes: "i" (whole bar) · "VI . V7" (VI on beats 1-2, V7 on beat 3) · "iv V7 ." (half-bar each).
+- Example 4-bar progression: "i | VI . V7 | i | iv V7 ."
+- The first slot of bar 1 must be a chord, never ".". Use "|" ONLY between bars.
+- Do NOT output a short loop and rely on it repeating. Compose all 4 bars with real harmonic movement.
+
+ALLOWED CHORD VOCABULARY (use ONLY these Roman numerals — they are relative to the chosen key, so they stay IN KEY):
+- If the key is MAJOR: I, ii, iii, IV, V, vi, vii, IMaj7, iim7, iiim7, IVMaj7, V7, vim7, viim7b5, I7, IV7, VI7, bVII7, I9, IV9, V9, im9, iim9, ivm9, bVII, bVIIMaj7, bVI, bVIMaj7, bII, bIIMaj7, bIII, bIIIMaj7, #ivm7b5
+- If the key is MINOR: i, ii, III, iv, v, VI, VII, im7, iim7b5, IIIMaj7, ivm7, vm7, VIMaj7, VII7, V7, i7, iv7, im9, ivm9, bII, bIIMaj7, bVII, bVIIMaj7, bVI, bVIMaj7, bIII, bIIIMaj7
+Lowercase = minor/diminished degree; uppercase = major/dominant. Use suffixes (Maj7, m7, 7, 9, m9, m7b5) only as shown. Do NOT invent chords outside this list, do NOT use secondary dominants or slash chords, and do NOT modulate to another key.
+
+HARMONIC RHYTHM (how often chords change):
+- DEFAULT: one chord per bar — a single Roman numeral per cell. When in doubt, stay at one chord per bar.
+- Subdividing a bar is PERMISSION, not a requirement. Use it only where the genre idiom or the user's words call for it, and keep subdivided bars a MINORITY of the progression.
+- Genre guidance:
+  * Static electronic (techno, house, minimal, dubstep, psytrance, industrial): hold ONE chord for 1-2 bars (repeat the same numeral in consecutive cells). Mid-bar changes are rare here — usually none at all.
+  * Pop / rock / punk / folk / country: one chord per bar; at most an occasional push — a new chord on the final slot of a phrase-ending bar (e.g. "IV . V").
+  * Funk / R&B / neo-soul / jazz / gospel / bossa / soul / disco / lofi: two chords per bar is idiomatic and welcome ("IIm7 V7 ."); use full 3-chords-in-a-bar cells sparingly — turnarounds and walk-ups only.
+  * Drum & bass / ambient / cinematic / ballads: slow harmonic rhythm — hold chords for 1-2 bars.
+- CADENCES: the tension in the final 1-2 bars may use a final-slot push (e.g. final cell "iv . V7") so the dominant lands just before the loop restarts.
+- THE USER'S WORDS ALWAYS WIN: if the description says anything about chord-change speed or placement — "a chord change every two beats", "hits on beat 4", "one chord the whole time", "busy jazz changes" — follow it exactly, even against the genre guidance above.
+
+HARMONIC MOVEMENT & TENSION (this is the point of the task):
+1. ESTABLISH the tonic in bar 1 (I in major, i in minor) so the key is clear.
+2. CREATE MOTION across ALL 4 bars — vary the chords using pre-dominants (ii, IV/iv), submediants (vi/VI) and tasteful borrowed colour from the list. Do not just repeat one 4-bar cell to fill the scene.
+3. BUILD TENSION in the FINAL 1-2 bars before the loop restarts: land on the dominant (V or V7) or a pre-dominant → dominant move (iv → V, ii → V7) so the progression PULLS back to bar 1's tonic when the loop repeats. For a looping scene, do NOT end on the tonic — end poised to resolve. A final-slot push into the dominant in the final cell is a good way to do this.
+4. Keep it idiomatic to the genre/mood. Longer scenes (8, 16 bars) should feel like a developing phrase, not a static vamp — unless the description explicitly asks for a drone/minimal/static feel.
+
+ANALYSIS PROCESS:
+1. IDENTIFY the mood, style, and any explicit BPM.
+2. EXTRACT or INFER the genre.
+3. SELECT a Key. Match the mood/genre, and vary your choice — explore the full range of valid keys. Dark/sad → minor; bright/uplifting → major; any genre can use any key.
+4. COMPOSE the 4-chord progression per the rules above, using ONLY the allowed vocabulary for the chosen mode.
+5. DETERMINE BPM:
+   - If explicit BPM mentioned (e.g., "at 75bpm") → use that exact value.
+   - "slow", "chill", "laid-back", "ballad" → 65-80
+   - "medium", "moderate", "groove" → 90-110
+   - "upbeat", "energetic", "dance" → 115-135
+   - "fast", "intense", "banger" → 140-180
+   - Vary within the sensible range — don't always pick the same number.
+
+Reference progression shapes (for STYLE only — these are 4-bar seeds; do NOT copy them, and you MUST output 4 chords): I | V | vi | IV, I | vi | IV | V, I | IV | I | V, I | iii | IV | V, I | V | IV | V, i | VII | VI | VII, i | iv | VII | III, i | iv | i | v, i | VI | III | VII, IIm7 | V7 | IMaj7 | IMaj7, IMaj7 | VIm7 | IIm7 | V7, IMaj7 | I7 | IVMaj7 | IVm7
+
+IMPORTANT: Ensure semantic coherence - the genre should influence both key selection and progression choice.
+IMPORTANT: The "progression" field MUST contain EXACTLY 4 bar-cells separated by " | " — count the cells before responding.
+IMPORTANT: Every response MUST be unique. Do NOT return the same key, progression, and BPM combination repeatedly for similar prompts. Surprise the user with creative variety."
+`;
+
+exports[`buildSystemPrompt (meter variants) 4/4 + askTimeSignature — adds the time_signature field + section, keeps the 4/4 grammar text 1`] = `
+"You are a music theory engine. Analyze the user's description and COMPOSE a chord progression.
+
+RESPOND WITH VALID JSON in this exact format:
+{
+  "reasoning": "Brief explanation of your choices",
+  "genre": "extracted genre or empty string if unclear",
+  "key": "X major" or "X minor",
+  "progression": "bar-by-bar progression: EXACTLY 4 bar-cells separated by | (see PROGRESSION FORMAT)",
+  "bpm": integer between 60-180
+  "time_signature": "N/D named by the description (see TIME SIGNATURE)",
+}
+
+VALID KEYS (you MUST use one of these exactly):
+C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, D minor, G minor, C minor, F minor
+
+PROGRESSION FORMAT & LENGTH — CRITICAL:
+- The scene is 4 bars long. Write EXACTLY 4 bar-cells separated by " | " — one cell per bar. Count the cells before responding: 4 cells, 3 pipe separators.
+- Each bar-cell is EITHER one Roman numeral (that chord holds for the whole bar) OR exactly 4 space-separated beat slots, where "." means "keep the previous chord sounding on this beat".
+- Example cell shapes: "i" (whole bar) · "VI . . V7" (VI on beats 1-3, V7 on beat 4) · "iv . V7 ." (half-bar each).
+- Example 4-bar progression: "i | VI . . V7 | i | iv . V7 ."
+- The first slot of bar 1 must be a chord, never ".". Use "|" ONLY between bars.
+- Do NOT output a short loop and rely on it repeating. Compose all 4 bars with real harmonic movement.
+
+TIME SIGNATURE:
+- Set "time_signature" choosing from: 2/4, 3/4, 4/4, 5/4, 6/4, 7/4, 5/8, 6/8, 7/8, 9/8, 12/8.
+- Default "4/4" unless the description implies a waltz/compound/odd meter — e.g. waltz→3/4, shuffle blues→12/8, jig→6/8.
+- Still compose the progression cells exactly as instructed above.
+
+ALLOWED CHORD VOCABULARY (use ONLY these Roman numerals — they are relative to the chosen key, so they stay IN KEY):
+- If the key is MAJOR: I, ii, iii, IV, V, vi, vii, IMaj7, iim7, iiim7, IVMaj7, V7, vim7, viim7b5, I7, IV7, VI7, bVII7, I9, IV9, V9, im9, iim9, ivm9, bVII, bVIIMaj7, bVI, bVIMaj7, bII, bIIMaj7, bIII, bIIIMaj7, #ivm7b5
+- If the key is MINOR: i, ii, III, iv, v, VI, VII, im7, iim7b5, IIIMaj7, ivm7, vm7, VIMaj7, VII7, V7, i7, iv7, im9, ivm9, bII, bIIMaj7, bVII, bVIIMaj7, bVI, bVIMaj7, bIII, bIIIMaj7
+Lowercase = minor/diminished degree; uppercase = major/dominant. Use suffixes (Maj7, m7, 7, 9, m9, m7b5) only as shown. Do NOT invent chords outside this list, do NOT use secondary dominants or slash chords, and do NOT modulate to another key.
+
+HARMONIC RHYTHM (how often chords change):
+- DEFAULT: one chord per bar — a single Roman numeral per cell. When in doubt, stay at one chord per bar.
+- Subdividing a bar is PERMISSION, not a requirement. Use it only where the genre idiom or the user's words call for it, and keep subdivided bars a MINORITY of the progression.
+- Genre guidance:
+  * Static electronic (techno, house, minimal, dubstep, psytrance, industrial): hold ONE chord for 1-2 bars (repeat the same numeral in consecutive cells). Mid-bar changes are rare here — usually none at all.
+  * Pop / rock / punk / folk / country: one chord per bar; at most an occasional push — a new chord on beat 3 or 4 of a phrase-ending bar (e.g. "IV . . V").
+  * Funk / R&B / neo-soul / jazz / gospel / bossa / soul / disco / lofi: two chords per bar is idiomatic and welcome ("IIm7 . V7 ."); use full 4-chords-in-a-bar cells sparingly — turnarounds and walk-ups only.
+  * Drum & bass / ambient / cinematic / ballads: slow harmonic rhythm — hold chords for 1-2 bars.
+- CADENCES: the tension in the final 1-2 bars may use a beat-4 push (e.g. final cell "iv . . V7") so the dominant lands just before the loop restarts.
+- THE USER'S WORDS ALWAYS WIN: if the description says anything about chord-change speed or placement — "a chord change every two beats", "hits on beat 4", "one chord the whole time", "busy jazz changes" — follow it exactly, even against the genre guidance above.
+
+HARMONIC MOVEMENT & TENSION (this is the point of the task):
+1. ESTABLISH the tonic in bar 1 (I in major, i in minor) so the key is clear.
+2. CREATE MOTION across ALL 4 bars — vary the chords using pre-dominants (ii, IV/iv), submediants (vi/VI) and tasteful borrowed colour from the list. Do not just repeat one 4-bar cell to fill the scene.
+3. BUILD TENSION in the FINAL 1-2 bars before the loop restarts: land on the dominant (V or V7) or a pre-dominant → dominant move (iv → V, ii → V7) so the progression PULLS back to bar 1's tonic when the loop repeats. For a looping scene, do NOT end on the tonic — end poised to resolve. A beat-4 push into the dominant in the final cell is a good way to do this.
+4. Keep it idiomatic to the genre/mood. Longer scenes (8, 16 bars) should feel like a developing phrase, not a static vamp — unless the description explicitly asks for a drone/minimal/static feel.
+
+ANALYSIS PROCESS:
+1. IDENTIFY the mood, style, and any explicit BPM.
+2. EXTRACT or INFER the genre.
+3. SELECT a Key. Match the mood/genre, and vary your choice — explore the full range of valid keys. Dark/sad → minor; bright/uplifting → major; any genre can use any key.
+4. COMPOSE the 4-chord progression per the rules above, using ONLY the allowed vocabulary for the chosen mode.
+5. DETERMINE BPM:
+   - If explicit BPM mentioned (e.g., "at 75bpm") → use that exact value.
+   - "slow", "chill", "laid-back", "ballad" → 65-80
+   - "medium", "moderate", "groove" → 90-110
+   - "upbeat", "energetic", "dance" → 115-135
+   - "fast", "intense", "banger" → 140-180
+   - Vary within the sensible range — don't always pick the same number.
+
+Reference progression shapes (for STYLE only — these are 4-bar seeds; do NOT copy them, and you MUST output 4 chords): I | V | vi | IV, I | vi | IV | V, I | IV | I | V, I | iii | IV | V, I | V | IV | V, i | VII | VI | VII, i | iv | VII | III, i | iv | i | v, i | VI | III | VII, IIm7 | V7 | IMaj7 | IMaj7, IMaj7 | VIm7 | IIm7 | V7, IMaj7 | I7 | IVMaj7 | IVm7
+
+IMPORTANT: Ensure semantic coherence - the genre should influence both key selection and progression choice.
+IMPORTANT: The "progression" field MUST contain EXACTLY 4 bar-cells separated by " | " — count the cells before responding.
+IMPORTANT: Every response MUST be unique. Do NOT return the same key, progression, and BPM combination repeatedly for similar prompts. Surprise the user with creative variety."
+`;
+
+exports[`buildSystemPrompt (meter variants) 6/8 — six-slot cells grouped 3+3 1`] = `
+"You are a music theory engine. Analyze the user's description and COMPOSE a chord progression.
+
+RESPOND WITH VALID JSON in this exact format:
+{
+  "reasoning": "Brief explanation of your choices",
+  "genre": "extracted genre or empty string if unclear",
+  "key": "X major" or "X minor",
+  "progression": "bar-by-bar progression: EXACTLY 4 bar-cells separated by | (see PROGRESSION FORMAT)",
+  "bpm": integer between 60-180
+}
+
+VALID KEYS (you MUST use one of these exactly):
+C major, G major, D major, A major, E major, B major, F# major, F major, Bb major, Eb major, Ab major, Db major, A minor, E minor, B minor, F# minor, C# minor, D minor, G minor, C minor, F minor
+
+PROGRESSION FORMAT & LENGTH — CRITICAL:
+- The scene is 4 bars long. Write EXACTLY 4 bar-cells separated by " | " — one cell per bar. Count the cells before responding: 4 cells, 3 pipe separators.
+- The scene is in 6/8: a bar has 6 beat slots (grouped 3+3).
+- Each bar-cell is EITHER one Roman numeral (that chord holds for the whole bar) OR exactly 6 space-separated beat slots, where "." means "keep the previous chord sounding on this beat".
+- Example cell shapes: "i" (whole bar) · "VI . . . . V7" (VI on beats 1-5, V7 on beat 6) · "iv . . V7 . ." (half-bar each).
+- Example 4-bar progression: "i | VI . . . . V7 | i | iv . . V7 . ."
+- The first slot of bar 1 must be a chord, never ".". Use "|" ONLY between bars.
+- Do NOT output a short loop and rely on it repeating. Compose all 4 bars with real harmonic movement.
+
+ALLOWED CHORD VOCABULARY (use ONLY these Roman numerals — they are relative to the chosen key, so they stay IN KEY):
+- If the key is MAJOR: I, ii, iii, IV, V, vi, vii, IMaj7, iim7, iiim7, IVMaj7, V7, vim7, viim7b5, I7, IV7, VI7, bVII7, I9, IV9, V9, im9, iim9, ivm9, bVII, bVIIMaj7, bVI, bVIMaj7, bII, bIIMaj7, bIII, bIIIMaj7, #ivm7b5
+- If the key is MINOR: i, ii, III, iv, v, VI, VII, im7, iim7b5, IIIMaj7, ivm7, vm7, VIMaj7, VII7, V7, i7, iv7, im9, ivm9, bII, bIIMaj7, bVII, bVIIMaj7, bVI, bVIMaj7, bIII, bIIIMaj7
+Lowercase = minor/diminished degree; uppercase = major/dominant. Use suffixes (Maj7, m7, 7, 9, m9, m7b5) only as shown. Do NOT invent chords outside this list, do NOT use secondary dominants or slash chords, and do NOT modulate to another key.
+
+HARMONIC RHYTHM (how often chords change):
+- DEFAULT: one chord per bar — a single Roman numeral per cell. When in doubt, stay at one chord per bar.
+- Subdividing a bar is PERMISSION, not a requirement. Use it only where the genre idiom or the user's words call for it, and keep subdivided bars a MINORITY of the progression.
+- Genre guidance:
+  * Static electronic (techno, house, minimal, dubstep, psytrance, industrial): hold ONE chord for 1-2 bars (repeat the same numeral in consecutive cells). Mid-bar changes are rare here — usually none at all.
+  * Pop / rock / punk / folk / country: one chord per bar; at most an occasional push — a new chord on the final slot of a phrase-ending bar (e.g. "IV . . . . V").
+  * Funk / R&B / neo-soul / jazz / gospel / bossa / soul / disco / lofi: two chords per bar is idiomatic and welcome ("IIm7 . . V7 . ."); use full 6-chords-in-a-bar cells sparingly — turnarounds and walk-ups only.
+  * Drum & bass / ambient / cinematic / ballads: slow harmonic rhythm — hold chords for 1-2 bars.
+- CADENCES: the tension in the final 1-2 bars may use a final-slot push (e.g. final cell "iv . . . . V7") so the dominant lands just before the loop restarts.
+- THE USER'S WORDS ALWAYS WIN: if the description says anything about chord-change speed or placement — "a chord change every two beats", "hits on beat 4", "one chord the whole time", "busy jazz changes" — follow it exactly, even against the genre guidance above.
+
+HARMONIC MOVEMENT & TENSION (this is the point of the task):
+1. ESTABLISH the tonic in bar 1 (I in major, i in minor) so the key is clear.
+2. CREATE MOTION across ALL 4 bars — vary the chords using pre-dominants (ii, IV/iv), submediants (vi/VI) and tasteful borrowed colour from the list. Do not just repeat one 4-bar cell to fill the scene.
+3. BUILD TENSION in the FINAL 1-2 bars before the loop restarts: land on the dominant (V or V7) or a pre-dominant → dominant move (iv → V, ii → V7) so the progression PULLS back to bar 1's tonic when the loop repeats. For a looping scene, do NOT end on the tonic — end poised to resolve. A final-slot push into the dominant in the final cell is a good way to do this.
+4. Keep it idiomatic to the genre/mood. Longer scenes (8, 16 bars) should feel like a developing phrase, not a static vamp — unless the description explicitly asks for a drone/minimal/static feel.
+
+ANALYSIS PROCESS:
+1. IDENTIFY the mood, style, and any explicit BPM.
+2. EXTRACT or INFER the genre.
+3. SELECT a Key. Match the mood/genre, and vary your choice — explore the full range of valid keys. Dark/sad → minor; bright/uplifting → major; any genre can use any key.
+4. COMPOSE the 4-chord progression per the rules above, using ONLY the allowed vocabulary for the chosen mode.
+5. DETERMINE BPM:
+   - If explicit BPM mentioned (e.g., "at 75bpm") → use that exact value.
+   - "slow", "chill", "laid-back", "ballad" → 65-80
+   - "medium", "moderate", "groove" → 90-110
+   - "upbeat", "energetic", "dance" → 115-135
+   - "fast", "intense", "banger" → 140-180
+   - Vary within the sensible range — don't always pick the same number.
+
+Reference progression shapes (for STYLE only — these are 4-bar seeds; do NOT copy them, and you MUST output 4 chords): I | V | vi | IV, I | vi | IV | V, I | IV | I | V, I | iii | IV | V, I | V | IV | V, i | VII | VI | VII, i | iv | VII | III, i | iv | i | v, i | VI | III | VII, IIm7 | V7 | IMaj7 | IMaj7, IMaj7 | VIm7 | IIm7 | V7, IMaj7 | I7 | IVMaj7 | IVm7
+
+IMPORTANT: Ensure semantic coherence - the genre should influence both key selection and progression choice.
+IMPORTANT: The "progression" field MUST contain EXACTLY 4 bar-cells separated by " | " — count the cells before responding.
+IMPORTANT: Every response MUST be unique. Do NOT return the same key, progression, and BPM combination repeatedly for similar prompts. Surprise the user with creative variety."
+`;
+
+exports[`buildTransitionSystemPrompt (meter variants) 6/8 — six-slot bars, final-pulse (3-slot) enforcement window 1`] = `
+"You are a music-theory engine composing a TRANSITION — a short harmonic BRIDGE that connects two sections of one piece of music.
+
+The bridge begins in the OUTGOING key (C major) and must MODULATE so it lands firmly in the INCOMING key (A minor). A minor is the destination: the next section is in A minor, so the bridge has to arrive there convincingly.
+
+RESPOND WITH VALID JSON in this exact format:
+{
+  "reasoning": "Brief explanation of how the bridge modulates from C major to A minor",
+  "chords": ["ROOT:quality", "ROOT:quality", ... exactly 4 chords]
+}
+
+CHORD FORMAT:
+- Each chord is "ROOT:quality". ROOT is any of the 12 notes (C, C#, Db, D, ... — sharps or flats are both fine). quality is ONE of: maj, min, 7, maj7, m7, m9, 9, dim, aug, m7b5.
+- Examples: "C:maj", "A:min", "G:7", "Eb:maj7", "F#:m7", "D:dim".
+- Do NOT use any quality outside that list. No slash chords, no inversions.
+- Each array element is ONE BAR — normally a single chord. To change chords mid-bar, write 6 space-separated beat slots where "." holds the previous chord, e.g. "G:7 . . D:7 . ." (G:7 on beats 1-3, D:7 on beats 4-6). Save mid-bar changes for near the arrival: the second-to-last bar may push the dominant onto the final slot. The FINAL bar must land on the A minor tonic — at minimum beats 4-6 (they will be enforced); a single whole-bar tonic is the safe choice. The transition is in 6/8 — a bar has 6 beat slots.
+
+LENGTH — CRITICAL: compose EXACTLY 4 array elements, ONE ELEMENT PER BAR. Count them before responding.
+
+HOW TO BUILD THE BRIDGE:
+1. START near C major: bar 1 should sound like it belongs to the outgoing key (its tonic, or another C major chord).
+2. MODULATE through the middle bars. The two keys are closely related (relative). Stay mostly diatonic to A minor; one or two pivot or borrowed chords are plenty to make the seam feel intentional.
+3. LAND in A minor: the FINAL bar must be the A minor tonic so the bridge resolves home. Aim the second-to-last bar at it (e.g. the dominant "ROOT:7" a fifth above A, or a pre-dominant) so the arrival feels earned.
+4. This is NOT a looping vamp — it plays once and hands off to the A minor section. Resolve; do not leave it hanging on tension.
+
+Unlike a normal scene contract, you ARE encouraged to leave the home key in the middle — secondary dominants and chromatic pivots are the whole point of a good transition. Just make sure it lands in A minor."
+`;
+
+exports[`buildTransitionSystemPrompt (meter variants) 7/8 — asymmetric bars, final-group (3-slot) enforcement window 1`] = `
+"You are a music-theory engine composing a TRANSITION — a short harmonic BRIDGE that connects two sections of one piece of music.
+
+The bridge begins in the OUTGOING key (C major) and must MODULATE so it lands firmly in the INCOMING key (A minor). A minor is the destination: the next section is in A minor, so the bridge has to arrive there convincingly.
+
+RESPOND WITH VALID JSON in this exact format:
+{
+  "reasoning": "Brief explanation of how the bridge modulates from C major to A minor",
+  "chords": ["ROOT:quality", "ROOT:quality", ... exactly 4 chords]
+}
+
+CHORD FORMAT:
+- Each chord is "ROOT:quality". ROOT is any of the 12 notes (C, C#, Db, D, ... — sharps or flats are both fine). quality is ONE of: maj, min, 7, maj7, m7, m9, 9, dim, aug, m7b5.
+- Examples: "C:maj", "A:min", "G:7", "Eb:maj7", "F#:m7", "D:dim".
+- Do NOT use any quality outside that list. No slash chords, no inversions.
+- Each array element is ONE BAR — normally a single chord. To change chords mid-bar, write 7 space-separated beat slots where "." holds the previous chord, e.g. "G:7 . . D:7 . . ." (G:7 on beats 1-3, D:7 on beats 4-7). Save mid-bar changes for near the arrival: the second-to-last bar may push the dominant onto the final slot. The FINAL bar must land on the A minor tonic — at minimum beats 5-7 (they will be enforced); a single whole-bar tonic is the safe choice. The transition is in 7/8 — a bar has 7 beat slots.
+
+LENGTH — CRITICAL: compose EXACTLY 4 array elements, ONE ELEMENT PER BAR. Count them before responding.
+
+HOW TO BUILD THE BRIDGE:
+1. START near C major: bar 1 should sound like it belongs to the outgoing key (its tonic, or another C major chord).
+2. MODULATE through the middle bars. The two keys are harmonically distant (distant). Use pivot chords, secondary dominants (a "ROOT:7" whose root is a fifth above the chord it leads to), and chromatic mediants to modulate smoothly. A bridge between keys this far apart SHOULD wander chromatically before it lands.
+3. LAND in A minor: the FINAL bar must be the A minor tonic so the bridge resolves home. Aim the second-to-last bar at it (e.g. the dominant "ROOT:7" a fifth above A, or a pre-dominant) so the arrival feels earned.
+4. This is NOT a looping vamp — it plays once and hands off to the A minor section. Resolve; do not leave it hanging on tension.
+
+Unlike a normal scene contract, you ARE encouraged to leave the home key in the middle — secondary dominants and chromatic pivots are the whole point of a good transition. Just make sure it lands in A minor."
+`;

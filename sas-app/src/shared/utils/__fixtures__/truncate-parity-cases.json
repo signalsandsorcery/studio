@@ -1,0 +1,80 @@
+{
+  "_comment": "Shared fixture for cross-repo truncation parity. Read by both sas-app/src/shared/utils/__tests__/operation-result-truncate.test.ts AND sas-chat-plugin/src/__tests__/truncate-parity.test.ts. Each case carries an `input` string and a set of semantic invariants the output must satisfy. If the two implementations of truncateForLLM ever diverge, one of these tests breaks loudly. See C-4 follow-up in sas-app/docs/chat-cli-architecture.md § 2.6.",
+  "cap": 4000,
+  "maxCandidateItems": 12,
+  "maxDbRows": 20,
+  "cases": [
+    {
+      "name": "short-string-passthrough",
+      "input": "hello world",
+      "invariants": {
+        "unchanged": true
+      }
+    },
+    {
+      "name": "small-envelope-passthrough",
+      "input": "{\"success\":true,\"action\":\"scene_create\",\"message\":\"ok\"}",
+      "invariants": {
+        "unchanged": true
+      }
+    },
+    {
+      "name": "huge-plain-text-headtail",
+      "input": "@@HEAD@@_REPEAT_AAAA__@@MIDDLE@@_REPEAT_BBBB__@@TAIL@@",
+      "padFront": 4000,
+      "padBack": 4000,
+      "invariants": {
+        "shorterThanInput": true,
+        "containsMarker": "truncated",
+        "startsWithFirstChar": true,
+        "endsWithLastChar": true
+      }
+    },
+    {
+      "name": "huge-envelope-preserves-fields",
+      "input": "{\"success\":false,\"action\":\"compose_scene\",\"error\":\"scene not found\",\"remediation\":{\"category\":\"scene_not_found\",\"reason\":\"no scene matched\",\"fix\":\"pick from availableScenes\"},\"clarification\":{\"question\":\"Which scene?\",\"options\":[{\"id\":\"1\",\"label\":\"Verse\"}]},\"nextSteps\":[{\"description\":\"List scenes\",\"cli\":\"sas scene list\",\"priority\":\"primary\"}],\"changes\":{\"debugBlob\":\"@@PAD@@\"}}",
+      "padField": "changes.debugBlob",
+      "padFront": 6000,
+      "invariants": {
+        "shorterThanInput": true,
+        "validJson": true,
+        "preservesPath": [
+          { "path": "success", "equals": false },
+          { "path": "error", "equals": "scene not found" },
+          { "path": "remediation.category", "equals": "scene_not_found" },
+          { "path": "clarification.question", "equals": "Which scene?" },
+          { "path": "nextSteps.0.description", "equals": "List scenes" }
+        ]
+      }
+    },
+    {
+      "name": "envelope-still-too-big-headtail-fallback",
+      "input": "{\"success\":false,\"action\":\"compose_scene\",\"error\":\"@@PAD@@\",\"changes\":{}}",
+      "padField": "error",
+      "padFront": 9000,
+      "invariants": {
+        "shorterThanInput": true,
+        "containsMarker": "truncated"
+      }
+    },
+    {
+      "name": "malformed-json-headtail-fallback",
+      "input": "{not valid json @@PAD@@",
+      "padFront": 9000,
+      "invariants": {
+        "shorterThanInput": true,
+        "containsMarker": "truncated"
+      }
+    },
+    {
+      "name": "jsonarray-not-envelope-headtail",
+      "input": "[@@PAD@@]",
+      "padFront": 9000,
+      "padFiller": "1,",
+      "invariants": {
+        "shorterThanInput": true,
+        "containsMarker": "truncated"
+      }
+    }
+  ]
+}

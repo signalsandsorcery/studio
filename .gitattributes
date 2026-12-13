@@ -1,0 +1,7 @@
+
+# Windows onboarding guard: with Git-for-Windows' default core.autocrlf=true a
+# fresh clone would otherwise check out every bash runner (smoke.sh,
+# run_tests.sh, errantry.sh, ...) with CRLF, which bash rejects with
+# `$'\r': command not found`. Jest snapshots compare byte-wise — pin them too.
+*.sh text eol=lf
+*.snap text eol=lf

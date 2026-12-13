@@ -1,0 +1,592 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+  "project_bpm": 120,
+  "sample_rate": 48000,
+  "generator": {
+    "name": "sas-arranger-brain",
+    "version": "brain-0.23.0",
+    "seed": 11
+  },
+  "plan": {
+    "template_id": "llm-matrix-v1",
+    "matrix": {
+      "sections": [
+        {
+          "label": "intro",
+          "scene": "sc_groove",
+          "scene_name": "groove",
+          "handle": "A1",
+          "bars": 8
+        },
+        {
+          "label": "groove",
+          "scene": "sc_groove",
+          "scene_name": "groove",
+          "handle": "A2",
+          "bars": 16
+        },
+        {
+          "label": "drop",
+          "scene": "sc_lift",
+          "scene_name": "lift",
+          "handle": "B1",
+          "bars": 8
+        },
+        {
+          "label": "outro",
+          "scene": "sc_groove",
+          "scene_name": "groove",
+          "handle": "A3",
+          "bars": 8
+        }
+      ],
+      "grid": {
+        "L01": "0000000011111111111111110000000011110000",
+        "L02": "0000000011111111111111110000000000000000",
+        "L03": "0000000011111111111111110000000000000000",
+        "L04": "1111111111111111111111110000000011111111",
+        "L05": "1111111100000000000000000000000000000000",
+        "L06": "0000000000000000000000001111111100000000",
+        "L07": "0000000000000000000000001111111100000000",
+        "L08": "0000000000000000000000001111111100000000"
+      },
+      "treatments": [
+        {
+          "layer": "L05",
+          "section": 1,
+          "bar": 5,
+          "type": "loop",
+          "params": {
+            "bars": 4,
+            "window_bars": 1,
+            "src_bar": 1
+          }
+        },
+        {
+          "layer": "L01",
+          "section": 2,
+          "bar": 8,
+          "type": "fill_roll8",
+          "params": {}
+        },
+        {
+          "layer": "L02",
+          "section": 2,
+          "bar": 9,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 2
+          }
+        },
+        {
+          "layer": "L03",
+          "section": 2,
+          "bar": 13,
+          "type": "loop",
+          "params": {
+            "bars": 4,
+            "window_bars": 2,
+            "src_bar": 3
+          }
+        },
+        {
+          "layer": "L07",
+          "section": 3,
+          "bar": 7,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 1
+          }
+        },
+        {
+          "layer": "L04",
+          "section": 4,
+          "bar": 1,
+          "type": "loop",
+          "params": {
+            "bars": 8,
+            "window_bars": 2,
+            "src_bar": 7
+          }
+        },
+        {
+          "layer": "L01",
+          "section": 4,
+          "bar": 3,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 1
+          }
+        }
+      ]
+    },
+    "repairs": [
+      "treatment loop on kick1: bars 3–6 clamped to 3–4 where it plays",
+      "section 2: stutter on bass1 at bar 16 sits inside a loop — dropped",
+      "section 3: loop on lead1 at bar 8: repeats a different source bar than the harmonic loop on chord1 at bar 8 (harmony holds together) — dropped"
+    ],
+    "slots": [
+      {
+        "form_role": "intro",
+        "scene_id": "sc_groove",
+        "length_bars": 8
+      },
+      {
+        "form_role": "groove",
+        "scene_id": "sc_groove",
+        "length_bars": 16
+      },
+      {
+        "form_role": "drop",
+        "scene_id": "sc_lift",
+        "length_bars": 8
+      },
+      {
+        "form_role": "outro",
+        "scene_id": "sc_groove",
+        "length_bars": 8
+      }
+    ]
+  },
+  "stem_refs": {
+    "s_sc_groove_0": {
+      "content_hash": "2e209c36429f924fd7eaf7fa4fe7ca37ccb0a58806799430ab4d47ffeee4e8b9",
+      "scene_id": "sc_groove",
+      "track_id": "t_kick",
+      "role": "kicks",
+      "family": "neutral",
+      "name": "kick1",
+      "source_name": "kick",
+      "bars": 8
+    },
+    "s_sc_groove_1": {
+      "content_hash": "ac88ed3d79cce690e88a0153683ef1726fcaf3add23938f946065463a616221e",
+      "scene_id": "sc_groove",
+      "track_id": "t_hats",
+      "role": "hats",
+      "family": "neutral",
+      "name": "hat1",
+      "source_name": "hats",
+      "bars": 8
+    },
+    "s_sc_groove_2": {
+      "content_hash": "9865066eafe01ee16352217260e44cf2280ce7bab2f97eb7a628a94580eb2805",
+      "scene_id": "sc_groove",
+      "track_id": "t_bass",
+      "role": "bass",
+      "family": "harmonic",
+      "name": "bass1",
+      "source_name": "bass",
+      "bars": 8
+    },
+    "s_sc_groove_3": {
+      "content_hash": "1dea9d148e39338b6b2431c454cea193b5f1fa5d3735e389a762753e13456f88",
+      "scene_id": "sc_groove",
+      "track_id": "t_pads",
+      "role": "pads",
+      "family": "harmonic",
+      "name": "pad1",
+      "source_name": "pads",
+      "bars": 8
+    },
+    "s_sc_groove_4": {
+      "content_hash": "748f6adaeab069b0b04dabaaff7658f3dda17d55538a8dc03d1b7b76cb8ee58c",
+      "scene_id": "sc_groove",
+      "track_id": "t_keys",
+      "role": "keys",
+      "family": "harmonic",
+      "name": "keys1",
+      "source_name": "keys",
+      "bars": 8
+    },
+    "s_sc_lift_0": {
+      "content_hash": "0580c34fb99d390dbc33ec5496fa4b646d62795c5abb39651fe09aad361bafc6",
+      "scene_id": "sc_lift",
+      "track_id": "t_kick2",
+      "role": "kicks",
+      "family": "neutral",
+      "name": "kick2",
+      "source_name": "kick2",
+      "bars": 8
+    },
+    "s_sc_lift_1": {
+      "content_hash": "e55743beb3e3069638a00fd3afa60033e2178227ababcb90dd46747ca81b3bea",
+      "scene_id": "sc_lift",
+      "track_id": "t_chords",
+      "role": "chords",
+      "family": "harmonic",
+      "name": "chord1",
+      "source_name": "chords",
+      "bars": 8
+    },
+    "s_sc_lift_2": {
+      "content_hash": "bcfdc04514be71f757d2b3168798a11e5f90c60abeb0720fc486feb8f3922697",
+      "scene_id": "sc_lift",
+      "track_id": "t_lead",
+      "role": "lead",
+      "family": "harmonic",
+      "name": "lead1",
+      "source_name": "lead",
+      "bars": 8
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "blk_01",
+      "kind": "section",
+      "scene_id": "sc_groove",
+      "scene_name": "groove",
+      "section_handle": "A1",
+      "form_role": "intro",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_groove_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_groove_4",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "s_sc_groove_4",
+          "bar": 5,
+          "type": "loop",
+          "params": {
+            "bars": 4,
+            "window_bars": 1,
+            "src_bar": 1
+          }
+        },
+        {
+          "stem_ref": "s_sc_groove_3",
+          "bar": 5,
+          "type": "loop",
+          "params": {
+            "bars": 4,
+            "window_bars": 1,
+            "src_bar": 1,
+            "follows": "s_sc_groove_4"
+          }
+        }
+      ]
+    },
+    {
+      "block_id": "blk_02",
+      "kind": "section",
+      "scene_id": "sc_groove",
+      "scene_name": "groove",
+      "section_handle": "A2",
+      "form_role": "groove",
+      "length_bars": 16,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_groove_0",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_groove_1",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_groove_2",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_groove_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "s_sc_groove_0",
+          "bar": 8,
+          "type": "fill_roll8",
+          "params": {}
+        },
+        {
+          "stem_ref": "s_sc_groove_1",
+          "bar": 9,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 2
+          }
+        },
+        {
+          "stem_ref": "s_sc_groove_2",
+          "bar": 13,
+          "type": "loop",
+          "params": {
+            "bars": 4,
+            "window_bars": 2,
+            "src_bar": 3
+          }
+        },
+        {
+          "stem_ref": "s_sc_groove_3",
+          "bar": 13,
+          "type": "loop",
+          "params": {
+            "bars": 4,
+            "window_bars": 2,
+            "src_bar": 3,
+            "follows": "s_sc_groove_2"
+          }
+        },
+        {
+          "stem_ref": "s_sc_groove_0",
+          "bar": 15,
+          "type": "fill_roll8",
+          "params": {}
+        },
+        {
+          "stem_ref": "s_sc_groove_0",
+          "bar": 16,
+          "type": "fill_roll16",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "kind": "blend",
+      "block_id": "blk_03",
+      "from_scene": "sc_groove",
+      "to_scene": "sc_lift",
+      "seam_label": "A2→B1",
+      "form_role": "lift",
+      "key_relationship": "same",
+      "length_bars": 4,
+      "base_length_bars": 4,
+      "variation": "wide",
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_groove_0",
+          "direction": "hold",
+          "fill": "stutter_roll"
+        },
+        {
+          "stem_ref": "s_sc_groove_1",
+          "direction": "hold"
+        },
+        {
+          "stem_ref": "s_sc_groove_2",
+          "direction": "hold"
+        },
+        {
+          "stem_ref": "s_sc_groove_3",
+          "direction": "out"
+        },
+        {
+          "stem_ref": "s_sc_lift_1",
+          "direction": "in"
+        },
+        {
+          "stem_ref": "s_sc_lift_2",
+          "direction": "in"
+        }
+      ]
+    },
+    {
+      "block_id": "blk_04",
+      "kind": "section",
+      "scene_id": "sc_lift",
+      "scene_name": "lift",
+      "section_handle": "B1",
+      "form_role": "drop",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_lift_0",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_lift_1",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_lift_2",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "s_sc_lift_1",
+          "bar": 7,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 1
+          }
+        },
+        {
+          "stem_ref": "s_sc_lift_2",
+          "bar": 7,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 1,
+            "follows": "s_sc_lift_1"
+          }
+        },
+        {
+          "stem_ref": "s_sc_lift_1",
+          "bar": 1,
+          "type": "impact_hit",
+          "params": {
+            "taps": 6,
+            "decay": 0.6,
+            "room_size": 0.9,
+            "wet": 0.7
+          }
+        },
+        {
+          "stem_ref": "s_sc_lift_0",
+          "bar": 7,
+          "type": "fill_roll8",
+          "params": {}
+        },
+        {
+          "stem_ref": "s_sc_lift_0",
+          "bar": 8,
+          "type": "fill_roll16",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "kind": "blend",
+      "block_id": "blk_05",
+      "from_scene": "sc_lift",
+      "to_scene": "sc_groove",
+      "seam_label": "B1→A3",
+      "form_role": "lift",
+      "key_relationship": "same",
+      "length_bars": 4,
+      "base_length_bars": 4,
+      "variation": "wide",
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_lift_0",
+          "direction": "hold",
+          "fill": "stutter_roll"
+        },
+        {
+          "stem_ref": "s_sc_lift_1",
+          "direction": "out"
+        },
+        {
+          "stem_ref": "s_sc_lift_2",
+          "direction": "out"
+        },
+        {
+          "stem_ref": "s_sc_groove_3",
+          "direction": "in"
+        }
+      ]
+    },
+    {
+      "block_id": "blk_06",
+      "kind": "section",
+      "scene_id": "sc_groove",
+      "scene_name": "groove",
+      "section_handle": "A3",
+      "form_role": "outro",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_groove_0",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 5,
+          "fade_out_beats": 4
+        },
+        {
+          "stem_ref": "s_sc_groove_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "s_sc_groove_3",
+          "bar": 1,
+          "type": "loop",
+          "params": {
+            "bars": 8,
+            "window_bars": 2,
+            "src_bar": 7
+          }
+        },
+        {
+          "stem_ref": "s_sc_groove_0",
+          "bar": 3,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 1
+          }
+        },
+        {
+          "stem_ref": "s_sc_groove_4",
+          "bar": 1,
+          "type": "impact_hit",
+          "params": {
+            "taps": 6,
+            "decay": 0.6,
+            "room_size": 0.9,
+            "wet": 0.7
+          }
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {
+      "s_sc_groove_0": -1,
+      "s_sc_groove_1": 0.5,
+      "s_sc_groove_2": 1,
+      "s_sc_groove_3": 1,
+      "s_sc_groove_4": 1,
+      "s_sc_lift_0": -0.5,
+      "s_sc_lift_1": -0.5,
+      "s_sc_lift_2": 1
+    },
+    "master": {
+      "target_lufs_i": -14,
+      "limiter_ceiling_dbfs": -1
+    }
+  }
+}

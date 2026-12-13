@@ -1,0 +1,145 @@
+/**
+ * The application menu (S-099, D-048): Electron's standard menus, with an
+ * arrangement-aware Edit menu.
+ *
+ * Every Edit item (and its accelerator) sends `app:edit-command` to the
+ * focused window. The renderer's router (edit-command-router.ts) decides:
+ * with the arrangement editor focused it runs the editor's own action (⌘C /
+ * ⌘X / ⌘V / ⌥⌘V / ⌘D / Delete / ⌘A, ⌘Z / ⇧⌘Z on the arrangement's undo);
+ * anywhere else it asks back over `app:edit-native` and main performs the
+ * standard editing command on the page (what the old menu roles did — text
+ * fields and the composition behave as before).
+ *
+ * So ⌘C / ⌘V work whichever way the platform delivers a key equivalent —
+ * to the page first (it handles and prevents it; the menu stays quiet) or
+ * to the menu first (the menu routes it back to the page).
+ */
+import { app, BrowserWindow, ipcMain, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron';
+import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
+
+export const EDIT_COMMANDS = ['undo', 'redo', 'cut', 'copy', 'paste', 'pasteLinked', 'duplicate', 'delete', 'split', 'join', 'selectAll'] as const;
+export type EditCommand = (typeof EDIT_COMMANDS)[number];
+
+export function isEditCommand(value: unknown): value is EditCommand {
+  return typeof value === 'string' && (EDIT_COMMANDS as readonly string[]).includes(value);
+}
+
+/** The standard editing command on a page (null: nothing outside the arrangement editor). */
+const NATIVE: Record<EditCommand, ((wc: WebContents) => void) | null> = {
+  undo: (wc) => wc.undo(),
+  redo: (wc) => wc.redo(),
+  cut: (wc) => wc.cut(),
+  copy: (wc) => wc.copy(),
+  paste: (wc) => wc.paste(),
+  pasteLinked: null,
+  duplicate: null,
+  delete: (wc) => wc.delete(),
+  split: null,
+  join: null,
+  selectAll: (wc) => wc.selectAll(),
+};
+
+/** Run the standard editing command on `wc`; false when the command has none. */
+export function runNativeEditCommand(wc: WebContents, command: EditCommand): boolean {
+  const run = NATIVE[command];
+  if (!run) return false;
+  run(wc);
+  return true;
+}
+
+type Send = (command: EditCommand, window: BrowserWindow | null) => void;
+
+const EDIT_ITEMS: ReadonlyArray<{ command: EditCommand; label: string; accelerator?: string } | 'separator'> = [
+  { command: 'undo', label: 'Undo', accelerator: 'CmdOrCtrl+Z' },
+  { command: 'redo', label: 'Redo', accelerator: 'Shift+CmdOrCtrl+Z' },
+  'separator',
+  { command: 'cut', label: 'Cut', accelerator: 'CmdOrCtrl+X' },
+  { command: 'copy', label: 'Copy', accelerator: 'CmdOrCtrl+C' },
+  { command: 'paste', label: 'Paste', accelerator: 'CmdOrCtrl+V' },
+  { command: 'pasteLinked', label: 'Paste Linked Copies', accelerator: 'Alt+CmdOrCtrl+V' },
+  { command: 'duplicate', label: 'Duplicate', accelerator: 'CmdOrCtrl+D' },
+  { command: 'delete', label: 'Delete' },
+  'separator',
+  // Arrangement clips (S-118, S-117): the editor's own ⌘E / ⌘J; nothing outside it.
+  { command: 'split', label: 'Split', accelerator: 'CmdOrCtrl+E' },
+  { command: 'join', label: 'Join', accelerator: 'CmdOrCtrl+J' },
+  'separator',
+  { command: 'selectAll', label: 'Select All', accelerator: 'CmdOrCtrl+A' },
+];
+
+/** The Edit menu: each item sends its command to the window it was chosen in. */
+export function editMenuTemplate(send: Send): MenuItemConstructorOptions {
+  return {
+    label: 'Edit',
+    submenu: EDIT_ITEMS.map((item): MenuItemConstructorOptions =>
+      item === 'separator'
+        ? { type: 'separator' }
+        : {
+            label: item.label,
+            ...(item.accelerator ? { accelerator: item.accelerator } : {}),
+            click: (_menuItem, window): void => {
+              send(item.command, window instanceof BrowserWindow ? window : BrowserWindow.getFocusedWindow());
+            },
+          }
+    ),
+  };
+}
+
+/**
+ * The macOS app menu, spelled out (D-769). `role: 'appMenu'` labels About / Hide / Quit with `app.name`, which is the
+ * package identity ('signals-and-sorcery' in dev, the bundle name when packaged) and must not change (it names userData
+ * and the keychain service). So the labels name APP_DISPLAY_NAME; the items keep their roles and standard accelerators.
+ * The bold menu-bar title itself is the bundle name (CFBundleName): macOS ignores this submenu's label.
+ */
+export function macAppMenuTemplate(): MenuItemConstructorOptions {
+  return {
+    label: APP_DISPLAY_NAME,
+    submenu: [
+      { role: 'about', label: `About ${APP_DISPLAY_NAME}` },
+      { type: 'separator' },
+      { role: 'services', label: 'Services' },
+      { type: 'separator' },
+      { role: 'hide', label: `Hide ${APP_DISPLAY_NAME}`, accelerator: 'Command+H' },
+      { role: 'hideOthers', label: 'Hide Others', accelerator: 'Command+Alt+H' },
+      { role: 'unhide', label: 'Show All' },
+      { type: 'separator' },
+      { role: 'quit', label: `Quit ${APP_DISPLAY_NAME}`, accelerator: 'Command+Q' },
+    ],
+  };
+}
+
+/** The About panel: the display name, not `app.name`. */
+export function aboutPanelOptions(version: string): Electron.AboutPanelOptionsOptions {
+  return { applicationName: APP_DISPLAY_NAME, applicationVersion: version };
+}
+
+/** The whole menu bar: the standard menus (as Electron's default), the app menu and the Edit menu ours. */
+export function appMenuTemplate(platform: NodeJS.Platform, send: Send): MenuItemConstructorOptions[] {
+  return [
+    ...(platform === 'darwin' ? [macAppMenuTemplate()] : []),
+    { role: 'fileMenu' },
+    editMenuTemplate(send),
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
+}
+
+/** Send a menu command to a window's page (the renderer's router takes it from there). */
+export function sendEditCommand(command: EditCommand, window: BrowserWindow | null): void {
+  if (window && !window.isDestroyed()) window.webContents.send('app:edit-command', command);
+}
+
+/** Install the application menu (after app ready). */
+export function installAppMenu(): void {
+  app.setAboutPanelOptions(aboutPanelOptions(app.getVersion()));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, sendEditCommand)));
+  console.log(`[AppMenu] installed (${APP_DISPLAY_NAME}): arrangement-aware Edit menu`);
+}
+
+/** `app:edit-native`: the page asks for the standard editing command (focus is not in the arrangement editor). */
+export function registerEditMenuHandlers(): void {
+  ipcMain.handle('app:edit-native', (event, command: unknown): boolean => {
+    if (!isEditCommand(command)) throw new Error(`Unknown edit command: ${String(command)}`);
+    return runNativeEditCommand(event.sender, command);
+  });
+}

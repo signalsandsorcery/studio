@@ -1,0 +1,30 @@
+# Local Postgres for gateway development.
+# Usage:
+#   docker compose up -d
+#   alembic upgrade head
+#   uvicorn app.main:app --reload --host 0.0.0.0 --port 8080
+#
+# The default credentials match the DATABASE_URL placeholder in .env.example
+# (postgresql+psycopg://sas:sas@localhost:5432/sas_gateway). Production uses a
+# managed Fly Postgres cluster — this compose file is dev-only.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sas-gateway-postgres
+    environment:
+      POSTGRES_USER: sas
+      POSTGRES_PASSWORD: sas
+      POSTGRES_DB: sas_gateway
+    ports:
+      - "5432:5432"
+    volumes:
+      - sas-gateway-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sas -d sas_gateway"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  sas-gateway-pgdata:

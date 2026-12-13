@@ -1,0 +1,118 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Production
+dist/
+dist-electron/
+release/
+# The staged Ableton extension bundle is shipped via extraResources — keep it tracked
+# despite the generic dist/ rule above.
+!resources/ableton-extension/dist/
+
+# Environment — only `.env.example` is committed.
+.env
+.env.local
+.env.development
+.env.development.local
+.env.test
+.env.test.local
+.env.production
+.env.production.local
+
+# Logs
+logs/
+new_logs/
+startlogs/
+llm-logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+conversation-tracking/
+output-test.log
+# main-process debug captures + scratch audio (throwaway)
+output.log*
+output.wav
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Testing
+coverage/
+# Transient SQLite artifacts left behind by integration tests
+src/__tests__/integration/test-*.db
+src/__tests__/integration/test-*.db-journal
+src/__tests__/integration/test-*.db-wal
+src/__tests__/integration/test-*.db-shm
+.nyc_output/
+test-results/
+test-baselines/
+playwright-report/
+playwright-report-electron/
+no-router-test-results.json
+
+# Misc
+.npm
+.eslintcache
+.node_repl_history
+*.tgz
+.yarn-integrity
+
+# Electron
+electron-builder.yml
+!electron-builder.yml
+
+# Temp files
+temp_*.js
+temp_*.md
+temp_*.lua
+temp_test_scripts/
+
+# Pre-start report
+.pre-start-report.json
+
+# Arcane background images are TRACKED as of 2026-07-17 (they ship with the app;
+# a clone without them has a broken UI). Keep new additions reasonably sized.
+.declaragent/runs/
+
+# Internal AI-planning notes (developer-local, not part of the public docs)
+docs-ai-planning/
+
+# Stale top-level binary dropped during dev — real binaries live in resources/audio-engine/
+/sas-audio-engine
+
+# Loose top-level log file (the `startlogs/` directory is already ignored above)
+/startlogs
+
+# Drum/instrument sample libraries are DOWNLOAD-ONLY (PackDownloadService → <userData>/samples).
+# Never bundle them; this dir was committed by accident and removed (1440 wavs, ~115 MB).
+resources/drum-samples/
+
+# Staged native binaries + stem-splitter ML models are build artifacts
+# (`npm run build:native`, see CLAUDE.md) — 75-80 MB each, too large for git.
+resources/audio-engine/
+# S-481 N1: the engine core is staged by hand (production build only) and never committed
+resources/sas-core/
+resources/audio-tool/
+# MatterGraph spike retired (D-686); a stale local staging folder stays ignored
+resources/mattergraph/
+resources/stem-splitter/
+# D-868: the pinned ffmpeg (process_audio compress), staged by scripts/stage-ffmpeg.js
+resources/ffmpeg/
+# S-871 P12: the release-smoke helper (owned-process-metadata) is staged by `node scripts/build-process-metadata.js`
+# during the release (build output, like sas-core above); a staged copy must never leave untracked files behind.
+resources/release-smoke/
+
+# Linux build-only .deb output (scripts/release-linux-deb.js --out)
+/dist-deb/

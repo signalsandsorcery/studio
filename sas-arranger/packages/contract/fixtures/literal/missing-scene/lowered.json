@@ -1,0 +1,157 @@
+{
+  "blocks": [
+    {
+      "block_id": "arr-missing-scene:i1",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "scene_name": "verse",
+      "section_handle": "A1",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-missing-scene:i2",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "section_handle": "?1",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": []
+    },
+    {
+      "block_id": "arr-missing-scene:i3",
+      "kind": "section",
+      "scene_id": "sc_c",
+      "scene_name": "bridge",
+      "section_handle": "B1",
+      "length_bars": 4,
+      "time_signature": "3/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_c_perc",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_c_bell",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "instanceId": "arr-missing-scene:i1",
+      "variantId": "arr-missing-scene:v1",
+      "blockId": "arr-missing-scene:i1",
+      "blockIndex": 0,
+      "sceneId": "sc_a",
+      "label": "verse 1",
+      "handle": "A1",
+      "startBar": 1,
+      "lengthBars": 4,
+      "startBeat": 0,
+      "lengthBeats": 16,
+      "meter": "4/4",
+      "linked": false,
+      "missing": false
+    },
+    {
+      "instanceId": "arr-missing-scene:i2",
+      "variantId": "arr-missing-scene:v2",
+      "blockId": "arr-missing-scene:i2",
+      "blockIndex": 1,
+      "sceneId": "sc_b",
+      "label": "Missing scene 1",
+      "handle": "?1",
+      "startBar": 5,
+      "lengthBars": 8,
+      "startBeat": 16,
+      "lengthBeats": 32,
+      "meter": "4/4",
+      "linked": false,
+      "missing": true
+    },
+    {
+      "instanceId": "arr-missing-scene:i3",
+      "variantId": "arr-missing-scene:v3",
+      "blockId": "arr-missing-scene:i3",
+      "blockIndex": 2,
+      "sceneId": "sc_c",
+      "label": "bridge 1",
+      "handle": "B1",
+      "startBar": 13,
+      "lengthBars": 4,
+      "startBeat": 48,
+      "lengthBeats": 12,
+      "meter": "3/4",
+      "linked": false,
+      "missing": false
+    }
+  ],
+  "stems": {
+    "t_a_kick": {
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_a_bass": {
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_a_pad": {
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_c_perc": {
+      "trackId": "t_c_perc",
+      "sceneId": "sc_c",
+      "loopBars": 4,
+      "meter": "3/4"
+    },
+    "t_c_bell": {
+      "trackId": "t_c_bell",
+      "sceneId": "sc_c",
+      "loopBars": 4,
+      "meter": "3/4"
+    }
+  },
+  "phaseJumps": [],
+  "deferred": [],
+  "totalBars": 16,
+  "totalBeats": 60
+}

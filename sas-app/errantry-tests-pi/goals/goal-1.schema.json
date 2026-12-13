@@ -1,0 +1,289 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://signalsandsorcery.app/schemas/goal-1.json",
+  "title": "goal-1",
+  "type": "object",
+  "required": [
+    "version",
+    "id",
+    "title",
+    "sentence",
+    "tags",
+    "setup",
+    "budgets",
+    "thresholdsVersion",
+    "outcome"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "goal-1"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sentence": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tags": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "setup": {
+      "type": "object",
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "blank"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "required": [
+                "kind",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "fixture"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          ]
+        },
+        "seed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "tool"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "tool": {
+                "type": "string",
+                "minLength": 1
+              },
+              "params": {
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "budgets": {
+      "type": "object",
+      "required": [
+        "turns",
+        "wallClockSeconds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "turns": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "wallClockSeconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "costUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "thresholdsVersion": {
+      "type": "string",
+      "minLength": 1
+    },
+    "outcome": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "$id": "https://signalsandsorcery.app/schemas/outcome-1.json",
+      "title": "outcome-1",
+      "type": "object",
+      "required": [
+        "version",
+        "clauses"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "outcome-1"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "clauses": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "mode",
+              "evidence"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "bars",
+                  "meter",
+                  "tempo",
+                  "key",
+                  "loudness",
+                  "no_clipping",
+                  "no_silence",
+                  "role_present",
+                  "provenance"
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "required",
+                  "forbidden",
+                  "preferred"
+                ]
+              },
+              "scope": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "scene": {
+                    "type": "string"
+                  },
+                  "track": {
+                    "type": "string"
+                  }
+                }
+              },
+              "evidence": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "field",
+                    "op"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "enum": [
+                        "lufs-1",
+                        "silence-1",
+                        "tempo-1",
+                        "key-1",
+                        "rf-1",
+                        "kp-2",
+                        "structural-1",
+                        "midi-1"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "op": {
+                      "enum": [
+                        "eq",
+                        "ne",
+                        "lt",
+                        "lte",
+                        "gt",
+                        "gte",
+                        "approx",
+                        "in",
+                        "not_in",
+                        "contains",
+                        "not_contains",
+                        "matches",
+                        "key_eq",
+                        "exists"
+                      ]
+                    },
+                    "value": {},
+                    "ref": {
+                      "type": "string",
+                      "pattern": "^thresholds-v1:[A-Za-z0-9_.-]+$"
+                    }
+                  }
+                }
+              },
+              "satisfy": {
+                "enum": [
+                  "all",
+                  "any",
+                  "k_of_n"
+                ]
+              },
+              "k": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "min_confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "structural_only_ok": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "collateral": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "forbidTools": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "trace": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

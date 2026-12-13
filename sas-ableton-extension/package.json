@@ -1,0 +1,30 @@
+{
+  "name": "sas-ableton-extension",
+  "version": "1.4.1",
+  "private": true,
+  "type": "module",
+  "description": "Import a Signals & Sorcery Studio scene bundle into Ableton Live's Session view.",
+  "main": "dist/extension.cjs",
+  "engines": {
+    "node": ">=24.14.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/*.test.ts",
+    "build": "tsc --noEmit && tsx build.ts --production",
+    "build:dev": "tsc --noEmit && tsx build.ts",
+    "start": "npm run build:dev && extensions-cli run",
+    "package": "npm run build && extensions-cli package"
+  },
+  "dependencies": {
+    "@ableton-extensions/sdk": "file:sdk/ableton-extensions-sdk-1.0.0-beta.0.tgz"
+  },
+  "devDependencies": {
+    "@ableton-extensions/cli": "file:sdk/ableton-extensions-cli-1.0.0-beta.0.tgz",
+    "@types/node": "^24.1.0",
+    "esbuild": "0.28.2",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  },
+  "license": "GPL-3.0-or-later"
+}

@@ -1,0 +1,1099 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "bbca0219e5206c9fe93e34c5735529d7df5012e90945ce82cc1466672dc11624",
+  "project_bpm": 113,
+  "sample_rate": 48000,
+  "generator": {
+    "name": "sas-local-arranger",
+    "version": "literal-1",
+    "seed": 0
+  },
+  "stem_refs": {
+    "t_kick": {
+      "content_hash": "a96021e43ac15a45cd54ee1d3c75ad570876d382de4aa11c99fa30ebdb62e6e3",
+      "scene_id": "sc_loop",
+      "track_id": "t_kick",
+      "role": "kick",
+      "family": null,
+      "name": "kick1",
+      "source_name": "kick1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_pad": {
+      "content_hash": "d5e639f7791fb096d57ada1e7ada2629ec4cca82d0adcc4858e1c98588578e4f",
+      "scene_id": "sc_loop",
+      "track_id": "t_pad",
+      "role": "pads",
+      "family": null,
+      "name": "pad1",
+      "source_name": "pad1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_shaker": {
+      "content_hash": "bb5f385c45fb4de623656076284189f79fd45344461186a4a61ef93ef9bb146a",
+      "scene_id": "sc_shaker",
+      "track_id": "t_shaker",
+      "role": "perc",
+      "family": null,
+      "name": "shaker1",
+      "source_name": "shaker1",
+      "bars": 3,
+      "time_signature": "4/4"
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "arr-long-113-many:i1",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A1",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i2",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A2",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i3",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A3",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i4",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A4",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i5",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A5",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i6",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A6",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i7",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A7",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i8",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A8",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i9",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A9",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i10",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A10",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i11",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A11",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i12",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A12",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i13",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A13",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i14",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A14",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i15",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A15",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i16",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A16",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i17",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A17",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i18",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A18",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i19",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A19",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i20",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A20",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i21",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A21",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i22",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A22",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i23",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A23",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i24",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A24",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i25",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A25",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i26",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A26",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i27",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A27",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i28",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A28",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i29",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A29",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i30",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A30",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i31",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A31",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i32",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A32",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i33",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A33",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i34",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A34",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i35",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A35",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 4
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i36",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A36",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_shaker",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {},
+    "master": {
+      "target_lufs_i": -14,
+      "limiter_ceiling_dbfs": -1
+    }
+  }
+}

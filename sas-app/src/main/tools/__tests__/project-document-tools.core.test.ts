@@ -1,0 +1,206 @@
+/**
+ * @jest-environment node
+ *
+ * S-704 (D-499 headless, plan S-699 §13.4): `project_open` takes the project:open IPC's core fork, and `project_close`
+ * closes the open core project. Under the core flag a `.sasproject` package goes to `switchToProjectById('core:<path>')`
+ * in ONE `open-file` transition, never to the `.sas` importer (S-880 P10b: there is no engine flag to refuse it).
+ * `project_close` calls `closeCoreProject` once on a core project, answers `closed: false` with none open, refuses a
+ * legacy project, and is refused while another transition runs. Engine-free: every service is mocked.
+ */
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+const mockSwitch = jest.fn();
+jest.mock('../../services/project-switch-service', () => ({ switchToProjectById: (...a: unknown[]) => mockSwitch(...a) }));
+
+
+const mockCore = { value: null as null | { id: string; path: string; name: string } };
+jest.mock('../../services/core-project-state', () => ({ getCurrentCoreProject: () => mockCore.value }));
+
+const mockClose = jest.fn();
+jest.mock('../../services/core-project-session', () => ({
+  REFUSE_LEGACY_IN_CORE_ONLY: 'This project uses the retired engine format; open the converted copy (its .sasproject package). Nothing was opened or changed.',
+  LEGACY_PROJECT_REFUSED_CODE: 'LEGACY_REFUSED',
+  closeCoreProject: (...a: unknown[]) => mockClose(...a),
+}));
+
+const mockLegacy = { value: null as null | { id: string; name: string } };
+jest.mock('../../../music-engine/services/project-binding-service', () => ({
+  projectBindingService: { getCurrentProject: () => mockLegacy.value },
+}));
+
+import { project_close, project_open, projectDocumentTools } from '../project-document-tools';
+import { runExclusiveProjectTransition, TRANSITION_STARTER_TOOLS } from '../../services/project-transition-guard';
+import { classifyToolForCore } from '../tool-core-classification';
+
+let dir: string;
+let pkg: string;
+let sas: string;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  mockCore.value = null;
+  mockLegacy.value = null;
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 's704-open-'));
+  pkg = path.join(dir, 'Jazz Funk.sasproject');
+  fs.mkdirSync(pkg);
+  sas = path.join(dir, 'Old Song.sas');
+  fs.writeFileSync(sas, 'zip');
+  mockSwitch.mockImplementation(async (id: string) => {
+    if (typeof id === 'string' && id.startsWith('core:')) {
+      mockCore.value = { id, path: id.slice(5), name: 'Jazz Funk' };
+      return { success: true, kind: 'core', projectId: id };
+    }
+    return { success: true, projectId: id, projectPath: '/x' };
+  });
+  mockClose.mockResolvedValue({ success: true });
+});
+
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+  jest.restoreAllMocks();
+});
+
+describe('project_open: the core fork', () => {
+  it('a .sasproject opens on the core through switchToProjectById(core:<path>)', async () => {
+    const r = await project_open.handler({ path: pkg });
+    expect(r.success).toBe(true);
+    expect(mockSwitch).toHaveBeenCalledTimes(1);
+    expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false });
+    expect(r.changes).toEqual({ projectId: `core:${pkg}`, projectName: 'Jazz Funk', kind: 'core', outcome: 'switched', warnings: [] });
+    expect(r.events?.map((e) => e.type)).toEqual(['project:switched']);
+  });
+
+  it('a trailing slash and a relative path resolve to the absolute package', async () => {
+    const r = await project_open.handler({ path: `${pkg}/` });
+    expect(r.success).toBe(true);
+    expect(mockSwitch).toHaveBeenCalledWith(`core:${pkg}`, { emitSwitchedEvent: false });
+    const cwd = process.cwd();
+    try {
+      process.chdir(dir);
+      mockSwitch.mockClear();
+      await project_open.handler({ path: 'Jazz Funk.sasproject' });
+      expect(mockSwitch).toHaveBeenCalledWith(`core:${fs.realpathSync(pkg)}`, { emitSwitchedEvent: false });
+    } finally {
+      process.chdir(cwd);
+    }
+  });
+
+  it('a failed core open answers its error; nothing imported', async () => {
+    mockSwitch.mockResolvedValueOnce({ success: false, error: 'NOT_A_PACKAGE: not a package' });
+    const r = await project_open.handler({ path: pkg });
+    expect(r.success).toBe(false);
+    expect(r.error).toBe('NOT_A_PACKAGE: not a package');
+  });
+
+  it('D-672: a .sas or .sasproj is refused before it is read; the file stays byte-identical; nothing imported or switched', async () => {
+    const sasproj = path.join(dir, 'Old Song.sasproj');
+    fs.writeFileSync(sasproj, Buffer.from([0x50, 0x4b, 0x03, 0x04, 0xde, 0xad, 0xbe, 0xef]));
+    for (const file of [sas, sasproj, path.join(dir, 'Loud.SAS')]) {
+      if (!fs.existsSync(file)) fs.writeFileSync(file, 'zip');
+      const before = fs.readFileSync(file);
+      const stat = fs.statSync(file);
+      const r = await project_open.handler({ path: file });
+      expect(r.success).toBe(false);
+      expect(r.error).toBe('LEGACY_REFUSED');
+      expect(r.message).toMatch(/^This project uses the retired engine format; open the converted copy/);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+      expect(fs.statSync(file).mtimeMs).toBe(stat.mtimeMs);
+    }
+    expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
+  it('D-672: a legacy path is refused even when it does not exist (no existence probe first), and a non-project path is not_a_project', async () => {
+    const r = await project_open.handler({ path: path.join(dir, 'Gone.sas') });
+    expect(r.error).toBe('LEGACY_REFUSED');
+    const other = await project_open.handler({ path: path.join(dir, 'notes.txt') });
+    expect(other.error).toBe('not_a_project');
+    expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
+  it('a busy transition is refused with the busy envelope; nothing opened', async () => {
+    let release: () => void = () => undefined;
+    const held = runExclusiveProjectTransition('open', 'other', () => new Promise<void>((r) => { release = r; }));
+    const r = await project_open.handler({ path: pkg });
+    expect(r.success).toBe(false);
+    expect(r.message).toContain('Open refused');
+    expect(mockSwitch).not.toHaveBeenCalled();
+    release();
+    await held;
+  });
+});
+
+describe('project_close', () => {
+  it('is registered, deferred, LIFECYCLE on core, a transition starter, emits project:closed, CLI project close', () => {
+    expect(projectDocumentTools).toContain(project_close);
+    expect(project_close.deferLoading).toBe(true);
+    expect(project_close.emits).toEqual(['project:closed']);
+    expect(project_close.cli?.command).toBe('project close');
+    expect(classifyToolForCore('project_close')).toEqual({ core: 'native', route: 'as-is', why: 'lifecycle' });
+    expect(TRANSITION_STARTER_TOOLS.has('project_close')).toBe(true);
+  });
+
+  it('a core project: closeCoreProject once; closed true, unsaved false; project:closed', async () => {
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    const r = await project_close.handler({});
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(r.success).toBe(true);
+    expect(r.changes).toEqual({ closed: true, unsaved: false });
+    expect(r.events?.[0]).toMatchObject({ type: 'project:closed', payload: { projectId: `core:${pkg}`, unsaved: false } });
+  });
+
+  it('a close whose commit did not land: closed, unsaved true, with the words', async () => {
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    mockClose.mockResolvedValueOnce({ success: true, saved: false, message: 'Jazz Funk closed without saving its last edits.' });
+    const r = await project_close.handler({});
+    expect(r.changes).toEqual({ closed: true, unsaved: true, message: 'Jazz Funk closed without saving its last edits.' });
+    expect(r.message).toBe('Jazz Funk closed without saving its last edits.');
+  });
+
+  it('a failed close answers its error', async () => {
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    mockClose.mockResolvedValueOnce({ success: false, error: 'RPC_TIMEOUT' });
+    const r = await project_close.handler({});
+    expect(r.success).toBe(false);
+    expect(r.error).toBe('RPC_TIMEOUT');
+  });
+
+  it('no project open: success, closed false; nothing closed', async () => {
+    const r = await project_close.handler({});
+    expect(r.success).toBe(true);
+    expect(r.changes).toEqual({ closed: false, unsaved: false });
+    expect(mockClose).not.toHaveBeenCalled();
+  });
+
+  it('a legacy project: refused unsupported_in_legacy_project; nothing closed (legacy unchanged)', async () => {
+    mockLegacy.value = { id: 'legacy-1', name: 'Old Song' };
+    const r = await project_close.handler({});
+    expect(r.success).toBe(false);
+    expect(r.error).toBe('unsupported_in_legacy_project');
+    expect(mockClose).not.toHaveBeenCalled();
+  });
+
+  it('a busy transition is refused; nothing closed', async () => {
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    let release: () => void = () => undefined;
+    const held = runExclusiveProjectTransition('open', 'other', () => new Promise<void>((r) => { release = r; }));
+    const r = await project_close.handler({});
+    expect(r.success).toBe(false);
+    expect(r.message).toContain('Close refused');
+    expect(mockClose).not.toHaveBeenCalled();
+    release();
+    await held;
+  });
+
+  it('close then reopen: the package opens again on the core', async () => {
+    await project_open.handler({ path: pkg });
+    await project_close.handler({});
+    mockCore.value = null;
+    const r = await project_open.handler({ path: pkg });
+    expect(r.success).toBe(true);
+    expect(mockClose).toHaveBeenCalledTimes(1);
+    expect(mockSwitch).toHaveBeenCalledTimes(2);
+  });
+});

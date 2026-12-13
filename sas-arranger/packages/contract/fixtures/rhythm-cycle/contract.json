@@ -1,0 +1,570 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e9e",
+  "project_bpm": 120,
+  "sample_rate": 48000,
+  "generator": {
+    "name": "sas-arranger-brain",
+    "version": "brain-0.23.0",
+    "seed": 23
+  },
+  "plan": {
+    "template_id": "llm-matrix-v1",
+    "matrix": {
+      "sections": [
+        {
+          "label": "intro",
+          "scene": "sc_verse",
+          "scene_name": "verse",
+          "handle": "A1",
+          "bars": 8
+        },
+        {
+          "label": "verse",
+          "scene": "sc_verse",
+          "scene_name": "verse",
+          "handle": "A2",
+          "bars": 8
+        },
+        {
+          "label": "build",
+          "scene": "sc_verse",
+          "scene_name": "verse",
+          "handle": "A3",
+          "bars": 8
+        },
+        {
+          "label": "drop",
+          "scene": "sc_drop",
+          "scene_name": "drop",
+          "handle": "B1",
+          "bars": 8
+        },
+        {
+          "label": "groove",
+          "scene": "sc_drop",
+          "scene_name": "drop",
+          "handle": "B2",
+          "bars": 8
+        },
+        {
+          "label": "breakdown",
+          "scene": "sc_verse",
+          "scene_name": "verse",
+          "handle": "A4",
+          "bars": 8
+        },
+        {
+          "label": "outro",
+          "scene": "sc_verse",
+          "scene_name": "verse",
+          "handle": "A5",
+          "bars": 8
+        }
+      ],
+      "grid": {
+        "L01": "00000000111111111111110000000000000000000000000000000000",
+        "L02": "00000000111100000000000000000000000000001111000000000000",
+        "L03": "00000000111111111111111100000000000000000000000000000000",
+        "L04": "11111111111111111111111100000000000000001111111111111111",
+        "L05": "00000000000000000000000011111111111111110000000000000000",
+        "L06": "00000000000000000000000011110000111111110000000000000000",
+        "L07": "00000000000000000000000011111111111111110000000000000000",
+        "L08": "00000000000000000000000011111111111111110000000000000000"
+      },
+      "treatments": [
+        {
+          "layer": "L01",
+          "section": 3,
+          "bar": 3,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 1
+          }
+        }
+      ]
+    },
+    "repairs": [
+      "foundation floor: L01 switched on for \"verse\" (A2) -- a beat carries every main section",
+      "foundation floor: L05 switched on for \"groove\" (B2) -- a beat carries every main section",
+      "accent: L02 moved to the first loop pass of \"verse\" (A2)",
+      "accent: L02 moved to the first loop pass of \"breakdown\" (A4)",
+      "peak fill: L07 switched on for \"drop\" -- every slot plays at a peak"
+    ],
+    "slots": [
+      {
+        "form_role": "intro",
+        "scene_id": "sc_verse",
+        "length_bars": 8
+      },
+      {
+        "form_role": "verse",
+        "scene_id": "sc_verse",
+        "length_bars": 8
+      },
+      {
+        "form_role": "build",
+        "scene_id": "sc_verse",
+        "length_bars": 8
+      },
+      {
+        "form_role": "drop",
+        "scene_id": "sc_drop",
+        "length_bars": 8
+      },
+      {
+        "form_role": "groove",
+        "scene_id": "sc_drop",
+        "length_bars": 8
+      },
+      {
+        "form_role": "breakdown",
+        "scene_id": "sc_verse",
+        "length_bars": 8
+      },
+      {
+        "form_role": "outro",
+        "scene_id": "sc_verse",
+        "length_bars": 8
+      }
+    ]
+  },
+  "stem_refs": {
+    "s_sc_verse_0": {
+      "content_hash": "4f6d42098a0324e6f6ae27b0ac3d499a97f33ac3ed11132b59772cc6e65d558d",
+      "scene_id": "sc_verse",
+      "track_id": "t_beat",
+      "role": "drums",
+      "family": "neutral",
+      "name": "beat1",
+      "source_name": "beat",
+      "bars": 4,
+      "rhythm": {
+        "class": "foundation",
+        "strength": 0.889,
+        "kick": true,
+        "v": "rf-1",
+        "role": "drums"
+      }
+    },
+    "s_sc_verse_1": {
+      "content_hash": "e5358df61219a3ae9d458f6d31c4fd37e43c315723fe9b5fc383b3f28ebbb433",
+      "scene_id": "sc_verse",
+      "track_id": "t_accent",
+      "role": "fx",
+      "family": "neutral",
+      "name": "fx1",
+      "source_name": "accent",
+      "bars": 4,
+      "rhythm": {
+        "class": "fx_accent",
+        "strength": 0.488,
+        "kick": false,
+        "v": "rf-1",
+        "role": "fx"
+      }
+    },
+    "s_sc_verse_2": {
+      "content_hash": "14793365e4f01648f6dee941331d9d683a2e880712035413173039241d14062a",
+      "scene_id": "sc_verse",
+      "track_id": "t_bass",
+      "role": "bass",
+      "family": "harmonic",
+      "name": "bass1",
+      "source_name": "bass",
+      "bars": 4
+    },
+    "s_sc_verse_3": {
+      "content_hash": "58375441fdf09b098e1cb050697a16962957b37934453da914b232d54ce89125",
+      "scene_id": "sc_verse",
+      "track_id": "t_pads",
+      "role": "pads",
+      "family": "harmonic",
+      "name": "pad1",
+      "source_name": "pads",
+      "bars": 4
+    },
+    "s_sc_drop_0": {
+      "content_hash": "112187f263ee8042ce3c77385c2ae03e685025f9e2e9760365d92321cbaba0d7",
+      "scene_id": "sc_drop",
+      "track_id": "t_kick",
+      "role": "kick",
+      "family": "neutral",
+      "name": "kick1",
+      "source_name": "kick",
+      "bars": 4,
+      "rhythm": {
+        "class": "foundation",
+        "strength": 0.95,
+        "kick": true,
+        "v": "rf-1"
+      }
+    },
+    "s_sc_drop_1": {
+      "content_hash": "67ca8807c769b8b4360b4320f4fc4f47eff0da4f21d0b8ad351d4fedbc005d30",
+      "scene_id": "sc_drop",
+      "track_id": "t_top",
+      "role": "drums",
+      "family": "neutral",
+      "name": "top1",
+      "source_name": "top",
+      "bars": 4,
+      "rhythm": {
+        "class": "groove_top",
+        "strength": 0.653,
+        "kick": false,
+        "v": "rf-1",
+        "role": "hats"
+      }
+    },
+    "s_sc_drop_2": {
+      "content_hash": "b1cdd218f0b0436927b892f9ff9a8eeff0ddb11e317fa1f74dc3491c71cf62e1",
+      "scene_id": "sc_drop",
+      "track_id": "t_perc",
+      "role": "perc",
+      "family": "neutral",
+      "name": "perc1",
+      "source_name": "perc",
+      "bars": 4,
+      "rhythm": {
+        "class": "perc_texture",
+        "strength": 0.156,
+        "kick": false,
+        "v": "rf-1",
+        "role": "perc"
+      }
+    },
+    "s_sc_drop_3": {
+      "content_hash": "2f9ac8037cbf3f884dadec71dbf1d27faf34f55dab126c8fb95e08d35313ea23",
+      "scene_id": "sc_drop",
+      "track_id": "t_chords",
+      "role": "chords",
+      "family": "harmonic",
+      "name": "chord1",
+      "source_name": "chords",
+      "bars": 4
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "blk_01",
+      "kind": "section",
+      "scene_id": "sc_verse",
+      "scene_name": "verse",
+      "section_handle": "A1",
+      "form_role": "intro",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_verse_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "blk_02",
+      "kind": "section",
+      "scene_id": "sc_verse",
+      "scene_name": "verse",
+      "section_handle": "A2",
+      "form_role": "verse",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_verse_0",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_verse_1",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 5,
+          "fade_out_beats": 4
+        },
+        {
+          "stem_ref": "s_sc_verse_2",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_verse_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "blk_03",
+      "kind": "section",
+      "scene_id": "sc_verse",
+      "scene_name": "verse",
+      "section_handle": "A3",
+      "form_role": "build",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_verse_0",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 7,
+          "fade_out_beats": 4
+        },
+        {
+          "stem_ref": "s_sc_verse_2",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_verse_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "s_sc_verse_0",
+          "bar": 3,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 1
+          }
+        }
+      ]
+    },
+    {
+      "kind": "blend",
+      "block_id": "blk_04",
+      "from_scene": "sc_verse",
+      "to_scene": "sc_drop",
+      "seam_label": "A3→B1",
+      "form_role": "lift",
+      "key_relationship": "same",
+      "length_bars": 4,
+      "base_length_bars": 4,
+      "variation": "wide",
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_verse_2",
+          "direction": "hold",
+          "fill": "gap"
+        },
+        {
+          "stem_ref": "s_sc_verse_3",
+          "direction": "out"
+        },
+        {
+          "stem_ref": "s_sc_drop_3",
+          "direction": "in"
+        }
+      ]
+    },
+    {
+      "block_id": "blk_05",
+      "kind": "section",
+      "scene_id": "sc_drop",
+      "scene_name": "drop",
+      "section_handle": "B1",
+      "form_role": "drop",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_drop_0",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_drop_1",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 5,
+          "fade_out_beats": 4
+        },
+        {
+          "stem_ref": "s_sc_drop_2",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_drop_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "s_sc_drop_3",
+          "bar": 1,
+          "type": "impact_hit",
+          "params": {
+            "taps": 6,
+            "decay": 0.6,
+            "room_size": 0.9,
+            "wet": 0.7
+          }
+        }
+      ]
+    },
+    {
+      "block_id": "blk_06",
+      "kind": "section",
+      "scene_id": "sc_drop",
+      "scene_name": "drop",
+      "section_handle": "B2",
+      "form_role": "groove",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_drop_0",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_drop_1",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_drop_2",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "s_sc_drop_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "s_sc_drop_0",
+          "bar": 7,
+          "type": "fill_roll8",
+          "params": {}
+        },
+        {
+          "stem_ref": "s_sc_drop_0",
+          "bar": 8,
+          "type": "fill_roll16",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "kind": "blend",
+      "block_id": "blk_07",
+      "from_scene": "sc_drop",
+      "to_scene": "sc_verse",
+      "seam_label": "B2→A4",
+      "form_role": "lift",
+      "key_relationship": "same",
+      "length_bars": 4,
+      "base_length_bars": 4,
+      "variation": "wide",
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_drop_0",
+          "direction": "hold",
+          "fill": "stutter_roll"
+        },
+        {
+          "stem_ref": "s_sc_drop_1",
+          "direction": "hold"
+        },
+        {
+          "stem_ref": "s_sc_drop_2",
+          "direction": "hold",
+          "fill": "stutter_roll"
+        },
+        {
+          "stem_ref": "s_sc_drop_3",
+          "direction": "out"
+        },
+        {
+          "stem_ref": "s_sc_verse_1",
+          "direction": "in"
+        },
+        {
+          "stem_ref": "s_sc_verse_3",
+          "direction": "in"
+        }
+      ]
+    },
+    {
+      "block_id": "blk_08",
+      "kind": "section",
+      "scene_id": "sc_verse",
+      "scene_name": "verse",
+      "section_handle": "A4",
+      "form_role": "breakdown",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_verse_1",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 5,
+          "fade_out_beats": 4
+        },
+        {
+          "stem_ref": "s_sc_verse_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "blk_09",
+      "kind": "section",
+      "scene_id": "sc_verse",
+      "scene_name": "verse",
+      "section_handle": "A5",
+      "form_role": "outro",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "variation": "matrix",
+      "lanes": [
+        {
+          "stem_ref": "s_sc_verse_3",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {
+      "s_sc_verse_0": -1,
+      "s_sc_verse_1": 6,
+      "s_sc_verse_2": 1,
+      "s_sc_verse_3": 1,
+      "s_sc_drop_0": -1,
+      "s_sc_drop_1": 0,
+      "s_sc_drop_2": 1,
+      "s_sc_drop_3": 0
+    },
+    "master": {
+      "target_lufs_i": -14,
+      "limiter_ceiling_dbfs": -1
+    }
+  }
+}

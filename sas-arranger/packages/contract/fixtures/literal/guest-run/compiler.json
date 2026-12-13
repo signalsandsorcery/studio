@@ -1,0 +1,205 @@
+{
+  "fixture": "literal/guest-run",
+  "bpm": 120,
+  "sample_rate": 48000,
+  "total_frames": 2112000,
+  "blocks": [
+    {
+      "block_id": "arr-guest-run:i1",
+      "start_frame": 0,
+      "length_frames": 576000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 384000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 384000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 384000,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-guest-run:i2",
+      "start_frame": 576000,
+      "length_frames": 576000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 8.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 192000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": 12.0,
+          "offset_frames": 288000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 0.0,
+          "duration_beats": 24.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_lead",
+          "start_beat": 0.0,
+          "duration_beats": 24.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 0.0,
+          "duration_beats": 24.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-guest-run:i3",
+      "start_frame": 1152000,
+      "length_frames": 672000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": 12.0,
+          "offset_frames": 384000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 0.0,
+          "duration_beats": 28.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_lead",
+          "start_beat": 0.0,
+          "duration_beats": 28.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 24.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 0.0,
+          "duration_beats": 20.0,
+          "offset_frames": 192000,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-guest-run:i4",
+      "start_frame": 1824000,
+      "length_frames": 288000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 12.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 96000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_c_perc",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

@@ -1,0 +1,14 @@
+{
+  "id": "@signalsandsorcery/loops",
+  "displayName": "Loops",
+  "version": "1.0.0",
+  "description": "Audio loop / sample library browser with time-stretching and scene-scoped playback",
+  "generatorType": "sample",
+  "main": "index.js",
+  "author": "Signals & Sorcery",
+  "minHostVersion": "3.0.0",
+  "builtIn": true,
+  "capabilities": {
+    "fileDialog": true
+  }
+}

@@ -1,0 +1,116 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-edges",
+    "projectId": "proj-literal",
+    "name": "edges"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-edges:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-edges:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-edges:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-edges:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-edges:i3",
+    "orderKey": "a2",
+    "newVariant": {
+      "variantId": "arr-edges:v3",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-edges:v1",
+    "lengthBars": 8
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-edges:v1",
+    "trackId": "t_a_bass",
+    "play": {
+      "mask": "00111111"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-edges:v1",
+    "trackId": "t_a_pad",
+    "play": {
+      "mask": "11111100"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-edges:v2",
+    "lengthBars": 6
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-edges:v2",
+    "trackId": "t_a_kick",
+    "play": {
+      "mask": "000111"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-edges:v3",
+    "trackId": "t_a_kick",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_phase",
+    "variantId": "arr-edges:v2",
+    "trackId": "t_a_pad",
+    "phase": "host"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-edges:v2",
+    "trackId": "t_a_pad",
+    "play": {
+      "mask": "001111"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-edges:v3",
+    "trackId": "t_b_lead",
+    "play": {
+      "mask": "11111100"
+    }
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-edges:v3",
+    "trackId": "t_b_lead",
+    "fadeOutBeats": 4
+  },
+  {
+    "op": "duplicate_instance",
+    "sourceInstanceId": "arr-edges:i1",
+    "newInstanceId": "arr-edges:verse2",
+    "orderKey": "a3",
+    "linked": true
+  }
+]

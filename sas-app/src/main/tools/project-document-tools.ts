@@ -1,0 +1,483 @@
+/**
+ * Project-document tools (Phase 4.1b) — Save / Save As / Delete for the
+ * file-bound `.sasproj` document model. Lane-A wrappers over the SAME
+ * services the `project:*` / `binding:*` IPC handlers call (S-591C: the
+ * legacy `.sas` export they once shared is deleted; a legacy id is refused).
+ *
+ * Dialogs stay in the IPC handlers (the UI's Save As flow); the agent
+ * passes explicit paths instead. `project_save_as` and `project_delete`
+ * are `irreversible: true` (file overwrite outside the sandbox; DB cascade
+ * delete) so agent calls go through the approval gate.
+ *
+ * `project_open` / `project_switch` remain planned — they need the
+ * `switchToProjectById` closure extraction (Phase 4.5-class work).
+ *
+ * S-704 (D-499 headless, plan S-699 §13.4): `project_open` takes the project:open IPC's core fork (a `.sasproject`
+ * package opens on the engine core through `switchToProjectById('core:<path>')`), and `project_close` closes the open
+ * core project (`closeCoreProject`). S-880 P10b: the engine flag and its `.sasproject` refusal are gone; the core is
+ * the only engine.
+ */
+
+import * as path from 'path';
+
+import type {
+  ToolDefinition,
+  OperationResult,
+} from '../../shared/types/tool-registry.types';
+import { makeDomainEvent } from '../../shared/types/domain-events';
+import { mkRemediation } from '../services/next-steps-engine';
+import { legacyArrangementRefusal } from './lib/legacy-arrangement-refusal';
+import { requireProjectAsync } from './lib/prerequisites';
+import { isCoreProjectId, toProjectRef } from '../../shared/types/project-ref';
+import { getCurrentCoreProject } from '../services/core-project-state';
+import { canonicalPackagePath } from '../library/package-path';
+import type { ProjectTransitionBusyResult } from '../services/project-transition-guard';
+
+/**
+ * Envelope for a project_switch / project_open refused because another project
+ * open / create is still in flight (see project-transition-guard). Retryable
+ * once that transition settles — never queue behind it.
+ */
+function projectTransitionBusyFailure(
+  action: 'project_switch' | 'project_open' | 'project_close',
+  busy: ProjectTransitionBusyResult
+): OperationResult {
+  return {
+    success: false,
+    action,
+    message: `${action === 'project_switch' ? 'Switch' : action === 'project_close' ? 'Close' : 'Open'} refused: ${busy.error}`,
+    error: busy.code,
+    remediation: mkRemediation('concurrent_mutation_rejected', {
+      reason: busy.error,
+      fix: 'Wait for the in-flight project open/create/close to finish (a few seconds), then retry.',
+      retryable: true,
+    }),
+  };
+}
+
+export const project_save: ToolDefinition = {
+  name: 'project_save',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['project:saved'],
+  cli: {
+    command: 'project save',
+    examples: ['sas project save'],
+  },
+  description: `Save the bound project to its .sas document file (the document path it was opened from / last saved to).
+
+WHEN TO USE: "save the project", or after a batch of work the user wants persisted to disk.
+INPUTS: none (operates on the bound project).
+OUTPUTS: success → { changes: { filePath, warnings } }. Fails with a structured remediation when the project has never been saved to a file — call project_save_as with an explicit outputPath instead.`,
+  inputSchema: { type: 'object', properties: {}, required: [] },
+  async handler(): Promise<OperationResult> {
+    const projectCheck = await requireProjectAsync('project_save');
+    if (!projectCheck.ok) return projectCheck.errorResult;
+    // S-591C (D-879): no legacy project is ever bound, and on a core project the registry runs this tool's core handler
+    // (core/core-api-gap-handlers.ts), so the gate above always answered; the legacy body (the music DB) is gone.
+    return legacyArrangementRefusal('project_save');
+  },
+};
+
+export const project_save_as: ToolDefinition = {
+  name: 'project_save_as',
+  scope: 'project',
+  deferLoading: true,
+  irreversible: true,
+  emits: ['project:saved', 'project:exported'],
+  cli: {
+    command: 'project save-as',
+    examples: ['sas run project_save_as -p outputPath="~/Documents/MySet.sas"'],
+  },
+  description: `Save the bound project to an EXPLICIT .sas path, bind the document to that path, and rename the project to the file's basename (standard document-app Save As). May overwrite an existing file — requires user approval.
+
+INPUTS: outputPath (string, required; supports ~; '.sas' appended when missing).
+OUTPUTS: success → { changes: { filePath, projectName, warnings } }.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      outputPath: {
+        type: 'string',
+        description: 'Destination .sas path (supports ~). Parent directory must exist.',
+      },
+    },
+    required: ['outputPath'],
+  },
+  async handler(): Promise<OperationResult> {
+    const projectCheck = await requireProjectAsync('project_save_as');
+    if (!projectCheck.ok) return projectCheck.errorResult;
+    // S-591C (D-879): no legacy project is ever bound, and on a core project the registry runs this tool's core handler
+    // (core/core-api-gap-handlers.ts), so the gate above always answered; the legacy body (the music DB) is gone.
+    return legacyArrangementRefusal('project_save_as');
+  },
+};
+
+/**
+ * P4a (S-871, D-681): `project_delete` of a new-engine project. It removes the library-index row only
+ * (`removeCoreProjectFromList` → `LibraryIndex.remove`, one SQL DELETE in `<userData>/library.db`); nothing on this path
+ * removes, trashes or writes a file of the package (guard: project-delete-core.p4a.test.ts). The open project is refused.
+ * D-691 ("Remember removals (Recommended)"): the removal is remembered, so the next library rebuild does not list the
+ * package again; opening the folder again brings it back.
+ */
+
+/** True when `projectId` names the core project open now (#139 L3: checked before the approval gate too). */
+function isOpenCoreProject(projectId: string): boolean {
+  const ref = toProjectRef(projectId);
+  if (ref.kind !== 'core') return false;
+  const cur = getCurrentCoreProject();
+  return cur !== null && (cur.id === projectId || canonicalPackagePath(cur.path) === canonicalPackagePath(ref.path));
+}
+
+async function deleteCoreProjectFromList(projectId: string): Promise<OperationResult> {
+  const action = 'project_delete';
+  const ref = toProjectRef(projectId);
+  if (ref.kind !== 'core') return { success: false, action, message: `Not a new-engine project id: ${projectId}`, error: 'invalid_project_id', remediation: mkRemediation('validation_failed', { retryable: false }) };
+  if (isOpenCoreProject(projectId)) {
+    return {
+      success: false,
+      action,
+      message: 'Refusing to delete the project that is open now. Open another project first.',
+      error: 'project_currently_bound',
+      remediation: mkRemediation('validation_failed', { retryable: false }),
+    };
+  }
+  const { removeCoreProjectFromList } = await import('../services/core-project-session');
+  const r = removeCoreProjectFromList(ref.path);
+  if (!r.success) {
+    return { success: false, action, message: `Could not remove ${ref.path} from the project list: ${r.error ?? 'unknown error'}`, error: 'remove_failed', remediation: mkRemediation('unknown', { retryable: false }) };
+  }
+  return {
+    success: true,
+    action,
+    message: `Removed "${path.basename(ref.path)}" from the project list. Its folder on disk was not touched; open it again to bring it back.`,
+    changes: { projectId, kind: 'core', path: ref.path, folderTouched: false },
+    events: [makeDomainEvent('project:deleted', { projectId })],
+  };
+}
+
+export const project_delete: ToolDefinition = {
+  name: 'project_delete',
+  scope: 'project',
+  deferLoading: true,
+  irreversible: true,
+  // #139 L3: deleting the core project open now is refused by the handler, so it is not gated: no approval dialog for
+  // a call that will be refused anyway (the handler's check stands on its own)
+  irreversibleWhen: (params: Record<string, unknown>): boolean => !(typeof params.projectId === 'string' && isCoreProjectId(params.projectId) && isOpenCoreProject(params.projectId)),
+  emits: ['project:deleted'],
+  cli: {
+    command: 'project delete',
+    examples: ['sas run project_delete -p projectId=<id>'],
+  },
+  description: `Remove a project from the app's project list. A project made with the new engine (id "core:<path>") leaves the list only: its .sasproject folder on disk is never touched, the removal is remembered (the library rescan at the next launch does not list it again), and it comes back by opening the folder again. A legacy project's DB rows cascade-delete (scenes, tracks, renders); its .sas file on disk is NOT touched. Requires user approval.
+
+INPUTS: projectId (string, required — get it from list_projects). Refuses to delete the project that is open now.
+OUTPUTS: success → { changes: { projectId, kind, folderTouched: false } }.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      projectId: { type: 'string', description: 'DB id of the project to remove' },
+    },
+    required: ['projectId'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const projectId = typeof params.projectId === 'string' ? params.projectId : '';
+    if (projectId.length === 0) {
+      return {
+        success: false,
+        action: 'project_delete',
+        message: "project_delete requires 'projectId' (see list_projects)",
+        error: 'missing_project_id',
+        remediation: mkRemediation('validation_failed', { retryable: false }),
+      };
+    }
+    // P4a (S-871, D-681 "Remove from list only"): a core project leaves the library list; its folder is never touched.
+    if (isCoreProjectId(projectId)) return deleteCoreProjectFromList(projectId);
+    // A legacy project's rows were the retired music DB's truth (D-672): never removed. S-591C step 3: the removal tail
+    // that ran when the DB was not retired went with ProjectBindingService.removeProjectBinding (the app retires the DB
+    // at startup, so it was unreachable).
+    const reason = 'legacy projects live in the retired engine\'s music database, which this app does not change';
+    return {
+      success: false,
+      action: 'project_delete',
+      message: `Refusing to delete legacy project ${projectId}: ${reason}. Nothing was changed.`,
+      error: 'legacy_project_not_deletable',
+      remediation: mkRemediation('validation_failed', { reason, fix: 'Pass the id of a project made with the new engine (list_projects).', retryable: false }),
+    };
+  },
+};
+
+export const project_switch: ToolDefinition = {
+  name: 'project_switch',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['project:switched'],
+  cli: {
+    command: 'project switch',
+    examples: ['sas run project_switch -p projectId=<id>'],
+  },
+  description: `Switch the app to another known project by DB id: saves the current project, loads the target into the engine, rebinds, and resyncs track/scene ids. Same battle-tested flow the UI's project list uses.
+
+INPUTS: projectId (string, required — get it from list_projects).
+OUTPUTS: success → { changes: { projectId, projectPath } }.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      projectId: { type: 'string', description: 'DB id of the project to switch to' },
+    },
+    required: ['projectId'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const projectId = typeof params.projectId === 'string' ? params.projectId : '';
+    if (projectId.length === 0) {
+      return {
+        success: false,
+        action: 'project_switch',
+        message: "project_switch requires 'projectId' (see list_projects)",
+        error: 'missing_project_id',
+        remediation: mkRemediation('validation_failed', { retryable: false }),
+      };
+    }
+    try {
+      const { switchToProjectById } = await import('../services/project-switch-service');
+      const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import(
+        '../services/project-transition-guard'
+      );
+      // emitSwitchedEvent:false — the event rides this OperationResult so the
+      // registry stamps it with the caller's (agent) provenance exactly once.
+      // One project transition at a time — same guard as binding:openProject.
+      const result = await runExclusiveProjectTransition('open', projectId, () =>
+        switchToProjectById(projectId, { emitSwitchedEvent: false })
+      );
+      if (isProjectTransitionBusyResult(result)) {
+        return projectTransitionBusyFailure('project_switch', result);
+      }
+      if (!result.success) {
+        const notFound = result.error === 'Project not found';
+        return {
+          success: false,
+          action: 'project_switch',
+          message: `Switch failed: ${result.error ?? 'unknown'}`,
+          error: result.error ?? 'switch_failed',
+          remediation: mkRemediation(notFound ? 'validation_failed' : 'unknown', {
+            retryable: !notFound,
+            ...(notFound
+              ? { fix: 'Call list_projects and retry with one of the returned ids.' }
+              : {}),
+          }),
+        };
+      }
+      return {
+        success: true,
+        action: 'project_switch',
+        message: `Switched to project ${projectId}`,
+        changes: { projectId, projectPath: result.projectPath ?? '' },
+        events: [makeDomainEvent('project:switched', { projectId })],
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        success: false,
+        action: 'project_switch',
+        message: `Switch failed: ${msg}`,
+        error: msg,
+        remediation: mkRemediation('unknown', { retryable: true }),
+      };
+    }
+  },
+};
+
+/**
+ * S-704: `project_open` of a `.sasproject` package (an absolute path), exactly as the project:open IPC opens one:
+ * `switchToProjectById('core:<path>')` in ONE `open-file` transition.
+ */
+async function openCorePackage(sourcePath: string): Promise<OperationResult> {
+  const { coreProjectId } = await import('../../shared/types/project-ref');
+  const { switchToProjectById } = await import('../services/project-switch-service');
+  const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
+  const { getCurrentCoreProject } = await import('../services/core-project-state');
+  const outcome = await runExclusiveProjectTransition('open-file', sourcePath, async (): Promise<OperationResult> => {
+    const opened = await switchToProjectById(coreProjectId(sourcePath), { emitSwitchedEvent: false });
+    if (!opened.success) {
+      return {
+        success: false,
+        action: 'project_open',
+        message: `Open failed: ${opened.error ?? 'unknown'}`,
+        error: opened.error ?? 'open_failed',
+        remediation: mkRemediation('unknown', { retryable: false }),
+        changes: { warnings: [] },
+      };
+    }
+    const projectId = opened.projectId ?? coreProjectId(sourcePath);
+    return {
+      success: true,
+      action: 'project_open',
+      message: `Project '${getCurrentCoreProject()?.name ?? sourcePath}' opened`,
+      changes: { projectId, projectName: getCurrentCoreProject()?.name ?? null, kind: 'core', outcome: 'switched', warnings: [] },
+      events: [makeDomainEvent('project:switched', { projectId })],
+    };
+  });
+  if (isProjectTransitionBusyResult(outcome)) return projectTransitionBusyFailure('project_open', outcome);
+  return outcome;
+}
+
+export const project_open: ToolDefinition = {
+  name: 'project_open',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['project:imported', 'project:switched'],
+  cli: {
+    command: 'project open',
+    examples: ['sas run project_open -p path="~/Music/Signals and Sorcery/New engine/MySet.sasproject"'],
+  },
+  description: `Open a project by path: a .sasproject package (the project format of the engine this app runs). It opens on the engine (outcome 'switched', kind 'core'), loaded and bound.
+
+A .sas document or a .sasproj file uses the retired engine format: it is refused (error LEGACY_REFUSED) before the file is read, and nothing is changed. Open its converted copy (a .sasproject) instead; this app ships no converter.
+
+INPUTS: path (string, required; supports ~).
+OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), not_a_project (any other path), file_not_found.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      path: { type: 'string', description: 'Path to a .sasproject package (supports ~); a .sas / .sasproj is refused (D-672)' },
+    },
+    required: ['path'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const rawPath = typeof params.path === 'string' ? params.path.trim() : '';
+    if (rawPath.length === 0) {
+      return {
+        success: false,
+        action: 'project_open',
+        message: "project_open requires a non-empty 'path'",
+        error: 'missing_path',
+        remediation: mkRemediation('fs_path_invalid', { retryable: false }),
+      };
+    }
+    try {
+      const os = await import('os');
+      const fs = await import('fs');
+      const sourcePath = rawPath.startsWith('~')
+        ? path.join(os.homedir(), rawPath.slice(1))
+        : rawPath;
+      // D-672: the Rust-only app opens only a .sasproject package. A legacy project (.sas / .sasproj) is refused
+      // before anything reads it (the file stays byte-identical); no converter ships.
+      const { isSasprojectPath, isLegacyProjectPath } = await import('../../shared/types/project-ref');
+      if (!isSasprojectPath(sourcePath)) {
+        if (isLegacyProjectPath(sourcePath)) {
+          const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
+          return {
+            success: false,
+            action: 'project_open',
+            message: REFUSE_LEGACY_IN_CORE_ONLY,
+            error: LEGACY_PROJECT_REFUSED_CODE,
+            remediation: mkRemediation('unsupported_value', { reason: REFUSE_LEGACY_IN_CORE_ONLY, retryable: false }),
+          };
+        }
+        return {
+          success: false,
+          action: 'project_open',
+          message: `Not a project: pick a .sasproject package (${path.basename(sourcePath)})`,
+          error: 'not_a_project',
+          remediation: mkRemediation('fs_path_invalid', { retryable: false }),
+        };
+      }
+      if (!fs.existsSync(sourcePath)) {
+        return {
+          success: false,
+          action: 'project_open',
+          message: `No file at ${sourcePath}`,
+          error: 'file_not_found',
+          remediation: mkRemediation('fs_path_invalid', { retryable: false }),
+        };
+      }
+      return openCorePackage(path.resolve(sourcePath));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        success: false,
+        action: 'project_open',
+        message: `Open failed: ${msg}`,
+        error: msg,
+        remediation: mkRemediation('unknown', { retryable: false }),
+      };
+    }
+  },
+};
+
+
+/**
+ * S-704 (D-499 headless, plan S-699 §13.4): close the open core project, the step a project switch or the quit runs
+ * (`closeCoreProject`: the core commits, then releases the package). No project open: nothing to do. A legacy project
+ * has no close (unchanged: this is not a legacy change).
+ */
+export const project_close: ToolDefinition = {
+  name: 'project_close',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['project:closed'],
+  cli: {
+    command: 'project close',
+    examples: ['sas run project_close'],
+  },
+  description: `Close the open new-engine (.sasproject) project: the engine commits it to its package, then releases it; the app is left with no project open. Reopen it with project_open {path}.
+
+WHEN NOT TO USE: a legacy (.sas) project has no close (switch to another project instead).
+INPUTS: none.
+OUTPUTS: success → { changes: { closed: true|false, unsaved, message? } } (closed: false when no project was open; unsaved: true when the close's commit did not land, with the words why).`,
+  inputSchema: { type: 'object', properties: {} },
+  async handler(): Promise<OperationResult> {
+    try {
+      const { getCurrentCoreProject } = await import('../services/core-project-state');
+      const core = getCurrentCoreProject();
+      if (!core) {
+        const { projectBindingService } = await import('../../music-engine/services/project-binding-service');
+        if (projectBindingService.getCurrentProject()) {
+          const remediation = mkRemediation('unsupported_value', {
+            reason: 'A legacy project has no close: switch to another project instead (project_switch).',
+            retryable: false,
+          });
+          return { success: false, action: 'project_close', message: remediation.reason, error: 'unsupported_in_legacy_project', remediation };
+        }
+        return { success: true, action: 'project_close', message: 'No project is open', changes: { closed: false, unsaved: false } };
+      }
+      const projectId = core.id;
+      const { closeCoreProject } = await import('../services/core-project-session');
+      const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
+      const outcome = await runExclusiveProjectTransition('close', core.path, async (): Promise<OperationResult> => {
+        const r = await closeCoreProject();
+        if (!r.success) {
+          return {
+            success: false,
+            action: 'project_close',
+            message: `Close failed: ${r.error ?? 'unknown'}`,
+            error: r.error ?? 'close_failed',
+            remediation: mkRemediation('unknown', { retryable: true }),
+          };
+        }
+        const unsaved = r.saved === false;
+        return {
+          success: true,
+          action: 'project_close',
+          message: unsaved ? (r.message ?? `Closed '${core.name}' without saving`) : `Closed '${core.name}'`,
+          // #233 item 10 (D-499): the close's save warnings, unchanged (present only when the core sent any).
+          changes: { closed: true, unsaved, ...(r.message ? { message: r.message } : {}), ...(r.warnings ? { warnings: r.warnings } : {}) },
+          events: [makeDomainEvent('project:closed', { projectId, unsaved })],
+        };
+      });
+      if (isProjectTransitionBusyResult(outcome)) return projectTransitionBusyFailure('project_close', outcome);
+      return outcome;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return { success: false, action: 'project_close', message: `Close failed: ${msg}`, error: msg, remediation: mkRemediation('unknown', { retryable: true }) };
+    }
+  },
+};
+
+export const projectDocumentTools: ToolDefinition[] = [
+  project_save,
+  project_save_as,
+  project_delete,
+  project_switch,
+  project_open,
+  project_close,
+];

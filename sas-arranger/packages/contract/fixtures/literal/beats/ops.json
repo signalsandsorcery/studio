@@ -1,0 +1,108 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-beats",
+    "projectId": "proj-literal",
+    "name": "beats"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-beats:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-beats:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-beats:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-beats:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-beats:i3",
+    "orderKey": "a2",
+    "newVariant": {
+      "variantId": "arr-beats:v3",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-beats:v2",
+    "trackId": "t_b_lead",
+    "play": {
+      "mask": "11110000"
+    }
+  },
+  {
+    "op": "set_layer_sub_bar",
+    "variantId": "arr-beats:v2",
+    "trackId": "t_b_lead",
+    "subBar": {
+      "play": {
+        "4": "1100"
+      }
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-beats:v2",
+    "trackId": "t_b_kick",
+    "play": {
+      "mask": "01111111"
+    }
+  },
+  {
+    "op": "set_layer_sub_bar",
+    "variantId": "arr-beats:v2",
+    "trackId": "t_b_kick",
+    "subBar": {
+      "play": {
+        "2": "0011",
+        "8": "1110"
+      }
+    }
+  },
+  {
+    "op": "set_layer_sub_bar",
+    "variantId": "arr-beats:v2",
+    "trackId": "t_b_chords",
+    "subBar": {
+      "phaseSegments": [
+        {
+          "fromBar": 5,
+          "atBeats": 2,
+          "offsetBeats": 0
+        }
+      ]
+    }
+  },
+  {
+    "op": "set_layer_sub_bar",
+    "variantId": "arr-beats:v3",
+    "trackId": "t_b_lead",
+    "subBar": {
+      "play": {
+        "2": "1001"
+      },
+      "splits": [
+        {
+          "bar": 6,
+          "atBeats": 1
+        }
+      ]
+    }
+  }
+]

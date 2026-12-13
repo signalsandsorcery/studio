@@ -1,0 +1,17 @@
+# S-193: the build context `fly deploy` uploads to Fly's remote builder.
+# An ALLOWLIST on purpose: exclude everything, then re-include exactly the
+# Dockerfile's COPY sources (tests/test_dockerignore.py keeps the two in step).
+# Local secrets (.env*), the local venv, tests, caches and scratch files can
+# then never reach the builder, whatever lands in this directory later.
+*
+!requirements.txt
+!vendor
+!app
+!alembic
+!alembic.ini
+!start.sh
+
+# Even inside the allowed paths: no caches, no stray env files.
+**/__pycache__
+**/*.pyc
+**/.env*

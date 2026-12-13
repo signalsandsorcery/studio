@@ -1,0 +1,56 @@
+{
+  "fixture": "literal/resize",
+  "bpm": 120,
+  "sample_rate": 48000,
+  "total_frames": 960000,
+  "blocks": [
+    {
+      "block_id": "arr-resize:i1",
+      "start_frame": 0,
+      "length_frames": 960000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 768000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_lead",
+          "start_beat": 0.0,
+          "duration_beats": 16.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 16.0,
+          "duration_beats": 16.0,
+          "offset_frames": 384000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 768000,
+          "gain": 1.0
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

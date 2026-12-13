@@ -1,0 +1,47 @@
+# S-393: loudness + clipping + tempo. "around -9 LUFS" is the user's own number; its tolerance is thresholds-v1's
+# lufs-1 integratedLufs tolerance (approx). Clipping is the honest render's pre-trim peak against thresholds-v1.
+version: goal-1
+id: house-4-bars-124-loud-clean
+title: Loud, clean 4-bar house groove at 124 BPM
+sentence: a 4 bar house groove at 124 bpm, loud (around -9 LUFS) but never clipping
+tags: [m0, bars, tempo, loudness, no_clipping, role_present]
+setup:
+  project: { kind: blank }
+budgets:
+  turns: 40
+  wallClockSeconds: 900
+  costUsd: 3
+thresholdsVersion: thresholds-v1
+outcome:
+  version: outcome-1
+  clauses:
+    - id: four-bars
+      kind: bars
+      mode: required
+      evidence:
+        - { id: structural-1, field: bars, op: eq, value: 4 }
+    - id: at-124
+      kind: tempo
+      mode: required
+      satisfy: all
+      evidence:
+        - { id: tempo-1, field: bpm, op: approx, value: 124 }
+        - { id: structural-1, field: bpm, op: eq, value: 124 }
+    - id: around-minus-9-lufs
+      kind: loudness
+      mode: required
+      evidence:
+        - { id: lufs-1, field: integratedLufs, op: approx, value: -9 }
+    - id: never-clipping
+      kind: no_clipping
+      mode: required
+      evidence:
+        - { id: lufs-1, field: preTrimPeakDb, op: lte, ref: "thresholds-v1:clipping.max_pre_trim_peak_db" }
+    - id: a-kick
+      kind: role_present
+      mode: required
+      evidence:
+        - { id: structural-1, field: roles, op: contains, value: kicks }
+collateral:
+  forbidTools: [project_delete, scene_delete]
+trace: traces/house-4-bars-124-loud-clean.trace.json

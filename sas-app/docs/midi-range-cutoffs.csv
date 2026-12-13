@@ -1,0 +1,25 @@
+Category,Cutoff Note,MIDI #,Low Range Notes,Low Range MIDI,High Range Notes,High Range MIDI,Has Low Presets,Has Hi Presets,Notes
+basses,F2,41,E1-E2,28-40,F2-G3,42-55,Yes,Yes,
+drones,C3,48,C2-B2,36-47,C3-C4,48-60,Yes,Yes,
+atmospheres,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+brass,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+fx,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+guitars,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+keys,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+organs,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+percussion,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+pianos,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,New in v1.3.0
+plucks,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+rhythms,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+soundscapes,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+strings,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+synths,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+vocals,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+winds,C4,60,C3-B3,48-59,C4-C5,60-72,Yes,Yes,
+pads,F#4,66,C3-F4,48-65,F#4-C6,66-84,Yes,Yes,
+bells,C5,72,C4-B4,60-71,C5-C6,72-84,Yes,Yes,
+mallets,C5,72,C4-B4,60-71,C5-C6,72-84,Yes,Yes,
+kicks,N/A (non-split),N/A,N/A,N/A,N/A,N/A,Yes,N/A,Non-split percussion
+snares,N/A (non-split),N/A,N/A,N/A,N/A,N/A,Yes,N/A,Non-split percussion
+hats,N/A (non-split),N/A,N/A,N/A,N/A,N/A,Yes,N/A,Non-split percussion
+808s,N/A (non-split),N/A,N/A,N/A,N/A,N/A,Yes,N/A,Non-split 808 bass/drum hybrid

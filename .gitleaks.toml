@@ -1,0 +1,20 @@
+# gitleaks configuration (#604). The default rules apply; the allowlist below covers only values that are public
+# by design or synthetic. Add to it only with a reason, never for a real credential (a real one is rotated).
+title = "sas-platform"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "public-by-design identifiers and synthetic test values"
+regexes = [
+  # Clerk publishable keys ship to the browser by design (not secrets).
+  '''pk_(test|live)_[A-Za-z0-9]+''',
+  # sas-gateway/.env.test.example's placeholder webhook secret: base64 of 'test-placeholder-not-a-real-secret'.
+  '''whsec_dGVzdC1wbGFjZWhvbGRlci1ub3QtYS1yZWFsLXNlY3JldA==''',
+]
+paths = [
+  # synthetic keys built in the test ('...' + 'a'.repeat(32)) and a code false positive
+  '''sas-app/scripts/__tests__/release-smoke-sandbox-review\.test\.js''',
+  '''sas-app/src/main/services/__tests__/core-generation-guard\.s639\.test\.ts''',
+]

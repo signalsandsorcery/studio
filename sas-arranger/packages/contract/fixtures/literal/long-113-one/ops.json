@@ -1,0 +1,24 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-long-113-one",
+    "projectId": "proj-literal",
+    "name": "long-113-one"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-long-113-one:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-long-113-one:v1",
+      "sceneId": "sc_loop",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-long-113-one:v1",
+    "lengthBars": 144
+  }
+]

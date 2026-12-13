@@ -1,0 +1,47 @@
+# S-393 headline goal. README appendix B's worked example ("16-bar breakbeat in C minor"), M0 clause kinds only.
+# The sentence names no tempo, so the outcome has no tempo clause (no tempo window is invented here).
+version: goal-1
+id: breakbeat-16-c-minor
+title: 16-bar break beat in C minor
+sentence: a 16 bar break beat in C minor
+tags: [headline, m0, bars, key, role_present, no_silence]
+setup:
+  project: { kind: blank }
+budgets:
+  turns: 40
+  wallClockSeconds: 900
+  costUsd: 3
+thresholdsVersion: thresholds-v1
+outcome:
+  version: outcome-1
+  clauses:
+    - id: sixteen-bars
+      kind: bars
+      mode: required
+      evidence:
+        - { id: structural-1, field: bars, op: eq, value: 16 }
+    - id: in-c-minor
+      kind: key
+      mode: required
+      satisfy: any
+      evidence:
+        - { id: key-1, field: key, op: key_eq, value: C minor }
+        - { id: structural-1, field: key, op: key_eq, value: C minor }
+        - { id: midi-1, field: chordKey, op: key_eq, value: C minor }
+    - id: a-drum-part
+      kind: role_present
+      mode: required
+      satisfy: any
+      evidence:
+        - { id: structural-1, field: roles, op: contains, value: drums }
+        - { id: structural-1, field: roles, op: contains, value: kicks }
+        - { id: structural-1, field: roles, op: contains, value: snares }
+        - { id: structural-1, field: roles, op: contains, value: perc }
+    - id: audible
+      kind: no_silence
+      mode: required
+      evidence:
+        - { id: silence-1, field: peakDb, op: gt, ref: "thresholds-v1:silence.max_peak_db" }
+collateral:
+  forbidTools: [project_delete, scene_delete]
+trace: traces/breakbeat-16-c-minor.trace.json

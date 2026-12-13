@@ -1,0 +1,223 @@
+{
+  "runs": [
+    {
+      "stemRef": "t_a_kick",
+      "runs": [
+        {
+          "blockId": "arr-entry-passes:i1",
+          "startBeat": 8,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "entry": "entry",
+          "entryLoopBeat": 8,
+          "entryKey": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+          "coldEndBeat": 16,
+          "exit": "exitTail",
+          "exitLoopBeat": 8,
+          "exitKey": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+          "startFrame": 192000,
+          "endFrame": 576000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 192000,
+          "segments": [
+            {
+              "source": "entry",
+              "startBeat": 8,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "endBeat": 16,
+              "startFrame": 192000,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cold",
+              "startBeat": 16,
+              "sourceOffsetBeats": 0,
+              "endBeat": 24,
+              "startFrame": 384000,
+              "endFrame": 576000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 16,
+              "sourceOffsetBeats": 8,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 384000,
+              "sourceOffsetFrames": 192000
+            },
+            {
+              "source": "exit",
+              "startBeat": 24,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 576000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_a_bass",
+      "runs": [
+        {
+          "blockId": "arr-entry-passes:i1",
+          "startBeat": 8,
+          "lengthBeats": 40,
+          "sourceOffsetBeats": 8,
+          "entry": "entry",
+          "entryLoopBeat": 8,
+          "entryKey": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "startFrame": 192000,
+          "endFrame": 1152000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 192000,
+          "segments": [
+            {
+              "source": "entry",
+              "startBeat": 8,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "endBeat": 16,
+              "startFrame": 192000,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cold",
+              "startBeat": 16,
+              "sourceOffsetBeats": 0,
+              "endBeat": 32,
+              "startFrame": 384000,
+              "endFrame": 768000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 16,
+              "sourceOffsetBeats": 8,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 384000,
+              "sourceOffsetFrames": 192000
+            },
+            {
+              "source": "cyclic",
+              "startBeat": 32,
+              "sourceOffsetBeats": 0,
+              "loops": true,
+              "endBeat": 48,
+              "startFrame": 768000,
+              "endFrame": 1152000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "tail",
+              "startBeat": 48,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1152000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_a_pad",
+      "runs": [
+        {
+          "blockId": "arr-entry-passes:i1",
+          "startBeat": 8,
+          "lengthBeats": 8,
+          "sourceOffsetBeats": 8,
+          "entry": "entry",
+          "entryLoopBeat": 8,
+          "entryKey": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "tailKey": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+          "startFrame": 192000,
+          "endFrame": 384000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 192000,
+          "segments": [
+            {
+              "source": "entry",
+              "startBeat": 8,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "endBeat": 16,
+              "startFrame": 192000,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 16,
+              "sourceOffsetBeats": 8,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 384000,
+              "sourceOffsetFrames": 192000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edgeRenders": [
+    {
+      "kind": "entry",
+      "stemRef": "t_a_kick",
+      "loopBeat": 8,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 192000
+    },
+    {
+      "kind": "exit",
+      "stemRef": "t_a_kick",
+      "loopBeat": 8,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 192000
+    },
+    {
+      "kind": "entry",
+      "stemRef": "t_a_bass",
+      "loopBeat": 8,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 192000
+    },
+    {
+      "kind": "entry",
+      "stemRef": "t_a_pad",
+      "loopBeat": 8,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 192000
+    }
+  ]
+}

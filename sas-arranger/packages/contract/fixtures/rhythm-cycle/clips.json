@@ -1,0 +1,709 @@
+{
+  "tempoBpm": 120,
+  "tracks": [
+    {
+      "ref": "master",
+      "name": "S&S Reference Mix",
+      "gainDb": 0,
+      "muted": true
+    },
+    {
+      "ref": "s_sc_verse_0",
+      "name": "beat1",
+      "gainDb": -1,
+      "muted": false
+    },
+    {
+      "ref": "s_sc_verse_1",
+      "name": "fx1",
+      "gainDb": 6,
+      "muted": false
+    },
+    {
+      "ref": "s_sc_verse_2",
+      "name": "bass1",
+      "gainDb": 1,
+      "muted": false
+    },
+    {
+      "ref": "s_sc_verse_3",
+      "name": "pad1",
+      "gainDb": 1,
+      "muted": false
+    },
+    {
+      "ref": "s_sc_drop_0",
+      "name": "kick1",
+      "gainDb": -1,
+      "muted": false
+    },
+    {
+      "ref": "s_sc_drop_1",
+      "name": "top1",
+      "gainDb": 0,
+      "muted": false
+    },
+    {
+      "ref": "s_sc_drop_2",
+      "name": "perc1",
+      "gainDb": 1,
+      "muted": false
+    },
+    {
+      "ref": "s_sc_drop_3",
+      "name": "chord1",
+      "gainDb": 0,
+      "muted": false
+    }
+  ],
+  "clips": [
+    {
+      "trackRef": "s_sc_verse_3",
+      "fileRel": "stems/s_sc_verse_3.wav",
+      "startQn": 0,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_01 intro"
+    },
+    {
+      "trackRef": "s_sc_verse_0",
+      "fileRel": "stems/s_sc_verse_0.wav",
+      "startQn": 32,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_02 verse"
+    },
+    {
+      "trackRef": "s_sc_verse_1",
+      "fileRel": "stems/s_sc_verse_1.wav",
+      "startQn": 32,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_02 verse"
+    },
+    {
+      "trackRef": "s_sc_verse_2",
+      "fileRel": "stems/s_sc_verse_2.wav",
+      "startQn": 32,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_02 verse"
+    },
+    {
+      "trackRef": "s_sc_verse_3",
+      "fileRel": "stems/s_sc_verse_3.wav",
+      "startQn": 32,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_02 verse"
+    },
+    {
+      "trackRef": "s_sc_verse_0",
+      "fileRel": "stems/s_sc_verse_0.wav",
+      "startQn": 64,
+      "durationQn": 8,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 8,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_03 build"
+    },
+    {
+      "trackRef": "s_sc_verse_0",
+      "fileRel": "stems/s_sc_verse_0.wav",
+      "startQn": 80,
+      "durationQn": 8,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 8,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_03 build"
+    },
+    {
+      "trackRef": "s_sc_verse_2",
+      "fileRel": "stems/s_sc_verse_2.wav",
+      "startQn": 64,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_03 build"
+    },
+    {
+      "trackRef": "s_sc_verse_3",
+      "fileRel": "stems/s_sc_verse_3.wav",
+      "startQn": 64,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_03 build"
+    },
+    {
+      "trackRef": "s_sc_verse_0",
+      "fileRel": "stems/s_sc_verse_0.wav",
+      "startQn": 72,
+      "durationQn": 4,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 4,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_03 loop 1/2"
+    },
+    {
+      "trackRef": "s_sc_verse_0",
+      "fileRel": "stems/s_sc_verse_0.wav",
+      "startQn": 76,
+      "durationQn": 4,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 4,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_03 loop 2/2"
+    },
+    {
+      "trackRef": "s_sc_verse_2",
+      "fileRel": "stems/s_sc_verse_2.wav",
+      "startQn": 96,
+      "durationQn": 14,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 14,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_04 hold"
+    },
+    {
+      "trackRef": "s_sc_verse_3",
+      "fileRel": "stems/s_sc_verse_3.wav",
+      "startQn": 96,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_04 out"
+    },
+    {
+      "trackRef": "s_sc_drop_3",
+      "fileRel": "stems/s_sc_drop_3.wav",
+      "startQn": 96,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_04 in"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 112,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_05 drop"
+    },
+    {
+      "trackRef": "s_sc_drop_1",
+      "fileRel": "stems/s_sc_drop_1.wav",
+      "startQn": 112,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_05 drop"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 112,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_05 drop"
+    },
+    {
+      "trackRef": "s_sc_drop_3",
+      "fileRel": "stems/s_sc_drop_3.wav",
+      "startQn": 112,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_05 drop"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 144,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_06 groove"
+    },
+    {
+      "trackRef": "s_sc_drop_1",
+      "fileRel": "stems/s_sc_drop_1.wav",
+      "startQn": 144,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_06 groove"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 144,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_06 groove"
+    },
+    {
+      "trackRef": "s_sc_drop_3",
+      "fileRel": "stems/s_sc_drop_3.wav",
+      "startQn": 144,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_06 groove"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 176,
+      "durationQn": 12,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 12,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 hold"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 188,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 1/8"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 188.5,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 2/8"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 189,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 3/8"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 189.5,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 4/8"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 190,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 5/8"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 190.5,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 6/8"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 191,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 7/8"
+    },
+    {
+      "trackRef": "s_sc_drop_0",
+      "fileRel": "stems/s_sc_drop_0.wav",
+      "startQn": 191.5,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 8/8"
+    },
+    {
+      "trackRef": "s_sc_drop_1",
+      "fileRel": "stems/s_sc_drop_1.wav",
+      "startQn": 176,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 hold"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 176,
+      "durationQn": 12,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 12,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 hold"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 188,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 1/8"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 188.5,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 2/8"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 189,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 3/8"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 189.5,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 4/8"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 190,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 5/8"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 190.5,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 6/8"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 191,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 7/8"
+    },
+    {
+      "trackRef": "s_sc_drop_2",
+      "fileRel": "stems/s_sc_drop_2.wav",
+      "startQn": 191.5,
+      "durationQn": 0.5,
+      "looped": false,
+      "startMarkerQn": 12,
+      "endMarkerQn": 12.5,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 fill 8/8"
+    },
+    {
+      "trackRef": "s_sc_drop_3",
+      "fileRel": "stems/s_sc_drop_3.wav",
+      "startQn": 176,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 out"
+    },
+    {
+      "trackRef": "s_sc_verse_1",
+      "fileRel": "stems/s_sc_verse_1.wav",
+      "startQn": 176,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 in"
+    },
+    {
+      "trackRef": "s_sc_verse_3",
+      "fileRel": "stems/s_sc_verse_3.wav",
+      "startQn": 176,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_07 in"
+    },
+    {
+      "trackRef": "s_sc_verse_1",
+      "fileRel": "stems/s_sc_verse_1.wav",
+      "startQn": 192,
+      "durationQn": 16,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_08 breakdown"
+    },
+    {
+      "trackRef": "s_sc_verse_3",
+      "fileRel": "stems/s_sc_verse_3.wav",
+      "startQn": 192,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_08 breakdown"
+    },
+    {
+      "trackRef": "s_sc_verse_3",
+      "fileRel": "stems/s_sc_verse_3.wav",
+      "startQn": 224,
+      "durationQn": 32,
+      "looped": true,
+      "startMarkerQn": 0,
+      "endMarkerQn": 16,
+      "loopStartQn": 0,
+      "loopEndQn": 16,
+      "label": "blk_09 outro"
+    },
+    {
+      "trackRef": "master",
+      "fileRel": "master/master.m4a",
+      "startQn": 0,
+      "durationQn": 256,
+      "looped": false,
+      "startMarkerQn": 0,
+      "endMarkerQn": 256,
+      "loopStartQn": 0,
+      "loopEndQn": 256,
+      "label": "reference mix (muted)"
+    }
+  ],
+  "cuePoints": [
+    {
+      "timeQn": 0,
+      "name": "INTRO"
+    },
+    {
+      "timeQn": 32,
+      "name": "VERSE"
+    },
+    {
+      "timeQn": 64,
+      "name": "BUILD"
+    },
+    {
+      "timeQn": 96,
+      "name": "sc_ver→sc_dro"
+    },
+    {
+      "timeQn": 112,
+      "name": "DROP"
+    },
+    {
+      "timeQn": 144,
+      "name": "GROOVE"
+    },
+    {
+      "timeQn": 176,
+      "name": "sc_dro→sc_ver"
+    },
+    {
+      "timeQn": 192,
+      "name": "BREAKDOWN"
+    },
+    {
+      "timeQn": 224,
+      "name": "OUTRO"
+    }
+  ],
+  "totalQn": 256,
+  "warnings": [
+    "Live's fader curve is approximated below 0 dB — check levels against the reference track",
+    "Layer fades are not representable in Live clips — drag Live clip fades where marked",
+    "Blend crossfades are not representable in Live clips — the seam plays both layers at full level; drag Live clip fades to taste",
+    "Stutter fills keep their timing but lose the crescendo and de-click ramps",
+    "3 audio treatment(s) (fill_roll16, fill_roll8, impact_hit) live only in the reference mix — the clean stems play straight through at bar(s) 29, 43, 44; see renderedOnly in arrangement.json"
+  ],
+  "renderedOnly": [
+    {
+      "blockId": "blk_05",
+      "label": "DROP",
+      "kind": "impact_hit",
+      "stemRef": "s_sc_drop_3",
+      "barStart": 29,
+      "barEnd": 29
+    },
+    {
+      "blockId": "blk_06",
+      "label": "GROOVE",
+      "kind": "fill_roll8",
+      "stemRef": "s_sc_drop_0",
+      "barStart": 43,
+      "barEnd": 43
+    },
+    {
+      "blockId": "blk_06",
+      "label": "GROOVE",
+      "kind": "fill_roll16",
+      "stemRef": "s_sc_drop_0",
+      "barStart": 44,
+      "barEnd": 44
+    }
+  ]
+}

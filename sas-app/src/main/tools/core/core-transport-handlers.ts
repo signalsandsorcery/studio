@@ -1,0 +1,1279 @@
+/**
+ * S-522 (D-403 parity first): the agent tools of the arrangement transport, its export, the test tone and the output
+ * pair, on a project of the Rust core (sas-engine-core `parity-1` 01e82e6 + `parity-2` 3e6c031). They run INSTEAD of
+ * the legacy handlers (which drive the app's arrangement runtime, a music-DB view of the arrangement) when a core
+ * project is open; the core plans the project's ONE arrangement from its own document
+ * (core-arrangement-transport.ts).
+ *
+ * What the core does not do yet is said in the result, in the core's own words where it refuses:
+ *   - (S-642: the core loops any range, a later start included, and keeps the loop across a reopen, in beats, since
+ *     sas-engine-core l2-package f08ef08 (S-632, KI-9 / KI-10 closed); an older core's `UNSUPPORTED` is shown in its
+ *     own words);
+ *   - a test tone longer than 30 s, or one that `dsl_stop` stops (KI-5: the preview player plays it);
+ *   - routing to any output but its one pair (`UNSUPPORTED`), any device read on a real device until T5
+ *     (`NOT_AVAILABLE`);
+ *   - the export's Ableton hand-off (J10: the mix, the panel stems and the editable stems render on the core, and the
+ *     master is `sas-audio-tool master` on that mix, app-side, as on the legacy engine).
+ * There is no arrange mode on the core: the arrangement is cued when it plays (or a loop is set, or
+ * `arrangement_start` renders its stems).
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import type { OperationResult } from '../../../shared/types/tool-registry.types';
+import type { Remediation } from '../../../shared/types/tool-result';
+import { makeDomainEvent, type DomainEvent } from '../../../shared/types/domain-events';
+import { mkRemediation, engineFailureRemediation } from '../../services/next-steps-engine';
+import { startAsyncJob } from '../../services/async-job-helper';
+import { isHandoffBusy } from '../../../audio-engine/engine-busy';
+import { handoffBusyRemediation } from '../lib/play-takeover-remediation';
+import { isPlayCancelled, playCancelledRemediation, PLAY_CANCELLED, PLAY_CANCELLED_MESSAGE } from '../../services/play-cancelled';
+import { corePackageWriteRefusal } from '../../services/core-package-guard';
+import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, trialRenderFolderRefusal } from '../../services/trial-core-guards';
+import { findTrackBySelector } from '../lib/prerequisites';
+import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
+import { findCoreTrack, type CoreDocument } from '../../services/core-document';
+import {
+  parseMeter,
+  stempackRoleOfBus,
+  stempackRoleOfLayer,
+  stempackTimeline,
+  stempackTitleOf,
+  writeStempack,
+  type StempackTimelineInput,
+} from '../../services/arranger/stempack-export';
+import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, type CoreNoticeNames } from '../../services/core-playback-notices';
+import { defaultSlotName } from '../lib/resolver-source';
+import { activeCoreDocument } from '../../services/core-document-runtime';
+import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
+import {
+  cancelCoreRender,
+  coreArrangementPlay,
+  coreArrangementPosition,
+  coreArrangementSeek,
+  coreSeekRollIn,
+  coreArrangementSetHearWithout,
+  coreArrangementSetLoop,
+  coreArrangementState,
+  coreArrangementStop,
+  coreArrangementTarget,
+  coreSetOutputDevice,
+  coreSetTrackOutput,
+  coreStemCounts,
+  coreTransportEngine,
+  cueCoreArrangement,
+  layersNeedingStems,
+  renderCoreStems,
+  runCoreRender,
+  runningCoreRenderJobId,
+  type CoreArrangementState,
+  type CoreArrangementTarget,
+  type CoreStemRenderOutcome,
+  type CoreTransportResult,
+} from '../../services/core-arrangement-transport';
+
+export type CoreTransportToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
+
+type Failure = { ok: false; errorCode: string; error: string; retryable: boolean; details?: unknown };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Refusals
+// ---------------------------------------------------------------------------------------------------------------
+
+/** What the core's arrangement codes mean for the caller (the legacy tools' categories, S-176/S-333/S-468). */
+function remediationFor(code: string, reason: string, retryable: boolean): Remediation {
+  switch (code) {
+    case 'ARRANGEMENT_EMPTY':
+    case 'NO_ARRANGEMENT':
+      return mkRemediation('unsupported_value', {
+        reason,
+        fix: 'Run arrangement_start first (it makes the arrangement and renders its layer stems).',
+        cli: 'sas run arrangement_start',
+        mcp: { tool: 'arrangement_start', args: {} },
+      });
+    case 'ARRANGEMENT_AT_END':
+      return mkRemediation('unsupported_value', { reason, fix: 'Move the playhead back (arrangement_seek) or loop from the start.' });
+    case 'RENDER_IN_PROGRESS':
+    case 'ARRANGEMENT_RENDER_LOCKED':
+      return mkRemediation('render_in_progress', { reason, retryable: true });
+    case 'UNSUPPORTED':
+    case 'NOT_AVAILABLE':
+    case 'METHOD_NOT_FOUND':
+      return mkRemediation('engine_feature_unavailable', { reason, retryable: false });
+    case 'INVALID_PARAMS':
+    case 'DEVICE_NOT_FOUND':
+      return mkRemediation('validation_failed', { reason, retryable: false });
+    case 'PROJECT_NOT_LOADED':
+      return mkRemediation('no_project_bound', { reason, retryable: true });
+    // S-761 (core S-716): a held play cancelled (a change, a Stop, another play, a render lock): never an engine
+    // failure, and never an automatic retry (red team F3)
+    case PLAY_CANCELLED:
+      return playCancelledRemediation(reason);
+    default:
+      return retryable ? mkRemediation('engine_unreachable', { reason, retryable: true }) : mkRemediation('unknown', { reason });
+  }
+}
+
+function refuse(action: string, code: string, message: string, retryable = false, extra: Record<string, unknown> = {}): OperationResult {
+  return {
+    success: false,
+    action,
+    message,
+    error: code,
+    remediation: remediationFor(code, message, retryable),
+    changes: { coreErrorCode: code, ...extra },
+  };
+}
+
+/** A core refusal in the core's own words (a KI note appended where one names it). */
+function coreRefusal(action: string, f: Failure, note?: string): OperationResult {
+  // S-675 (core S-672 / S-673, KI-75): a play that met a playback handoff under way: retry in a moment (not a plugin).
+  if (isHandoffBusy(f)) {
+    const remediation = handoffBusyRemediation();
+    return { ...refuse(action, f.errorCode, remediation.reason, true, { why: 'handoff' }), remediation };
+  }
+  // S-761 (core S-716): a held play cancelled: plain words; the core's own message (which names the cause) is kept
+  // beside them. The remediation never asks for an automatic retry (red team F3).
+  if (isPlayCancelled(f)) return refuse(action, PLAY_CANCELLED, PLAY_CANCELLED_MESSAGE, false, { cancelled: true, coreMessage: f.error });
+  return refuse(action, f.errorCode, note ? `${f.error} (${note})` : f.error, f.retryable);
+}
+
+function invalid(action: string, message: string): OperationResult {
+  return refuse(action, 'INVALID_PARAMS', message);
+}
+
+function targetOr(action: string): { ok: true; t: CoreArrangementTarget } | { ok: false; fail: OperationResult } {
+  const r = coreArrangementTarget();
+  if (r.ok) return { ok: true, t: r.target };
+  if (r.absence === 'not-loaded') return { ok: false, fail: refuse(action, 'PROJECT_NOT_LOADED', r.error, true) };
+  if (r.absence === 'none') return { ok: false, fail: refuse(action, 'NO_ARRANGEMENT', r.error) };
+  return { ok: false, fail: refuse(action, r.absence === 'unreadable' ? 'ENGINE_ERROR' : 'NO_ARRANGEMENT', r.error, r.absence === 'unreadable') };
+}
+
+function transportEvent(projectId: string, arrangementId: string | null, action: 'start' | 'play' | 'stop' | 'seek' | 'loop', positionSeconds?: number): DomainEvent[] {
+  return [makeDomainEvent('arrangement:transport', { projectId, arrangementId, action, ...(positionSeconds !== undefined ? { positionSeconds } : {}) })];
+}
+
+/** The cued state of the project's arrangement: cued now when the core holds another (or none). */
+async function cuedState(t: CoreArrangementTarget): Promise<CoreTransportResult<CoreArrangementState>> {
+  const s = await coreArrangementState();
+  if (!s.ok) return s;
+  if (s.data.built && s.data.arrangementId === t.arrangementId) return s;
+  return cueCoreArrangement(t.arrangementId);
+}
+
+/** Frames per quarter note at the project tempo (the core's one bpm) and the plan's rate. */
+function framesPerBeat(doc: CoreDocument, s: CoreArrangementState): number {
+  return (s.sampleRate * 60) / Math.max(1e-9, doc.project.tempo);
+}
+
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+function silentWarning(s: CoreArrangementState): string[] {
+  const c = coreStemCounts(s);
+  const out = c.missing > 0 ? [`${c.missing} layer(s) have no stem yet and are silent: arrangement_start renders them.`] : [];
+  // S-719 (D-499): the bus effects the arrangement does not play, in the words of the UI's notice.
+  const fx = s.busFx.length > 0 ? arrangementBusFxBanner(s.busFx, heldNoticeNames()) : null;
+  if (fx) out.push(fx.message);
+  return out;
+}
+
+/** The open document's names for a warning (null: no document held). */
+function heldNoticeNames(): CoreNoticeNames | null {
+  const a = activeCoreDocument();
+  return a ? noticeNamesOf(a.doc.project, (slot) => defaultSlotName(slot)) : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// arrangement_start: make (KI-7) + render and register the stems (D9)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface CoreStemsReport {
+  rendered: number;
+  failed: Array<{ trackId: string; sceneId: string; errorCode: string; error: string }>;
+  counts: ReturnType<typeof coreStemCounts>;
+  planId: string | null;
+  lengthSeconds: number;
+  /** r3 (red team S-5): cancelled between layers (the export's Cancel); the rest were not rendered. */
+  aborted?: boolean;
+  /** S-533 (D-425): the plugins this run's layer renders played bypassed (their replies' `pluginNotices`). */
+  pluginNotices: CoreStemRenderOutcome['pluginNotices'];
+}
+
+/**
+ * S-533 (D-425: the render names what it played bypassed): the warnings for a run's plugin notices, named from the
+ * document the job started with.
+ */
+function bypassedWarnings(doc: CoreDocument, notices: CoreStemsReport['pluginNotices']): string[] {
+  return notices.length === 0 ? [] : renderPluginWarnings(notices, noticeNamesOf(doc.project, (slot) => defaultSlotName(slot)));
+}
+
+/**
+ * Cue the arrangement, render and register every layer the cue reports missing or stale, cue again and count. Held
+ * under the app's render lock (`arrangement-prep`): the deck starts are refused meanwhile, and the lock's engine half
+ * (`arrangement.setRenderLock`) stops the arrangement while its stems render.
+ */
+export async function ensureCoreStems(
+  t: CoreArrangementTarget,
+  report?: (done: number, total: number) => void,
+  withLock: <T>(fn: () => Promise<T>) => Promise<T> = defaultLock,
+  signal?: AbortSignal
+): Promise<CoreTransportResult<CoreStemsReport>> {
+  const cued = await cueCoreArrangement(t.arrangementId);
+  if (!cued.ok) return cued;
+  const need = layersNeedingStems(cued.data);
+  let failed: CoreStemsReport['failed'] = [];
+  let rendered = 0;
+  let aborted = false;
+  let pluginNotices: CoreStemsReport['pluginNotices'] = [];
+  if (need.length > 0) {
+    const out = await withLock(() => renderCoreStems(need, { projectId: t.projectId, onProgress: report, ...(signal ? { signal } : {}) }));
+    rendered = out.registered.length;
+    failed = out.failed;
+    aborted = out.aborted === true;
+    pluginNotices = out.pluginNotices;
+  }
+  const after = need.length > 0 ? await cueCoreArrangement(t.arrangementId) : cued;
+  if (!after.ok) return after;
+  // The pane's lanes re-ask their waveforms when its stems change: every render that registered a stem says so.
+  if (rendered > 0) {
+    try {
+      const { pushCoreStemsChanged } = await import('../../services/core-arrangement-pane');
+      pushCoreStemsChanged(t.projectId, after.data);
+    } catch (err: unknown) {
+      console.warn(`[CoreTransport] the pane was not told its stems changed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return {
+    ok: true,
+    data: { rendered, failed, counts: coreStemCounts(after.data), planId: after.data.planId, lengthSeconds: after.data.lengthSeconds, pluginNotices, ...(aborted ? { aborted: true } : {}) },
+  };
+}
+
+async function defaultLock<T>(fn: () => Promise<T>): Promise<T> {
+  const { getTransitionRenderLock } = await import('../../services/transition-render-lock');
+  let lock: ReturnType<typeof getTransitionRenderLock> | null = null;
+  try {
+    lock = getTransitionRenderLock();
+  } catch {
+    lock = null; // not configured (a test, a headless start): render without the app's lock
+  }
+  return lock ? lock.withLock(() => fn(), { kind: 'arrangement-prep', silent: true }) : fn();
+}
+
+/** The stem part of `arrangement_start` on the core (after the arrangement exists), as the job's outcome. */
+export async function startCoreArrangementStems(
+  arrangementId: string,
+  created: boolean,
+  instanceCount: number,
+  reportProgress: (pct: number, message?: string) => void
+): Promise<{ ok: true; data: { changes: Record<string, unknown> } } | { ok: false; error: string; remediation?: Remediation }> {
+  const tgt = targetOr('arrangement_start');
+  if (!tgt.ok) return { ok: false, error: tgt.fail.message, remediation: tgt.fail.remediation };
+  reportProgress(5, 'Reading which layer stems are missing or out of date');
+  const r = await ensureCoreStems(tgt.t, (done, total) => reportProgress(5 + Math.round((90 * done) / Math.max(1, total)), `Rendering layer stems (${done}/${total})`));
+  if (!r.ok) return { ok: false, error: r.error, remediation: remediationFor(r.errorCode, r.error, r.retryable) };
+  const { counts } = r.data;
+  const warnings = [...r.data.failed.map((f) => `The stem of track ${f.trackId} was not rendered: ${f.error}`), ...bypassedWarnings(tgt.t.doc, r.data.pluginNotices)];
+  const bypassed = r.data.pluginNotices.map((n) => ({ sceneId: n.sceneId, trackId: n.trackId, slotId: n.slotId, code: n.code, reason: n.reason }));
+  // r2 (red team S-3): every stem it tried failed → the job fails, naming the first error; some → partial.
+  if (r.data.failed.length > 0 && r.data.rendered === 0) {
+    const first = r.data.failed[0];
+    const error = `No layer stem was rendered (${r.data.failed.length} failed); the arrangement would play silent. First: ${first.error} (${first.errorCode})`;
+    return { ok: false, error, remediation: remediationFor(first.errorCode, error, first.errorCode === 'VIEW_LAGGING' || first.errorCode === 'ENGINE_BUSY') };
+  }
+  const partial = r.data.failed.length > 0;
+  reportProgress(100, partial ? `Arrangement partly ready: ${r.data.failed.length} layer stem(s) failed and play silent` : `Arrangement ready: ${counts.fresh}/${counts.total} layer stem(s) up to date`);
+  return {
+    ok: true,
+    data: {
+      changes: {
+        arrangementId,
+        name: 'Arrangement',
+        created,
+        instanceCount,
+        planId: r.data.planId,
+        lengthSeconds: r.data.lengthSeconds,
+        stems: { total: counts.total, fresh: counts.fresh, stale: counts.stale, missing: counts.missing, rendering: 0, edgesPending: 0, treatmentsPending: 0, upToDate: counts.upToDate, rendered: r.data.rendered, served: true },
+        ...(partial ? { partial: true, failedLayers: r.data.failed.map((f) => ({ sceneId: f.sceneId, trackId: f.trackId, errorCode: f.errorCode, error: f.error })) } : {}),
+        ...(bypassed.length > 0 ? { bypassedPlugins: bypassed } : {}),
+        warnings,
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Transport
+// ---------------------------------------------------------------------------------------------------------------
+
+const play: CoreTransportToolHandler = async (params) => {
+  const action = 'arrangement_play';
+  const from = params.fromSeconds;
+  if (from !== undefined && (typeof from !== 'number' || !Number.isFinite(from) || from < 0)) return invalid(action, 'fromSeconds must be a number ≥ 0.');
+  const tgt = targetOr(action);
+  if (!tgt.ok) return tgt.fail;
+  const { t } = tgt;
+  // S-912 r2: an arrangement_start job still rendering the stems holds the render lock the core refuses play under;
+  // the play waits for it (an agent calling start then play gets the play, not ARRANGEMENT_RENDER_LOCKED).
+  const { waitForArrangementPrep } = await import('../../services/core-arrangement-ipc');
+  await waitForArrangementPrep(null);
+  const r = await coreArrangementPlay(t.arrangementId, typeof from === 'number' ? from : undefined);
+  if (!r.ok) return coreRefusal(action, r);
+  const s = await coreArrangementState();
+  const warnings = s.ok ? silentWarning(s.data) : [];
+  return {
+    success: true,
+    action,
+    message: `The arrangement is playing.${warnings.length > 0 ? ` ${warnings[0]}` : ''}`,
+    events: transportEvent(t.projectId, t.arrangementId, 'play'),
+    changes: {
+      playing: true,
+      alreadyPlaying: false,
+      arrangementId: t.arrangementId,
+      planId: s.ok ? s.data.planId : null,
+      positionSeconds: r.data.positionSeconds,
+      ...(warnings.length > 0 ? { warnings } : {}),
+    },
+    nextSteps: [{ description: 'Stop the arrangement', cli: 'sas run arrangement_stop', mcp: { tool: 'arrangement_stop', args: {} }, priority: 'secondary' }],
+  };
+};
+
+const stop: CoreTransportToolHandler = async (params) => {
+  const action = 'arrangement_stop';
+  const leave = params.leaveArrangeMode === true;
+  const r = await coreArrangementStop(params.returnToStart === true);
+  if (!r.ok) return coreRefusal(action, r);
+  const t = coreArrangementTarget();
+  return {
+    success: true,
+    action,
+    message: leave ? 'Stopped. (The Rust core has no arrange mode to leave: the composition plays again on its next Play.)' : 'Stopped.',
+    events: transportEvent(t.ok ? t.target.projectId : '', t.ok ? t.target.arrangementId : null, 'stop'),
+    changes: { playing: false, leftArrangeMode: leave, positionSeconds: r.data.positionSeconds },
+  };
+};
+
+/**
+ * S-593: "Hear without" (the arranger's scene-levels checkbox, `arrangement:setSceneGainsBypassed`): the core's
+ * session switch `arrangement.setHearWithout`. The arrangement plays without its scene gains and scene levels while
+ * on; the document, the scene levels and every render keep them. Not undoable and not persisted (the core resets it
+ * with the session), like the retired engine's in-memory switch.
+ */
+const setHearWithout: CoreTransportToolHandler = async (params) => {
+  const action = 'arrangement_set_hear_without';
+  if (typeof params.on !== 'boolean') return invalid(action, `on must be true or false — got ${String(params.on)}.`);
+  const r = await coreArrangementSetHearWithout(params.on);
+  if (!r.ok) return coreRefusal(action, r);
+  const on = r.data.hearWithout;
+  return {
+    success: true,
+    action,
+    message: on ? 'The arrangement plays without its scene levels (Hear without).' : 'The arrangement plays with its scene levels again.',
+    changes: { hearWithout: on },
+  };
+};
+
+const status: CoreTransportToolHandler = async () => {
+  const action = 'arrangement_status';
+  const tgt = coreArrangementTarget();
+  const s = await coreArrangementState();
+  if (!s.ok) return coreRefusal(action, s);
+  const mine = tgt.ok && s.data.built && s.data.arrangementId === tgt.target.arrangementId;
+  const pos = mine ? await coreArrangementPosition() : null;
+  const c = coreStemCounts(s.data);
+  const warnings: string[] = [];
+  if (!tgt.ok) warnings.push(tgt.error);
+  else if (!mine) warnings.push('The arrangement is not cued yet: arrangement_play (or arrangement_start) cues it; its stems are read then.');
+  else warnings.push(...silentWarning(s.data));
+  return {
+    success: true,
+    action,
+    message: mine ? (s.data.playing ? 'The arrangement is playing.' : 'The arrangement is cued and stopped.') : 'The arrangement is not cued.',
+    changes: {
+      arrangeMode: mine,
+      arrangement: tgt.ok ? { arrangementId: tgt.target.arrangementId, name: 'Arrangement', instanceCount: null, planId: mine ? s.data.planId : null } : null,
+      stems: mine
+        ? { total: c.total, fresh: c.fresh, stale: c.stale, missing: c.missing, rendering: 0, edgesPending: 0, treatmentsPending: 0, upToDate: c.upToDate }
+        : { total: 0, fresh: 0, stale: 0, missing: 0, rendering: 0, edgesPending: 0, treatmentsPending: 0, upToDate: false },
+      owner: s.data.owner,
+      playing: mine && s.data.playing,
+      playPending: false,
+      renderLock: s.data.renderLock,
+      position:
+        pos && pos.ok
+          ? { seconds: round3(pos.data.positionSeconds), lengthSeconds: round3(pos.data.lengthSeconds), bar: pos.data.bar, beat: pos.data.beat, instanceId: pos.data.instanceId, instanceLabel: null }
+          : null,
+      pendingRebuild: [],
+      newLayers: [],
+      warnings,
+    },
+  };
+};
+
+const seek: CoreTransportToolHandler = async (params) => {
+  const action = 'arrangement_seek';
+  const seconds = params.seconds;
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return invalid(action, 'seconds must be a number ≥ 0.');
+  const tgt = targetOr(action);
+  if (!tgt.ok) return tgt.fail;
+  const cued = await cuedState(tgt.t);
+  if (!cued.ok) return coreRefusal(action, cued);
+  const r = await coreArrangementSeek(seconds, { rollIn: coreSeekRollIn(cued.data) });
+  if (!r.ok) return coreRefusal(action, r);
+  return {
+    success: true,
+    action,
+    message: `The playhead is at ${round3(r.data.positionSeconds)} s.`,
+    events: transportEvent(tgt.t.projectId, tgt.t.arrangementId, 'seek', r.data.positionSeconds),
+    changes: { positionSeconds: r.data.positionSeconds },
+  };
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Loops (frames on the wire, beats in the tools)
+// ---------------------------------------------------------------------------------------------------------------
+
+function loopView(doc: CoreDocument, s: CoreArrangementState): Record<string, unknown> {
+  const fpb = framesPerBeat(doc, s);
+  const totalBeats = round3(s.lengthFrames / fpb);
+  const l = s.loopRange;
+  return {
+    loop: l ? { startBeat: round3(l.startFrame / fpb), endBeat: round3(l.endFrame / fpb), enabled: true } : null,
+    looping: l !== null,
+    wholeArrangement: l !== null && l.startFrame === 0 && l.endFrame === s.lengthFrames,
+    totalBeats,
+  };
+}
+
+const getLoop: CoreTransportToolHandler = async () => {
+  const action = 'arrangement_get_loop';
+  const tgt = targetOr(action);
+  if (!tgt.ok) return tgt.fail;
+  const s = await cuedState(tgt.t);
+  if (!s.ok) return coreRefusal(action, s);
+  const v = loopView(tgt.t.doc, s.data);
+  return { success: true, action, message: v.looping ? 'The arrangement loops.' : 'No loop is set.', changes: { ...v } };
+};
+
+async function applyLoop(action: string, t: CoreArrangementTarget, startBeat: number | null, endBeat: number | null, extra: Record<string, unknown> = {}): Promise<OperationResult> {
+  const s = await cuedState(t);
+  if (!s.ok) return coreRefusal(action, s);
+  const fpb = framesPerBeat(t.doc, s.data);
+  const range =
+    startBeat === null || endBeat === null
+      ? null
+      : { startFrame: Math.max(0, Math.round(startBeat * fpb)), endFrame: Math.min(s.data.lengthFrames, Math.round(endBeat * fpb)) };
+  if (range && range.endFrame <= range.startFrame) return invalid(action, 'The loop must end after it starts, inside the arrangement.');
+  const r = await coreArrangementSetLoop(t.arrangementId, range);
+  if (!r.ok) return coreRefusal(action, r);
+  const after = await coreArrangementState();
+  const view = after.ok ? loopView(t.doc, after.data) : { looping: r.data.looping };
+  return {
+    success: true,
+    action,
+    message: r.data.looping ? 'The arrangement loops.' : 'Looping is off.',
+    events: transportEvent(t.projectId, t.arrangementId, 'loop'),
+    changes: { ...view, ...extra },
+  };
+}
+
+const setLoop: CoreTransportToolHandler = async (params) => {
+  const action = 'arrangement_set_loop';
+  const tgt = targetOr(action);
+  if (!tgt.ok) return tgt.fail;
+  if (params.enabled === false) return applyLoop(action, tgt.t, null, null);
+  if (params.whole === true) return applyLoop(action, tgt.t, 0, Number.MAX_SAFE_INTEGER);
+  const span = await instanceSpan(action, params);
+  if (span && 'fail' in span) return span.fail;
+  if (span) return applyLoop(action, tgt.t, span.startBeat, span.endBeat, { instanceId: span.instanceId });
+  const a = params.startBeat;
+  const b = params.endBeat;
+  if (typeof a === 'number' && typeof b === 'number' && Number.isFinite(a) && Number.isFinite(b)) return applyLoop(action, tgt.t, a, b);
+  return invalid(action, 'Give startBeat + endBeat, a section (instanceId or index), whole=true, or enabled=false. (The Rust core keeps no loop markers to turn back on.)');
+};
+
+/** A section by `instanceId` or `index` (the arrangement's own instances, read from the core). */
+async function instanceSpan(
+  action: string,
+  params: Record<string, unknown>
+): Promise<{ instanceId: string; startBeat: number; endBeat: number } | { fail: OperationResult } | null> {
+  const byId = typeof params.instanceId === 'string' && params.instanceId !== '' ? params.instanceId : null;
+  const byIndex = typeof params.index === 'number' && Number.isInteger(params.index) ? params.index : null;
+  if (byId === null && byIndex === null) {
+    if (typeof params.instance === 'string' && params.instance !== '') {
+      return { fail: invalid(action, 'On a project made with the new engine pick the section by instanceId or index (arrangement_get lists them); names are not resolved here yet.') };
+    }
+    return null;
+  }
+  const read = await readCoreArrangement();
+  if (!read.ok) return { fail: refuse(action, read.errorCode, read.error) };
+  const inst = read.data.summary.instances.find((i) => (byId !== null ? i.instanceId === byId : i.index === byIndex));
+  if (!inst) return { fail: invalid(action, `No such section: ${byId ?? `index ${String(byIndex)}`}.`) };
+  const [num, den] = inst.meter.split('/').map((x) => Number(x));
+  const qnPerBar = Number.isFinite(num) && Number.isFinite(den) && den > 0 ? (num * 4) / den : 4;
+  return { instanceId: inst.instanceId, startBeat: inst.startQn, endBeat: inst.startQn + inst.lengthBars * qnPerBar };
+}
+
+const loopInstance: CoreTransportToolHandler = async (params) => {
+  const action = 'arrangement_loop_instance';
+  const tgt = targetOr(action);
+  if (!tgt.ok) return tgt.fail;
+  if (params.clear === true) return applyLoop(action, tgt.t, null, null, { instanceId: null });
+  const span = await instanceSpan(action, params);
+  if (!span) return invalid(action, 'Name the section (instanceId or index), or clear:true.');
+  if ('fail' in span) return span.fail;
+  return applyLoop(action, tgt.t, span.startBeat, span.endBeat, { instanceId: span.instanceId });
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// Export (Family B): the mix, the panel stems, the editable stems and the master (J10)
+// ---------------------------------------------------------------------------------------------------------------
+
+const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack']);
+
+/**
+ * S-877 (D-694 / D-698): what a stem package is made from that only the arrangement knows: its sections (instance ids,
+ * labels, bars, meters), the pickup and the tempo. A test seam; the default reads the open arrangement from the core.
+ */
+export interface CoreStempackSource {
+  timeline(t: CoreArrangementTarget): Promise<{ ok: true; data: StempackTimelineInput & { title: string } } | { ok: false; error: string }>;
+}
+
+const defaultStempackSource: CoreStempackSource = {
+  timeline: async (t) => {
+    const r = await readCoreArrangement();
+    if (!r.ok) return { ok: false, error: r.error };
+    if (r.data.arrangementId !== t.arrangementId) return { ok: false, error: 'The open arrangement changed while the export ran.' };
+    const { summary } = r.data;
+    return {
+      ok: true,
+      data: {
+        title: stempackTitleOf(summary.name, t.doc.project.name),
+        bpm: t.doc.project.tempo,
+        pickupBars: summary.pickupBars,
+        sections: summary.instances.map((i) => ({ instanceId: i.instanceId, label: i.label, lengthBars: i.lengthBars, meter: parseMeter(i.meter), sceneId: i.sceneId })),
+      },
+    };
+  },
+};
+let stempackSource: CoreStempackSource = defaultStempackSource;
+
+/** Test seam: replace where the stem package reads the arrangement's timeline (null restores the core read). */
+export function _setCoreStempackSourceForTests(s: CoreStempackSource | null): void {
+  stempackSource = s ?? defaultStempackSource;
+}
+
+/** S-877: the project's author for the package's `rights.owner` (`meta['app.author']`; no project carries one yet). */
+function projectAuthor(doc: CoreDocument): string | null {
+  const a = doc.project.meta['app.author'];
+  return typeof a === 'string' && a.trim() !== '' ? a.trim() : null;
+}
+
+/**
+ * J10: the master's tools, as the legacy export took them (audio-tool-master.ts; S-591C removed that export):
+ * `sas-audio-tool master` on the core's mix, resampled first by `convert` when a delivery rate differs. A test seam.
+ */
+export interface CoreExportMastering {
+  tool(): Promise<AudioToolCommand | null>;
+  master: typeof masterMix;
+  resample: typeof resampleFloat;
+}
+
+const defaultMastering: CoreExportMastering = {
+  tool: async (): Promise<AudioToolCommand | null> => {
+    try {
+      const { AudioToolInstallerService } = await import('../../services/audio-tool-installer');
+      const binary = AudioToolInstallerService.getBinaryPath();
+      return fs.existsSync(binary) ? { command: binary } : null;
+    } catch {
+      return null; // no install location here (no app paths): no audio tool
+    }
+  },
+  master: masterMix,
+  resample: resampleFloat,
+};
+let mastering: CoreExportMastering = defaultMastering;
+
+/** Test seam: replace the master's tools (null restores the bundled audio tool's). */
+export function _setCoreExportMasteringForTests(m: Partial<CoreExportMastering> | null): void {
+  mastering = m ? { ...defaultMastering, ...m } : defaultMastering;
+}
+
+/** J10: the master as asked (the legacy tool's preset, target, ceiling, bit depth and delivery rate). */
+interface CoreMasterSpec {
+  targetLufs: number;
+  ceilingDbtp: number;
+  presetLabel: string;
+  bitDepth: 16 | 24 | 32;
+  sampleRate: number | null;
+}
+
+/** The core export's master report (the legacy `ExportResult.master` shape). */
+type CoreMasterResult = MasterReport & { preset: string; resampled: null | { fromRate: number; toRate: number; resampler: string } };
+
+function wantedOutputs(params: Record<string, unknown>): Set<string> {
+  const out = new Set<string>(Array.isArray(params.outputs) ? params.outputs.filter((o): o is string => typeof o === 'string') : ['mix', 'master']);
+  for (const k of ['stems', 'editableStems', 'ableton', 'stempack'] as const) {
+    if (params[k] === true) out.add(k);
+    if (params[k] === false) out.delete(k);
+  }
+  return out;
+}
+
+function freeFolder(parent: string, base: string): string {
+  let dir = path.join(parent, base);
+  for (let n = 2; fs.existsSync(dir); n++) dir = path.join(parent, `${base} (${n})`);
+  return dir;
+}
+
+/**
+ * r3 (red team NIT-2): the export's file names in one folder. The mix's own name is taken first, so a panel or a
+ * track labelled "Mix" gets `<name> Mix 2.wav`, never the mix's path. Compared without case (APFS is case-insensitive
+ * by default: `Mix.wav` and `mix.wav` are one file).
+ */
+export function makeExportFileNamer(
+  folder: string,
+  name: string,
+  withMix: boolean,
+  safeName: (s: string) => string
+): { mixPath: string | null; fileOf: (label: string) => string } {
+  const used = new Set<string>();
+  const take = (base: string): string => {
+    used.add(base.toLowerCase());
+    return path.join(folder, `${base}.wav`);
+  };
+  const mixPath = withMix ? take(safeName(`${name} Mix`)) : null;
+  const fileOf = (label: string): string => {
+    let base = safeName(`${name} ${label}`);
+    for (let n = 2; used.has(base.toLowerCase()); n++) base = safeName(`${name} ${label} ${n}`);
+    return take(base);
+  };
+  return { mixPath, fileOf };
+}
+
+/**
+ * r3 (red team S-4, S-5): the core export in flight, set SYNCHRONOUSLY when an export is accepted (before any await),
+ * so a second export started in the same tick is refused; cleared only by that export's own end. `abort` is the
+ * Cancel button's lever for every phase: between the layer stems (no `renderStart` follows) and during the render
+ * (the core job is cancelled).
+ */
+interface CoreExportRun {
+  jobId: string | null;
+  renderJobId: string | null;
+  abort: AbortController;
+  /** S-877 F6: what the export is doing now (the cancel reply names it). */
+  phase: CoreExportPhase;
+}
+
+/**
+ * S-877 F6: the export's phases: the layer stems, waiting for the cued stems to load (F1), the render, the master,
+ * and the stem package's encode (resample + FLAC) and package (check, hash, manifest) steps.
+ */
+export type CoreExportPhase = 'stems' | 'loading' | 'render' | 'master' | 'encode' | 'package';
+
+const CANCEL_WORDS: Record<CoreExportPhase, string> = {
+  stems: 'the job ends as soon as the current layer stem stops',
+  loading: 'the job ends now (it was waiting for the arrangement\'s stems to load; no render had started)',
+  render: 'the job ends as soon as the render stops',
+  master: 'the job ends as soon as mastering stops',
+  encode: 'the job ends as soon as the stem package\'s current file stops encoding',
+  package: 'the job ends as soon as the stem package\'s current step stops',
+};
+
+/** S-877 F1: how long the export waits for the cued arrangement's stems to load before it refuses. */
+export const CORE_EXPORT_PENDING_WAIT_MS = 30_000;
+
+let activeCoreExport: CoreExportRun | null = null;
+
+/** The running core export's job id (the Export dialog re-attaches to it), or null. */
+export function runningCoreExportJobId(): string | null {
+  return activeCoreExport?.jobId ?? null;
+}
+
+/** Test seam: the render poll's period and deadline, and (S-877 F1) the stems-loading wait's bound (null: the defaults). */
+let exportTiming: { pollMs?: number; deadlineMs?: number; pendingWaitMs?: number } | null = null;
+export function _setCoreExportTimingForTests(t: { pollMs?: number; deadlineMs?: number; pendingWaitMs?: number } | null): void {
+  exportTiming = t;
+}
+
+const CANCELLED_STEMS = 'CANCELLED: the export was cancelled while the layer stems rendered; nothing was exported (the stems rendered so far are kept).';
+const CANCELLED_RENDER = 'CANCELLED: the export was cancelled; nothing was exported.';
+
+const exportTool: CoreTransportToolHandler = async (params) => {
+  const action = 'arrangement_export';
+  const tgt = targetOr(action);
+  if (!tgt.ok) return tgt.fail;
+  const { t } = tgt;
+  const wanted = wantedOutputs(params);
+  const doing = [...wanted].filter((k) => CORE_EXPORT_KINDS.has(k));
+  const notDone = [...wanted].filter((k) => !CORE_EXPORT_KINDS.has(k));
+  if (doing.length === 0) {
+    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems and the stem package; ${notDone.join(', ')} ${notDone.length === 1 ? 'is' : 'are'} not served yet.`);
+  }
+  if (activeCoreExport !== null || runningCoreRenderJobId() !== null) {
+    const running = activeCoreExport?.jobId ?? null;
+    return refuse(action, 'EXPORT_RUNNING', `An export is already rendering${running ? ` (job ${running})` : ''}; wait for it or cancel it.`, true, running ? { jobId: running } : {});
+  }
+  // r3 (S-4): taken before the first await; every return below that does not start the job gives it back.
+  const run: CoreExportRun = { jobId: null, renderJobId: null, abort: new AbortController(), phase: 'stems' };
+  activeCoreExport = run;
+  const release = (): void => {
+    if (activeCoreExport === run) activeCoreExport = null;
+  };
+  try {
+    const tail = typeof params.tail === 'string' && params.tail !== 'auto' ? Number(params.tail) : NaN;
+    const tailSeconds = Number.isFinite(tail) && tail >= 0 && tail <= 30 ? tail : 0;
+    // S-711 r2 (red team HIGH): a trial run checks the folder BEFORE any filesystem effect (no stems, no folder): only
+    // the scratch root of render mode (or a folder its guard made); the default folder (the real ~/Music) is refused.
+    const given = typeof params.path === 'string' && params.path !== '' ? params.path : null;
+    const trial = trialAllowlistActive();
+    if (trial) {
+      const why = given === null ? { refused: 'the default export folder is refused in a trial run; pass path = SAS_TRIAL_RENDER_OUT' } : trialRenderFolderRefusal(given);
+      if (why === null || 'refused' in why) {
+        release();
+        return refuse(action, 'TRIAL_METHOD_REFUSED', `The export is refused for this trial run: ${why && 'refused' in why ? why.refused : 'the trial guard is not configured'}`);
+      }
+    }
+    const { defaultExportFolder } = await import('../../services/arranger/arrangement-export-folder');
+    const { safeName, stamp, catalogLabels } = await import('../../services/arranger/arrangement-export-plan');
+    const parent = given ?? defaultExportFolder();
+    if (!path.isAbsolute(parent)) {
+      release();
+      return invalid(action, 'path must be an absolute folder.');
+    }
+    // r2 (red team S-1, BLOCKING): never into the open package (realpath-compared), whichever door called: the
+    // registry checks the tool's `path` too, the dialog door (`arrangement:export`) reaches only this check.
+    const inside = corePackageWriteRefusal(action, { path: parent });
+    if (inside) {
+      release();
+      return inside;
+    }
+    // J10: the master's options as the legacy tool reads them (the same words for a bad preset, target or rate), and the
+    // audio tool it needs, both before anything renders (after the slot is taken, r3 S-4, and after the folder guards).
+    let masterSpec: CoreMasterSpec | null = null;
+    let tool: AudioToolCommand | null = null;
+    if (doing.includes('master')) {
+      const { parseExportParams } = await import('../arrangement-export-tools');
+      const { resolveMaster } = await import('../../services/arranger/arrangement-export-plan');
+      const parsed = parseExportParams({ ...params, outputs: [...wanted] }, path.sep);
+      if (!parsed.ok) {
+        release();
+        return invalid(action, parsed.message);
+      }
+      masterSpec = { ...resolveMaster(parsed.options), bitDepth: parsed.options.masterBitDepth, sampleRate: parsed.options.sampleRate ?? null };
+      tool = await mastering.tool();
+      if (!tool) {
+        release();
+        return refuse(action, 'AUDIO_TOOL_MISSING', 'sas-audio-tool is not installed: restart S&S, then export again (or export without the master).');
+      }
+    }
+    const name = safeName(typeof params.name === 'string' && params.name.trim() !== '' ? params.name : `${t.doc.project.name || 'Project'} Bounce`);
+    const renderStale = params.renderStale !== false;
+    const signal = run.abort.signal;
+
+    const started = startAsyncJob<{ success?: false; action?: string; error?: string; changes: Record<string, unknown> }>(
+      { toolName: action, metadata: { projectId: t.projectId }, etaSeconds: { min: 5, max: 900 }, blockingDownstream: [], resultLabel: 'export' },
+      async (reportProgress) => {
+        try {
+          // S-877 F6: with a stem package the package phase gets a real share of the bar (render ≤ 60, package 62-99)
+          const wantsPack = doing.includes('stempack');
+          const P = wantsPack
+            ? { stems: [2, 20], render: [20, 60], resample: 60, master: 61, pack: [62, 99] }
+            : { stems: [2, 40], render: [45, 95], resample: 96, master: 97, pack: [98, 99] };
+          const span = (r: number[], f: number): number => r[0] + Math.round((r[1] - r[0]) * Math.max(0, Math.min(1, f)));
+          reportProgress(P.stems[0], 'Checking the layer stems');
+          const stems = renderStale
+            ? await ensureCoreStems(t, (d, n) => reportProgress(span(P.stems, d / Math.max(1, n)), `Rendering layer stems (${d}/${n})`), defaultLock, signal)
+            : null;
+          // r3 (S-5): a Cancel during the stems phase ends the job here: no renderStart, no folder.
+          if (signal.aborted) return { ok: false, error: CANCELLED_STEMS };
+          if (stems && !stems.ok) return { ok: false, error: stems.error, remediation: remediationFor(stems.errorCode, stems.error, stems.retryable) };
+          const s = await cueCoreArrangement(t.arrangementId);
+          if (!s.ok) return { ok: false, error: s.error, remediation: remediationFor(s.errorCode, s.error, s.retryable) };
+          const need = layersNeedingStems(s.data);
+          if (!renderStale && need.length > 0) {
+            return { ok: false, error: `STEMS_STALE: ${need.length} layer stem(s) are missing or out of date (${need.map((n) => n.trackId).join(', ')}).` };
+          }
+          // r2 (red team S-2): a layer whose stem failed (or is still missing) would bounce silent: the export fails and
+          // names them, as the legacy export does; nothing is written.
+          if (need.length > 0) {
+            const why = stems && stems.ok ? stems.data.failed.map((f) => `${f.trackId}: ${f.error}`) : [];
+            const list = why.length > 0 ? why.join('; ') : need.map((n) => n.trackId).join(', ');
+            return {
+              ok: false,
+              error: `STEMS_FAILED: ${need.length} layer stem(s) could not be rendered, so the export would be missing them (${list}). Fix them, or run arrangement_start, then export again.`,
+            };
+          }
+          // S-877: the stem package's timeline is read before anything is written (a failure leaves no folder).
+          let packTimeline: (StempackTimelineInput & { title: string }) | null = null;
+          if (wantsPack) {
+            const tl = await stempackSource.timeline(t);
+            if (!tl.ok) return { ok: false, error: `STEMPACK_FAILED: ${tl.error} Nothing was exported.` };
+            try {
+              stempackTimeline(tl.data); // refuses what the format cannot carry, before the render
+            } catch (err: unknown) {
+              return { ok: false, error: `STEMPACK_FAILED: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
+            }
+            packTimeline = tl.data;
+          }
+          // r2 (S-1): the folder is made only now, re-checked against the package open now.
+          const insideNow = corePackageWriteRefusal(action, { path: parent });
+          if (insideNow) return { ok: false, error: insideNow.message, remediation: insideNow.remediation };
+          if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
+          const labels = catalogLabels(coreSceneCatalog(t.doc.project), 'Arrangement');
+          const folder = freeFolder(parent, `${name} ${stamp(new Date())}`);
+          let madeReal: string | null = null;
+          if (trial) {
+            // S-711 r2: re-checked now, made by the guard (one level, never recursive), remembered for renderStart
+            try {
+              madeReal = trialMakeRenderFolder(folder);
+            } catch (err: unknown) {
+              return { ok: false, error: `TRIAL_METHOD_REFUSED: ${err instanceof Error ? err.message : String(err)}` };
+            }
+          } else {
+            fs.mkdirSync(folder, { recursive: true });
+          }
+          // S-844: cleanup must still name the fresh directory this job made, never a replacement/symlink.
+          const folderReal = fs.realpathSync(folder);
+          const folderIdentity = fs.lstatSync(folderReal);
+          const ownsFolder = (): boolean => {
+            try {
+              const now = fs.lstatSync(folder);
+              return now.isDirectory() && !now.isSymbolicLink() && fs.realpathSync(folder) === folderReal &&
+                now.dev === folderIdentity.dev && now.ino === folderIdentity.ino;
+            } catch { return false; }
+          };
+          // S-877: `transient` outputs are the stem package's sources the user did not ask for as files (removed after).
+          const outputs: Array<{ path: string; busKeys?: string[]; trackKeys?: string[]; preBus?: true; kind: string; label: string; transient?: true }> = [];
+          // J10: the master is made from the mix, so the mix renders whenever a master is asked for (and is removed
+          // afterwards when it was not asked for itself), as on the legacy engine.
+          // S-877: the stem package is made from the mix (its fallback) and the panel stems (they sum to the mix).
+          const names = makeExportFileNamer(folder, name, doing.includes('mix') || masterSpec !== null || wantsPack, safeName);
+          if (names.mixPath) outputs.push({ path: names.mixPath, kind: 'mix', label: 'Mix' });
+          if (doing.includes('stems') || wantsPack) {
+            const transient = doing.includes('stems') ? {} : { transient: true as const };
+            const busKeys = [...new Set(s.data.tracks.map((x) => x.busKey).filter((k): k is string => k !== null))];
+            for (const busKey of busKeys) {
+              const panel = busKey.slice(busKey.indexOf('|') + 1);
+              const label = labels.panelLabel(panel);
+              outputs.push({ path: names.fileOf(label), busKeys: [busKey], kind: 'stem', label, ...transient });
+            }
+            for (const tr of s.data.tracks.filter((x) => x.busKey === null)) {
+              const label = labels.trackLabel(tr.trackKey);
+              outputs.push({ path: names.fileOf(label), trackKeys: [tr.trackKey], kind: 'stem', label, ...transient });
+            }
+          }
+          // J10: editable stems, the legacy export's: each BUSSED layer alone, before its bus (fader and pan, no bus FX;
+          // the core's `preBus`). An unbussed layer's stem already is one, so it gets none.
+          if (doing.includes('editableStems')) {
+            for (const tr of s.data.tracks.filter((x) => x.busKey !== null)) {
+              const label = labels.trackLabel(tr.trackKey);
+              outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], preBus: true, kind: 'editable', label });
+            }
+          }
+          const masterPath = masterSpec
+            ? names.fileOf(`Master (${masterSpec.presetLabel} ${masterSpec.targetLufs} LUFS, ${masterSpec.bitDepth === 32 ? '32f' : `${masterSpec.bitDepth}-bit`}${masterSpec.sampleRate ? `, ${masterSpec.sampleRate / 1000} kHz` : ''})`)
+            : null;
+          reportProgress(P.render[0], `Rendering ${outputs.length} file(s)`);
+          run.phase = 'render';
+          const done = await runCoreRender(
+            {
+              outputs: outputs.map((o) => ({ path: o.path, ...(o.busKeys ? { busKeys: o.busKeys } : {}), ...(o.trackKeys ? { trackKeys: o.trackKeys } : {}), ...(o.preBus ? { preBus: true } : {}) })),
+              bitDepth: 32,
+              tailSeconds,
+            },
+            {
+              onProgress: (p) => reportProgress(span(P.render, p), 'Rendering'),
+              onStarted: (jobId) => {
+                run.renderJobId = jobId;
+                run.phase = 'render';
+              },
+              // S-877 F1: a cue whose stems are still loading is waited out (bounded, cancel ends it)
+              onPending: () => {
+                run.phase = 'loading';
+                reportProgress(P.render[0], 'Waiting for the arrangement\'s stems to load');
+              },
+              pendingWaitMs: exportTiming?.pendingWaitMs ?? CORE_EXPORT_PENDING_WAIT_MS,
+              signal,
+              ...(exportTiming?.pollMs !== undefined ? { pollMs: exportTiming.pollMs } : {}),
+              ...(exportTiming?.deadlineMs !== undefined ? { deadlineMs: exportTiming.deadlineMs } : {}),
+            }
+          );
+          // r2 (red team S-6): a render that did not finish leaves no partial folder (made fresh above, so it is ours).
+          const discard = (): void => {
+            if (!ownsFolder()) return;
+            // S-711 r3: a trial run removes only the folder its guard made (recorded real path, dev:ino checked)
+            if (madeReal !== null) {
+              trialRemoveRenderFolder(madeReal);
+              return;
+            }
+            try {
+              fs.rmSync(folder, { recursive: true, force: true });
+            } catch {
+              // best effort: the error below still says what happened
+            }
+          };
+          if (!done.ok) {
+            if (done.errorCode === 'REPLY_SHAPE') {
+              const error = `${done.error} The export folder was preserved for recovery; completed outputs could not be verified.`;
+              return { ok: false, error, data: { success: false, action, error, changes: { recoveryFolder: folder, receiptsVerified: false, folderOwnershipVerified: ownsFolder() } } };
+            }
+            discard();
+            if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
+            return { ok: false, error: done.error, remediation: remediationFor(done.errorCode, done.error, done.retryable) };
+          }
+          // Results are the core's successful write receipts, not attempted outputs. Match exact planned paths.
+          const planned = new Map(outputs.map((o) => [path.resolve(o.path), o]));
+          const completed = new Set<string>();
+          const validReceipts = ownsFolder() && done.data.results.every((f) => {
+            const file = path.resolve(f.outputPath);
+            if (!path.isAbsolute(f.outputPath) || !planned.has(file) || path.dirname(file) !== path.resolve(folder) || completed.has(file)) return false;
+            completed.add(file);
+            // Every receipt, including full success, must name a real regular file in this owned folder.
+            try { const stat = fs.lstatSync(file); return stat.isFile() && !stat.isSymbolicLink() && path.dirname(fs.realpathSync(file)) === folderReal; }
+            catch { return false; }
+          });
+          if (!validReceipts || (done.data.status === 'done' && completed.size !== planned.size)) {
+            const error = 'REPLY_SHAPE: render completion receipts do not verify this export. The folder was preserved for recovery; no outputs are reported as completed.';
+            return { ok: false, error, data: { success: false, action, error, changes: { recoveryFolder: folder, receiptsVerified: false, folderOwnershipVerified: ownsFolder() } } };
+          }
+          if (done.data.status !== 'done' && completed.size === 0) {
+            discard();
+            if (signal.aborted || done.data.status === 'cancelled') return { ok: false, error: CANCELLED_RENDER };
+            const why = done.data.error ?? done.data.status;
+            return { ok: false, error: `The render ${done.data.status}: ${why}${done.data.errorCode ? ` (${done.data.errorCode})` : ''}` };
+          }
+          // The core's Temp guard removes incomplete .tmp.<pid>.<job> files. Also discard only this job's
+          // unreceipted planned files and their temp siblings if an abnormal terminal exit left one behind.
+          const cleanupWarnings: string[] = [];
+          try {
+            if (done.data.status !== 'done' && ownsFolder()) {
+              for (const output of outputs.filter((o) => !completed.has(path.resolve(o.path)))) {
+                for (const name of fs.readdirSync(folder)) {
+                  const base = path.basename(output.path);
+                  if (name !== base && !(name.startsWith(`${base}.tmp.`) && /^[0-9]+[.][0-9]+$/.test(name.slice(base.length + 5)))) continue;
+                  const file = path.join(folder, name);
+                  if (!ownsFolder()) break;
+                  const stat = fs.lstatSync(file);
+                  if (stat.isFile() || stat.isSymbolicLink()) fs.unlinkSync(file);
+                }
+              }
+            }
+          } catch (error: unknown) {
+            cleanupWarnings.push(`Some incomplete export artifacts could not be removed: ${error instanceof Error ? error.message : String(error)}`);
+          }
+          // S-877 F6: a stem package's files carry no bit depth / rate when they are not audio (the manifest)
+          const files: Array<{ kind: string; label: string; path: string; bitDepth: number | null; sampleRate: number | null; peakDbfs: number | null }> = done.data.results.map((f) => ({
+            kind: planned.get(path.resolve(f.outputPath))?.kind ?? 'stem',
+            label: planned.get(path.resolve(f.outputPath))?.label ?? path.basename(f.outputPath),
+            path: f.outputPath,
+            bitDepth: f.bitDepth,
+            sampleRate: f.sampleRate,
+            peakDbfs: f.peakDb,
+          }));
+          if (done.data.status !== 'done') reportProgress(100, `Kept ${files.length} file(s)`);
+          const warnings = [
+            ...(notDone.length > 0 ? [`Not written on the Rust core yet: ${notDone.join(', ')}.`] : []),
+            // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
+            ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
+            ...renderPluginWarnings(done.data.pluginNotices, noticeNamesOf(t.doc.project, (slot) => defaultSlotName(slot))),
+            ...cleanupWarnings,
+          ];
+          if (done.data.status !== 'done') {
+            const error = `The render ${done.data.status}: ${done.data.error ?? done.data.status}. Kept ${files.length} completed file(s).`;
+            return { ok: false, error, data: { success: false, action, error, changes: { folder, files, warnings, pluginNotices: done.data.pluginNotices, partial: true, status: done.data.status } } };
+          }
+          // J10: the master, `sas-audio-tool master` on the mix just rendered (resampled first for another delivery rate);
+          // a failed or cancelled master fails the export and leaves no folder, as on the legacy engine.
+          let master: CoreMasterResult | null = null;
+          if (masterSpec && tool && masterPath && names.mixPath) {
+            if (signal.aborted) {
+              discard();
+              return { ok: false, error: CANCELLED_RENDER };
+            }
+            const mixRate = files.find((f) => f.kind === 'mix')?.sampleRate ?? s.data.sampleRate;
+            let input = names.mixPath;
+            let resampled: CoreMasterResult['resampled'] = null;
+            try {
+              if (masterSpec.sampleRate !== null && masterSpec.sampleRate !== mixRate) {
+                run.phase = 'master';
+                reportProgress(P.resample, `Resampling the Mix to ${masterSpec.sampleRate} Hz`);
+                input = path.join(folder, `.mix-${masterSpec.sampleRate}.wav`);
+                await mastering.resample(tool, names.mixPath, input, masterSpec.sampleRate, signal);
+                resampled = { fromRate: mixRate, toRate: masterSpec.sampleRate, resampler: `${RESAMPLER.library} ${RESAMPLER.converter} — ${RESAMPLER.description}` };
+              }
+              run.phase = 'master';
+              reportProgress(P.master, `Mastering (${masterSpec.presetLabel}: ${masterSpec.targetLufs} LUFS, ${masterSpec.ceilingDbtp} dBTP)`);
+              const report = await mastering.master(tool, { input, output: masterPath, targetLufs: masterSpec.targetLufs, ceilingDbtp: masterSpec.ceilingDbtp, bitDepth: masterSpec.bitDepth }, signal);
+              master = { ...report, preset: masterSpec.presetLabel, resampled };
+              for (const w of report.warnings) warnings.push(`${w.code}: ${w.message}`);
+            } catch (err: unknown) {
+              discard();
+              if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
+              return { ok: false, error: `MASTER_FAILED: ${err instanceof Error ? err.message : String(err)}; nothing was exported.` };
+            } finally {
+              if (input !== names.mixPath) fs.rmSync(input, { force: true });
+            }
+            files.push({ kind: 'master', label: 'Master', path: masterPath, bitDepth: masterSpec.bitDepth, sampleRate: master.output.sampleRate || (masterSpec.sampleRate ?? mixRate), peakDbfs: master.output.samplePeakDbfs ?? 0 });
+          }
+          // S-877: the stem package, from the mix and the panel stems just rendered; a failed or cancelled package
+          // fails the export and leaves no folder, as the master does.
+          let stempack: Record<string, unknown> | null = null;
+          if (wantsPack && packTimeline && names.mixPath) {
+            if (signal.aborted) {
+              discard();
+              return { ok: false, error: CANCELLED_RENDER };
+            }
+            const catalog = coreSceneCatalog(t.doc.project);
+            const layerOf = new Map(catalog.tracks.map((x) => [String(x.id), x]));
+            const { scoreRoleOf } = await import('../../services/arranger/arrangement-export-score');
+            const roleOfKey = (trackKey: string): { trackId: string; role: string | null; panelId: string | null } => {
+              const trackId = trackKey.slice(trackKey.indexOf('|') + 1);
+              const c = layerOf.get(trackId);
+              return { trackId, role: scoreRoleOf(c?.role ?? null), panelId: c?.panelId ?? null };
+            };
+            const sceneName = new Map(catalog.scenes.map((x) => [String(x.id), x.name]));
+            const packStems = outputs.filter((o) => o.kind === 'stem').map((o) => {
+              if (o.busKeys) {
+                const busKey = o.busKeys[0];
+                const panel = busKey.slice(busKey.indexOf('|') + 1);
+                const layers = s.data.tracks.filter((x) => x.busKey === busKey).map((x) => roleOfKey(x.trackKey));
+                // F5: the bus's scene tells two buses of one panel apart ("Drums (Verse)")
+                const sceneOfBus = busKey.includes('|') ? (sceneName.get(busKey.slice(0, busKey.indexOf('|'))) ?? null) : null;
+                return { wavPath: o.path, label: o.label, scene: sceneOfBus, role: stempackRoleOfBus(layers.map((l) => l.role), panel), sas: { busKey, panelId: panel, layers: layers.map((l) => ({ trackId: l.trackId, role: l.role })) } };
+              }
+              const l = roleOfKey(o.trackKeys?.[0] ?? '');
+              return { wavPath: o.path, label: o.label, role: stempackRoleOfLayer(l.role, l.panelId), sas: { trackKey: o.trackKeys?.[0] ?? null, panelId: l.panelId, layers: [{ trackId: l.trackId, role: l.role }] } };
+            });
+            let packTool: AudioToolCommand | null = tool;
+            run.phase = 'package';
+            try {
+              const pack = await writeStempack({
+                folder: path.join(folder, `${name} stempack`),
+                title: packTimeline.title,
+                mixWav: names.mixPath,
+                stems: packStems,
+                timeline: packTimeline,
+                owner: projectAuthor(t.doc),
+                sas: { projectId: t.projectId, arrangementId: t.arrangementId },
+                resample: async (input, output, rate, sig) => {
+                  packTool = packTool ?? (await mastering.tool());
+                  if (!packTool) throw new Error('AUDIO_TOOL_MISSING: sas-audio-tool is not installed, so the render cannot be resampled to 48 kHz; restart S&S, then export again.');
+                  await mastering.resample(packTool, input, output, rate, sig);
+                },
+                signal,
+                onProgress: (f, what, phase) => {
+                  run.phase = phase;
+                  reportProgress(span(P.pack, f), what);
+                },
+              });
+              warnings.push(...pack.warnings);
+              // F6: the package's files are the export's files too (the manifest, every stem, the fallback mix)
+              for (const f of pack.files) files.push(f);
+              stempack = {
+                folder: pack.folder,
+                manifestPath: pack.manifestPath,
+                schema: pack.manifest.schema,
+                formatVersion: pack.manifest.formatVersion,
+                frames: pack.frames,
+                sampleRate: pack.manifest.timeline.sampleRate,
+                tailFrames: pack.manifest.timeline.tailFrames,
+                sourceSampleRate: pack.sourceSampleRate,
+                resampled: pack.resampled,
+                nullTest: pack.nullTest,
+                sections: pack.manifest.sections.length,
+                stems: pack.manifest.stems.map((x) => ({ id: x.id, label: x.label, role: x.role, channels: x.channels, gainDb: x.gainDb, file: x.source.file })),
+              };
+            } catch (err: unknown) {
+              discard();
+              if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
+              return { ok: false, error: `STEMPACK_FAILED: ${err instanceof Error ? err.message : String(err)}; nothing was exported.` };
+            }
+            // the package's sources the user did not ask for as files
+            for (const o of outputs.filter((x) => x.transient)) {
+              fs.rmSync(o.path, { force: true });
+              const at = files.findIndex((f) => path.resolve(f.path) === path.resolve(o.path));
+              if (at >= 0) files.splice(at, 1);
+            }
+          }
+          // The mix stays only when it was asked for (the master or the stem package needed it).
+          if (!doing.includes('mix') && names.mixPath) {
+            fs.rmSync(names.mixPath, { force: true });
+            const at = files.findIndex((f) => f.kind === 'mix');
+            if (at >= 0) files.splice(at, 1);
+          }
+          reportProgress(100, `Exported ${files.length} file(s)`);
+          return {
+            ok: true,
+            data: {
+              changes: {
+                folder,
+                files,
+                pluginNotices: done.data.pluginNotices,
+                lengthSeconds: s.data.lengthSeconds,
+                sampleRate: s.data.sampleRate,
+                master,
+                stempack,
+                nullTest: null,
+                monoContent: null,
+                abletonBundle: null,
+                metadataPath: null,
+                notDone,
+                warnings,
+              },
+            },
+          };
+        } finally {
+          release();
+        }
+      }
+    );
+    const jobId = typeof started.changes?.jobId === 'string' ? started.changes.jobId : null;
+    if (!started.success || jobId === null) release();
+    else run.jobId = jobId;
+    return started;
+  } catch (err: unknown) {
+    release();
+    throw err;
+  }
+};
+
+/**
+ * r3 (red team S-5): Cancel reaches every phase. It aborts the running export (between layer stems: no render
+ * starts; during the render: the core job is cancelled); the job then ends failed with `CANCELLED: ...`, as the
+ * legacy export's does, and its folder is removed.
+ */
+const exportCancel: CoreTransportToolHandler = async (params) => {
+  const action = 'arrangement_export_cancel';
+  const asked = typeof params.jobId === 'string' && params.jobId !== '' ? params.jobId : null;
+  const run = activeCoreExport;
+  if (run !== null) {
+    if (asked !== null && run.jobId !== null && asked !== run.jobId) {
+      return refuse(action, 'EXPORT_NOT_RUNNING', `No running export has job id ${asked} (the running one is ${run.jobId}).`, false, { cancelled: false });
+    }
+    const already = run.abort.signal.aborted;
+    run.abort.abort();
+    return {
+      success: true,
+      action,
+      message: already ? `The export is already being cancelled (${run.phase}).` : `Cancelling the export (${run.phase}): ${CANCEL_WORDS[run.phase]}.`,
+      changes: { cancelled: true, phase: run.phase, ...(run.jobId ? { jobId: run.jobId } : {}), ...(run.renderJobId ? { renderJobId: run.renderJobId } : {}) },
+    };
+  }
+  // A render this app waits on outside an export (none today): cancel it on the core.
+  const running = runningCoreRenderJobId();
+  if (running === null) return { success: true, action, message: 'No export is rendering.', changes: { cancelled: false } };
+  const r = await cancelCoreRender(running);
+  if (!r.ok) return coreRefusal(action, r);
+  return { success: true, action, message: r.data.cancelling ? 'The export is being cancelled.' : 'The export had already finished.', changes: { cancelled: r.data.cancelling, renderJobId: running, ...(asked ? { jobId: asked } : {}) } };
+};
+
+// ---------------------------------------------------------------------------------------------------------------
+// The test tone and the output pair (Family E)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The legacy tool's bounds (audio-routing-tools.ts), matched. */
+const TONE_MIN = 20;
+const TONE_MAX = 20000;
+const TONE_DEFAULT = 440;
+const TONE_LEVEL = 0.5;
+
+const testTone: CoreTransportToolHandler = async (params) => {
+  const action = 'audio_test_tone';
+  const frequency = params.frequency === undefined ? TONE_DEFAULT : Number(params.frequency);
+  if (!Number.isFinite(frequency) || frequency < TONE_MIN || frequency > TONE_MAX) return invalid(action, `frequency must be ${TONE_MIN}-${TONE_MAX} Hz (got ${String(params.frequency)}).`);
+  const level = params.level === undefined ? TONE_LEVEL : Number(params.level);
+  if (!Number.isFinite(level) || level < 0 || level > 1) return invalid(action, `level must be 0..1 (got ${String(params.level)}).`);
+  let r: Awaited<ReturnType<Awaited<ReturnType<typeof coreTransportEngine>>['testTone']>>;
+  try {
+    r = await (await coreTransportEngine()).testTone(frequency, level);
+  } catch (err: unknown) {
+    return refuse(action, 'ENGINE_ERROR', err instanceof Error ? err.message : String(err));
+  }
+  if (!r.success) {
+    const code = r.errorCode ?? 'ENGINE_ERROR';
+    return { ...refuse(action, code, r.error ?? 'The engine did not start the test tone.', code === 'RENDER_IN_PROGRESS' || code.startsWith('ENGINE_BUSY')), remediation: engineFailureRemediation(r, { reason: r.error ?? 'The engine did not start the test tone.' }) };
+  }
+  return {
+    success: true,
+    action,
+    message: `Test tone playing at ${r.frequency ?? frequency} Hz, level ${r.level ?? level}. On the Rust core it plays for 30 seconds through the preview player and stops by itself (KI-5).`,
+    changes: { trackId: r.trackId ?? 'preview', frequency: r.frequency ?? frequency, level: r.level ?? level, durationSeconds: 30 },
+    events: [makeDomainEvent('transport:play', {})],
+  };
+};
+
+const listDevices: CoreTransportToolHandler = async () => {
+  const action = 'audio_list_devices';
+  try {
+    const r = await (await coreTransportEngine()).listAudioDevices();
+    if (!r.ok) return refuse(action, r.errorCode ?? 'ENGINE_ERROR', r.error ?? 'Failed to list audio devices');
+    return { success: true, action, message: 'Listed audio devices (the Rust core plays on one output pair).', changes: { devices: r.data ?? [] } };
+  } catch (err: unknown) {
+    return refuse(action, 'ENGINE_ERROR', err instanceof Error ? err.message : String(err));
+  }
+};
+
+const currentDevice: CoreTransportToolHandler = async () => {
+  const action = 'audio_get_current_device';
+  try {
+    const r = await (await coreTransportEngine()).getCurrentAudioDevice();
+    if (!r.ok) return refuse(action, r.errorCode ?? 'ENGINE_ERROR', r.error ?? 'Failed to get current device');
+    return { success: true, action, message: 'Read current audio device', changes: { device: r.data ?? null } };
+  } catch (err: unknown) {
+    return refuse(action, 'ENGINE_ERROR', err instanceof Error ? err.message : String(err));
+  }
+};
+
+const NOT_AVAILABLE_NOTE = 'on a real audio device the Rust core reads no output names yet (T5); the device is chosen when the engine starts';
+
+const setOutputDevice: CoreTransportToolHandler = async (params) => {
+  const action = 'audio_set_output_device';
+  const deviceId = typeof params.deviceId === 'string' ? params.deviceId : '';
+  if (deviceId === '') return invalid(action, 'deviceId is required: pass one of audio_list_devices.');
+  const r = await coreSetOutputDevice(deviceId);
+  if (!r.ok) return coreRefusal(action, r, r.errorCode === 'NOT_AVAILABLE' ? NOT_AVAILABLE_NOTE : r.errorCode === 'DEVICE_NOT_FOUND' ? 'the Rust core plays on the one output pair audio_list_devices lists' : undefined);
+  return { success: true, action, message: `Output is '${deviceId}' (the one pair the Rust core plays on).`, changes: { deviceId, switched: true, device: r.data.device ?? null } };
+};
+
+const trackSetOutput: CoreTransportToolHandler = async (params) => {
+  const action = 'track_set_output';
+  const deviceId = typeof params.deviceId === 'string' ? params.deviceId : '';
+  if (deviceId === '') return invalid(action, 'deviceId is required: pass one of audio_list_devices.');
+  const selector = typeof params.track === 'string' ? params.track : '';
+  if (selector === '') return invalid(action, 'a track selector is required');
+  const found = await findTrackBySelector(selector, action);
+  if (!found.ok) return found.errorResult;
+  const a = activeCoreDocument();
+  if (!a || !findCoreTrack(a.doc.project, found.trackId)) return refuse(action, 'TRACK_NOT_FOUND', `Track not found: ${selector}`);
+  const r = await coreSetTrackOutput(found.trackId, deviceId);
+  if (!r.ok) return coreRefusal(action, r, r.errorCode === 'NOT_AVAILABLE' ? NOT_AVAILABLE_NOTE : undefined);
+  return {
+    success: true,
+    action,
+    message: `'${found.trackName}' plays on '${deviceId}' (the one pair the Rust core plays on).`,
+    changes: { track: found.trackName, trackId: found.trackId, deviceId },
+    events: [makeDomainEvent('track:output-changed', { trackId: found.trackId, deviceId })],
+  };
+};
+
+export const CORE_TRANSPORT_TOOL_HANDLERS: Readonly<Record<string, CoreTransportToolHandler>> = {
+  arrangement_play: play,
+  arrangement_stop: stop,
+  arrangement_status: status,
+  arrangement_seek: seek,
+  arrangement_get_loop: getLoop,
+  arrangement_set_loop: setLoop,
+  arrangement_set_hear_without: setHearWithout,
+  arrangement_loop_instance: loopInstance,
+  arrangement_export: exportTool,
+  arrangement_export_cancel: exportCancel,
+  audio_test_tone: testTone,
+  audio_list_devices: listDevices,
+  audio_get_current_device: currentDevice,
+  audio_set_output_device: setOutputDevice,
+  track_set_output: trackSetOutput,
+};

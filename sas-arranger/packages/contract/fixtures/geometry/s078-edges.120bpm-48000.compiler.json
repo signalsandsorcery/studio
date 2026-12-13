@@ -1,0 +1,1122 @@
+{
+  "fixture": "s078-edges",
+  "bpm": 120,
+  "sample_rate": 48000,
+  "total_frames": 792000,
+  "blocks": [
+    {
+      "block_id": "blk_a",
+      "start_frame": 0,
+      "length_frames": 384000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 12000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 24000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 36000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 48000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 60000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 72000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 84000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 96000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 108000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 120000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 132000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 144000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 156000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 168000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 180000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 192000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 96000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 12000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 24000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 36000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 48000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 60000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 72000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 84000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 96000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 108000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 120000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 132000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 144000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 156000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 168000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 180000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 192000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 192000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 288000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 0.794328,
+          "envelope": [
+            {
+              "frame": 144000,
+              "gain": 1.0
+            },
+            {
+              "frame": 159000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 174000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 189000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 204000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 219000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 234000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 249000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 264000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 279000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 294000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 309000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 324000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 339000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 354000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 369000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 192000,
+          "gain": 0.794328,
+          "envelope": [
+            {
+              "frame": 144000,
+              "gain": 1.0
+            },
+            {
+              "frame": 159000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 174000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 189000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 204000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 219000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 234000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 249000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 264000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 279000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 294000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 309000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 324000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 339000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 354000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 369000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 96000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 96000,
+              "gain": 0.0
+            },
+            {
+              "frame": 99000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 102000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 105000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 108000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 111000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 114000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 117000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 120000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 123000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 126000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 129000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 132000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 135000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 138000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 141000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 144000,
+              "gain": 1.0
+            },
+            {
+              "frame": 153000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 162000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 171000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 180000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 189000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 198000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 207000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 216000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 225000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 234000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 243000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 252000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 261000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 270000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 279000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 192000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 144000,
+              "gain": 1.0
+            },
+            {
+              "frame": 153000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 162000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 171000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 180000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 189000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 198000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 207000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 216000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 225000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 234000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 243000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 252000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 261000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 270000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 279000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 288000,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "blk_b",
+      "start_frame": 384000,
+      "length_frames": 192000,
+      "inputs": [
+        {
+          "kind": "blend",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 96000,
+          "gain": 0.69375,
+          "envelope": [
+            {
+              "frame": 96000,
+              "gain": 0.0
+            },
+            {
+              "frame": 96240,
+              "gain": 1.0
+            },
+            {
+              "frame": 107760,
+              "gain": 1.0
+            },
+            {
+              "frame": 108000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 108000,
+          "gain": 0.7375,
+          "envelope": [
+            {
+              "frame": 108000,
+              "gain": 0.0
+            },
+            {
+              "frame": 108240,
+              "gain": 1.0
+            },
+            {
+              "frame": 119760,
+              "gain": 1.0
+            },
+            {
+              "frame": 120000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 120000,
+          "gain": 0.78125,
+          "envelope": [
+            {
+              "frame": 120000,
+              "gain": 0.0
+            },
+            {
+              "frame": 120240,
+              "gain": 1.0
+            },
+            {
+              "frame": 131760,
+              "gain": 1.0
+            },
+            {
+              "frame": 132000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 132000,
+          "gain": 0.825,
+          "envelope": [
+            {
+              "frame": 132000,
+              "gain": 0.0
+            },
+            {
+              "frame": 132240,
+              "gain": 1.0
+            },
+            {
+              "frame": 143760,
+              "gain": 1.0
+            },
+            {
+              "frame": 144000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 144000,
+          "gain": 0.86875,
+          "envelope": [
+            {
+              "frame": 144000,
+              "gain": 0.0
+            },
+            {
+              "frame": 144240,
+              "gain": 1.0
+            },
+            {
+              "frame": 155760,
+              "gain": 1.0
+            },
+            {
+              "frame": 156000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 156000,
+          "gain": 0.9125,
+          "envelope": [
+            {
+              "frame": 156000,
+              "gain": 0.0
+            },
+            {
+              "frame": 156240,
+              "gain": 1.0
+            },
+            {
+              "frame": 167760,
+              "gain": 1.0
+            },
+            {
+              "frame": 168000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 168000,
+          "gain": 0.95625,
+          "envelope": [
+            {
+              "frame": 168000,
+              "gain": 0.0
+            },
+            {
+              "frame": 168240,
+              "gain": 1.0
+            },
+            {
+              "frame": 179760,
+              "gain": 1.0
+            },
+            {
+              "frame": 180000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "fill",
+          "stem_ref": "kick",
+          "start_beat": 0.0,
+          "duration_beats": 0.5,
+          "offset_frames": 180000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 180000,
+              "gain": 0.0
+            },
+            {
+              "frame": 180240,
+              "gain": 1.0
+            },
+            {
+              "frame": 191760,
+              "gain": 1.0
+            },
+            {
+              "frame": 192000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "blend",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "blend",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": 2.0,
+          "offset_frames": 96000,
+          "gain": 1.0
+        },
+        {
+          "kind": "blend",
+          "stem_ref": "pad",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 0.794328,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 1.0
+            },
+            {
+              "frame": 12000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 24000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 36000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 48000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 60000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 72000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 84000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 96000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 108000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 120000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 132000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 144000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 156000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 168000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 180000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 192000,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "blk_c",
+      "start_frame": 576000,
+      "length_frames": 216000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 10500,
+              "gain": 0.098017
+            },
+            {
+              "frame": 21000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 31500,
+              "gain": 0.290285
+            },
+            {
+              "frame": 42000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 52500,
+              "gain": 0.471397
+            },
+            {
+              "frame": 63000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 73500,
+              "gain": 0.634393
+            },
+            {
+              "frame": 84000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 94500,
+              "gain": 0.77301
+            },
+            {
+              "frame": 105000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 115500,
+              "gain": 0.881921
+            },
+            {
+              "frame": 126000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 136500,
+              "gain": 0.95694
+            },
+            {
+              "frame": 147000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 157500,
+              "gain": 0.995185
+            },
+            {
+              "frame": 168000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 72000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 10500,
+              "gain": 0.098017
+            },
+            {
+              "frame": 21000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 31500,
+              "gain": 0.290285
+            },
+            {
+              "frame": 42000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 52500,
+              "gain": 0.471397
+            },
+            {
+              "frame": 63000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 73500,
+              "gain": 0.634393
+            },
+            {
+              "frame": 84000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 94500,
+              "gain": 0.77301
+            },
+            {
+              "frame": 105000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 115500,
+              "gain": 0.881921
+            },
+            {
+              "frame": 126000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 136500,
+              "gain": 0.95694
+            },
+            {
+              "frame": 147000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 157500,
+              "gain": 0.995185
+            },
+            {
+              "frame": 168000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "hat",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 144000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 10500,
+              "gain": 0.098017
+            },
+            {
+              "frame": 21000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 31500,
+              "gain": 0.290285
+            },
+            {
+              "frame": 42000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 52500,
+              "gain": 0.471397
+            },
+            {
+              "frame": 63000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 73500,
+              "gain": 0.634393
+            },
+            {
+              "frame": 84000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 94500,
+              "gain": 0.77301
+            },
+            {
+              "frame": 105000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 115500,
+              "gain": 0.881921
+            },
+            {
+              "frame": 126000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 136500,
+              "gain": 0.95694
+            },
+            {
+              "frame": 147000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 157500,
+              "gain": 0.995185
+            },
+            {
+              "frame": 168000,
+              "gain": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

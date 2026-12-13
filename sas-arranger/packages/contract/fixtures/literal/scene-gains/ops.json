@@ -1,0 +1,113 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-scene-gains",
+    "projectId": "proj-literal",
+    "name": "scene-gains"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-scene-gains:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-scene-gains:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-scene-gains:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-scene-gains:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-scene-gains:i3",
+    "orderKey": "a2",
+    "newVariant": {
+      "variantId": "arr-scene-gains:v3",
+      "sceneId": "sc_c",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_layer_gain",
+    "variantId": "arr-scene-gains:v1",
+    "trackId": "t_a_bass",
+    "gainDb": 1.5
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-scene-gains:v1",
+    "trackId": "t_a_kick",
+    "treatment": {
+      "id": "fill",
+      "type": "fill_roll8",
+      "bar": 4
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-scene-gains:v2",
+    "trackId": "t_a_kick",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_gain",
+    "variantId": "arr-scene-gains:v2",
+    "trackId": "t_b_chords",
+    "gainDb": -3
+  },
+  {
+    "op": "set_scene_gain",
+    "sceneId": "sc_a",
+    "gain": {
+      "gainDb": 2,
+      "source": "kick-match",
+      "match": {
+        "basis": "kick",
+        "measuredLufs": -14,
+        "targetLufs": -12,
+        "confidence": 0.9,
+        "headroomDb": 5,
+        "inputs": "kp1:a",
+        "analysis": "kp-1",
+        "at": "2026-10-06T12:00:00Z"
+      }
+    }
+  },
+  {
+    "op": "set_scene_gain",
+    "sceneId": "sc_b",
+    "gain": {
+      "gainDb": -3.5,
+      "source": "kick-match",
+      "match": {
+        "basis": "kick",
+        "measuredLufs": -8.5,
+        "targetLufs": -12,
+        "confidence": 0.95,
+        "headroomDb": 0.5,
+        "inputs": "kp1:b",
+        "analysis": "kp-1",
+        "at": "2026-10-06T12:00:00Z"
+      }
+    }
+  },
+  {
+    "op": "set_scene_gain",
+    "sceneId": "sc_c",
+    "gain": {
+      "gainDb": 1.2,
+      "source": "manual"
+    }
+  }
+]

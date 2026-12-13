@@ -1,0 +1,823 @@
+/**
+ * User-sample tools (Phase 5) — agent twins of the `user-samples:*` IPC
+ * handlers (src/main/handlers/user-samples.ts). The user imports their OWN
+ * sample packs into the drum / instrument plugins, strictly separated from
+ * stock content under `<userData>/user-samples/`.
+ *
+ * Each tool reuses the exact service calls the IPC handlers make
+ * (UserSampleImportService / UserSampleLibraryService /
+ * UserSampleUsageService / PackDownloadService, all lazy-imported), so both
+ * surfaces run the identical flow. Like the handlers, none of these gate on
+ * a bound project — the user-sample library is project-independent.
+ *
+ * Consent: `user_sample_scan` reads an ARBITRARY user folder and
+ * `user_sample_import` copies files from it, so both go through
+ * `requireConsent()` first (same discipline as the fs_* capability tools).
+ * The list / usage / remove / disable tools operate purely inside the app's
+ * own library dirs and mirror the consent-free handlers; remove + disable
+ * are `irreversible: true` instead, so agent calls hit the approval gate.
+ */
+
+import path from 'path';
+import os from 'os';
+import type {
+  OperationResult,
+  ToolDefinition,
+} from '../../shared/types/tool-registry.types';
+import { makeDomainEvent } from '../../shared/types/domain-events';
+import { requireConsent } from '../services/agent-consent';
+import { mkRemediation, remediationToSuggestion } from '../services/next-steps-engine';
+import {
+  USER_SAMPLE_KINDS,
+  type UserSampleKind,
+} from '../../shared/constants/user-sample-import';
+import type { UserSampleImportCommit } from '../../shared/types/user-samples.types';
+
+/** Expand `~` and resolve to an absolute path (mirrors fs-tools). */
+function resolvePath(p: string): string {
+  if (!p || typeof p !== 'string') return p;
+  if (p === '~') return os.homedir();
+  if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2));
+  return path.resolve(p);
+}
+
+function consentDenied(action: string, details: Record<string, unknown>): OperationResult {
+  return {
+    success: false,
+    action,
+    message: `User denied consent for ${action}`,
+    error: 'consent_denied',
+    changes: details,
+    suggestion:
+      'The user clicked Cancel on the consent dialog. Ask the user what they want to do instead, or try a less invasive approach.',
+  };
+}
+
+function isUserSampleKind(v: unknown): v is UserSampleKind {
+  return typeof v === 'string' && (USER_SAMPLE_KINDS as readonly string[]).includes(v);
+}
+
+function invalidKind(action: string, got: unknown): OperationResult {
+  const remediation = mkRemediation('unsupported_value', {
+    reason: `kind must be one of: ${USER_SAMPLE_KINDS.join(', ')} (got ${JSON.stringify(got)}).`,
+    fix: `Pass kind="drums" or kind="instruments".`,
+  });
+  return {
+    success: false,
+    action,
+    message: `Invalid kind ${JSON.stringify(got)}`,
+    error: 'unsupported_value',
+    remediation,
+    suggestion: remediationToSuggestion(remediation),
+    changes: { validKinds: [...USER_SAMPLE_KINDS] },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// user_sample_scan
+// ---------------------------------------------------------------------------
+
+export const user_sample_scan: ToolDefinition = {
+  name: 'user_sample_scan',
+  // S-392 (mgmt ruling): reads the user's files outside the project → the 'read_local' consent class.
+  consentClass: 'read_local',
+  scope: 'project',
+  deferLoading: true,
+  cli: {
+    command: 'user-samples scan',
+    examples: [
+      'sas run user_sample_scan -p sourcePath="~/Music/My Drum Pack" -p kind=drums',
+      'sas run user_sample_scan -p sourcePath=~/Downloads/keys-pack -p kind=instruments',
+    ],
+  },
+  description: `Scan a folder of the user's OWN samples for import into the drum or instrument library. Asks the user for consent (modal dialog) before reading anything — the folder is arbitrary user disk, outside the app sandbox. Read-only: nothing is copied until user_sample_import.
+
+WHEN TO USE: First step of "import my sample pack" — the scan groups WAV files by folder, suggests a role/category per folder, flags duplicates, and returns a scanId the import step references.
+WHEN NOT TO USE: To list ALREADY-imported packs, use user_sample_list. For the shared loop/sample library (not the drum/instrument plugins), use library_import_directory.
+INPUTS: sourcePath="~/Music/My Pack" (required — supports tilde). kind="drums"|"instruments" (required).
+OUTPUTS: success → { changes: { scanId, groups: [{sourceFolder, folderName, suggestedRole, fileCount, duplicateCount}], validTargets, totalImportableFiles, skipped, suggestedPackName } }. Only WAV files are importable (v1); skipped counts non-WAV audio. Failure → { error: 'consent_denied' } when the user cancels.
+NEXT: build folderRoles from groups (sourceFolder → a role from validTargets; leave a folder out to skip it) and call user_sample_import with the scanId.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      sourcePath: {
+        type: 'string',
+        description: 'Folder to scan. Supports ~ for home dir.',
+      },
+      kind: {
+        type: 'string',
+        enum: [...USER_SAMPLE_KINDS],
+        description: 'Which library the pack targets: "drums" or "instruments".',
+      },
+    },
+    required: ['sourcePath', 'kind'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_scan';
+    const rawPath = params.sourcePath;
+    if (!rawPath || typeof rawPath !== 'string') {
+      return {
+        success: false,
+        action,
+        message: 'user_sample_scan requires a string sourcePath',
+        error: 'missing_sourcePath',
+      };
+    }
+    if (!isUserSampleKind(params.kind)) return invalidKind(action, params.kind);
+    const kind = params.kind;
+    const resolved = resolvePath(rawPath);
+
+    const { approved } = await requireConsent({
+      action: 'Scan folder for samples',
+      reason:
+        'The chat-plugin agent wants to scan a folder on your machine for importable samples (read-only — nothing is copied yet).',
+      details: { path: resolved, kind },
+    });
+    if (!approved) return consentDenied(action, { path: resolved, kind });
+
+    try {
+      const { UserSampleImportService } = await import('../services/user-sample-import-service');
+      const result = await UserSampleImportService.scanSource(resolved, kind);
+      return {
+        success: true,
+        action,
+        message: `Scanned ${resolved}: ${result.totalImportableFiles} importable file(s) in ${result.groups.length} folder group(s)`,
+        changes: { ...result },
+        nextSteps: [
+          {
+            description:
+              'Import the scanned files as a new pack (map each sourceFolder to a role from validTargets)',
+            cli: `sas run user_sample_import -p scanId=${result.scanId} -p packName="${result.suggestedPackName}" -p folderRoles=<json>`,
+            mcp: {
+              tool: 'user_sample_import',
+              args: {
+                scanId: result.scanId,
+                packName: result.suggestedPackName,
+                folderRoles: {},
+              },
+            },
+            priority: 'primary',
+          },
+        ],
+      };
+    } catch (err) {
+      return {
+        success: false,
+        action,
+        message: `Failed to scan ${resolved}`,
+        error: err instanceof Error ? err.message : String(err),
+        suggestion:
+          'Check the path exists, is a directory, and the app has permission to read it.',
+      };
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// user_sample_import
+// ---------------------------------------------------------------------------
+
+export const user_sample_import: ToolDefinition = {
+  name: 'user_sample_import',
+  // S-392 (mgmt ruling): reads the user's files outside the project → the 'read_local' consent class.
+  consentClass: 'read_local',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['pack:installed'],
+  cli: {
+    command: 'user-samples import',
+    examples: [
+      'sas run user_sample_import -p scanId=<id> -p packName="My Pack" -p folderRoles=\'{"Kicks":"kick"}\'',
+    ],
+  },
+  description: `Commit a reviewed scan into a new user sample pack: copies the mapped WAV files into the app's user-samples library. Asks the user for consent before copying. NOT irreversible — user_sample_remove deletes the pack again.
+
+WHEN TO USE: After user_sample_scan, once folderRoles maps each source folder to a target role/category. This is the "Import" button of the wizard.
+WHEN NOT TO USE: Without a prior scan — the scanId references a main-process scan cache (bounded; a stale scanId fails with "Scan expired", just re-run user_sample_scan).
+INPUTS: scanId (required — from user_sample_scan). packName (required — display name for the new pack). folderRoles (required object — sourceFolder → role, using values from the scan's validTargets; omit a folder to skip it). skipDuplicates=true (optional — drop files whose md5 already exists in an imported pack). analyzePitch=false (optional, instruments only — estimate root notes via detect-key for files that don't reveal one).
+OUTPUTS: success → { changes: { packId, slug, displayName, importedFiles, skippedDuplicates } } and a pack:installed event. Failure → { error: 'consent_denied' } when the user cancels, or the service error (e.g. scan expired, nothing mapped).`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      scanId: { type: 'string', description: 'Scan id returned by user_sample_scan.' },
+      packName: { type: 'string', description: 'Display name for the new pack.' },
+      folderRoles: {
+        type: 'object',
+        description:
+          'Map of sourceFolder (from the scan\'s groups) → target role/category (from the scan\'s validTargets). Folders not listed are skipped.',
+      },
+      skipDuplicates: {
+        type: 'boolean',
+        description: 'Drop files whose md5 already exists in an imported pack. Default true.',
+      },
+      analyzePitch: {
+        type: 'boolean',
+        description:
+          'Instruments only — run bounded pitch detection for files whose root note is unknown. Default false.',
+      },
+    },
+    required: ['scanId', 'packName', 'folderRoles'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_import';
+    const scanId = typeof params.scanId === 'string' ? params.scanId : '';
+    const packName = typeof params.packName === 'string' ? params.packName : '';
+    const folderRoles = params.folderRoles;
+
+    const isRoleMap = (v: unknown): v is Record<string, string> =>
+      typeof v === 'object' &&
+      v !== null &&
+      !Array.isArray(v) &&
+      Object.values(v as Record<string, unknown>).every((r) => typeof r === 'string');
+
+    if (!scanId || !packName || !isRoleMap(folderRoles) || Object.keys(folderRoles).length === 0) {
+      const remediation = mkRemediation('validation_failed', {
+        reason:
+          'user_sample_import needs scanId + packName + a non-empty folderRoles map (sourceFolder → role).',
+        fix: 'Run user_sample_scan first, then map each returned group.sourceFolder to a role from validTargets.',
+        cli: 'sas run user_sample_scan -p sourcePath=<folder> -p kind=drums',
+        mcp: { tool: 'user_sample_scan', args: { sourcePath: '<folder>', kind: 'drums' } },
+      });
+      return {
+        success: false,
+        action,
+        message: 'Missing or invalid scanId / packName / folderRoles',
+        error: 'validation_failed',
+        remediation,
+        suggestion: remediationToSuggestion(remediation),
+      };
+    }
+
+    const commit: UserSampleImportCommit = {
+      scanId,
+      packName,
+      folderRoles,
+      skipDuplicates: params.skipDuplicates !== false,
+      ...(typeof params.analyzePitch === 'boolean' ? { analyzePitch: params.analyzePitch } : {}),
+    };
+
+    const { approved } = await requireConsent({
+      action: 'Import samples into library',
+      reason:
+        "The chat-plugin agent wants to copy the scanned sample files into the app's user-samples library as a new pack.",
+      details: {
+        packName,
+        scanId,
+        mappedFolders: Object.keys(folderRoles).length,
+        skipDuplicates: commit.skipDuplicates,
+      },
+      destructive: true,
+    });
+    if (!approved) return consentDenied(action, { scanId, packName });
+
+    try {
+      const { UserSampleImportService } = await import('../services/user-sample-import-service');
+      const result = await UserSampleImportService.commitImport(commit);
+      if (!result.success || !result.packId) {
+        const expired = /scan expired/i.test(result.error ?? '');
+        return {
+          success: false,
+          action,
+          message: `Import failed: ${result.error ?? 'unknown error'}`,
+          error: result.error ?? 'Import failed',
+          suggestion: expired
+            ? 'The scan cache entry is gone. Re-run user_sample_scan on the same folder and retry with the fresh scanId.'
+            : 'Check the folderRoles map uses roles from the scan\'s validTargets and that at least one folder is mapped.',
+        };
+      }
+      return {
+        success: true,
+        action,
+        message: `Imported ${result.importedFiles ?? 0} file(s) as pack '${result.displayName ?? packName}'`,
+        changes: {
+          packId: result.packId,
+          slug: result.slug,
+          displayName: result.displayName,
+          importedFiles: result.importedFiles,
+          skippedDuplicates: result.skippedDuplicates,
+        },
+        events: [makeDomainEvent('pack:installed', { packId: result.packId })],
+        nextSteps: [
+          {
+            description: 'Confirm the pack is listed in the user-sample library',
+            cli: 'sas run user_sample_list',
+            mcp: { tool: 'user_sample_list', args: {} },
+            priority: 'primary',
+          },
+          {
+            description: 'Put one of the imported drum samples on a track',
+            cli: 'sas run dsl_set_drum_kit -p track=<selector> -p sample=<name>',
+            mcp: { tool: 'dsl_set_drum_kit', args: { track: '<selector>', sample: '<name>' } },
+            priority: 'secondary',
+          },
+        ],
+      };
+    } catch (err) {
+      return {
+        success: false,
+        action,
+        message: 'Import failed',
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// user_sample_list
+// ---------------------------------------------------------------------------
+
+export const user_sample_list: ToolDefinition = {
+  name: 'user_sample_list',
+  // Verified read-only (2026-08-14 handler audit): no local state mutation.
+  readOnly: true,
+  scope: 'project',
+  deferLoading: true,
+  cli: {
+    command: 'user-samples list',
+    examples: ['sas run user_sample_list', 'sas run user_sample_list -p kind=drums'],
+  },
+  description: `List the user's imported sample packs (drums and/or instruments) with their pack ids, on-disk roots, and file counts.
+
+WHEN TO USE: "what packs have I imported?", before user_sample_usage / user_sample_remove, or to confirm an import landed.
+WHEN NOT TO USE: For the shared loop/sample library, use search_samples. For stock/factory pack status, use pack_get_status.
+INPUTS: kind="drums"|"instruments" (optional — omit for both).
+OUTPUTS: success → { changes: { packs: [{packId, kind, displayName, rootPath, fileCount, totalBytes}], count } }.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      kind: {
+        type: 'string',
+        enum: [...USER_SAMPLE_KINDS],
+        description: 'Optional filter: "drums" or "instruments".',
+      },
+    },
+    required: [],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_list';
+    let kind: UserSampleKind | undefined;
+    if (params.kind !== undefined) {
+      if (!isUserSampleKind(params.kind)) return invalidKind(action, params.kind);
+      kind = params.kind;
+    }
+    try {
+      const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
+      const packs = await UserSampleLibraryService.listPacks(kind);
+      return {
+        success: true,
+        action,
+        message: `Found ${packs.length} imported pack(s)${kind ? ` (${kind})` : ''}`,
+        changes: { packs, count: packs.length },
+      };
+    } catch (err) {
+      return {
+        success: false,
+        action,
+        message: 'Failed to list imported packs',
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// user_sample_usage
+// ---------------------------------------------------------------------------
+
+export const user_sample_usage: ToolDefinition = {
+  name: 'user_sample_usage',
+  // Verified read-only (2026-08-14 handler audit): no local state mutation.
+  readOnly: true,
+  scope: 'project',
+  deferLoading: true,
+  cli: {
+    command: 'user-samples usage',
+    examples: ['sas run user_sample_usage -p packId=user-drums-my-pack'],
+  },
+  description: `Report where an imported pack is used: how many tracks (across ALL projects) reference it, and how many would fall silent if it were removed. Run this BEFORE user_sample_remove.
+
+WHEN TO USE: The pre-removal safety check — "what breaks if I delete this pack?".
+INPUTS: packId (required — from user_sample_list).
+OUTPUTS: success → { changes: { usage: { packId, referencingTrackCount, currentlyArmedCount, projectCount, projects[] } } }. currentlyArmedCount is the number of tracks whose CURRENT sound comes from the pack.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      packId: { type: 'string', description: 'Imported pack id (from user_sample_list).' },
+    },
+    required: ['packId'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_usage';
+    const packId = typeof params.packId === 'string' ? params.packId : '';
+    if (!packId) {
+      return {
+        success: false,
+        action,
+        message: 'user_sample_usage requires a packId',
+        error: 'missing_packId',
+        suggestion: 'Call user_sample_list first and pass one of the returned packIds.',
+      };
+    }
+    try {
+      const { UserSampleUsageService } = await import('../services/user-sample-usage-service');
+      const usage = await UserSampleUsageService.checkUsage(packId);
+      return {
+        success: true,
+        action,
+        message: `Pack ${packId}: ${usage.referencingTrackCount} referencing track(s) across ${usage.projectCount} project(s); ${usage.currentlyArmedCount} currently armed`,
+        changes: { usage },
+        nextSteps: [
+          {
+            description:
+              usage.currentlyArmedCount > 0
+                ? `Remove the pack anyway (${usage.currentlyArmedCount} track(s) will fall silent)`
+                : 'Remove the pack (no tracks currently use it)',
+            cli: `sas run user_sample_remove -p packId=${packId}`,
+            mcp: { tool: 'user_sample_remove', args: { packId } },
+            priority: usage.currentlyArmedCount > 0 ? 'secondary' : 'primary',
+          },
+        ],
+      };
+    } catch (err) {
+      return {
+        success: false,
+        action,
+        message: `Failed to check usage for ${packId}`,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// user_sample_remove
+// ---------------------------------------------------------------------------
+
+export const user_sample_remove: ToolDefinition = {
+  name: 'user_sample_remove',
+  scope: 'project',
+  deferLoading: true,
+  irreversible: true,
+  emits: ['pack:removed'],
+  cli: {
+    command: 'user-samples remove',
+    examples: ['sas run user_sample_remove -p packId=user-drums-my-pack'],
+  },
+  description: `Delete an imported user sample pack from disk (whole-pack granularity). IRREVERSIBLE — the pack folder is removed; tracks whose current sound came from it fall silent. Run user_sample_usage FIRST to see what will be affected.
+
+WHEN TO USE: The user asks to delete one of their imported packs, AFTER user_sample_usage confirmed the blast radius.
+WHEN NOT TO USE: To silence the stock/factory content, use user_sample_disable_factory. To remove a single sample, v1 only supports whole packs.
+INPUTS: packId (required — from user_sample_list).
+OUTPUTS: success → { changes: { packId, removed: true } } and a pack:removed event. Unknown packId → failure listing the fix.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      packId: { type: 'string', description: 'Imported pack id (from user_sample_list).' },
+    },
+    required: ['packId'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_remove';
+    const packId = typeof params.packId === 'string' ? params.packId : '';
+    if (!packId) {
+      return {
+        success: false,
+        action,
+        message: 'user_sample_remove requires a packId',
+        error: 'missing_packId',
+        suggestion: 'Call user_sample_list first and pass one of the returned packIds.',
+      };
+    }
+    try {
+      const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
+      const result = await UserSampleLibraryService.removePack(packId);
+      if (!result.success) {
+        const remediation = mkRemediation('unsupported_value', {
+          reason: result.error ?? `No imported pack with id ${packId}.`,
+          fix: 'List the imported packs and pass one of their packIds.',
+          cli: 'sas run user_sample_list',
+          mcp: { tool: 'user_sample_list', args: {} },
+        });
+        return {
+          success: false,
+          action,
+          message: result.error ?? `Failed to remove pack ${packId}`,
+          error: result.error ?? 'remove failed',
+          remediation,
+          suggestion: remediationToSuggestion(remediation),
+        };
+      }
+      return {
+        success: true,
+        action,
+        message: `Removed imported pack ${packId}`,
+        changes: { packId, removed: true },
+        events: [makeDomainEvent('pack:removed', { packId })],
+        nextSteps: [
+          {
+            description: 'Confirm the remaining imported packs',
+            cli: 'sas run user_sample_list',
+            mcp: { tool: 'user_sample_list', args: {} },
+            priority: 'secondary',
+          },
+        ],
+      };
+    } catch (err) {
+      return {
+        success: false,
+        action,
+        message: `Failed to remove pack ${packId}`,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// user_sample_disable_factory
+// ---------------------------------------------------------------------------
+
+// -----------------------------------------------------------------------------
+// user_sample_backup / user_sample_restore — explicit-path twins of the
+// Settings dialogs (user-samples:backup / :restore keep their save/open
+// dialogs; the agent passes paths instead).
+// -----------------------------------------------------------------------------
+
+export const user_sample_backup: ToolDefinition = {
+  name: 'user_sample_backup',
+  scope: 'project',
+  // Writes a zip outside the app sandbox (may overwrite) — approval-gated.
+  irreversible: true,
+  deferLoading: true,
+  cli: {
+    command: 'samples backup',
+    examples: ['sas run user_sample_backup -p output=~/Backups/my-samples.zip'],
+  },
+  description: `Back up the ENTIRE imported user-sample library (every user pack) to a zip at a user-specified path — "back up my samples before I reinstall".
+
+WHEN TO USE: The user wants a portable archive of their imported packs (user-samples/ tree).
+WHEN NOT TO USE: For project archives use project_save_as (.sas). Factory packs are re-downloadable (pack_download) and are not included.
+INPUTS: output="~/Backups/my-samples.zip" (required — tilde-expanded, .zip auto-appended), overwrite=false (must be true to overwrite an existing file).
+OUTPUTS: success → { changes: { outputPath, bytes } }. Failure → { suggestion } (nothing imported yet, bad path, existing file without overwrite, zip failure).`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      output: {
+        type: 'string',
+        description: 'Destination zip path. Tilde is expanded; .zip auto-appended when missing.',
+      },
+      overwrite: {
+        type: 'boolean',
+        description: 'Must be true to overwrite an existing file (default false).',
+      },
+    },
+    required: ['output'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_backup';
+    const outputRaw = typeof params.output === 'string' ? params.output.trim() : '';
+    if (!outputRaw) {
+      return {
+        success: false,
+        action,
+        message: 'user_sample_backup requires an output path',
+        error: 'missing output',
+        suggestion: 'Pass output="~/Backups/my-samples.zip" (or any writable path).',
+      };
+    }
+    const fs = await import('fs');
+    const expanded = outputRaw.startsWith('~/') || outputRaw === '~'
+      ? path.join(os.homedir(), outputRaw.slice(1))
+      : outputRaw;
+    const outputPath = expanded.toLowerCase().endsWith('.zip') ? expanded : `${expanded}.zip`;
+    if (!path.isAbsolute(outputPath)) {
+      return {
+        success: false,
+        action,
+        message: 'Output path must be absolute',
+        error: `relative path: ${outputPath}`,
+        suggestion: 'Pass an absolute path (or ~/…).',
+      };
+    }
+    if (fs.existsSync(outputPath) && params.overwrite !== true) {
+      return {
+        success: false,
+        action,
+        message: `File already exists: ${outputPath}`,
+        error: 'file exists',
+        suggestion: 'Pass overwrite=true to replace it, or choose a different output path.',
+      };
+    }
+    try {
+      fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        success: false,
+        action,
+        message: `Cannot create output directory: ${msg}`,
+        error: msg,
+        suggestion: 'Choose a writable destination directory.',
+      };
+    }
+
+    const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
+    const res = await UserSampleLibraryService.backupToZip(outputPath);
+    if (!res.success) {
+      return {
+        success: false,
+        action,
+        message: res.error ?? 'Backup failed',
+        error: res.error ?? 'backup failed',
+        suggestion:
+          res.error?.includes('No imported samples')
+            ? 'Nothing to back up yet — import packs first via user_sample_scan → user_sample_import.'
+            : 'Check the destination is writable and retry.',
+      };
+    }
+    return {
+      success: true,
+      action,
+      message: `Backed up the user-sample library to ${outputPath} (${res.bytes ?? 0} bytes)`,
+      changes: { outputPath, bytes: res.bytes ?? 0 },
+      nextSteps: [
+        {
+          description: 'Restore on another machine (or after a reinstall) with user_sample_restore',
+          cli: `sas run user_sample_restore -p input="${outputPath}"`,
+          mcp: { tool: 'user_sample_restore', args: { input: outputPath } },
+          priority: 'secondary',
+        },
+      ],
+    };
+  },
+};
+
+export const user_sample_restore: ToolDefinition = {
+  name: 'user_sample_restore',
+  scope: 'project',
+  // Merges packs into the live library — approval-gated (user_sample_remove
+  // is the per-pack undo).
+  irreversible: true,
+  deferLoading: true,
+  emits: ['pack:installed'],
+  cli: {
+    command: 'samples restore',
+    examples: ['sas run user_sample_restore -p input=~/Backups/my-samples.zip'],
+  },
+  description: `Restore user sample packs from a backup zip (made by user_sample_backup) into the live library — merge semantics: packs that already exist are skipped, new ones import.
+
+WHEN TO USE: Bringing an imported-sample library back after a reinstall, or onto a new machine.
+WHEN NOT TO USE: For fresh imports from loose folders use user_sample_scan → user_sample_import. Factory packs come from pack_download.
+INPUTS: input="~/Backups/my-samples.zip" (required — tilde-expanded path to the backup zip).
+OUTPUTS: success → { changes: { imported, skipped } }. Failure → { suggestion } (missing/invalid zip, unzip failure).`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      input: {
+        type: 'string',
+        description: 'Path to a backup zip created by user_sample_backup. Tilde is expanded.',
+      },
+    },
+    required: ['input'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_restore';
+    const inputRaw = typeof params.input === 'string' ? params.input.trim() : '';
+    if (!inputRaw) {
+      return {
+        success: false,
+        action,
+        message: 'user_sample_restore requires an input zip path',
+        error: 'missing input',
+        suggestion: 'Pass input="~/Backups/my-samples.zip".',
+      };
+    }
+    const fs = await import('fs');
+    const inputPath = inputRaw.startsWith('~/') || inputRaw === '~'
+      ? path.join(os.homedir(), inputRaw.slice(1))
+      : inputRaw;
+    if (!fs.existsSync(inputPath)) {
+      const remediation = mkRemediation('fs_path_invalid', {
+        reason: `No file at ${inputPath}.`,
+        fix: 'Point input= at a backup zip created by user_sample_backup.',
+      });
+      return {
+        success: false,
+        action,
+        message: `Backup zip not found: ${inputPath}`,
+        error: 'file not found',
+        suggestion: remediationToSuggestion(remediation),
+        remediation,
+      };
+    }
+
+    const { UserSampleLibraryService } = await import('../services/user-sample-library-service');
+    const res = await UserSampleLibraryService.restoreFromZip(inputPath);
+    if (!res.success) {
+      return {
+        success: false,
+        action,
+        message: res.error ?? 'Restore failed',
+        error: res.error ?? 'restore failed',
+        suggestion: 'Confirm the zip was created by user_sample_backup and is not corrupted.',
+      };
+    }
+    return {
+      success: true,
+      action,
+      message: `Restored user sample packs: ${res.imported ?? 0} imported, ${res.skipped ?? 0} already present`,
+      changes: { imported: res.imported ?? 0, skipped: res.skipped ?? 0 },
+      events: (res.importedPackIds ?? []).map((packId) =>
+        makeDomainEvent('pack:installed', { packId }),
+      ),
+      nextSteps: [
+        {
+          description: 'List the library to confirm what came back',
+          cli: 'sas run user_sample_list',
+          mcp: { tool: 'user_sample_list', args: {} },
+          priority: 'primary',
+        },
+      ],
+    };
+  },
+};
+
+export const user_sample_disable_factory: ToolDefinition = {
+  name: 'user_sample_disable_factory',
+  scope: 'project',
+  deferLoading: true,
+  irreversible: true,
+  emits: ['pack:removed'],
+  cli: {
+    command: 'user-samples disable-factory',
+    examples: ['sas run user_sample_disable_factory -p kind=drums'],
+  },
+  description: `Disable the stock/factory sample pack for a kind by renaming its install dir to a "-backup" sibling, so ONLY the user's imported packs resolve. Takes effect after an app restart. Treated as IRREVERSIBLE from the agent surface — there is no re-enable tool (recovering means manually renaming the backup folder back, or re-downloading the pack). WARNING: any project that references stock samples will go silent for those tracks.
+
+WHEN TO USE: The user explicitly wants a "my samples only" setup after importing their own packs.
+WHEN NOT TO USE: To remove one of the USER's packs, use user_sample_remove.
+INPUTS: kind="drums"|"instruments" (required).
+OUTPUTS: success → { changes: { packId, movedTo?, alreadyDisabled? } } and a pack:removed event.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      kind: {
+        type: 'string',
+        enum: [...USER_SAMPLE_KINDS],
+        description: 'Which factory pack to disable: "drums" or "instruments".',
+      },
+    },
+    required: ['kind'],
+  },
+  async handler(params): Promise<OperationResult> {
+    const action = 'user_sample_disable_factory';
+    if (!isUserSampleKind(params.kind)) return invalidKind(action, params.kind);
+    const kind = params.kind;
+    // Same kind → stock-packId mapping as the 'user-samples:disable-factory-pack' handler.
+    const packId = kind === 'instruments' ? 'sas-instrument-pack' : 'sas-drum-pack';
+    try {
+      const { PackDownloadService } = await import('../services/pack-download-service');
+      const result = await PackDownloadService.disableStockPack(packId);
+      if (!result.success) {
+        return {
+          success: false,
+          action,
+          message: `Failed to disable factory pack for ${kind}: ${result.error ?? 'unknown error'}`,
+          error: result.error ?? 'disable failed',
+        };
+      }
+      return {
+        success: true,
+        action,
+        message: result.alreadyDisabled
+          ? `Factory ${kind} pack was already disabled`
+          : `Disabled factory ${kind} pack (moved to ${result.movedTo ?? 'backup'}); restart the app for it to take effect`,
+        changes: {
+          packId,
+          ...(result.movedTo ? { movedTo: result.movedTo } : {}),
+          ...(result.alreadyDisabled ? { alreadyDisabled: true } : {}),
+        },
+        events: [makeDomainEvent('pack:removed', { packId })],
+      };
+    } catch (err) {
+      return {
+        success: false,
+        action,
+        message: `Failed to disable factory pack for ${kind}`,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  },
+};
+
+export const userSampleTools: ToolDefinition[] = [
+  user_sample_scan,
+  user_sample_import,
+  user_sample_list,
+  user_sample_usage,
+  user_sample_remove,
+  user_sample_disable_factory,
+  user_sample_backup,
+  user_sample_restore,
+];

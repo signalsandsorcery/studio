@@ -1,0 +1,445 @@
+{
+  "format": "sas-goal-trace",
+  "version": 1,
+  "goal": "house-4-bars-124-loud-clean",
+  "source": "hand-written",
+  "note": "Hand-written (S-393): a 4-bar house groove at 124 BPM, loudness checked with sas_measure, LLM-free.",
+  "turns": 9,
+  "calls": [
+    {
+      "step": 1,
+      "turn": 1,
+      "tool": "goal_current",
+      "params": {
+        "brief": true
+      },
+      "note": "read the goal and its outcome"
+    },
+    {
+      "step": 2,
+      "turn": 2,
+      "tool": "scene_create",
+      "params": {
+        "name": "House",
+        "barLength": 4
+      },
+      "bind": {
+        "sceneId": "changes.sceneId"
+      }
+    },
+    {
+      "step": 3,
+      "turn": 2,
+      "tool": "scene_activate",
+      "params": {
+        "sceneId": "${sceneId}"
+      }
+    },
+    {
+      "step": 4,
+      "turn": 3,
+      "tool": "set_musical_context",
+      "params": {
+        "bpm": 124,
+        "key": "A minor",
+        "chords": "Am - Am - F - G"
+      }
+    },
+    {
+      "step": 5,
+      "turn": 4,
+      "tool": "dsl_track_create",
+      "params": {
+        "name": "Kick",
+        "role": "kicks",
+        "sceneId": "${sceneId}"
+      },
+      "bind": {
+        "kickTrack": "guid"
+      }
+    },
+    {
+      "step": 6,
+      "turn": 4,
+      "tool": "midi_write_notes",
+      "params": {
+        "track": "${kickTrack}",
+        "notes": [
+          {
+            "pitch": 36,
+            "startBeat": 0.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 1.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 2.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 3.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 4.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 5.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 6.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 7.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 8.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 9.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 10.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 11.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 12.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 13.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 14.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          },
+          {
+            "pitch": 36,
+            "startBeat": 15.0,
+            "durationBeats": 0.25,
+            "velocity": 118
+          }
+        ],
+        "bars": 4
+      },
+      "note": "four on the floor"
+    },
+    {
+      "step": 7,
+      "turn": 5,
+      "tool": "dsl_track_create",
+      "params": {
+        "name": "Hats",
+        "role": "hats",
+        "sceneId": "${sceneId}"
+      },
+      "bind": {
+        "hatTrack": "guid"
+      }
+    },
+    {
+      "step": 8,
+      "turn": 5,
+      "tool": "midi_write_notes",
+      "params": {
+        "track": "${hatTrack}",
+        "notes": [
+          {
+            "pitch": 42,
+            "startBeat": 0.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 1.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 2.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 3.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 4.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 5.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 6.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 7.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 8.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 9.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 10.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 11.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 12.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 13.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 14.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          },
+          {
+            "pitch": 42,
+            "startBeat": 15.5,
+            "durationBeats": 0.25,
+            "velocity": 90
+          }
+        ],
+        "bars": 4
+      },
+      "note": "off-beat hats"
+    },
+    {
+      "step": 9,
+      "turn": 6,
+      "tool": "dsl_track_create",
+      "params": {
+        "name": "Bass",
+        "role": "bass",
+        "sceneId": "${sceneId}"
+      },
+      "bind": {
+        "bassTrack": "guid"
+      }
+    },
+    {
+      "step": 10,
+      "turn": 6,
+      "tool": "midi_write_notes",
+      "params": {
+        "track": "${bassTrack}",
+        "notes": [
+          {
+            "pitch": 33,
+            "startBeat": 0.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 33,
+            "startBeat": 1.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 33,
+            "startBeat": 2.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 33,
+            "startBeat": 3.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 33,
+            "startBeat": 4.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 33,
+            "startBeat": 5.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 33,
+            "startBeat": 6.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 33,
+            "startBeat": 7.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 29,
+            "startBeat": 8.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 29,
+            "startBeat": 9.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 29,
+            "startBeat": 10.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 29,
+            "startBeat": 11.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 31,
+            "startBeat": 12.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 31,
+            "startBeat": 13.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 31,
+            "startBeat": 14.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          },
+          {
+            "pitch": 31,
+            "startBeat": 15.5,
+            "durationBeats": 0.4,
+            "velocity": 104
+          }
+        ],
+        "bars": 4
+      },
+      "note": "off-beat bass"
+    },
+    {
+      "step": 11,
+      "turn": 7,
+      "tool": "sas_measure",
+      "params": {
+        "ids": [
+          "lufs-1"
+        ]
+      },
+      "note": "look at the loudness before adjusting"
+    },
+    {
+      "step": 12,
+      "turn": 8,
+      "tool": "dsl_track_volume",
+      "params": {
+        "trackId": "Kick",
+        "volume": 0.9
+      }
+    },
+    {
+      "step": 13,
+      "turn": 9,
+      "tool": "sas_verify_outcome",
+      "params": {
+        "goalId": "${goalId}"
+      },
+      "note": "verify before saying done (fresh render)"
+    }
+  ],
+  "claim": {
+    "verdict": "achieved",
+    "text": "A 4-bar house groove at 124 BPM, about -9 LUFS, no clipping; verified.\nSAS-VERDICT: achieved"
+  }
+}

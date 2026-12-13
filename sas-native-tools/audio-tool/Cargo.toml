@@ -1,0 +1,27 @@
+[package]
+name = "sas-native-audio-tool"
+version = "0.1.0"
+description = "Clean-room Rust rewrite of the S&S audio tool (D-830): analysis commands"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sas-audio-tool"
+path = "src/main.rs"
+
+[lib]
+name = "sas_native_audio_tool"
+path = "src/lib.rs"
+
+[dependencies]
+hound = "3.5"
+rustfft = "6.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+hound = "3.5"
+# Per-child max RSS via wait4 in tests/memory.rs (MIT OR Apache-2.0).
+libc = "0.2"
+serde_json = "1"

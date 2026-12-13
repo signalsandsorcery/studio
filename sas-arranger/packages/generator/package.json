@@ -1,0 +1,22 @@
+{
+  "name": "@signalsandsorcery/arranger-generator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The arranger's musical brain (blueprint Phase 3): bundle manifest → arrangement contract, seeded + deterministic. Runs under node (gateway worker), never in the browser.",
+  "type": "module",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "bundle": "esbuild src/cli.ts --bundle --platform=node --format=esm --conditions=source --outfile=../../../sas-gateway/vendor/generator.mjs"
+  },
+  "dependencies": {
+    "@signalsandsorcery/arranger-contract": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.6.3",
+    "vitest": "^3.2.7"
+  }
+}

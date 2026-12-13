@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.ablx
+.env
+.DS_Store
+
+# SDK reference HTML is bulky and reproducible from the tarballs / ableton.github.io.
+# The installable tarballs (sdk/*.tgz), examples, and LICENSE stay tracked.
+sdk/api/
+sdk/docs/

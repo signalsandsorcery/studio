@@ -1,0 +1,15 @@
+{
+  "id": "@signalsandsorcery/pad-generator",
+  "displayName": "Pads",
+  "version": "1.2.0",
+  "description": "Pad generator: the scene's chord progression voiced as sustained pads that ROTATE across 1-4 Surge XT patches (bar 1 → patch A, bar 2 → patch B, …). One schema-forced LLM call picks the voicings (smooth voice-leading); a deterministic grid owns ALL timing — whole / half / rhythmic-pattern durations, full or partial voicings, rests. Each patch lands on its own Surge XT track as one voice-group, with verbatim group fades in the Transition Designer.",
+  "generatorType": "midi",
+  "main": "index.js",
+  "minHostVersion": "3.17.0",
+  "builtIn": true,
+  "supportedTimeSignatures": ["2/4", "3/4", "4/4", "5/4", "6/4", "7/4", "5/8", "6/8", "7/8", "9/8", "12/8"],
+  "capabilities": {
+    "requiresLLM": true,
+    "requiresSurgeXT": true
+  }
+}

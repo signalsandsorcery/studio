@@ -1,0 +1,292 @@
+/**
+ * S-866 A3 (ADR 0010 S-866 amendment sections 9-11): the recorded-takes view under the Recorder panel. It lists the
+ * store's sessions (inventory, then one read per session) with their parts, attached or waiting; "Add to track"
+ * calls recording_attach; "Discard" asks first, then retires with the waiting parts discarded and deletes the audio
+ * once the retire is complete, in that order. Refusals show their message and a full or blocked store its way out.
+ * With the lab switch off nothing renders and no tool runs.
+ */
+import React from 'react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const mockExecute = jest.fn();
+(window as unknown as { electronAPI: unknown }).electronAPI = { tools: { execute: mockExecute } };
+
+import { PendingTakesPanel } from '../PendingTakesPanel';
+
+type W = { __SAS_STORE_RECORDING_LAB__?: boolean };
+const SID = '0123456789abcdef0123456789abcdef';
+const TRACKS = [
+  { trackId: 't-bass', name: 'Bass', sceneId: 's1', sceneName: 'Verse', plugins: 1, recordedClips: 1 },
+  { trackId: 't-pad', name: 'Pad', sceneId: 's2', sceneName: 'Chorus', plugins: 1, recordedClips: 0 },
+];
+
+type Answer = { success: boolean; message?: string; error?: string; changes?: Record<string, unknown>; details?: Record<string, unknown> };
+let answers: Record<string, (p: Record<string, unknown>) => Answer>;
+
+function ok(changes: Record<string, unknown>): Answer {
+  return { success: true, message: '', changes };
+}
+
+beforeEach(() => {
+  (window as unknown as W).__SAS_STORE_RECORDING_LAB__ = true;
+  answers = {
+    recording_sessions: (p) =>
+      p.sessionId
+        ? ok({
+            sid: SID,
+            state: 'stopped',
+            startedAt: new Date(2026, 11, 2, 14, 32).getTime(),
+            durationMs: 72_000,
+            chunks: [
+              { chunkIndex: 1, attached: true, trackId: 't-bass', trackName: 'Bass' },
+              { chunkIndex: 2, attached: false },
+              { chunkIndex: 3, attached: false },
+            ],
+          })
+        : ok({ sessions: [{ sid: SID, revision: 3, state: 'stopped' }], cursor: null }),
+    recording_tracks: () => ok({ tracks: TRACKS }),
+    recording_attach: () => ok({ clipId: 'c-9' }),
+    recording_session_retire: () => ok({ complete: true }),
+    recording_audio_delete: () => ok({}),
+  };
+  mockExecute.mockReset().mockImplementation(async (name: string, params: Record<string, unknown>) => {
+    const a = answers[name];
+    return a ? { success: true, result: { action: name, ...a(params ?? {}) } } : { success: false, error: `unexpected ${name}` };
+  });
+});
+afterEach(() => {
+  delete (window as unknown as W).__SAS_STORE_RECORDING_LAB__;
+});
+
+function calls(): Array<[string, unknown]> {
+  return mockExecute.mock.calls.map((c) => [c[0] as string, c[1]]);
+}
+
+async function mounted(): Promise<void> {
+  render(<PendingTakesPanel />);
+  await screen.findByTestId(`pending-take-${SID}`);
+}
+
+describe('PendingTakesPanel', () => {
+  it('lists the session with its time, length and parts', async () => {
+    await mounted();
+    const take = screen.getByTestId(`pending-take-${SID}`);
+    const at = new Date(2026, 11, 2, 14, 32);
+    expect(take.textContent).toContain(`Recorded ${at.toLocaleDateString()} at ${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    expect(take.textContent).toContain('1 min 12 s long');
+    expect(take.textContent).toContain('1 of 3 part(s) on a track, 2 waiting (or attached in another project)');
+    expect(screen.getByTestId(`pending-take-part-${SID}-1`).textContent).toContain('Part 1: on Bass');
+    expect(screen.getByTestId(`pending-take-part-${SID}-2`).textContent).toContain('Part 2: waiting (or attached in another project)');
+    expect(screen.queryByTestId(`pending-take-add-${SID}-1`)).toBeNull(); // attached: nothing to add
+    expect(take.textContent).not.toContain(SID); // no ids in the words
+    expect(calls().slice(0, 2)).toEqual([
+      ['recording_sessions', {}],
+      ['recording_sessions', { sessionId: SID }],
+    ]);
+  });
+
+  it('Add to track picks a track and attaches that part to it', async () => {
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    fireEvent.change(screen.getByTestId('pending-take-track-select'), { target: { value: 't-pad' } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(calls()).toContainEqual(['recording_attach', { sessionId: SID, chunkIndex: 2, trackId: 't-pad' }]);
+  });
+
+  it('Discard asks first; cancel runs nothing', async () => {
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    expect(screen.getByTestId('pending-take-discard-confirm-message').textContent).toContain('The 2 waiting part(s) of this take will be deleted');
+    fireEvent.click(screen.getByTestId('pending-take-discard-confirm-cancel'));
+    expect(calls().map((c) => c[0])).not.toContain('recording_session_retire');
+  });
+
+  it('Discard retires with the waiting parts discarded, then deletes the audio', async () => {
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm'));
+    });
+    const writes = calls().filter((c) => c[0] === 'recording_session_retire' || c[0] === 'recording_audio_delete');
+    expect(writes).toEqual([
+      ['recording_session_retire', { sessionId: SID, discard: [2, 3] }],
+      ['recording_audio_delete', { sessionId: SID }],
+    ]);
+  });
+
+  it('a retire that is not complete deletes nothing and says so', async () => {
+    answers.recording_session_retire = () => ok({ complete: false });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm'));
+    });
+    expect(calls().map((c) => c[0])).not.toContain('recording_audio_delete');
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toContain('not fully discarded');
+  });
+
+  it('a refused retire shows its message and deletes nothing', async () => {
+    answers.recording_session_retire = () => ({ success: false, message: 'A part is still being added (ATTACH_IN_FLIGHT)', error: 'ATTACH_IN_FLIGHT' });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toContain('A part is still being added');
+    expect(calls().map((c) => c[0])).not.toContain('recording_audio_delete');
+  });
+
+  it('a storeBlocked refusal shows its way out, and Try again resolves with retry', async () => {
+    answers.recording_attach = () => ({ success: false, message: 'the recording store is blocked (storeBlocked)', error: 'ATTACH_DEFERRED', details: { why: 'storeBlocked' } });
+    answers.recording_store_resolve = () => ok({});
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-refusal').textContent).toContain('the recording store is blocked');
+    expect(screen.getByTestId('pending-takes-way-out').textContent).toBe('The recording store is blocked: try again.');
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-takes-retry'));
+    });
+    expect(calls()).toContainEqual(['recording_store_resolve', { kind: 'retry' }]);
+  });
+
+  it('a storeFull refusal shows its way out', async () => {
+    answers.recording_attach = () => ({ success: false, message: 'the store is full', error: 'RECORDING_REFUSED', details: { why: 'storeFull' } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-3`));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('pending-take-add-confirm'));
+    });
+    expect(screen.getByTestId('pending-takes-way-out').textContent).toContain('The recording store is full');
+    expect(screen.queryByTestId('pending-takes-retry')).toBeNull();
+  });
+
+  it('a refused inventory shows its message', async () => {
+    answers.recording_sessions = () => ({ success: false, message: 'no recording store in this core', error: 'REC_STORE_UNAVAILABLE' });
+    render(<PendingTakesPanel />);
+    expect((await screen.findByTestId('pending-takes-refusal')).textContent).toContain('no recording store in this core');
+  });
+
+  it('a take still recording offers no add or discard', async () => {
+    const read = answers.recording_sessions;
+    answers.recording_sessions = (p) => (p.sessionId ? { ...read(p), changes: { ...read(p).changes, state: 'recording' } } : read(p));
+    await mounted();
+    expect(screen.getByTestId(`pending-take-${SID}`).textContent).toContain('Still recording');
+    expect(screen.queryByTestId(`pending-take-discard-${SID}`)).toBeNull();
+    expect(screen.queryByTestId(`pending-take-add-${SID}-2`)).toBeNull();
+  });
+
+  it('off a core project (the tools refuse as legacy) it hides', async () => {
+    answers.recording_sessions = () => ({ success: false, message: 'works on projects made with the new engine', error: 'UNSUPPORTED_IN_LEGACY_PROJECT' });
+    const { container } = render(<PendingTakesPanel />);
+    await waitFor(() => expect(mockExecute).toHaveBeenCalled());
+    await waitFor(() => expect(container.innerHTML).toBe(''));
+  });
+
+  it('switch off: nothing renders and no tool runs', async () => {
+    delete (window as unknown as W).__SAS_STORE_RECORDING_LAB__;
+    const { container } = render(<PendingTakesPanel />);
+    await act(async () => undefined);
+    expect(container.innerHTML).toBe('');
+    expect(mockExecute).not.toHaveBeenCalled();
+  });
+});
+
+describe('#575: a first read before the project opened', () => {
+  it('re-reads when the project\'s document changes, and the stale refusal goes', async () => {
+    const subs = new Map<string, () => void>();
+    const w = window as unknown as { electronAPI: { tools: unknown; events?: unknown } };
+    w.electronAPI.events = { onDomainEvent: (type: string, cb: () => void) => { subs.set(type, cb); return () => subs.delete(type); } };
+    const real = answers.recording_sessions;
+    let opened = false;
+    answers.recording_sessions = (p) =>
+      opened ? real(p) : { success: false, error: 'unsupported_in_core_project', message: 'Recording is coming in the next update. This preview cannot record audio or use the microphone yet.' };
+    render(<PendingTakesPanel />);
+    expect((await screen.findByTestId('pending-takes-refusal')).textContent).toContain('Recording is coming');
+    opened = true;
+    await act(async () => { subs.get('core:document-changed')?.(); });
+    await screen.findByTestId(`pending-take-${SID}`);
+    expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
+    delete w.electronAPI.events;
+  });
+});
+
+describe('#575: a take that just stopped', () => {
+  it('shows without Refresh when recording:stopped arrives', async () => {
+    const subs = new Map<string, () => void>();
+    const w = window as unknown as { electronAPI: { tools: unknown; events?: unknown } };
+    w.electronAPI.events = { onDomainEvent: (type: string, cb: () => void) => { subs.set(type, cb); return () => subs.delete(type); } };
+    const real = answers.recording_sessions;
+    let recorded = false;
+    answers.recording_sessions = (p) => (recorded ? real(p) : ok({ sessions: [], cursor: null }));
+    render(<PendingTakesPanel />);
+    await waitFor(() => expect(subs.has('recording:stopped')).toBe(true));
+    expect(screen.queryByTestId(`pending-take-${SID}`)).toBeNull();
+    recorded = true;
+    await act(async () => { subs.get('recording:stopped')?.(); });
+    await screen.findByTestId(`pending-take-${SID}`);
+    delete w.electronAPI.events;
+  });
+
+  // The event comes when the stop is accepted; the store finishes the session a moment later.
+  function detailReads(): number {
+    return calls().filter(([n, p]) => n === 'recording_sessions' && (p as Record<string, unknown>)?.sessionId).length;
+  }
+  async function stopWhileStillRecording(finishAfterReads: number): Promise<{ fire: () => Promise<void>; done: () => void }> {
+    const subs = new Map<string, () => void>();
+    const w = window as unknown as { electronAPI: { tools: unknown; events?: unknown } };
+    w.electronAPI.events = { onDomainEvent: (type: string, cb: () => void) => { subs.set(type, cb); return () => subs.delete(type); } };
+    const real = answers.recording_sessions;
+    let afterStop = 0;
+    let stopped = false;
+    answers.recording_sessions = (p) => {
+      const a = real(p);
+      if (!p.sessionId || !stopped) return a;
+      afterStop += 1;
+      return afterStop >= finishAfterReads ? a : ok({ ...a.changes, state: 'recording', chunks: [] });
+    };
+    render(<PendingTakesPanel />);
+    await screen.findByTestId(`pending-take-${SID}`);
+    return {
+      fire: async () => { stopped = true; await act(async () => { subs.get('recording:stopped')?.(); }); },
+      done: () => { delete w.electronAPI.events; },
+    };
+  }
+
+  it('reads again until the store has finished the take: its parts show, not "Still recording", with no Refresh', async () => {
+    jest.useFakeTimers();
+    try {
+      const t = await stopWhileStillRecording(3);
+      await t.fire();
+      expect(screen.getByTestId(`pending-take-${SID}`).textContent).toContain('Still recording');
+      await act(async () => { await jest.advanceTimersByTimeAsync(2000); });
+      expect(screen.getByTestId(`pending-take-${SID}`).textContent).toContain('1 of 3 part(s) on a track');
+      const reads = detailReads();
+      await act(async () => { await jest.advanceTimersByTimeAsync(5000); });
+      expect(detailReads()).toBe(reads); // finished: no more reads
+      t.done();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('stops reading again after a bounded number of reads if a take never finishes', async () => {
+    jest.useFakeTimers();
+    try {
+      const t = await stopWhileStillRecording(Number.POSITIVE_INFINITY);
+      const before = detailReads();
+      await t.fire();
+      await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+      expect(detailReads() - before).toBe(10);
+      expect(screen.getByTestId(`pending-take-${SID}`).textContent).toContain('Still recording');
+      t.done();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+

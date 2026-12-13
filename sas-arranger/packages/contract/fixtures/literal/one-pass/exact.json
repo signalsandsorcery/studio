@@ -1,0 +1,297 @@
+{
+  "runs": [
+    {
+      "stemRef": "t_a_kick",
+      "runs": [
+        {
+          "blockId": "arr-one-pass:i1",
+          "startBeat": 0,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "tailKey": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+          "startFrame": 0,
+          "endFrame": 384000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 0,
+              "sourceOffsetBeats": 0,
+              "endBeat": 16,
+              "startFrame": 0,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 16,
+              "sourceOffsetBeats": 16,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+              "startFrame": 384000,
+              "sourceOffsetFrames": 384000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_a_bass",
+      "runs": [
+        {
+          "blockId": "arr-one-pass:i1",
+          "startBeat": 0,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "tailKey": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+          "startFrame": 0,
+          "endFrame": 384000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 0,
+              "sourceOffsetBeats": 0,
+              "endBeat": 16,
+              "startFrame": 0,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 16,
+              "sourceOffsetBeats": 16,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+              "startFrame": 384000,
+              "sourceOffsetFrames": 384000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_a_pad",
+      "runs": [
+        {
+          "blockId": "arr-one-pass:i1",
+          "startBeat": 0,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "tailKey": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+          "startFrame": 0,
+          "endFrame": 384000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 0,
+              "sourceOffsetBeats": 0,
+              "endBeat": 16,
+              "startFrame": 0,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 16,
+              "sourceOffsetBeats": 16,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+              "startFrame": 384000,
+              "sourceOffsetFrames": 384000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_b_kick",
+      "runs": [
+        {
+          "blockId": "arr-one-pass:i2",
+          "startBeat": 16,
+          "lengthBeats": 64,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 384000,
+          "endFrame": 1920000,
+          "coldEndFrame": 1152000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 16,
+              "sourceOffsetBeats": 0,
+              "endBeat": 48,
+              "startFrame": 384000,
+              "endFrame": 1152000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cyclic",
+              "startBeat": 48,
+              "sourceOffsetBeats": 0,
+              "loops": true,
+              "endBeat": 80,
+              "startFrame": 1152000,
+              "endFrame": 1920000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "tail",
+              "startBeat": 80,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1920000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_b_lead",
+      "runs": [
+        {
+          "blockId": "arr-one-pass:i2",
+          "startBeat": 16,
+          "lengthBeats": 64,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 384000,
+          "endFrame": 1920000,
+          "coldEndFrame": 1152000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 16,
+              "sourceOffsetBeats": 0,
+              "endBeat": 48,
+              "startFrame": 384000,
+              "endFrame": 1152000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cyclic",
+              "startBeat": 48,
+              "sourceOffsetBeats": 0,
+              "loops": true,
+              "endBeat": 80,
+              "startFrame": 1152000,
+              "endFrame": 1920000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "tail",
+              "startBeat": 80,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1920000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_b_chords",
+      "runs": [
+        {
+          "blockId": "arr-one-pass:i2",
+          "startBeat": 16,
+          "lengthBeats": 64,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 384000,
+          "endFrame": 1920000,
+          "coldEndFrame": 1152000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 16,
+              "sourceOffsetBeats": 0,
+              "endBeat": 48,
+              "startFrame": 384000,
+              "endFrame": 1152000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cyclic",
+              "startBeat": 48,
+              "sourceOffsetBeats": 0,
+              "loops": true,
+              "endBeat": 80,
+              "startFrame": 1152000,
+              "endFrame": 1920000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "tail",
+              "startBeat": 80,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1920000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edgeRenders": [
+    {
+      "kind": "entry",
+      "stemRef": "t_a_kick",
+      "loopBeat": 0,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 0
+    },
+    {
+      "kind": "entry",
+      "stemRef": "t_a_bass",
+      "loopBeat": 0,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 0
+    },
+    {
+      "kind": "entry",
+      "stemRef": "t_a_pad",
+      "loopBeat": 0,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 0
+    }
+  ]
+}

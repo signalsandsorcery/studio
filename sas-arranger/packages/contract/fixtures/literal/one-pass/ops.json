@@ -1,0 +1,35 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-one-pass",
+    "projectId": "proj-literal",
+    "name": "one-pass"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-one-pass:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-one-pass:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-one-pass:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-one-pass:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-one-pass:v2",
+    "lengthBars": 16
+  }
+]

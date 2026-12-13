@@ -1,0 +1,190 @@
+{
+  "manifest_version": "bundle/0",
+  "project": {
+    "title": "Loop Cycle",
+    "bpm": 120,
+    "canonical_sample_rate": 48000
+  },
+  "files": [
+    {
+      "sha256": "2e209c36429f924fd7eaf7fa4fe7ca37ccb0a58806799430ab4d47ffeee4e8b9",
+      "size_bytes": 1536044,
+      "logical_path": "stems/sc_groove/kick.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "ac88ed3d79cce690e88a0153683ef1726fcaf3add23938f946065463a616221e",
+      "size_bytes": 1536044,
+      "logical_path": "stems/sc_groove/hats.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "9865066eafe01ee16352217260e44cf2280ce7bab2f97eb7a628a94580eb2805",
+      "size_bytes": 1536044,
+      "logical_path": "stems/sc_groove/bass.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "1dea9d148e39338b6b2431c454cea193b5f1fa5d3735e389a762753e13456f88",
+      "size_bytes": 1536044,
+      "logical_path": "stems/sc_groove/pads.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "748f6adaeab069b0b04dabaaff7658f3dda17d55538a8dc03d1b7b76cb8ee58c",
+      "size_bytes": 1536044,
+      "logical_path": "stems/sc_groove/keys.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "0580c34fb99d390dbc33ec5496fa4b646d62795c5abb39651fe09aad361bafc6",
+      "size_bytes": 1536044,
+      "logical_path": "stems/sc_lift/kick2.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "e55743beb3e3069638a00fd3afa60033e2178227ababcb90dd46747ca81b3bea",
+      "size_bytes": 1536044,
+      "logical_path": "stems/sc_lift/chords.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "bcfdc04514be71f757d2b3168798a11e5f90c60abeb0720fc486feb8f3922697",
+      "size_bytes": 1536044,
+      "logical_path": "stems/sc_lift/lead.wav",
+      "kind": "stem"
+    }
+  ],
+  "scenes": [
+    {
+      "scene_id": "sc_groove",
+      "name": "groove",
+      "position": 0,
+      "bars": 8,
+      "time_signature": "4/4",
+      "key": "C minor",
+      "genre": "techno",
+      "stems": [
+        {
+          "content_hash": "2e209c36429f924fd7eaf7fa4fe7ca37ccb0a58806799430ab4d47ffeee4e8b9",
+          "track_id": "t_kick",
+          "name": "kick",
+          "role": "kicks",
+          "family": "neutral",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -12.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_groove:kick"
+        },
+        {
+          "content_hash": "ac88ed3d79cce690e88a0153683ef1726fcaf3add23938f946065463a616221e",
+          "track_id": "t_hats",
+          "name": "hats",
+          "role": "hats",
+          "family": "neutral",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -19.5,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_groove:hats"
+        },
+        {
+          "content_hash": "9865066eafe01ee16352217260e44cf2280ce7bab2f97eb7a628a94580eb2805",
+          "track_id": "t_bass",
+          "name": "bass",
+          "role": "bass",
+          "family": "harmonic",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -14.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_groove:bass"
+        },
+        {
+          "content_hash": "1dea9d148e39338b6b2431c454cea193b5f1fa5d3735e389a762753e13456f88",
+          "track_id": "t_pads",
+          "name": "pads",
+          "role": "pads",
+          "family": "harmonic",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -20.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_groove:pads"
+        },
+        {
+          "content_hash": "748f6adaeab069b0b04dabaaff7658f3dda17d55538a8dc03d1b7b76cb8ee58c",
+          "track_id": "t_keys",
+          "name": "keys",
+          "role": "keys",
+          "family": "harmonic",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -18.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_groove:keys"
+        }
+      ]
+    },
+    {
+      "scene_id": "sc_lift",
+      "name": "lift",
+      "position": 1,
+      "bars": 8,
+      "time_signature": "4/4",
+      "key": "C minor",
+      "genre": "techno",
+      "stems": [
+        {
+          "content_hash": "0580c34fb99d390dbc33ec5496fa4b646d62795c5abb39651fe09aad361bafc6",
+          "track_id": "t_kick2",
+          "name": "kick2",
+          "role": "kicks",
+          "family": "neutral",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -12.5,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_lift:kick2"
+        },
+        {
+          "content_hash": "e55743beb3e3069638a00fd3afa60033e2178227ababcb90dd46747ca81b3bea",
+          "track_id": "t_chords",
+          "name": "chords",
+          "role": "chords",
+          "family": "harmonic",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -17.5,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_lift:chords"
+        },
+        {
+          "content_hash": "bcfdc04514be71f757d2b3168798a11e5f90c60abeb0720fc486feb8f3922697",
+          "track_id": "t_lead",
+          "name": "lead",
+          "role": "lead",
+          "family": "harmonic",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -16.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_lift:lead"
+        }
+      ]
+    }
+  ],
+  "performance_stack": [
+    {
+      "position": 0,
+      "scene_id": "sc_groove",
+      "repeat_count": 1
+    },
+    {
+      "position": 1,
+      "scene_id": "sc_lift",
+      "repeat_count": 1
+    }
+  ]
+}

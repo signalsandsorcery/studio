@@ -1,0 +1,391 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:stempack:schema:0",
+  "title": "stempack/0 manifest",
+  "description": "Structure and types of a stempack/0 manifest.json. Cross-member rules (file references, uniqueness, frame arithmetic, tempo placement, files on disk) are checked by the validator only; see SPEC.md section 14. Unknown members are allowed (forward compatibility).",
+  "type": "object",
+  "required": [
+    "schema",
+    "formatVersion",
+    "timeline",
+    "stems",
+    "sections",
+    "files",
+    "fallback"
+  ],
+  "properties": {
+    "schema": {
+      "const": "stempack/0"
+    },
+    "formatVersion": {
+      "type": "string",
+      "pattern": "^0\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "timeline": {
+      "$ref": "#/$defs/timeline"
+    },
+    "stems": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/stem"
+      }
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/section"
+      }
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/file"
+      }
+    },
+    "fallback": {
+      "$ref": "#/$defs/fallback"
+    },
+    "rights": {
+      "$ref": "#/$defs/rights"
+    },
+    "inputs": {
+      "description": "Reserved for a later version. v0 players ignore it."
+    },
+    "rules": {
+      "description": "Reserved for a later version. v0 players ignore it."
+    },
+    "transitions": {
+      "description": "Reserved for a later version. v0 players ignore it."
+    },
+    "syncPoints": {
+      "description": "Reserved for a later version. v0 players ignore it."
+    },
+    "random": {
+      "description": "Reserved for a later version. v0 players ignore it."
+    },
+    "presentations": {
+      "description": "Reserved for a later version. v0 players ignore it."
+    },
+    "segments": {
+      "description": "Reserved for a later version. v0 players ignore it."
+    },
+    "manifestHash": {
+      "description": "Reserved for a later version (a hash of the manifest in a canonical JSON form, not yet defined). v0 players ignore it."
+    },
+    "extensions": {
+      "$ref": "#/$defs/extensions"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "frames": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!/)(?!.*\\\\)(?!.*//)(?!(.*/)?\\.\\.?(/|$))(?!.*/$)[^\\u0000]+$"
+    },
+    "extensions": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+      }
+    },
+    "timeline": {
+      "type": "object",
+      "required": [
+        "sampleRate",
+        "tempo",
+        "meters"
+      ],
+      "properties": {
+        "sampleRate": {
+          "const": 48000
+        },
+        "tempo": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "atBar",
+              "bpm"
+            ],
+            "properties": {
+              "atBar": {
+                "type": "integer"
+              },
+              "bpm": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 999
+              }
+            }
+          }
+        },
+        "meters": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "atBar",
+              "num",
+              "den"
+            ],
+            "properties": {
+              "atBar": {
+                "type": "integer"
+              },
+              "num": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "den": {
+                "enum": [
+                  1,
+                  2,
+                  4,
+                  8,
+                  16,
+                  32
+                ]
+              }
+            }
+          }
+        },
+        "pickupBars": {
+          "$ref": "#/$defs/count"
+        },
+        "tailFrames": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "stem": {
+      "type": "object",
+      "required": [
+        "id",
+        "role",
+        "channels",
+        "source"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/role"
+        },
+        "channels": {
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/source"
+        },
+        "gainDb": {
+          "type": "number",
+          "minimum": -120,
+          "maximum": 24
+        },
+        "defaultOn": {
+          "type": "boolean"
+        },
+        "rights": {
+          "$ref": "#/$defs/rights"
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        },
+        "gainRange": {
+          "description": "Reserved for a later version. v0 players ignore it."
+        }
+      }
+    },
+    "section": {
+      "type": "object",
+      "required": [
+        "id",
+        "bars",
+        "frames"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "type": "string"
+        },
+        "bars": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "frames": {
+          "$ref": "#/$defs/frames"
+        },
+        "plays": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "loopable": {
+          "type": "boolean"
+        },
+        "extensions": {
+          "$ref": "#/$defs/extensions"
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256",
+        "bytes"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "fallback": {
+      "type": "object",
+      "required": [
+        "mixes"
+      ],
+      "properties": {
+        "equals": {
+          "const": "defaults"
+        },
+        "mixes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "codec",
+              "frames"
+            ],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "codec": {
+                "enum": [
+                  "aac",
+                  "opus",
+                  "flac"
+                ]
+              },
+              "frames": {
+                "$ref": "#/$defs/frames"
+              },
+              "trimStart": {
+                "$ref": "#/$defs/count"
+              },
+              "trimEnd": {
+                "$ref": "#/$defs/count"
+              },
+              "loudnessLufs": {
+                "description": "Reserved for a later version. v0 players ignore it."
+              }
+            }
+          }
+        }
+      }
+    },
+    "role": {
+      "type": "string",
+      "pattern": "^(x-[a-z0-9][a-z0-9-]{0,29}|(?!x-)[a-z0-9][a-z0-9-]{0,31})$",
+      "$comment": "listed roles (SPEC.md 5.1), private x- roles, or a well-formed unknown role (a validator warns, W_UNKNOWN_ROLE)"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "file",
+        "codec",
+        "frames"
+      ],
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "codec": {
+          "enum": [
+            "opus",
+            "flac"
+          ]
+        },
+        "frames": {
+          "$ref": "#/$defs/frames"
+        },
+        "trimStart": {
+          "$ref": "#/$defs/count"
+        },
+        "trimEnd": {
+          "$ref": "#/$defs/count"
+        }
+      }
+    },
+    "rights": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        },
+        "allow": {
+          "type": "object",
+          "properties": {
+            "mute": {
+              "type": "boolean"
+            },
+            "gain": {
+              "type": "boolean"
+            },
+            "resequence": {
+              "type": "boolean"
+            },
+            "timeStretch": {
+              "type": "boolean"
+            },
+            "extract": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,1840 @@
+{
+  "schema": 1,
+  "meta": {
+    "appSha": "6351f9ddd0408adad3de97b4e3f08adb9ec4b74b",
+    "core": {
+      "binary": "sas-core",
+      "buildId": "b2542beab176-20261204T123420Z"
+    },
+    "coreProcesses": 1,
+    "ports": {
+      "engine": 12480,
+      "api": 12655,
+      "mcp": 12100
+    },
+    "startedAt": "2026-12-04T14:26:37.927Z",
+    "durationMs": 43494,
+    "killedRoot": [
+      85029
+    ]
+  },
+  "summary": {
+    "PASS": 191,
+    "FAIL": 3,
+    "REFUSED-AS-DESIGNED": 4,
+    "SKIPPED-WITH-REASON": 28
+  },
+  "checks": [
+    {
+      "id": "app.health",
+      "feature": "App",
+      "tool": "system_get_health",
+      "status": "PASS",
+      "detail": "",
+      "ms": 18
+    },
+    {
+      "id": "app.preview-limitations",
+      "feature": "App",
+      "tool": "app_preview_limitations",
+      "status": "PASS",
+      "detail": "",
+      "ms": 8
+    },
+    {
+      "id": "settings.read-all",
+      "feature": "Settings",
+      "tool": "settings_get",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "settings.read-key",
+      "feature": "Settings",
+      "tool": "settings_get",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "id": "plugins.list",
+      "feature": "Panels",
+      "tool": "plugin_list",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "plugin-host.status",
+      "feature": "Plugin host",
+      "tool": "plugin_host_status",
+      "status": "PASS",
+      "detail": "",
+      "ms": 9
+    },
+    {
+      "id": "jobs.list",
+      "feature": "Jobs",
+      "tool": "list_jobs",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "id": "skills.search",
+      "feature": "Agent",
+      "tool": "skill_search",
+      "status": "PASS",
+      "detail": "",
+      "ms": 11
+    },
+    {
+      "id": "tool-search",
+      "feature": "Agent",
+      "tool": "tool_search",
+      "status": "PASS",
+      "detail": "",
+      "ms": 9
+    },
+    {
+      "id": "effects.list",
+      "feature": "FX",
+      "tool": "list_effects",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "id": "instruments.list",
+      "feature": "FX",
+      "tool": "list_instruments",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "id": "projects.list-empty",
+      "feature": "Project",
+      "tool": "list_projects",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "project.new",
+      "feature": "Project",
+      "tool": "project_create_new_engine",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2273
+    },
+    {
+      "id": "project.status",
+      "feature": "Project",
+      "tool": "project_get_status",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "id": "project.summary",
+      "feature": "Project",
+      "tool": "sas_inspect_project_summary",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "id": "project.musical-context.set",
+      "feature": "Project",
+      "tool": "set_musical_context",
+      "status": "PASS",
+      "detail": "",
+      "ms": 10
+    },
+    {
+      "id": "project.musical-context.get",
+      "feature": "Project",
+      "tool": "get_musical_context",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "id": "transport.tempo.set",
+      "feature": "Transport",
+      "tool": "dsl_set_tempo",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "id": "transport.tempo.get",
+      "feature": "Transport",
+      "tool": "dsl_get_tempo_info",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "id": "scene.list",
+      "feature": "Scenes",
+      "tool": "scene_get_all",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "id": "scene.create",
+      "feature": "Scenes",
+      "tool": "scene_create",
+      "status": "PASS",
+      "detail": "",
+      "ms": 12
+    },
+    {
+      "id": "scene.rename",
+      "feature": "Scenes",
+      "tool": "scene_rename",
+      "status": "PASS",
+      "detail": "",
+      "ms": 8
+    },
+    {
+      "id": "scene.set-bars",
+      "feature": "Scenes",
+      "tool": "scene_set_bars",
+      "status": "PASS",
+      "detail": "",
+      "ms": 14
+    },
+    {
+      "id": "scene.set-time-signature",
+      "feature": "Scenes",
+      "tool": "scene_set_time_signature",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "scene.find",
+      "feature": "Scenes",
+      "tool": "scene_find_by_name",
+      "status": "PASS",
+      "detail": "",
+      "ms": 7
+    },
+    {
+      "id": "scene.activate-a",
+      "feature": "Scenes",
+      "tool": "scene_activate",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "id": "panel.drums.create-track",
+      "feature": "Panel: drums",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 13
+    },
+    {
+      "id": "panel.instruments.create-track",
+      "feature": "Panel: instruments",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 7
+    },
+    {
+      "id": "panel.synths.create-track",
+      "feature": "Panel: synths",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 14
+    },
+    {
+      "id": "panel.bass.create-track",
+      "feature": "Panel: bass",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 10
+    },
+    {
+      "id": "panel.ensemble.create-track",
+      "feature": "Panel: ensemble",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 16
+    },
+    {
+      "id": "panel.arps.create-track",
+      "feature": "Panel: arps",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 9
+    },
+    {
+      "id": "panel.pads.create-track",
+      "feature": "Panel: pads",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 17
+    },
+    {
+      "id": "panel.loops.create-track",
+      "feature": "Panel: loops",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 12
+    },
+    {
+      "id": "panel.animate.enable",
+      "feature": "Panel: animate (opt-in)",
+      "tool": "plugin_enable",
+      "status": "PASS",
+      "detail": "",
+      "ms": 20
+    },
+    {
+      "id": "panel.mix-assets.enable",
+      "feature": "Panel: mix-assets (opt-in)",
+      "tool": "plugin_enable",
+      "status": "PASS",
+      "detail": "",
+      "ms": 25
+    },
+    {
+      "id": "panel.stems.enable",
+      "feature": "Panel: stems (opt-in)",
+      "tool": "plugin_enable",
+      "status": "PASS",
+      "detail": "",
+      "ms": 18
+    },
+    {
+      "id": "panel.recorder.enable",
+      "feature": "Panel: recorder (opt-in)",
+      "tool": "plugin_enable",
+      "status": "PASS",
+      "detail": "",
+      "ms": 19
+    },
+    {
+      "id": "panel.chat.enable",
+      "feature": "Panel: chat (opt-in)",
+      "tool": "plugin_enable",
+      "status": "PASS",
+      "detail": "",
+      "ms": 26
+    },
+    {
+      "id": "panel.text2voice.enable",
+      "feature": "Panel: text2voice (opt-in)",
+      "tool": "plugin_enable",
+      "status": "PASS",
+      "detail": "",
+      "ms": 22
+    },
+    {
+      "id": "panel.freesound.enable",
+      "feature": "Panel: freesound (opt-in)",
+      "tool": "plugin_enable",
+      "status": "PASS",
+      "detail": "",
+      "ms": 26
+    },
+    {
+      "id": "panel.stems.create-track",
+      "feature": "Panel: stems (opt-in)",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 12
+    },
+    {
+      "id": "panel.mix-assets.create-track",
+      "feature": "Panel: mix-assets (opt-in)",
+      "tool": "panel_create_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 12
+    },
+    {
+      "id": "panel.animate.list",
+      "feature": "Panel: animate (opt-in)",
+      "tool": "dsl_animate_list",
+      "status": "PASS",
+      "detail": "",
+      "ms": 8
+    },
+    {
+      "id": "track.create-generic",
+      "feature": "Tracks",
+      "tool": "dsl_track_create",
+      "status": "PASS",
+      "detail": "",
+      "ms": 20
+    },
+    {
+      "id": "track.list",
+      "feature": "Tracks",
+      "tool": "dsl_list_tracks",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "id": "scene.tracks",
+      "feature": "Scenes",
+      "tool": "scene_get_tracks",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2
+    },
+    {
+      "id": "track.rename",
+      "feature": "Tracks",
+      "tool": "dsl_track_rename",
+      "status": "PASS",
+      "detail": "",
+      "ms": 10
+    },
+    {
+      "id": "track.set-role",
+      "feature": "Tracks",
+      "tool": "dsl_track_set_role",
+      "status": "PASS",
+      "detail": "",
+      "ms": 8
+    },
+    {
+      "id": "track.duplicate",
+      "feature": "Tracks",
+      "tool": "panel_duplicate_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 68
+    },
+    {
+      "id": "track.reorder",
+      "feature": "Tracks",
+      "tool": "track_reorder",
+      "status": "PASS",
+      "detail": "",
+      "ms": 42
+    },
+    {
+      "id": "track.inspect",
+      "feature": "Tracks",
+      "tool": "sas_inspect_track",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "id": "midi.write",
+      "feature": "MIDI",
+      "tool": "midi_write_notes",
+      "status": "PASS",
+      "detail": "",
+      "ms": 11
+    },
+    {
+      "id": "midi.write-bass",
+      "feature": "MIDI",
+      "tool": "midi_write_notes",
+      "status": "PASS",
+      "detail": "",
+      "ms": 15
+    },
+    {
+      "id": "midi.read",
+      "feature": "MIDI",
+      "tool": "midi_read_notes",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "midi.stutter",
+      "feature": "MIDI",
+      "tool": "dsl_midi_stutter",
+      "status": "PASS",
+      "detail": "",
+      "ms": 21
+    },
+    {
+      "id": "midi.reverse",
+      "feature": "MIDI",
+      "tool": "dsl_midi_reverse",
+      "status": "PASS",
+      "detail": "",
+      "ms": 18
+    },
+    {
+      "id": "midi.export-bundle",
+      "feature": "Export",
+      "tool": "export_midi_bundle",
+      "status": "PASS",
+      "detail": "",
+      "ms": 23
+    },
+    {
+      "id": "audio.place-clip",
+      "feature": "Panel: loops",
+      "tool": "track_place_audio_clip",
+      "status": "PASS",
+      "detail": "",
+      "ms": 31
+    },
+    {
+      "id": "audio.trim-clip",
+      "feature": "Audio tools",
+      "tool": "track_audio_trim",
+      "status": "REFUSED-AS-DESIGNED",
+      "detail": "Trim failed on \"Census loops\"",
+      "ms": 6
+    },
+    {
+      "id": "audio.cues",
+      "feature": "Audio tools",
+      "tool": "track_audio_cues",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "mixer.track-volume",
+      "feature": "Mixer",
+      "tool": "dsl_track_volume",
+      "status": "PASS",
+      "detail": "",
+      "ms": 14
+    },
+    {
+      "id": "mixer.track-pan",
+      "feature": "Mixer",
+      "tool": "dsl_track_pan",
+      "status": "PASS",
+      "detail": "",
+      "ms": 11
+    },
+    {
+      "id": "mixer.track-mute",
+      "feature": "Mixer",
+      "tool": "dsl_track_mute",
+      "status": "PASS",
+      "detail": "",
+      "ms": 16
+    },
+    {
+      "id": "mixer.track-unmute",
+      "feature": "Mixer",
+      "tool": "dsl_track_mute",
+      "status": "PASS",
+      "detail": "",
+      "ms": 27
+    },
+    {
+      "id": "mixer.track-solo",
+      "feature": "Mixer",
+      "tool": "dsl_track_solo",
+      "status": "PASS",
+      "detail": "",
+      "ms": 8
+    },
+    {
+      "id": "mixer.track-unsolo",
+      "feature": "Mixer",
+      "tool": "dsl_track_solo",
+      "status": "PASS",
+      "detail": "",
+      "ms": 22
+    },
+    {
+      "id": "mixer.bus-inspect",
+      "feature": "Mixer",
+      "tool": "dsl_bus_inspect",
+      "status": "PASS",
+      "detail": "",
+      "ms": 11
+    },
+    {
+      "id": "mixer.bus-volume",
+      "feature": "Mixer",
+      "tool": "dsl_bus_volume",
+      "status": "PASS",
+      "detail": "",
+      "ms": 40
+    },
+    {
+      "id": "mixer.scene-level",
+      "feature": "Mixer",
+      "tool": "scene_set_level",
+      "status": "PASS",
+      "detail": "",
+      "ms": 15
+    },
+    {
+      "id": "mixer.anchor-dry-run",
+      "feature": "Mixer",
+      "tool": "anchor_mix",
+      "status": "PASS",
+      "detail": "",
+      "ms": 106
+    },
+    {
+      "id": "mixer.master-inspect",
+      "feature": "Mixer",
+      "tool": "master_monitor_inspect",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "id": "fx.list-on-track",
+      "feature": "FX",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "fx.add",
+      "feature": "FX",
+      "tool": "fx_add_plugin",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "no effect plugin scanned in the scratch profile (list_effects is empty)",
+      "ms": 0
+    },
+    {
+      "id": "fx.bypass",
+      "feature": "FX",
+      "tool": "dsl_fx_set_bypass",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs fxIndex (an earlier check failed)",
+      "ms": 0
+    },
+    {
+      "id": "fx.remove",
+      "feature": "FX",
+      "tool": "dsl_fx_remove",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs fxIndex (an earlier check failed)",
+      "ms": 0
+    },
+    {
+      "id": "fx.preset-categories",
+      "feature": "FX",
+      "tool": "dsl_get_preset_categories",
+      "status": "PASS",
+      "detail": "",
+      "ms": 16
+    },
+    {
+      "id": "deck.play",
+      "feature": "Playback",
+      "tool": "deck_play",
+      "status": "PASS",
+      "detail": "",
+      "ms": 9
+    },
+    {
+      "id": "deck.state",
+      "feature": "Playback",
+      "tool": "deck_get_state",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "id": "deck.snapshot",
+      "feature": "Playback",
+      "tool": "sas_deck_snapshot",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "deck.stop",
+      "feature": "Playback",
+      "tool": "deck_stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 24
+    },
+    {
+      "id": "deck.b-retired",
+      "feature": "Playback",
+      "tool": "deck_play",
+      "status": "REFUSED-AS-DESIGNED",
+      "detail": "Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.",
+      "ms": 6
+    },
+    {
+      "id": "transport.play",
+      "feature": "Transport",
+      "tool": "dsl_play",
+      "status": "PASS",
+      "detail": "",
+      "ms": 26
+    },
+    {
+      "id": "transport.stop",
+      "feature": "Transport",
+      "tool": "dsl_stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 14
+    },
+    {
+      "id": "history.undo",
+      "feature": "Undo / redo",
+      "tool": "user_undo",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "history.redo",
+      "feature": "Undo / redo",
+      "tool": "user_redo",
+      "status": "PASS",
+      "detail": "",
+      "ms": 12
+    },
+    {
+      "id": "history.list",
+      "feature": "Undo / redo",
+      "tool": "sas_history_list",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "id": "render.ensure",
+      "feature": "Render",
+      "tool": "render_ensure",
+      "status": "PASS",
+      "detail": "",
+      "ms": 267
+    },
+    {
+      "id": "render.preview",
+      "feature": "Render",
+      "tool": "sas_render_preview",
+      "status": "PASS",
+      "detail": "",
+      "ms": 102
+    },
+    {
+      "id": "render.measure",
+      "feature": "Render",
+      "tool": "sas_measure",
+      "status": "PASS",
+      "detail": "",
+      "ms": 271
+    },
+    {
+      "id": "export.scene-audio",
+      "feature": "Export",
+      "tool": "export_audio",
+      "status": "PASS",
+      "detail": "",
+      "ms": 259
+    },
+    {
+      "id": "export.track-audio",
+      "feature": "Export",
+      "tool": "export_track_audio",
+      "status": "PASS",
+      "detail": "",
+      "ms": 267
+    },
+    {
+      "id": "freeze.track",
+      "feature": "Freeze",
+      "tool": "track_freeze",
+      "status": "PASS",
+      "detail": "",
+      "ms": 262
+    },
+    {
+      "id": "freeze.unfreeze",
+      "feature": "Freeze",
+      "tool": "track_unfreeze",
+      "status": "PASS",
+      "detail": "",
+      "ms": 268
+    },
+    {
+      "id": "freeze.silent-instrument",
+      "feature": "Freeze",
+      "tool": "track_freeze",
+      "status": "REFUSED-AS-DESIGNED",
+      "detail": "Failed to freeze \"Census Synth\": The instrument on \"Census Synth\" made no sound for its notes. Is an instrument or patch loaded? Nothing was frozen.",
+      "ms": 264
+    },
+    {
+      "id": "transition.create",
+      "feature": "Transitions",
+      "tool": "create_transition_scene",
+      "status": "PASS",
+      "detail": "",
+      "ms": 84
+    },
+    {
+      "id": "scene.activate-a-again",
+      "feature": "Scenes",
+      "tool": "scene_activate",
+      "status": "PASS",
+      "detail": "",
+      "ms": 10
+    },
+    {
+      "id": "scene.duplicate",
+      "feature": "Scenes",
+      "tool": "scene_duplicate",
+      "status": "PASS",
+      "detail": "",
+      "ms": 12
+    },
+    {
+      "id": "scene.create-temp",
+      "feature": "Scenes",
+      "tool": "scene_create",
+      "status": "PASS",
+      "detail": "",
+      "ms": 16
+    },
+    {
+      "id": "scene.delete",
+      "feature": "Scenes",
+      "tool": "scene_delete",
+      "status": "PASS",
+      "detail": "",
+      "ms": 22
+    },
+    {
+      "id": "scene.activate-a-after-delete",
+      "feature": "Scenes",
+      "tool": "scene_activate",
+      "status": "PASS",
+      "detail": "",
+      "ms": 9
+    },
+    {
+      "id": "arrangement.start",
+      "feature": "Arrangement",
+      "tool": "arrangement_start",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2541
+    },
+    {
+      "id": "arrangement.get",
+      "feature": "Arrangement",
+      "tool": "arrangement_get",
+      "status": "PASS",
+      "detail": "",
+      "ms": 5
+    },
+    {
+      "id": "arrangement.insert",
+      "feature": "Arrangement",
+      "tool": "arrangement_insert_instance",
+      "status": "PASS",
+      "detail": "",
+      "ms": 19
+    },
+    {
+      "id": "arrangement.undo",
+      "feature": "Arrangement",
+      "tool": "arrangement_undo",
+      "status": "PASS",
+      "detail": "",
+      "ms": 11
+    },
+    {
+      "id": "arrangement.redo",
+      "feature": "Arrangement",
+      "tool": "arrangement_redo",
+      "status": "PASS",
+      "detail": "",
+      "ms": 14
+    },
+    {
+      "id": "arrangement.play",
+      "feature": "Arrangement",
+      "tool": "arrangement_play",
+      "status": "PASS",
+      "detail": "",
+      "ms": 90
+    },
+    {
+      "id": "arrangement.status",
+      "feature": "Arrangement",
+      "tool": "arrangement_status",
+      "status": "PASS",
+      "detail": "",
+      "ms": 22
+    },
+    {
+      "id": "arrangement.hear-without-on",
+      "feature": "Arrangement",
+      "tool": "arrangement_set_hear_without",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "id": "arrangement.hear-without-off",
+      "feature": "Arrangement",
+      "tool": "arrangement_set_hear_without",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "id": "arrangement.stop",
+      "feature": "Arrangement",
+      "tool": "arrangement_stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 22
+    },
+    {
+      "id": "arrangement.export-mix",
+      "feature": "Arrangement",
+      "tool": "arrangement_export",
+      "status": "PASS",
+      "detail": "",
+      "ms": 1149
+    },
+    {
+      "id": "audio.analyze",
+      "feature": "Audio tools",
+      "tool": "sas_analyze_audio",
+      "status": "PASS",
+      "detail": "",
+      "ms": 268
+    },
+    {
+      "id": "audio.process-normalize-trim",
+      "feature": "Audio tools",
+      "tool": "process_audio",
+      "status": "PASS",
+      "detail": "",
+      "ms": 55
+    },
+    {
+      "id": "audio.process-time-stretch",
+      "feature": "Audio tools",
+      "tool": "process_audio",
+      "status": "PASS",
+      "detail": "",
+      "ms": 42
+    },
+    {
+      "id": "stems.split",
+      "feature": "Stems",
+      "tool": "sas_split_stems",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "resources/stem-splitter/<arch> is not staged in this tree (npm run build:native:stem-splitter)",
+      "ms": 0
+    },
+    {
+      "id": "recording.store-status",
+      "feature": "Recording",
+      "tool": "recording_store_status",
+      "status": "FAIL",
+      "detail": "METHOD_NOT_FOUND Method not found: recStore.status",
+      "evidence": "{\"category\":\"engine_unreachable\",\"reason\":\"Method not found: recStore.status\",\"fix\":\"Check engine status and restart if needed.\",\"cli\":\"sas engine status\",\"retryable\":false}",
+      "ms": 11
+    },
+    {
+      "id": "recording.monitor-start",
+      "feature": "Recording",
+      "tool": "input_monitoring_start",
+      "status": "FAIL",
+      "detail": "NO_INPUT_DEVICE No audio input was found, so recording can’t start. Connect a microphone or audio interface, then choose it in Settings → Audio. If macOS asked whether Signals & Sorcery may use the microphone, allow",
+      "evidence": "{\"category\":\"audio_device_unavailable\",\"reason\":\"No audio input was found, so recording can’t start. Connect a microphone or audio interface, then choose it in Settings → Audio. If macOS asked whether Signals & Sorcery may use the microphone, allow it in System Settings → Privacy & Security → Microphone.\",\"fix\":\"Tell the user what the message says: connect or free the device, or choose another in Settings → Audio, then retry. Restarting the engine does not help.\",\"cli\":\"sas run audio_list_input_devices\",\"mcp\":{\"tool\":\"audio_list_input_devices\",\"args\":{}},\"retryable\":true}",
+      "ms": 7
+    },
+    {
+      "id": "recording.monitor-stop",
+      "feature": "Recording",
+      "tool": "input_monitoring_stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "id": "recording.start",
+      "feature": "Recording",
+      "tool": "recording_start",
+      "status": "REFUSED-AS-DESIGNED",
+      "detail": "No audio input was found, so recording can’t start. Connect a microphone or audio interface, then choose it in Settings → Audio. If macOS asked whether Signals ",
+      "ms": 5
+    },
+    {
+      "id": "recording.stop",
+      "feature": "Recording",
+      "tool": "recording_stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 9
+    },
+    {
+      "id": "recording.sessions",
+      "feature": "Recording",
+      "tool": "recording_sessions",
+      "status": "FAIL",
+      "detail": "METHOD_NOT_FOUND Method not found: recStore.inventory",
+      "evidence": "{\"category\":\"engine_unreachable\",\"reason\":\"Method not found: recStore.inventory\",\"fix\":\"Check engine status and restart if needed.\",\"cli\":\"sas engine status\",\"retryable\":false}",
+      "ms": 3
+    },
+    {
+      "id": "notes.write",
+      "feature": "Project notes",
+      "tool": "sas_project_notes_write",
+      "status": "PASS",
+      "detail": "",
+      "ms": 2042
+    },
+    {
+      "id": "notes.read",
+      "feature": "Project notes",
+      "tool": "sas_project_notes_read",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "id": "logs.query",
+      "feature": "Diagnostics",
+      "tool": "logs_query",
+      "status": "PASS",
+      "detail": "",
+      "ms": 3
+    },
+    {
+      "id": "project.save",
+      "feature": "Project",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 8
+    },
+    {
+      "id": "project.save-as",
+      "feature": "Project",
+      "tool": "project_save_as",
+      "status": "PASS",
+      "detail": "",
+      "ms": 164
+    },
+    {
+      "id": "projects.list",
+      "feature": "Project",
+      "tool": "list_projects",
+      "status": "PASS",
+      "detail": "",
+      "ms": 6
+    },
+    {
+      "id": "project.close",
+      "feature": "Project",
+      "tool": "project_close",
+      "status": "PASS",
+      "detail": "",
+      "ms": 38
+    },
+    {
+      "id": "project.open",
+      "feature": "Project",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 70
+    },
+    {
+      "id": "project.reopened-scenes",
+      "feature": "Project",
+      "tool": "scene_get_all",
+      "status": "PASS",
+      "detail": "",
+      "ms": 4
+    },
+    {
+      "id": "project.switch",
+      "feature": "Project",
+      "tool": "project_switch",
+      "status": "PASS",
+      "detail": "",
+      "ms": 158
+    },
+    {
+      "id": "llm.generate-track",
+      "feature": "Generation",
+      "tool": "generate_track",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.add-instrument",
+      "feature": "Generation",
+      "tool": "add_instrument",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.compose-scene",
+      "feature": "Generation",
+      "tool": "compose_scene",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.compose-contract",
+      "feature": "Generation",
+      "tool": "compose_contract",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.make-beat",
+      "feature": "Generation",
+      "tool": "make_beat",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.generate-midi",
+      "feature": "Generation",
+      "tool": "dsl_generate_midi",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.generate-scene-midi-bulk",
+      "feature": "Generation",
+      "tool": "generate_scene_midi_bulk",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.generate-fill",
+      "feature": "Generation",
+      "tool": "dsl_generate_fill",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.revise-track",
+      "feature": "Generation",
+      "tool": "revise_track",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.revise-scene",
+      "feature": "Generation",
+      "tool": "revise_scene",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.scene-contract",
+      "feature": "Generation",
+      "tool": "scene_generate_contract",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.create-plan",
+      "feature": "Agent",
+      "tool": "sas_create_plan",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.transition-fade",
+      "feature": "Transitions",
+      "tool": "transition_add_fade",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.transition-crossfade",
+      "feature": "Transitions",
+      "tool": "transition_add_crossfade",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "cloud.audio-texture",
+      "feature": "Generation (Lyria)",
+      "tool": "audio_texture_generate",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "cloud.arranger-push",
+      "feature": "Arranger cloud",
+      "tool": "arranger_push",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "network.pack-download",
+      "feature": "Sample packs",
+      "tool": "pack_download",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "network.app-update",
+      "feature": "App",
+      "tool": "app_update_status",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.panel-skill-drums",
+      "feature": "Panel: drums",
+      "tool": "plugin:@signalsandsorcery/drum-generator:generate_drums",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.panel-skill-instrument",
+      "feature": "Panel: instruments",
+      "tool": "plugin:@signalsandsorcery/instrument-generator:generate_instrument",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "cloud.panel-skill-text2voice",
+      "feature": "Panel: text2voice",
+      "tool": "plugin:@signalsandsorcery/text2voice-generator:render_vocal_line",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "cloud.panel-skill-stems-texture",
+      "feature": "Panel: stems",
+      "tool": "plugin:@signalsandsorcery/stems:generate_texture",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "llm.chat-panel",
+      "feature": "Panel: chat",
+      "tool": "chat (in-app agent)",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "network.freesound",
+      "feature": "Panel: freesound",
+      "tool": "freesound search (network)",
+      "status": "SKIPPED-WITH-REASON",
+      "detail": "needs an LLM, the cloud or the network: never run by the census (the gateway points nowhere)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-01.convert",
+      "feature": "Album shape shape-01",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "2 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-01.open",
+      "feature": "Album shape shape-01",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 299
+    },
+    {
+      "id": "album.shape-01.scenes",
+      "feature": "Album shape shape-01",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 251
+    },
+    {
+      "id": "album.shape-01.fx",
+      "feature": "Album shape shape-01",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "2 external slots on 2 tracks answered; 0 plugin notices (expected: no plugin host)",
+      "ms": 17
+    },
+    {
+      "id": "album.shape-01.save",
+      "feature": "Album shape shape-01",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 39
+    },
+    {
+      "id": "album.shape-01.reopen",
+      "feature": "Album shape shape-01",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 253
+    },
+    {
+      "id": "album.shape-01.digest",
+      "feature": "Album shape shape-01",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 3fe652aca1aa, 2 slots, 0 FX blobs",
+      "ms": 12
+    },
+    {
+      "id": "album.shape-02.convert",
+      "feature": "Album shape shape-02",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "0 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-02.open",
+      "feature": "Album shape shape-02",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 182
+    },
+    {
+      "id": "album.shape-02.scenes",
+      "feature": "Album shape shape-02",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 169
+    },
+    {
+      "id": "album.shape-02.fx",
+      "feature": "Album shape shape-02",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "no external slots in this shape",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-02.save",
+      "feature": "Album shape shape-02",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 16
+    },
+    {
+      "id": "album.shape-02.reopen",
+      "feature": "Album shape shape-02",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 200
+    },
+    {
+      "id": "album.shape-02.digest",
+      "feature": "Album shape shape-02",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 9972f08a7c84, 0 slots, 0 FX blobs",
+      "ms": 9
+    },
+    {
+      "id": "album.shape-04.convert",
+      "feature": "Album shape shape-04",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "2 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-04.open",
+      "feature": "Album shape shape-04",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 264
+    },
+    {
+      "id": "album.shape-04.scenes",
+      "feature": "Album shape shape-04",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 213
+    },
+    {
+      "id": "album.shape-04.fx",
+      "feature": "Album shape shape-04",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "4 external slots on 4 tracks answered; 0 plugin notices (expected: no plugin host)",
+      "ms": 40
+    },
+    {
+      "id": "album.shape-04.save",
+      "feature": "Album shape shape-04",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 44
+    },
+    {
+      "id": "album.shape-04.reopen",
+      "feature": "Album shape shape-04",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 223
+    },
+    {
+      "id": "album.shape-04.digest",
+      "feature": "Album shape shape-04",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest cf1498ed5e8d, 4 slots, 4 FX blobs",
+      "ms": 11
+    },
+    {
+      "id": "album.shape-08.convert",
+      "feature": "Album shape shape-08",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "1 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-08.open",
+      "feature": "Album shape shape-08",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 249
+    },
+    {
+      "id": "album.shape-08.scenes",
+      "feature": "Album shape shape-08",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 279
+    },
+    {
+      "id": "album.shape-08.fx",
+      "feature": "Album shape shape-08",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "no external slots in this shape",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-08.save",
+      "feature": "Album shape shape-08",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 49
+    },
+    {
+      "id": "album.shape-08.reopen",
+      "feature": "Album shape shape-08",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 209
+    },
+    {
+      "id": "album.shape-08.digest",
+      "feature": "Album shape shape-08",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 7c30e827376f, 0 slots, 0 FX blobs",
+      "ms": 11
+    },
+    {
+      "id": "album.shape-09.convert",
+      "feature": "Album shape shape-09",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "1 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-09.open",
+      "feature": "Album shape shape-09",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 233
+    },
+    {
+      "id": "album.shape-09.scenes",
+      "feature": "Album shape shape-09",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 184
+    },
+    {
+      "id": "album.shape-09.fx",
+      "feature": "Album shape shape-09",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "no external slots in this shape",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-09.save",
+      "feature": "Album shape shape-09",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 55
+    },
+    {
+      "id": "album.shape-09.reopen",
+      "feature": "Album shape shape-09",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 229
+    },
+    {
+      "id": "album.shape-09.digest",
+      "feature": "Album shape shape-09",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 6ab27b321c71, 0 slots, 0 FX blobs",
+      "ms": 6
+    },
+    {
+      "id": "album.shape-11.convert",
+      "feature": "Album shape shape-11",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "1 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-11.open",
+      "feature": "Album shape shape-11",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 210
+    },
+    {
+      "id": "album.shape-11.scenes",
+      "feature": "Album shape shape-11",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 224
+    },
+    {
+      "id": "album.shape-11.fx",
+      "feature": "Album shape shape-11",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "2 external slots on 2 tracks answered; 0 plugin notices (expected: no plugin host)",
+      "ms": 49
+    },
+    {
+      "id": "album.shape-11.save",
+      "feature": "Album shape shape-11",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 27
+    },
+    {
+      "id": "album.shape-11.reopen",
+      "feature": "Album shape shape-11",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 191
+    },
+    {
+      "id": "album.shape-11.digest",
+      "feature": "Album shape shape-11",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 10cc3e372725, 2 slots, 0 FX blobs",
+      "ms": 8
+    },
+    {
+      "id": "album.shape-14.convert",
+      "feature": "Album shape shape-14",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "1 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-14.open",
+      "feature": "Album shape shape-14",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 1435
+    },
+    {
+      "id": "album.shape-14.scenes",
+      "feature": "Album shape shape-14",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 232
+    },
+    {
+      "id": "album.shape-14.fx",
+      "feature": "Album shape shape-14",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "no external slots in this shape",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-14.save",
+      "feature": "Album shape shape-14",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 43
+    },
+    {
+      "id": "album.shape-14.reopen",
+      "feature": "Album shape shape-14",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 228
+    },
+    {
+      "id": "album.shape-14.digest",
+      "feature": "Album shape shape-14",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 1922f666b15e, 0 slots, 0 FX blobs",
+      "ms": 7
+    },
+    {
+      "id": "album.shape-16.convert",
+      "feature": "Album shape shape-16",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "2 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-16.open",
+      "feature": "Album shape shape-16",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 277
+    },
+    {
+      "id": "album.shape-16.scenes",
+      "feature": "Album shape shape-16",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 203
+    },
+    {
+      "id": "album.shape-16.fx",
+      "feature": "Album shape shape-16",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "2 external slots on 2 tracks answered; 0 plugin notices (expected: no plugin host)",
+      "ms": 16
+    },
+    {
+      "id": "album.shape-16.save",
+      "feature": "Album shape shape-16",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 54
+    },
+    {
+      "id": "album.shape-16.reopen",
+      "feature": "Album shape shape-16",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 232
+    },
+    {
+      "id": "album.shape-16.digest",
+      "feature": "Album shape shape-16",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 51cc5da6f76e, 2 slots, 0 FX blobs",
+      "ms": 6
+    },
+    {
+      "id": "album.shape-19.convert",
+      "feature": "Album shape shape-19",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "1 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-19.open",
+      "feature": "Album shape shape-19",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 232
+    },
+    {
+      "id": "album.shape-19.scenes",
+      "feature": "Album shape shape-19",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 221
+    },
+    {
+      "id": "album.shape-19.fx",
+      "feature": "Album shape shape-19",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "no external slots in this shape",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-19.save",
+      "feature": "Album shape shape-19",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 47
+    },
+    {
+      "id": "album.shape-19.reopen",
+      "feature": "Album shape shape-19",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 232
+    },
+    {
+      "id": "album.shape-19.digest",
+      "feature": "Album shape shape-19",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 674ea6ccce6f, 0 slots, 0 FX blobs",
+      "ms": 8
+    },
+    {
+      "id": "album.shape-21.convert",
+      "feature": "Album shape shape-21",
+      "tool": "runConvert",
+      "status": "PASS",
+      "detail": "2 not-carried lines (the converter's report)",
+      "ms": 0
+    },
+    {
+      "id": "album.shape-21.open",
+      "feature": "Album shape shape-21",
+      "tool": "project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 310
+    },
+    {
+      "id": "album.shape-21.scenes",
+      "feature": "Album shape shape-21",
+      "tool": "scene_activate + deck_play/stop",
+      "status": "PASS",
+      "detail": "",
+      "ms": 214
+    },
+    {
+      "id": "album.shape-21.fx",
+      "feature": "Album shape shape-21",
+      "tool": "fx_list_plugins",
+      "status": "PASS",
+      "detail": "2 external slots on 2 tracks answered; 0 plugin notices (expected: no plugin host)",
+      "ms": 27
+    },
+    {
+      "id": "album.shape-21.save",
+      "feature": "Album shape shape-21",
+      "tool": "project_save",
+      "status": "PASS",
+      "detail": "",
+      "ms": 33
+    },
+    {
+      "id": "album.shape-21.reopen",
+      "feature": "Album shape shape-21",
+      "tool": "project_close + project_open",
+      "status": "PASS",
+      "detail": "",
+      "ms": 292
+    },
+    {
+      "id": "album.shape-21.digest",
+      "feature": "Album shape shape-21",
+      "tool": "project.json",
+      "status": "PASS",
+      "detail": "digest 0aa6b308ce31, 2 slots, 0 FX blobs",
+      "ms": 7
+    }
+  ]
+}

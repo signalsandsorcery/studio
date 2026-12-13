@@ -1,0 +1,35 @@
+# cargo-deny: licences, advisories, bans, sources. Policy copied from the engine core (D-711). Run: cargo deny check
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Permissive licences only for dependencies; the workspace itself is GPL-3.0-only.
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "Unicode-3.0", "GPL-3.0-only"]
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+# D-232: no async runtime anywhere in the tree.
+deny = [
+    { name = "tokio" },
+    { name = "async-std" },
+    { name = "smol" },
+    { name = "mio" },
+    { name = "async-io" },
+    { name = "async-executor" },
+    { name = "futures-executor" },
+    { name = "glommio" },
+]
+skip = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

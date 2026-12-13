@@ -1,0 +1,6 @@
+#!/bin/sh
+# The Signals & Sorcery headless server: the app with Chromium's headless platform (no display needed), its API on
+# loopback with the token required, and the dummy audio device unless SAS_SERVER_AUDIO=device. The API door (port and
+# token) is written to $XDG_RUNTIME_DIR/signals-and-sorcery/api.json, readable by this user only.
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/signals-and-sorcery" --ozone-platform=headless --server "$@"

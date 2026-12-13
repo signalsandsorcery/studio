@@ -1,0 +1,14 @@
+{
+  "id": "@signalsandsorcery/stems",
+  "displayName": "Stems",
+  "version": "1.0.0",
+  "description": "AI-generated audio from text prompts, with optional stem splitting",
+  "generatorType": "audio",
+  "main": "index.js",
+  "author": "Signals & Sorcery",
+  "minHostVersion": "3.0.0",
+  "builtIn": true,
+  "capabilities": {
+    "requiresLLM": false
+  }
+}

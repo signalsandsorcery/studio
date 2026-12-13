@@ -1,0 +1,16 @@
+{
+  "schema": "sas-runtime-paths/2",
+  "about": "Where the app writes its discovery files (api.json, mcp.json: runtimeDirs[0]) and where readers look, in order (runtimeDirs), per OS. sas-app (shared/paths, cli/door.ts, errantry-tests-pi/goal-runner/door.ts) and sas-cli (config.ts) must produce every case; sas-app and sas-cli hold this file byte for byte.",
+  "cases": [
+    { "os": "darwin", "home": "/Users/u", "env": {}, "runtimeDirs": ["/Users/u/.signals-and-sorcery"] },
+    { "os": "darwin", "home": "/Users/u", "env": { "XDG_RUNTIME_DIR": "/run/user/501" }, "runtimeDirs": ["/Users/u/.signals-and-sorcery"] },
+    { "os": "win32", "home": "C:\\Users\\u", "env": { "XDG_RUNTIME_DIR": "/run/user/7" }, "runtimeDirs": ["C:\\Users\\u\\.signals-and-sorcery"] },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_RUNTIME_DIR": "/run/user/1000" }, "runtimeDirs": ["/run/user/1000/signals-and-sorcery", "/home/u/.local/state/signals-and-sorcery/run"] },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_RUNTIME_DIR": "/run/user/1000", "XDG_STATE_HOME": "/x/state" }, "runtimeDirs": ["/run/user/1000/signals-and-sorcery", "/x/state/signals-and-sorcery/run"] },
+    { "os": "linux", "home": "/home/u", "env": {}, "runtimeDirs": ["/home/u/.local/state/signals-and-sorcery/run"] },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_RUNTIME_DIR": "run/user/1000" }, "runtimeDirs": ["/home/u/.local/state/signals-and-sorcery/run"] },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_RUNTIME_DIR": "" }, "runtimeDirs": ["/home/u/.local/state/signals-and-sorcery/run"] },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_STATE_HOME": "/x/state" }, "runtimeDirs": ["/x/state/signals-and-sorcery/run"] },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_STATE_HOME": "x/state" }, "runtimeDirs": ["/home/u/.local/state/signals-and-sorcery/run"] }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "src/main/index.ts",
+    "src/preload/index.ts",
+    "src/renderer/main.tsx",
+    "cli/sas.ts",
+    "src/plugins/index.ts",
+    "scripts/*.{ts,js}"
+  ],
+  "project": ["src/**/*.{ts,tsx}", "cli/**/*.ts"],
+  "ignore": [
+    "dist/**",
+    "coverage/**",
+    "resources/**",
+    "temp_*/**",
+    "errantry-tests/**",
+    "errantry-tests-pi/**",
+    "tests/**",
+    "**/__tests__/**",
+    "src/test/**",
+    "playwright-report*/**",
+    "**/*.generated.ts"
+  ]
+}

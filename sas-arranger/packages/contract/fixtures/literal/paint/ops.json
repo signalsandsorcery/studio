@@ -1,0 +1,98 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-paint",
+    "projectId": "proj-literal",
+    "name": "paint"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-paint:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-paint:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-paint:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-paint:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-paint:i3",
+    "orderKey": "a2",
+    "newVariant": {
+      "variantId": "arr-paint:v3",
+      "sceneId": "sc_c",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-paint:v1",
+    "lengthBars": 8
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-paint:v1",
+    "trackId": "t_a_bass",
+    "play": {
+      "mask": "00111111"
+    }
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-paint:v1",
+    "trackId": "t_a_bass",
+    "fadeInBeats": 12
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-paint:v1",
+    "trackId": "t_a_pad",
+    "play": "off"
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-paint:v1",
+    "trackId": "t_a_kick",
+    "fadeInBeats": 2
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-paint:v2",
+    "trackId": "t_b_lead",
+    "play": {
+      "mask": "11001100"
+    }
+  },
+  {
+    "op": "set_layer_gain",
+    "variantId": "arr-paint:v2",
+    "trackId": "t_b_chords",
+    "gainDb": -3
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-paint:v2",
+    "trackId": "t_b_chords",
+    "fadeOutBeats": 4
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-paint:v3",
+    "trackId": "t_c_bell",
+    "play": "off"
+  }
+]

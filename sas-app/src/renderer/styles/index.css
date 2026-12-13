@@ -1,0 +1,774 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Apply dark theme with retro-futuristic aesthetic */
+@layer base {
+  html {
+    @apply bg-sas-bg text-sas-text;
+  }
+
+  body {
+    @apply font-mono;
+    font-feature-settings: 'liga' 1, 'calt' 1;
+  }
+
+  /* Custom scrollbar for dark terminal theme */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    @apply bg-sas-panel;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply bg-sas-border rounded;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-sas-muted;
+  }
+
+  /* Selection styling */
+  ::selection {
+    @apply bg-sas-accent/30 text-sas-text;
+  }
+}
+
+/* Drag region for custom titlebar */
+.drag-region {
+  -webkit-app-region: drag;
+}
+
+.no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* =================================
+   RETRO-FUTURISTIC TERMINAL EFFECTS
+   ================================= */
+
+/* Scanline overlay - subtle CRT effect */
+.scanlines::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(255,255,255,0.03),
+    rgba(255,255,255,0.03) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.15;
+  pointer-events: none;
+  mix-blend-mode: soft-light;
+  z-index: 9999;
+}
+
+/* Input glow on focus - magic terminal effect */
+.sas-input:focus,
+.prompt-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 1px #6AF2C5, 0 0 12px rgba(106, 242, 197, 0.4);
+  border-color: #6AF2C5 !important;
+}
+
+/* Accent glow text */
+.text-glow {
+  text-shadow: 0 0 8px rgba(106, 242, 197, 0.6);
+}
+
+/* Title glow effect - updated for SAS theme */
+.title-glow {
+  text-shadow:
+    0 0 10px rgba(106, 242, 197, 0.5),
+    0 0 20px rgba(106, 242, 197, 0.3),
+    0 0 30px rgba(106, 242, 197, 0.1);
+}
+
+/* Soft panel glow */
+.panel-glow {
+  box-shadow: 0 0 20px rgba(106, 242, 197, 0.05);
+}
+
+/* =================================
+   BUTTON STYLES
+   ================================= */
+
+/* Primary accent button */
+.sas-btn-primary {
+  @apply px-3 py-1.5 border border-sas-accent text-sas-accent rounded-sm
+         bg-black/60 hover:bg-sas-accent hover:text-sas-bg
+         transition-all duration-150 text-xs tracking-wide uppercase font-medium;
+}
+
+.sas-btn-primary:disabled {
+  @apply opacity-50 cursor-not-allowed hover:bg-black/60 hover:text-sas-accent;
+}
+
+/* Secondary/muted button */
+.sas-btn-secondary {
+  @apply px-3 py-1.5 border border-sas-border text-sas-muted rounded-sm
+         bg-black/40 hover:border-sas-muted hover:text-sas-text
+         transition-all duration-150 text-xs tracking-wide;
+}
+
+/* Danger button */
+.sas-btn-danger {
+  @apply px-3 py-1.5 border border-sas-danger/50 text-sas-danger rounded-sm
+         bg-black/40 hover:bg-sas-danger hover:text-sas-bg
+         transition-all duration-150 text-xs tracking-wide;
+}
+
+/* Icon button (square) */
+.sas-btn-icon {
+  @apply p-1.5 border border-sas-border text-sas-muted rounded-sm
+         bg-black/40 hover:border-sas-accent hover:text-sas-accent
+         transition-all duration-150;
+}
+
+/* ---------------------------------
+   Tactile click feedback (every enabled <button>)
+   ---------------------------------
+   Many buttons (e.g. the per-track "Shuffle") only restyle on :hover, so
+   clicking them repeatedly gives no per-click acknowledgement — the pointer is
+   already showing the hover state and nothing changes on press. Give every
+   enabled <button> a brief "press" flash: a slight shrink + brightness pop while
+   held. The press snaps in instantly (stays responsive when auditioning by
+   rapidly re-clicking) and eases back out, so a single quick tap still lingers
+   long enough to be seen. Applies app-wide, including the SDK / plugin panels,
+   which render into this same renderer document and share this stylesheet.
+
+   - Uses the standalone `scale` property (not `transform`) so it never clobbers
+     a button's transform-based utility classes.
+   - `button:not(:disabled)` (specificity 0,1,1) intentionally beats Tailwind's
+     `.transition-colors` (0,1,0) so `scale` / `filter` join the transitioned
+     set; duration/timing are left to each button's own utility — that governs
+     the eased release. Audited safe: no button animates layout via
+     `transition-all`, so widening the property list changes nothing else. */
+button:not(:disabled) {
+  transition-property:
+    color, background-color, border-color, text-decoration-color,
+    fill, stroke, opacity, box-shadow, transform, filter, scale;
+}
+
+button:not(:disabled):active {
+  scale: 0.95;
+  filter: brightness(1.3);
+  transition-duration: 0s; /* press is instant; release eases via the rule above */
+}
+
+/* =================================
+   INPUT STYLES
+   ================================= */
+
+.sas-input {
+  @apply bg-black/40 border border-sas-border px-3 py-2 text-sas-text
+         placeholder:text-sas-muted rounded-sm transition-all duration-150;
+}
+
+/* =================================
+   TRACK ROW STYLES
+   ================================= */
+
+.track-row {
+  @apply flex items-center gap-3 px-3 py-2 rounded-sm
+         border border-sas-border bg-sas-panel-alt;
+}
+
+.track-spine {
+  @apply w-1 h-7 rounded-full bg-sas-accent-soft;
+}
+
+.track-label {
+  @apply text-xs text-sas-muted uppercase tracking-wider;
+}
+
+/* =================================
+   ANIMATIONS
+   ================================= */
+
+/* Chat message animations */
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.message-appear {
+  animation: slideIn 0.3s ease-out;
+}
+
+/* Track generating animation */
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.animate-shimmer {
+  animation: shimmer 1.5s infinite ease-in-out;
+}
+
+/* Pulse animation for active elements */
+@keyframes terminal-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* CTA pulse (S-283): FINITE — three pulses (~7.5 s) when the CTA appears, then it rests at the
+   accent colour. An infinite `color` animation can't run on the compositor: it restyled and repainted
+   every frame (60/s) for as long as the CTA showed — renderer ~7 % + GPU ~10 % of a core, idle. */
+@keyframes cta-pulse {
+  0%, 100% {
+    color: #6AF2C5;
+  }
+  50% {
+    color: #7C8A9A;
+  }
+}
+
+.animate-cta-pulse {
+  color: #6AF2C5;
+  animation: cta-pulse 2.5s ease-in-out 3;
+}
+
+.group:hover .animate-cta-pulse {
+  animation: none;
+  color: #6AF2C5;
+}
+
+/* Auth attention pulse: draws eye to the login button when the session has expired. S-283:
+   compositor-only (opacity, not color / border-color) and finite — three pulses, then it rests. */
+@keyframes auth-attention-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-auth-attention {
+  animation: auth-attention-pulse 2.5s ease-in-out 3;
+}
+
+.animate-terminal-pulse {
+  animation: terminal-pulse 1.5s ease-in-out infinite;
+}
+
+/* Sorcery Progress Bar - "Zeno's Paradox" style progress. S-283: the stripes slide by TRANSFORM on a
+   ::before layer (compositor) instead of animating background-position (a repaint every frame). One
+   20 px tile per loop, so it stays seamless. */
+@keyframes progress-stripe-shift {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(20px);
+  }
+}
+
+@keyframes progress-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+.animate-progress-stripes::before {
+  animation: progress-stripe-shift 0.5s linear infinite;
+}
+
+.animate-progress-pulse {
+  animation: progress-pulse 1.5s ease-in-out infinite;
+}
+
+/* Striped background pattern for progress bar */
+.sorcery-progress-fill {
+  position: relative;
+  overflow: hidden;
+  /* As before, this rule wins over the element's bg-gradient-to-r (it comes later): the fill shows the
+     stripes only. They now live on ::before (below) so they can slide by transform. */
+  background-image: none;
+}
+
+.sorcery-progress-fill::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -20px;
+  right: 0;
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 8px,
+    rgba(0, 0, 0, 0.2) 8px,
+    rgba(0, 0, 0, 0.2) 16px
+  );
+  background-size: 20px 20px;
+  pointer-events: none;
+}
+
+/* =================================
+   UTILITIES
+   ================================= */
+
+/* Hide scrollbar but keep functionality */
+@layer utilities {
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Console log styling */
+.console-log {
+  @apply font-mono text-xs text-sas-muted;
+}
+
+.console-log .highlight {
+  @apply text-sas-accent font-medium;
+}
+
+/* Status indicator dots */
+.status-dot {
+  @apply w-2 h-2 rounded-full;
+}
+
+.status-dot.connected {
+  @apply bg-sas-accent shadow-glow-soft;
+}
+
+.status-dot.disconnected {
+  @apply bg-sas-danger;
+}
+
+.status-dot.pending {
+  @apply bg-sas-muted animate-terminal-pulse;
+}
+
+/* =================================
+   BINDING MODAL (Migration 011)
+   ================================= */
+
+.binding-modal-overlay {
+  @apply fixed inset-0 z-50 flex items-center justify-center;
+  background-color: rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(4px);
+}
+
+.binding-modal {
+  @apply bg-sas-panel border border-sas-border rounded-lg shadow-xl;
+  max-width: 420px;
+  width: 90%;
+  position: relative;
+  z-index: 1;
+  opacity: 1;
+}
+
+.binding-modal-content {
+  @apply p-6;
+}
+
+.binding-modal-content h2 {
+  @apply text-xl font-bold text-sas-text mb-4 text-center;
+}
+
+.binding-modal-body {
+  @apply mb-6;
+}
+
+.binding-modal-body p {
+  @apply text-sas-muted text-sm mb-2;
+}
+
+.binding-modal-content .project-info {
+  @apply flex items-center gap-2 p-3 bg-sas-bg rounded border border-sas-border mb-4;
+}
+
+.binding-modal-content .project-info .project-icon {
+  @apply text-lg;
+}
+
+.binding-modal-content .project-info .project-name {
+  @apply text-sas-text font-medium truncate;
+}
+
+.binding-modal-content .project-info .project-path {
+  @apply text-sas-muted text-xs truncate;
+}
+
+.binding-modal-content .project-info.error {
+  @apply border-sas-danger/50 bg-sas-danger/10;
+}
+
+.binding-modal-content .binding-description {
+  @apply text-sas-muted text-center;
+}
+
+.binding-modal-content .error-message {
+  @apply text-sas-danger text-sm text-center;
+}
+
+.binding-modal-content .save-instructions {
+  @apply text-center p-4 bg-sas-bg rounded border border-sas-border mb-4;
+}
+
+.binding-modal-content .save-instructions p {
+  @apply text-sas-text font-mono text-sm;
+}
+
+.binding-modal-content .waiting-indicator {
+  @apply flex items-center justify-center gap-2 text-sas-muted text-sm;
+}
+
+.binding-modal-content .waiting-indicator .spinner {
+  @apply w-4 h-4 border-2 border-sas-accent border-t-transparent rounded-full animate-spin;
+}
+
+.binding-modal-actions {
+  @apply flex gap-3 justify-center;
+}
+
+.binding-modal-actions .btn {
+  @apply px-4 py-2 rounded font-medium text-sm transition-colors;
+}
+
+.binding-modal-actions .btn-primary {
+  @apply bg-sas-accent text-black;
+}
+
+.binding-modal-actions .btn-primary:hover {
+  filter: brightness(1.1);
+}
+
+.binding-modal-actions .btn-secondary {
+  @apply bg-sas-bg text-sas-text border border-sas-border;
+}
+
+.binding-modal-actions .btn-secondary:hover {
+  @apply bg-gray-700;
+}
+
+.binding-modal-actions .btn:disabled {
+  @apply opacity-50 cursor-not-allowed;
+}
+
+/* ==========================================
+   Project Selector Styles
+   ========================================== */
+
+.project-selector {
+  @apply p-6 max-w-md mx-auto;
+}
+
+.project-selector-header {
+  @apply text-center mb-6;
+}
+
+.project-selector-header h2 {
+  @apply text-xl font-semibold text-sas-text mb-2;
+}
+
+.project-selector-message {
+  @apply text-sas-muted text-sm;
+}
+
+.project-selector-error {
+  @apply bg-red-900/20 border border-red-500 text-red-400 p-3 rounded mb-4 text-sm;
+}
+
+.project-selector-current {
+  @apply mb-6 text-center;
+}
+
+.project-selector-bind-btn {
+  @apply w-full py-3 text-base;
+}
+
+.project-selector-hint {
+  @apply text-sas-muted text-xs mt-2;
+}
+
+.project-selector-divider {
+  @apply relative text-center mb-4;
+}
+
+.project-selector-divider::before {
+  content: '';
+  @apply absolute left-0 top-1/2 w-full h-px bg-sas-border;
+}
+
+.project-selector-divider span {
+  @apply relative bg-sas-bg px-3 text-sas-muted text-sm;
+}
+
+.project-selector-loading {
+  @apply text-center text-sas-muted py-8;
+}
+
+.project-selector-empty {
+  @apply text-center text-sas-muted py-8;
+}
+
+.project-selector-empty p {
+  @apply mb-2;
+}
+
+.project-selector-list {
+  @apply flex flex-col gap-2 max-h-64 overflow-y-auto;
+}
+
+.project-selector-row {
+  @apply flex items-center gap-2;
+}
+
+.project-selector-row.disabled {
+  @apply opacity-50;
+}
+
+.project-selector-row-btn {
+  @apply flex-1 flex items-center gap-3 p-3 rounded bg-sas-panel-alt hover:bg-sas-border text-left transition-colors;
+}
+
+.project-selector-row-btn:disabled {
+  @apply cursor-not-allowed hover:bg-sas-panel-alt;
+}
+
+.project-selector-row-btn .project-icon {
+  @apply text-lg flex-shrink-0;
+}
+
+.project-selector-row-btn .project-name {
+  @apply flex-1 text-sas-text truncate;
+}
+
+.project-selector-row-btn .project-date {
+  @apply text-sas-muted text-xs flex-shrink-0;
+}
+
+.project-selector-row-btn .project-missing {
+  @apply text-red-400 text-xs flex-shrink-0;
+}
+
+.project-selector-row-btn .project-loading {
+  @apply text-sas-accent text-xs flex-shrink-0;
+}
+
+.project-selector-remove-btn {
+  @apply w-8 h-8 flex items-center justify-center rounded text-sas-muted hover:text-red-400 hover:bg-red-900/20 transition-colors text-lg;
+}
+
+.project-selector-remove-btn:disabled {
+  @apply opacity-50 cursor-not-allowed;
+}
+
+.project-selector-actions {
+  @apply flex flex-col gap-3 mt-4;
+}
+
+.project-selector-action-btn {
+  @apply w-full;
+}
+
+.project-selector-footer {
+  @apply mt-6 pt-4 border-t border-sas-border text-center;
+}
+
+/* =================================
+   ACCORDION SECTION STYLES
+   ================================= */
+
+/*
+ * Height floor for the OPEN accordion section, consumed by AccordionSection's
+ * expanded state (`min-h-[var(--sas-panel-focus-min-h)]`).
+ *
+ * Why a floor at all: 13 builtin panels + Scenes + Contract share one column,
+ * and the expanded section used to be the only flex child that could shrink —
+ * so the more panels shipped, the smaller the one you were actually working in.
+ *
+ *   max(320px, 50%)  → never below 320px, and scales with window height
+ *   min(…, 100%)     → never taller than the column itself
+ *
+ * The percentages resolve against `accordion-panel-rail` (definite height via
+ * the flex-auto / min-h-0 chain). Tune the panel size HERE — this is the only
+ * knob.
+ */
+:root {
+  --sas-panel-focus-min-h: min(max(320px, 50%), 100%);
+}
+
+/* Accordion container - flex column that fills available space.
+   NOT the scroller: it pins the Scenes section at the top and hands the rest
+   of the column to `accordion-panel-rail`, which scrolls (see
+   LoopWorkstation). Keep `overflow-hidden` here. */
+.accordion-container {
+  @apply flex flex-col flex-1 gap-1 min-h-0 overflow-hidden;
+}
+
+/* =================================
+   ARCANE BACKGROUND IMAGERY
+   ================================= */
+
+.accordion-arcane-bg {
+  position: relative;
+  isolation: isolate;
+}
+
+.accordion-arcane-bg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--arcane-bg, none);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  opacity: 0.12;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Wizard/full-screen variant: stretch the square image to fill the entire
+   viewport (warps aspect ratio, but no cropping or empty space). */
+.accordion-arcane-bg.arcane-bg-stretch::before {
+  background-size: 100% 100%;
+}
+
+/* =================================
+   VERTICAL SCENE NAVIGATOR STYLES
+   ================================= */
+
+/* Scene picker container with vertical scroll snap */
+.scene-picker-container {
+  @apply flex flex-col gap-2 h-full overflow-y-auto overflow-x-hidden p-2;
+  scroll-snap-type: y mandatory;
+  scroll-behavior: smooth;
+}
+
+/* Scene picker item */
+.scene-picker-item {
+  @apply flex-shrink-0 w-full px-3 py-3
+         border border-sas-border rounded-sm
+         bg-sas-panel cursor-pointer
+         transition-all duration-200 ease-out;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  min-height: 50px;
+}
+
+/* Centered scene (scroll position) - highlighted but not selected */
+.scene-picker-item.centered {
+  @apply bg-sas-panel-alt border-sas-muted;
+  transform: scale(1.02);
+}
+
+/* Active/selected scene - user clicked */
+.scene-picker-item.active {
+  @apply border-sas-accent;
+  box-shadow: 0 0 12px rgba(106, 242, 197, 0.3);
+}
+
+/* Combined centered + active */
+.scene-picker-item.centered.active {
+  @apply border-sas-accent bg-sas-panel-alt;
+  transform: scale(1.02);
+  box-shadow: 0 0 12px rgba(106, 242, 197, 0.3);
+}
+
+/* S-921 (D-726): a queued scene (the deck switches to it at the end of the playing scene's loop):
+   a dashed accent outline with a glow that breathes until the hand-over. The glow is a pseudo-element whose
+   OPACITY animates (S-283: infinite animations stay compositor-only, never box-shadow). */
+.scene-picker-item.queued {
+  @apply border-dashed border-sas-accent;
+  position: relative;
+}
+
+.scene-picker-item.queued::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 14px rgba(106, 242, 197, 0.45);
+  pointer-events: none;
+  animation: scene-queued-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes scene-queued-pulse {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene-picker-item.queued::after {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+/* Scene item hover */
+.scene-picker-item:hover:not(.active) {
+  @apply bg-sas-panel-alt border-sas-muted;
+}
+
+/* Scene item content */
+.scene-picker-item-content {
+  @apply flex items-center justify-between;
+}
+
+.scene-picker-item-name {
+  @apply text-sas-text text-sm font-medium truncate;
+}
+
+.scene-picker-item-status {
+  @apply text-sas-muted text-xs;
+}
+
+/* Scene picker footer with add/delete buttons */
+.scene-picker-footer {
+  @apply flex-shrink-0 flex items-center justify-center gap-2 p-2 border-t border-sas-border;
+}
+
+/* Add scene button in picker */
+.scene-picker-add-btn {
+  @apply flex items-center justify-center gap-1 px-3 py-2 w-full
+         border border-dashed border-sas-border rounded-sm
+         text-sas-muted text-xs hover:border-sas-accent hover:text-sas-accent
+         transition-colors cursor-pointer;
+}
+
+.scene-picker-add-btn:hover {
+  @apply bg-sas-accent/5;
+}
+
+/* Current playing scene box (Main Out right deck) */
+.scene-picker-current-playing {
+  @apply flex-shrink-0 p-2 pt-3 border-t border-sas-border;
+}
+
+/* S-216 (D-091) / S-236 (D-099): the track in focus in Compose is marked by
+   services/track-focus.ts (one host style rule keyed on the row's data-track-db-id). */

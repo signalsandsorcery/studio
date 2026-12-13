@@ -1,0 +1,169 @@
+/**
+ * @jest-environment node
+ *
+ * The electron-builder pack hooks dispatch on the platform: a Linux build checks its payload and notices, and a
+ * macOS build still reaches the arm64 stage, signing and packaged verification exactly as before.
+ */
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+jest.mock('../rust-release-contract', () => {
+  const { assertStagePath, regular } = jest.requireActual<Record<string, unknown>>('../rust-release-contract');
+  return { assertReleaseResources: jest.fn(), assertStagePath, regular };
+});
+jest.mock('../stage-stem-splitter-models', () => ({ assertDarwinStemModelStage: jest.fn() }));
+jest.mock('../release-native-signing', () => ({ signNativeResources: jest.fn(), verifyPackaged: jest.fn() }));
+jest.mock('../fix-python-framework', () => ({ __esModule: true, default: jest.fn(async (): Promise<void> => undefined) }));
+jest.mock('../stage-linux-payload', () => ({
+  assertLinuxStage: jest.fn(),
+  assertDescendsFrom: jest.fn(),
+  loadPayload: jest.fn(() => ({ selection: { studioCommit: 'c'.repeat(40) } })),
+}));
+
+jest.mock('../stage-windows-payload', () => ({
+  assertWindowsStage: jest.fn(),
+  loadPayload: jest.fn(() => ({ selection: { studioCommit: 'w'.repeat(40) } })),
+}));
+
+type Hook = (context: Record<string, unknown>) => Promise<void>;
+interface Mocked { [name: string]: jest.Mock }
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const beforePack = require('../release-before-pack') as Hook;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const afterPack = require('../release-after-pack') as Hook;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const afterSign = require('../release-after-sign') as Hook;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const contract = require('../rust-release-contract') as Mocked;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const stems = require('../stage-stem-splitter-models') as Mocked;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const signing = require('../release-native-signing') as Mocked;
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const linux = require('../stage-linux-payload') as Mocked;
+
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const win = require('../stage-windows-payload') as Mocked;
+
+const ARCH = { x64: 1, arm64: 3 };
+const linuxBuild = (productName: string): Record<string, unknown> => ({ electronPlatformName: 'linux', packager: { appInfo: { productName } } });
+
+describe('the pack hooks dispatch on the platform', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it('before-pack, Linux: the base-commit gate and the Linux stage, never the macOS stage', async () => {
+    await beforePack(linuxBuild('signals-and-sorcery'));
+    expect(linux.assertDescendsFrom).toHaveBeenCalledWith(expect.any(String), 'c'.repeat(40));
+    expect(linux.assertLinuxStage).toHaveBeenCalledTimes(1);
+    expect(contract.assertReleaseResources).not.toHaveBeenCalled();
+    expect(stems.assertDarwinStemModelStage).not.toHaveBeenCalled();
+  });
+
+  it('before-pack, Linux: refuses a build that would install anywhere but /opt/signals-and-sorcery (E12)', async () => {
+    await expect(beforePack(linuxBuild('Signals & Sorcery'))).rejects.toThrow(
+      'A Linux build installs to /opt/Signals & Sorcery, not /opt/signals-and-sorcery: build through npm run release:linux-deb');
+    await expect(beforePack({ electronPlatformName: 'linux' })).rejects.toThrow('installs to /opt/undefined');
+    expect(linux.assertLinuxStage).not.toHaveBeenCalled();
+  });
+
+  it('before-pack, macOS: the arm64 stage and the stem models, never the Linux checks', async () => {
+    await beforePack({ electronPlatformName: 'darwin' });
+    expect(contract.assertReleaseResources).toHaveBeenCalledTimes(1);
+    expect(stems.assertDarwinStemModelStage).toHaveBeenCalledTimes(1);
+    expect(linux.assertLinuxStage).not.toHaveBeenCalled();
+    expect(linux.assertDescendsFrom).not.toHaveBeenCalled();
+  });
+
+  it('after-pack, Linux x64: checks the payload, both notices, and the architecture', async () => {
+    const fs = jest.requireActual('fs') as typeof import('fs');
+    const os = jest.requireActual('os') as typeof import('os');
+    const p = jest.requireActual('path') as typeof import('path');
+    const out = fs.mkdtempSync(p.join(os.tmpdir(), 'linux-pack-'));
+    const resources = p.join(out, 'resources');
+    const notices = p.join(resources, 'notices');
+    const context = { electronPlatformName: 'linux', arch: ARCH.x64, appOutDir: out };
+    try {
+      fs.mkdirSync(notices, { recursive: true });
+      const names = ['LICENSE', 'THIRD_PARTY_NOTICES.md'];
+      for (const name of names) {
+        fs.copyFileSync(p.resolve(__dirname, '../../..', name), p.join(notices, name));
+      }
+      await afterPack(context);
+      expect(linux.assertLinuxStage).toHaveBeenCalledWith({ resources });
+      expect(signing.signNativeResources).not.toHaveBeenCalled();
+
+      for (const name of names) {
+        const packaged = p.join(notices, name);
+        fs.unlinkSync(packaged);
+        await expect(afterPack(context)).rejects.toMatchObject({ code: 'ENOENT', path: packaged });
+        fs.writeFileSync(packaged, 'synthetic mismatch');
+        await expect(afterPack(context)).rejects.toThrow(`Packaged notice differs from release source: ${name}`);
+        fs.copyFileSync(p.resolve(__dirname, '../../..', name), packaged);
+      }
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true });
+    }
+    await expect(afterPack({ electronPlatformName: 'linux', arch: ARCH.arm64, appOutDir: '/out' })).rejects.toThrow('x64 only');
+  });
+
+  it('after-pack, macOS arm64: native signing as before; other platforms are refused', async () => {
+    await afterPack({ electronPlatformName: 'darwin', arch: ARCH.arm64, appOutDir: '/out/mac-arm64' });
+    expect(signing.signNativeResources).toHaveBeenCalledWith(expect.any(String), '/out/mac-arm64/Signals & Sorcery.app/Contents/Resources');
+    expect(linux.assertLinuxStage).not.toHaveBeenCalled();
+    await expect(afterPack({ electronPlatformName: 'freebsd', arch: ARCH.x64, appOutDir: '/out' })).rejects.toThrow('macOS arm64');
+  });
+
+  it('before-pack, Windows: the base-commit gate and the Windows stage, never the macOS stage', async () => {
+    await beforePack({ electronPlatformName: 'win32' });
+    expect(linux.assertDescendsFrom).toHaveBeenCalledWith(expect.any(String), 'w'.repeat(40));
+    expect(win.assertWindowsStage).toHaveBeenCalledWith({ appRoot: expect.any(String) });
+    expect(contract.assertReleaseResources).not.toHaveBeenCalled();
+  });
+
+  it('after-pack, Windows x64: checks the payload, both notices, and the architecture', async () => {
+    const fs = jest.requireActual('fs') as typeof import('fs');
+    const os = jest.requireActual('os') as typeof import('os');
+    const p = jest.requireActual('path') as typeof import('path');
+    const out = fs.mkdtempSync(p.join(os.tmpdir(), 'win-pack-'));
+    const resources = p.join(out, 'resources');
+    const notices = p.join(resources, 'notices');
+    const context = { electronPlatformName: 'win32', arch: ARCH.x64, appOutDir: out };
+    try {
+      fs.mkdirSync(p.join(resources, 'sas-core', 'win32-x64'), { recursive: true });
+      fs.mkdirSync(notices);
+      for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+        fs.copyFileSync(p.resolve(__dirname, '../../..', name), p.join(notices, name));
+      }
+      await afterPack(context);
+      expect(win.assertWindowsStage).toHaveBeenCalledWith({ resources });
+      expect(signing.signNativeResources).not.toHaveBeenCalled();
+
+      for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+        const packaged = p.join(notices, name);
+        fs.unlinkSync(packaged);
+        await expect(afterPack(context)).rejects.toMatchObject({ code: 'ENOENT', path: packaged });
+        fs.writeFileSync(packaged, 'synthetic mismatch');
+        await expect(afterPack(context)).rejects.toThrow(`Packaged notice differs from release source: ${name}`);
+        fs.copyFileSync(p.resolve(__dirname, '../../..', name), packaged);
+      }
+
+      fs.mkdirSync(p.join(resources, 'sas-core', 'arm64'));
+      await expect(afterPack(context)).rejects.toThrow('other sas-core folders');
+    } finally {
+      fs.rmSync(out, { recursive: true, force: true });
+    }
+    await expect(afterPack({ electronPlatformName: 'win32', arch: ARCH.arm64, appOutDir: '/out' })).rejects.toThrow('x64 only');
+  });
+
+  it('after-sign: nothing on Windows (unsigned for now)', async () => {
+    await afterSign({ electronPlatformName: 'win32', appOutDir: '/out/win-unpacked' });
+    expect(signing.verifyPackaged).not.toHaveBeenCalled();
+  });
+
+  it('after-sign: nothing on Linux; the packaged verification on macOS', async () => {
+    await afterSign({ electronPlatformName: 'linux', appOutDir: '/out/linux-unpacked' });
+    expect(signing.verifyPackaged).not.toHaveBeenCalled();
+    await afterSign({ electronPlatformName: 'darwin', appOutDir: '/out/mac-arm64' });
+    expect(signing.verifyPackaged).toHaveBeenCalledWith(expect.any(String), '/out/mac-arm64/Signals & Sorcery.app');
+  });
+});

@@ -1,0 +1,17 @@
+{
+ "jsonrpc": "2.0",
+ "method": "event.pluginStateApplyFailed",
+ "params": {
+  "appliedBytes": 307200,
+  "applyId": 2,
+  "basis": "emptyAfterLargeApply",
+  "errorCode": "STATE_NOT_APPLIED",
+  "instanceId": 2,
+  "liveBytes": 4891,
+  "name": "TDR Nova",
+  "pluginId": "1020",
+  "pluginIndex": 0,
+  "trackId": "1017",
+  "waitedMs": 20000.580500006676
+ }
+}

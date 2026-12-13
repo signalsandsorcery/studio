@@ -1,0 +1,18 @@
+{
+ "appliedTrimDb": 0.0,
+ "cancelled": false,
+ "clippedSamplesBefore": 0,
+ "cut": null,
+ "durationSeconds": 2.0,
+ "errorCode": "",
+ "errorMessage": "",
+ "fileSizeBytes": 705704,
+ "missingSourceFiles": [],
+ "outputPath": "/private/tmp/claude-501/-Users-stevehiehn-sas-platform-sas-audio-engine/189f9c36-5090-40d6-885e-e478e779038e/scratchpad/s139/install2/cache-s262-clean/1014_44100_32_1_120_tracks997a205c.wav",
+ "passes": null,
+ "peakDb": -10.457927703857422,
+ "peakLimitApplied": false,
+ "rmsDb": -16.49646759033203,
+ "success": true,
+ "tailPath": ""
+}

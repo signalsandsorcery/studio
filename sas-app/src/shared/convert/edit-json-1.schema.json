@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://signalsandsorcery.com/schema/edit-json-1.schema.json",
+  "title": "edit-json/1",
+  "description": "A legacy-engine Edit as sas-convert edit-json writes it (ADR 0012 D3, S-550). Faithful: every kept attribute is its exact string; stage A interprets. Canonical JSON (keys sorted). An attribute value over 65536 bytes, and a plugin state over 65536 bytes, is moved to edit-blobs/<sha256>.txt beside the file. Attribute values are the entity-decoded bytes as written: XML 1.0 section 3.3.3 whitespace normalisation is NOT applied (faithful to the file; the original writer encodes a newline as &#10;). The input is exactly <home>/Library/Caches/sas-convert/<runId>/edit.xml and the output <tmp>/edit.json (red team B1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "source",
+    "edit",
+    "transport",
+    "tempos",
+    "timeSigs",
+    "masterPlugins",
+    "tracks"
+  ],
+  "properties": {
+    "schema": {
+      "const": "edit-json/1"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sha256",
+        "bytes"
+      ],
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "edit": {
+      "$ref": "#/$defs/withAttrs"
+    },
+    "transport": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/attrs"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tempos": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/withAttrs"
+      }
+    },
+    "timeSigs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/withAttrs"
+      }
+    },
+    "masterPlugins": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/plugin"
+      }
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/track"
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "blob": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blob",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "blob": {
+          "type": "string",
+          "pattern": "^edit-blobs/[0-9a-f]{64}\\.txt$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 65537
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "attrs": {
+      "description": "Every attribute of the element, by name, as its exact (entity-decoded) string; an oversized value as a blob reference.",
+      "type": "object",
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string",
+            "maxLength": 65536
+          },
+          {
+            "$ref": "#/$defs/blob"
+          }
+        ]
+      }
+    },
+    "withAttrs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attrs"
+      ],
+      "properties": {
+        "attrs": {
+          "$ref": "#/$defs/attrs"
+        }
+      }
+    },
+    "other": {
+      "description": "A direct child element the schema does not name: its name and attributes (one level).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "attrs"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "attrs": {
+          "$ref": "#/$defs/attrs"
+        }
+      }
+    },
+    "plugin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "position",
+        "attrs",
+        "state",
+        "curves",
+        "other"
+      ],
+      "properties": {
+        "position": {
+          "description": "Index among the owner's PLUGIN children, furniture included.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "attrs": {
+          "$ref": "#/$defs/attrs",
+          "description": "Every attribute but state."
+        },
+        "state": {
+          "description": "The state attribute's text, never decoded (legacy state text; S-538 reads it).",
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
+            {
+              "$ref": "#/$defs/blob"
+            }
+          ]
+        },
+        "curves": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "attrs",
+              "points"
+            ],
+            "properties": {
+              "attrs": {
+                "$ref": "#/$defs/attrs"
+              },
+              "points": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/withAttrs"
+                }
+              }
+            }
+          }
+        },
+        "other": {
+          "description": "Every direct child but AUTOMATIONCURVE, in document order. A sampler's sounds are here (S-559): each SOUND child of a PLUGIN type=sampler is one {name: SOUND, attrs} entry, the k-th SOUND entry being the legacy engine's sound index k, with every attribute as written (source, name, startTime, length, keyNote, minNote, maxNote, gainDb, pan, openEnded); an attribute absent from the file is absent here (v1 reads it as 0, or false). A SOUND has no children in the legacy engine's model.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/other"
+          }
+        }
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index",
+        "parent",
+        "element",
+        "attrs",
+        "plugins",
+        "midiClips",
+        "audioClips",
+        "other"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "parent": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "element": {
+          "type": "string",
+          "pattern": "TRACK$"
+        },
+        "attrs": {
+          "$ref": "#/$defs/attrs"
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/plugin"
+          }
+        },
+        "midiClips": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "attrs",
+              "notes",
+              "otherEvents"
+            ],
+            "properties": {
+              "attrs": {
+                "$ref": "#/$defs/attrs"
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/withAttrs"
+                }
+              },
+              "otherEvents": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "audioClips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/withAttrs"
+          }
+        },
+        "other": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/other"
+          }
+        }
+      }
+    }
+  }
+}

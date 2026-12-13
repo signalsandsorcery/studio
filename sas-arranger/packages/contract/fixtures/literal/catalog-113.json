@@ -1,0 +1,11 @@
+{
+  "scenes": [
+    { "id": "sc_loop", "name": "loop", "loopBars": 4, "meter": "4/4" },
+    { "id": "sc_shaker", "name": "shaker", "loopBars": 3, "meter": "4/4" }
+  ],
+  "tracks": [
+    { "id": "t_kick", "homeSceneId": "sc_loop", "panelId": "drum", "role": "kick", "name": "kick1" },
+    { "id": "t_pad", "homeSceneId": "sc_loop", "panelId": "pad", "role": "pads", "name": "pad1" },
+    { "id": "t_shaker", "homeSceneId": "sc_shaker", "panelId": "drum", "role": "perc", "name": "shaker1" }
+  ]
+}

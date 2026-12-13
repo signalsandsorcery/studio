@@ -1,0 +1,368 @@
+#!/usr/bin/env node
+/**
+ * `sas` — Signals & Sorcery Studio CLI.
+ *
+ * Wraps the local HTTP API (default http://localhost:7655) so shell-capable
+ * agents (Claude Code, OpenClaw, terminal users) can drive the workstation
+ * with composable shell pipelines:
+ *
+ *   sas scene_create --name "Verse" | jq .data.sceneId
+ *   sas dsl_track_create --scene-id "abc" --name "Bass" --role bass
+ *   sas events stream | grep 'track:created'
+ *
+ * Tools are auto-discovered from /api/v1/actions, so adding a new tool to the
+ * ToolRegistry adds a CLI subcommand for free.
+ *
+ * See Section 23.2 of docs-ai-planning/ai-orchestration-design.md for design.
+ */
+
+import { ApiClient, type ToolInfo } from './api-client';
+import { readDoorToken } from './door';
+import { parseArgv, type InputSchema } from './argv';
+
+const PROGRAM = 'sas';
+
+interface ParsedArgv {
+  flags: { pretty: boolean; quiet: boolean; help: boolean; baseUrl?: string };
+  rest: string[];
+}
+
+/** Pull out top-level flags before subcommand dispatch. */
+function extractTopFlags(argv: string[]): ParsedArgv {
+  const out: ParsedArgv = { flags: { pretty: false, quiet: false, help: false }, rest: [] };
+  let i = 0;
+  while (i < argv.length) {
+    const t = argv[i];
+    if (t === '--pretty') { out.flags.pretty = true; i++; continue; }
+    if (t === '--quiet') { out.flags.quiet = true; i++; continue; }
+    if (t === '--help' || t === '-h') { out.flags.help = true; i++; continue; }
+    if (t === '--api') { out.flags.baseUrl = argv[i + 1]; i += 2; continue; }
+    out.rest.push(t);
+    i++;
+  }
+  return out;
+}
+
+function printJson(value: unknown, pretty: boolean): void {
+  if (value === undefined) return;
+  process.stdout.write(JSON.stringify(value, null, pretty ? 2 : 0) + '\n');
+}
+
+function printError(message: string, quiet: boolean): void {
+  if (!quiet) process.stderr.write(`${PROGRAM}: ${message}\n`);
+}
+
+function topLevelHelp(): string {
+  return `${PROGRAM} — Signals & Sorcery Studio CLI
+
+USAGE
+  ${PROGRAM} <action> [--key value]...        Run a tool action by name
+  ${PROGRAM} list-actions                     List the curated tool actions
+  ${PROGRAM} tool_search --query "<terms>"    Search for tools (incl. hidden ones) by topic
+  ${PROGRAM} help [action]                    Show usage for a specific action
+  ${PROGRAM} health                           Check that the API is reachable
+  ${PROGRAM} events stream                    Stream typed domain events (SSE)
+  ${PROGRAM} jobs list [--status <s>]         List background jobs
+  ${PROGRAM} jobs get <id>                    Get one job's state
+  ${PROGRAM} jobs wait <id> [--timeout <ms>]  Long-poll until a job completes
+  ${PROGRAM} jobs cancel <id>                 Cancel a running job
+
+GLOBAL FLAGS
+  --pretty            Indent JSON output (default: compact, pipe-friendly)
+  --quiet             Suppress error messages on stderr
+  --api <url>         Override API base URL (default $SAS_API_URL or http://localhost:7655)
+  -h, --help          Show this help
+
+DISCOVERY
+  list-actions shows the curated default surface. Many tools (deck control,
+  transitions, rendering, planning, bulk generation) are hidden by default
+  to keep the listing short — reach them via tool_search:
+      ${PROGRAM} tool_search --query "deck"          # find deck_play, deck_stop, ...
+      ${PROGRAM} tool_search --query "transition"    # find transition_* tools
+      ${PROGRAM} tool_search --query "render"        # find render_* tools
+  Tool names returned by tool_search can be invoked directly with
+  '${PROGRAM} <name> --flag value' — no special path needed.
+
+EXAMPLES
+  ${PROGRAM} scene_create --name "Verse"
+  ${PROGRAM} dsl_track_create --scene-id "$SCENE" --name Bass --role bass
+  ${PROGRAM} dsl_set_track_fx --track Bass --category reverb --enabled --preset 3
+  ${PROGRAM} events stream | grep 'track:created'
+`;
+}
+
+function actionHelp(tool: ToolInfo): string {
+  const props = tool.inputSchema.properties ?? {};
+  const required = new Set(tool.inputSchema.required ?? []);
+  const lines: string[] = [];
+  lines.push(`${tool.name} — ${tool.description || '(no description)'}`);
+  lines.push('');
+  lines.push('USAGE');
+  lines.push(`  ${PROGRAM} ${tool.name} ${Object.keys(props).map(k => `[--${camelToKebab(k)} <value>]`).join(' ') || '[no parameters]'}`);
+  if (Object.keys(props).length > 0) {
+    lines.push('');
+    lines.push('PARAMETERS');
+    for (const [key, prop] of Object.entries(props)) {
+      const t = Array.isArray(prop.type) ? prop.type.join('|') : (prop.type ?? 'any');
+      const req = required.has(key) ? ' (required)' : '';
+      const desc = prop.description ? ` — ${prop.description}` : '';
+      lines.push(`  --${camelToKebab(key)} <${t}>${req}${desc}`);
+    }
+  }
+  if (tool.prerequisites && tool.prerequisites.length > 0) {
+    lines.push('');
+    lines.push('PREREQUISITES');
+    lines.push(`  This tool requires the following state (in order):`);
+    for (const id of tool.prerequisites) {
+      lines.push(`    - ${id}`);
+    }
+    lines.push(`  When unmet, the response carries remediation.prerequisiteChain[]`);
+    lines.push(`  with the exact next-step command to run.`);
+  }
+  lines.push('');
+  lines.push('OUTPUT');
+  lines.push('  JSON OperationResult on stdout. Pipe to `jq` to extract fields.');
+  if (tool.outputs?.properties) {
+    lines.push('');
+    lines.push('OUTPUT FIELDS (in changes.*)');
+    for (const [key, prop] of Object.entries(tool.outputs.properties)) {
+      const t = prop.type ?? 'any';
+      const desc = prop.description ? ` — ${prop.description}` : '';
+      lines.push(`  ${key} <${t}>${desc}`);
+    }
+  }
+  lines.push('');
+  lines.push('FAILURE ENVELOPE');
+  lines.push('  On failure, response includes:');
+  lines.push('    - error: short message');
+  lines.push('    - remediation.{reason,fix,cli,mcp,category,prerequisiteChain[]}');
+  lines.push('    - clarification.{question,options[]} when the request was ambiguous');
+  return lines.join('\n');
+}
+
+function camelToKebab(s: string): string {
+  return s.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+}
+
+async function findAction(client: ApiClient, name: string): Promise<ToolInfo | null> {
+  // Include deferred tools so chat-plugin agents can invoke any tool they
+  // discovered via tool_search. Without this, deferred tools like scene_create
+  // resolve to "unknown action" even though /api/v1/actions?include_deferred=true
+  // clearly advertises them. The user-facing `list-actions` command intentionally
+  // keeps the curated surface (no include_deferred) to avoid clutter.
+  const actions = await client.listActions({ includeDeferred: true });
+  return actions.find((a) => a.name === name) ?? null;
+}
+
+/** The refusal code the registry answers for a tool the open project cannot run (core-tool-result.ts). */
+const UNSUPPORTED_REFUSAL = 'unsupported_in_core_project';
+
+/**
+ * S-871 P12: the app's typed refusal of an action the listing left out, or null (an unknown name, a network error).
+ * Only a refusal is returned: a listed-out tool is refused before any handler runs, so this never runs a tool.
+ */
+async function typedRefusal(client: ApiClient, action: string, rest: string[]): Promise<Record<string, unknown> | null> {
+  try {
+    const result = await client.execute(action, parseArgv(rest, { type: 'object' }).params);
+    if (result === null || typeof result !== 'object') return null;
+    const r = result as Record<string, unknown>;
+    return r.success === false && r.error === UNSUPPORTED_REFUSAL ? r : null;
+  } catch {
+    return null;
+  }
+}
+
+async function cmdListActions(client: ApiClient, pretty: boolean): Promise<number> {
+  const [curated, full] = await Promise.all([
+    client.listActions(),
+    client.listActions({ includeDeferred: true }),
+  ]);
+  const hiddenCount = Math.max(0, full.length - curated.length);
+  if (pretty) {
+    // Human-readable: name + description, alphabetized
+    const sorted = [...curated].sort((a, b) => a.name.localeCompare(b.name));
+    for (const a of sorted) {
+      process.stdout.write(`${a.name}\n  ${a.description || '(no description)'}\n`);
+    }
+    if (hiddenCount > 0) {
+      process.stdout.write(`\n[${hiddenCount} more tools hidden by default — discover them via:`);
+      process.stdout.write(`\n   ${PROGRAM} tool_search --query "<topic>"   (e.g. "deck", "transition", "render", "plan")]\n`);
+    }
+  } else {
+    // Pipe-friendly: JSON array, with a deferred-count hint on stderr so
+    // the agent sees it without polluting the JSON payload on stdout.
+    printJson(curated.map((a) => ({ name: a.name, description: a.description })), false);
+    if (hiddenCount > 0) {
+      process.stderr.write(
+        `${PROGRAM}: hint: ${hiddenCount} additional tool(s) hidden by default. ` +
+          `Use '${PROGRAM} tool_search --query "<topic>"' to find them (e.g. deck, transition, render, plan).\n`,
+      );
+    }
+  }
+  return 0;
+}
+
+async function cmdHelp(
+  client: ApiClient,
+  rest: string[],
+  _flags: ParsedArgv['flags']
+): Promise<number> {
+  if (rest.length === 0) {
+    process.stdout.write(topLevelHelp());
+    return 0;
+  }
+  const action = rest[0];
+  const tool = await findAction(client, action);
+  if (!tool) {
+    process.stderr.write(`${PROGRAM}: unknown action: ${action}\n`);
+    return 1;
+  }
+  process.stdout.write(actionHelp(tool) + '\n');
+  return 0;
+}
+
+async function cmdHealth(client: ApiClient, pretty: boolean): Promise<number> {
+  const result = await client.health();
+  printJson(result, pretty);
+  return 0;
+}
+
+async function cmdEvents(client: ApiClient, rest: string[]): Promise<number> {
+  const sub = rest[0];
+  if (sub !== 'stream') {
+    process.stderr.write(`${PROGRAM}: events: expected 'stream' subcommand\n`);
+    return 1;
+  }
+  // One JSON object per line so consumers can `| jq` or `| grep`
+  for await (const ev of client.streamEvents()) {
+    process.stdout.write(JSON.stringify({ event: ev.event, data: ev.data }) + '\n');
+  }
+  return 0;
+}
+
+async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Promise<number> {
+  const sub = rest[0];
+  if (sub === 'list') {
+    const { params } = parseArgv(rest.slice(1), {
+      type: 'object',
+      properties: { status: { type: 'string' } },
+    });
+    const jobs = await client.listJobs(params.status as string | undefined);
+    printJson(jobs, pretty);
+    return 0;
+  }
+  if (sub === 'get') {
+    const id = rest[1];
+    if (!id) { process.stderr.write(`${PROGRAM}: jobs get: missing <id>\n`); return 1; }
+    const job = await client.getJob(id);
+    printJson(job, pretty);
+    return 0;
+  }
+  if (sub === 'wait') {
+    const id = rest[1];
+    if (!id) { process.stderr.write(`${PROGRAM}: jobs wait: missing <id>\n`); return 1; }
+    const { params } = parseArgv(rest.slice(2), {
+      type: 'object',
+      properties: { timeout: { type: 'number' } },
+    });
+    const timeout = (params.timeout as number | undefined) ?? 300000;
+    const job = await client.waitJob(id, timeout);
+    printJson(job, pretty);
+    return job.status === 'completed' ? 0 : 1;
+  }
+  if (sub === 'cancel') {
+    const id = rest[1];
+    if (!id) { process.stderr.write(`${PROGRAM}: jobs cancel: missing <id>\n`); return 1; }
+    const result = await client.cancelJob(id);
+    printJson(result, pretty);
+    return result.cancelled ? 0 : 1;
+  }
+  process.stderr.write(`${PROGRAM}: jobs: unknown subcommand: ${sub ?? '(none)'}\n`);
+  return 1;
+}
+
+async function cmdAction(
+  client: ApiClient,
+  action: string,
+  rest: string[],
+  flags: ParsedArgv['flags']
+): Promise<number> {
+  const tool = await findAction(client, action);
+  if (!tool) {
+    // S-871 P12 (D-714, D-499): /actions leaves out the tools the open project cannot run (recording_start in the
+    // preview). Ask the app anyway: its typed refusal (unsupported_in_core_project + words) beats "unknown action".
+    const refused = await typedRefusal(client, action, rest);
+    if (refused !== null) {
+      printJson(refused, flags.pretty);
+      return 1;
+    }
+    process.stderr.write(
+      `${PROGRAM}: unknown action: ${action}\n` +
+        `Try:\n` +
+        `  ${PROGRAM} list-actions                           # curated default surface\n` +
+        `  ${PROGRAM} tool_search --query "${action.replace(/_/g, ' ').slice(0, 40)}"  # search hidden tools by topic\n` +
+        `(Many tools are hidden by default — tool_search reaches both surfaces.)\n`,
+    );
+    return 1;
+  }
+  if (flags.help) {
+    process.stdout.write(actionHelp(tool) + '\n');
+    return 0;
+  }
+  let parsed: ReturnType<typeof parseArgv>;
+  try {
+    parsed = parseArgv(rest, tool.inputSchema as InputSchema);
+  } catch (err) {
+    printError(err instanceof Error ? err.message : String(err), flags.quiet);
+    return 2;
+  }
+
+  // Warn about unknown flags but don't fail — schema may evolve faster than callers
+  if (parsed.unknownFlags.length > 0 && !flags.quiet) {
+    process.stderr.write(`${PROGRAM}: warning: unknown flags for ${action}: ${parsed.unknownFlags.join(' ')}\n`);
+  }
+
+  const result = await client.execute(action, parsed.params);
+  printJson(result, flags.pretty);
+
+  // Exit non-zero if the OperationResult itself reports failure, so `set -e`
+  // works in shell scripts.
+  if (result && typeof result === 'object' && 'success' in result && (result as { success: unknown }).success === false) {
+    return 1;
+  }
+  return 0;
+}
+
+export async function main(argv: readonly string[]): Promise<number> {
+  const { flags, rest } = extractTopFlags([...argv]);
+  const client = new ApiClient(flags.baseUrl, readDoorToken());
+
+  if (rest.length === 0 || flags.help) {
+    if (rest.length === 0 || (flags.help && rest.length === 0)) {
+      process.stdout.write(topLevelHelp());
+      return 0;
+    }
+  }
+
+  const cmd = rest[0];
+  const tail = rest.slice(1);
+
+  try {
+    if (cmd === 'help') return await cmdHelp(client, tail, flags);
+    if (cmd === 'health') return await cmdHealth(client, flags.pretty);
+    if (cmd === 'list-actions') return await cmdListActions(client, flags.pretty);
+    if (cmd === 'events') return await cmdEvents(client, tail);
+    if (cmd === 'jobs') return await cmdJobs(client, tail, flags.pretty);
+    return await cmdAction(client, cmd, tail, flags);
+  } catch (err) {
+    printError(err instanceof Error ? err.message : String(err), flags.quiet);
+    return 1;
+  }
+}
+
+// Run when invoked as a script (not when imported by tests)
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => {
+    process.exit(code);
+  });
+}

@@ -1,0 +1,21 @@
+fastapi==0.115.5
+uvicorn[standard]==0.30.6
+sqlalchemy==2.0.36
+psycopg[binary]==3.2.12
+alembic==1.14.0
+python-jose[cryptography]==3.3.0
+pydantic-settings==2.5.2
+httpx==0.28.1
+# Imported directly by seam_bed.py — pinned explicitly rather than relying on
+# the transitive install via google-genai.
+requests==2.32.5
+google-genai==2.24.0
+google-auth==2.56.0
+pytest==8.3.3
+pytest-asyncio==0.24.0
+slowapi==0.1.9
+svix==1.93.0
+onnxruntime==1.27.0
+tokenizers==0.22.2
+numpy==2.2.6
+boto3==1.35.99

@@ -1,0 +1,275 @@
+{
+  "blocks": [
+    {
+      "block_id": "arr-edges:i1",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "scene_name": "verse",
+      "section_handle": "A1",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 3,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        },
+        {
+          "stem_ref": "t_a_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 7,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-edges:i2",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "scene_name": "chorus",
+      "section_handle": "B1",
+      "length_bars": 6,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 4,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_pad",
+          "enter_bar": 3,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        },
+        {
+          "stem_ref": "t_b_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_lead",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-edges:i3",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "scene_name": "chorus",
+      "section_handle": "B2",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 12
+        },
+        {
+          "stem_ref": "t_b_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_lead",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 7,
+          "fade_out_beats": 4,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-edges:verse2",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "scene_name": "verse",
+      "section_handle": "A2",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 3,
+          "fade_in_beats": 0,
+          "source_offset_beats": 8
+        },
+        {
+          "stem_ref": "t_a_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 7,
+          "source_offset_beats": 0
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "instanceId": "arr-edges:i1",
+      "variantId": "arr-edges:v1",
+      "blockId": "arr-edges:i1",
+      "blockIndex": 0,
+      "sceneId": "sc_a",
+      "label": "verse 1",
+      "handle": "A1",
+      "startBar": 1,
+      "lengthBars": 8,
+      "startBeat": 0,
+      "lengthBeats": 32,
+      "meter": "4/4",
+      "linked": true,
+      "missing": false
+    },
+    {
+      "instanceId": "arr-edges:i2",
+      "variantId": "arr-edges:v2",
+      "blockId": "arr-edges:i2",
+      "blockIndex": 1,
+      "sceneId": "sc_b",
+      "label": "chorus 1",
+      "handle": "B1",
+      "startBar": 9,
+      "lengthBars": 6,
+      "startBeat": 32,
+      "lengthBeats": 24,
+      "meter": "4/4",
+      "linked": false,
+      "missing": false
+    },
+    {
+      "instanceId": "arr-edges:i3",
+      "variantId": "arr-edges:v3",
+      "blockId": "arr-edges:i3",
+      "blockIndex": 2,
+      "sceneId": "sc_b",
+      "label": "chorus 2",
+      "handle": "B2",
+      "startBar": 15,
+      "lengthBars": 8,
+      "startBeat": 56,
+      "lengthBeats": 32,
+      "meter": "4/4",
+      "linked": false,
+      "missing": false
+    },
+    {
+      "instanceId": "arr-edges:verse2",
+      "variantId": "arr-edges:v1",
+      "blockId": "arr-edges:verse2",
+      "blockIndex": 3,
+      "sceneId": "sc_a",
+      "label": "verse 2",
+      "handle": "A2",
+      "startBar": 23,
+      "lengthBars": 8,
+      "startBeat": 88,
+      "lengthBeats": 32,
+      "meter": "4/4",
+      "linked": true,
+      "missing": false
+    }
+  ],
+  "stems": {
+    "t_a_kick": {
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_a_bass": {
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_a_pad": {
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_b_kick": {
+      "trackId": "t_b_kick",
+      "sceneId": "sc_b",
+      "loopBars": 8,
+      "meter": "4/4"
+    },
+    "t_b_lead": {
+      "trackId": "t_b_lead",
+      "sceneId": "sc_b",
+      "loopBars": 8,
+      "meter": "4/4"
+    },
+    "t_b_chords": {
+      "trackId": "t_b_chords",
+      "sceneId": "sc_b",
+      "loopBars": 8,
+      "meter": "4/4"
+    }
+  },
+  "phaseJumps": [
+    {
+      "trackId": "t_a_kick",
+      "instanceId": "arr-edges:verse2",
+      "beat": 88,
+      "fromOffsetBeats": 12
+    },
+    {
+      "trackId": "t_b_kick",
+      "instanceId": "arr-edges:i3",
+      "beat": 56,
+      "fromOffsetBeats": 24
+    },
+    {
+      "trackId": "t_b_lead",
+      "instanceId": "arr-edges:i3",
+      "beat": 56,
+      "fromOffsetBeats": 24
+    },
+    {
+      "trackId": "t_b_chords",
+      "instanceId": "arr-edges:i3",
+      "beat": 56,
+      "fromOffsetBeats": 24
+    }
+  ],
+  "deferred": [],
+  "totalBars": 30,
+  "totalBeats": 120
+}

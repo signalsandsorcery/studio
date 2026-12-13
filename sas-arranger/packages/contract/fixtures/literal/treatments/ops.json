@@ -1,0 +1,313 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-treatments",
+    "projectId": "proj-literal",
+    "name": "treatments"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-treatments:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-treatments:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-treatments:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-treatments:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-treatments:i3",
+    "orderKey": "a2",
+    "newVariant": {
+      "variantId": "arr-treatments:v3",
+      "sceneId": "sc_c",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-treatments:v1",
+    "lengthBars": 8
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_kick",
+    "treatment": {
+      "id": "k1",
+      "type": "gap",
+      "bar": 2,
+      "params": {
+        "beats": 4
+      }
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_kick",
+    "treatment": {
+      "id": "k2",
+      "type": "fill_roll8",
+      "bar": 4
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_kick",
+    "treatment": {
+      "id": "k3",
+      "type": "stutter",
+      "bar": 6,
+      "params": {
+        "repeats": 6
+      }
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_kick",
+    "treatment": {
+      "id": "k4",
+      "type": "fill_accel",
+      "bar": 8
+    }
+  },
+  {
+    "op": "set_layer_gain",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_bass",
+    "gainDb": -2
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_bass",
+    "treatment": {
+      "id": "b1",
+      "type": "reverse_bar",
+      "bar": 4
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_bass",
+    "treatment": {
+      "id": "b2",
+      "type": "gap",
+      "bar": 8,
+      "params": {
+        "beats": 1.5
+      }
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_pad",
+    "treatment": {
+      "id": "p1",
+      "type": "hp_sweep",
+      "bar": 3,
+      "params": {
+        "bars": 4,
+        "end_hz": 900,
+        "start_hz": 40
+      }
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_crash",
+    "play": "off"
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_a_crash",
+    "treatment": {
+      "id": "c1",
+      "type": "crash_wash",
+      "bar": 1
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v1",
+    "trackId": "t_b_riser",
+    "treatment": {
+      "id": "r1",
+      "type": "asset_riser",
+      "bar": 8,
+      "params": {
+        "beats": 6
+      }
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-treatments:v2",
+    "trackId": "t_b_impact",
+    "play": "off"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-treatments:v2",
+    "trackId": "t_b_riser",
+    "play": "off"
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v2",
+    "trackId": "t_b_impact",
+    "treatment": {
+      "id": "h1",
+      "type": "asset_hit",
+      "bar": 1,
+      "params": {
+        "gain_db": -3
+      }
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v2",
+    "trackId": "t_a_crash",
+    "treatment": {
+      "id": "i1",
+      "type": "impact_hit",
+      "bar": 1,
+      "params": {
+        "taps": 2
+      }
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v2",
+    "trackId": "t_b_kick",
+    "treatment": {
+      "id": "k1",
+      "type": "fill_roll16",
+      "bar": 8
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v2",
+    "trackId": "t_b_lead",
+    "treatment": {
+      "id": "l1",
+      "type": "tape_stop",
+      "bar": 8,
+      "params": {
+        "beats": 1
+      }
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v2",
+    "trackId": "t_b_chords",
+    "treatment": {
+      "id": "c1",
+      "type": "loop",
+      "bar": 3,
+      "params": {
+        "bars": 2,
+        "window_bars": 1
+      }
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v2",
+    "trackId": "t_b_chords",
+    "treatment": {
+      "id": "c2",
+      "type": "lp_sweep",
+      "bar": 7,
+      "params": {
+        "bars": 4
+      }
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v3",
+    "trackId": "t_c_perc",
+    "treatment": {
+      "id": "p1",
+      "type": "fill_roll8",
+      "bar": 4
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v3",
+    "trackId": "t_c_bell",
+    "treatment": {
+      "id": "b1",
+      "type": "gap",
+      "bar": 2
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v3",
+    "trackId": "t_c_bell",
+    "treatment": {
+      "id": "b2",
+      "type": "reverse_bar",
+      "bar": 4
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-treatments:v3",
+    "lengthBars": 5
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-treatments:v3",
+    "trackId": "t_c_perc",
+    "treatment": {
+      "id": "p2",
+      "type": "stutter",
+      "bar": 5,
+      "params": {
+        "repeats": 3
+      }
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-treatments:v3",
+    "lengthBars": 4
+  },
+  {
+    "op": "duplicate_instance",
+    "sourceInstanceId": "arr-treatments:i2",
+    "newInstanceId": "arr-treatments:chorus2",
+    "orderKey": "a3",
+    "linked": true
+  }
+]

@@ -1,0 +1,78 @@
+{
+  "blocks": [
+    {
+      "block_id": "arr-exit-only:i1",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "scene_name": "verse",
+      "section_handle": "A1",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 2,
+          "fade_in_beats": 0,
+          "exit_bar": 4,
+          "source_offset_beats": 4
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 3,
+          "fade_in_beats": 0,
+          "exit_bar": 7,
+          "source_offset_beats": 8
+        },
+        {
+          "stem_ref": "t_a_pad",
+          "enter_bar": 2,
+          "fade_in_beats": 0,
+          "exit_bar": 4,
+          "source_offset_beats": 4
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "instanceId": "arr-exit-only:i1",
+      "variantId": "arr-exit-only:v1",
+      "blockId": "arr-exit-only:i1",
+      "blockIndex": 0,
+      "sceneId": "sc_a",
+      "label": "verse 1",
+      "handle": "A1",
+      "startBar": 1,
+      "lengthBars": 8,
+      "startBeat": 0,
+      "lengthBeats": 32,
+      "meter": "4/4",
+      "linked": false,
+      "missing": false
+    }
+  ],
+  "stems": {
+    "t_a_kick": {
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_a_bass": {
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_a_pad": {
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    }
+  },
+  "phaseJumps": [],
+  "deferred": [],
+  "totalBars": 8,
+  "totalBeats": 32
+}

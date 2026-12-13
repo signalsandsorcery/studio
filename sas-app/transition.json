@@ -1,0 +1,133 @@
+
+{
+  "a": {
+    "genre": "latin jazz",
+    "bpm": 120,
+    "key": "c# minor",
+    "bar_count": 4,
+    "chords": {
+      "1": [
+        "C#:min","C#:min","C#:min","C#:min"
+      ],
+      "2": [
+        "F#:min","F#:min","F#:min","F#:min"
+      ],
+      "3": [
+        "C#:min","C#:min","C#:min","C#:min"
+      ],
+      "4": [
+        "G#:min","G#:min","G#:min","G#:min"
+      ]
+    },
+    "layers": [
+                {
+                  "role": "bassline"
+                },
+                {
+                  "role": "kick"
+                },
+                {
+                  "roles": "organ"
+                }
+              ]
+  },
+  "b": {
+    "genre": "latin jazz",
+    "bpm": 120,
+    "key": "c# minor",
+    "bar_count": 4,
+    "chords": {
+      "1": [
+        "A:maj7","A:maj7","A:maj7","A:maj7"
+      ],
+      "2": [
+        "F#:min","F#:min","F#:min","F#:min"
+      ],
+      "3": [
+        "D#:dim","D#:dim","G#:7","G#:7"
+      ],
+      "4": [
+        "C#:min","C#:min","G#:7","G#:7"
+      ]
+    },
+    "layers": [
+      {
+        "role": "bassline"
+      },
+      {
+        "role": "kick"
+      },
+      {
+        "role": "plucks"
+      }
+    ]
+  },
+  "ab": {
+    "genre": "latin jazz",
+    "bpm": 120,
+    "key": "c# minor",
+    "bar_count": 4,
+    "chords": {
+      "1": [
+        "C#:min","C#:min","G#:7","G#:7"
+      ],
+      "2": [
+        "C#:min","C#:min","G#:7","G#:7"
+      ],
+      "3": [
+        "A:maj7","A:maj7","A:maj7","A:maj7"
+      ],
+      "4": [
+        "A:maj7","A:maj7","A:maj7","A:maj7"
+      ]
+    },
+    "layers": [
+      {
+        "scene": "a",
+        "role": "bassline",
+        "grid": {
+          "1": [
+            [0],[0],[0],[0],
+            [0],[0],[0],[0],
+            [0],[0],[0],[0],
+            [0],[0],[0],[0]
+          ],
+          "2": [
+            [0],[0],
+            [0],[0],
+            [0],[0],
+            [0],[0]
+          ],
+          "4": [
+            [0],
+            [0],
+            [0],
+            [0]
+          ]
+        }
+      },
+      {
+        "scene": "a",
+        "role": "kick"
+      },
+      {
+        "scene": "a",
+        "role": "plucks"
+      },
+      {
+        "scene": "b",
+        "role": "bassline"
+      },
+      {
+        "scene": "b",
+        "role": "kick"
+      },
+      {
+        "scene": "b",
+        "role": "plucks"
+      }
+    ]
+
+  },
+  "ba": {}
+}

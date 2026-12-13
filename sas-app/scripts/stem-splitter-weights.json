@@ -1,0 +1,7 @@
+{
+  "comment": "D-884: the stem-splitter weights the macOS app ships (htdemucs, one model for the four stems), byte-identical to linux-payload.json's and windows-payload.json's pin. Source: huggingface.co/datasets/Retrobear/demucs.cpp (MIT) via sas-stem-splitter/scripts/fetch_weights.sh htdemucs, which checks the same SHA-256. Staged by scripts/stage-stem-splitter-models.js to resources/stem-splitter/models/htdemucs/.",
+  "model": "htdemucs",
+  "file": "ggml-model-htdemucs-4s-f16.bin",
+  "sha256": "72b17c42d308982ddb5069bc3bf48b81a5aac4cb6516e4366c0fa7cef6df0064",
+  "bytes": 83994361
+}

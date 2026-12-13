@@ -1,0 +1,80 @@
+# fly.toml app configuration file generated for sas-gateway on 2025-11-11T12:01:31-08:00
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+#
+
+app = 'sas-gateway'
+primary_region = 'lax'
+
+[build]
+
+# Migrations run ONCE, in a release machine, before any app/worker machine
+# switches to the new image (runbook §3/§7, decided 2026-10-03). start.sh's own
+# `alembic upgrade head` is then a no-op.
+[deploy]
+  release_command = 'alembic upgrade head'
+
+# Two process groups, one image: 'app' = FastAPI (http), 'worker' = arranger
+# render poller (no http; claims render_jobs via Postgres). The worker needs
+# its volume created once before first deploy:
+#   fly volumes create worker_data --region lax --size 50
+# and the Tigris bucket attached (injects BUCKET_NAME/AWS_* into both groups):
+#   fly storage create
+[processes]
+  app = './start.sh'
+  worker = 'python -m app.worker'
+
+[env]
+  # Semantic patch search — activates /v1/embed/text (artifacts baked into the
+  # image at build time; see Dockerfile). Endpoint is 503-inert without these.
+  EMBED_MODEL_PATH = '/app/models/clap-text-fp32.onnx'
+  EMBED_TOKENIZER_PATH = '/app/models/tokenizer.json'
+  # The contract engine this gateway runs (vendor/contract.mjs). A mismatched
+  # bundle answers 503 instead of applying ops differently from the desktop.
+  # Bump WITH every contract re-vendor (tests/test_deploy_config.py).
+  ARRANGER_CONTRACT_VERSION = '0.14.0'
+  # Web parity P3 (S-198, D-083): previews render on demand (the owner asks,
+  # or a share link is opened) instead of after every quiet edit; compressed
+  # stem sidecars (Opus-in-WebM, the measured phone default) are made at seal.
+  ARRANGER_PREVIEW_MODE = 'on_demand'
+  ARRANGER_STEM_SIDECARS = 'true'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'stop'
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ['app']
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "25s"
+    grace_period = "60s"
+    method = "GET"
+    path = "/health"
+    protocol = "http"
+    [http_service.checks.headers]
+      Content-Type = "application/json"
+
+[[vm]]
+  memory = '2gb'
+  cpu_kind = 'shared'
+  cpus = 2
+  processes = ['app']
+
+# Worker: renders are CPU+RAM bursts (double-precision mix buffers); a poller
+# can't be HTTP-auto-started, so exactly one machine stays up. Scale-to-zero
+# via the Machines API is a Phase 5 optimization. 2 GB fits Phase 0 renders
+# comfortably (a 3-min stereo mix accumulator ≈ 140 MB) — and volume-pinned
+# machines must fit on the volume's host, where 4 GB failed to place.
+[[vm]]
+  memory = '2gb'
+  cpu_kind = 'shared'
+  cpus = 2
+  processes = ['worker']
+
+[[mounts]]
+  source = 'worker_data'
+  destination = '/data'
+  processes = ['worker']

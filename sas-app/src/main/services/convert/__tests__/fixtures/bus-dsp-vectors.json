@@ -1,0 +1,24 @@
+{
+  "about": "S-677: shared vectors for the bus Duck and Motion conversions. Inputs are C++'s push params (plugin.setSidechain / plugin.setMotion); `expect` is the slot the core's builtins.rs ducker_of / motion_of builds (sas-engine-core l2-package 06ba9e64), in the model's wire names. The app's convert/bus-dsp.ts must give the same; the core may read this file to check its side.",
+  "coreRev": "06ba9e64ac1865d9aad8ab32149f2dff40daad70",
+  "ducker": [
+    { "name": "qn:vel pairs, a negative dropped, a missing velocity is 1, a velocity over 1 clamped, sorted", "params": { "amount": 0.75, "presetId": "hard", "onsetsQn": [1, 0, -0.5, 2.0000001], "onsetVels": [0.5, 1.2, 0.3], "duckLengthQn": 0.5 },
+      "expect": { "amount": 0.75, "preset": "hard", "onsetsTicks": [0, 48000, 96000], "onsetVelocities": [1, 0.5, 1], "duckLengthTicks": 24000 } },
+    { "name": "ties ordered by velocity", "params": { "amount": 0.5, "presetId": "subtle", "onsetsQn": [1, 1, 0], "onsetVels": [0.9, 0.2] },
+      "expect": { "amount": 0.5, "preset": "subtle", "onsetsTicks": [0, 48000, 48000], "onsetVelocities": [1, 0.2, 0.9], "duckLengthTicks": 0 } },
+    { "name": "all full depth is the empty list; amount clamped; an unknown preset is classic", "params": { "amount": 1.5, "presetId": "weird", "onsetsQn": [0, 1], "onsetVels": [1, 1, 1] },
+      "expect": { "amount": 1, "preset": "classic", "onsetsTicks": [0, 48000], "onsetVelocities": [], "duckLengthTicks": 0 } },
+    { "name": "no velocities; a negative amount is 0", "params": { "amount": -1, "presetId": "classic", "onsetsQn": [3] },
+      "expect": { "amount": 0, "preset": "classic", "onsetsTicks": [144000], "onsetVelocities": [], "duckLengthTicks": 0 } },
+    { "name": "amount rounded to 6 decimals; a velocity below 0 clamped", "params": { "amount": 0.12345678, "presetId": "classic", "onsetsQn": [0.25], "onsetVels": [-0.5] },
+      "expect": { "amount": 0.123457, "preset": "classic", "onsetsTicks": [12000], "onsetVelocities": [0], "duckLengthTicks": 0 } }
+  ],
+  "motion": [
+    { "name": "the defaults (motionConfigFromJson)", "params": {},
+      "expect": { "amount": 0, "target": "filter", "mode": "lfo", "filter": "lp", "shape": "sine", "rateTicks": 48000, "patternTicks": [], "phase": 0, "baseHz": 18000, "depthOct": 4, "resonance": 0.35, "sweepFromHz": 200, "sweepToHz": 16000, "sweepCurve": "lin" } },
+    { "name": "names resolved, periods at least one tick, a period <= 0 dropped, phase folded, ranges clamped", "params": { "amount": 0.5, "target": "amp", "mode": "sweep", "filter": "xx", "shape": "saw", "rateQn": 0, "patternQn": [1, -1, 0.0000001, 0.5], "phase01": 1.25, "baseHz": -5, "depthOct": 100, "resonance01": 2, "sweepFromHz": 2000000, "sweepToHz": 0, "sweepCurve": "exp" },
+      "expect": { "amount": 0.5, "target": "amp", "mode": "sweep", "filter": "lp", "shape": "saw", "rateTicks": 1, "patternTicks": [48000, 1, 24000], "phase": 0.25, "baseHz": 20, "depthOct": 64, "resonance": 1, "sweepFromHz": 1000000, "sweepToHz": 20, "sweepCurve": "exp" } },
+    { "name": "a negative phase folds into [0, 1); 1 stays 1", "params": { "phase01": -0.25, "rateQn": 0.5, "target": "pan" },
+      "expect": { "amount": 0, "target": "pan", "mode": "lfo", "filter": "lp", "shape": "sine", "rateTicks": 24000, "patternTicks": [], "phase": 0.75, "baseHz": 18000, "depthOct": 4, "resonance": 0.35, "sweepFromHz": 200, "sweepToHz": 16000, "sweepCurve": "lin" } }
+  ]
+}

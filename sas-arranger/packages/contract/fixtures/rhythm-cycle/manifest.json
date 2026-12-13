@@ -1,0 +1,275 @@
+{
+  "manifest_version": "bundle/0",
+  "project": {
+    "title": "Rhythm Cycle",
+    "bpm": 120,
+    "canonical_sample_rate": 48000
+  },
+  "files": [
+    {
+      "sha256": "4f6d42098a0324e6f6ae27b0ac3d499a97f33ac3ed11132b59772cc6e65d558d",
+      "size_bytes": 768044,
+      "logical_path": "stems/sc_verse/beat.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "e5358df61219a3ae9d458f6d31c4fd37e43c315723fe9b5fc383b3f28ebbb433",
+      "size_bytes": 768044,
+      "logical_path": "stems/sc_verse/accent.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "14793365e4f01648f6dee941331d9d683a2e880712035413173039241d14062a",
+      "size_bytes": 768044,
+      "logical_path": "stems/sc_verse/bass.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "58375441fdf09b098e1cb050697a16962957b37934453da914b232d54ce89125",
+      "size_bytes": 768044,
+      "logical_path": "stems/sc_verse/pads.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "112187f263ee8042ce3c77385c2ae03e685025f9e2e9760365d92321cbaba0d7",
+      "size_bytes": 768044,
+      "logical_path": "stems/sc_drop/kick.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "67ca8807c769b8b4360b4320f4fc4f47eff0da4f21d0b8ad351d4fedbc005d30",
+      "size_bytes": 768044,
+      "logical_path": "stems/sc_drop/top.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "b1cdd218f0b0436927b892f9ff9a8eeff0ddb11e317fa1f74dc3491c71cf62e1",
+      "size_bytes": 768044,
+      "logical_path": "stems/sc_drop/perc.wav",
+      "kind": "stem"
+    },
+    {
+      "sha256": "2f9ac8037cbf3f884dadec71dbf1d27faf34f55dab126c8fb95e08d35313ea23",
+      "size_bytes": 768044,
+      "logical_path": "stems/sc_drop/chords.wav",
+      "kind": "stem"
+    }
+  ],
+  "scenes": [
+    {
+      "scene_id": "sc_verse",
+      "name": "verse",
+      "position": 0,
+      "bars": 4,
+      "time_signature": "4/4",
+      "key": "A minor",
+      "genre": "house",
+      "stems": [
+        {
+          "content_hash": "4f6d42098a0324e6f6ae27b0ac3d499a97f33ac3ed11132b59772cc6e65d558d",
+          "track_id": "t_beat",
+          "name": "beat",
+          "role": "drums",
+          "family": "neutral",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -13.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_verse:beat",
+          "rhythm": {
+            "v": "rf-1",
+            "low_share": 0.847,
+            "kick_downbeat": 1.0,
+            "kick_beats": 0.969,
+            "onset_density": 2.844,
+            "grid_16": 0.978,
+            "grid_8": 0.681,
+            "grid_beat": 0.341,
+            "regularity": 0.881,
+            "activity": 0.562,
+            "concentration": 0.111,
+            "downbeat_share": 0.034,
+            "tonal": 0.87,
+            "rms_dbfs": -15.0,
+            "crest_db": 15.0
+          }
+        },
+        {
+          "content_hash": "e5358df61219a3ae9d458f6d31c4fd37e43c315723fe9b5fc383b3f28ebbb433",
+          "track_id": "t_accent",
+          "name": "accent",
+          "role": "fx",
+          "family": "neutral",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -24.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_verse:accent",
+          "rhythm": {
+            "v": "rf-1",
+            "low_share": 0.0,
+            "kick_downbeat": 0.0,
+            "kick_beats": 0.0,
+            "onset_density": 0.125,
+            "grid_16": 1.0,
+            "grid_8": 1.0,
+            "grid_beat": 1.0,
+            "regularity": 0.419,
+            "activity": 0.344,
+            "concentration": 0.935,
+            "downbeat_share": 0.471,
+            "tonal": 1.0,
+            "rms_dbfs": -34.851,
+            "crest_db": 29.098
+          }
+        },
+        {
+          "content_hash": "14793365e4f01648f6dee941331d9d683a2e880712035413173039241d14062a",
+          "track_id": "t_bass",
+          "name": "bass",
+          "role": "bass",
+          "family": "harmonic",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -14.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_verse:bass"
+        },
+        {
+          "content_hash": "58375441fdf09b098e1cb050697a16962957b37934453da914b232d54ce89125",
+          "track_id": "t_pads",
+          "name": "pads",
+          "role": "pads",
+          "family": "harmonic",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -20.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_verse:pads"
+        }
+      ]
+    },
+    {
+      "scene_id": "sc_drop",
+      "name": "drop",
+      "position": 1,
+      "bars": 4,
+      "time_signature": "4/4",
+      "key": "A minor",
+      "genre": "house",
+      "stems": [
+        {
+          "content_hash": "112187f263ee8042ce3c77385c2ae03e685025f9e2e9760365d92321cbaba0d7",
+          "track_id": "t_kick",
+          "name": "kick",
+          "role": "kick",
+          "family": "neutral",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -12.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_drop:kick",
+          "rhythm": {
+            "v": "rf-1",
+            "low_share": 0.931,
+            "kick_downbeat": 1.0,
+            "kick_beats": 1.0,
+            "onset_density": 2.0,
+            "grid_16": 1.0,
+            "grid_8": 1.0,
+            "grid_beat": 0.5,
+            "regularity": 1.0,
+            "activity": 0.75,
+            "concentration": 0.0,
+            "downbeat_share": 0.125,
+            "tonal": 0.913,
+            "rms_dbfs": -17.355,
+            "crest_db": 16.439
+          }
+        },
+        {
+          "content_hash": "67ca8807c769b8b4360b4320f4fc4f47eff0da4f21d0b8ad351d4fedbc005d30",
+          "track_id": "t_top",
+          "name": "top",
+          "role": "drums",
+          "family": "neutral",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -19.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_drop:top",
+          "rhythm": {
+            "v": "rf-1",
+            "low_share": 0.013,
+            "kick_downbeat": 0.0,
+            "kick_beats": 0.0,
+            "onset_density": 3.656,
+            "grid_16": 0.932,
+            "grid_8": 0.496,
+            "grid_beat": 0.248,
+            "regularity": 0.891,
+            "activity": 1.0,
+            "concentration": 0.052,
+            "downbeat_share": 0.012,
+            "tonal": 0.877,
+            "rms_dbfs": -32.546,
+            "crest_db": 25.37
+          }
+        },
+        {
+          "content_hash": "b1cdd218f0b0436927b892f9ff9a8eeff0ddb11e317fa1f74dc3491c71cf62e1",
+          "track_id": "t_perc",
+          "name": "perc",
+          "role": "perc",
+          "family": "neutral",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -20.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_drop:perc",
+          "rhythm": {
+            "v": "rf-1",
+            "low_share": 0.0,
+            "kick_downbeat": 0.0,
+            "kick_beats": 0.0,
+            "onset_density": 1.0,
+            "grid_16": 1.0,
+            "grid_8": 0.5,
+            "grid_beat": 0.5,
+            "regularity": 0.999,
+            "activity": 0.375,
+            "concentration": 0.169,
+            "downbeat_share": 0.188,
+            "tonal": 0.938,
+            "rms_dbfs": -29.562,
+            "crest_db": 25.271
+          }
+        },
+        {
+          "content_hash": "2f9ac8037cbf3f884dadec71dbf1d27faf34f55dab126c8fb95e08d35313ea23",
+          "track_id": "t_chords",
+          "name": "chords",
+          "role": "chords",
+          "family": "harmonic",
+          "volume": 0.8,
+          "pan": 0.0,
+          "lufs_i": -18.0,
+          "peak_db": -3.0,
+          "recipe_hash": "recipe:sc_drop:chords"
+        }
+      ]
+    }
+  ],
+  "performance_stack": [
+    {
+      "position": 0,
+      "scene_id": "sc_verse",
+      "repeat_count": 1
+    },
+    {
+      "position": 1,
+      "scene_id": "sc_drop",
+      "repeat_count": 1
+    }
+  ]
+}

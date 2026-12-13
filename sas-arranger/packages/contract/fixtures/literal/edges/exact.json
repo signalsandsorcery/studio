@@ -1,0 +1,736 @@
+{
+  "runs": [
+    {
+      "stemRef": "t_a_kick",
+      "runs": [
+        {
+          "blockId": "arr-edges:i1",
+          "startBeat": 0,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "startFrame": 0,
+          "endFrame": 768000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 0,
+              "sourceOffsetBeats": 0,
+              "endBeat": 16,
+              "startFrame": 0,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cyclic",
+              "startBeat": 16,
+              "sourceOffsetBeats": 0,
+              "loops": true,
+              "endBeat": 32,
+              "startFrame": 384000,
+              "endFrame": 768000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "tail",
+              "startBeat": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 768000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:i2",
+          "startBeat": 44,
+          "lengthBeats": 12,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 56,
+          "exit": "continue",
+          "startFrame": 1056000,
+          "endFrame": 1344000,
+          "coldEndFrame": 1344000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 44,
+              "sourceOffsetBeats": 0,
+              "endBeat": 56,
+              "startFrame": 1056000,
+              "endFrame": 1344000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:i3",
+          "startBeat": 56,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 12,
+          "entry": "cyclic",
+          "exit": "exitTail",
+          "exitLoopBeat": 12,
+          "exitKey": "{\"kind\":\"exit\",\"loopBeat\":12,\"v\":2}",
+          "continues": true,
+          "startFrame": 1344000,
+          "endFrame": 2112000,
+          "sourceOffsetFrames": 288000,
+          "segments": [
+            {
+              "source": "cyclic",
+              "startBeat": 56,
+              "sourceOffsetBeats": 12,
+              "loops": true,
+              "endBeat": 88,
+              "startFrame": 1344000,
+              "endFrame": 2112000,
+              "sourceOffsetFrames": 288000
+            },
+            {
+              "source": "exit",
+              "startBeat": 88,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"exit\",\"loopBeat\":12,\"v\":2}",
+              "startFrame": 2112000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:verse2",
+          "startBeat": 88,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 104,
+          "exit": "tail",
+          "startFrame": 2112000,
+          "endFrame": 2880000,
+          "coldEndFrame": 2496000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 88,
+              "sourceOffsetBeats": 0,
+              "endBeat": 104,
+              "startFrame": 2112000,
+              "endFrame": 2496000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cyclic",
+              "startBeat": 104,
+              "sourceOffsetBeats": 0,
+              "loops": true,
+              "endBeat": 120,
+              "startFrame": 2496000,
+              "endFrame": 2880000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "tail",
+              "startBeat": 120,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2880000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_a_bass",
+      "runs": [
+        {
+          "blockId": "arr-edges:i1",
+          "startBeat": 8,
+          "lengthBeats": 24,
+          "sourceOffsetBeats": 8,
+          "entry": "entry",
+          "entryLoopBeat": 8,
+          "entryKey": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "startFrame": 192000,
+          "endFrame": 768000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 192000,
+          "segments": [
+            {
+              "source": "entry",
+              "startBeat": 8,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "endBeat": 16,
+              "startFrame": 192000,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cold",
+              "startBeat": 16,
+              "sourceOffsetBeats": 0,
+              "endBeat": 32,
+              "startFrame": 384000,
+              "endFrame": 768000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 16,
+              "sourceOffsetBeats": 8,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 384000,
+              "sourceOffsetFrames": 192000
+            },
+            {
+              "source": "tail",
+              "startBeat": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 768000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:verse2",
+          "startBeat": 96,
+          "lengthBeats": 24,
+          "sourceOffsetBeats": 8,
+          "entry": "entry",
+          "entryLoopBeat": 8,
+          "entryKey": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+          "coldEndBeat": 104,
+          "exit": "tail",
+          "startFrame": 2304000,
+          "endFrame": 2880000,
+          "coldEndFrame": 2496000,
+          "sourceOffsetFrames": 192000,
+          "segments": [
+            {
+              "source": "entry",
+              "startBeat": 96,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "endBeat": 104,
+              "startFrame": 2304000,
+              "endFrame": 2496000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cold",
+              "startBeat": 104,
+              "sourceOffsetBeats": 0,
+              "endBeat": 120,
+              "startFrame": 2496000,
+              "endFrame": 2880000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 104,
+              "sourceOffsetBeats": 8,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 2496000,
+              "sourceOffsetFrames": 192000
+            },
+            {
+              "source": "tail",
+              "startBeat": 120,
+              "sourceOffsetBeats": 0,
+              "startFrame": 2880000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_a_pad",
+      "runs": [
+        {
+          "blockId": "arr-edges:i1",
+          "startBeat": 0,
+          "lengthBeats": 24,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "exitTail",
+          "exitLoopBeat": 8,
+          "exitKey": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+          "startFrame": 0,
+          "endFrame": 576000,
+          "coldEndFrame": 384000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 0,
+              "sourceOffsetBeats": 0,
+              "endBeat": 16,
+              "startFrame": 0,
+              "endFrame": 384000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cyclic",
+              "startBeat": 16,
+              "sourceOffsetBeats": 0,
+              "loops": true,
+              "endBeat": 24,
+              "startFrame": 384000,
+              "endFrame": 576000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "exit",
+              "startBeat": 24,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 576000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:i2",
+          "startBeat": 40,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 8,
+          "entry": "entry",
+          "entryLoopBeat": 8,
+          "entryKey": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+          "coldEndBeat": 48,
+          "exit": "exitTail",
+          "exitLoopBeat": 8,
+          "exitKey": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+          "startFrame": 960000,
+          "endFrame": 1344000,
+          "coldEndFrame": 1152000,
+          "sourceOffsetFrames": 192000,
+          "segments": [
+            {
+              "source": "entry",
+              "startBeat": 40,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "endBeat": 48,
+              "startFrame": 960000,
+              "endFrame": 1152000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cold",
+              "startBeat": 48,
+              "sourceOffsetBeats": 0,
+              "endBeat": 56,
+              "startFrame": 1152000,
+              "endFrame": 1344000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 48,
+              "sourceOffsetBeats": 8,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 1152000,
+              "sourceOffsetFrames": 192000
+            },
+            {
+              "source": "exit",
+              "startBeat": 56,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 1344000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:verse2",
+          "startBeat": 88,
+          "lengthBeats": 24,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 104,
+          "exit": "exitTail",
+          "exitLoopBeat": 8,
+          "exitKey": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+          "startFrame": 2112000,
+          "endFrame": 2688000,
+          "coldEndFrame": 2496000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 88,
+              "sourceOffsetBeats": 0,
+              "endBeat": 104,
+              "startFrame": 2112000,
+              "endFrame": 2496000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "cyclic",
+              "startBeat": 104,
+              "sourceOffsetBeats": 0,
+              "loops": true,
+              "endBeat": 112,
+              "startFrame": 2496000,
+              "endFrame": 2688000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "exit",
+              "startBeat": 112,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+              "startFrame": 2688000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_b_kick",
+      "runs": [
+        {
+          "blockId": "arr-edges:i2",
+          "startBeat": 32,
+          "lengthBeats": 24,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 56,
+          "exit": "exitTail",
+          "exitLoopBeat": 24,
+          "spanKey": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+          "startFrame": 768000,
+          "endFrame": 1344000,
+          "coldEndFrame": 1344000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "span",
+              "startBeat": 32,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+              "endBeat": 56,
+              "startFrame": 768000,
+              "endFrame": 1344000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "span",
+              "startBeat": 56,
+              "sourceOffsetBeats": 24,
+              "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+              "startFrame": 1344000,
+              "sourceOffsetFrames": 576000
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:i3",
+          "startBeat": 56,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 88,
+          "exit": "tail",
+          "tailKey": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+          "startFrame": 1344000,
+          "endFrame": 2112000,
+          "coldEndFrame": 2112000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 56,
+              "sourceOffsetBeats": 0,
+              "endBeat": 88,
+              "startFrame": 1344000,
+              "endFrame": 2112000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 88,
+              "sourceOffsetBeats": 32,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+              "startFrame": 2112000,
+              "sourceOffsetFrames": 768000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_b_lead",
+      "runs": [
+        {
+          "blockId": "arr-edges:i2",
+          "startBeat": 32,
+          "lengthBeats": 24,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 56,
+          "exit": "exitTail",
+          "exitLoopBeat": 24,
+          "spanKey": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+          "startFrame": 768000,
+          "endFrame": 1344000,
+          "coldEndFrame": 1344000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "span",
+              "startBeat": 32,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+              "endBeat": 56,
+              "startFrame": 768000,
+              "endFrame": 1344000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "span",
+              "startBeat": 56,
+              "sourceOffsetBeats": 24,
+              "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+              "startFrame": 1344000,
+              "sourceOffsetFrames": 576000
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:i3",
+          "startBeat": 56,
+          "lengthBeats": 24,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 80,
+          "exit": "cut",
+          "startFrame": 1344000,
+          "endFrame": 1920000,
+          "coldEndFrame": 1920000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 56,
+              "sourceOffsetBeats": 0,
+              "endBeat": 80,
+              "startFrame": 1344000,
+              "endFrame": 1920000,
+              "sourceOffsetFrames": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "stemRef": "t_b_chords",
+      "runs": [
+        {
+          "blockId": "arr-edges:i2",
+          "startBeat": 32,
+          "lengthBeats": 24,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 56,
+          "exit": "exitTail",
+          "exitLoopBeat": 24,
+          "spanKey": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+          "startFrame": 768000,
+          "endFrame": 1344000,
+          "coldEndFrame": 1344000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "span",
+              "startBeat": 32,
+              "sourceOffsetBeats": 0,
+              "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+              "endBeat": 56,
+              "startFrame": 768000,
+              "endFrame": 1344000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "span",
+              "startBeat": 56,
+              "sourceOffsetBeats": 24,
+              "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+              "startFrame": 1344000,
+              "sourceOffsetFrames": 576000
+            }
+          ]
+        },
+        {
+          "blockId": "arr-edges:i3",
+          "startBeat": 56,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "entry": "cold",
+          "coldEndBeat": 88,
+          "exit": "tail",
+          "tailKey": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+          "startFrame": 1344000,
+          "endFrame": 2112000,
+          "coldEndFrame": 2112000,
+          "sourceOffsetFrames": 0,
+          "segments": [
+            {
+              "source": "cold",
+              "startBeat": 56,
+              "sourceOffsetBeats": 0,
+              "endBeat": 88,
+              "startFrame": 1344000,
+              "endFrame": 2112000,
+              "sourceOffsetFrames": 0
+            },
+            {
+              "source": "entry",
+              "startBeat": 88,
+              "sourceOffsetBeats": 32,
+              "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+              "startFrame": 2112000,
+              "sourceOffsetFrames": 768000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "edgeRenders": [
+    {
+      "kind": "exit",
+      "stemRef": "t_a_kick",
+      "loopBeat": 12,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"exit\",\"loopBeat\":12,\"v\":2}",
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 288000
+    },
+    {
+      "kind": "entry",
+      "stemRef": "t_a_bass",
+      "loopBeat": 8,
+      "loopBeats": 16,
+      "uses": 2,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 192000
+    },
+    {
+      "kind": "entry",
+      "stemRef": "t_a_pad",
+      "loopBeat": 8,
+      "loopBeats": 16,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":8,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 192000
+    },
+    {
+      "kind": "exit",
+      "stemRef": "t_a_pad",
+      "loopBeat": 8,
+      "loopBeats": 16,
+      "uses": 3,
+      "key": "{\"kind\":\"exit\",\"loopBeat\":8,\"v\":2}",
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a",
+      "loopFrames": 384000,
+      "loopFrame": 192000
+    },
+    {
+      "kind": "entry",
+      "stemRef": "t_b_kick",
+      "loopBeat": 0,
+      "loopBeats": 32,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_b_kick",
+      "sceneId": "sc_b",
+      "loopFrames": 768000,
+      "loopFrame": 0
+    },
+    {
+      "kind": "span",
+      "stemRef": "t_b_kick",
+      "loopBeat": 0,
+      "loopBeats": 32,
+      "uses": 1,
+      "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+      "toBeat": 24,
+      "withTail": true,
+      "trackId": "t_b_kick",
+      "sceneId": "sc_b",
+      "loopFrames": 768000,
+      "loopFrame": 0,
+      "toFrame": 576000
+    },
+    {
+      "kind": "span",
+      "stemRef": "t_b_lead",
+      "loopBeat": 0,
+      "loopBeats": 32,
+      "uses": 1,
+      "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+      "toBeat": 24,
+      "withTail": true,
+      "trackId": "t_b_lead",
+      "sceneId": "sc_b",
+      "loopFrames": 768000,
+      "loopFrame": 0,
+      "toFrame": 576000
+    },
+    {
+      "kind": "entry",
+      "stemRef": "t_b_chords",
+      "loopBeat": 0,
+      "loopBeats": 32,
+      "uses": 1,
+      "key": "{\"kind\":\"entry\",\"loopBeat\":0,\"v\":2}",
+      "withTail": true,
+      "trackId": "t_b_chords",
+      "sceneId": "sc_b",
+      "loopFrames": 768000,
+      "loopFrame": 0
+    },
+    {
+      "kind": "span",
+      "stemRef": "t_b_chords",
+      "loopBeat": 0,
+      "loopBeats": 32,
+      "uses": 1,
+      "key": "{\"kind\":\"span\",\"loopBeat\":0,\"toBeat\":24,\"v\":2}",
+      "toBeat": 24,
+      "withTail": true,
+      "trackId": "t_b_chords",
+      "sceneId": "sc_b",
+      "loopFrames": 768000,
+      "loopFrame": 0,
+      "toFrame": 576000
+    }
+  ]
+}

@@ -1,0 +1,382 @@
+{
+  "fixture": "literal/paint",
+  "bpm": 120,
+  "sample_rate": 48000,
+  "total_frames": 1824000,
+  "blocks": [
+    {
+      "block_id": "arr-paint:i1",
+      "start_frame": 0,
+      "length_frames": 768000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 0,
+              "gain": 0.0
+            },
+            {
+              "frame": 3000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 6000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 9000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 12000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 15000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 18000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 21000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 24000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 27000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 30000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 33000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 36000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 39000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 42000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 45000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 48000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 384000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 8.0,
+          "duration_beats": 8.0,
+          "offset_frames": 192000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 210000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 228000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 246000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 264000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 282000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 300000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 318000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 336000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 354000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 372000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 390000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 408000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 426000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 444000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 462000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 480000,
+              "gain": 1.0
+            }
+          ]
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 384000,
+          "gain": 1.0,
+          "envelope": [
+            {
+              "frame": 192000,
+              "gain": 0.0
+            },
+            {
+              "frame": 210000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 228000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 246000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 264000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 282000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 300000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 318000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 336000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 354000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 372000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 390000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 408000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 426000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 444000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 462000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 480000,
+              "gain": 1.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "arr-paint:i2",
+      "start_frame": 768000,
+      "length_frames": 768000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_lead",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_lead",
+          "start_beat": 16.0,
+          "duration_beats": 8.0,
+          "offset_frames": 384000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 0.707946,
+          "envelope": [
+            {
+              "frame": 672000,
+              "gain": 1.0
+            },
+            {
+              "frame": 678000,
+              "gain": 0.995185
+            },
+            {
+              "frame": 684000,
+              "gain": 0.980785
+            },
+            {
+              "frame": 690000,
+              "gain": 0.95694
+            },
+            {
+              "frame": 696000,
+              "gain": 0.92388
+            },
+            {
+              "frame": 702000,
+              "gain": 0.881921
+            },
+            {
+              "frame": 708000,
+              "gain": 0.83147
+            },
+            {
+              "frame": 714000,
+              "gain": 0.77301
+            },
+            {
+              "frame": 720000,
+              "gain": 0.707107
+            },
+            {
+              "frame": 726000,
+              "gain": 0.634393
+            },
+            {
+              "frame": 732000,
+              "gain": 0.55557
+            },
+            {
+              "frame": 738000,
+              "gain": 0.471397
+            },
+            {
+              "frame": 744000,
+              "gain": 0.382683
+            },
+            {
+              "frame": 750000,
+              "gain": 0.290285
+            },
+            {
+              "frame": 756000,
+              "gain": 0.19509
+            },
+            {
+              "frame": 762000,
+              "gain": 0.098017
+            },
+            {
+              "frame": 768000,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "arr-paint:i3",
+      "start_frame": 1536000,
+      "length_frames": 288000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_c_perc",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

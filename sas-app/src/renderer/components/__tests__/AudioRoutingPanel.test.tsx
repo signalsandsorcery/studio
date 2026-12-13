@@ -1,0 +1,196 @@
+/**
+ * AudioRoutingPanel — the single "Output Channels" setting.
+ *
+ * Everything plays on ONE stereo pair, so the panel shows:
+ *   - a dropdown of the device's pairs only when there is a choice (4+ ch);
+ *   - static "Outputs 1-2" text on a 2-channel device;
+ *   - never the retired Headphones Out / Main Out / Solo-Performance UI.
+ */
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+
+import type {
+  AudioDeviceCapabilities,
+  AudioRoutingConfig,
+  ChannelPair,
+} from '../../../shared/types/audio-routing.types';
+
+const mockSetOutputPair = jest.fn<Promise<void>, [ChannelPair]>(async () => undefined);
+let mockConfig: AudioRoutingConfig;
+let mockCapabilities: AudioDeviceCapabilities | null;
+let mockNotice: string | null = null;
+
+jest.mock('../../contexts/AudioRoutingContext', () => ({
+  useAudioRouting: () => ({
+    config: mockConfig,
+    isLoading: false,
+    error: null,
+    notice: mockNotice,
+    deviceCapabilities: mockCapabilities,
+    setOutputPair: mockSetOutputPair,
+    subscribeInputMeter: () => () => undefined,
+    setFollowSystemDefault: jest.fn(),
+    inputDevices: [],
+    isCalibratingLatency: false,
+    setInputDevice: jest.fn(),
+    runLatencyCalibration: jest.fn(),
+    inputLevelDb: -120,
+    inputClipped: false,
+    isAutoSettingGain: false,
+    setRecordingInputGainDb: jest.fn(),
+    runAutoSetInputGain: jest.fn(),
+    clearInputClipIndicator: jest.fn(),
+  }),
+}));
+
+import { AudioRoutingPanel } from '../AudioRoutingPanel';
+
+const CONFIG: AudioRoutingConfig = {
+  outputDeviceId: 'dev',
+  outputPair: { left: 1, right: 2 },
+  inputDeviceId: '',
+  recordingLatencyOffsetSamples: 0,
+  recordingInputGainDb: 0,
+  followSystemDefault: true,
+};
+
+const caps = (pairs: ChannelPair[]): AudioDeviceCapabilities => ({
+  deviceId: 'dev',
+  name: pairs.length > 1 ? 'Scarlett 4i4' : 'MacBook Pro Speakers',
+  channelCount: pairs.length * 2,
+  availablePairs: pairs,
+});
+
+beforeAll(() => {
+  (window as unknown as { electronAPI: unknown }).electronAPI = {
+    store: { get: jest.fn(async () => undefined) },
+    audioDevice: { setBufferSize: jest.fn(async () => ({ success: true })) },
+    setup: { restartAudioEngine: jest.fn(async () => ({ status: 'running' })) },
+    shell: { openExternal: jest.fn(async () => undefined) },
+  };
+});
+
+// E12: the words and the button follow the OS.
+describe('the sound settings words per OS (E12)', () => {
+  afterEach(() => {
+    (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI.setup = undefined;
+  });
+
+  it('macOS keeps its words', () => {
+    mockConfig = { ...CONFIG };
+    render(<AudioRoutingPanel />);
+    expect(screen.getByText('Change device in System Preferences')).toBeTruthy();
+    expect(screen.getByText('Switch automatically when the macOS default output changes')).toBeTruthy();
+  });
+
+  it("Linux says the system's sound settings and opens them through the app", async () => {
+    const open = jest.fn(async () => ({ opened: true, via: 'gnome-control-center' }));
+    (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI.setup = { platform: 'linux', openSoundSettings: open };
+    mockConfig = { ...CONFIG };
+    render(<AudioRoutingPanel />);
+    expect(screen.queryByText(/macOS/)).toBeNull();
+    expect(screen.getByText("Switch automatically when the system's default output changes")).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Open the sound settings'));
+    });
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('Linux with no sound settings app says so', async () => {
+    const open = jest.fn(async () => ({ opened: false, error: 'No sound settings app was found' }));
+    (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI.setup = { platform: 'linux', openSoundSettings: open };
+    mockConfig = { ...CONFIG };
+    render(<AudioRoutingPanel />);
+    await act(async () => {
+      fireEvent.click(screen.getByText('Open the sound settings'));
+    });
+    expect(screen.getByText(/No sound settings app was found/)).toBeTruthy();
+  });
+});
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockConfig = { ...CONFIG };
+  mockCapabilities = null;
+  mockNotice = null;
+});
+
+// S-903 (red team NIT): the preview's monitoring refusal is shown as a notice, never in the error style
+it('shows a notice without the error style', async () => {
+  mockNotice = 'Recording is coming in the next update.';
+  await renderPanel();
+  const notice = screen.getByTestId('routing-notice');
+  expect(notice.textContent).toBe(mockNotice);
+  expect(document.querySelector('.routing-error')).toBeNull();
+});
+
+async function renderPanel(): Promise<void> {
+  await act(async () => {
+    render(<AudioRoutingPanel />);
+  });
+}
+
+describe('AudioRoutingPanel output channels', () => {
+  it('shows static "Outputs 1-2" (no dropdown) on a 2-channel device', async () => {
+    mockCapabilities = caps([{ left: 1, right: 2 }]);
+    await renderPanel();
+
+    expect(screen.getByTestId('audio-routing-output-pair-static').textContent).toBe('Outputs 1-2');
+    expect(screen.queryByTestId('audio-routing-output-pair')).toBeNull();
+  });
+
+  it('shows one pair dropdown on a multi-channel device, selecting the current pair', async () => {
+    mockCapabilities = caps([
+      { left: 1, right: 2 },
+      { left: 3, right: 4 },
+    ]);
+    mockConfig = { ...CONFIG, outputPair: { left: 3, right: 4 } };
+    await renderPanel();
+
+    const select = screen.getByTestId('audio-routing-output-pair') as HTMLSelectElement;
+    expect(select.options).toHaveLength(2);
+    expect(select.value).toBe('1');
+  });
+
+  it('applies the chosen pair through setOutputPair', async () => {
+    mockCapabilities = caps([
+      { left: 1, right: 2 },
+      { left: 3, right: 4 },
+    ]);
+    await renderPanel();
+
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('audio-routing-output-pair'), { target: { value: '1' } });
+    });
+
+    expect(mockSetOutputPair).toHaveBeenCalledWith({ left: 3, right: 4 });
+  });
+
+  it('shows the effective pair + a hint when the preferred pair is not on this device', async () => {
+    mockCapabilities = caps([{ left: 1, right: 2 }]);
+    mockConfig = { ...CONFIG, outputPair: { left: 3, right: 4 } };
+    await renderPanel();
+
+    expect(screen.getByTestId('audio-routing-output-pair-static').textContent).toBe('Outputs 1-2');
+    expect(screen.getByTestId('audio-routing-output-pair-hint').textContent).toContain('3-4');
+  });
+
+  it('shows no hint when the preferred pair is available', async () => {
+    mockCapabilities = caps([{ left: 1, right: 2 }]);
+    await renderPanel();
+
+    expect(screen.queryByTestId('audio-routing-output-pair-hint')).toBeNull();
+  });
+
+  it('never renders the retired headphones/main routing UI', async () => {
+    mockCapabilities = caps([
+      { left: 1, right: 2 },
+      { left: 3, right: 4 },
+    ]);
+    await renderPanel();
+
+    expect(screen.queryByText(/Headphones Out/i)).toBeNull();
+    expect(screen.queryByText(/Main Out/i)).toBeNull();
+    expect(screen.queryByText(/Solo Mode|Performance Mode/i)).toBeNull();
+  });
+});

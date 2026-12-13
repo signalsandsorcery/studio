@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["audio-tool"]
+
+[workspace.package]
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# The tests run the binary on synthesized audio; keep debug builds fast enough for that.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2

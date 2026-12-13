@@ -1,0 +1,37 @@
+{
+ "appliedTrimDb": 0.0,
+ "cancelled": false,
+ "clippedSamplesBefore": 0,
+ "cut": null,
+ "durationSeconds": 0.0,
+ "errorCode": "RENDER_SANDBOX_SILENCED",
+ "errorMessage": "The plugin sandbox silenced track 1017 (TDR Nova): 51 of 58 blocks - retry the render",
+ "fileSizeBytes": 0,
+ "missingSourceFiles": [],
+ "outputPath": "/private/tmp/claude-501/-Users-stevehiehn-sas-platform-sas-audio-engine/189f9c36-5090-40d6-885e-e478e779038e/scratchpad/s139/install2/cache-s262-starved/1014_44100_32_1_120_tracks997a205c.wav.tmp",
+ "passes": null,
+ "peakDb": -100.0,
+ "peakLimitApplied": false,
+ "rmsDb": -100.0,
+ "sandboxSilenced": [
+  {
+   "blocks": 58,
+   "fraction": 0.8793103448275862,
+   "instanceId": 2,
+   "plugin": "TDR Nova",
+   "reasons": {
+    "breaker": 44,
+    "bridge": 0,
+    "childGone": 0,
+    "detached": 0,
+    "timeout": 7
+   },
+   "respawns": 0,
+   "silenced": 51,
+   "trackId": "1017",
+   "trackSilenced": true
+  }
+ ],
+ "success": false,
+ "tailPath": ""
+}

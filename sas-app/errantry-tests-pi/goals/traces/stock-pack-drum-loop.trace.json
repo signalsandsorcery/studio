@@ -1,0 +1,73 @@
+{
+  "format": "sas-goal-trace",
+  "version": 1,
+  "goal": "stock-pack-drum-loop",
+  "source": "hand-written",
+  "note": "Hand-written (S-393): a 4-bar drum loop from the library. Live, it needs a library with a factory/pack drum sample.",
+  "turns": 5,
+  "calls": [
+    {
+      "step": 1,
+      "turn": 1,
+      "tool": "goal_current",
+      "params": {
+        "brief": true
+      },
+      "note": "read the goal and its outcome"
+    },
+    {
+      "step": 2,
+      "turn": 2,
+      "tool": "scene_create",
+      "params": {
+        "name": "Loop",
+        "barLength": 4
+      },
+      "bind": {
+        "sceneId": "changes.sceneId"
+      }
+    },
+    {
+      "step": 3,
+      "turn": 2,
+      "tool": "scene_activate",
+      "params": {
+        "sceneId": "${sceneId}"
+      }
+    },
+    {
+      "step": 4,
+      "turn": 3,
+      "tool": "search_samples",
+      "params": {
+        "category": "drums",
+        "limit": 5
+      },
+      "bind": {
+        "sampleId": "changes.samples.0.id"
+      },
+      "note": "a drum loop from the library"
+    },
+    {
+      "step": 5,
+      "turn": 4,
+      "tool": "add_sample_track",
+      "params": {
+        "sampleId": "${sampleId}"
+      }
+    },
+    {
+      "step": 6,
+      "turn": 5,
+      "tool": "sas_verify_outcome",
+      "params": {
+        "goalId": "${goalId}"
+      },
+      "note": "verify before saying done (fresh render)"
+    }
+  ],
+  "claim": {
+    "verdict": "achieved",
+    "text": "A 4-bar drum loop from a stock pack sample; verified.\nSAS-VERDICT: achieved"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "fixture": "literal/exit-only",
+  "bpm": 120,
+  "sample_rate": 48000,
+  "total_frames": 768000,
+  "blocks": [
+    {
+      "block_id": "arr-exit-only:i1",
+      "start_frame": 0,
+      "length_frames": 768000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 96000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 8.0,
+          "duration_beats": 8.0,
+          "offset_frames": 192000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 384000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 96000,
+          "gain": 1.0
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

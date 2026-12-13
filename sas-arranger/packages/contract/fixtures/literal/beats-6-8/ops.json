@@ -1,0 +1,59 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-beats-6-8",
+    "projectId": "proj-literal",
+    "name": "beats-6-8"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-beats-6-8:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-beats-6-8:v1",
+      "sceneId": "sc_d",
+      "lengthBars": 2,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-beats-6-8:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-beats-6-8:v2",
+      "sceneId": "sc_d",
+      "lengthBars": 2,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-beats-6-8:v1",
+    "lengthBars": 4
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-beats-6-8:v2",
+    "lengthBars": 4
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-beats-6-8:v1",
+    "trackId": "t_d_fiddle",
+    "play": {
+      "mask": "0111"
+    }
+  },
+  {
+    "op": "set_layer_sub_bar",
+    "variantId": "arr-beats-6-8:v1",
+    "trackId": "t_d_fiddle",
+    "subBar": {
+      "play": {
+        "2": "000111",
+        "4": "111100"
+      }
+    }
+  }
+]

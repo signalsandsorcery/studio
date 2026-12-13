@@ -1,0 +1,175 @@
+import React, { useState } from 'react';
+import { CheckCircle, PartyPopper, ChevronRight, Music2, Music, Zap, Terminal } from 'lucide-react';
+import { WizardStepProps } from './types';
+import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
+
+const IS_MAC = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().includes('MAC');
+
+export const CompleteStep: React.FC<WizardStepProps> = ({ onNext, dependencyStatus }) => {
+  // Default on — the `sas` CLI is the official way to drive the app
+  // from scripts/agents. User can uncheck if they don't want it.
+  const [installCli, setInstallCli] = useState<boolean>(true);
+  const [busy, setBusy] = useState(false);
+  const [installMessage, setInstallMessage] = useState<string | null>(null);
+
+  const handleFinish = async (): Promise<void> => {
+    if (IS_MAC && installCli) {
+      setBusy(true);
+      setInstallMessage('Installing sas CLI — approve the admin prompt…');
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const cli = (window.electronAPI as any)?.cli as
+          | {
+              install: () => Promise<{ ok: boolean; error?: string; code?: string; installedAt?: string }>;
+              installUserLocal: () => Promise<{ ok: boolean; error?: string; code?: string; installedAt?: string }>;
+            }
+          | undefined;
+        if (cli) {
+          const result = await cli.install();
+          if (!result.ok && result.code === 'denied') {
+            // User declined admin. Fall back to user-local — no prompt,
+            // wrapper lands at ~/.local/bin/sas. The user will need to
+            // add that to PATH themselves, which we tell them clearly.
+            setInstallMessage('Admin declined — installing for your account only…');
+            const fallback = await cli.installUserLocal();
+            if (fallback.ok) {
+              setInstallMessage(
+                `Installed at ${fallback.installedAt}. ` +
+                  `\`~/.local/bin\` isn't on PATH by default — add ` +
+                  `\`export PATH="$HOME/.local/bin:$PATH"\` to your shell profile, or ` +
+                  `invoke the CLI by full path. You can re-enable the system-wide ` +
+                  `install later from Settings → Developer Tools.`
+              );
+              // Fall through — we're proceeding to the workstation, just
+              // with a user-local install instead. Give the user a beat
+              // to read the message.
+              await new Promise((r) => setTimeout(r, 3500));
+            } else {
+              setInstallMessage(
+                `User-local install failed: ${fallback.error ?? 'unknown error'}. ` +
+                  `You can retry later from Settings → Developer Tools.`
+              );
+              setBusy(false);
+              return;
+            }
+          } else if (!result.ok) {
+            setInstallMessage(
+              `Install failed: ${result.error ?? 'unknown error'}. You can retry later from Settings → Developer Tools.`
+            );
+            setBusy(false);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('[CompleteStep] CLI install failed:', err);
+        setInstallMessage('Install failed. You can retry later from Settings → Developer Tools.');
+        setBusy(false);
+        return;
+      }
+    }
+    onNext();
+  };
+
+  return (
+    <div className="flex flex-col items-center justify-center min-h-[400px] text-center px-8 py-10">
+      {/* Celebration icon */}
+      <div className="mb-6 p-4 bg-sas-accent/20 rounded-full">
+        <PartyPopper className="w-12 h-12 text-sas-accent" />
+      </div>
+
+      {/* Headline */}
+      <h2 className="text-3xl font-bold text-sas-text mb-3">
+        Setup complete!
+      </h2>
+
+      <p className="text-sas-muted max-w-md mb-8">
+        One more step — sign in or create a free account to unlock AI composition.
+        Takes 30 seconds, no credit card.
+      </p>
+
+      {/* Success checklist */}
+      <div className="bg-sas-panel-alt border border-sas-border rounded-lg p-4 max-w-md w-full mb-8">
+        <div className="space-y-3">
+          {/* Audio Engine */}
+          <div className="flex items-center gap-3">
+            <div className="p-1.5 bg-sas-accent/20 rounded-full">
+              <Music2 className="w-4 h-4 text-sas-accent" />
+            </div>
+            <div className="flex items-center gap-2 flex-1">
+              <span className="text-sm text-sas-text">Audio Engine</span>
+              <CheckCircle className="w-4 h-4 text-sas-accent ml-auto" />
+            </div>
+          </div>
+
+          {/* Surge XT */}
+          <div className="flex items-center gap-3">
+            <div className="p-1.5 bg-sas-accent/20 rounded-full">
+              <Music className="w-4 h-4 text-sas-accent" />
+            </div>
+            <div className="flex items-center gap-2 flex-1">
+              <span className="text-sm text-sas-text">
+                {dependencyStatus.surge.pluginsDisabled ? 'Plugins disabled for this launch' : 'Sound Engine (Surge XT)'}
+              </span>
+              <CheckCircle className="w-4 h-4 text-sas-accent ml-auto" />
+            </div>
+          </div>
+
+          {/* Ready */}
+          <div className="flex items-center gap-3">
+            <div className="p-1.5 bg-sas-accent/20 rounded-full">
+              <Zap className="w-4 h-4 text-sas-accent" />
+            </div>
+            <div className="flex items-center gap-2 flex-1">
+              <span className="text-sm text-sas-text">Ready to Create</span>
+              <CheckCircle className="w-4 h-4 text-sas-accent ml-auto" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Optional: install the `sas` CLI on PATH (macOS only) */}
+      {IS_MAC && (
+        <div className="bg-sas-panel-alt border border-sas-border rounded-lg p-4 max-w-md w-full mb-6 text-left">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={installCli}
+              onChange={(e) => setInstallCli(e.target.checked)}
+              disabled={busy}
+              className="mt-1 h-4 w-4 accent-sas-accent"
+            />
+            <div className="flex-1">
+              <div className="flex items-center gap-2 mb-1">
+                <Terminal className="w-4 h-4 text-sas-accent" />
+                <span className="text-sm font-medium text-sas-text">
+                  Add <code>sas</code> command to your terminal (recommended)
+                </span>
+              </div>
+              <p className="text-xs text-sas-muted">
+                Drives {APP_DISPLAY_NAME} from any terminal — no Node.js required.
+                You&apos;ll see one admin prompt. You can change this later in
+                Settings → Developer Tools.
+              </p>
+            </div>
+          </label>
+        </div>
+      )}
+
+      {installMessage && (
+        <p className="text-xs text-sas-muted mb-4 max-w-md">{installMessage}</p>
+      )}
+
+      {/* CTA Button */}
+      <button
+        onClick={handleFinish}
+        disabled={busy}
+        className="flex items-center gap-2 px-8 py-3 bg-sas-accent text-sas-bg font-semibold rounded-lg hover:bg-sas-accent-soft transition-colors disabled:opacity-60"
+      >
+        {busy ? 'Installing CLI…' : 'Continue to sign in'}
+        <ChevronRight className="w-5 h-5" />
+      </button>
+    </div>
+  );
+};
+
+export default CompleteStep;

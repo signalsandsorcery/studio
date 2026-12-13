@@ -1,0 +1,36 @@
+# Parent relay to Mencius: agreed join, Hegel implementation checkpoint
+
+This supersedes the old SAS_RELEASE_SMOKE / adapter-* layout in release-smoke-bootstrap.md and the historical mismatch table. No candidate/native launch authorization. Controls-only packet is frozen separately at /private/tmp/sas-controls-review-20261123-v2; its pins do not depend on ongoing adapter changes.
+
+## Exact launcher contract now emitted
+
+- Mode SAS_PACKAGED_SMOKE=1. Root SAS_PACKAGED_SMOKE_ROOT=/private/tmp/sas-packaged-smoke-<32 lowercase hex>. The root suffix is 16 random bytes; independent contract.nonce is 32 random bytes (64 hex).
+- One contract-file variable: SAS_PACKAGED_SMOKE_CONTRACT=/private/tmp/sas-smoke-control-<same32hex>/bootstrap-contract.json. Control directory is distinct, owned 0700. Immutable contract/profile/supervisor.py and process.log live there. Only process.log, bootstrap-claimed.json, bootstrap-ready.tmp and bootstrap-ready.json are writable by the sandbox there; all other app writes are confined to runtime.
+- contract schema remains 1, kind sas-packaged-smoke. runtime is the direct app root, control is the control directory, app remains the mounted candidate path supplied by release-candidate (not a path derived from runtime). executable/engine executable remain exact candidate paths.
+- paths: home=root/home; appData=home/Library/Application Support; userData=appData/signals-and-sorcery; logs=userData/logs; projects=userData/projects; cache=userData/render-cache; tmp=root/tmp.
+- HOME=CFFIXED_USER_HOME=paths.home; TMPDIR=paths.tmp **without slash**; ELECTRON_USER_DATA_PATH=paths.userData. SAS_REQUIRE_ISOLATED_HOME=1; SAS_ENGINE_DUMMY_DEVICE=1. Exact API/core/MCP ports 21843/21850/21870. No SAS_ENGINE_IMPL, SAS_CORE_BIN, SAS_TEST_DUMMY_DEVICE, SAS_CORE_RENDER_CACHE_DIR, XDG_CACHE_HOME, or SAS_RELEASE_* flags. Fixed PATH, LANG, NODE_ENV=production, DISABLE_ANALYTICS=true; two no-scan trial flags remain defense in depth, not packaged enforcement.
+- claim contains uid, launcherPid, original root dev/ino, rootWasEmpty=true, and initialDirectories: home; home/Library; home/Library/Application Support; home/Library/Application Support/signals-and-sorcery; that directory's logs/projects/render-cache; tmp. All created 0700. The external launcher checks exclusive empty-root ownership before creating these directories. No arbitrary existing tree is accepted.
+- ack=control/bootstrap-ready.json. Bootstrap claims once via control/bootstrap-claimed.json and publishes ready by atomic rename from control/bootstrap-ready.tmp. Validate the precise initial layout, UID, nonlinks and original dev/ino; do not skip initialization checks just because Electron may create cache files. Any pre-bootstrap Chromium writes need an explicitly reviewed fixture-derived allowance, not an arbitrary-tree allowance.
+- auth={scheme:'hmac-sha256-connection-v1',key:<independent fresh 64hex secret>}. Never echo key into acknowledgement, logs, receipts or discovery. Contract is mode 0400 in private control directory. Do not treat readable environment mode strings as a sandbox attestation.
+
+Parent candidate scratch/home must also be UID-owned/private with non-symlink ancestry. The current release-candidate mkdir(home) default mode may be 0755: parent should create its scratch home with mode0700. Hegel does not change the parent-owned release-candidate source.
+
+## Minimal app-side authenticated proof handler contract
+
+Reference is scripts/release-smoke-proof-session.js (pure crypto; no route/server or effects on import), with tests in scripts/__tests__/release-headless-smoke.test.js. Mencius owns packaging/adoption into src and registration; scripts are not implicitly shipped main-process dependencies.
+
+Only after validated smoke bootstrap and owned core identity, construct proofSession({validatedSmoke:true,nonce,key,pid:process.pid,corePid,mcpPort:21870}). Ordinary mode registers no route and advertises nothing. Add POST /api/v1/release-smoke/auth solely in validated smoke mode. Body is {nonce,challenge:<fresh64hex>}; call session.challenge(req.socket,body), return its {mac}. The exact MAC text is `sas-smoke-v1\n<nonce>\n<challenge>\n<appPid>\n<corePid>\n<mcpPort>`, HMAC-SHA256 with hex-decoded contract key.
+
+For each /api/v1/execute request in smoke mode, BEFORE registry dispatch, invoke session.authorize(req.socket,headers,rawBodyBuffer). Preserve the exact received bytes with the body-parser verify hook; do not reserialize parsed JSON. Headers are x-sas-smoke-seq (canonical decimal starting1) and x-sas-smoke-mac. MAC text is `request\n<nonce>\n<seq>\n<SHA256(rawBody)>`. Authorize consumes sequence before dispatch. Wrong socket/body/MAC, duplicate sequence, closed socket, repeated challenge or explicit revoke permanently refuses the session. Core exit/restart/ownership loss must call revoke. Do not silently create a new proof session on reconnect. This protocol supplements lifecycle/RPC/path guards; it does not bypass them.
+
+Client release-smoke-http.js proves possession of the secret before sending any tools, retains one HTTP/1.1 socket, refuses its replacement/closure, and disables retry/reconnect. A bearer header alone would not prove the server; this challenge does. The independent coreVersion TCP probe was removed. OS ownership checks also verify API, core AND MCP listeners; they are additional checks, not claimed to close a connection race.
+
+## Lifecycle ownership / supervision
+
+The external sandbox now execs a system-Python session supervisor, not Electron directly. Private fd3 handshakes ready before the parent sends START. The app inherits Seatbelt, never fd3 or supervisor stdin. Supervisor remains the session/group leader when the app exits, so early/orphan descendants remain in an owned group. STOP/pipe EOF/signal/deadline triggers the supervisor to SIGKILL its own group; there is no external SIGSTOP-then-inspect sequence or cached-PID kill. Outer cleanup sends STOP before any fallible verification and refuses surviving groups. Unexpected supervisor SIGKILL or deliberate descendant session escape remain native review obligations; no cleanup success is claimed without verification. App integration must never detach children into another session.
+
+Inner SmokeLaunchIO is owned by Mencius: launch validated packaged core under the inherited sandbox, return its real ChildProcess/identity, revoke endpoint leases on any uncertainty, and bound late-child cleanup. Outer preflight checks all ports free; inner start checks engine/fallback ports free while allowing only existing same-session API/MCP owners. Foreign occupancy always refuses; never kill/fallback. Open the exact synthetic RPC paths deliberately from source, with path/ID/payload validation; never replace the four-read gate with a wildcard.
+
+## Status
+
+Source/mocked work only. Parent-reviewed control packet covers neither candidate launcher nor Electron. Native fixtures do not depend on readiness/candidate inventory; parent later maps fixture evidence/runtime compatibility to the exact candidate before its functional smoke. Current full join still needs Mencius's validator/registration/startup changes and joint review. Broad Mach services and owned-domain Electron controls remain pending. No passing native/candidate receipt has been produced.

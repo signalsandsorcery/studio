@@ -1,0 +1,55 @@
+{
+  "fixture": "literal/beats-6-8",
+  "bpm": 120,
+  "sample_rate": 48000,
+  "total_frames": 576000,
+  "blocks": [
+    {
+      "block_id": "arr-beats-6-8:i1",
+      "start_frame": 0,
+      "length_frames": 288000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_d_fiddle",
+          "start_beat": 4.5,
+          "duration_beats": 1.5,
+          "offset_frames": 108000,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_d_fiddle",
+          "start_beat": 0.0,
+          "duration_beats": 5.0,
+          "offset_frames": 144000,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-beats-6-8:i2",
+      "start_frame": 288000,
+      "length_frames": 288000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_d_fiddle",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_d_fiddle",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 144000,
+          "gain": 1.0
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

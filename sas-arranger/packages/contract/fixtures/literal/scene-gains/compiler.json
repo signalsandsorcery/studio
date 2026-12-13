@@ -1,0 +1,545 @@
+{
+  "fixture": "literal/scene-gains",
+  "bpm": 120,
+  "sample_rate": 48000,
+  "total_frames": 1440000,
+  "blocks": [
+    {
+      "block_id": "arr-scene-gains:i1",
+      "start_frame": 0,
+      "length_frames": 384000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": 12.0,
+          "offset_frames": 0,
+          "gain": 1.258925
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_bass",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.496236
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.258925
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_kick",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 288000,
+          "gain": 0.87337921875,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288240,
+              "gain": 1.0
+            },
+            {
+              "frame": 299760,
+              "gain": 1.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_kick",
+          "start_beat": 12.0,
+          "duration_beats": 0.5,
+          "offset_frames": 300000,
+          "gain": 0.9284571875000001,
+          "envelope": [
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300240,
+              "gain": 1.0
+            },
+            {
+              "frame": 311760,
+              "gain": 1.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_kick",
+          "start_beat": 13.0,
+          "duration_beats": 0.5,
+          "offset_frames": 312000,
+          "gain": 0.9835351562500001,
+          "envelope": [
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312240,
+              "gain": 1.0
+            },
+            {
+              "frame": 323760,
+              "gain": 1.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_kick",
+          "start_beat": 13.0,
+          "duration_beats": 0.5,
+          "offset_frames": 324000,
+          "gain": 1.038613125,
+          "envelope": [
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324240,
+              "gain": 1.0
+            },
+            {
+              "frame": 335760,
+              "gain": 1.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_kick",
+          "start_beat": 14.0,
+          "duration_beats": 0.5,
+          "offset_frames": 336000,
+          "gain": 1.0936910937500002,
+          "envelope": [
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336240,
+              "gain": 1.0
+            },
+            {
+              "frame": 347760,
+              "gain": 1.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_kick",
+          "start_beat": 14.0,
+          "duration_beats": 0.5,
+          "offset_frames": 348000,
+          "gain": 1.1487690625,
+          "envelope": [
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348240,
+              "gain": 1.0
+            },
+            {
+              "frame": 359760,
+              "gain": 1.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_kick",
+          "start_beat": 15.0,
+          "duration_beats": 0.5,
+          "offset_frames": 360000,
+          "gain": 1.20384703125,
+          "envelope": [
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360240,
+              "gain": 1.0
+            },
+            {
+              "frame": 371760,
+              "gain": 1.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "kind": "treatment",
+          "stem_ref": "t_a_kick",
+          "start_beat": 15.0,
+          "duration_beats": 0.5,
+          "offset_frames": 372000,
+          "gain": 1.258925,
+          "envelope": [
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372240,
+              "gain": 1.0
+            },
+            {
+              "frame": 383760,
+              "gain": 1.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "block_id": "arr-scene-gains:i2",
+      "start_frame": 384000,
+      "length_frames": 768000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.258925
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_a_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 384000,
+          "gain": 1.258925
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 0.668344
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_lead",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 0.668344
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_b_chords",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 0.473151
+        }
+      ]
+    },
+    {
+      "block_id": "arr-scene-gains:i3",
+      "start_frame": 1152000,
+      "length_frames": 288000,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_c_perc",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.148154
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_c_bell",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.148154
+        }
+      ]
+    }
+  ],
+  "treatments": [
+    {
+      "block_id": "arr-scene-gains:i1",
+      "stem_ref": "t_a_kick",
+      "bar": 4,
+      "type": "fill_roll8",
+      "steps": [
+        {
+          "op": "trim-range",
+          "input": "stem",
+          "output": "src0",
+          "bpm": 120.0,
+          "start_beat": 12.0,
+          "duration_beats": 0.5
+        },
+        {
+          "op": "trim-range",
+          "input": "stem",
+          "output": "src1",
+          "bpm": 120.0,
+          "start_beat": 13.0,
+          "duration_beats": 0.5
+        },
+        {
+          "op": "trim-range",
+          "input": "stem",
+          "output": "src2",
+          "bpm": 120.0,
+          "start_beat": 14.0,
+          "duration_beats": 0.5
+        },
+        {
+          "op": "trim-range",
+          "input": "stem",
+          "output": "src3",
+          "bpm": 120.0,
+          "start_beat": 15.0,
+          "duration_beats": 0.5
+        }
+      ],
+      "inputs": [
+        {
+          "source": "src0",
+          "offset_frames": 288000,
+          "gain": 0.87337921875,
+          "envelope": [
+            {
+              "frame": 288000,
+              "gain": 0.0
+            },
+            {
+              "frame": 288240,
+              "gain": 1.0
+            },
+            {
+              "frame": 299760,
+              "gain": 1.0
+            },
+            {
+              "frame": 300000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src0",
+          "offset_frames": 300000,
+          "gain": 0.9284571875000001,
+          "envelope": [
+            {
+              "frame": 300000,
+              "gain": 0.0
+            },
+            {
+              "frame": 300240,
+              "gain": 1.0
+            },
+            {
+              "frame": 311760,
+              "gain": 1.0
+            },
+            {
+              "frame": 312000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src1",
+          "offset_frames": 312000,
+          "gain": 0.9835351562500001,
+          "envelope": [
+            {
+              "frame": 312000,
+              "gain": 0.0
+            },
+            {
+              "frame": 312240,
+              "gain": 1.0
+            },
+            {
+              "frame": 323760,
+              "gain": 1.0
+            },
+            {
+              "frame": 324000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src1",
+          "offset_frames": 324000,
+          "gain": 1.038613125,
+          "envelope": [
+            {
+              "frame": 324000,
+              "gain": 0.0
+            },
+            {
+              "frame": 324240,
+              "gain": 1.0
+            },
+            {
+              "frame": 335760,
+              "gain": 1.0
+            },
+            {
+              "frame": 336000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src2",
+          "offset_frames": 336000,
+          "gain": 1.0936910937500002,
+          "envelope": [
+            {
+              "frame": 336000,
+              "gain": 0.0
+            },
+            {
+              "frame": 336240,
+              "gain": 1.0
+            },
+            {
+              "frame": 347760,
+              "gain": 1.0
+            },
+            {
+              "frame": 348000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src2",
+          "offset_frames": 348000,
+          "gain": 1.1487690625,
+          "envelope": [
+            {
+              "frame": 348000,
+              "gain": 0.0
+            },
+            {
+              "frame": 348240,
+              "gain": 1.0
+            },
+            {
+              "frame": 359760,
+              "gain": 1.0
+            },
+            {
+              "frame": 360000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src3",
+          "offset_frames": 360000,
+          "gain": 1.20384703125,
+          "envelope": [
+            {
+              "frame": 360000,
+              "gain": 0.0
+            },
+            {
+              "frame": 360240,
+              "gain": 1.0
+            },
+            {
+              "frame": 371760,
+              "gain": 1.0
+            },
+            {
+              "frame": 372000,
+              "gain": 0.0
+            }
+          ]
+        },
+        {
+          "source": "src3",
+          "offset_frames": 372000,
+          "gain": 1.258925,
+          "envelope": [
+            {
+              "frame": 372000,
+              "gain": 0.0
+            },
+            {
+              "frame": 372240,
+              "gain": 1.0
+            },
+            {
+              "frame": 383760,
+              "gain": 1.0
+            },
+            {
+              "frame": 384000,
+              "gain": 0.0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

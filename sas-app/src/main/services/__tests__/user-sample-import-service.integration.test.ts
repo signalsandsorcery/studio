@@ -1,0 +1,257 @@
+/**
+ * @jest-environment node
+ *
+ * Integration tests for the user-sample import pipeline (scan → review →
+ * commit) against REAL temp directories and REAL files.
+ *
+ * Approach mirrors pack-download-service.integration.test.ts:
+ *  - Mock `paths` so the library lands under a per-test temp `<userData>/`.
+ *  - Stub `electron` BrowserWindow (broadcasts are dropped on the floor).
+ *  - Provide a REAL streaming md5 for computeMD5 (so dedup is genuine) without
+ *    loading the heavy sample-ingestion-service module.
+ *
+ * Covers the user's stated requirements:
+ *  - bulk whole-folder import (not one-at-a-time)
+ *  - imported content lands ONLY under user-samples/ (never mixed with stock)
+ *  - non-WAV files are reported, not silently dropped (v1 WAV-only)
+ *  - re-importing the same pack is detected as duplicates
+ *  - a user's role correction is learned for next time
+ *  - commit is atomic (no staging dir left behind)
+ */
+
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+let tmpUserData: string;
+let tmpSource: string;
+
+jest.mock('../../../shared/paths', () => ({
+  getConsistentUserDataPath: () => tmpUserData,
+  getSamplePacksDir: () => path.join(tmpUserData, 'sample-packs'),
+  getUserDataSubpath: (...parts: string[]) => path.join(tmpUserData, ...parts),
+  expandUserDataPath: (p: string) => p,
+  APP_NAME: 'signals-and-sorcery-test',
+}));
+
+jest.mock('electron', () => ({
+  BrowserWindow: { getAllWindows: (): unknown[] => [] },
+}));
+
+// Real streaming md5, but without importing the heavy ingestion module.
+jest.mock('../sample-ingestion-service', () => ({
+  computeMD5: (filePath: string): Promise<string> =>
+    new Promise((resolve, reject) => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const c = require('crypto');
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const f = require('fs');
+      const hash = c.createHash('md5');
+      const stream = f.createReadStream(filePath);
+      stream.on('data', (chunk: Buffer) => hash.update(chunk));
+      stream.on('end', () => resolve(hash.digest('hex')));
+      stream.on('error', reject);
+    }),
+}));
+
+import { UserSampleImportService } from '../user-sample-import-service';
+import { UserSampleLibraryService } from '../user-sample-library-service';
+
+/** Write a tiny file with unique bytes so md5s differ per file. */
+function writeFile(abs: string, contents: string): void {
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, contents);
+}
+
+/** Build the synthetic source pack. Returns the root the user would pick. */
+function buildSource(): string {
+  const root = path.join(tmpSource, 'My Drum Pack');
+  writeFile(path.join(root, 'Kicks', 'kick1.wav'), 'KICK-ONE-bytes');
+  writeFile(path.join(root, 'Kicks', 'kick2.wav'), 'KICK-TWO-bytes');
+  writeFile(path.join(root, 'Snares', 'snare1.wav'), 'SNARE-ONE-bytes');
+  writeFile(path.join(root, 'Claps', 'clap1.wav'), 'CLAP-ONE-bytes');
+  writeFile(path.join(root, 'Weird Folder', 'odd1.wav'), 'ODD-ONE-bytes');
+  // Non-WAV audio → reported, not imported.
+  writeFile(path.join(root, 'loops', 'loop1.aiff'), 'AIFF-bytes');
+  // Non-audio → "other".
+  writeFile(path.join(root, 'cover.jpg'), 'JPG-bytes');
+  // Dot/underscore dirs must be ignored.
+  writeFile(path.join(root, '.git', 'config'), 'gitstuff');
+  writeFile(path.join(root, '_MACOSX', 'junk.wav'), 'junk');
+  return root;
+}
+
+beforeEach(() => {
+  tmpUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'usi-ud-'));
+  tmpSource = fs.mkdtempSync(path.join(os.tmpdir(), 'usi-src-'));
+});
+
+afterEach(() => {
+  fs.rmSync(tmpUserData, { recursive: true, force: true });
+  fs.rmSync(tmpSource, { recursive: true, force: true });
+});
+
+describe('UserSampleImportService.scanSource', () => {
+  it('groups by folder, suggests roles, and reports skipped non-WAV / non-audio', async () => {
+    const source = buildSource();
+    const scan = await UserSampleImportService.scanSource(source, 'drums');
+
+    expect(scan.totalImportableFiles).toBe(5); // 2 kick + 1 snare + 1 clap + 1 odd
+    const byName = Object.fromEntries(scan.groups.map((g) => [g.folderName, g]));
+    expect(Object.keys(byName).sort()).toEqual(['Claps', 'Kicks', 'Snares', 'Weird Folder']);
+    expect(byName.Kicks.suggestedRole).toBe('kick');
+    expect(byName.Snares.suggestedRole).toBe('snare-standard');
+    expect(byName.Claps.suggestedRole).toBe('clap');
+    expect(byName['Weird Folder'].suggestedRole).toBeNull();
+    expect(byName.Kicks.fileCount).toBe(2);
+
+    // Skip report — nothing dropped silently.
+    expect(scan.skipped.nonWavAudio).toBe(1);
+    expect(scan.skipped.nonWavFormats).toEqual(['aiff']);
+    expect(scan.skipped.other).toBe(1); // cover.jpg (.git/_MACOSX ignored entirely)
+
+    expect(scan.validTargets).toContain('kick');
+    expect(scan.suggestedPackName).toBe('My Drum Pack');
+  });
+});
+
+describe('UserSampleImportService.commitImport', () => {
+  it('materializes the pack under user-samples/ with sidecars + manifest + marker', async () => {
+    const source = buildSource();
+    const scan = await UserSampleImportService.scanSource(source, 'drums');
+    const folderRoles: Record<string, string> = {};
+    for (const g of scan.groups) {
+      // Map known folders to their suggestion; user-correct "Weird Folder" → hit.
+      folderRoles[g.sourceFolder] = g.suggestedRole ?? 'hit';
+    }
+
+    const result = await UserSampleImportService.commitImport({
+      scanId: scan.scanId,
+      packName: 'My Drum Pack',
+      folderRoles,
+      skipDuplicates: false,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.importedFiles).toBe(5);
+    expect(result.slug).toBe('my-drum-pack');
+
+    const packRoot = path.join(tmpUserData, 'user-samples', 'drums', 'my-drum-pack');
+    // Files landed in role folders.
+    expect(fs.existsSync(path.join(packRoot, 'kick', 'kick1.wav'))).toBe(true);
+    expect(fs.existsSync(path.join(packRoot, 'kick', 'kick2.wav'))).toBe(true);
+    expect(fs.existsSync(path.join(packRoot, 'snare-standard', 'snare1.wav'))).toBe(true);
+    expect(fs.existsSync(path.join(packRoot, 'clap', 'clap1.wav'))).toBe(true);
+    expect(fs.existsSync(path.join(packRoot, 'hit', 'odd1.wav'))).toBe(true);
+
+    // Sidecar prompt next to each wav, with useful tokens.
+    const sidecar = fs.readFileSync(path.join(packRoot, 'kick', 'kick1.txt'), 'utf-8');
+    expect(sidecar).toContain('kick');
+    expect(sidecar.trim().endsWith('one shot')).toBe(true);
+
+    // Marker + manifest present and well-formed.
+    const marker = JSON.parse(fs.readFileSync(path.join(packRoot, '_pack-version.json'), 'utf-8'));
+    expect(marker).toMatchObject({ version: '1', userPack: true, packId: 'user-drums-my-drum-pack' });
+    const manifest = JSON.parse(fs.readFileSync(path.join(packRoot, '_import-manifest.json'), 'utf-8'));
+    expect(manifest.schemaVersion).toBe(1);
+    expect(manifest.files).toHaveLength(5);
+    expect(manifest.stats.fileCount).toBe(5);
+
+    // Nothing leaked outside user-samples/ (never mixed with stock).
+    expect(fs.existsSync(path.join(tmpUserData, 'sample-packs'))).toBe(false);
+    // No staging dir left behind (atomic).
+    const drumsDir = fs.readdirSync(path.join(tmpUserData, 'user-samples', 'drums'));
+    expect(drumsDir.some((d) => d.startsWith('.staging'))).toBe(false);
+
+    // The pack lists cleanly.
+    const packs = await UserSampleLibraryService.listPacks('drums');
+    expect(packs.map((p) => p.packId)).toContain('user-drums-my-drum-pack');
+  });
+
+  it('learns a user role correction for next time (_alias-overrides.json)', async () => {
+    const source = buildSource();
+    const scan = await UserSampleImportService.scanSource(source, 'drums');
+    const folderRoles: Record<string, string> = {};
+    for (const g of scan.groups) folderRoles[g.sourceFolder] = g.suggestedRole ?? 'hit';
+
+    await UserSampleImportService.commitImport({
+      scanId: scan.scanId,
+      packName: 'Pack A',
+      folderRoles,
+      skipDuplicates: false,
+    });
+
+    const overrides = await UserSampleLibraryService.readAliasOverrides();
+    // "Weird Folder" → normalized "weirdfolder" learned as "hit".
+    expect(overrides.drums.weirdfolder).toBe('hit');
+
+    // A fresh scan now suggests "hit" for that folder.
+    const scan2 = await UserSampleImportService.scanSource(source, 'drums');
+    const weird = scan2.groups.find((g) => g.folderName === 'Weird Folder');
+    expect(weird?.suggestedRole).toBe('hit');
+    expect(weird?.suggestionSource).toBe('learned');
+  });
+
+  it('detects duplicates on re-import and refuses an all-duplicate commit', async () => {
+    const source = buildSource();
+    const first = await UserSampleImportService.scanSource(source, 'drums');
+    const roles1: Record<string, string> = {};
+    for (const g of first.groups) roles1[g.sourceFolder] = g.suggestedRole ?? 'hit';
+    await UserSampleImportService.commitImport({
+      scanId: first.scanId,
+      packName: 'Pack A',
+      folderRoles: roles1,
+      skipDuplicates: false,
+    });
+
+    // Re-scan the SAME source — every file is now a known md5.
+    const second = await UserSampleImportService.scanSource(source, 'drums');
+    expect(second.groups.every((g) => g.duplicateCount === g.fileCount)).toBe(true);
+
+    const roles2: Record<string, string> = {};
+    for (const g of second.groups) roles2[g.sourceFolder] = g.suggestedRole ?? 'hit';
+    const result = await UserSampleImportService.commitImport({
+      scanId: second.scanId,
+      packName: 'Pack A Again',
+      folderRoles: roles2,
+      skipDuplicates: true,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/duplicate/i);
+
+    // Only the first pack exists.
+    const packs = await UserSampleLibraryService.listPacks('drums');
+    expect(packs).toHaveLength(1);
+  });
+
+  it('rejects a commit referencing an expired scanId', async () => {
+    const result = await UserSampleImportService.commitImport({
+      scanId: 'does-not-exist',
+      packName: 'X',
+      folderRoles: {},
+      skipDuplicates: false,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/expired/i);
+  });
+
+  it('suffixes the slug when a pack name collides', async () => {
+    const source = buildSource();
+    const s1 = await UserSampleImportService.scanSource(source, 'drums');
+    const r1: Record<string, string> = {};
+    for (const g of s1.groups) r1[g.sourceFolder] = 'kick'; // all into one role, fine
+    const c1 = await UserSampleImportService.commitImport({
+      scanId: s1.scanId, packName: 'Dupe', folderRoles: r1, skipDuplicates: false,
+    });
+    expect(c1.slug).toBe('dupe');
+
+    const s2 = await UserSampleImportService.scanSource(source, 'drums');
+    const r2: Record<string, string> = {};
+    for (const g of s2.groups) r2[g.sourceFolder] = 'kick';
+    const c2 = await UserSampleImportService.commitImport({
+      scanId: s2.scanId, packName: 'Dupe', folderRoles: r2, skipDuplicates: false,
+    });
+    expect(c2.slug).toBe('dupe-2');
+  });
+});

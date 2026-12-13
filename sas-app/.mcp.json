@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "signals-and-sorcery": {
+      "type": "sse",
+      "url": "http://localhost:19100/sse"
+    }
+  }
+}

@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Music Engine Database Inspector</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: #1a1a1a;
+            color: #e0e0e0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            color: #4CAF50;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #4CAF50;
+            padding-bottom: 10px;
+        }
+
+        .controls {
+            background: #2a2a2a;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-right: 10px;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #45a049;
+        }
+
+        button:disabled {
+            background: #666;
+            cursor: not-allowed;
+        }
+
+        select, input {
+            background: #3a3a3a;
+            color: #e0e0e0;
+            border: 1px solid #555;
+            padding: 8px;
+            border-radius: 4px;
+            margin-right: 10px;
+        }
+
+        .song-list {
+            background: #2a2a2a;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .song-item {
+            padding: 10px;
+            margin-bottom: 10px;
+            background: #3a3a3a;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .song-item:hover {
+            background: #4a4a4a;
+        }
+
+        .song-item.selected {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .song-title {
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .song-meta {
+            font-size: 12px;
+            color: #999;
+        }
+
+        .json-viewer {
+            background: #2a2a2a;
+            padding: 20px;
+            border-radius: 8px;
+            overflow-x: auto;
+        }
+
+        pre {
+            font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .section-tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .tab {
+            padding: 8px 16px;
+            background: #3a3a3a;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .tab:hover {
+            background: #4a4a4a;
+        }
+
+        .tab.active {
+            background: #4CAF50;
+            color: white;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .stat-card {
+            background: #2a2a2a;
+            padding: 15px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: #4CAF50;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: #999;
+            margin-top: 5px;
+        }
+
+        .error {
+            background: #f44336;
+            color: white;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #999;
+        }
+
+        /* JSON Syntax Highlighting */
+        .json-key { color: #9cdcfe; }
+        .json-string { color: #ce9178; }
+        .json-number { color: #b5cea8; }
+        .json-boolean { color: #569cd6; }
+        .json-null { color: #569cd6; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎵 Music Engine Database Inspector</h1>
+
+        <div class="stats" id="stats">
+            <div class="stat-card">
+                <div class="stat-value" id="songCount">-</div>
+                <div class="stat-label">Songs</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="versionCount">-</div>
+                <div class="stat-label">Versions</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="eventCount">-</div>
+                <div class="stat-label">Events</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value" id="dbSize">-</div>
+                <div class="stat-label">Database Size</div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button onclick="loadStats()">Refresh Stats</button>
+            <button onclick="loadSongs()">Load Songs</button>
+            <button onclick="exportCurrent()">Export Current</button>
+            <button onclick="backupDatabase()">Backup Database</button>
+        </div>
+
+        <div class="song-list" id="songList">
+            <div class="loading">Click "Load Songs" to start</div>
+        </div>
+
+        <div class="section-tabs" id="tabs" style="display: none;">
+            <div class="tab active" onclick="showSection('full')">Full JSON</div>
+            <div class="tab" onclick="showSection('sections')">Sections</div>
+            <div class="tab" onclick="showSection('arrangement')">Arrangement</div>
+            <div class="tab" onclick="showSection('metadata')">Metadata</div>
+            <div class="tab" onclick="showSection('history')">History</div>
+            <div class="tab" onclick="showSection('events')">Events</div>
+        </div>
+
+        <div class="json-viewer" id="viewer">
+            <pre id="jsonContent">Select a song to view its data</pre>
+        </div>
+    </div>
+
+    <script>
+        let currentSong = null;
+        let currentSection = 'full';
+        let songs = [];
+
+        // Check if running in Electron
+        const isElectron = typeof window.musicEngine !== 'undefined';
+
+        if (!isElectron) {
+            document.getElementById('viewer').innerHTML = `
+                <div class="error">
+                    This inspector must be run within the Electron app.
+                    Open this file in the app's dev tools or create a route to it.
+                </div>
+            `;
+        }
+
+        async function loadStats() {
+            if (!isElectron) return;
+
+            try {
+                const result = await window.musicEngine.getDatabaseStats();
+                if (result.success && result.stats) {
+                    document.getElementById('songCount').textContent = result.stats.songCount;
+                    document.getElementById('versionCount').textContent = result.stats.totalVersions;
+                    document.getElementById('eventCount').textContent = result.stats.totalEvents;
+                    document.getElementById('dbSize').textContent =
+                        (result.stats.dbSizeBytes / 1024).toFixed(2) + ' KB';
+                }
+            } catch (error) {
+                console.error('Failed to load stats:', error);
+            }
+        }
+
+        async function loadSongs() {
+            if (!isElectron) return;
+
+            const listEl = document.getElementById('songList');
+            listEl.innerHTML = '<div class="loading">Loading...</div>';
+
+            try {
+                const result = await window.musicEngine.listSongs();
+                if (result.success && result.songs) {
+                    songs = result.songs;
+
+                    if (songs.length === 0) {
+                        listEl.innerHTML = '<div class="loading">No songs found</div>';
+                        return;
+                    }
+
+                    listEl.innerHTML = songs.map((song, index) => `
+                        <div class="song-item" onclick="selectSong(${index})">
+                            <div class="song-title">${song.name}</div>
+                            <div class="song-meta">
+                                ID: ${song.id}<br>
+                                Updated: ${new Date(song.updatedAt).toLocaleString()}
+                            </div>
+                        </div>
+                    `).join('');
+                }
+            } catch (error) {
+                listEl.innerHTML = `<div class="error">Failed to load songs: ${error.message}</div>`;
+            }
+        }
+
+        async function selectSong(index) {
+            const song = songs[index];
+            if (!song) return;
+
+            // Update UI
+            document.querySelectorAll('.song-item').forEach((el, i) => {
+                el.classList.toggle('selected', i === index);
+            });
+
+            document.getElementById('tabs').style.display = 'flex';
+
+            // Load song data
+            try {
+                const result = await window.musicEngine.loadSong(song.id);
+                if (result.success && result.song) {
+                    currentSong = result.song;
+                    showSection(currentSection);
+                }
+            } catch (error) {
+                document.getElementById('jsonContent').textContent =
+                    `Error loading song: ${error.message}`;
+            }
+        }
+
+        function showSection(section) {
+            currentSection = section;
+
+            // Update tabs
+            document.querySelectorAll('.tab').forEach(tab => {
+                tab.classList.toggle('active', tab.textContent.toLowerCase().includes(section));
+            });
+
+            if (!currentSong) return;
+
+            let data;
+            switch (section) {
+                case 'sections':
+                    data = currentSong.sections;
+                    break;
+                case 'arrangement':
+                    data = currentSong.arrangement;
+                    break;
+                case 'metadata':
+                    data = currentSong.metadata || {};
+                    break;
+                case 'history':
+                    loadHistory();
+                    return;
+                case 'events':
+                    loadEvents();
+                    return;
+                default:
+                    data = currentSong;
+            }
+
+            displayJSON(data);
+        }
+
+        async function loadHistory() {
+            if (!currentSong) return;
+
+            try {
+                const result = await window.musicEngine.getSongHistory(currentSong.id);
+                if (result.success && result.history) {
+                    displayJSON(result.history);
+                }
+            } catch (error) {
+                document.getElementById('jsonContent').textContent =
+                    `Error loading history: ${error.message}`;
+            }
+        }
+
+        async function loadEvents() {
+            if (!currentSong) return;
+
+            try {
+                const result = await window.musicEngine.getSongEvents(currentSong.id, 50);
+                if (result.success && result.events) {
+                    displayJSON(result.events);
+                }
+            } catch (error) {
+                document.getElementById('jsonContent').textContent =
+                    `Error loading events: ${error.message}`;
+            }
+        }
+
+        function displayJSON(data) {
+            const json = JSON.stringify(data, null, 2);
+            // Simple syntax highlighting
+            const highlighted = json
+                .replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+                    function (match) {
+                        let cls = 'json-number';
+                        if (/^"/.test(match)) {
+                            if (/:$/.test(match)) {
+                                cls = 'json-key';
+                            } else {
+                                cls = 'json-string';
+                            }
+                        } else if (/true|false/.test(match)) {
+                            cls = 'json-boolean';
+                        } else if (/null/.test(match)) {
+                            cls = 'json-null';
+                        }
+                        return '<span class="' + cls + '">' + match + '</span>';
+                    });
+
+            document.getElementById('jsonContent').innerHTML = highlighted;
+        }
+
+        async function exportCurrent() {
+            if (!currentSong) {
+                alert('Please select a song first');
+                return;
+            }
+
+            const json = JSON.stringify(currentSong, null, 2);
+            const blob = new Blob([json], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${currentSong.id}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        async function backupDatabase() {
+            if (!isElectron) return;
+
+            try {
+                const result = await window.musicEngine.backupDatabase();
+                if (result.success) {
+                    alert(`Database backed up to:\n${result.path}`);
+                } else {
+                    alert(`Backup failed: ${result.error}`);
+                }
+            } catch (error) {
+                alert(`Backup error: ${error.message}`);
+            }
+        }
+
+        // Load stats on page load
+        if (isElectron) {
+            loadStats();
+        }
+    </script>
+</body>
+</html>

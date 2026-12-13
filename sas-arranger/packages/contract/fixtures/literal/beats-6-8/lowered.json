@@ -1,0 +1,86 @@
+{
+  "blocks": [
+    {
+      "block_id": "arr-beats-6-8:i1",
+      "kind": "section",
+      "scene_id": "sc_d",
+      "scene_name": "jig",
+      "section_handle": "D1",
+      "length_bars": 4,
+      "time_signature": "6/8",
+      "lanes": [
+        {
+          "stem_ref": "t_d_fiddle",
+          "enter_bar": 2,
+          "fade_in_beats": 0,
+          "exit_inset_beats": 1,
+          "enter_inset_beats": 1.5,
+          "source_offset_beats": 3
+        }
+      ]
+    },
+    {
+      "block_id": "arr-beats-6-8:i2",
+      "kind": "section",
+      "scene_id": "sc_d",
+      "scene_name": "jig",
+      "section_handle": "D2",
+      "length_bars": 4,
+      "time_signature": "6/8",
+      "lanes": [
+        {
+          "stem_ref": "t_d_fiddle",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "instanceId": "arr-beats-6-8:i1",
+      "variantId": "arr-beats-6-8:v1",
+      "blockId": "arr-beats-6-8:i1",
+      "blockIndex": 0,
+      "sceneId": "sc_d",
+      "label": "jig 1",
+      "handle": "D1",
+      "startBar": 1,
+      "lengthBars": 4,
+      "startBeat": 0,
+      "lengthBeats": 12,
+      "meter": "6/8",
+      "linked": false,
+      "missing": false
+    },
+    {
+      "instanceId": "arr-beats-6-8:i2",
+      "variantId": "arr-beats-6-8:v2",
+      "blockId": "arr-beats-6-8:i2",
+      "blockIndex": 1,
+      "sceneId": "sc_d",
+      "label": "jig 2",
+      "handle": "D2",
+      "startBar": 5,
+      "lengthBars": 4,
+      "startBeat": 12,
+      "lengthBeats": 12,
+      "meter": "6/8",
+      "linked": false,
+      "missing": false
+    }
+  ],
+  "stems": {
+    "t_d_fiddle": {
+      "trackId": "t_d_fiddle",
+      "sceneId": "sc_d",
+      "loopBars": 2,
+      "meter": "6/8"
+    }
+  },
+  "phaseJumps": [],
+  "deferred": [],
+  "totalBars": 8,
+  "totalBeats": 24
+}

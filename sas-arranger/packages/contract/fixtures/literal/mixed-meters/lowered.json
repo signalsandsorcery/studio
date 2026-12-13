@@ -1,0 +1,184 @@
+{
+  "blocks": [
+    {
+      "block_id": "arr-mixed-meters:i1",
+      "kind": "section",
+      "scene_id": "sc_c",
+      "scene_name": "bridge",
+      "section_handle": "C1",
+      "length_bars": 4,
+      "time_signature": "3/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_c_perc",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_c_bell",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-mixed-meters:i2",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "scene_name": "verse",
+      "section_handle": "A1",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_c_bell",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-mixed-meters:i3",
+      "kind": "section",
+      "scene_id": "sc_c",
+      "scene_name": "bridge",
+      "section_handle": "C2",
+      "length_bars": 4,
+      "time_signature": "3/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_c_perc",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_c_bell",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "instanceId": "arr-mixed-meters:i1",
+      "variantId": "arr-mixed-meters:v1",
+      "blockId": "arr-mixed-meters:i1",
+      "blockIndex": 0,
+      "sceneId": "sc_c",
+      "label": "bridge 1",
+      "handle": "C1",
+      "startBar": 1,
+      "lengthBars": 4,
+      "startBeat": 0,
+      "lengthBeats": 12,
+      "meter": "3/4",
+      "linked": false,
+      "missing": false
+    },
+    {
+      "instanceId": "arr-mixed-meters:i2",
+      "variantId": "arr-mixed-meters:v2",
+      "blockId": "arr-mixed-meters:i2",
+      "blockIndex": 1,
+      "sceneId": "sc_a",
+      "label": "verse 1",
+      "handle": "A1",
+      "startBar": 5,
+      "lengthBars": 4,
+      "startBeat": 12,
+      "lengthBeats": 16,
+      "meter": "4/4",
+      "linked": false,
+      "missing": false
+    },
+    {
+      "instanceId": "arr-mixed-meters:i3",
+      "variantId": "arr-mixed-meters:v3",
+      "blockId": "arr-mixed-meters:i3",
+      "blockIndex": 2,
+      "sceneId": "sc_c",
+      "label": "bridge 2",
+      "handle": "C2",
+      "startBar": 9,
+      "lengthBars": 4,
+      "startBeat": 28,
+      "lengthBeats": 12,
+      "meter": "3/4",
+      "linked": false,
+      "missing": false
+    }
+  ],
+  "stems": {
+    "t_a_kick": {
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_a_bass": {
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_c_perc": {
+      "trackId": "t_c_perc",
+      "sceneId": "sc_c",
+      "loopBars": 4,
+      "meter": "3/4"
+    },
+    "t_c_bell": {
+      "trackId": "t_c_bell",
+      "sceneId": "sc_c",
+      "loopBars": 4,
+      "meter": "3/4"
+    }
+  },
+  "phaseJumps": [
+    {
+      "trackId": "t_a_bass",
+      "instanceId": "arr-mixed-meters:i2",
+      "beat": 12,
+      "fromOffsetBeats": 12
+    },
+    {
+      "trackId": "t_c_bell",
+      "instanceId": "arr-mixed-meters:i3",
+      "beat": 28,
+      "fromOffsetBeats": 4
+    }
+  ],
+  "deferred": [],
+  "totalBars": 12,
+  "totalBeats": 40
+}

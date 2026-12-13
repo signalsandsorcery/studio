@@ -1,0 +1,474 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Packaged smoke fixture evidence and independent candidate review",
+  "description": "Review specification only. Fixture controls never depend on candidate readiness/inventory. Equality/provenance and raw report semantics require explicit verification beyond JSON Schema. No passing receipt is generated.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/fixtureEvidence"
+    },
+    {
+      "$ref": "#/$defs/candidateReview"
+    }
+  ],
+  "$defs": {
+    "fixtureEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "kind",
+        "status",
+        "osRelease",
+        "osBuild",
+        "arch",
+        "sourceSha256",
+        "profileSha256",
+        "fixture",
+        "scope",
+        "rawReports",
+        "unverified"
+      ],
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "kind": {
+          "const": "smoke-fixture-evidence"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "osRelease": {
+          "type": "string"
+        },
+        "osBuild": {
+          "type": "string"
+        },
+        "arch": {
+          "const": "arm64"
+        },
+        "sourceSha256": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "profileSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "fixture": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "root",
+                "domain"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "native-owned-sentinels"
+                },
+                "root": {
+                  "type": "string",
+                  "pattern": "^/private/tmp/sas-smoke-controls-"
+                },
+                "domain": {
+                  "type": "null"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "root",
+                "domain",
+                "bundleSha256",
+                "runtimeSha256"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "electron-owned-domain"
+                },
+                "root": {
+                  "type": "string",
+                  "pattern": "^/private/tmp/"
+                },
+                "domain": {
+                  "type": "string",
+                  "pattern": "^com\\.signalsandsorcery\\.smoke-fixture\\.[a-f0-9]{32}$"
+                },
+                "bundleSha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "runtimeSha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                }
+              }
+            }
+          ]
+        },
+        "scope": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "protected-files",
+              "scratch-writes",
+              "descendant-inheritance",
+              "cfprefsd-mach",
+              "loopback-network",
+              "electron-owned-preferences",
+              "electron-temp-cache"
+            ]
+          }
+        },
+        "rawReports": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "file",
+              "sha256"
+            ],
+            "properties": {
+              "file": {
+                "type": "string",
+                "pattern": "^release-evidence/[\\w.-]+\\.json$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            }
+          }
+        },
+        "unverified": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "candidateReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "kind",
+        "status",
+        "appSourceSha256",
+        "inventorySha256",
+        "osRelease",
+        "policySourceSha256",
+        "controls",
+        "runtimeMapping"
+      ],
+      "properties": {
+        "schema": {
+          "const": 1
+        },
+        "kind": {
+          "const": "smoke-sandbox-review"
+        },
+        "status": {
+          "const": "passed"
+        },
+        "appSourceSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "inventorySha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "osRelease": {
+          "type": "string"
+        },
+        "policySourceSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "controls": {
+          "type": "object",
+          "required": [
+            "protected-files",
+            "scratch-writes",
+            "descendant-inheritance",
+            "cfprefsd-mach",
+            "loopback-network",
+            "electron-owned-preferences",
+            "electron-temp-cache"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "protected-files": {
+              "allOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "^release-evidence/[\\w.-]+\\.json$"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              ]
+            },
+            "scratch-writes": {
+              "allOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "^release-evidence/[\\w.-]+\\.json$"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              ]
+            },
+            "descendant-inheritance": {
+              "allOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "^release-evidence/[\\w.-]+\\.json$"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              ]
+            },
+            "cfprefsd-mach": {
+              "allOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "^release-evidence/[\\w.-]+\\.json$"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              ]
+            },
+            "loopback-network": {
+              "allOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "^release-evidence/[\\w.-]+\\.json$"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              ]
+            },
+            "electron-owned-preferences": {
+              "allOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "^release-evidence/[\\w.-]+\\.json$"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              ]
+            },
+            "electron-temp-cache": {
+              "allOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "file",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "pattern": "^release-evidence/[\\w.-]+\\.json$"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "passed"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "runtimeMapping": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fixtureRuntimeSha256",
+            "candidateRuntimeSha256",
+            "compatible",
+            "reviewNotes"
+          ],
+          "properties": {
+            "fixtureRuntimeSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "candidateRuntimeSha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "compatible": {
+              "const": true
+            },
+            "reviewNotes": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      }
+    }
+  }
+}

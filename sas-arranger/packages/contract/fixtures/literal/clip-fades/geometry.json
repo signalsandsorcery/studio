@@ -1,0 +1,1123 @@
+{
+  "bpm": 113,
+  "totalBeats": 48,
+  "blocks": [
+    {
+      "blockId": "arr-clip-fades:i1",
+      "kind": "section",
+      "startBeat": 0,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 0,
+      "lengthFrames": 374655
+    },
+    {
+      "blockId": "arr-clip-fades:i2",
+      "kind": "section",
+      "startBeat": 16,
+      "lengthBeats": 32,
+      "lengthBars": 8,
+      "meter": "4/4",
+      "startFrame": 374655,
+      "lengthFrames": 749310
+    }
+  ],
+  "layers": [
+    {
+      "stemRef": "t_a_kick",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i1",
+          "blockIndex": 0,
+          "startBeat": 0,
+          "lengthBeats": 8,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 0,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 0,
+              "lengthFrames": 187327
+            }
+          ],
+          "envelope": [
+            {
+              "beat": 0,
+              "gain": 0,
+              "frame": 0
+            },
+            {
+              "beat": 0.125,
+              "gain": 0.098017,
+              "frame": 2927
+            },
+            {
+              "beat": 0.25,
+              "gain": 0.19509,
+              "frame": 5854
+            },
+            {
+              "beat": 0.375,
+              "gain": 0.290285,
+              "frame": 8781
+            },
+            {
+              "beat": 0.5,
+              "gain": 0.382683,
+              "frame": 11708
+            },
+            {
+              "beat": 0.625,
+              "gain": 0.471397,
+              "frame": 14635
+            },
+            {
+              "beat": 0.75,
+              "gain": 0.55557,
+              "frame": 17562
+            },
+            {
+              "beat": 0.875,
+              "gain": 0.634393,
+              "frame": 20489
+            },
+            {
+              "beat": 1,
+              "gain": 0.707107,
+              "frame": 23416
+            },
+            {
+              "beat": 1.125,
+              "gain": 0.77301,
+              "frame": 26343
+            },
+            {
+              "beat": 1.25,
+              "gain": 0.83147,
+              "frame": 29270
+            },
+            {
+              "beat": 1.375,
+              "gain": 0.881921,
+              "frame": 32197
+            },
+            {
+              "beat": 1.5,
+              "gain": 0.92388,
+              "frame": 35124
+            },
+            {
+              "beat": 1.625,
+              "gain": 0.95694,
+              "frame": 38051
+            },
+            {
+              "beat": 1.75,
+              "gain": 0.980785,
+              "frame": 40978
+            },
+            {
+              "beat": 1.875,
+              "gain": 0.995185,
+              "frame": 43905
+            },
+            {
+              "beat": 2,
+              "gain": 1,
+              "frame": 46832
+            },
+            {
+              "beat": 7,
+              "gain": 1,
+              "frame": 163912
+            },
+            {
+              "beat": 7.0625,
+              "gain": 0.995185,
+              "frame": 165375
+            },
+            {
+              "beat": 7.125,
+              "gain": 0.980785,
+              "frame": 166838
+            },
+            {
+              "beat": 7.1875,
+              "gain": 0.95694,
+              "frame": 168302
+            },
+            {
+              "beat": 7.25,
+              "gain": 0.92388,
+              "frame": 169765
+            },
+            {
+              "beat": 7.3125,
+              "gain": 0.881921,
+              "frame": 171229
+            },
+            {
+              "beat": 7.375,
+              "gain": 0.83147,
+              "frame": 172692
+            },
+            {
+              "beat": 7.4375,
+              "gain": 0.77301,
+              "frame": 174156
+            },
+            {
+              "beat": 7.5,
+              "gain": 0.707107,
+              "frame": 175619
+            },
+            {
+              "beat": 7.5625,
+              "gain": 0.634393,
+              "frame": 177083
+            },
+            {
+              "beat": 7.625,
+              "gain": 0.55557,
+              "frame": 178546
+            },
+            {
+              "beat": 7.6875,
+              "gain": 0.471397,
+              "frame": 180010
+            },
+            {
+              "beat": 7.75,
+              "gain": 0.382683,
+              "frame": 181473
+            },
+            {
+              "beat": 7.8125,
+              "gain": 0.290285,
+              "frame": 182937
+            },
+            {
+              "beat": 7.875,
+              "gain": 0.19509,
+              "frame": 184400
+            },
+            {
+              "beat": 7.9375,
+              "gain": 0.098017,
+              "frame": 185864
+            },
+            {
+              "beat": 8,
+              "gain": 0,
+              "frame": 187327
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 8,
+          "exit": "cut",
+          "startFrame": 0,
+          "endFrame": 187327,
+          "loopFrames": 374655,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 187327
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i1",
+          "blockIndex": 0,
+          "startBeat": 12,
+          "lengthBeats": 4,
+          "sourceOffsetBeats": 12,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 12,
+              "lengthBeats": 4,
+              "sourceOffsetBeats": 12,
+              "startFrame": 280991,
+              "lengthFrames": 93664
+            }
+          ],
+          "envelope": [
+            {
+              "beat": 12,
+              "gain": 0,
+              "frame": 280991
+            },
+            {
+              "beat": 12.03125,
+              "gain": 0.098017,
+              "frame": 281723
+            },
+            {
+              "beat": 12.0625,
+              "gain": 0.19509,
+              "frame": 282455
+            },
+            {
+              "beat": 12.09375,
+              "gain": 0.290285,
+              "frame": 283186
+            },
+            {
+              "beat": 12.125,
+              "gain": 0.382683,
+              "frame": 283918
+            },
+            {
+              "beat": 12.15625,
+              "gain": 0.471397,
+              "frame": 284650
+            },
+            {
+              "beat": 12.1875,
+              "gain": 0.55557,
+              "frame": 285382
+            },
+            {
+              "beat": 12.21875,
+              "gain": 0.634393,
+              "frame": 286113
+            },
+            {
+              "beat": 12.25,
+              "gain": 0.707107,
+              "frame": 286845
+            },
+            {
+              "beat": 12.28125,
+              "gain": 0.77301,
+              "frame": 287577
+            },
+            {
+              "beat": 12.3125,
+              "gain": 0.83147,
+              "frame": 288309
+            },
+            {
+              "beat": 12.34375,
+              "gain": 0.881921,
+              "frame": 289040
+            },
+            {
+              "beat": 12.375,
+              "gain": 0.92388,
+              "frame": 289772
+            },
+            {
+              "beat": 12.40625,
+              "gain": 0.95694,
+              "frame": 290504
+            },
+            {
+              "beat": 12.4375,
+              "gain": 0.980785,
+              "frame": 291236
+            },
+            {
+              "beat": 12.46875,
+              "gain": 0.995185,
+              "frame": 291967
+            },
+            {
+              "beat": 12.5,
+              "gain": 1,
+              "frame": 292699
+            },
+            {
+              "beat": 13,
+              "gain": 1,
+              "frame": 304407
+            },
+            {
+              "beat": 13.1875,
+              "gain": 0.990393,
+              "frame": 308798
+            },
+            {
+              "beat": 13.375,
+              "gain": 0.96194,
+              "frame": 313188
+            },
+            {
+              "beat": 13.5625,
+              "gain": 0.915735,
+              "frame": 317579
+            },
+            {
+              "beat": 13.75,
+              "gain": 0.853553,
+              "frame": 321969
+            },
+            {
+              "beat": 13.9375,
+              "gain": 0.777785,
+              "frame": 326360
+            },
+            {
+              "beat": 14.125,
+              "gain": 0.691342,
+              "frame": 330750
+            },
+            {
+              "beat": 14.3125,
+              "gain": 0.597545,
+              "frame": 335140
+            },
+            {
+              "beat": 14.5,
+              "gain": 0.5,
+              "frame": 339531
+            },
+            {
+              "beat": 14.6875,
+              "gain": 0.402455,
+              "frame": 343921
+            },
+            {
+              "beat": 14.875,
+              "gain": 0.308658,
+              "frame": 348312
+            },
+            {
+              "beat": 15.0625,
+              "gain": 0.222215,
+              "frame": 352702
+            },
+            {
+              "beat": 15.25,
+              "gain": 0.146447,
+              "frame": 357093
+            },
+            {
+              "beat": 15.4375,
+              "gain": 0.084265,
+              "frame": 361483
+            },
+            {
+              "beat": 15.625,
+              "gain": 0.03806,
+              "frame": 365874
+            },
+            {
+              "beat": 15.8125,
+              "gain": 0.009607,
+              "frame": 370264
+            },
+            {
+              "beat": 16,
+              "gain": 0,
+              "frame": 374655
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "startFrame": 280991,
+          "endFrame": 374655,
+          "loopFrames": 374655,
+          "sourceOffsetFrames": 280991,
+          "coldEndFrame": 374655
+        }
+      ],
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a"
+    },
+    {
+      "stemRef": "t_a_bass",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i1",
+          "blockIndex": 0,
+          "startBeat": 0,
+          "lengthBeats": 8,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 0,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 0,
+              "lengthFrames": 187327
+            }
+          ],
+          "envelope": [
+            {
+              "beat": 6,
+              "gain": 1,
+              "frame": 140496
+            },
+            {
+              "beat": 6.125,
+              "gain": 0.995185,
+              "frame": 143423
+            },
+            {
+              "beat": 6.25,
+              "gain": 0.980785,
+              "frame": 146350
+            },
+            {
+              "beat": 6.375,
+              "gain": 0.95694,
+              "frame": 149277
+            },
+            {
+              "beat": 6.5,
+              "gain": 0.92388,
+              "frame": 152204
+            },
+            {
+              "beat": 6.625,
+              "gain": 0.881921,
+              "frame": 155131
+            },
+            {
+              "beat": 6.75,
+              "gain": 0.83147,
+              "frame": 158058
+            },
+            {
+              "beat": 6.875,
+              "gain": 0.77301,
+              "frame": 160985
+            },
+            {
+              "beat": 7,
+              "gain": 0.707107,
+              "frame": 163912
+            },
+            {
+              "beat": 7.125,
+              "gain": 0.634393,
+              "frame": 166838
+            },
+            {
+              "beat": 7.25,
+              "gain": 0.55557,
+              "frame": 169765
+            },
+            {
+              "beat": 7.375,
+              "gain": 0.471397,
+              "frame": 172692
+            },
+            {
+              "beat": 7.5,
+              "gain": 0.382683,
+              "frame": 175619
+            },
+            {
+              "beat": 7.625,
+              "gain": 0.290285,
+              "frame": 178546
+            },
+            {
+              "beat": 7.75,
+              "gain": 0.19509,
+              "frame": 181473
+            },
+            {
+              "beat": 7.875,
+              "gain": 0.098017,
+              "frame": 184400
+            },
+            {
+              "beat": 8,
+              "gain": 0,
+              "frame": 187327
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 8,
+          "exit": "cut",
+          "startFrame": 0,
+          "endFrame": 187327,
+          "loopFrames": 374655,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 187327
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i1",
+          "blockIndex": 0,
+          "startBeat": 8,
+          "lengthBeats": 8,
+          "sourceOffsetBeats": 8,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 8,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 8,
+              "startFrame": 187327,
+              "lengthFrames": 187328
+            }
+          ],
+          "envelope": [
+            {
+              "beat": 8,
+              "gain": 0,
+              "frame": 187327
+            },
+            {
+              "beat": 8.0625,
+              "gain": 0.098017,
+              "frame": 188791
+            },
+            {
+              "beat": 8.125,
+              "gain": 0.19509,
+              "frame": 190254
+            },
+            {
+              "beat": 8.1875,
+              "gain": 0.290285,
+              "frame": 191718
+            },
+            {
+              "beat": 8.25,
+              "gain": 0.382683,
+              "frame": 193181
+            },
+            {
+              "beat": 8.3125,
+              "gain": 0.471397,
+              "frame": 194645
+            },
+            {
+              "beat": 8.375,
+              "gain": 0.55557,
+              "frame": 196108
+            },
+            {
+              "beat": 8.4375,
+              "gain": 0.634393,
+              "frame": 197572
+            },
+            {
+              "beat": 8.5,
+              "gain": 0.707107,
+              "frame": 199035
+            },
+            {
+              "beat": 8.5625,
+              "gain": 0.77301,
+              "frame": 200499
+            },
+            {
+              "beat": 8.625,
+              "gain": 0.83147,
+              "frame": 201962
+            },
+            {
+              "beat": 8.6875,
+              "gain": 0.881921,
+              "frame": 203426
+            },
+            {
+              "beat": 8.75,
+              "gain": 0.92388,
+              "frame": 204889
+            },
+            {
+              "beat": 8.8125,
+              "gain": 0.95694,
+              "frame": 206353
+            },
+            {
+              "beat": 8.875,
+              "gain": 0.980785,
+              "frame": 207816
+            },
+            {
+              "beat": 8.9375,
+              "gain": 0.995185,
+              "frame": 209280
+            },
+            {
+              "beat": 9,
+              "gain": 1,
+              "frame": 210743
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "startFrame": 187327,
+          "endFrame": 374655,
+          "loopFrames": 374655,
+          "sourceOffsetFrames": 187327,
+          "coldEndFrame": 374655
+        }
+      ],
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a"
+    },
+    {
+      "stemRef": "t_a_pad",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i1",
+          "blockIndex": 0,
+          "startBeat": 0,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 0,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 0,
+              "lengthFrames": 374655
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 16,
+          "exit": "tail",
+          "startFrame": 0,
+          "endFrame": 374655,
+          "loopFrames": 374655,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 374655
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i2",
+          "blockIndex": 1,
+          "startBeat": 16,
+          "lengthBeats": 8,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 16,
+              "lengthBeats": 8,
+              "sourceOffsetBeats": 0,
+              "startFrame": 374655,
+              "lengthFrames": 187327
+            }
+          ],
+          "envelope": [
+            {
+              "beat": 16,
+              "gain": 0,
+              "frame": 374655
+            },
+            {
+              "beat": 16.125,
+              "gain": 0.098017,
+              "frame": 377582
+            },
+            {
+              "beat": 16.25,
+              "gain": 0.19509,
+              "frame": 380509
+            },
+            {
+              "beat": 16.375,
+              "gain": 0.290285,
+              "frame": 383436
+            },
+            {
+              "beat": 16.5,
+              "gain": 0.382683,
+              "frame": 386363
+            },
+            {
+              "beat": 16.625,
+              "gain": 0.471397,
+              "frame": 389290
+            },
+            {
+              "beat": 16.75,
+              "gain": 0.55557,
+              "frame": 392217
+            },
+            {
+              "beat": 16.875,
+              "gain": 0.634393,
+              "frame": 395144
+            },
+            {
+              "beat": 17,
+              "gain": 0.707107,
+              "frame": 398071
+            },
+            {
+              "beat": 17.125,
+              "gain": 0.77301,
+              "frame": 400998
+            },
+            {
+              "beat": 17.25,
+              "gain": 0.83147,
+              "frame": 403925
+            },
+            {
+              "beat": 17.375,
+              "gain": 0.881921,
+              "frame": 406852
+            },
+            {
+              "beat": 17.5,
+              "gain": 0.92388,
+              "frame": 409779
+            },
+            {
+              "beat": 17.625,
+              "gain": 0.95694,
+              "frame": 412706
+            },
+            {
+              "beat": 17.75,
+              "gain": 0.980785,
+              "frame": 415633
+            },
+            {
+              "beat": 17.875,
+              "gain": 0.995185,
+              "frame": 418560
+            },
+            {
+              "beat": 18,
+              "gain": 1,
+              "frame": 421487
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 24,
+          "exit": "cut",
+          "startFrame": 374655,
+          "endFrame": 561982,
+          "loopFrames": 374655,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 561982
+        }
+      ],
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a"
+    },
+    {
+      "stemRef": "t_b_kick",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i2",
+          "blockIndex": 1,
+          "startBeat": 16,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 16,
+              "lengthBeats": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 374655,
+              "lengthFrames": 749310
+            }
+          ],
+          "envelope": [
+            {
+              "beat": 16,
+              "gain": 0,
+              "frame": 374655
+            },
+            {
+              "beat": 16.125,
+              "gain": 0.098017,
+              "frame": 377582
+            },
+            {
+              "beat": 16.25,
+              "gain": 0.19509,
+              "frame": 380509
+            },
+            {
+              "beat": 16.375,
+              "gain": 0.290285,
+              "frame": 383436
+            },
+            {
+              "beat": 16.5,
+              "gain": 0.382683,
+              "frame": 386363
+            },
+            {
+              "beat": 16.625,
+              "gain": 0.471397,
+              "frame": 389290
+            },
+            {
+              "beat": 16.75,
+              "gain": 0.55557,
+              "frame": 392217
+            },
+            {
+              "beat": 16.875,
+              "gain": 0.634393,
+              "frame": 395144
+            },
+            {
+              "beat": 17,
+              "gain": 0.707107,
+              "frame": 398071
+            },
+            {
+              "beat": 17.125,
+              "gain": 0.77301,
+              "frame": 400998
+            },
+            {
+              "beat": 17.25,
+              "gain": 0.83147,
+              "frame": 403925
+            },
+            {
+              "beat": 17.375,
+              "gain": 0.881921,
+              "frame": 406852
+            },
+            {
+              "beat": 17.5,
+              "gain": 0.92388,
+              "frame": 409779
+            },
+            {
+              "beat": 17.625,
+              "gain": 0.95694,
+              "frame": 412706
+            },
+            {
+              "beat": 17.75,
+              "gain": 0.980785,
+              "frame": 415633
+            },
+            {
+              "beat": 17.875,
+              "gain": 0.995185,
+              "frame": 418560
+            },
+            {
+              "beat": 18,
+              "gain": 1,
+              "frame": 421487
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 374655,
+          "endFrame": 1123965,
+          "loopFrames": 749310,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 1123965
+        }
+      ],
+      "trackId": "t_b_kick",
+      "sceneId": "sc_b"
+    },
+    {
+      "stemRef": "t_b_lead",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i2",
+          "blockIndex": 1,
+          "startBeat": 16,
+          "lengthBeats": 18,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 16,
+              "lengthBeats": 18,
+              "sourceOffsetBeats": 0,
+              "startFrame": 374655,
+              "lengthFrames": 421487
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 34,
+          "exit": "cut",
+          "startFrame": 374655,
+          "endFrame": 796142,
+          "loopFrames": 749310,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 796142
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i2",
+          "blockIndex": 1,
+          "startBeat": 34,
+          "lengthBeats": 14,
+          "sourceOffsetBeats": 18,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 34,
+              "lengthBeats": 14,
+              "sourceOffsetBeats": 18,
+              "startFrame": 796142,
+              "lengthFrames": 327823
+            }
+          ],
+          "envelope": [
+            {
+              "beat": 34,
+              "gain": 0,
+              "frame": 796142
+            },
+            {
+              "beat": 34.09375,
+              "gain": 0.0625,
+              "frame": 798337
+            },
+            {
+              "beat": 34.1875,
+              "gain": 0.125,
+              "frame": 800532
+            },
+            {
+              "beat": 34.28125,
+              "gain": 0.1875,
+              "frame": 802727
+            },
+            {
+              "beat": 34.375,
+              "gain": 0.25,
+              "frame": 804923
+            },
+            {
+              "beat": 34.46875,
+              "gain": 0.3125,
+              "frame": 807118
+            },
+            {
+              "beat": 34.5625,
+              "gain": 0.375,
+              "frame": 809313
+            },
+            {
+              "beat": 34.65625,
+              "gain": 0.4375,
+              "frame": 811508
+            },
+            {
+              "beat": 34.75,
+              "gain": 0.5,
+              "frame": 813704
+            },
+            {
+              "beat": 34.84375,
+              "gain": 0.5625,
+              "frame": 815899
+            },
+            {
+              "beat": 34.9375,
+              "gain": 0.625,
+              "frame": 818094
+            },
+            {
+              "beat": 35.03125,
+              "gain": 0.6875,
+              "frame": 820289
+            },
+            {
+              "beat": 35.125,
+              "gain": 0.75,
+              "frame": 822485
+            },
+            {
+              "beat": 35.21875,
+              "gain": 0.8125,
+              "frame": 824680
+            },
+            {
+              "beat": 35.3125,
+              "gain": 0.875,
+              "frame": 826875
+            },
+            {
+              "beat": 35.40625,
+              "gain": 0.9375,
+              "frame": 829070
+            },
+            {
+              "beat": 35.5,
+              "gain": 1,
+              "frame": 831265
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 796142,
+          "endFrame": 1123965,
+          "loopFrames": 749310,
+          "sourceOffsetFrames": 421487,
+          "coldEndFrame": 1123965
+        }
+      ],
+      "trackId": "t_b_lead",
+      "sceneId": "sc_b"
+    },
+    {
+      "stemRef": "t_b_chords",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-clip-fades:i2",
+          "blockIndex": 1,
+          "startBeat": 16,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 16,
+              "lengthBeats": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 374655,
+              "lengthFrames": 749310
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 374655,
+          "endFrame": 1123965,
+          "loopFrames": 749310,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 1123965
+        }
+      ],
+      "trackId": "t_b_chords",
+      "sceneId": "sc_b"
+    }
+  ],
+  "renderedOnly": [],
+  "sampleRate": 44100,
+  "frameConvention": "j15",
+  "totalFrames": 1123965
+}

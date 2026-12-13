@@ -1,0 +1,1413 @@
+{
+  "fixture": "literal/long-113-many",
+  "bpm": 113,
+  "sample_rate": 48000,
+  "total_frames": 14680368,
+  "blocks": [
+    {
+      "block_id": "arr-long-113-many:i1",
+      "start_frame": 0,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i2",
+      "start_frame": 407788,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i3",
+      "start_frame": 815576,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i4",
+      "start_frame": 1223364,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i5",
+      "start_frame": 1631152,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i6",
+      "start_frame": 2038940,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i7",
+      "start_frame": 2446728,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i8",
+      "start_frame": 2854516,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i9",
+      "start_frame": 3262304,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i10",
+      "start_frame": 3670092,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i11",
+      "start_frame": 4077880,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i12",
+      "start_frame": 4485668,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i13",
+      "start_frame": 4893456,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i14",
+      "start_frame": 5301244,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i15",
+      "start_frame": 5709032,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i16",
+      "start_frame": 6116820,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i17",
+      "start_frame": 6524608,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i18",
+      "start_frame": 6932396,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i19",
+      "start_frame": 7340184,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i20",
+      "start_frame": 7747972,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i21",
+      "start_frame": 8155760,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i22",
+      "start_frame": 8563548,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i23",
+      "start_frame": 8971336,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i24",
+      "start_frame": 9379124,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i25",
+      "start_frame": 9786912,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i26",
+      "start_frame": 10194700,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i27",
+      "start_frame": 10602488,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i28",
+      "start_frame": 11010276,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i29",
+      "start_frame": 11418064,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i30",
+      "start_frame": 11825852,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i31",
+      "start_frame": 12233640,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i32",
+      "start_frame": 12641428,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i33",
+      "start_frame": 13049216,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i34",
+      "start_frame": 13457004,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 4.0,
+          "offset_frames": 305841,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i35",
+      "start_frame": 13864792,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 4.0,
+          "duration_beats": 8.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": 8.0,
+          "offset_frames": 203894,
+          "gain": 1.0
+        }
+      ]
+    },
+    {
+      "block_id": "arr-long-113-many:i36",
+      "start_frame": 14272580,
+      "length_frames": 407788,
+      "inputs": [
+        {
+          "kind": "lane",
+          "stem_ref": "t_kick",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_pad",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 8.0,
+          "duration_beats": 4.0,
+          "offset_frames": 0,
+          "gain": 1.0
+        },
+        {
+          "kind": "lane",
+          "stem_ref": "t_shaker",
+          "start_beat": 0.0,
+          "duration_beats": null,
+          "offset_frames": 101947,
+          "gain": 1.0
+        }
+      ]
+    }
+  ],
+  "treatments": []
+}

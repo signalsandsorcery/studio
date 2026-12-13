@@ -1,0 +1,128 @@
+{
+  "sections": [
+    {
+      "label": "intro",
+      "scene": "S1",
+      "bars": 8
+    },
+    {
+      "label": "groove",
+      "scene": "S1",
+      "bars": 16
+    },
+    {
+      "label": "drop",
+      "scene": "S2",
+      "bars": 8
+    },
+    {
+      "label": "outro",
+      "scene": "S1",
+      "bars": 8
+    }
+  ],
+  "grid": {
+    "L01": "0000000011111111111111110000000011110000",
+    "L02": "0000000011111111111111110000000000000000",
+    "L03": "0000000011111111111111110000000000000000",
+    "L04": "1111111111111111111111110000000011111111",
+    "L05": "1111111100000000000000000000000000000000",
+    "L06": "0000000000000000000000001111111100000000",
+    "L07": "0000000000000000000000001111111100000000",
+    "L08": "0000000000000000000000001111111100000000"
+  },
+  "treatments": [
+    {
+      "layer": "L05",
+      "section": 1,
+      "bar": 5,
+      "type": "loop",
+      "params": {
+        "bars": 4,
+        "window_bars": 1,
+        "src_bar": 1
+      }
+    },
+    {
+      "layer": "L02",
+      "section": 2,
+      "bar": 9,
+      "type": "loop",
+      "params": {
+        "bars": 2,
+        "window_bars": 1,
+        "src_bar": 2
+      }
+    },
+    {
+      "layer": "L03",
+      "section": 2,
+      "bar": 13,
+      "type": "loop",
+      "params": {
+        "bars": 4,
+        "window_bars": 2,
+        "src_bar": 3
+      }
+    },
+    {
+      "layer": "L03",
+      "section": 2,
+      "bar": 16,
+      "type": "stutter",
+      "params": {
+        "repeats": 4
+      }
+    },
+    {
+      "layer": "L01",
+      "section": 2,
+      "bar": 8,
+      "type": "fill_roll8"
+    },
+    {
+      "layer": "L07",
+      "section": 3,
+      "bar": 7,
+      "type": "loop",
+      "params": {
+        "bars": 2,
+        "window_bars": 1,
+        "src_bar": 1
+      }
+    },
+    {
+      "layer": "L08",
+      "section": 3,
+      "bar": 8,
+      "type": "loop",
+      "params": {
+        "bars": 1,
+        "window_bars": 1,
+        "src_bar": 2
+      }
+    },
+    {
+      "layer": "L01",
+      "section": 4,
+      "bar": 3,
+      "type": "loop",
+      "params": {
+        "bars": 4,
+        "window_bars": 1,
+        "src_bar": 1
+      }
+    },
+    {
+      "layer": "L04",
+      "section": 4,
+      "bar": 1,
+      "type": "loop",
+      "params": {
+        "bars": 8,
+        "window_bars": 2,
+        "src_bar": 7
+      }
+    }
+  ]
+}

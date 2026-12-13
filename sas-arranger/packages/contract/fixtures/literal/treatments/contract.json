@@ -1,0 +1,433 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "fe5675d59882b69277910aca58a049beed135d9c9073145ea8e63ea5cebab6ad",
+  "project_bpm": 113,
+  "sample_rate": 44100,
+  "generator": {
+    "name": "sas-local-arranger",
+    "version": "literal-1",
+    "seed": 0
+  },
+  "stem_refs": {
+    "t_a_kick": {
+      "content_hash": "ecdd6ebdc6e5ec8b2a9a4c347ce596550689380727e7c0e8eec80e4a27b85323",
+      "scene_id": "sc_a",
+      "track_id": "t_a_kick",
+      "role": "kick",
+      "family": null,
+      "name": "kick1",
+      "source_name": "kick1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_a_bass": {
+      "content_hash": "d828e3beabddd101549e54a0653336b71b7d0a1b780c53561af5c772988baf65",
+      "scene_id": "sc_a",
+      "track_id": "t_a_bass",
+      "role": "bass",
+      "family": null,
+      "name": "bass1",
+      "source_name": "bass1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_a_pad": {
+      "content_hash": "141d94b3f7db2a1e658e1d32f6c5991fba4cf3e048700be6a7d8449fcb5209aa",
+      "scene_id": "sc_a",
+      "track_id": "t_a_pad",
+      "role": "pads",
+      "family": null,
+      "name": "pad1",
+      "source_name": "pad1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_b_kick": {
+      "content_hash": "be3dddbf0fd15f96c7e370e0a60be0a39e56bc9f31516a8b806662ad2814868f",
+      "scene_id": "sc_b",
+      "track_id": "t_b_kick",
+      "role": "kick",
+      "family": null,
+      "name": "kick2",
+      "source_name": "kick2",
+      "bars": 8,
+      "time_signature": "4/4"
+    },
+    "t_b_lead": {
+      "content_hash": "86b6526c6e718f393ae6dd6d76cd2c943962eb733dbac4ceb56b5c93abe9a353",
+      "scene_id": "sc_b",
+      "track_id": "t_b_lead",
+      "role": "lead",
+      "family": null,
+      "name": "lead1",
+      "source_name": "lead1",
+      "bars": 8,
+      "time_signature": "4/4"
+    },
+    "t_b_chords": {
+      "content_hash": "851b287cab0289bfb2d9c7d3d6dddec3472ec3e435d43942bc95a5dfd36553b6",
+      "scene_id": "sc_b",
+      "track_id": "t_b_chords",
+      "role": "chords",
+      "family": null,
+      "name": "chord1",
+      "source_name": "chord1",
+      "bars": 8,
+      "time_signature": "4/4"
+    },
+    "t_c_perc": {
+      "content_hash": "b43a5adcd46d364d35d6399365460fe794357cca61386815dff9c1c3fa1a3bba",
+      "scene_id": "sc_c",
+      "track_id": "t_c_perc",
+      "role": "perc",
+      "family": null,
+      "name": "perc1",
+      "source_name": "perc1",
+      "bars": 4,
+      "time_signature": "3/4"
+    },
+    "t_c_bell": {
+      "content_hash": "1436d5a6764cd905746d47705ac7d9f30951104958cef125dc933891926d9587",
+      "scene_id": "sc_c",
+      "track_id": "t_c_bell",
+      "role": "keys",
+      "family": null,
+      "name": "bell1",
+      "source_name": "bell1",
+      "bars": 4,
+      "time_signature": "3/4"
+    },
+    "t_a_crash": {
+      "content_hash": "2828cbc33b195bd49751ca43163f08256865d1f7296ad1c844c500710042c950",
+      "scene_id": "sc_a",
+      "track_id": "t_a_crash",
+      "role": "cymbals",
+      "family": null,
+      "name": "crash1",
+      "source_name": "crash1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_b_impact": {
+      "content_hash": "f0a9b2fd3b378045310c52f9111d7e7ebfbd35f4620c1a4f1d59e5e8aaa0839d",
+      "scene_id": "sc_b",
+      "track_id": "t_b_impact",
+      "role": null,
+      "family": null,
+      "name": "impact1",
+      "source_name": "impact1",
+      "bars": 8,
+      "time_signature": "4/4"
+    },
+    "t_b_riser": {
+      "content_hash": "93247594cdadbcf284fe0416cd9b4f29f76767187bdbf7d3c30b01bf6b2b14ab",
+      "scene_id": "sc_b",
+      "track_id": "t_b_riser",
+      "role": null,
+      "family": null,
+      "name": "riser1",
+      "source_name": "riser1",
+      "bars": 8,
+      "time_signature": "4/4"
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "arr-treatments:i1",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "scene_name": "verse",
+      "section_handle": "A1",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_a_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0,
+          "gain_db": -2
+        },
+        {
+          "stem_ref": "t_a_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "t_a_crash",
+          "bar": 1,
+          "type": "crash_wash"
+        },
+        {
+          "stem_ref": "t_a_kick",
+          "bar": 2,
+          "type": "gap",
+          "params": {
+            "beats": 4
+          }
+        },
+        {
+          "stem_ref": "t_a_pad",
+          "bar": 3,
+          "type": "hp_sweep",
+          "params": {
+            "bars": 4,
+            "end_hz": 900,
+            "start_hz": 40
+          }
+        },
+        {
+          "stem_ref": "t_a_kick",
+          "bar": 4,
+          "type": "fill_roll8"
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "bar": 4,
+          "type": "reverse_bar",
+          "gain_db": -2
+        },
+        {
+          "stem_ref": "t_a_kick",
+          "bar": 6,
+          "type": "stutter",
+          "params": {
+            "repeats": 6
+          }
+        },
+        {
+          "stem_ref": "t_a_kick",
+          "bar": 8,
+          "type": "fill_accel"
+        },
+        {
+          "stem_ref": "t_a_bass",
+          "bar": 8,
+          "type": "gap",
+          "params": {
+            "beats": 1.5
+          },
+          "gain_db": -2
+        },
+        {
+          "stem_ref": "t_b_riser",
+          "bar": 8,
+          "type": "asset_riser",
+          "params": {
+            "beats": 6
+          }
+        }
+      ]
+    },
+    {
+      "block_id": "arr-treatments:i2",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "scene_name": "chorus",
+      "section_handle": "B1",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_b_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_lead",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "t_a_crash",
+          "bar": 1,
+          "type": "impact_hit",
+          "params": {
+            "taps": 2
+          }
+        },
+        {
+          "stem_ref": "t_b_impact",
+          "bar": 1,
+          "type": "asset_hit",
+          "params": {
+            "gain_db": -3
+          }
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "bar": 3,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1
+          }
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "bar": 7,
+          "type": "lp_sweep",
+          "params": {
+            "bars": 2
+          }
+        },
+        {
+          "stem_ref": "t_b_kick",
+          "bar": 8,
+          "type": "fill_roll16"
+        },
+        {
+          "stem_ref": "t_b_lead",
+          "bar": 8,
+          "type": "tape_stop",
+          "params": {
+            "beats": 1
+          }
+        }
+      ]
+    },
+    {
+      "block_id": "arr-treatments:i3",
+      "kind": "section",
+      "scene_id": "sc_c",
+      "scene_name": "bridge",
+      "section_handle": "C1",
+      "length_bars": 4,
+      "time_signature": "3/4",
+      "lanes": [
+        {
+          "stem_ref": "t_c_perc",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_c_bell",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "t_c_bell",
+          "bar": 2,
+          "type": "gap"
+        },
+        {
+          "stem_ref": "t_c_perc",
+          "bar": 4,
+          "type": "fill_roll8"
+        },
+        {
+          "stem_ref": "t_c_bell",
+          "bar": 4,
+          "type": "reverse_bar"
+        }
+      ]
+    },
+    {
+      "block_id": "arr-treatments:chorus2",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "scene_name": "chorus",
+      "section_handle": "B2",
+      "length_bars": 8,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_b_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_lead",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "t_a_crash",
+          "bar": 1,
+          "type": "impact_hit",
+          "params": {
+            "taps": 2
+          }
+        },
+        {
+          "stem_ref": "t_b_impact",
+          "bar": 1,
+          "type": "asset_hit",
+          "params": {
+            "gain_db": -3
+          }
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "bar": 3,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1
+          }
+        },
+        {
+          "stem_ref": "t_b_chords",
+          "bar": 7,
+          "type": "lp_sweep",
+          "params": {
+            "bars": 2
+          }
+        },
+        {
+          "stem_ref": "t_b_kick",
+          "bar": 8,
+          "type": "fill_roll16"
+        },
+        {
+          "stem_ref": "t_b_lead",
+          "bar": 8,
+          "type": "tape_stop",
+          "params": {
+            "beats": 1
+          }
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {},
+    "master": {
+      "target_lufs_i": -14,
+      "limiter_ceiling_dbfs": -1
+    }
+  }
+}

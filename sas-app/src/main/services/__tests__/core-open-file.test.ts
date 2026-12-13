@@ -1,0 +1,97 @@
+/**
+ * S-483 (doc 12 §2.2 "Finder package"): open-file requests queue until the boot is ready, then go through the opener;
+ * only `.sasproject` paths are handled (anything else is left to the default handling).
+ */
+import { afterEach, describe, expect, it } from '@jest/globals';
+import { _resetOpenFileForTests, makeCoreOpenFileOpener, markOpenFileReady, requestOpenFile, type CoreOpenFileOpenerDeps } from '../core-open-file';
+
+afterEach(() => _resetOpenFileForTests());
+
+describe('core open-file router', () => {
+  it('ignores anything that is not a project (a .sas / .sasproj is handled so its D-672 refusal is told)', () => {
+    expect(requestOpenFile('/Users/x/notes.txt')).toBe(false);
+    expect(requestOpenFile('/Users/x/.sasproject')).toBe(false);
+    // Case-exact, as the core's is_package (red team N1).
+    expect(requestOpenFile('/Users/x/Song.SASPROJECT')).toBe(false);
+  });
+
+  it('queues during launch (newest wins), then runs once ready, and directly afterwards', async () => {
+    const opened: string[] = [];
+    expect(requestOpenFile('/m/A.sasproject')).toBe(true);
+    expect(requestOpenFile('/m/B.sasproject/')).toBe(true);
+    markOpenFileReady(async (p) => {
+      opened.push(p);
+    });
+    await Promise.resolve();
+    expect(opened).toEqual(['/m/B.sasproject/']);
+    requestOpenFile('/m/C.sasproject');
+    await Promise.resolve();
+    expect(opened).toEqual(['/m/B.sasproject/', '/m/C.sasproject']);
+  });
+
+  it('an opener that throws is logged, never thrown', async () => {
+    const warn = console.warn;
+    const seen: string[] = [];
+    console.warn = (m: string): void => {
+      seen.push(m);
+    };
+    try {
+      markOpenFileReady(async () => {
+        throw new Error('nope');
+      });
+      expect(requestOpenFile('/m/X.sasproject')).toBe(true);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(seen.some((m) => m.includes('nope'))).toBe(true);
+    } finally {
+      console.warn = warn;
+    }
+  });
+});
+
+describe('makeCoreOpenFileOpener (re-read S-H: the index.ts wiring)', () => {
+  function deps(over: Partial<CoreOpenFileOpenerDeps> = {}): CoreOpenFileOpenerDeps & { log: string[] } {
+    const log: string[] = [];
+    return {
+      log,
+      runExclusive: async (_l, fn) => {
+        log.push('guard');
+        return fn();
+      },
+      promptSave: async () => {
+        log.push('prompt');
+        return 'clean';
+      },
+      open: async (p) => {
+        log.push(`open:${p}`);
+        return { success: true };
+      },
+      showError: (m) => log.push(`error:${m}`),
+      ...over,
+    };
+  }
+
+  it('D-672: a .sas or .sasproj from Finder is refused with no prompt, no guard and no open', async () => {
+    for (const p of ['/m/Old Song.sas', '/m/Old Song.sasproj', '/m/LOUD.SAS']) {
+      const d = deps({ refuseLegacy: () => d.log.push('refuseLegacy') });
+      await makeCoreOpenFileOpener(d)(p);
+      expect(d.log).toEqual(['refuseLegacy']);
+    }
+    expect(requestOpenFile('/m/Old Song.sas')).toBe(true);
+    expect(requestOpenFile('/m/Old Song.sasproj')).toBe(true);
+  });
+
+  it('guard, prompt, then the open', async () => {
+    const d = deps();
+    await makeCoreOpenFileOpener(d)('/m/A.sasproject');
+    expect(d.log).toEqual(['guard', 'prompt', 'open:/m/A.sasproject']);
+  });
+
+  it('a cancelled prompt opens nothing and shows no error; a failed open shows its reason', async () => {
+    const cancelled = deps({ promptSave: async () => 'cancelled' });
+    await makeCoreOpenFileOpener(cancelled)('/m/A.sasproject');
+    expect(cancelled.log).toEqual(['guard']);
+    const failed = deps({ open: async () => ({ success: false, error: 'locked' }) });
+    await makeCoreOpenFileOpener(failed)('/m/A.sasproject');
+    expect(failed.log[failed.log.length - 1]).toBe('error:locked');
+  });
+});

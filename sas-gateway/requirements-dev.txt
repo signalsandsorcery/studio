@@ -1,0 +1,7 @@
+# Local verification tools only — never installed in the image (the
+# Dockerfile installs requirements.txt). S-074 deploy prep:
+#   uv pip install --python .venv/bin/python -r requirements-dev.txt
+# pgserver: a real PostgreSQL 16 in a user-level data dir (scripts/local_postgres.py)
+# moto[server]: a local S3-compatible endpoint standing in for Tigris
+pgserver==0.1.4
+moto[server]==5.1.18

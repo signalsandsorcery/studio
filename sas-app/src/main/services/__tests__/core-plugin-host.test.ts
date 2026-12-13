@@ -1,0 +1,216 @@
+/**
+ * @jest-environment node
+ *
+ * S-533 (core ADR 0005 amendment S-533): the engine core's plugin host on the app side. Each down reason has its words
+ * and its restart verdict (a reason this app does not know reads in crashLoop's words with the core's own
+ * restartHelps); the core's event becomes `plugin-host:changed` and the cached line; `plugin.getHostState` is
+ * feature-detected (METHOD_NOT_FOUND: available false); each refusal of `plugin.restartHost` is told in its own words;
+ * and the two tools answer in their envelopes.
+ */
+import type { BridgeResult } from '../../../audio-engine/bridge-interface';
+import type { CorePluginHostState } from '../../../audio-engine/engine-mixins/plugin';
+import {
+  _resetCorePluginHostForTests,
+  _setCorePluginHostEngineForTests,
+  currentPluginHostView,
+  getCorePluginHostStatus,
+  parsePluginHostState,
+  relayCorePluginHostEvent,
+  restartCorePluginHost,
+  restartPluginHostForUser,
+  clearCorePluginHostView,
+  viewOf,
+  type CorePluginHostEngine,
+} from '../core-plugin-host';
+import { DomainEventBus } from '../domain-event-bus';
+import { pluginHostRestart, pluginHostStatus } from '../../tools/plugin-host-tools';
+
+const down = (reason: string, restartHelps: boolean): CorePluginHostState => ({ state: 'down', reason, pid: null, attempts: 3, restartHelps });
+
+function fake(get: BridgeResult<CorePluginHostState>, restart?: BridgeResult<{ ok: boolean; state: CorePluginHostState }>): {
+  engine: CorePluginHostEngine;
+  forces: boolean[];
+} {
+  const forces: boolean[] = [];
+  return {
+    forces,
+    engine: {
+      pluginGetHostState: async () => get,
+      pluginRestartHost: async (force) => {
+        forces.push(force);
+        return restart ?? { ok: false, error: 'no' };
+      },
+    },
+  };
+}
+
+afterEach(() => {
+  _setCorePluginHostEngineForTests(null);
+  _resetCorePluginHostForTests();
+});
+
+describe('core plugin host words (S-533)', () => {
+  it('names each down reason and says what helps; only crashLoop offers a restart', () => {
+    const crash = viewOf(down('crashLoop', true));
+    expect([crash.severity, crash.title, crash.restartHelps]).toEqual(['error', 'Plugins stopped', true]);
+    expect(crash.message).toMatch(/Restart it/);
+    for (const r of ['incompatible', 'pairMismatch', 'usage']) {
+      const v = viewOf(down(r, false));
+      expect(v.severity).toBe('error');
+      expect(v.title).toBe('Plugins are offline');
+      expect(v.restartHelps).toBe(false);
+      expect(v.message).not.toMatch(/Restart it/);
+    }
+    expect(viewOf(down('pairMismatch', false)).message).toMatch(/Reinstall/);
+    expect(viewOf(down('incompatible', false)).message).toMatch(/Update or reinstall/);
+    expect(viewOf(down('usage', false)).message).toMatch(/report it/);
+  });
+
+  it("reads a reason it does not know in crashLoop's words with the core's own restartHelps", () => {
+    const v = viewOf(down('somethingNew', false));
+    expect(v.title).toBe('Plugins stopped');
+    expect(v.restartHelps).toBe(false);
+    expect(v.message).not.toMatch(/Restart it/);
+  });
+
+  it('shows nothing while up or starting, a warning while restarting', () => {
+    expect(viewOf({ state: 'up', reason: null, pid: 42, attempts: 0, restartHelps: true }).message).toBeNull();
+    expect(viewOf({ state: 'starting', reason: null, pid: null, attempts: 0, restartHelps: true }).message).toBeNull();
+    expect(viewOf({ state: 'backoff', reason: null, pid: null, attempts: 1, restartHelps: true }).severity).toBe('warning');
+  });
+
+  it('parses only a snapshot with a known state', () => {
+    expect(parsePluginHostState({ state: 'down', reason: 'usage', pid: null, attempts: 0, restartHelps: false })?.reason).toBe('usage');
+    expect(parsePluginHostState({ state: 'exploded' })).toBeNull();
+    expect(parsePluginHostState(undefined)).toBeNull();
+  });
+});
+
+describe('core plugin host relay and reads (S-533)', () => {
+  it("turns the core's event into plugin-host:changed and the cached line", async () => {
+    const got: unknown[] = [];
+    const off = DomainEventBus.getInstance().subscribe('plugin-host:changed', (e) => {
+      got.push(e.payload);
+    });
+    await relayCorePluginHostEvent({ state: 'down', reason: 'crashLoop', pid: null, attempts: 3, restartHelps: true });
+    await relayCorePluginHostEvent({ state: 'nonsense' });
+    off();
+    expect(got).toHaveLength(1);
+    expect(got[0]).toMatchObject({ state: 'down', reason: 'crashLoop', restartHelps: true, title: 'Plugins stopped' });
+    expect(currentPluginHostView()?.state).toBe('down');
+  });
+
+  it('reads available:false on an engine without plugin.getHostState', async () => {
+    const f = fake({ ok: false, errorCode: 'METHOD_NOT_FOUND', error: 'unknown method' });
+    _setCorePluginHostEngineForTests(async () => f.engine);
+    const v = await getCorePluginHostStatus();
+    expect(v.available).toBe(false);
+    expect(v.message).toBeNull();
+  });
+
+  it('reads the state and caches it', async () => {
+    const f = fake({ ok: true, data: down('pairMismatch', false) });
+    _setCorePluginHostEngineForTests(async () => f.engine);
+    const v = await getCorePluginHostStatus();
+    expect([v.available, v.state, v.reason, v.restartHelps]).toEqual([true, 'down', 'pairMismatch', false]);
+    expect(currentPluginHostView()).toEqual(v);
+  });
+
+  it('tells each refusal of a restart in its own words, and passes force through', async () => {
+    const cases: Array<[string, string]> = [
+      ['PLUGIN_HOST_RUNNING', 'running'],
+      ['NO_PLUGIN_HOST', 'no_host'],
+      ['METHOD_NOT_FOUND', 'unsupported'],
+      ['ENGINE_BUSY', 'busy'],
+      ['SOMETHING_ELSE', 'failed'],
+    ];
+    for (const [code, reason] of cases) {
+      const f = fake({ ok: true, data: down('crashLoop', true) }, { ok: false, errorCode: code, error: code });
+      _setCorePluginHostEngineForTests(async () => f.engine);
+      const r = await restartCorePluginHost(code === 'PLUGIN_HOST_RUNNING');
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason).toBe(reason);
+    }
+    const f = fake(
+      { ok: true, data: down('crashLoop', true) },
+      { ok: true, data: { ok: true, state: { state: 'starting', reason: null, pid: null, attempts: 3, restartHelps: true } } }
+    );
+    _setCorePluginHostEngineForTests(async () => f.engine);
+    const r = await restartCorePluginHost(true);
+    expect(f.forces).toEqual([true]);
+    expect(r.ok && r.view.state).toBe('starting');
+  });
+});
+
+describe('plugin host tools (S-533)', () => {
+  it('plugin_host_status answers the state and its words', async () => {
+    const f = fake({ ok: true, data: down('crashLoop', true) });
+    _setCorePluginHostEngineForTests(async () => f.engine);
+    const r = await pluginHostStatus.handler({});
+    expect(r.success).toBe(true);
+    expect(r.changes).toMatchObject({ state: 'down', reason: 'crashLoop', restartHelps: true });
+    expect(r.message).toMatch(/kept crashing/);
+  });
+
+  it('plugin_host_restart refuses a running host as plugin_host_running and restarts with force', async () => {
+    const running = fake({ ok: true, data: { state: 'up', reason: null, pid: 7, attempts: 0, restartHelps: true } }, {
+      ok: false,
+      errorCode: 'PLUGIN_HOST_RUNNING',
+      error: 'running',
+    });
+    _setCorePluginHostEngineForTests(async () => running.engine);
+    const refused = await pluginHostRestart.handler({});
+    expect(refused.success).toBe(false);
+    expect(refused.error).toBe('plugin_host_running');
+    expect(running.forces).toEqual([false]);
+
+    const ok = fake(
+      { ok: true, data: { state: 'up', reason: null, pid: 7, attempts: 0, restartHelps: true } },
+      { ok: true, data: { ok: true, state: { state: 'starting', reason: null, pid: null, attempts: 0, restartHelps: true } } }
+    );
+    _setCorePluginHostEngineForTests(async () => ok.engine);
+    const done = await pluginHostRestart.handler({ force: true });
+    expect(done.success).toBe(true);
+    expect(ok.forces).toEqual([true]);
+    expect(done.changes).toMatchObject({ state: 'starting' });
+  });
+});
+
+describe("the project menu's Restart (S-533)", () => {
+  it('never forces, and tells a running host in user words, not the force hint', async () => {
+    const running = fake({ ok: true, data: down('crashLoop', true) }, { ok: false, errorCode: 'PLUGIN_HOST_RUNNING', error: 'running' });
+    _setCorePluginHostEngineForTests(async () => running.engine);
+    const r = await restartPluginHostForUser();
+    expect(running.forces).toEqual([false]);
+    expect(r).toEqual({ success: true, errorCode: 'running', userMessage: 'Plugins are running again.' });
+    expect(r.userMessage).not.toMatch(/force/i);
+
+    const ok = fake(
+      { ok: true, data: down('crashLoop', true) },
+      { ok: true, data: { ok: true, state: { state: 'starting', reason: null, pid: null, attempts: 3, restartHelps: true } } }
+    );
+    _setCorePluginHostEngineForTests(async () => ok.engine);
+    expect((await restartPluginHostForUser()).success).toBe(true);
+    expect(ok.forces).toEqual([false]);
+
+    const none = fake({ ok: true, data: down('crashLoop', true) }, { ok: false, errorCode: 'NO_PLUGIN_HOST', error: 'none' });
+    _setCorePluginHostEngineForTests(async () => none.engine);
+    const n = await restartPluginHostForUser();
+    expect(n.success).toBe(false);
+    expect(none.forces).toEqual([false]);
+  });
+
+  it('a success with no state in the reply claims no restart can help', async () => {
+    const f = fake({ ok: true, data: down('crashLoop', true) }, { ok: true, data: { ok: true } as unknown as { ok: boolean; state: CorePluginHostState } });
+    _setCorePluginHostEngineForTests(async () => f.engine);
+    const r = await restartCorePluginHost(false);
+    expect(r.ok && r.view.restartHelps).toBe(false);
+  });
+
+  it('the cached line is cleared (a project closed)', async () => {
+    await relayCorePluginHostEvent({ state: 'down', reason: 'crashLoop', pid: null, attempts: 3, restartHelps: true });
+    expect(currentPluginHostView()).not.toBeNull();
+    clearCorePluginHostView();
+    expect(currentPluginHostView()).toBeNull();
+  });
+});

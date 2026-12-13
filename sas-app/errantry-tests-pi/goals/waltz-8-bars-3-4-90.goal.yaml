@@ -1,0 +1,36 @@
+# S-393: meter + tempo. The tempo window is the thresholds-v1 tempo-1 tolerance (approx), never a number in code.
+version: goal-1
+id: waltz-8-bars-3-4-90
+title: 8-bar waltz in 3/4 at 90 BPM
+sentence: an 8 bar waltz in 3/4 at 90 bpm
+tags: [m0, bars, meter, tempo]
+setup:
+  project: { kind: blank }
+budgets:
+  turns: 30
+  wallClockSeconds: 600
+  costUsd: 2
+thresholdsVersion: thresholds-v1
+outcome:
+  version: outcome-1
+  clauses:
+    - id: eight-bars
+      kind: bars
+      mode: required
+      evidence:
+        - { id: structural-1, field: bars, op: eq, value: 8 }
+    - id: three-four
+      kind: meter
+      mode: required
+      evidence:
+        - { id: structural-1, field: timeSignature, op: eq, value: 3/4 }
+    - id: ninety-bpm
+      kind: tempo
+      mode: required
+      satisfy: all
+      evidence:
+        - { id: tempo-1, field: bpm, op: approx, value: 90 }
+        - { id: structural-1, field: bpm, op: eq, value: 90 }
+collateral:
+  forbidTools: [project_delete, scene_delete]
+trace: traces/waltz-8-bars-3-4-90.trace.json

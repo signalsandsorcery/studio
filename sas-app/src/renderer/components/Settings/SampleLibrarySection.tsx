@@ -1,0 +1,268 @@
+/**
+ * Settings → "Sample Library" section.
+ *
+ * The management surface for user-imported sample packs: import drums /
+ * instruments, see every imported pack, remove one (with a "what will fall
+ * silent?" usage check first), and back up / restore the whole library.
+ *
+ * Import opens the same app-level wizard the plugin panels' "Import Samples"
+ * buttons use, via the OPEN_SAMPLE_IMPORT_WIZARD_EVENT CustomEvent.
+ */
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  OPEN_SAMPLE_IMPORT_WIZARD_EVENT,
+  type UserSampleKind,
+} from '../../../shared/constants/user-sample-import';
+import type {
+  UserSamplePackSummary,
+  UserSamplePackUsage,
+} from '../../../shared/types/user-samples.types';
+import { StockLibrariesSection } from './StockLibrariesSection';
+
+function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+export const SampleLibrarySection: React.FC = () => {
+  const [packs, setPacks] = useState<UserSamplePackSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ pack: UserSamplePackSummary; usage: UserSamplePackUsage } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async (): Promise<void> => {
+    setLoading(true);
+    try {
+      const res = (await window.electronAPI.invoke('user-samples:list-packs')) as {
+        success: boolean;
+        packs: UserSamplePackSummary[];
+      };
+      setPacks(res?.packs ?? []);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    const unsubs = (['drums', 'instruments'] as UserSampleKind[]).map((kind) =>
+      window.electronAPI.pack.onProgress(`user:${kind}`, (p) => {
+        if (p.status === 'complete') void reload();
+      }),
+    );
+    return () => unsubs.forEach((u) => u());
+  }, [reload]);
+
+  const openWizard = useCallback((kind: UserSampleKind): void => {
+    window.dispatchEvent(new CustomEvent(OPEN_SAMPLE_IMPORT_WIZARD_EVENT, { detail: { kind } }));
+  }, []);
+
+  const startRemove = useCallback(async (pack: UserSamplePackSummary): Promise<void> => {
+    setStatus(null);
+    const res = (await window.electronAPI.invoke('user-samples:check-usage', pack.packId)) as {
+      success: boolean;
+      usage?: UserSamplePackUsage;
+    };
+    setConfirm({
+      pack,
+      usage: res?.usage ?? {
+        packId: pack.packId,
+        referencingTrackCount: 0,
+        currentlyArmedCount: 0,
+        projectCount: 0,
+        projects: [],
+      },
+    });
+  }, []);
+
+  const confirmRemove = useCallback(async (): Promise<void> => {
+    if (!confirm) return;
+    setBusy(true);
+    try {
+      const res = (await window.electronAPI.invoke('user-samples:remove-pack', confirm.pack.packId)) as {
+        success: boolean;
+        error?: string;
+      };
+      setStatus(res.success ? `Removed ${confirm.pack.displayName}.` : `Remove failed: ${res.error ?? 'unknown'}`);
+      setConfirm(null);
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  }, [confirm, reload]);
+
+  const backup = useCallback(async (): Promise<void> => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const res = (await window.electronAPI.invoke('user-samples:backup')) as {
+        success: boolean;
+        canceled?: boolean;
+        path?: string;
+        bytes?: number;
+        error?: string;
+      };
+      if (res.canceled) return;
+      setStatus(res.success ? `Backed up to ${res.path} (${formatBytes(res.bytes ?? 0)}).` : `Backup failed: ${res.error ?? 'unknown'}`);
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const restore = useCallback(async (): Promise<void> => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      const res = (await window.electronAPI.invoke('user-samples:restore')) as {
+        success: boolean;
+        canceled?: boolean;
+        imported?: number;
+        skipped?: number;
+        error?: string;
+      };
+      if (res.canceled) return;
+      setStatus(
+        res.success
+          ? `Restored ${res.imported ?? 0} pack(s)${res.skipped ? `, skipped ${res.skipped} already present` : ''}.`
+          : `Restore failed: ${res.error ?? 'unknown'}`,
+      );
+      await reload();
+    } finally {
+      setBusy(false);
+    }
+  }, [reload]);
+
+  return (
+    <div className="space-y-3">
+      {/* What's installed of the shipped libraries (+ compact→complete upgrade) */}
+      <StockLibrariesSection />
+
+      <p className="text-xs text-gray-400">
+        Import your own sample packs into the drum and instrument plugins. Imported samples are kept
+        completely separate from the packs we ship and are safe to back up.
+      </p>
+
+      {/* Import buttons */}
+      <div className="flex gap-2">
+        <button
+          onClick={() => openWizard('drums')}
+          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors"
+        >
+          Import Drums…
+        </button>
+        <button
+          onClick={() => openWizard('instruments')}
+          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors"
+        >
+          Import Instruments…
+        </button>
+      </div>
+
+      {/* Manage Imported Packs */}
+      <div className="p-3 bg-dark-bg border border-gray-700 rounded">
+        <p className="text-xs font-medium text-gray-300 mb-2">Imported Packs</p>
+        {loading ? (
+          <p className="text-xs text-gray-500">Loading…</p>
+        ) : packs.length === 0 ? (
+          <p className="text-xs text-gray-500">No imported packs yet.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {packs.map((pack) => (
+              <div key={pack.packId}>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <span className="text-gray-200">{pack.displayName}</span>
+                    <span className="text-gray-500">
+                      {' '}· {pack.kind} · {pack.fileCount} files · {formatBytes(pack.totalBytes)}
+                    </span>
+                    {pack.sourcePath && (
+                      <p className="text-[11px] text-gray-500 truncate" title={pack.sourcePath}>
+                        Imported from {pack.sourcePath}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => void startRemove(pack)}
+                    disabled={busy}
+                    className="px-2 py-0.5 rounded border border-gray-700 text-gray-400 hover:border-red-500 hover:text-red-400 transition-colors disabled:opacity-50"
+                  >
+                    Remove
+                  </button>
+                </div>
+
+                {/* Inline usage-confirm */}
+                {confirm?.pack.packId === pack.packId && (
+                  <div className="mt-1.5 p-2 bg-red-500/10 border border-red-500/40 rounded">
+                    <p className="text-xs text-gray-200">
+                      {confirm.usage.referencingTrackCount > 0 ? (
+                        <>
+                          <strong>{confirm.usage.referencingTrackCount}</strong> track
+                          {confirm.usage.referencingTrackCount === 1 ? '' : 's'} across{' '}
+                          <strong>{confirm.usage.projectCount}</strong> project
+                          {confirm.usage.projectCount === 1 ? '' : 's'} use this pack
+                          {confirm.usage.currentlyArmedCount > 0
+                            ? ` — ${confirm.usage.currentlyArmedCount} will fall silent.`
+                            : ' (in undo history only).'}
+                        </>
+                      ) : (
+                        'No tracks currently use this pack.'
+                      )}
+                    </p>
+                    <div className="flex gap-2 mt-2">
+                      <button
+                        onClick={() => void confirmRemove()}
+                        disabled={busy}
+                        className="px-2 py-0.5 text-xs rounded bg-red-500/80 text-white hover:bg-red-500 disabled:opacity-50"
+                      >
+                        Remove anyway
+                      </button>
+                      <button
+                        onClick={() => setConfirm(null)}
+                        disabled={busy}
+                        className="px-2 py-0.5 text-xs rounded border border-gray-600 text-gray-300 hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Backup / Restore */}
+      <div className="flex gap-2">
+        <button
+          onClick={() => void backup()}
+          disabled={busy}
+          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors disabled:opacity-50"
+        >
+          Back Up My Samples…
+        </button>
+        <button
+          onClick={() => void restore()}
+          disabled={busy}
+          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors disabled:opacity-50"
+        >
+          Restore…
+        </button>
+      </div>
+
+      <p className="text-[11px] text-gray-500">
+        Your imported samples are copied into one folder under the app&apos;s data directory — the
+        original folders you imported from are no longer needed. Use Back Up My Samples… to save a
+        portable zip you can restore on any machine.
+      </p>
+
+      {status && <p className="text-xs text-teal-300">{status}</p>}
+    </div>
+  );
+};
+
+export default SampleLibrarySection;

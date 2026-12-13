@@ -1,0 +1,77 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-pickup",
+    "projectId": "proj-literal",
+    "name": "pickup"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-pickup:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-pickup:v1",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-pickup:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-pickup:v2",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_pickup_bars",
+    "pickupBars": 3
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-pickup:v1",
+    "trackId": "t_b_kick",
+    "fadeInBeats": 2
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-pickup:v1",
+    "trackId": "t_b_lead",
+    "play": {
+      "mask": "00111111"
+    }
+  },
+  {
+    "op": "set_clip_gain",
+    "variantId": "arr-pickup:v1",
+    "trackId": "t_b_chords",
+    "bar": 1,
+    "atBeats": 0,
+    "gainDb": -4
+  },
+  {
+    "op": "set_scene_gain",
+    "sceneId": "sc_b",
+    "gain": {
+      "gainDb": 1,
+      "source": "manual"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-pickup:v1",
+    "trackId": "t_a_pad",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_phase",
+    "variantId": "arr-pickup:v1",
+    "trackId": "t_a_pad",
+    "phase": null,
+    "offsetBeats": 2
+  }
+]

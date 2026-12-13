@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "target": "es2020",
+    "outDir": "./dist/utils",
+    "rootDir": "./src/utils",
+    "declaration": true,
+    "sourceMap": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": [
+    "src/utils/**/*.ts"
+  ],
+  "exclude": [
+    "src/utils/**/*.test.ts",
+    "src/utils/**/*.spec.ts"
+  ]
+}

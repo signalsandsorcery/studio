@@ -1,0 +1,1153 @@
+/**
+ * S-483 (L5 slice S2, doc 12 §2.2; red team rework B1, B2, S2-S11): the core project open, new, save, save as, close,
+ * the rollback and the legacy fork. (#591 C: a legacy project is never the outgoing one; its save and rollback are gone.)
+ *
+ * The core is a scripted transcript: each expected request (method + params), the events the core publishes BEFORE
+ * its reply, and the reply, in the shapes of `crates/core/src/control.rs` on `s479-c8a`:
+ *   - `project.open` / `project.new` → `{success, path (resolved), seq, committed, replayed, mode, stale: {..}, notices}`,
+ *     with each notice also pushed as `event.projectNotice` before the reply (`opened`);
+ *   - `project.save` → `{success, generation, lastSeq, flushMs, pluginsFlushed, xmlMs, writeMs}`;
+ *   - `project.saveAs` → `event.projectCommitted` + `event.projectNotice {kind:"savedAs"}`, then the reply (`saved_as`);
+ *   - `project.close` → `event.projectCommitted` (its commit), then `{success:true}`.
+ * The package paths go through a symlinked folder, and the core answers the resolved path (`guard::resolve`).
+ * No engine, no socket, no real user data: the library index lives in a scratch folder.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { createHash } from 'crypto';
+import type { BridgeResult } from '../../../audio-engine/bridge-interface';
+import { LibraryIndex } from '../../library/library-index';
+import { makeCoreProjectClient, type CoreProjectEngine } from '../core-project-client';
+import {
+  _resetCoreProjectSessionForTests,
+  beginCoreQuit,
+  closeCoreProject,
+  closeCoreProjectForQuit,
+  COMMIT_REFRESH_MIN_INTERVAL_MS,
+  CORE_QUIT_CLOSE_BOUND_MS,
+  CORE_QUIT_TOTAL_BOUND_MS,
+  CORE_SWITCH_DRAIN_MS,
+  coreQuitDeps,
+  coreSaveAsRefusal,
+  effectiveDocumentId,
+  preflightOpenTarget,
+  coreBindingState,
+  isCoreTransitionInFlight,
+  listCoreAwareProjects,
+  newCoreProject,
+  openCoreProject,
+  prepareLegacyOpen,
+  REFUSE_LEGACY_IN_CORE_ONLY,
+  removeCoreProjectFromList,
+  saveCoreProject,
+  saveCoreProjectAs,
+  setCoreProjectSessionDeps,
+  type CoreBindingInfo,
+  type CoreProjectSessionDeps,
+  type CoreSessionToast,
+} from '../core-project-session';
+import { getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpenOrOpening } from '../core-project-state';
+import { __resetDocumentDirtyForTesting, handleDomainEvent, isDocumentDirty } from '../document-dirty-service';
+import { AUTO_RETRIED_ENGINE_METHODS } from '../../../audio-engine/engine-busy';
+
+type Ev = { name: string; params: Record<string, unknown> };
+type Step = { method: string; params?: Record<string, unknown>; events?: Ev[]; reply: BridgeResult<unknown> | (() => Promise<BridgeResult<unknown>>) };
+
+const ok = (data: unknown): BridgeResult<unknown> => ({ ok: true, data });
+const fail = (errorCode: string, error = errorCode): BridgeResult<unknown> => ({ ok: false, errorCode, error });
+
+function openReply(resolvedPath: string, extra: Record<string, unknown> = {}): BridgeResult<unknown> {
+  return ok({
+    success: true,
+    path: resolvedPath,
+    seq: 4,
+    committed: { generation: 3, lastSeq: 4 },
+    replayed: 0,
+    mode: 'readWrite',
+    stale: {},
+    notices: [],
+    ...extra,
+  });
+}
+
+function snapshotReply(id: string, name: string, extra: Record<string, unknown> = {}): BridgeResult<unknown> {
+  return ok({
+    seq: 4,
+    committed: { generation: 3, lastSeq: 4 },
+    mode: 'readWrite',
+    readOnly: null,
+    undo: { depth: 0, redoDepth: 0 },
+    session: {},
+    stale: {},
+    schedule: null,
+    project: { id, name, tempo: 96, meter: { num: 4, den: 4 }, decks: [], meta: {} },
+    ...extra,
+  });
+}
+
+const saveOk = ok({ success: true, generation: 4, lastSeq: 9, flushMs: 0, pluginsFlushed: 0, xmlMs: 1, writeMs: 2 });
+const closeOk = ok({ success: true });
+const committedEv: Ev = { name: 'projectCommitted', params: { generation: 4, lastSeq: 9 } };
+
+/** A fake engine that answers from the transcript in order and fails the test on any other call. */
+class TranscriptEngine implements CoreProjectEngine {
+  readonly calls: Array<{ method: string; params: Record<string, unknown> }> = [];
+  emit: (e: Ev) => void = () => undefined;
+  constructor(private readonly steps: Step[]) {}
+  private async answer(method: string, params: Record<string, unknown>): Promise<BridgeResult<unknown>> {
+    this.calls.push({ method, params });
+    const next = this.steps.shift();
+    if (!next) throw new Error(`unexpected call ${method} (transcript exhausted)`);
+    if (next.method !== method) throw new Error(`expected ${next.method}, got ${method}`);
+    if (next.params) expect(params).toEqual(next.params);
+    for (const e of next.events ?? []) this.emit(e);
+    return typeof next.reply === 'function' ? next.reply() : next.reply;
+  }
+  remaining(): number {
+    return this.steps.length;
+  }
+  transportStop(): Promise<BridgeResult<unknown>> {
+    return this.answer('transport.stop', {});
+  }
+  coreProjectOpen(p: string): Promise<BridgeResult<unknown>> {
+    return this.answer('project.open', { path: p });
+  }
+  coreProjectNew(p: string, name: string): Promise<BridgeResult<unknown>> {
+    return this.answer('project.new', { name, path: p });
+  }
+  coreProjectSave(): Promise<BridgeResult<unknown>> {
+    return this.answer('project.save', {});
+  }
+  coreProjectSaveAs(p: string): Promise<BridgeResult<unknown>> {
+    return this.answer('project.saveAs', { path: p });
+  }
+  coreProjectClose(): Promise<BridgeResult<unknown>> {
+    return this.answer('project.close', {});
+  }
+  coreProjectSnapshot(): Promise<BridgeResult<unknown>> {
+    return this.answer('project.snapshot', {});
+  }
+}
+
+const stop: Step = { method: 'transport.stop', reply: ok({ success: true }) };
+
+/** Write a minimal sas-project/1 package (manifest + hash-listed project.json). */
+function writePackage(dir: string, id: string, name: string, savedAt = '2026-11-05T10:00:00Z'): void {
+  fs.mkdirSync(dir, { recursive: true });
+  const project = Buffer.from(JSON.stringify({ id, name, tempo: 96 }));
+  fs.writeFileSync(path.join(dir, 'project.json'), project);
+  const manifest = {
+    schema: 'sas-project/1',
+    formatVersion: 6,
+    generation: 3,
+    savedAt,
+    appVersion: '',
+    coreVersion: 'test',
+    files: { 'project.json': { sha256: createHash('sha256').update(project).digest('hex'), size: project.length } },
+    logs: {},
+    audio: {},
+  };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+}
+
+interface Harness {
+  /** S-502: the deps the harness installed (a test may add an optional hook). */
+  deps: CoreProjectSessionDeps;
+  engine: TranscriptEngine;
+  calls: string[];
+  toasts: CoreSessionToast[];
+  bindings: Array<CoreBindingInfo | null>;
+  library: LibraryIndex;
+  /** Called inside the open's project-switch cleanup (a point mid-open, before the adopt). */
+  onCleanup(fn: (() => void) | null): void;
+  libraryChanged(): number;
+}
+
+let scratch: string; // the real folder
+let viaLink: string; // the same folder through a symlink (what the user picked)
+let h: Harness;
+let clock = Date.parse('2026-11-05T12:00:00.000Z');
+
+function harness(steps: Step[]): Harness {
+  const engine = new TranscriptEngine(steps);
+  const calls: string[] = [];
+  const toasts: CoreSessionToast[] = [];
+  const bindings: Array<CoreBindingInfo | null> = [];
+  const library = new LibraryIndex(path.join(scratch, 'library.db'));
+  let onCleanup: (() => void) | null = null;
+  let libraryChanges = 0;
+  const listeners: Array<(e: { eventName: string; params: Record<string, unknown> }) => void> = [];
+  engine.emit = (e): void => listeners.forEach((l) => l({ eventName: e.name, params: e.params }));
+  const deps: CoreProjectSessionDeps = {
+    client: makeCoreProjectClient(
+      () => Promise.resolve(engine),
+      (listener) => {
+        listeners.push(listener);
+        return () => undefined;
+      }
+    ),
+    notifyLibraryChanged: () => {
+      libraryChanges++;
+    },
+    library: () => library,
+    cleanupForSwitch: () => {
+      calls.push('cleanupForSwitch');
+      onCleanup?.();
+      return Promise.resolve();
+    },
+    applyBinding: (info) => {
+      bindings.push(info);
+    },
+    emitSwitched: (id) => calls.push(`switched:${id}`),
+    emitProjectLoaded: () => calls.push('projectLoaded'),
+    toast: (t) => toasts.push(t),
+    defaultProjectsFolder: () => path.join(scratch, 'Music', 'Signals and Sorcery'),
+    homeDir: () => path.join(scratch, 'home'),
+    now: () => new Date(clock),
+    log: () => undefined,
+    warn: () => undefined,
+  };
+  setCoreProjectSessionDeps(deps);
+  return {
+    deps,
+    engine,
+    calls,
+    toasts,
+    bindings,
+    library,
+    onCleanup: (fn) => {
+      onCleanup = fn;
+    },
+    libraryChanged: () => libraryChanges,
+  };
+}
+
+/** A package at <scratch>/<name>: returns [the path the user picked (via the link), the resolved path the core echoes]. */
+function pkg(name: string, id: string, title = name): [string, string] {
+  writePackage(path.join(scratch, name), id, title);
+  return [path.join(viaLink, name), fs.realpathSync.native(path.join(scratch, name))];
+}
+
+beforeEach(() => {
+  scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 's483-open-')));
+  viaLink = path.join(scratch, 'link');
+  fs.mkdirSync(path.join(scratch, 'home'), { recursive: true });
+  fs.symlinkSync(scratch, viaLink);
+  clock = Date.parse('2026-11-05T12:00:00.000Z');
+  _resetCoreProjectSessionForTests();
+});
+
+afterEach(() => {
+  h?.library.close();
+  _resetCoreProjectSessionForTests();
+  jest.useRealTimers();
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+describe('openCoreProject: the order (core mode)', () => {
+  it('check, stop, clean up (B1), open, snapshot, index, events', async () => {
+    const [picked, real] = pkg('Song.sasproject', 'u-1', 'Song');
+    h = harness([
+      stop,
+      {
+        method: 'project.open',
+        params: { path: picked },
+        events: [{ name: 'projectNotice', params: { kind: 'repaired', why: 'x' } }],
+        reply: openReply(real, { notices: [{ kind: 'repaired', why: 'x' }] }),
+      },
+      { method: 'project.snapshot', reply: snapshotReply('u-1', 'Song') },
+    ]);
+    const loading: boolean[] = [];
+    const r = await openCoreProject({ kind: 'core', path: picked }, { broadcastLoadingState: (l) => loading.push(l) });
+    expect(r).toMatchObject({ success: true, kind: 'core', projectId: `core:${real}`, projectPath: real, readOnly: false });
+    expect(h.calls).toEqual(['cleanupForSwitch', 'projectLoaded', `switched:core:${real}`]);
+    expect(h.engine.remaining()).toBe(0);
+    expect(loading).toEqual([true, false]);
+    // The id and every key are the RESOLVED path the core answered (S5), not the symlinked one picked.
+    expect(getCurrentCoreProject()).toMatchObject({ id: `core:${real}`, path: real, uuid: 'u-1', name: 'Song', mode: 'readWrite' });
+    expect(h.bindings).toEqual([{ projectId: `core:${real}`, projectName: 'Song', path: real }]);
+    expect(h.library.get(picked)).toMatchObject({ uuid: 'u-1', name: 'Song', lastOpened: '2026-11-05T12:00:00.000Z' });
+    expect(h.library.list()).toHaveLength(1);
+    // The notice pushed before the reply is not doubled.
+    expect(getCurrentCoreProject()?.notices).toEqual([{ kind: 'repaired', why: 'x' }]);
+    expect(h.toasts.map((t) => t.title)).toEqual(['Project repaired']);
+  });
+
+  it('core to core: closes the open core project (its commit event), cleans up, no engine swap', async () => {
+    const [a, ra] = pkg('A.sasproject', 'u-a');
+    const [b, rb] = pkg('B.sasproject', 'u-b');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(ra) },
+      { method: 'project.snapshot', reply: snapshotReply('u-a', 'A') },
+      stop,
+      { method: 'project.close', events: [committedEv], reply: closeOk },
+      { method: 'project.open', params: { path: b }, reply: openReply(rb) },
+      { method: 'project.snapshot', reply: snapshotReply('u-b', 'B') },
+    ]);
+    expect((await openCoreProject({ kind: 'core', path: a })).success).toBe(true);
+    expect((await openCoreProject({ kind: 'core', path: b })).success).toBe(true);
+    expect(h.calls.filter((c) => c === 'cleanupForSwitch')).toHaveLength(2);
+    expect(getCurrentCoreProject()?.uuid).toBe('u-b');
+    expect(h.engine.remaining()).toBe(0);
+  });
+});
+
+describe('B2: nothing closes until the checks pass', () => {
+  it.each([
+    ['upper-case extension', 'Song.SASPROJECT', 'NOT_A_PACKAGE'],
+    ['missing folder', 'Gone.sasproject', 'PROJECT_NOT_FOUND'],
+    ['folder with no manifest', 'Empty.sasproject', 'NOT_A_PACKAGE'],
+  ])('%s: refused, nothing closed, nothing sent', async (_label, name, code) => {
+    if (name === 'Empty.sasproject') fs.mkdirSync(path.join(scratch, name));
+    h = harness([]);
+    const r = await openCoreProject({ kind: 'core', path: path.join(scratch, name) });
+    expect(r).toMatchObject({ success: false, errorCode: code });
+    expect(h.calls).toEqual([]);
+    expect(h.engine.calls).toEqual([]);
+  });
+
+  it('a package in iCloud Drive is refused before the close', async () => {
+    const cloud = path.join(scratch, 'home', 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Beat.sasproject');
+    writePackage(cloud, 'u-c', 'Beat');
+    h = harness([]);
+    expect(await openCoreProject({ kind: 'core', path: cloud })).toMatchObject({ success: false, errorCode: 'PROJECT_CLOUD_SYNCED' });
+    expect(h.calls).toEqual([]);
+  });
+
+  it('~/Documents with iCloud Desktop & Documents on is refused', async () => {
+    const docs = path.join(scratch, 'home', 'Documents', 'D.sasproject');
+    writePackage(docs, 'u-d', 'D');
+    fs.mkdirSync(path.join(scratch, 'home', 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'Documents'), { recursive: true });
+    h = harness([]);
+    expect(await openCoreProject({ kind: 'core', path: docs })).toMatchObject({ errorCode: 'PROJECT_CLOUD_SYNCED' });
+    expect(h.engine.calls).toEqual([]);
+  });
+});
+
+describe('B2: a failure after the close rolls back', () => {
+
+  it('project.open refuses (PROJECT_LOCKED) with nothing open before: refused, nothing to restore', async () => {
+    const [picked] = pkg('L.sasproject', 'u-l');
+    h = harness([stop, { method: 'project.open', reply: fail('PROJECT_LOCKED', 'locked by pid 1') }]);
+    const r = await openCoreProject({ kind: 'core', path: picked });
+    expect(r).toMatchObject({ success: false, errorCode: 'PROJECT_LOCKED', restored: false });
+    expect(r.error).toMatch(/open somewhere else/);
+    expect(h.calls).not.toContain('projectLoaded');
+  });
+
+  it('core to core: B refuses, A is reopened on the same engine', async () => {
+    const [a, ra] = pkg('A.sasproject', 'u-a');
+    const [b] = pkg('B.sasproject', 'u-b');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(ra) },
+      { method: 'project.snapshot', reply: snapshotReply('u-a', 'A') },
+      stop,
+      { method: 'project.close', reply: closeOk },
+      { method: 'project.open', params: { path: b }, reply: fail('PROJECT_CLOUD_SYNCED') },
+      { method: 'project.open', params: { path: ra }, reply: openReply(ra) },
+      { method: 'project.snapshot', reply: snapshotReply('u-a', 'A') },
+    ]);
+    await openCoreProject({ kind: 'core', path: a });
+    const r = await openCoreProject({ kind: 'core', path: b });
+    expect(r).toMatchObject({ success: false, errorCode: 'PROJECT_CLOUD_SYNCED', restored: true });
+    expect(getCurrentCoreProject()?.uuid).toBe('u-a');
+    expect(h.engine.remaining()).toBe(0);
+  });
+
+  it('the snapshot fails after the open: the package is closed again, then the rollback runs', async () => {
+    const [picked, real] = pkg('S.sasproject', 'u-s');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: fail('ENGINE_ERROR', 'gone') },
+      { method: 'project.close', reply: closeOk },
+    ]);
+    const r = await openCoreProject({ kind: 'core', path: picked });
+    expect(r).toMatchObject({ success: false, restored: false });
+    expect(h.engine.remaining()).toBe(0);
+    expect(getCurrentCoreProject()).toBeNull();
+  });
+
+  it.each([
+    ['REPLY_SHAPE', ok({ success: true, seq: 'four' })],
+    ['RPC_TIMEOUT', fail('RPC_TIMEOUT', 'Request timeout: project.open')],
+  ])('S-C: a fate-unknown open (%s) is closed on the core before the rollback, never adopted', async (code, reply) => {
+    const [picked] = pkg('O.sasproject', 'u-o');
+    h = harness([stop, { method: 'project.open', reply }, { method: 'project.close', reply: closeOk }]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: false, errorCode: code });
+    expect(getCurrentCoreProject()).toBeNull();
+    expect(h.engine.remaining()).toBe(0);
+  });
+});
+
+describe('modes, notices and banners (S2, S3)', () => {
+  it('a newer-format package opens read-only: the notice toasts once and save and Save As refuse up front', async () => {
+    const [picked, real] = pkg('N.sasproject', 'u-n');
+    const notice = { kind: 'formatNewer', found: 9, supported: 6 };
+    h = harness([
+      stop,
+      { method: 'project.open', events: [{ name: 'projectNotice', params: notice }], reply: openReply(real, { mode: 'reader', notices: [notice] }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-n', 'N', { mode: 'reader', readOnly: 'reader mode: newer' }) },
+    ]);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true, readOnly: true });
+    expect(h.toasts.map((t) => t.title)).toEqual(['Opened read-only']);
+    expect(await saveCoreProject()).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
+    expect(await saveCoreProjectAs(path.join(scratch, 'Copy.sasproject'))).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
+    expect(h.engine.remaining()).toBe(0);
+  });
+
+  it('writeFailed: read-only from then on, no banner promises a Save As, and Save As is refused', async () => {
+    const [picked, real] = pkg('W.sasproject', 'u-w');
+    // S-572: the Save As is asked of the core (l2-package 7642c50 refuses a copy after a failed write)
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-w', 'W') },
+      { method: 'project.saveAs', reply: fail('READ_ONLY', 'The project is read-only: a write failed: ENOSPC') },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    h.engine.emit({ name: 'projectNotice', params: { kind: 'writeFailed', op: 'commit', why: 'ENOSPC', unsaved: [{ seq: 10, command: 'track.setVolume' }] } });
+    const cur = getCurrentCoreProject()!;
+    expect(cur.readOnly).toBe(true);
+    const last = h.toasts[h.toasts.length - 1];
+    expect(last).toMatchObject({ type: 'error', title: "Changes can't be saved", message: expect.stringMatching(/^1 edit is only in memory/) });
+    expect(last.message).not.toMatch(/Save As/);
+    expect(coreBindingState(cur, true).boundProject.banner?.message).not.toMatch(/Save As/);
+    expect(await saveCoreProjectAs(path.join(scratch, 'X.sasproject'))).toMatchObject({ errorCode: 'READ_ONLY' });
+  });
+
+  it('S-572: after a writeFailed, Save says why and offers Save As; Save As is asked of the core and its refusal is worded; the telling is logged', async () => {
+    const [picked, real] = pkg('W2.sasproject', 'u-w2');
+    const dst = path.join(scratch, 'W2 copy.sasproject');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-w2', 'W2') },
+      { method: 'project.saveAs', params: { path: dst }, reply: fail('READ_ONLY', 'The project is read-only: a write failed: : not a truth-file path') },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    const logs = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    h.engine.emit({
+      name: 'projectNotice',
+      params: { kind: 'writeFailed', op: 'commit', why: ': not a truth-file path', unsaved: [{ seq: 81, command: 'slot.insert' }, { seq: 82, command: 'meta.patch' }] },
+    });
+    // told once, as a toast AND in the log
+    expect(h.toasts.filter((t) => t.title === "Changes can't be saved")).toHaveLength(1);
+    expect(logs.mock.calls.some((c) => /\[CoreProject\] told \(error\): Changes can't be saved/.test(String(c[0])))).toBe(true);
+    // Save: why, then the way out
+    const save = await saveCoreProject();
+    expect(save).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
+    expect(save.error).toBe("This project can't be saved: it is read-only (a write failed: : not a truth-file path). Use Save As… to write a copy.");
+    // the dialog may be shown (the core is asked), and its refusal names the copy and the edits in memory
+    expect(coreSaveAsRefusal()).toBeNull();
+    const as = await saveCoreProjectAs(dst);
+    expect(as).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
+    expect(as.error).toMatch(/^Save As could not write a copy: after a failed write the new engine refuses every write, a copy included \(a write failed: : not a truth-file path\)\. 2 edits are only in memory: closing the project loses them\.$/);
+    expect(getCurrentCoreProject()).toMatchObject({ readOnly: true, path: real });
+    expect(h.engine.remaining()).toBe(0);
+  });
+
+  it('S-572: a read-only state the core never copies refuses Save As before the dialog, and Save says Save As cannot help', async () => {
+    const [picked, real] = pkg('R2.sasproject', 'u-r2');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real, { mode: 'reader' }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-r2', 'R2', { mode: 'reader', readOnly: 'reader mode: newer' }) },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(coreSaveAsRefusal()).toMatchObject({ success: false, errorCode: 'READ_ONLY', error: expect.stringMatching(/can't be copied with Save As/) });
+    expect((await saveCoreProject()).error).toBe("This project can't be saved: it is read-only (reader mode: newer). Save As can't copy it either.");
+    expect(h.engine.remaining()).toBe(0);
+  });
+
+  it('upgradeCommitFailed: Save As is the way out; after it the banner clears (S3)', async () => {
+    const [picked, real] = pkg('U.sasproject', 'u-u');
+    const dst = path.join(scratch, 'U copy.sasproject');
+    const notice = { kind: 'upgradeCommitFailed', why: 'EROFS' };
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real, { mode: 'readOnly', notices: [notice] }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-u', 'U', { mode: 'readOnly', readOnly: 'upgradeCommitFailed' }) },
+      {
+        method: 'project.saveAs',
+        events: [committedEv, { name: 'projectNotice', params: { kind: 'savedAs', path: dst, from: real, projectId: 'u-copy' } }],
+        reply: () => {
+          writePackage(dst, 'u-copy', 'U');
+          return Promise.resolve(ok({ success: true, path: dst, projectId: 'u-copy', committed: { generation: 1, lastSeq: 4 }, fallback: false }));
+        },
+      },
+      { method: 'project.snapshot', reply: snapshotReply('u-copy', 'U') },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(coreBindingState(getCurrentCoreProject()!, true).boundProject.banner?.message).toMatch(/Save As/);
+    expect(await saveCoreProjectAs(dst)).toMatchObject({ success: true });
+    const cur = getCurrentCoreProject()!;
+    expect(cur).toMatchObject({ readOnly: false, mode: 'readWrite', uuid: 'u-copy' });
+    expect(coreBindingState(cur, true).boundProject.banner).toBeNull();
+    expect(cur.notices.map((n) => n.kind)).toEqual([]);
+  });
+});
+
+describe('new, save, save as, close', () => {
+  it('newCoreProject creates <default folder>/Untitled.sasproject through project.new', async () => {
+    const folder = path.join(scratch, 'Music', 'Signals and Sorcery');
+    const target = path.join(folder, 'Untitled.sasproject');
+    h = harness([
+      stop,
+      { method: 'project.new', params: { name: 'Untitled', path: target }, reply: openReply(target) },
+      { method: 'project.snapshot', reply: snapshotReply('u-new', 'Untitled') },
+    ]);
+    expect(await newCoreProject()).toMatchObject({ success: true, projectId: `core:${target}` });
+    expect(h.library.get(target)).toMatchObject({ uuid: 'u-new', name: 'Untitled', updatedAt: null });
+  });
+
+  it('a taken name gets a numbered folder', async () => {
+    const folder = path.join(scratch, 'Music', 'Signals and Sorcery');
+    fs.mkdirSync(path.join(folder, 'Untitled.sasproject'), { recursive: true });
+    const target = path.join(folder, 'Untitled 2.sasproject');
+    h = harness([stop, { method: 'project.new', params: { name: 'Untitled', path: target }, reply: openReply(target) }, { method: 'project.snapshot', reply: snapshotReply('u-2', 'Untitled') }]);
+    expect((await newCoreProject()).projectPath).toBe(target);
+  });
+
+  it('save: project.save; SAVE_NOTHING_TO_SAVE is success; SAVE_WRITE_FAILED is reported', async () => {
+    const [picked, real] = pkg('S.sasproject', 'u-s');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-s', 'S') },
+      { method: 'project.save', params: {}, events: [committedEv], reply: saveOk },
+      { method: 'project.save', reply: ok({ success: false, errorCode: 'SAVE_NOTHING_TO_SAVE' }) },
+      { method: 'project.save', reply: ok({ success: false, errorCode: 'SAVE_WRITE_FAILED', why: 'a write failed: EROFS' }) },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(await saveCoreProject()).toMatchObject({ success: true, nothingToSave: false, filePath: real });
+    expect(await saveCoreProject()).toMatchObject({ success: true, nothingToSave: true });
+    expect(await saveCoreProject()).toMatchObject({ success: false, errorCode: 'SAVE_WRITE_FAILED' });
+  });
+
+  it('save as: the copy gets its own row, id and cloud key; the source keeps its row', async () => {
+    const [picked, real] = pkg('Src.sasproject', 'u-src', 'Src');
+    const dst = path.join(scratch, 'Copy.sasproject');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-src', 'Src') },
+      {
+        method: 'project.saveAs',
+        params: { path: dst },
+        events: [committedEv, { name: 'projectNotice', params: { kind: 'savedAs', path: dst, from: real, projectId: 'u-copy' } }],
+        reply: () => {
+          writePackage(dst, 'u-copy', 'Src');
+          return Promise.resolve(ok({ success: true, path: dst, projectId: 'u-copy', committed: { generation: 1, lastSeq: 4 }, fallback: false }));
+        },
+      },
+      { method: 'project.snapshot', reply: snapshotReply('u-copy', 'Src') },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    const before = coreBindingState(getCurrentCoreProject()!, true).boundProject.documentId;
+    expect(await saveCoreProjectAs(dst)).toEqual({ success: true, projectId: `core:${dst}`, filePath: dst });
+    expect(getCurrentCoreProject()).toMatchObject({ id: `core:${dst}`, uuid: 'u-copy', path: dst });
+    // The core's savedAs event (sent before the reply) is the reply's business, never a kept notice.
+    expect(getCurrentCoreProject()!.notices.map((n) => n.kind)).toEqual([]);
+    expect(coreBindingState(getCurrentCoreProject()!, true).boundProject.documentId).not.toBe(before);
+    expect(h.library.get(real)?.uuid).toBe('u-src');
+    expect(h.library.get(dst)?.uuid).toBe('u-copy');
+    expect(h.calls[h.calls.length - 1]).toBe(`switched:core:${dst}`);
+  });
+
+  it('S7: the quit close waits for a Save As copy in flight', async () => {
+    const [picked, real] = pkg('Src.sasproject', 'u-src', 'Src');
+    const dst = path.join(scratch, 'Slow.sasproject');
+    let finishCopy: () => void = () => undefined;
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-src', 'Src') },
+      {
+        method: 'project.saveAs',
+        reply: () =>
+          new Promise((resolve) => {
+            finishCopy = () => resolve(ok({ success: true, path: dst, projectId: 'u-slow', committed: { generation: 1, lastSeq: 4 }, fallback: false }));
+          }),
+      },
+      { method: 'project.snapshot', reply: snapshotReply('u-slow', 'Src') },
+      { method: 'project.close', reply: closeOk },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    const copying = saveCoreProjectAs(dst);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(isCoreTransitionInFlight()).toBe(true);
+    const quitting = closeCoreProject({ timeoutMs: 10_000, waitMs: 60_000 });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.engine.calls.map((c) => c.method)).not.toContain('project.close');
+    finishCopy();
+    expect(await copying).toMatchObject({ success: true });
+    expect(await quitting).toEqual({ success: true });
+    expect(h.engine.remaining()).toBe(0);
+  });
+
+  it('S7: the copy lands after the project closed: the result says where the copy is, and nothing is switched', async () => {
+    const [picked, real] = pkg('Src.sasproject', 'u-src', 'Src');
+    const dst = path.join(scratch, 'Late.sasproject');
+    let finishCopy: () => void = () => undefined;
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-src', 'Src') },
+      {
+        method: 'project.saveAs',
+        reply: () =>
+          new Promise((resolve) => {
+            finishCopy = () => resolve(ok({ success: true, path: dst, projectId: 'u-late', committed: { generation: 1, lastSeq: 4 }, fallback: false }));
+          }),
+      },
+      { method: 'project.close', reply: closeOk },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    const copying = saveCoreProjectAs(dst);
+    await new Promise((r) => setTimeout(r, 0));
+    await closeCoreProject({ waitMs: 1 });
+    finishCopy();
+    const r = await copying;
+    expect(r).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED', filePath: dst });
+    expect(h.calls.filter((c) => c === `switched:core:${dst}`)).toEqual([]);
+  });
+
+  it('save as maps SAVE_AS_EXISTS and refuses a non-.sasproject target', async () => {
+    const [picked, real] = pkg('Src.sasproject', 'u-src');
+    h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-src', 'Src') }, { method: 'project.saveAs', reply: fail('SAVE_AS_EXISTS') }]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(await saveCoreProjectAs(path.join(scratch, 'x.sas'))).toMatchObject({ errorCode: 'NOT_A_PACKAGE' });
+    expect(await saveCoreProjectAs(path.join(scratch, 'Taken.sasproject'))).toMatchObject({ error: 'A project with that name already exists there.' });
+    expect(getCurrentCoreProject()?.path).toBe(real);
+  });
+
+  it('close: project.close (with its commit event); state and binding cleared', async () => {
+    const [picked, real] = pkg('C.sasproject', 'u-c');
+    h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-c', 'C') }, { method: 'project.close', events: [committedEv], reply: closeOk }]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(await closeCoreProject()).toEqual({ success: true });
+    expect(getCurrentCoreProject()).toBeNull();
+    expect(h.bindings[h.bindings.length - 1]).toBeNull();
+    expect(await closeCoreProject()).toEqual({ success: true });
+    expect(h.engine.remaining()).toBe(0);
+  });
+
+  it('S-502: the arrangement session hook hears the open (with the adopted state) and the close', async () => {
+    const [picked, real] = pkg('A.sasproject', 'u-a');
+    h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-a', 'A') }, { method: 'project.close', events: [committedEv], reply: closeOk }]);
+    const heard: Array<[string, string | undefined]> = [];
+    h.deps.arrangementSession = (kind, state): void => {
+      heard.push([kind, state?.uuid]);
+    };
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(heard).toEqual([['opened', 'u-a']]);
+    await closeCoreProject();
+    expect(heard).toEqual([['opened', 'u-a'], ['closed', undefined]]);
+  });
+
+  it('S-502: a throwing arrangement hook never fails the open', async () => {
+    const [picked, real] = pkg('B.sasproject', 'u-b');
+    h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-b', 'B') }]);
+    h.deps.arrangementSession = (): void => {
+      throw new Error('boom');
+    };
+    await expect(openCoreProject({ kind: 'core', path: picked })).resolves.toMatchObject({ success: true });
+  });
+
+  it('S11: a close that hangs is cut at the bound, the state still clears, and no timer is left behind', async () => {
+    const [picked, real] = pkg('H.sasproject', 'u-h');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-h', 'H') },
+      { method: 'project.close', reply: () => new Promise(() => undefined) },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    jest.useFakeTimers();
+    const closing = closeCoreProject({ timeoutMs: 10_000 });
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(getCurrentCoreProject()).not.toBeNull();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await closing).toMatchObject({ success: false, error: expect.stringMatching(/10000 ms/) });
+    expect(getCurrentCoreProject()).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('the close is a barrier (doc 12 §8.1)', () => {
+  it('ENGINE_BUSY on close is reported once, never re-sent; the closing flag spans the close', async () => {
+    const [picked, real] = pkg('B.sasproject', 'u-b');
+    let closingDuring: boolean | null = null;
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-b', 'B') },
+      {
+        method: 'project.close',
+        reply: () => {
+          closingDuring = isCoreProjectClosing();
+          return Promise.resolve(fail('ENGINE_BUSY', 'draining'));
+        },
+      },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(isCoreProjectClosing()).toBe(false);
+    expect(await closeCoreProject({ timeoutMs: 10_000 })).toMatchObject({ success: false });
+    expect(closingDuring).toBe(true);
+    expect(isCoreProjectClosing()).toBe(false);
+    expect(h.engine.calls.filter((c) => c.method === 'project.close')).toHaveLength(1);
+    expect(getCurrentCoreProject()).toBeNull();
+  });
+
+  it('the client never auto-retries a lifecycle method on ENGINE_BUSY', () => {
+    for (const m of ['project.close', 'project.open', 'project.new', 'project.saveAs']) {
+      expect(AUTO_RETRIED_ENGINE_METHODS.has(m)).toBe(false);
+    }
+  });
+});
+
+describe('the library index from the session (S4, S5, S8, N2)', () => {
+  it('S-496 (D-350, supersedes S4\'s path key): the cloud join key is project.id; a copy sharing the uuid is the core\'s to re-identify', () => {
+    // Two Finder copies share a uuid until the core re-identifies one at its first read-write open (D32); the app takes
+    // the id the snapshot serves and never derives one from the path (core-project-identity.s496.test.ts covers both).
+    expect(effectiveDocumentId({ uuid: 'same' })).toBe('same');
+  });
+
+  it('S8: commit refreshes are throttled to one per window (one trailing); N2: a removed row stays removed through the close', async () => {
+    const [picked, real] = pkg('T.sasproject', 'u-t', 'T');
+    h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-t', 'T') }, { method: 'project.close', reply: closeOk }]);
+    await openCoreProject({ kind: 'core', path: picked });
+    jest.useFakeTimers();
+    writePackage(real, 'u-t', 'T renamed', '2026-11-05T12:00:05Z');
+    clock += 2_000;
+    h.engine.emit(committedEv);
+    h.engine.emit(committedEv);
+    expect(h.library.get(real)?.name).toBe('T');
+    expect(jest.getTimerCount()).toBe(1);
+    clock += COMMIT_REFRESH_MIN_INTERVAL_MS;
+    await jest.advanceTimersByTimeAsync(COMMIT_REFRESH_MIN_INTERVAL_MS);
+    expect(h.library.get(real)?.name).toBe('T renamed');
+    expect(getCurrentCoreProject()?.name).toBe('T renamed');
+    expect(removeCoreProjectFromList(real)).toEqual({ success: true });
+    writePackage(real, 'u-t', 'T again', '2026-11-05T12:10:00Z');
+    jest.useRealTimers();
+    await closeCoreProject();
+    expect(h.library.get(real)).toBeNull();
+  });
+
+  it('S5 + re-read S-E: the first list answers at once; ONE rebuild runs after it and the list is told to reload', async () => {
+    const folder = path.join(scratch, 'Music', 'Signals and Sorcery');
+    writePackage(path.join(folder, 'Copied In.sasproject'), 'u-in', 'Copied In');
+    h = harness([]);
+    const rebuild = jest.spyOn(h.library, 'rebuild');
+    expect(listCoreAwareProjects([])).toEqual([]); // no rebuild on the IPC path
+    expect(rebuild).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(rebuild).toHaveBeenCalledTimes(1);
+    expect(h.libraryChanged()).toBe(1);
+    const list = listCoreAwareProjects([]);
+    expect(list.map((e) => e.name)).toEqual(['Copied In']);
+    expect(list[0]).toMatchObject({ kind: 'core', fileExists: true, uuid: 'u-in' });
+    await new Promise((r) => setTimeout(r, 5));
+    expect(rebuild).toHaveBeenCalledTimes(1); // once per run (mutant: rebuild on every list)
+  });
+});
+
+describe('prepareLegacyOpen (D-672: every legacy open is refused)', () => {
+  it('refuses a legacy project with the doc 12 message', async () => {
+    h = harness([]);
+    await expect(prepareLegacyOpen()).resolves.toEqual({ ok: false, errorCode: 'LEGACY_REFUSED', error: REFUSE_LEGACY_IN_CORE_ONLY });
+    expect(h.engine.calls).toEqual([]);
+  });
+
+  it('D-672: with a core project open, a legacy open refuses and leaves the core project as it is', async () => {
+    const [picked, real] = pkg('L.sasproject', 'u-l');
+    h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-l', 'L') }]);
+    await openCoreProject({ kind: 'core', path: picked });
+    const before = h.calls.length;
+    await expect(prepareLegacyOpen()).resolves.toEqual({ ok: false, errorCode: 'LEGACY_REFUSED', error: REFUSE_LEGACY_IN_CORE_ONLY });
+    expect(h.calls.length).toBe(before);
+    expect(getCurrentCoreProject()?.uuid).toBe('u-l');
+    expect(h.engine.remaining()).toBe(0);
+  });
+});
+
+describe('re-read round 3 (S-A, S-B, S-D, S-G, S-H, NITs)', () => {
+  it('S-A: mid-open (before the adopt) the open counts as core: resolveBoundProject-style guards see "opening"', async () => {
+    const [picked, real] = pkg('A.sasproject', 'u-a');
+    h = harness([stop, { method: 'project.open', reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-a', 'A') }]);
+    let during: [boolean, boolean] | null = null;
+    h.onCleanup(() => {
+      during = [isCoreProjectOpenOrOpening(), getCurrentCoreProject() !== null];
+    });
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(during).toEqual([true, false]); // no project adopted yet, but the guard holds
+    expect(isCoreProjectOpenOrOpening()).toBe(true); // now open
+  });
+
+  it('S-A: a failed open clears the opening flag', async () => {
+    const [picked] = pkg('L.sasproject', 'u-l');
+    h = harness([stop, { method: 'project.open', reply: fail('PROJECT_LOCKED') }]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(isCoreProjectOpenOrOpening()).toBe(false);
+  });
+
+  it('S-D, as D-350 rules it: the cloud key is project.id from the snapshot; a documentId field is not read', async () => {
+    const [picked, real] = pkg('D.sasproject', 'u-d');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-d', 'D', { project: { id: 'u-d', name: 'D', tempo: 96, documentId: 'doc-minted-1' } }) },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    expect(coreBindingState(getCurrentCoreProject()!, true).boundProject.documentId).toBe('u-d');
+    expect(effectiveDocumentId({ uuid: 'u-d' })).toBe('u-d');
+    expect(real).toContain('D.sasproject');
+  });
+
+  it('S-G: a quit during an open stuck in project.open: bounded, and no reopen runs after it', async () => {
+    const [picked] = pkg('Q.sasproject', 'u-q');
+    let finishOpen: (r: BridgeResult<unknown>) => void = () => undefined;
+    h = harness([stop, { method: 'project.open', reply: () => new Promise((resolve) => { finishOpen = resolve; }) }]);
+    const opening = openCoreProject({ kind: 'core', path: picked });
+    await new Promise((r) => setTimeout(r, 0));
+    jest.useFakeTimers();
+    const quitting = closeCoreProjectForQuit();
+    await jest.advanceTimersByTimeAsync(CORE_QUIT_TOTAL_BOUND_MS - CORE_QUIT_CLOSE_BOUND_MS);
+    expect(await quitting).toEqual({ success: true }); // nothing adopted: nothing to close
+    jest.useRealTimers();
+    const before = h.calls.length;
+    finishOpen(fail('PROJECT_LOCKED'));
+    expect(await opening).toMatchObject({ success: false, errorCode: 'APP_QUITTING' });
+    expect(h.calls.slice(before)).toEqual([]);
+  });
+
+  it('S-G: an open that SUCCEEDS after the quit began is released on the core, never adopted', async () => {
+    const [picked, real] = pkg('Q.sasproject', 'u-q');
+    let finishOpen: (r: BridgeResult<unknown>) => void = () => undefined;
+    h = harness([
+      stop,
+      { method: 'project.open', reply: () => new Promise((resolve) => { finishOpen = resolve; }) },
+      { method: 'project.close', reply: closeOk },
+    ]);
+    const opening = openCoreProject({ kind: 'core', path: picked });
+    await new Promise((r) => setTimeout(r, 0));
+    beginCoreQuit();
+    finishOpen(openReply(real));
+    expect(await opening).toMatchObject({ success: false, errorCode: 'APP_QUITTING' });
+    expect(getCurrentCoreProject()).toBeNull();
+    expect(h.engine.remaining()).toBe(0);
+  });
+
+  it('S-H: the transition wait is bounded: a never-finishing transition does not hold the close', async () => {
+    const [picked, real] = pkg('W.sasproject', 'u-w');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-w', 'W') },
+      { method: 'project.saveAs', reply: () => new Promise(() => undefined) },
+      { method: 'project.close', reply: closeOk },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    void saveCoreProjectAs(path.join(scratch, 'Never.sasproject'));
+    await new Promise((r) => setTimeout(r, 0));
+    jest.useFakeTimers();
+    const closing = closeCoreProject({ timeoutMs: 10_000, waitMs: 5_000 });
+    await jest.advanceTimersByTimeAsync(4_999);
+    expect(h.engine.calls.map((c) => c.method)).not.toContain('project.close');
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await closing).toEqual({ success: true });
+  });
+
+  it('S-H: coreQuitDeps counts a transition in flight as core', async () => {
+    const [picked] = pkg('T.sasproject', 'u-t');
+    let finish: (r: BridgeResult<unknown>) => void = () => undefined;
+    h = harness([stop, { method: 'project.open', reply: () => new Promise((resolve) => { finish = resolve; }) }]);
+    expect(coreQuitDeps().isCoreProject()).toBe(false);
+    const opening = openCoreProject({ kind: 'core', path: picked });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(coreQuitDeps().isCoreProject()).toBe(true);
+    finish(fail('PROJECT_LOCKED'));
+    await opening;
+    expect(coreQuitDeps().isCoreProject()).toBe(false);
+  });
+
+  it('S-H: ~/Documents with iCloud off is allowed; a torn package with only manifest.prev.json passes the check', async () => {
+    const docs = path.join(scratch, 'home', 'Documents', 'D.sasproject');
+    writePackage(docs, 'u-d', 'D');
+    const torn = path.join(scratch, 'Torn.sasproject');
+    writePackage(torn, 'u-t', 'T');
+    fs.renameSync(path.join(torn, 'manifest.json'), path.join(torn, 'manifest.prev.json'));
+    h = harness([]);
+    expect(preflightOpenTarget(docs, path.join(scratch, 'home'))).toEqual({ ok: true });
+    expect(preflightOpenTarget(torn, path.join(scratch, 'home'))).toEqual({ ok: true });
+  });
+
+  it('N3: core to core, B answers ENGINE_BUSY while the close drains: waited out once, then B opens', async () => {
+    const [a, ra] = pkg('A.sasproject', 'u-a');
+    const [b, rb] = pkg('B.sasproject', 'u-b');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(ra) },
+      { method: 'project.snapshot', reply: snapshotReply('u-a', 'A') },
+      stop,
+      { method: 'project.close', reply: closeOk },
+      { method: 'project.open', params: { path: b }, reply: fail('ENGINE_BUSY', 'closing; retry') },
+      { method: 'project.open', params: { path: b }, reply: openReply(rb) },
+      { method: 'project.snapshot', reply: snapshotReply('u-b', 'B') },
+    ]);
+    await openCoreProject({ kind: 'core', path: a });
+    jest.useFakeTimers();
+    const opening = openCoreProject({ kind: 'core', path: b });
+    await jest.advanceTimersByTimeAsync(CORE_SWITCH_DRAIN_MS);
+    expect(await opening).toMatchObject({ success: true });
+    expect(h.engine.remaining()).toBe(0);
+  });
+
+  it('S3 r3 N-3: an unknown document mode (a newer core) opens READ-ONLY with its reason, as the read model does', async () => {
+    const [picked, real] = pkg('F.sasproject', 'u-f');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real, { mode: 'futureMode' }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-f', 'F', { mode: 'futureMode', readOnly: null }) },
+    ]);
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await openCoreProject({ kind: 'core', path: picked })).toMatchObject({ success: true, readOnly: true });
+    expect(getCurrentCoreProject()).toMatchObject({ mode: 'readOnly', readOnly: true, readOnlyWhy: "unknown document mode 'futureMode'" });
+    expect(await saveCoreProject()).toMatchObject({ success: false, errorCode: 'READ_ONLY' });
+    warn.mockRestore();
+  });
+});
+
+describe('S-516: the open\'s N-c notices, the deck copies kept as scenes, and the set-aside edits', () => {
+  it('toasts the missing file once (its setAside folded in), names a kept deck copy, and counts trash/ (read-only)', async () => {
+    const { readCoreSetAside } = await import('../core-trash');
+    const [picked, real] = pkg('Song.sasproject', 'u-1', 'Song');
+    // One set-aside tail (counted) and one GC-trashed blob (not counted: it ages out on its own).
+    fs.mkdirSync(path.join(real, 'trash'));
+    fs.writeFileSync(path.join(real, 'trash', 'intents.jsonl.tail-5-9.1762500000'), 'x'.repeat(2048));
+    fs.writeFileSync(path.join(real, 'trash', 'audio%2Fab.wav.1762500000'), 'y'.repeat(4096));
+    const notices = [
+      { kind: 'setAside', seq: 5, saved: 'trash/intents.jsonl.tail-5-9.1762500000', why: 'a file the document names is missing on disk', skipped: [5, 7] },
+      { kind: 'audioSourceMissing', ref: 'audio/Kick Loop.wav', seq: 5, skipped: [{ seq: 5, why: 'names the missing file' }, { seq: 7, why: 'shares the track\'s clip list' }], saved: 'trash/intents.jsonl.tail-5-9.1762500000' },
+      { kind: 'deckClonesConverted', sceneIds: ['scene-1'], why: 'an arrangement references them: kept as user scenes' },
+    ];
+    h = harness([
+      stop,
+      { method: 'project.open', params: { path: picked }, reply: openReply(real, { notices }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-1', 'Song') },
+    ]);
+    h.deps.readSetAside = readCoreSetAside;
+    h.deps.sceneName = (id: string): string | null => (id === 'scene-1' ? 'perf_Verse' : null);
+    const r = await openCoreProject({ kind: 'core', path: picked });
+    expect(r.success).toBe(true);
+    expect(h.toasts.map((t) => t.title)).toEqual(['Audio file missing', 'Deck copy kept as a scene']);
+    expect(h.toasts[0].message).toBe(
+      "An audio file this project uses is missing on disk (Kick Loop.wav), so 2 edits that use it were set aside. They are kept in the project's trash until you empty it."
+    );
+    expect(h.toasts[1].message).toBe('"Verse (deck)" was kept as a scene because an arrangement uses it.');
+    const cur = getCurrentCoreProject();
+    expect(cur?.notices.find((n) => n.kind === 'deckClonesConverted')?.names).toEqual(['Verse (deck)']);
+    expect(cur?.setAside).toEqual({ files: 1, bytes: 2048, canEmpty: true });
+    const b = coreBindingState(cur as NonNullable<typeof cur>, true);
+    expect(b.boundProject.setAside).toEqual({
+      files: 1,
+      bytes: 2048,
+      canEmpty: true,
+      text: "1 set of set-aside edits is kept in this project's trash (2 KB) until you empty it.",
+    });
+    // A later notice (a clone retired while an arrangement uses it) is named from the held document too.
+    h.engine.emit({ name: 'projectNotice', params: { kind: 'deckClonesConverted', sceneIds: ['scene-1'], why: 'x' } });
+    expect(h.toasts[h.toasts.length - 1].message).toBe('"Verse (deck)" was kept as a scene because an arrangement uses it.');
+  });
+
+  it('nothing set aside: the binding state shows none; a checkpointFailed open is read-only with its own banner', async () => {
+    const { readCoreSetAside } = await import('../core-trash');
+    const [picked, real] = pkg('Song.sasproject', 'u-1', 'Song');
+    h = harness([
+      stop,
+      {
+        method: 'project.open',
+        params: { path: picked },
+        reply: openReply(real, { mode: 'readOnly', notices: [{ kind: 'checkpointFailed', why: 'disk full' }] }),
+      },
+      { method: 'project.snapshot', reply: snapshotReply('u-1', 'Song', { mode: 'readOnly', readOnly: 'checkpointFailed' }) },
+    ]);
+    h.deps.readSetAside = readCoreSetAside;
+    expect((await openCoreProject({ kind: 'core', path: picked })).readOnly).toBe(true);
+    const cur = getCurrentCoreProject() as NonNullable<ReturnType<typeof getCurrentCoreProject>>;
+    expect(cur.setAside).toBeNull();
+    const b = coreBindingState(cur, true);
+    expect(b.boundProject.setAside).toBeNull();
+    expect(b.boundProject.banner?.message).toMatch(/could not be updated to set them aside: a write failed \(disk full\)\. It opened read-only/);
+    expect(h.toasts.map((t) => t.title)).toEqual(['Opened read-only']);
+  });
+});
+
+
+describe('Trial 1: a New gets its default scene (seedNewProject)', () => {
+  const folder = (): string => path.join(scratch, 'Music', 'Signals and Sorcery');
+  const newSteps = (target: string): Step[] => [
+    stop,
+    { method: 'project.new', params: { name: 'Untitled', path: target }, reply: openReply(target) },
+    { method: 'project.snapshot', reply: snapshotReply('u-new', 'Untitled') },
+  ];
+
+  it('after the open is adopted (projectLoaded, switched), before newCoreProject returns', async () => {
+    const target = path.join(folder(), 'Untitled.sasproject');
+    h = harness(newSteps(target));
+    let seededWith: string | undefined;
+    h.deps.seedNewProject = async (): Promise<void> => {
+      h.calls.push('seed');
+      seededWith = getCurrentCoreProject()?.id;
+    };
+    expect(await newCoreProject()).toMatchObject({ success: true, projectId: `core:${target}` });
+    expect(h.calls.slice(-3)).toEqual(['projectLoaded', `switched:core:${target}`, 'seed']);
+    expect(seededWith).toBe(`core:${target}`);
+  });
+
+  it('a throwing seed never fails the New', async () => {
+    const target = path.join(folder(), 'Untitled.sasproject');
+    h = harness(newSteps(target));
+    h.deps.seedNewProject = async (): Promise<void> => {
+      throw new Error('lane broken');
+    };
+    expect(await newCoreProject()).toMatchObject({ success: true, projectId: `core:${target}` });
+  });
+
+  it('a refused New is not seeded; an open of an existing package is never seeded', async () => {
+    const target = path.join(folder(), 'Untitled.sasproject');
+    h = harness([stop, { method: 'project.new', params: { name: 'Untitled', path: target }, reply: fail('PROJECT_LOCKED') }]);
+    let seeds = 0;
+    h.deps.seedNewProject = async (): Promise<void> => {
+      seeds++;
+    };
+    expect((await newCoreProject()).success).toBe(false);
+    h.library.close();
+    _resetCoreProjectSessionForTests();
+    const [picked, real] = pkg('Song.sasproject', 'u-1', 'Song');
+    h = harness([stop, { method: 'project.open', params: { path: picked }, reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-1', 'Song') }]);
+    h.deps.seedNewProject = async (): Promise<void> => {
+      seeds++;
+    };
+    expect((await openCoreProject({ kind: 'core', path: picked })).success).toBe(true);
+    expect(seeds).toBe(0);
+  });
+});
+
+describe('Trial 1 r3: the deck session announce after an open (D-392)', () => {
+  it('an interactive open announces the decks once, after projectLoaded; a throwing announce never fails the open', async () => {
+    const [picked, real] = pkg('Song.sasproject', 'u-1', 'Song');
+    h = harness([stop, { method: 'project.open', params: { path: picked }, reply: openReply(real) }, { method: 'project.snapshot', reply: snapshotReply('u-1', 'Song') }]);
+    h.deps.announceDeckSession = (): void => {
+      h.calls.push('announceDecks');
+      throw new Error('no window');
+    };
+    expect((await openCoreProject({ kind: 'core', path: picked })).success).toBe(true);
+    const i = h.calls.indexOf('projectLoaded');
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(h.calls[i + 1]).toBe('announceDecks');
+  });
+});
+
+describe('#606: the unsaved-changes dot after an explicit Save / Save As (D-872)', () => {
+  const edit = (): void => handleDomainEvent({ type: 'track:mute-changed', payload: {} as never });
+  const opened = (real: string): Step[] => [
+    stop,
+    { method: 'project.open', reply: openReply(real) },
+    { method: 'project.snapshot', reply: snapshotReply('u-d', 'D') },
+  ];
+
+  beforeEach(() => __resetDocumentDirtyForTesting());
+  afterEach(() => __resetDocumentDirtyForTesting());
+
+  it('(a)(b) a successful Save clears the dot (also "nothing to save"), and a later edit lights it again', async () => {
+    const [picked, real] = pkg('D.sasproject', 'u-d', 'D');
+    h = harness([
+      ...opened(real),
+      { method: 'project.save', events: [committedEv], reply: saveOk },
+      { method: 'project.save', reply: ok({ success: false, errorCode: 'SAVE_NOTHING_TO_SAVE' }) },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    edit();
+    expect(isDocumentDirty()).toBe(true);
+    expect(await saveCoreProject()).toMatchObject({ success: true, nothingToSave: false });
+    expect(isDocumentDirty()).toBe(false);
+    edit();
+    expect(isDocumentDirty()).toBe(true);
+    expect(await saveCoreProject()).toMatchObject({ success: true, nothingToSave: true });
+    expect(isDocumentDirty()).toBe(false);
+  });
+
+  it('(c) a failed or refused Save leaves the dot lit', async () => {
+    const [picked, real] = pkg('D.sasproject', 'u-d', 'D');
+    h = harness([
+      ...opened(real),
+      { method: 'project.save', reply: ok({ success: false, errorCode: 'SAVE_WRITE_FAILED', why: 'a write failed: EROFS' }) },
+      { method: 'project.save', reply: ok({ success: false, errorCode: 'SAVE_WRITE_FAILED', why: 'commit refused', refused: true, code: 'BLOB_MISSING' }) },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    edit();
+    expect(await saveCoreProject()).toMatchObject({ success: false, errorCode: 'SAVE_WRITE_FAILED' });
+    expect(isDocumentDirty()).toBe(true);
+    expect(await saveCoreProject()).toMatchObject({ success: false, refused: true });
+    expect(isDocumentDirty()).toBe(true);
+  });
+
+  it('(c) an edit that lands while the Save runs keeps the dot lit (the commit may not hold it)', async () => {
+    const [picked, real] = pkg('D.sasproject', 'u-d', 'D');
+    h = harness([
+      ...opened(real),
+      {
+        method: 'project.save',
+        reply: () => {
+          edit();
+          return Promise.resolve(saveOk);
+        },
+      },
+      { method: 'project.save', reply: saveOk },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    edit();
+    expect(await saveCoreProject()).toMatchObject({ success: true });
+    expect(isDocumentDirty()).toBe(true);
+    // The next Save holds it: clean.
+    expect(await saveCoreProject()).toMatchObject({ success: true });
+    expect(isDocumentDirty()).toBe(false);
+  });
+
+  it('(a)(c) Save As: the copy starts clean (project:switched); a failed Save As leaves the dot lit', async () => {
+    const [picked, real] = pkg('D.sasproject', 'u-d', 'D');
+    const dst = path.join(scratch, 'Copy.sasproject');
+    h = harness([
+      ...opened(real),
+      { method: 'project.saveAs', params: { path: path.join(scratch, 'Taken.sasproject') }, reply: fail('SAVE_AS_EXISTS') },
+      {
+        method: 'project.saveAs',
+        params: { path: dst },
+        events: [committedEv],
+        reply: () => {
+          writePackage(dst, 'u-copy', 'D');
+          return Promise.resolve(ok({ success: true, path: dst, projectId: 'u-copy', committed: { generation: 1, lastSeq: 4 }, fallback: false }));
+        },
+      },
+      { method: 'project.snapshot', reply: snapshotReply('u-copy', 'D') },
+    ]);
+    // The real emitSwitched puts project:switched on the bus; the dirty service resets on it.
+    h.deps.emitSwitched = (id) => handleDomainEvent({ type: 'project:switched', payload: { projectId: id } as never });
+    await openCoreProject({ kind: 'core', path: picked });
+    edit();
+    expect(await saveCoreProjectAs(path.join(scratch, 'Taken.sasproject'))).toMatchObject({ success: false });
+    expect(isDocumentDirty()).toBe(true);
+    expect(await saveCoreProjectAs(dst)).toMatchObject({ success: true });
+    expect(isDocumentDirty()).toBe(false);
+    edit();
+    expect(isDocumentDirty()).toBe(true);
+  });
+});

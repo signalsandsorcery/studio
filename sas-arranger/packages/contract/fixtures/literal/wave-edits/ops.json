@@ -1,0 +1,151 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-wave-edits",
+    "projectId": "proj-literal",
+    "name": "wave-edits"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-wave-edits:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-wave-edits:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-wave-edits:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-wave-edits:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-wave-edits:v1",
+    "lengthBars": 8
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-wave-edits:v1",
+    "trackId": "t_a_kick",
+    "fadeInBeats": 4,
+    "fadeInCurve": "linear"
+  },
+  {
+    "op": "set_layer_gain_envelope",
+    "variantId": "arr-wave-edits:v1",
+    "trackId": "t_a_bass",
+    "points": [
+      {
+        "beat": 12,
+        "db": 0
+      },
+      {
+        "beat": 20,
+        "db": -12
+      },
+      {
+        "beat": 26,
+        "db": -3
+      }
+    ]
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-wave-edits:v1",
+    "trackId": "t_a_bass",
+    "fadeOutBeats": 8,
+    "fadeOutCurve": "sCurve"
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-wave-edits:v1",
+    "trackId": "t_a_bass",
+    "treatment": {
+      "id": "st2",
+      "type": "stutter",
+      "bar": 4
+    }
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-wave-edits:v1",
+    "trackId": "t_a_bass",
+    "treatment": {
+      "id": "hp1",
+      "type": "hp_sweep",
+      "bar": 5,
+      "params": {
+        "bars": 2
+      }
+    }
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-wave-edits:v1",
+    "trackId": "t_a_pad",
+    "fadeInBeats": 8
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-wave-edits:v1",
+    "trackId": "t_a_pad",
+    "treatment": {
+      "id": "st1",
+      "type": "stutter",
+      "bar": 3
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-wave-edits:v2",
+    "trackId": "t_a_kick",
+    "play": {
+      "mask": "11110000"
+    }
+  },
+  {
+    "op": "set_layer_gain_envelope",
+    "variantId": "arr-wave-edits:v2",
+    "trackId": "t_a_kick",
+    "points": [
+      {
+        "beat": 0,
+        "db": -6
+      },
+      {
+        "beat": 16,
+        "db": 0
+      }
+    ]
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-wave-edits:v2",
+    "trackId": "t_a_kick",
+    "fadeOutBeats": 4,
+    "fadeOutCurve": "exponential"
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-wave-edits:v2",
+    "trackId": "t_b_lead",
+    "fadeOutBeats": 8,
+    "fadeOutCurve": "exponential"
+  },
+  {
+    "op": "set_layer_fade",
+    "variantId": "arr-wave-edits:v2",
+    "trackId": "t_b_chords",
+    "fadeInBeats": 4,
+    "fadeInCurve": "sCurve"
+  }
+]

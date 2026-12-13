@@ -1,0 +1,451 @@
+/**
+ * Project Selector Component
+ *
+ * Displays when SAS needs to select a project:
+ * - Shows list of previously opened projects
+ * - Allows opening the current audio engine project
+ * - Supports removing projects from the list
+ *
+ * Migration 011: Project Selector feature
+ */
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { useBinding } from '../contexts/BindingContext';
+import { SamplePacksDialog } from './SamplePacksDialog';
+
+/**
+ * Project info from the list API
+ */
+interface SavedProject {
+  id: string;
+  name: string;
+  /** The project file's path, as binding:listProjects sends it (the legacy column was renamed by migration 020). */
+  boundProjectPath?: string;
+  updatedAt: string;
+  fileExists: boolean;
+  /** S-483 (doc 12 §2.5): set when the engine flag is on; absent otherwise (today's list). */
+  kind?: 'legacy' | 'core';
+  /** S-483: false when this mode cannot open it (a legacy project under core-only). */
+  openable?: boolean;
+  refusal?: string;
+  /** S-483: the "Legacy engine" chip and its tooltip, on refused legacy rows only (S-906: core rows carry none). */
+  engineLabel?: string;
+  engineTooltip?: string;
+  /** S-483 (red team N9): another listed package holds the same id (a Finder copy, a save-as left behind). */
+  duplicateUuid?: boolean;
+}
+
+/**
+ * Format a date as relative time (e.g., "2 days ago")
+ */
+function formatRelativeDate(dateString: string): string {
+  const date = new Date(dateString);
+  const now = new Date();
+  const diffMs = now.getTime() - date.getTime();
+  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+
+  // Handle invalid or future dates
+  if (isNaN(diffMs) || diffDays < 0) {
+    return 'recently';
+  }
+
+  if (diffDays === 0) {
+    const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
+    if (diffHours === 0) {
+      const diffMins = Math.floor(diffMs / (1000 * 60));
+      return diffMins <= 1 ? 'just now' : `${diffMins} mins ago`;
+    }
+    return diffHours === 1 ? '1 hour ago' : `${diffHours} hours ago`;
+  }
+  if (diffDays === 1) return 'yesterday';
+  if (diffDays < 7) return `${diffDays} days ago`;
+  if (diffDays < 30) {
+    const weeks = Math.floor(diffDays / 7);
+    return weeks === 1 ? '1 week ago' : `${weeks} weeks ago`;
+  }
+  if (diffDays < 365) {
+    const months = Math.floor(diffDays / 30);
+    return months === 1 ? '1 month ago' : `${months} months ago`;
+  }
+  const years = Math.floor(diffDays / 365);
+  return years === 1 ? '1 year ago' : `${years} years ago`;
+}
+
+/**
+ * Get display name from project path
+ */
+function getDisplayName(name: string, path?: string): string {
+  const projectExtension = /\.(rpp|sas|sasproj|sasproject|tracktionedit)$/i;
+  if (name && name !== 'Unknown' && name !== 'Untitled Project') {
+    // Strip any file extensions from the name
+    return name.replace(projectExtension, '');
+  }
+  // Extract the filename from the path; with no path (or none usable) the row still shows a clear name.
+  const parts = (path ?? '').split(/[/\\]/);
+  const filename = parts[parts.length - 1];
+  if (!filename) return name || 'Untitled Project';
+  return filename.replace(projectExtension, '');
+}
+
+interface ProjectSelectorProps {
+  /** Callback when a project is successfully opened */
+  onProjectBound?: () => void;
+  /** Callback when user cancels (only shown when this prop is provided) */
+  onCancel?: () => void;
+  /** Callback when a project is switched - receives project ID for immediate track loading */
+  onProjectSwitched?: (projectId: string) => void;
+  /** Mode: 'switch' hides open current option, 'bind' shows Save & Open button */
+  mode?: 'switch' | 'bind';
+}
+
+/**
+ * Project Selector Component
+ *
+ * Shows when the app needs the user to select or bind a project.
+ */
+export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, mode }: ProjectSelectorProps): React.ReactElement {
+  const [projects, setProjects] = useState<SavedProject[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
+  const [removingProjectId, setRemovingProjectId] = useState<string | null>(null);
+  const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const [isOpeningFromDisk, setIsOpeningFromDisk] = useState(false);
+
+  // ONE project transition at a time. While an open (row click / from disk) or
+  // a create is in flight, EVERY row, the remove buttons, both action buttons
+  // and Cancel are disabled — previously only the clicked row was, so a second
+  // open mid-load interleaved with (and overwrote) the first (2026-08-30). The
+  // main process refuses a concurrent request as well (project-transition-
+  // guard); this keeps the user from ever sending one.
+  const isTransitioning = openingProjectId !== null || isOpeningFromDisk || isCreatingNew;
+
+  const { boundProject, refreshState } = useBinding();
+
+  // Determine if we're in "switch mode" (switching between projects)
+  // vs "bind mode" (binding to current project)
+  const isSwitchMode = mode === 'switch';
+
+  /**
+   * Load the list of previously bound projects
+   */
+  const loadProjects = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
+      const result = await window.electronAPI.binding.listProjects();
+
+      if (result.success) {
+        setProjects(result.projects || []);
+      } else {
+        setError(result.error || 'Failed to load projects');
+      }
+    } catch (err) {
+      console.error('[ProjectSelector] Error loading projects:', err);
+      setError(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // Load projects on mount
+  useEffect(() => {
+    loadProjects();
+  }, [loadProjects]);
+
+  // S-483 (re-read S-E): a background rebuild of the core library index found new or changed packages.
+  useEffect(() => {
+    const off = window.electronAPI.binding.onLibraryChanged?.(() => {
+      void loadProjects();
+    });
+    return () => off?.();
+  }, [loadProjects]);
+
+  /**
+   * Handle opening a saved project
+   */
+  const handleOpenProject = async (projectId: string): Promise<void> => {
+    try {
+      setOpeningProjectId(projectId);
+      setError(null);
+
+      const result = await window.electronAPI.binding.openProject(projectId);
+
+      if (result.success) {
+        // Immediately refresh BindingContext so UI shows correct project name
+        await refreshState();
+
+        // Project switch successful - trigger immediate track loading
+        if (result.projectId) {
+          onProjectSwitched?.(result.projectId);
+        }
+        // Notify parent that project is bound
+        onProjectBound?.();
+      } else if (result.cancelled) {
+        // User cancelled the unsaved-changes prompt — keep the current project.
+      } else {
+        setError(result.error || 'Failed to open project');
+        if (result.projectNotFound) {
+          // Refresh the list to update file existence status
+          loadProjects();
+        }
+      }
+    } catch (err) {
+      console.error('[ProjectSelector] Error opening project:', err);
+      setError(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setOpeningProjectId(null);
+    }
+  };
+
+  /**
+   * Handle opening a project from a .sasproj file anywhere on disk.
+   *
+   * Surfaces the same capability as the in-workstation "Open…" menu item
+   * (⌘O): window.electronAPI.binding.openProjectFile() pops a native file
+   * picker, then either switches to a project this machine already knows
+   * (matched by document id) or imports it fresh — no duplicates. Lets the
+   * user reach a .sasproj that isn't in the recent list (a file from a
+   * collaborator, an external drive, or another machine) without having to
+   * enter the workstation first.
+   */
+  const handleOpenFromDisk = async (): Promise<void> => {
+    try {
+      setIsOpeningFromDisk(true);
+      setError(null);
+
+      const result = await window.electronAPI.binding.openProjectFile();
+
+      if (result.success) {
+        // Immediately refresh BindingContext so UI shows the correct name
+        await refreshState();
+
+        if (result.projectId) {
+          onProjectSwitched?.(result.projectId);
+        }
+        onProjectBound?.();
+      } else if (result.error && result.error !== 'Open cancelled') {
+        // 'Open cancelled' = user dismissed the native dialog — not an error.
+        setError(result.error);
+      }
+    } catch (err) {
+      console.error('[ProjectSelector] Error opening project from disk:', err);
+      setError(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setIsOpeningFromDisk(false);
+    }
+  };
+
+  /**
+   * Handle removing a project from the list
+   */
+  const handleRemoveProject = async (projectId: string, event: React.MouseEvent): Promise<void> => {
+    event.stopPropagation(); // Don't trigger row click
+
+    try {
+      setRemovingProjectId(projectId);
+      setError(null);
+
+      const result = await window.electronAPI.binding.removeProject(projectId);
+
+      if (result.success) {
+        // Refresh the list
+        loadProjects();
+      } else {
+        setError(result.error || 'Failed to remove project');
+      }
+    } catch (err) {
+      console.error('[ProjectSelector] Error removing project:', err);
+      setError(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
+      setRemovingProjectId(null);
+    }
+  };
+
+  /**
+   * Handle creating a new project
+   * Creates and opens a new-engine project (the core makes its package)
+   */
+  const handleNewProject = async (): Promise<void> => {
+    try {
+      setIsCreatingNew(true);
+      setError(null);
+
+      // Step 1: Create new project (S-880 P10b: every New is a core package)
+      const result = await window.electronAPI.binding.newProject();
+
+      if (!result.success) {
+        setError(result.error || 'Failed to create new project');
+        setIsCreatingNew(false);
+        return;
+      }
+
+      // S-483 (doc 12 §2.2 New): a core project is created and opened by the engine core, in its own package
+      // folder. There is no internal engine file to bind and no Save As to prompt.
+      if (result.kind === 'core' && result.projectId) {
+        setIsCreatingNew(false);
+        await refreshState();
+        onProjectSwitched?.(result.projectId);
+        onProjectBound?.();
+        return;
+      }
+
+      // S-591C: every New is a new-engine project (S-880 P10b); there is no legacy project to bind.
+      setError('The new project could not be opened.');
+      setIsCreatingNew(false);
+    } catch (err) {
+      console.error('[ProjectSelector] Error creating new project:', err);
+      setError(err instanceof Error ? err.message : 'Unknown error');
+      setIsCreatingNew(false);
+    }
+  };
+
+  // Filter out the currently bound project when in switch mode
+  const currentProjectId = boundProject?.projectId;
+  const filteredProjects = isSwitchMode && currentProjectId
+    ? projects.filter(p => p.id !== currentProjectId)
+    : projects;
+  const hasProjects = filteredProjects.length > 0;
+
+  return (
+    <div className="project-selector" aria-busy={isTransitioning}>
+      <div className="project-selector-header">
+        <h2>{isSwitchMode ? 'Switch Project' : 'Select a Project'}</h2>
+        <p className="project-selector-message">
+          {isSwitchMode
+            ? 'Select a different project to open.'
+            : 'Select a project to open or create a new one.'}
+        </p>
+      </div>
+
+      {error && (
+        <div className="project-selector-error">
+          {error}
+        </div>
+      )}
+
+      {/* Divider - only show when has projects */}
+      {hasProjects && (
+        <div className="project-selector-divider">
+          <span>Load Existing Project</span>
+        </div>
+      )}
+
+      {/* Project List */}
+      {isLoading ? (
+        <div className="project-selector-loading">
+          Loading projects...
+        </div>
+      ) : hasProjects ? (
+        <div className="project-selector-list">
+          {filteredProjects.map((project) => {
+            const displayName = getDisplayName(project.name, project.boundProjectPath);
+            const isOpening = openingProjectId === project.id;
+            const isRemoving = removingProjectId === project.id;
+            const isRefused = project.openable === false;
+            const isDisabled = !project.fileExists || isTransitioning || isRemoving || isRefused;
+
+            return (
+              <div
+                key={project.id}
+                className={`project-selector-row ${isDisabled && !isOpening ? 'disabled' : ''}`}
+              >
+                <button
+                  className="project-selector-row-btn"
+                  onClick={() => handleOpenProject(project.id)}
+                  disabled={isDisabled}
+                  title={isRefused ? project.refusal : project.boundProjectPath}
+                >
+                  <span className="project-icon">📁</span>
+                  <span className="project-name">{displayName}</span>
+                  {project.kind === 'legacy' && project.engineLabel && (
+                    <span
+                      className="project-engine-chip text-[10px] text-sas-muted border border-sas-border rounded-sm px-1 ml-1"
+                      title={project.engineTooltip}
+                    >
+                      {project.engineLabel}
+                    </span>
+                  )}
+                  {project.duplicateUuid && (
+                    <span
+                      className="project-duplicate-chip text-[10px] text-amber-400 border border-sas-border rounded-sm px-1 ml-1"
+                      title="Another project folder in this list is a copy of this one (same project id). Changes in one do not reach the other."
+                    >
+                      Copy
+                    </span>
+                  )}
+                  <span className="project-date">{formatRelativeDate(project.updatedAt)}</span>
+                  {!project.fileExists && (
+                    <span className="project-missing">(File missing)</span>
+                  )}
+                  {isOpening && (
+                    <span className="project-loading">Opening...</span>
+                  )}
+                </button>
+                <button
+                  className="project-selector-remove-btn"
+                  onClick={(e) => handleRemoveProject(project.id, e)}
+                  disabled={isRemoving || isTransitioning}
+                  title="Remove from list"
+                >
+                  {isRemoving ? '...' : '×'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : isSwitchMode ? (
+        <div className="project-selector-empty">
+          <p>No other projects available.</p>
+          <p>Create a new project to add more.</p>
+        </div>
+      ) : !boundProject ? (
+        <div className="project-selector-empty">
+          <p>No saved projects found.</p>
+          <p>Create a new project to get started.</p>
+        </div>
+      ) : null}
+
+
+      {/* Action buttons — Open from Disk + New Project, stacked vertically.
+          Open from Disk shows in both bind and switch modes; New Project is
+          hidden in switch mode (you're already in a project). */}
+      <div className="project-selector-actions">
+        <button
+          className="sas-btn-secondary project-selector-action-btn"
+          onClick={handleOpenFromDisk}
+          disabled={isTransitioning}
+          title="Open a .sasproj file from your computer"
+        >
+          {isOpeningFromDisk ? 'Opening…' : '📂 Open from Disk…'}
+        </button>
+
+        {!isSwitchMode && (
+          <button
+            className="sas-btn-secondary project-selector-action-btn"
+            onClick={() => handleNewProject()}
+            disabled={isTransitioning}
+          >
+            {isCreatingNew ? 'Creating...' : '+ New Project'}
+          </button>
+        )}
+        <SamplePacksDialog disabled={isTransitioning} />
+      </div>
+
+      {/* Cancel button - only shown when opened manually (onCancel provided) */}
+      {onCancel && (
+        <div className="project-selector-footer">
+          <button
+            className="sas-btn-secondary"
+            onClick={onCancel}
+            disabled={isTransitioning}
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default ProjectSelector;

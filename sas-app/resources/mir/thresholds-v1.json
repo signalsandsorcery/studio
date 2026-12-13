@@ -1,0 +1,52 @@
+{
+  "version": "thresholds-v1",
+  "about": "S-389 (Chat-to-DAW M0): every tolerance and threshold the outcome verifier and the measurements use. No such number lives in code. Every leaf is {value, basis, provenance}; basis is mirrors_code (the number an existing code constant already uses, cited sas-app/<file>:<line>; a test checks every cited line still holds the value), spec (a published standard), design (the Chat-to-DAW design, README appendix B) or provisional (uncalibrated: the M1 calibration report replaces it). An outcome evidence item reaches a leaf as ref \"thresholds-v1:<dotted path>\".",
+  "clipping": {
+    "max_pre_trim_peak_db": {
+      "value": -0.1,
+      "basis": "mirrors_code",
+      "provenance": "sas-app/src/main/tools/audition-tools.ts:80 CLIPPING_PEAK_DB (sas_audition's clipping verdict: sample peak above this dBFS reads as clipping); the design pins the same number for the honest mix: README appendix B \"clipping = pre-trim peak > -0.1\". Judged against the engine's TRUE pre-trim float peak of eval/mix-honest-v1."
+    }
+  },
+  "silence": {
+    "max_peak_db": {
+      "value": -90,
+      "basis": "mirrors_code",
+      "provenance": "sas-app/src/main/services/anchor-mix-service.ts:186 SILENT_PEAK_DB (a render at or below this peak is silence, not a level); the removed arranger stem-silence / push-service rules (S-591C) used the same -90 dBFS."
+    }
+  },
+  "tolerances": {
+    "tempo-1": {
+      "bpm": {
+        "abs": {
+          "value": 1.5,
+          "basis": "mirrors_code",
+          "provenance": "sas-app/src/main/tools/audition-tools.ts:39 BPM_TOLERANCE (sas_audition's |measured - contract| BPM tolerance: analysis quantisation plus engine rounding)."
+        },
+        "multiples": {
+          "value": [1, 2, 0.5],
+          "basis": "mirrors_code",
+          "provenance": "sas-app/src/main/tools/audition-tools.ts:64 (sas_audition tries the 1x / 2x / 0.5x interpretation: the flux+comb detector locks onto half / double time, which is not a tempo error)."
+        }
+      }
+    },
+    "lufs-1": {
+      "integratedLufs": {
+        "abs": {
+          "value": 1.0,
+          "basis": "provisional",
+          "provenance": "provisional, uncalibrated: M1 calibration report. Chosen as EBU R 128's +/-1.0 LU tolerance for programmes where exact normalisation is not achievable; not yet measured against the render noise floor of nondeterministic plugins (README appendix B: thresholds >= 3 sigma)."
+        }
+      }
+    }
+  },
+  "confidence": {
+    "key-1": {
+      "min": {
+        "value": 0.4,
+        "basis": "mirrors_code",
+        "provenance": "sas-app/src/main/services/audio-feature-service.ts:251-252 (KeyEstimate.confidence doc: \"Treat values < ~0.4 as \\\"unknown\\\" rather than acting on them\"). The verifier's default min_confidence for key-1 evidence when a clause sets none (key-1 confidence = the Pearson correlation, clamped to [0, 1])."
+      }
+    }
+  }
+}

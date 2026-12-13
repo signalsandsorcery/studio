@@ -1,0 +1,241 @@
+{
+  "format": "sas-goal-trace",
+  "version": 1,
+  "goal": "quiet-pad-d-minor-no-drums",
+  "source": "hand-written",
+  "note": "Hand-written (S-393): a quiet 8-bar D minor pad, no drum roles, LLM-free.",
+  "turns": 6,
+  "calls": [
+    {
+      "step": 1,
+      "turn": 1,
+      "tool": "goal_current",
+      "params": {
+        "brief": true
+      },
+      "note": "read the goal and its outcome"
+    },
+    {
+      "step": 2,
+      "turn": 2,
+      "tool": "scene_create",
+      "params": {
+        "name": "Pad Bed",
+        "barLength": 8
+      },
+      "bind": {
+        "sceneId": "changes.sceneId"
+      }
+    },
+    {
+      "step": 3,
+      "turn": 2,
+      "tool": "scene_activate",
+      "params": {
+        "sceneId": "${sceneId}"
+      }
+    },
+    {
+      "step": 4,
+      "turn": 3,
+      "tool": "set_musical_context",
+      "params": {
+        "bpm": 80,
+        "key": "D minor",
+        "chords": "Dm - Bb - F - C"
+      }
+    },
+    {
+      "step": 5,
+      "turn": 4,
+      "tool": "dsl_track_create",
+      "params": {
+        "name": "Pad",
+        "role": "pads",
+        "sceneId": "${sceneId}"
+      },
+      "bind": {
+        "padTrack": "guid"
+      }
+    },
+    {
+      "step": 6,
+      "turn": 4,
+      "tool": "midi_write_notes",
+      "params": {
+        "track": "${padTrack}",
+        "notes": [
+          {
+            "pitch": 50,
+            "startBeat": 0,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 53,
+            "startBeat": 0,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 57,
+            "startBeat": 0,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 46,
+            "startBeat": 4,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 50,
+            "startBeat": 4,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 53,
+            "startBeat": 4,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 53,
+            "startBeat": 8,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 57,
+            "startBeat": 8,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 60,
+            "startBeat": 8,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 48,
+            "startBeat": 12,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 52,
+            "startBeat": 12,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 55,
+            "startBeat": 12,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 50,
+            "startBeat": 16,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 53,
+            "startBeat": 16,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 57,
+            "startBeat": 16,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 46,
+            "startBeat": 20,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 50,
+            "startBeat": 20,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 53,
+            "startBeat": 20,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 53,
+            "startBeat": 24,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 57,
+            "startBeat": 24,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 60,
+            "startBeat": 24,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 48,
+            "startBeat": 28,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 52,
+            "startBeat": 28,
+            "durationBeats": 4,
+            "velocity": 64
+          },
+          {
+            "pitch": 55,
+            "startBeat": 28,
+            "durationBeats": 4,
+            "velocity": 64
+          }
+        ],
+        "bars": 8
+      },
+      "note": "whole-bar triads"
+    },
+    {
+      "step": 7,
+      "turn": 5,
+      "tool": "dsl_track_volume",
+      "params": {
+        "trackId": "Pad",
+        "volume": 0.35
+      },
+      "note": "keep it quiet"
+    },
+    {
+      "step": 8,
+      "turn": 6,
+      "tool": "sas_verify_outcome",
+      "params": {
+        "goalId": "${goalId}"
+      },
+      "note": "verify before saying done (fresh render)"
+    }
+  ],
+  "claim": {
+    "verdict": "achieved",
+    "text": "A quiet 8-bar D minor pad bed with no drums, under -18 LUFS; verified.\nSAS-VERDICT: achieved"
+  }
+}

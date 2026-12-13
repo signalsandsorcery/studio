@@ -1,0 +1,34 @@
+# Environment — copy .env.example → .env, .env.test.example → .env.test
+.env
+.env.local
+.env.test
+.env.production
+.env.production.local
+
+# Local SQLite test DBs
+test.db
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Build artifacts
+*.egg-info/
+.coverage
+htmlcov/
+
+# Build artifacts staged into the Docker image (see vendor/README.md)
+vendor/sas-audio-tool
+vendor/generator.mjs
+vendor/webapp/
+
+# OS
+.DS_Store
+
+# The contract engine bundle (contract_cli/build.sh), same as generator.mjs
+vendor/contract.mjs

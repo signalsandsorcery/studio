@@ -1,0 +1,82 @@
+{
+  "root": true,
+  "parser": "@typescript-eslint/parser",
+  "parserOptions": {
+    "ecmaVersion": 2020,
+    "sourceType": "module",
+    "ecmaFeatures": {
+      "jsx": true
+    }
+  },
+  "settings": {
+    "react": {
+      "version": "detect"
+    }
+  },
+  "extends": [
+    "eslint:recommended",
+    "plugin:@typescript-eslint/recommended",
+    "plugin:react/recommended",
+    "plugin:react-hooks/recommended"
+  ],
+  "rules": {
+    "@typescript-eslint/no-explicit-any": "off",
+    "@typescript-eslint/no-unused-vars": ["warn", { "argsIgnorePattern": "^_" }],
+    "react/react-in-jsx-scope": "off",
+    "react/prop-types": "off"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2020": true
+  },
+  "overrides": [
+    {
+      "files": ["src/main/**/*.ts", "src/main/**/*.js"],
+      "rules": {
+        "@typescript-eslint/no-var-requires": "off"
+      }
+    },
+    {
+      "files": ["src/**/*.ts", "src/**/*.tsx"],
+      "excludedFiles": [
+        "src/main/tools/**/*.ts",
+        "src/main/workflows/**/*.ts",
+        "src/main/services/prerequisite-graph.ts",
+        "src/main/services/prerequisite-graph.generated.ts",
+        "**/__tests__/**"
+      ],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [
+            {
+              "group": [
+                "**/main/tools/lib/prerequisites",
+                "**/tools/lib/prerequisites",
+                "**/lib/prerequisites"
+              ],
+              "message": "Prereq helpers (requireProject, requireActiveScene, requireSceneHasTracks, findSceneBySelector, findTrackBySelector) may only be called from src/main/tools/** and src/main/workflows/**. The AST walker that builds prerequisite-graph.generated.ts only detects DIRECT calls in those directories — wrapping them through indirection breaks drift detection."
+            }
+          ]
+        }]
+      }
+    },
+    {
+      "files": ["src/plugins/builtin/**/*.ts", "src/plugins/builtin/**/*.tsx"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [
+            {
+              "group": ["../../../shared/*", "../../../renderer/*", "../../../main/*", "../../../audio-engine/*", "../../../music-engine/*", "../../../../shared/*", "../../../../renderer/*", "../../../../main/*"],
+              "message": "Plugins must import from '@signalsandsorcery/plugin-sdk' — not from sas-app internals. If a type is missing from the SDK, add it there first."
+            },
+            {
+              "group": ["../../sdk", "../../sdk/*"],
+              "message": "Import from '@signalsandsorcery/plugin-sdk' directly instead of the local SDK barrel."
+            }
+          ]
+        }]
+      }
+    }
+  ]
+}

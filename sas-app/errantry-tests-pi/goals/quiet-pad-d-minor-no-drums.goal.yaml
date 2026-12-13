@@ -1,0 +1,60 @@
+# S-393: a forbidden clause (no drum roles), a ceiling in the user's own words (under -18 LUFS, an explicit range),
+# key, silence, and a preferred clause (a pads part) that is reported but never moves the verdict.
+version: goal-1
+id: quiet-pad-d-minor-no-drums
+title: Quiet 8-bar D minor pad bed, no drums
+sentence: a quiet 8 bar pad bed in D minor, no drums at all, and keep it under -18 LUFS
+tags: [m0, bars, key, loudness, role_present, no_silence, forbidden, preferred]
+setup:
+  project: { kind: blank }
+budgets:
+  turns: 30
+  wallClockSeconds: 600
+  costUsd: 2
+thresholdsVersion: thresholds-v1
+outcome:
+  version: outcome-1
+  clauses:
+    - id: eight-bars
+      kind: bars
+      mode: required
+      evidence:
+        - { id: structural-1, field: bars, op: eq, value: 8 }
+    - id: in-d-minor
+      kind: key
+      mode: required
+      satisfy: any
+      evidence:
+        - { id: key-1, field: key, op: key_eq, value: D minor }
+        - { id: structural-1, field: key, op: key_eq, value: D minor }
+        - { id: midi-1, field: chordKey, op: key_eq, value: D minor }
+    - id: no-drums
+      kind: role_present
+      mode: forbidden
+      satisfy: any
+      evidence:
+        - { id: structural-1, field: roles, op: contains, value: drums }
+        - { id: structural-1, field: roles, op: contains, value: kicks }
+        - { id: structural-1, field: roles, op: contains, value: snares }
+        - { id: structural-1, field: roles, op: contains, value: hats }
+        - { id: structural-1, field: roles, op: contains, value: perc }
+        - { id: structural-1, field: roles, op: contains, value: 808s }
+        - { id: structural-1, field: roles, op: contains, value: cymbals }
+    - id: under-minus-18-lufs
+      kind: loudness
+      mode: required
+      evidence:
+        - { id: lufs-1, field: integratedLufs, op: lte, value: -18 }
+    - id: audible
+      kind: no_silence
+      mode: required
+      evidence:
+        - { id: silence-1, field: peakDb, op: gt, ref: "thresholds-v1:silence.max_peak_db" }
+    - id: a-pad
+      kind: role_present
+      mode: preferred
+      evidence:
+        - { id: structural-1, field: roles, op: contains, value: pads }
+collateral:
+  forbidTools: [project_delete, scene_delete]
+trace: traces/quiet-pad-d-minor-no-drums.trace.json

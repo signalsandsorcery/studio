@@ -1,0 +1,349 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "abababababababababababababababababababababababababababababababab",
+  "project_bpm": 127.0,
+  "sample_rate": 44100,
+  "stem_refs": {
+    "k4": {
+      "content_hash": "e4f2257e6e7b0aef42e7666e5dceca77aa949cc576860f8e69d1c302188661ca",
+      "scene_id": "sc_a",
+      "track_id": "kick",
+      "role": "kicks",
+      "family": "neutral",
+      "bars": 4
+    },
+    "b2": {
+      "content_hash": "909605eddeaa2212a5592a663a2ea2b94d9a3680f9c487af375dd2084137526a",
+      "scene_id": "sc_a",
+      "track_id": "bass",
+      "role": "bass",
+      "family": "neutral",
+      "bars": 2
+    },
+    "p8": {
+      "content_hash": "802a96edecf53e27579b8bfeb3ae7a2bc8880de68978f6a1b2361a8c1e7bac2f",
+      "scene_id": "sc_a",
+      "track_id": "pad",
+      "role": "pads",
+      "family": "neutral",
+      "bars": 8
+    },
+    "h1": {
+      "content_hash": "d76ab24cdd2e650fd3e0307f071c2453d06d34a8609caf4c2a3f28de6237aa45",
+      "scene_id": "sc_a",
+      "track_id": "hat",
+      "role": "hats",
+      "family": "neutral",
+      "bars": 1
+    },
+    "c6": {
+      "content_hash": "6295a8a705f13ccc28ebb5c833f4089b581ee1f706a65f13a543f3b82613daea",
+      "scene_id": "sc_b",
+      "track_id": "chord",
+      "role": "chords",
+      "family": "neutral",
+      "bars": 6
+    },
+    "l3": {
+      "content_hash": "0e182c2da20d81a21fd6580c37b939d18ac9ab4d3767029e0f55fe75fc9fdca6",
+      "scene_id": "sc_b",
+      "track_id": "lead",
+      "role": "lead",
+      "family": "neutral",
+      "bars": 3
+    },
+    "cy": {
+      "content_hash": "49aa44eebe876edee5d6076a8f74578bcbf21309be3352d4d9a0f9a32a3cfde2",
+      "scene_id": "sc_b",
+      "track_id": "cymbal",
+      "role": "cymbals",
+      "family": "neutral",
+      "bars": 4
+    },
+    "ah": {
+      "content_hash": "341a6d5a0954bc72fe8e518ce5363858e9db86e91976ab65e1ba9f8c720000d3",
+      "scene_id": "sc_fx",
+      "track_id": "hit",
+      "role": "fx",
+      "family": "neutral",
+      "bars": 2,
+      "asset_kind": "hit"
+    },
+    "ar": {
+      "content_hash": "9556ebaba2fabb98043657c4f3e05be9b7fb89d0b8ca55e06873143172f1244e",
+      "scene_id": "sc_fx",
+      "track_id": "riser",
+      "role": "fx",
+      "family": "neutral",
+      "bars": 4,
+      "asset_kind": "riser"
+    }
+  },
+  "generated_refs": {
+    "g_bed": {
+      "content_hash": "c5052532c2206140dfdc3b0d756cce0831ac00fd978f2bfd150858e7ee217a8c"
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "blk_01",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "length_bars": 12,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "k4",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "b2",
+          "enter_bar": 4,
+          "fade_in_beats": 6.0
+        },
+        {
+          "stem_ref": "p8",
+          "enter_bar": 3,
+          "fade_in_beats": 2.0,
+          "exit_bar": 11,
+          "fade_out_beats": 12.0
+        },
+        {
+          "stem_ref": "h1",
+          "enter_bar": 2,
+          "fade_in_beats": 8.0,
+          "exit_bar": 9,
+          "fade_out_beats": 2.0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "k4",
+          "bar": 4,
+          "type": "fill_roll8"
+        },
+        {
+          "stem_ref": "k4",
+          "bar": 8,
+          "type": "fill_roll16"
+        },
+        {
+          "stem_ref": "k4",
+          "bar": 12,
+          "type": "fill_accel"
+        },
+        {
+          "stem_ref": "b2",
+          "bar": 6,
+          "type": "stutter",
+          "params": {
+            "repeats": 6
+          }
+        },
+        {
+          "stem_ref": "b2",
+          "bar": 9,
+          "type": "reverse_bar"
+        },
+        {
+          "stem_ref": "b2",
+          "bar": 11,
+          "type": "gap",
+          "params": {
+            "beats": 1.5
+          }
+        },
+        {
+          "stem_ref": "p8",
+          "bar": 5,
+          "type": "hp_sweep",
+          "params": {
+            "bars": 3,
+            "start_hz": 40,
+            "end_hz": 900
+          }
+        },
+        {
+          "stem_ref": "h1",
+          "bar": 7,
+          "type": "tape_stop",
+          "params": {
+            "beats": 1.0
+          }
+        },
+        {
+          "stem_ref": "p8",
+          "bar": 9,
+          "type": "loop",
+          "params": {
+            "bars": 2,
+            "window_bars": 1,
+            "src_bar": 3
+          }
+        },
+        {
+          "stem_ref": "ah",
+          "bar": 1,
+          "type": "asset_hit",
+          "params": {
+            "gain_db": -3
+          }
+        },
+        {
+          "stem_ref": "ar",
+          "bar": 12,
+          "type": "asset_riser",
+          "params": {
+            "beats": 6
+          }
+        }
+      ]
+    },
+    {
+      "block_id": "blk_02",
+      "kind": "blend",
+      "from_scene": "sc_a",
+      "to_scene": "sc_b",
+      "length_bars": 2,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "k4",
+          "direction": "hold",
+          "fill": "stutter_roll"
+        },
+        {
+          "stem_ref": "h1",
+          "direction": "hold",
+          "fill": "gap"
+        },
+        {
+          "stem_ref": "p8",
+          "direction": "out"
+        },
+        {
+          "stem_ref": "c6",
+          "direction": "in"
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "ar",
+          "bar": 2,
+          "type": "asset_riser"
+        }
+      ],
+      "bed": {
+        "ref": "g_bed"
+      },
+      "bed_request": {
+        "context_bars": 2,
+        "prompt": "x",
+        "seed": 1,
+        "fade_ms": 20,
+        "target_key": null
+      }
+    },
+    {
+      "block_id": "blk_03",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "length_bars": 9,
+      "time_signature": "6/8",
+      "lanes": [
+        {
+          "stem_ref": "c6",
+          "enter_bar": 1,
+          "fade_in_beats": 0
+        },
+        {
+          "stem_ref": "l3",
+          "enter_bar": 5,
+          "fade_in_beats": 3.0,
+          "exit_bar": 9,
+          "fade_out_beats": 1.5
+        },
+        {
+          "stem_ref": "cy",
+          "enter_bar": 2,
+          "fade_in_beats": 0
+        }
+      ],
+      "treatments": [
+        {
+          "stem_ref": "cy",
+          "bar": 7,
+          "type": "crash_wash"
+        },
+        {
+          "stem_ref": "cy",
+          "bar": 3,
+          "type": "impact_hit",
+          "params": {
+            "taps": 2
+          }
+        },
+        {
+          "stem_ref": "c6",
+          "bar": 4,
+          "type": "lp_sweep",
+          "params": {
+            "bars": 4
+          }
+        },
+        {
+          "stem_ref": "ah",
+          "bar": 9,
+          "type": "asset_shot"
+        }
+      ]
+    },
+    {
+      "block_id": "blk_04",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "length_bars": 5,
+      "time_signature": "7/8",
+      "lanes": [
+        {
+          "stem_ref": "l3",
+          "enter_bar": 2,
+          "fade_in_beats": 10.0
+        },
+        {
+          "stem_ref": "c6",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "exit_bar": 4,
+          "fade_out_beats": 20.0
+        }
+      ]
+    },
+    {
+      "block_id": "blk_05",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "length_bars": 1,
+      "time_signature": "4/4",
+      "lanes": []
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {
+      "k4": -1.5,
+      "b2": 0.75,
+      "c6": -2.0
+    },
+    "stem_pan": {
+      "b2": -0.3,
+      "l3": 0.45,
+      "cy": 0.2,
+      "ar": -0.1
+    },
+    "master": {
+      "target_lufs_i": -12.0,
+      "limiter_ceiling_dbfs": -0.8
+    }
+  }
+}

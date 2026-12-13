@@ -1,0 +1,67 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "8b42e7a343281cbee0b238bd9ee905e5436e451536a341714e7dbee484a66199",
+  "project_bpm": 113,
+  "sample_rate": 48000,
+  "generator": {
+    "name": "sas-local-arranger",
+    "version": "literal-1",
+    "seed": 0
+  },
+  "stem_refs": {
+    "t_kick": {
+      "content_hash": "8084c3e5148a7e323dae8f16bec3aa77a4fa65196a57be04e52d48101c6c5fc1",
+      "scene_id": "sc_loop",
+      "track_id": "t_kick",
+      "role": "kick",
+      "family": null,
+      "name": "kick1",
+      "source_name": "kick1",
+      "bars": 4,
+      "time_signature": "4/4"
+    },
+    "t_pad": {
+      "content_hash": "e61a931f0e1571da1c9caca0dca68c90638af37b7e6ec5c9123757e06b9c09c0",
+      "scene_id": "sc_loop",
+      "track_id": "t_pad",
+      "role": "pads",
+      "family": null,
+      "name": "pad1",
+      "source_name": "pad1",
+      "bars": 4,
+      "time_signature": "4/4"
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "arr-long-113-one:i1",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A1",
+      "length_bars": 144,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {},
+    "master": {
+      "target_lufs_i": -14,
+      "limiter_ceiling_dbfs": -1
+    }
+  }
+}

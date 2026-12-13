@@ -1,0 +1,751 @@
+{
+ "contract": {
+  "contract_version": "arrangement/0",
+  "bundle_hash": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+  "project_bpm": 120.0,
+  "sample_rate": 44100,
+  "stem_refs": {
+   "k": {
+    "content_hash": "e4f2257e6e7b0aef42e7666e5dceca77aa949cc576860f8e69d1c302188661ca",
+    "scene_id": "sc_a",
+    "track_id": "kick",
+    "role": "kicks",
+    "family": "neutral",
+    "bars": 4,
+    "cold": {
+     "content_hash": "cd1b2c0bf76329598d30494459f59d9c8241c0672fca72363a0f900252046057",
+     "frames": 352800
+    },
+    "tail": {
+     "content_hash": "4cf98c84e33b8eaac62495f937fdc0cbacc1fffbde19d22d7c17f0bae448ecd0",
+     "frames": 132300
+    }
+   },
+   "p": {
+    "content_hash": "802a96edecf53e27579b8bfeb3ae7a2bc8880de68978f6a1b2361a8c1e7bac2f",
+    "scene_id": "sc_a",
+    "track_id": "pad",
+    "role": "kicks",
+    "family": "neutral",
+    "bars": 2,
+    "cold": {
+     "content_hash": "552cc22fc0dfd0d869c1c3e2440f531373d0223058fcddfaf0793c4f0c788847",
+     "frames": 176400
+    },
+    "tail": {
+     "content_hash": "841e0951ce5bd8caed5473bd2486bd844a0d1266ffb4e3c08b5c9ec9642558a3",
+     "frames": 66150
+    }
+   },
+   "l": {
+    "content_hash": "0e182c2da20d81a21fd6580c37b939d18ac9ab4d3767029e0f55fe75fc9fdca6",
+    "scene_id": "sc_b",
+    "track_id": "lead",
+    "role": "lead",
+    "family": "neutral",
+    "bars": 4
+   }
+  },
+  "blocks": [
+   {
+    "block_id": "b1",
+    "kind": "section",
+    "scene_id": "sc_a",
+    "length_bars": 4,
+    "time_signature": "4/4",
+    "lanes": [
+     {
+      "stem_ref": "k",
+      "enter_bar": 1,
+      "fade_in_beats": 0
+     },
+     {
+      "stem_ref": "p",
+      "enter_bar": 1,
+      "fade_in_beats": 2.0,
+      "exit_bar": 3
+     }
+    ]
+   },
+   {
+    "block_id": "b2",
+    "kind": "section",
+    "scene_id": "sc_a",
+    "length_bars": 8,
+    "time_signature": "4/4",
+    "lanes": [
+     {
+      "stem_ref": "k",
+      "enter_bar": 1,
+      "fade_in_beats": 0
+     },
+     {
+      "stem_ref": "p",
+      "enter_bar": 1,
+      "fade_in_beats": 0,
+      "source_offset_beats": 3.5,
+      "fade_out_beats": 4.0
+     },
+     {
+      "stem_ref": "l",
+      "enter_bar": 3,
+      "fade_in_beats": 0
+     }
+    ]
+   },
+   {
+    "block_id": "b3",
+    "kind": "section",
+    "scene_id": "sc_b",
+    "length_bars": 1,
+    "time_signature": "4/4",
+    "lanes": [
+     {
+      "stem_ref": "l",
+      "enter_bar": 1,
+      "fade_in_beats": 0
+     }
+    ]
+   },
+   {
+    "block_id": "b4",
+    "kind": "blend",
+    "from_scene": "sc_b",
+    "to_scene": "sc_a",
+    "length_bars": 1,
+    "time_signature": "4/4",
+    "lanes": [
+     {
+      "stem_ref": "l",
+      "direction": "out"
+     },
+     {
+      "stem_ref": "k",
+      "direction": "in"
+     }
+    ]
+   },
+   {
+    "block_id": "b5",
+    "kind": "section",
+    "scene_id": "sc_a",
+    "length_bars": 4,
+    "time_signature": "4/4",
+    "lanes": [
+     {
+      "stem_ref": "k",
+      "enter_bar": 1,
+      "fade_in_beats": 0
+     }
+    ]
+   }
+  ],
+  "mix": {
+   "stem_gain_db": {
+    "k": -2.0
+   },
+   "stem_pan": {
+    "p": 0.3
+   }
+  }
+ },
+ "blob_paths": {
+  "0e182c2da20d81a21fd6580c37b939d18ac9ab4d3767029e0f55fe75fc9fdca6": "/blobs/0e182c2da20d81a21fd6580c37b939d18ac9ab4d3767029e0f55fe75fc9fdca6",
+  "4cf98c84e33b8eaac62495f937fdc0cbacc1fffbde19d22d7c17f0bae448ecd0": "/blobs/4cf98c84e33b8eaac62495f937fdc0cbacc1fffbde19d22d7c17f0bae448ecd0",
+  "552cc22fc0dfd0d869c1c3e2440f531373d0223058fcddfaf0793c4f0c788847": "/blobs/552cc22fc0dfd0d869c1c3e2440f531373d0223058fcddfaf0793c4f0c788847",
+  "802a96edecf53e27579b8bfeb3ae7a2bc8880de68978f6a1b2361a8c1e7bac2f": "/blobs/802a96edecf53e27579b8bfeb3ae7a2bc8880de68978f6a1b2361a8c1e7bac2f",
+  "841e0951ce5bd8caed5473bd2486bd844a0d1266ffb4e3c08b5c9ec9642558a3": "/blobs/841e0951ce5bd8caed5473bd2486bd844a0d1266ffb4e3c08b5c9ec9642558a3",
+  "cd1b2c0bf76329598d30494459f59d9c8241c0672fca72363a0f900252046057": "/blobs/cd1b2c0bf76329598d30494459f59d9c8241c0672fca72363a0f900252046057",
+  "e4f2257e6e7b0aef42e7666e5dceca77aa949cc576860f8e69d1c302188661ca": "/blobs/e4f2257e6e7b0aef42e7666e5dceca77aa949cc576860f8e69d1c302188661ca"
+ },
+ "work_dir": "/tmp/golden-work",
+ "plan": {
+  "steps": [
+   {
+    "op": "mix",
+    "spec": {
+     "mode": "sum",
+     "headroom_db": -6.0,
+     "length_frames": 352800,
+     "inputs": [
+      {
+       "path": "/blobs/cd1b2c0bf76329598d30494459f59d9c8241c0672fca72363a0f900252046057",
+       "offset_frames": 0,
+       "gain": 0.794328
+      },
+      {
+       "path": "/blobs/552cc22fc0dfd0d869c1c3e2440f531373d0223058fcddfaf0793c4f0c788847",
+       "offset_frames": 0,
+       "gain": 1.0,
+       "envelope": [
+        {
+         "frame": 0,
+         "gain": 0.0
+        },
+        {
+         "frame": 2756,
+         "gain": 0.098017
+        },
+        {
+         "frame": 5513,
+         "gain": 0.19509
+        },
+        {
+         "frame": 8269,
+         "gain": 0.290285
+        },
+        {
+         "frame": 11025,
+         "gain": 0.382683
+        },
+        {
+         "frame": 13781,
+         "gain": 0.471397
+        },
+        {
+         "frame": 16538,
+         "gain": 0.55557
+        },
+        {
+         "frame": 19294,
+         "gain": 0.634393
+        },
+        {
+         "frame": 22050,
+         "gain": 0.707107
+        },
+        {
+         "frame": 24806,
+         "gain": 0.77301
+        },
+        {
+         "frame": 27563,
+         "gain": 0.83147
+        },
+        {
+         "frame": 30319,
+         "gain": 0.881921
+        },
+        {
+         "frame": 33075,
+         "gain": 0.92388
+        },
+        {
+         "frame": 35831,
+         "gain": 0.95694
+        },
+        {
+         "frame": 38588,
+         "gain": 0.980785
+        },
+        {
+         "frame": 41344,
+         "gain": 0.995185
+        },
+        {
+         "frame": 44100,
+         "gain": 1.0
+        }
+       ],
+       "pan": 0.3
+      },
+      {
+       "path": "/blobs/841e0951ce5bd8caed5473bd2486bd844a0d1266ffb4e3c08b5c9ec9642558a3",
+       "offset_frames": 176400,
+       "gain": 1.0,
+       "pan": 0.3
+      }
+     ]
+    },
+    "output": "/tmp/golden-work/b1.wav"
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/552cc22fc0dfd0d869c1c3e2440f531373d0223058fcddfaf0793c4f0c788847",
+    "output": "/tmp/golden-work/b2_p_o0_cold.wav",
+    "bpm": 120.0,
+    "start_beat": 3.5,
+    "duration_beats": 4.5
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/802a96edecf53e27579b8bfeb3ae7a2bc8880de68978f6a1b2361a8c1e7bac2f",
+    "output": "/tmp/golden-work/b2_p_o4.wav",
+    "bpm": 120.0,
+    "start_beat": 0.0,
+    "duration_beats": 3.5
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/0e182c2da20d81a21fd6580c37b939d18ac9ab4d3767029e0f55fe75fc9fdca6",
+    "output": "/tmp/golden-work/b2_l_p0.wav",
+    "bpm": 120.0,
+    "start_beat": 8.0,
+    "duration_beats": 8.0
+   },
+   {
+    "op": "mix",
+    "spec": {
+     "mode": "sum",
+     "headroom_db": -6.0,
+     "length_frames": 705600,
+     "inputs": [
+      {
+       "path": "/blobs/e4f2257e6e7b0aef42e7666e5dceca77aa949cc576860f8e69d1c302188661ca",
+       "offset_frames": 0,
+       "gain": 0.794328
+      },
+      {
+       "path": "/blobs/e4f2257e6e7b0aef42e7666e5dceca77aa949cc576860f8e69d1c302188661ca",
+       "offset_frames": 352800,
+       "gain": 0.794328
+      },
+      {
+       "path": "/tmp/golden-work/b2_p_o0_cold.wav",
+       "offset_frames": 0,
+       "gain": 1.0,
+       "pan": 0.3
+      },
+      {
+       "path": "/blobs/802a96edecf53e27579b8bfeb3ae7a2bc8880de68978f6a1b2361a8c1e7bac2f",
+       "offset_frames": 99225,
+       "gain": 1.0,
+       "pan": 0.3
+      },
+      {
+       "path": "/blobs/802a96edecf53e27579b8bfeb3ae7a2bc8880de68978f6a1b2361a8c1e7bac2f",
+       "offset_frames": 275625,
+       "gain": 1.0,
+       "pan": 0.3
+      },
+      {
+       "path": "/blobs/802a96edecf53e27579b8bfeb3ae7a2bc8880de68978f6a1b2361a8c1e7bac2f",
+       "offset_frames": 452025,
+       "gain": 1.0,
+       "envelope": [
+        {
+         "frame": 617400,
+         "gain": 1.0
+        },
+        {
+         "frame": 622913,
+         "gain": 0.995185
+        },
+        {
+         "frame": 628425,
+         "gain": 0.980785
+        },
+        {
+         "frame": 633938,
+         "gain": 0.95694
+        },
+        {
+         "frame": 639450,
+         "gain": 0.92388
+        },
+        {
+         "frame": 644963,
+         "gain": 0.881921
+        },
+        {
+         "frame": 650475,
+         "gain": 0.83147
+        },
+        {
+         "frame": 655988,
+         "gain": 0.77301
+        },
+        {
+         "frame": 661500,
+         "gain": 0.707107
+        },
+        {
+         "frame": 667013,
+         "gain": 0.634393
+        },
+        {
+         "frame": 672525,
+         "gain": 0.55557
+        },
+        {
+         "frame": 678038,
+         "gain": 0.471397
+        },
+        {
+         "frame": 683550,
+         "gain": 0.382683
+        },
+        {
+         "frame": 689063,
+         "gain": 0.290285
+        },
+        {
+         "frame": 694575,
+         "gain": 0.19509
+        },
+        {
+         "frame": 700088,
+         "gain": 0.098017
+        },
+        {
+         "frame": 705600,
+         "gain": 0.0
+        }
+       ],
+       "pan": 0.3
+      },
+      {
+       "path": "/tmp/golden-work/b2_p_o4.wav",
+       "offset_frames": 628425,
+       "gain": 1.0,
+       "envelope": [
+        {
+         "frame": 617400,
+         "gain": 1.0
+        },
+        {
+         "frame": 622913,
+         "gain": 0.995185
+        },
+        {
+         "frame": 628425,
+         "gain": 0.980785
+        },
+        {
+         "frame": 633938,
+         "gain": 0.95694
+        },
+        {
+         "frame": 639450,
+         "gain": 0.92388
+        },
+        {
+         "frame": 644963,
+         "gain": 0.881921
+        },
+        {
+         "frame": 650475,
+         "gain": 0.83147
+        },
+        {
+         "frame": 655988,
+         "gain": 0.77301
+        },
+        {
+         "frame": 661500,
+         "gain": 0.707107
+        },
+        {
+         "frame": 667013,
+         "gain": 0.634393
+        },
+        {
+         "frame": 672525,
+         "gain": 0.55557
+        },
+        {
+         "frame": 678038,
+         "gain": 0.471397
+        },
+        {
+         "frame": 683550,
+         "gain": 0.382683
+        },
+        {
+         "frame": 689063,
+         "gain": 0.290285
+        },
+        {
+         "frame": 694575,
+         "gain": 0.19509
+        },
+        {
+         "frame": 700088,
+         "gain": 0.098017
+        },
+        {
+         "frame": 705600,
+         "gain": 0.0
+        }
+       ],
+       "pan": 0.3
+      },
+      {
+       "path": "/tmp/golden-work/b2_l_p0.wav",
+       "offset_frames": 176400,
+       "gain": 1.0
+      },
+      {
+       "path": "/blobs/0e182c2da20d81a21fd6580c37b939d18ac9ab4d3767029e0f55fe75fc9fdca6",
+       "offset_frames": 352800,
+       "gain": 1.0
+      }
+     ]
+    },
+    "output": "/tmp/golden-work/b2.wav"
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/0e182c2da20d81a21fd6580c37b939d18ac9ab4d3767029e0f55fe75fc9fdca6",
+    "output": "/tmp/golden-work/b3_l_p0.wav",
+    "bpm": 120.0,
+    "start_beat": 0.0,
+    "duration_beats": 4.0
+   },
+   {
+    "op": "mix",
+    "spec": {
+     "mode": "sum",
+     "headroom_db": -6.0,
+     "length_frames": 88200,
+     "inputs": [
+      {
+       "path": "/tmp/golden-work/b3_l_p0.wav",
+       "offset_frames": 0,
+       "gain": 1.0
+      },
+      {
+       "path": "/blobs/4cf98c84e33b8eaac62495f937fdc0cbacc1fffbde19d22d7c17f0bae448ecd0",
+       "offset_frames": 0,
+       "gain": 0.794328
+      }
+     ]
+    },
+    "output": "/tmp/golden-work/b3.wav"
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/0e182c2da20d81a21fd6580c37b939d18ac9ab4d3767029e0f55fe75fc9fdca6",
+    "output": "/tmp/golden-work/b4_l_out.wav",
+    "bpm": 120.0,
+    "start_beat": 12.0,
+    "duration_beats": 4.0
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/e4f2257e6e7b0aef42e7666e5dceca77aa949cc576860f8e69d1c302188661ca",
+    "output": "/tmp/golden-work/b4_k_in.wav",
+    "bpm": 120.0,
+    "start_beat": 12.0,
+    "duration_beats": 4.0
+   },
+   {
+    "op": "trim-range",
+    "input": "/blobs/4cf98c84e33b8eaac62495f937fdc0cbacc1fffbde19d22d7c17f0bae448ecd0",
+    "output": "/tmp/golden-work/b4_k_tail0.wav",
+    "bpm": 120.0,
+    "start_beat": 4.0,
+    "duration_beats": 2.0
+   },
+   {
+    "op": "mix",
+    "spec": {
+     "mode": "sum",
+     "headroom_db": -6.0,
+     "length_frames": 88200,
+     "inputs": [
+      {
+       "path": "/tmp/golden-work/b4_l_out.wav",
+       "offset_frames": 0,
+       "gain": 1.0,
+       "envelope": [
+        {
+         "frame": 0,
+         "gain": 1.0
+        },
+        {
+         "frame": 5513,
+         "gain": 0.995185
+        },
+        {
+         "frame": 11025,
+         "gain": 0.980785
+        },
+        {
+         "frame": 16538,
+         "gain": 0.95694
+        },
+        {
+         "frame": 22050,
+         "gain": 0.92388
+        },
+        {
+         "frame": 27563,
+         "gain": 0.881921
+        },
+        {
+         "frame": 33075,
+         "gain": 0.83147
+        },
+        {
+         "frame": 38588,
+         "gain": 0.77301
+        },
+        {
+         "frame": 44100,
+         "gain": 0.707107
+        },
+        {
+         "frame": 49613,
+         "gain": 0.634393
+        },
+        {
+         "frame": 55125,
+         "gain": 0.55557
+        },
+        {
+         "frame": 60638,
+         "gain": 0.471397
+        },
+        {
+         "frame": 66150,
+         "gain": 0.382683
+        },
+        {
+         "frame": 71663,
+         "gain": 0.290285
+        },
+        {
+         "frame": 77175,
+         "gain": 0.19509
+        },
+        {
+         "frame": 82688,
+         "gain": 0.098017
+        },
+        {
+         "frame": 88200,
+         "gain": 0.0
+        }
+       ]
+      },
+      {
+       "path": "/tmp/golden-work/b4_k_in.wav",
+       "offset_frames": 0,
+       "gain": 0.794328,
+       "envelope": [
+        {
+         "frame": 0,
+         "gain": 0.0
+        },
+        {
+         "frame": 5513,
+         "gain": 0.098017
+        },
+        {
+         "frame": 11025,
+         "gain": 0.19509
+        },
+        {
+         "frame": 16538,
+         "gain": 0.290285
+        },
+        {
+         "frame": 22050,
+         "gain": 0.382683
+        },
+        {
+         "frame": 27563,
+         "gain": 0.471397
+        },
+        {
+         "frame": 33075,
+         "gain": 0.55557
+        },
+        {
+         "frame": 38588,
+         "gain": 0.634393
+        },
+        {
+         "frame": 44100,
+         "gain": 0.707107
+        },
+        {
+         "frame": 49613,
+         "gain": 0.77301
+        },
+        {
+         "frame": 55125,
+         "gain": 0.83147
+        },
+        {
+         "frame": 60638,
+         "gain": 0.881921
+        },
+        {
+         "frame": 66150,
+         "gain": 0.92388
+        },
+        {
+         "frame": 71663,
+         "gain": 0.95694
+        },
+        {
+         "frame": 77175,
+         "gain": 0.980785
+        },
+        {
+         "frame": 82688,
+         "gain": 0.995185
+        },
+        {
+         "frame": 88200,
+         "gain": 1.0
+        }
+       ]
+      },
+      {
+       "path": "/tmp/golden-work/b4_k_tail0.wav",
+       "offset_frames": 0,
+       "gain": 0.794328
+      }
+     ]
+    },
+    "output": "/tmp/golden-work/b4.wav"
+   },
+   {
+    "op": "mix",
+    "spec": {
+     "mode": "sum",
+     "headroom_db": -6.0,
+     "length_frames": 352800,
+     "inputs": [
+      {
+       "path": "/blobs/cd1b2c0bf76329598d30494459f59d9c8241c0672fca72363a0f900252046057",
+       "offset_frames": 0,
+       "gain": 0.794328
+      }
+     ]
+    },
+    "output": "/tmp/golden-work/b5.wav"
+   },
+   {
+    "op": "concat",
+    "inputs": [
+     "/tmp/golden-work/b1.wav",
+     "/tmp/golden-work/b2.wav",
+     "/tmp/golden-work/b3.wav",
+     "/tmp/golden-work/b4.wav",
+     "/tmp/golden-work/b5.wav"
+    ],
+    "output": "/tmp/golden-work/arrangement.wav"
+   },
+   {
+    "op": "normalize",
+    "input": "/tmp/golden-work/arrangement.wav",
+    "output": "/tmp/golden-work/normalized.wav",
+    "target_lufs": -14.0
+   },
+   {
+    "op": "limit",
+    "input": "/tmp/golden-work/normalized.wav",
+    "output": "/tmp/golden-work/master.wav",
+    "threshold_db": -1.0
+   }
+  ],
+  "master_wav": "/tmp/golden-work/master.wav",
+  "total_frames": 1587600,
+  "sample_rate": 44100,
+  "silent_blocks": []
+ }
+}

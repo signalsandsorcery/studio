@@ -1,0 +1,122 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-clip-gains",
+    "projectId": "proj-literal",
+    "name": "clip-gains"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-clip-gains:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-clip-gains:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-clip-gains:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-clip-gains:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_scene_gain",
+    "sceneId": "sc_a",
+    "gain": {
+      "gainDb": 1.5,
+      "source": "manual"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-clip-gains:v1",
+    "trackId": "t_a_kick",
+    "play": {
+      "mask": "1101"
+    }
+  },
+  {
+    "op": "set_layer_gain",
+    "variantId": "arr-clip-gains:v1",
+    "trackId": "t_a_kick",
+    "gainDb": -3
+  },
+  {
+    "op": "set_clip_gain",
+    "variantId": "arr-clip-gains:v1",
+    "trackId": "t_a_kick",
+    "bar": 4,
+    "atBeats": 0,
+    "gainDb": 2
+  },
+  {
+    "op": "set_layer_splits",
+    "variantId": "arr-clip-gains:v1",
+    "trackId": "t_a_bass",
+    "splits": [
+      3
+    ]
+  },
+  {
+    "op": "set_clip_gain",
+    "variantId": "arr-clip-gains:v1",
+    "trackId": "t_a_bass",
+    "bar": 3,
+    "atBeats": 0,
+    "gainDb": -6
+  },
+  {
+    "op": "set_treatment",
+    "variantId": "arr-clip-gains:v1",
+    "trackId": "t_a_bass",
+    "treatment": {
+      "id": "tr-stutter",
+      "type": "stutter",
+      "bar": 3
+    }
+  },
+  {
+    "op": "set_layer_gain",
+    "variantId": "arr-clip-gains:v2",
+    "trackId": "t_b_lead",
+    "gainDb": -4
+  },
+  {
+    "op": "set_clip_gain",
+    "variantId": "arr-clip-gains:v2",
+    "trackId": "t_b_lead",
+    "bar": 1,
+    "atBeats": 0,
+    "gainDb": 0
+  },
+  {
+    "op": "set_layer_splits",
+    "variantId": "arr-clip-gains:v2",
+    "trackId": "t_b_kick",
+    "splits": [
+      5
+    ]
+  },
+  {
+    "op": "set_layer_gain",
+    "variantId": "arr-clip-gains:v2",
+    "trackId": "t_b_kick",
+    "gainDb": -2
+  },
+  {
+    "op": "set_clip_gain",
+    "variantId": "arr-clip-gains:v2",
+    "trackId": "t_b_kick",
+    "bar": 5,
+    "atBeats": 0,
+    "gainDb": -2
+  }
+]

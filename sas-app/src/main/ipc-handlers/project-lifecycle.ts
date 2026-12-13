@@ -1,0 +1,392 @@
+import { ipcMain, dialog, type BrowserWindow } from 'electron';
+import * as path from 'path';
+// One project transition at a time: open / open-file / new / bind. Every
+// handler below that starts one runs inside runExclusiveProjectTransition so a
+// second request while the first is still loading gets a structured `busy`
+// refusal instead of interleaving with it (defense in depth behind the
+// renderer's disabled controls; agent tools share the same guard).
+import { runExclusiveProjectTransition } from '../services/project-transition-guard';
+// Shared project open/switch flow + lifecycle helpers (Phase 4.1c extraction).
+import { switchToProjectById, type ProjectSwitchHooks } from '../services/project-switch-service';
+import { DomainEventBus } from '../services/domain-event-bus';
+import { makeDomainEvent } from '../../shared/types/domain-events';
+import { userEventOptions, userIntentHandler } from '../services/user-intent';
+import { getCurrentCoreProject, isCoreProjectOpenOrOpening } from '../services/core-project-state';
+import { isCoreProjectId, isSasprojectPath, SASPROJECT_EXTENSION, toProjectRef } from '../../shared/types/project-ref';
+import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+
+/**
+ * Project-lifecycle IPC handlers (god-file split W8): the binding state the renderer polls (binding:getState /
+ * launchProject), the project list and open / new / remove (binding:*), and the project save / save as / open / import
+ * handlers (project:*), all over the shared switchToProjectById. S-591C removed the legacy strict-binding handlers
+ * (binding:bind / bindWithPath / unbind / getBoundProject) and their state machine: they could only reach the retired
+ * music database (D-672).
+ */
+
+/**
+ * Broadcast project loading state to the renderer for spinner overlay.
+ */
+function broadcastProjectLoadingState(mainWindow: BrowserWindow, loading: boolean): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('project:loadingState', { loading });
+  }
+}
+
+/**
+ * S-483 (doc 12 §2.2 Save As, core): pick a new `.sasproject` path beside the open package. Re-read S-F: the dialog is
+ * shown OUTSIDE the project-transition guard (a user thinking about a name must not hold every project write); only
+ * the copy itself is guarded, by the caller.
+ */
+async function pickCoreSaveAsTarget(
+  mainWindow: BrowserWindow
+): Promise<{ ok: true; target: string } | { ok: false; result: { success: false; error: string; cancelled?: boolean } }> {
+  const current = getCurrentCoreProject();
+  if (!current) return { ok: false, result: { success: false, error: 'No new-engine project is open.' } };
+  const { coreSaveAsRefusal, sanitizeProjectName } = await import('../services/core-project-session');
+  // S-572: a read-only state the core never copies is said before the dialog, never after a name was typed.
+  const refused = coreSaveAsRefusal();
+  if (refused) return { ok: false, result: { success: false, error: refused.error ?? 'Save As is not possible now.' } };
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save Project As',
+    defaultPath: path.join(path.dirname(current.path), `${sanitizeProjectName(`${current.name || 'Untitled'} copy`)}.${SASPROJECT_EXTENSION}`),
+    filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION] }],
+  });
+  if (result.canceled || !result.filePath) return { ok: false, result: { success: false, cancelled: true, error: 'Save As cancelled' } };
+  return { ok: true, target: isSasprojectPath(result.filePath) ? result.filePath : `${result.filePath}.${SASPROJECT_EXTENSION}` };
+}
+
+/**
+ * S-572 (D-452, album safety): a legacy project id while a new-engine project is open or opening is a stale window's
+ * or menu's id. The legacy Save / Save As would export that project's .sas and stamp or rename its DB row while the
+ * core runs: refused in words, and the legacy body never runs. Null: the save may run.
+ */
+export function staleLegacySaveRefusal(channel: string, projectId: string): { success: false; error: string } | null {
+  if (isCoreProjectId(projectId) || !isCoreProjectOpenOrOpening()) return null;
+  console.warn(`[IPC] ${channel} refused: legacy project ${projectId} while a new-engine project is open or opening`);
+  return { success: false, error: "This window's project is not the open one, so nothing was saved. Save from the open project." };
+}
+
+/** S-591C: the save of a legacy project id with no new-engine project open (none can be open, D-672). */
+async function legacySaveRefusal(): Promise<{ success: false; error: string; errorCode: string }> {
+  const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
+  return { success: false, errorCode: LEGACY_PROJECT_REFUSED_CODE, error: REFUSE_LEGACY_IN_CORE_ONLY };
+}
+
+export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): void {
+  // Threads handler-scoped state into the shared project-switch service (Phase 4.1c extraction): the renderer spinner.
+  const switchHooks: ProjectSwitchHooks = {
+    broadcastLoadingState: (loading: boolean) => broadcastProjectLoadingState(mainWindow, loading),
+    // S-390: no provenance — the switch service's default is the user's, read through userEventOptions() inside
+    // the user intent this handler runs in (or the agent's, during a ui.* command).
+  };
+
+  /**
+   * The binding state the renderer polls (BindingContext): an open new-engine project answers from its session. With
+   * none open the app is unbound: S-591C removed the legacy binding store and its state machine (they could only read
+   * the retired music database, D-672).
+   */
+  ipcMain.handle('binding:getState', async () => {
+    try {
+      const { getAudioEngineManager } = await import('../services/audio-engine-manager');
+      const running = (await getAudioEngineManager().getStatus()).status === 'running';
+      // S-483 (doc 12 §2.2): an open core project answers from the session (no engine query, no DB read).
+      const coreOpen = getCurrentCoreProject();
+      if (coreOpen) {
+        const { coreBindingState } = await import('../services/core-project-session');
+        return coreBindingState(coreOpen, running);
+      }
+      return { success: true, state: 'UNBOUND', boundProject: null, engineConnected: running, canOperate: false, requiredAction: 'none' };
+    } catch (error: unknown) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+
+  /**
+   * The open project in the engine: a new-engine project is already open in the core, so there is nothing to launch.
+   * S-591C: with none open there is no bound legacy project to launch (the legacy binding store is retired, D-672).
+   */
+  ipcMain.handle('binding:launchProject', userIntentHandler('binding:launchProject', async () => {
+    const coreOpen = getCurrentCoreProject();
+    if (coreOpen) return { success: true, projectPath: coreOpen.path, projectId: coreOpen.id };
+    return { success: false, error: 'No project is open.' };
+  }));
+
+  // NOTE: The legacy `binding:promptSaveProject` handler was removed. It wrote a
+  // bare engine-native file to the user's Documents folder via a save dialog —
+  // the only user-facing producer of an engine file. New projects now bind to a
+  // hidden internal engine file (see bindWithPath) and the user only ever saves
+  // the portable `.sas` document via project:save / project:saveAs.
+
+  // ==========================================
+  // Project Selector IPC Handlers
+  // ==========================================
+
+  /**
+   * Create a new project: a core package in the default folder (the save prompt for the outgoing project first).
+   */
+  ipcMain.handle('binding:newProject', userIntentHandler('binding:newProject', () =>
+    runExclusiveProjectTransition('new', 'Untitled', async () => {
+    // S-880 P10b: every New makes a core package in the default folder, created and opened by the core (S-483; the
+    // renderer skips bindWithPath and Save As for `kind: 'core'`). The agent twins are create_project and
+    // project_create_new_engine (project-tools.ts, S-573 / D-475).
+    const { promptSaveIfDirty } = await import('../services/save-prompt-service');
+    if ((await promptSaveIfDirty(mainWindow, 'new')) === 'cancelled') {
+      return { success: false, cancelled: true, error: 'New project cancelled' };
+    }
+    const { newCoreProject } = await import('../services/core-project-session');
+    const created = await newCoreProject({ name: 'Untitled' }, { broadcastLoadingState: switchHooks.broadcastLoadingState });
+    if (!created.success) return { success: false, error: created.error, errorCode: created.errorCode };
+    // S-880 P10b LOW-2: the retired legacy-engine New counted project creation; the core New keeps that count.
+    // Lazy-require so analytics' electron-store dep stays out of this handler module's load graph in tests;
+    // best-effort, never throws.
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      (require('../services/analytics') as typeof import('../services/analytics')).trackProjectCreated();
+    } catch {
+      /* analytics is best-effort */
+    }
+    mainWindow?.webContents.send('project:reset');
+    DomainEventBus.getInstance().emit(
+      makeDomainEvent('project:created', { projectId: created.projectId ?? '', name: created.projectName ?? 'Untitled' }, userEventOptions())
+    );
+    return { success: true, kind: 'core', projectId: created.projectId, projectPath: created.projectPath, projectName: created.projectName };
+  })));
+
+  /**
+   * List all projects that have been bound before
+   * Returns projects with file existence check
+   */
+  ipcMain.handle('binding:listProjects', async () => {
+    try {
+      // S-483 (doc 12 §2.5): the core library's projects. S-591C: no legacy rows (the retired binding store listed
+      // none, D-672).
+      const { listCoreAwareProjects } = await import('../services/core-project-session');
+      return { success: true, projects: listCoreAwareProjects([]) };
+    } catch (error: unknown) {
+      console.error('[IPC] Error listing projects:', error);
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      return {
+        success: false,
+        error: errorMessage,
+        projects: []
+      };
+    }
+  });
+
+  /**
+   * Open a specific project (loads via the legacy engine)
+   * Sets up binding and loads project data from database
+   */
+
+  /**
+   * Open a specific project (loads via the legacy engine).
+   * Thin wrapper that delegates to the shared project-switch service.
+   */
+  ipcMain.handle('binding:openProject', userIntentHandler('binding:openProject', (_event, projectId: string) =>
+    runExclusiveProjectTransition('open', projectId, async () => {
+    // Spinner up at the click, before anything else can take time: the save
+    // gate below may wait on an in-flight .sas write and, if the user picks
+    // "Save", runs a full document save before the switch even starts.
+    // switchToProjectById re-broadcasts `true` at its top (idempotent in the
+    // renderer) and owns every `false` from there on.
+    switchHooks.broadcastLoadingState?.(true);
+    // D-672: a refusal can come before the switch takes over the overlay (a legacy id, LEGACY_REFUSED; a copy
+    // being made, CONVERT_RUN_IN_PROGRESS; a core id that is not a package, NOT_A_PACKAGE), so the spinner this
+    // handler raised at the click comes down on ANY failed switch (S-871 jest-zero review MED-1), and on a THROW
+    // from the save prompt or the switch (S-903 red team NIT: finally). A second `false` is harmless: the renderer
+    // treats loadingState as idempotent.
+    let opened = false;
+    try {
+      // Save-changes prompt for the OUTGOING project (user-initiated switch).
+      const { promptSaveIfDirty } = await import('../services/save-prompt-service');
+      const gate = await promptSaveIfDirty(mainWindow, 'switch');
+      if (gate === 'cancelled') {
+        return { success: false, cancelled: true, error: 'Switch cancelled' };
+      }
+      const switched = await switchToProjectById(projectId, switchHooks);
+      opened = switched.success;
+      return switched;
+    } finally {
+      if (!opened) switchHooks.broadcastLoadingState?.(false);
+    }
+  })));
+
+  // ── Crash recovery ────────────────────────────────────────────────────────
+  // When the audio engine auto-restarts after a crash, the fresh process comes up
+  // with an empty Untitled Edit. Reload the currently bound project into it so a
+  // crash doesn't strand the user with an empty session. Reuses switchToProjectById
+  // — the exact same path as binding:openProject — and deliberately does NOT
+  // auto-resume playback. Registered once here, where switchToProjectById is in
+  // scope; mirrors the setMutationBroadcaster wiring style.
+  void import('../services/audio-engine-manager').then(({ getAudioEngineManager }) => {
+    getAudioEngineManager().setRecoveryHandler(async () => {
+      // S-182: every auto-restart (crash, failed health check, deadlock) — calm, saves held, the
+      // project reopened through the open path (engine-recovery.ts).
+      const [{ projectBindingService }, { resetLoadToEngineState }, { recoverAfterEngineRestart }, { markEngineLoadFailed }, { showToast }] =
+        await Promise.all([
+          import('../../music-engine/services/project-binding-service'),
+          import('../setup-handlers'),
+          import('../services/engine-recovery'),
+          import('../services/engine-save-guard'),
+          import('../toast-helper'),
+        ]);
+      await recoverAfterEngineRestart({
+        currentProject: () => {
+          // S-483: a core project reopens through the same path (`core:<path>` → project.open; the core replays
+          // its durable tail, ADR 0006 D5).
+          const core = getCurrentCoreProject();
+          if (core) return { id: core.id, name: core.name };
+          const current = projectBindingService.getCurrentProject();
+          return current ? { id: current.id, name: current.name } : null;
+        },
+        resetLoadToEngineState,
+        switchToProject: (projectId: string) => switchToProjectById(projectId, switchHooks),
+        // S-483: no save suppression for a core project: the core never writes a half-loaded document.
+        suppressSaves: (projectId: string, reason: string): void => {
+          if (!isCoreProjectId(projectId)) markEngineLoadFailed(projectId, reason);
+        },
+        toast: showToast,
+      });
+    });
+  });
+
+  /**
+   * Remove a project and all its data from SAS (doesn't delete .sas file on disk).
+   * Deletes the project row; ON DELETE CASCADE cleans up scenes, tracks, etc.
+   */
+  ipcMain.handle('binding:removeProject', userIntentHandler('binding:removeProject', async (_event, projectId: string) => {
+    // S-483 (doc 12 §2.2 Remove): a core project leaves the list only; its folder is never touched.
+    if (isCoreProjectId(projectId)) {
+      const ref = toProjectRef(projectId);
+      const { removeCoreProjectFromList } = await import('../services/core-project-session');
+      return ref.kind === 'core' ? removeCoreProjectFromList(ref.path) : { success: false, error: 'Not a core project' };
+    }
+    // S-591C: only new-engine projects are listed (the legacy binding store is retired, D-672).
+    const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
+    return { success: false, errorCode: LEGACY_PROJECT_REFUSED_CODE, error: REFUSE_LEGACY_IN_CORE_ONLY };
+  }));
+  // ============================================================
+  // Project Export/Import
+  // ============================================================
+
+
+  ipcMain.handle('project:import', userIntentHandler('project:import', async () => {
+    // S-483 (doc 12 §1.1) / D-672: a .sas zip is always legacy, and no converter ships; refused, nothing is read.
+    console.log('[IPC] project:import');
+    const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
+    return { success: false, errorCode: LEGACY_PROJECT_REFUSED_CODE, error: REFUSE_LEGACY_IN_CORE_ONLY };
+  }));
+
+  // ============================================================
+  // Project Document model — Save / Save As / Open over the portable `.sas`
+  // bundle (migration 067). ⚠️ Extension inversion: the user-facing portable
+  // document is `.sas` (a ZIP built by exportProject); the engine's native
+  // working file is the HIDDEN one and uses `.sasproj` (see bindWithPath /
+  // generateInternalEnginePath). Backwards from intuition, by design.
+  // ============================================================
+
+  ipcMain.handle('project:saveAs', userIntentHandler('project:saveAs', async (_, projectId: string) => {
+    try {
+      console.log('[IPC] project:saveAs for project:', projectId);
+      if (isCoreProjectId(projectId)) {
+        // S-483: the name first, unguarded (re-read S-F); then the copy, which moves the open document, under the
+        // project-transition guard (red team S7: no open, new or quit during it).
+        const picked = await pickCoreSaveAsTarget(mainWindow);
+        // S-572: every outcome in the log (trial 5 ended at the request line, so nothing said what became of it).
+        if (!picked.ok) {
+          console.log(`[IPC] project:saveAs (new engine): ${picked.result.cancelled ? 'cancelled at the dialog' : `refused: ${picked.result.error}`}`);
+          return picked.result;
+        }
+        return await runExclusiveProjectTransition('save-as', projectId, async () => {
+          switchHooks.broadcastLoadingState?.(true);
+          try {
+            const { saveCoreProjectAs } = await import('../services/core-project-session');
+            const saved = await saveCoreProjectAs(picked.target);
+            console.log(`[IPC] project:saveAs (new engine) → ${saved.success ? `saved ${saved.filePath ?? picked.target}` : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
+            return saved.success
+              ? { success: true, filePath: saved.filePath, documentPath: saved.filePath }
+              : { success: false, error: saved.error };
+          } finally {
+            switchHooks.broadcastLoadingState?.(false);
+          }
+        });
+      }
+      // S-591C: a legacy project is never saved (D-672: the app opens none; its store is retired).
+      return staleLegacySaveRefusal('project:saveAs', projectId) ?? (await legacySaveRefusal());
+    } catch (error: unknown) {
+      console.error('[IPC] ❌ project:saveAs error:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }));
+
+  // S-527 (Steve, D-400: "Until you empty trash (Recommended)"): the project menu's "Empty set-aside edits…" on a
+  // core project: a native confirm naming the files and bytes, then the core's project.emptyTrash. A user-approval
+  // channel (no tool reaches it). On a legacy project nothing runs: the menu never shows it.
+  ipcMain.handle('coreProject:emptyTrash', userIntentHandler('coreProject:emptyTrash', async () => {
+    const { coreEmptyTrashIpc } = await import('../services/core-empty-trash-ipc');
+    return coreEmptyTrashIpc((opts) => (mainWindow ? dialog.showMessageBox(mainWindow, opts) : dialog.showMessageBox(opts)));
+  }));
+
+  // S-533: the project menu's "Restart plugins" when the engine core's plugin host is down and a restart can help (the
+  // header's plugin host line offers it). Never forced: a running host is the core's refusal, told back as words.
+  ipcMain.handle('coreProject:restartPluginHost', userIntentHandler('coreProject:restartPluginHost', async () => {
+    const { restartPluginHostForUser } = await import('../services/core-plugin-host');
+    return restartPluginHostForUser();
+  }));
+
+  ipcMain.handle('project:save', userIntentHandler('project:save', async (_, projectId: string) => {
+    try {
+      console.log('[IPC] project:save for project:', projectId);
+      if (isCoreProjectId(projectId)) {
+        // S-483 (doc 12 §2.2 Explicit Save): one commit.
+        const { saveCoreProject } = await import('../services/core-project-session');
+        const saved = await saveCoreProject();
+        console.log(`[IPC] project:save (new engine) → ${saved.success ? (saved.nothingToSave ? 'nothing to save' : 'saved') : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
+        return saved;
+      }
+      // S-591C: a legacy project is never saved (D-672: the app opens none; its store is retired).
+      return staleLegacySaveRefusal('project:save', projectId) ?? (await legacySaveRefusal());
+    } catch (error: unknown) {
+      console.error('[IPC] ❌ project:save error:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  }));
+
+  ipcMain.handle('project:open', userIntentHandler('project:open', () =>
+    runExclusiveProjectTransition('open-file', 'file picker', async () => {
+    try {
+      console.log('[IPC] project:open');
+      // Save-changes prompt for the OUTGOING project before we show the file
+      // picker (user-initiated gesture). Cancel aborts the whole open.
+      const { promptSaveIfDirty } = await import('../services/save-prompt-service');
+      const gate = await promptSaveIfDirty(mainWindow, 'open');
+      if (gate === 'cancelled') {
+        return { success: false, cancelled: true, error: 'Open cancelled' };
+      }
+      // S-483 (doc 12 §2.2 Open dialogs): Open accepts a .sasproject package (a folder until Finder knows the package
+      // type, so directories are selectable); a .sas is listed so the refusal can say why (D-672).
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Open Project',
+        filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION, 'sas'] }],
+        properties: ['openFile', 'openDirectory'],
+      });
+      if (result.canceled || result.filePaths.length === 0) {
+        return { success: false, error: 'Open cancelled' };
+      }
+
+      const sourcePath = result.filePaths[0];
+      if (isSasprojectPath(sourcePath)) {
+        const { coreProjectId } = await import('../../shared/types/project-ref');
+        const opened = await switchToProjectById(coreProjectId(sourcePath), switchHooks);
+        if (!opened.success) return { success: false, error: opened.error, warnings: [] };
+        return { success: true, kind: 'core', projectId: opened.projectId, projectName: getCurrentCoreProject()?.name, outcome: 'switched', warnings: [] };
+      }
+      // D-672: a .sas / .sasproj (or anything not a package) is refused before it is read; no converter ships.
+      const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
+      return { success: false, errorCode: LEGACY_PROJECT_REFUSED_CODE, error: REFUSE_LEGACY_IN_CORE_ONLY, warnings: [] };
+    } catch (error: unknown) {
+      console.error('[IPC] ❌ project:open error:', error);
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  })));
+}

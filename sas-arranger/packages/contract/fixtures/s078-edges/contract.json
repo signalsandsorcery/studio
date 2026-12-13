@@ -1,0 +1,112 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "7878787878787878787878787878787878787878787878787878787878787878",
+  "project_bpm": 120,
+  "sample_rate": 48000,
+  "generator": {
+    "name": "fixture",
+    "version": "s078-edges",
+    "seed": 0
+  },
+  "stem_refs": {
+    "hat": {
+      "content_hash": "157139d04a8e23c1c87ba350122812ecf8d420022e414dc07b4b4218ec0cfb83",
+      "scene_id": "sc_a",
+      "track_id": "hat",
+      "role": "hats",
+      "family": "neutral",
+      "bars": 1
+    },
+    "kick": {
+      "content_hash": "b1143b2ed058fdc9da2da9e0a3bd6f9d2a086c1aa5513b4c38b1a1901a499f3e",
+      "scene_id": "sc_a",
+      "track_id": "kick",
+      "role": "kick",
+      "family": "neutral",
+      "bars": 1
+    },
+    "pad": {
+      "content_hash": "768ef744aa317eabd5c981309a71cc3b6f44020c52781217fdec697aee07f74a",
+      "scene_id": "sc_a",
+      "track_id": "pad",
+      "role": "pads",
+      "family": "harmonic",
+      "bars": 2
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "blk_a",
+      "kind": "section",
+      "scene_id": "sc_a",
+      "length_bars": 4,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "hat",
+          "enter_bar": 1,
+          "fade_in_beats": 8
+        },
+        {
+          "stem_ref": "pad",
+          "enter_bar": 1,
+          "fade_out_beats": 10
+        },
+        {
+          "stem_ref": "kick",
+          "enter_bar": 2,
+          "exit_bar": 4,
+          "fade_in_beats": 2,
+          "fade_out_beats": 6
+        }
+      ]
+    },
+    {
+      "block_id": "blk_b",
+      "kind": "blend",
+      "from_scene": "sc_a",
+      "to_scene": "sc_b",
+      "length_bars": 2,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "kick",
+          "direction": "hold",
+          "fill": "stutter_roll"
+        },
+        {
+          "stem_ref": "hat",
+          "direction": "hold",
+          "fill": "gap"
+        },
+        {
+          "stem_ref": "pad",
+          "direction": "out"
+        }
+      ]
+    },
+    {
+      "block_id": "blk_c",
+      "kind": "section",
+      "scene_id": "sc_b",
+      "length_bars": 3,
+      "time_signature": "3/4",
+      "lanes": [
+        {
+          "stem_ref": "hat",
+          "enter_bar": 1,
+          "fade_in_beats": 7
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {
+      "pad": -2.0
+    },
+    "master": {
+      "target_lufs_i": -14.0,
+      "limiter_ceiling_dbfs": -1.0
+    }
+  }
+}

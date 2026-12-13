@@ -1,0 +1,77 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-phase-segments",
+    "projectId": "proj-literal",
+    "name": "phase-segments"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-phase-segments:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-phase-segments:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-phase-segments:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-phase-segments:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_variant_length",
+    "variantId": "arr-phase-segments:v1",
+    "lengthBars": 8
+  },
+  {
+    "op": "set_layer_phase",
+    "variantId": "arr-phase-segments:v1",
+    "trackId": "t_a_kick",
+    "phase": null,
+    "segments": [
+      {
+        "fromBar": 7,
+        "offsetBeats": 0
+      }
+    ]
+  },
+  {
+    "op": "set_layer_phase",
+    "variantId": "arr-phase-segments:v1",
+    "trackId": "t_a_bass",
+    "phase": null,
+    "segments": [
+      {
+        "fromBar": 5,
+        "offsetBeats": 0
+      }
+    ]
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-phase-segments:v2",
+    "trackId": "t_a_pad",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_phase",
+    "variantId": "arr-phase-segments:v2",
+    "trackId": "t_a_pad",
+    "phase": null,
+    "segments": [
+      {
+        "fromBar": 3,
+        "offsetBeats": 12
+      }
+    ]
+  }
+]

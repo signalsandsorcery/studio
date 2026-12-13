@@ -1,0 +1,13 @@
+{
+  "comment": "Free, open-source plugins the Windows packaged smoke downloads on its disposable runner (D-886), pinned by SHA-256, each editor opened and closed. Never installed on a developer's machine.",
+  "plugins": [
+    {
+      "name": "Surge XT Effects",
+      "license": "GPL-3.0 (Surge Synth Team)",
+      "url": "https://github.com/surge-synthesizer/releases-xt/releases/download/1.3.4/surge-xt-win64-1.3.4-portable-install.zip",
+      "sha256": "a5f2376702ad218c0382640ed0c7b9ebb222ba2410a210879899c0f726859d8e",
+      "bundle": "Surge Synth Team/Surge XT Effects.vst3",
+      "data": "Surge Synth Team/SurgeXTData"
+    }
+  ]
+}

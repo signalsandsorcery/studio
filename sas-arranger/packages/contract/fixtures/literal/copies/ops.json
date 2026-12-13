@@ -1,0 +1,83 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-copies",
+    "projectId": "proj-literal",
+    "name": "copies"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-copies:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-copies:v1",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-copies:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-copies:v2",
+      "sceneId": "sc_b",
+      "lengthBars": 8,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "duplicate_instance",
+    "sourceInstanceId": "arr-copies:i2",
+    "newInstanceId": "arr-copies:linked",
+    "orderKey": "a2",
+    "linked": true
+  },
+  {
+    "op": "duplicate_instance",
+    "sourceInstanceId": "arr-copies:i2",
+    "newInstanceId": "arr-copies:copy",
+    "orderKey": "a3",
+    "linked": false,
+    "newVariantId": "arr-copies:v-copy"
+  },
+  {
+    "op": "move_instance",
+    "instanceId": "arr-copies:copy",
+    "orderKey": "Zz"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-copies:v2",
+    "trackId": "t_b_lead",
+    "play": "off"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-copies:v-copy",
+    "trackId": "t_b_chords",
+    "play": "off"
+  },
+  {
+    "op": "make_unique",
+    "instanceId": "arr-copies:linked",
+    "newVariantId": "arr-copies:v-unique"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-copies:v-unique",
+    "trackId": "t_b_kick",
+    "play": "off"
+  },
+  {
+    "op": "set_instance_label",
+    "instanceId": "arr-copies:linked",
+    "label": "Chorus 2"
+  },
+  {
+    "op": "set_instance_color",
+    "instanceId": "arr-copies:i1",
+    "color": "#7c3aed"
+  }
+]

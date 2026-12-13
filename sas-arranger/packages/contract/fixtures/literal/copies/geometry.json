@@ -1,0 +1,309 @@
+{
+  "bpm": 120,
+  "totalBeats": 112,
+  "blocks": [
+    {
+      "blockId": "arr-copies:copy",
+      "kind": "section",
+      "startBeat": 0,
+      "lengthBeats": 32,
+      "lengthBars": 8,
+      "meter": "4/4",
+      "startFrame": 0,
+      "lengthFrames": 768000
+    },
+    {
+      "blockId": "arr-copies:i1",
+      "kind": "section",
+      "startBeat": 32,
+      "lengthBeats": 16,
+      "lengthBars": 4,
+      "meter": "4/4",
+      "startFrame": 768000,
+      "lengthFrames": 384000
+    },
+    {
+      "blockId": "arr-copies:i2",
+      "kind": "section",
+      "startBeat": 48,
+      "lengthBeats": 32,
+      "lengthBars": 8,
+      "meter": "4/4",
+      "startFrame": 1152000,
+      "lengthFrames": 768000
+    },
+    {
+      "blockId": "arr-copies:linked",
+      "kind": "section",
+      "startBeat": 80,
+      "lengthBeats": 32,
+      "lengthBars": 8,
+      "meter": "4/4",
+      "startFrame": 1920000,
+      "lengthFrames": 768000
+    }
+  ],
+  "layers": [
+    {
+      "stemRef": "t_a_kick",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-copies:i1",
+          "blockIndex": 1,
+          "startBeat": 32,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 32,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 768000,
+              "lengthFrames": 384000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 768000,
+          "endFrame": 1152000,
+          "loopFrames": 384000,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 1152000
+        }
+      ],
+      "trackId": "t_a_kick",
+      "sceneId": "sc_a"
+    },
+    {
+      "stemRef": "t_a_bass",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-copies:i1",
+          "blockIndex": 1,
+          "startBeat": 32,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 32,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 768000,
+              "lengthFrames": 384000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 768000,
+          "endFrame": 1152000,
+          "loopFrames": 384000,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 1152000
+        }
+      ],
+      "trackId": "t_a_bass",
+      "sceneId": "sc_a"
+    },
+    {
+      "stemRef": "t_a_pad",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-copies:i1",
+          "blockIndex": 1,
+          "startBeat": 32,
+          "lengthBeats": 16,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 16,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 32,
+              "lengthBeats": 16,
+              "sourceOffsetBeats": 0,
+              "startFrame": 768000,
+              "lengthFrames": 384000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 48,
+          "exit": "tail",
+          "startFrame": 768000,
+          "endFrame": 1152000,
+          "loopFrames": 384000,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 1152000
+        }
+      ],
+      "trackId": "t_a_pad",
+      "sceneId": "sc_a"
+    },
+    {
+      "stemRef": "t_b_kick",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-copies:copy",
+          "blockIndex": 0,
+          "startBeat": 0,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 0,
+              "lengthBeats": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 0,
+              "lengthFrames": 768000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 32,
+          "exit": "tail",
+          "startFrame": 0,
+          "endFrame": 768000,
+          "loopFrames": 768000,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 768000
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-copies:i2",
+          "blockIndex": 2,
+          "startBeat": 48,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 48,
+              "lengthBeats": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1152000,
+              "lengthFrames": 768000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 80,
+          "exit": "tail",
+          "startFrame": 1152000,
+          "endFrame": 1920000,
+          "loopFrames": 768000,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 1920000
+        }
+      ],
+      "trackId": "t_b_kick",
+      "sceneId": "sc_b"
+    },
+    {
+      "stemRef": "t_b_lead",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-copies:copy",
+          "blockIndex": 0,
+          "startBeat": 0,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 0,
+              "lengthBeats": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 0,
+              "lengthFrames": 768000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 32,
+          "exit": "tail",
+          "startFrame": 0,
+          "endFrame": 768000,
+          "loopFrames": 768000,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 768000
+        }
+      ],
+      "trackId": "t_b_lead",
+      "sceneId": "sc_b"
+    },
+    {
+      "stemRef": "t_b_chords",
+      "runs": [
+        {
+          "kind": "lane",
+          "blockId": "arr-copies:i2",
+          "blockIndex": 2,
+          "startBeat": 48,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 48,
+              "lengthBeats": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1152000,
+              "lengthFrames": 768000
+            }
+          ],
+          "entry": "cold",
+          "coldEndBeat": 80,
+          "exit": "continue",
+          "startFrame": 1152000,
+          "endFrame": 1920000,
+          "loopFrames": 768000,
+          "sourceOffsetFrames": 0,
+          "coldEndFrame": 1920000
+        },
+        {
+          "kind": "lane",
+          "blockId": "arr-copies:linked",
+          "blockIndex": 3,
+          "startBeat": 80,
+          "lengthBeats": 32,
+          "sourceOffsetBeats": 0,
+          "loopBeats": 32,
+          "gainDb": 0,
+          "passes": [
+            {
+              "startBeat": 80,
+              "lengthBeats": 32,
+              "sourceOffsetBeats": 0,
+              "startFrame": 1920000,
+              "lengthFrames": 768000
+            }
+          ],
+          "continues": true,
+          "entry": "cyclic",
+          "exit": "tail",
+          "startFrame": 1920000,
+          "endFrame": 2688000,
+          "loopFrames": 768000,
+          "sourceOffsetFrames": 0
+        }
+      ],
+      "trackId": "t_b_chords",
+      "sceneId": "sc_b"
+    }
+  ],
+  "renderedOnly": [],
+  "sampleRate": 48000,
+  "frameConvention": "j15",
+  "totalFrames": 2688000
+}

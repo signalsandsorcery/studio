@@ -1,0 +1,17 @@
+{
+  "schema": "sas-core-data-paths/1",
+  "about": "The core's data and cache folders for a home and environment, per OS. The core (scan_record::dir) and the app (sas-app core-render-cache.ts) each hold this file byte for byte and must produce every case. A win32 case also names the local application data folder (production: the system's FOLDERID_LocalAppData; a lab: the AppData, Local folders below its home); its environment is never read. A darwin or linux case also names recBase, the recording store's folder: recordings/ in the app's folder (on Linux Electron's userData: below XDG_CONFIG_HOME when it is absolute, else below ~/.config), which the app's userData must be the parent of; a win32 case names none until recording runs on Windows.",
+  "cases": [
+    { "os": "darwin", "home": "/Users/u", "env": {}, "dataDir": "/Users/u/Library/Application Support/sas-core", "cacheDir": "/Users/u/Library/Application Support/sas-core", "recBase": "/Users/u/Library/Application Support/signals-and-sorcery/recordings" },
+    { "os": "darwin", "home": "/Users/u", "env": { "XDG_STATE_HOME": "/x/state", "XDG_CACHE_HOME": "/x/cache" }, "dataDir": "/Users/u/Library/Application Support/sas-core", "cacheDir": "/Users/u/Library/Application Support/sas-core", "recBase": "/Users/u/Library/Application Support/signals-and-sorcery/recordings" },
+    { "os": "linux", "home": "/home/u", "env": {}, "dataDir": "/home/u/.local/state/sas-core", "cacheDir": "/home/u/.cache/sas-core", "recBase": "/home/u/.config/signals-and-sorcery/recordings" },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_STATE_HOME": "/x/state", "XDG_CACHE_HOME": "/x/cache" }, "dataDir": "/x/state/sas-core", "cacheDir": "/x/cache/sas-core", "recBase": "/home/u/.config/signals-and-sorcery/recordings" },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_STATE_HOME": "rel/state", "XDG_CACHE_HOME": "./cache" }, "dataDir": "/home/u/.local/state/sas-core", "cacheDir": "/home/u/.cache/sas-core", "recBase": "/home/u/.config/signals-and-sorcery/recordings" },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_STATE_HOME": "", "XDG_CACHE_HOME": "" }, "dataDir": "/home/u/.local/state/sas-core", "cacheDir": "/home/u/.cache/sas-core", "recBase": "/home/u/.config/signals-and-sorcery/recordings" },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_CONFIG_HOME": "/x/config", "XDG_DATA_HOME": "/x/data" }, "dataDir": "/home/u/.local/state/sas-core", "cacheDir": "/home/u/.cache/sas-core", "recBase": "/x/config/signals-and-sorcery/recordings" },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_CONFIG_HOME": "rel/config" }, "dataDir": "/home/u/.local/state/sas-core", "cacheDir": "/home/u/.cache/sas-core", "recBase": "/home/u/.config/signals-and-sorcery/recordings" },
+    { "os": "linux", "home": "/home/u", "env": { "XDG_CONFIG_HOME": "" }, "dataDir": "/home/u/.local/state/sas-core", "cacheDir": "/home/u/.cache/sas-core", "recBase": "/home/u/.config/signals-and-sorcery/recordings" },
+    { "os": "win32", "home": "C:\\Users\\u", "localAppData": "C:\\Users\\u\\AppData\\Local", "env": {}, "dataDir": "C:\\Users\\u\\AppData\\Local\\signals-and-sorcery\\sas-core", "cacheDir": "C:\\Users\\u\\AppData\\Local\\signals-and-sorcery\\sas-core" },
+    { "os": "win32", "home": "C:\\Users\\u", "localAppData": "D:\\Profiles\\u\\Local", "env": { "LOCALAPPDATA": "E:\\elsewhere", "XDG_STATE_HOME": "/x/state" }, "dataDir": "D:\\Profiles\\u\\Local\\signals-and-sorcery\\sas-core", "cacheDir": "D:\\Profiles\\u\\Local\\signals-and-sorcery\\sas-core" }
+  ]
+}

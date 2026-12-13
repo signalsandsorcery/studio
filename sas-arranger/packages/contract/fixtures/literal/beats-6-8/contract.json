@@ -1,0 +1,69 @@
+{
+  "contract_version": "arrangement/0",
+  "bundle_hash": "21ac91d1169c57a1b1c517a6dab52d749e8e5bbdc60fe4ce2f5aa35ec0eedea5",
+  "project_bpm": 120,
+  "sample_rate": 48000,
+  "generator": {
+    "name": "sas-local-arranger",
+    "version": "literal-1",
+    "seed": 0
+  },
+  "stem_refs": {
+    "t_d_fiddle": {
+      "content_hash": "4fbd2e1234a2f67b9f4a08048f8de6c603ab2e7faf6f74f073235112d8fe55af",
+      "scene_id": "sc_d",
+      "track_id": "t_d_fiddle",
+      "role": "lead",
+      "family": null,
+      "name": "fiddle1",
+      "source_name": "fiddle1",
+      "bars": 2,
+      "time_signature": "6/8"
+    }
+  },
+  "blocks": [
+    {
+      "block_id": "arr-beats-6-8:i1",
+      "kind": "section",
+      "scene_id": "sc_d",
+      "scene_name": "jig",
+      "section_handle": "D1",
+      "length_bars": 4,
+      "time_signature": "6/8",
+      "lanes": [
+        {
+          "stem_ref": "t_d_fiddle",
+          "enter_bar": 2,
+          "fade_in_beats": 0,
+          "exit_inset_beats": 1,
+          "enter_inset_beats": 1.5,
+          "source_offset_beats": 3
+        }
+      ]
+    },
+    {
+      "block_id": "arr-beats-6-8:i2",
+      "kind": "section",
+      "scene_id": "sc_d",
+      "scene_name": "jig",
+      "section_handle": "D2",
+      "length_bars": 4,
+      "time_signature": "6/8",
+      "lanes": [
+        {
+          "stem_ref": "t_d_fiddle",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    }
+  ],
+  "mix": {
+    "stem_gain_db": {},
+    "master": {
+      "target_lufs_i": -14,
+      "limiter_ceiling_dbfs": -1
+    }
+  }
+}

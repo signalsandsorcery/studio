@@ -1,0 +1,16 @@
+{
+ "event": "pluginStateApplyFailed",
+ "params": {
+  "appliedBytes": 307200,
+  "applyId": 1,
+  "basis": "emptyAfterLargeApply",
+  "errorCode": "STATE_NOT_APPLIED",
+  "instanceId": 4,
+  "liveBytes": 12229,
+  "name": "Rift",
+  "pluginId": "1022",
+  "pluginIndex": 2,
+  "trackId": "1017",
+  "waitedMs": 2008.7945839166641
+ }
+}

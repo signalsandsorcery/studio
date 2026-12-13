@@ -1,0 +1,91 @@
+# `sas` — in-tree CLI build
+
+> **Two `sas` entrypoints exist in this repository:**
+> 1. **In-tree `sas-app` CLI (linked here):** `sas-app/cli/sas.ts` → `sas-app/dist/cli/sas.js`, mapped by `sas-app/package.json` (`"bin": { "sas": "./dist/cli/sas.js" }`) and built with `npm run build:cli` (or `npm run build:cli && npm link`). This is the binary used by Errantry tests, `/usr/local/bin/sas`, and `host.getCliPaths()`.
+> 2. **Standalone `sas-cli`:** [`../../sas-cli/`](../../sas-cli/) (`../../sas-cli/README.md`), built separately (`sas-cli/dist/index.js`). It uses different command grammar (`sas run ... -p ...`, `sas plan`, bare `key=value`, `--host`/`--port`/`--json`) and human output by default.
+>
+> **Important:** Do **not** mix their syntax. Examples in `../../sas-cli/README.md` or tool `cli.examples` using `sas run <action> -p ...`, `sas deck play ...`, `--host`/`--port`, or bare `key=value` will fail or silently drop parameters on the linked `sas-app` binary (`dist/cli/sas.js`).
+
+## Quickstart for the linked `sas-app` CLI (`dist/cli/sas.js`)
+
+The linked `sas` CLI is an HTTP client for a **running Signals & Sorcery Electron app** API server (default `http://127.0.0.1:7655`; it does not run standalone offline against the engine).
+
+### Global flags & `--api` override
+
+- `--api <url>` (or `SAS_API_URL=<url>`) — override API base URL (default `http://127.0.0.1:7655`)
+- `--pretty` — pretty-print JSON output (default is compact JSON)
+- `--quiet` — Suppresses unknown-flag warnings and some error messages on stderr. Successful commands still write their results to stdout.
+- Parameter flags use `--kebab-case value` (camelCased before dispatch, e.g. `--deck-id loop-a` → `deckId`, `--from-seconds 12` → `fromSeconds`).
+
+```bash
+# Verify the running app API is reachable (custom port via --api)
+sas --api http://127.0.0.1:7655 health
+
+# Curated default actions (excludes deferLoading: true tools)
+sas --api http://127.0.0.1:7655 list-actions
+```
+
+### Deferred tool discovery (`tool_search`)
+
+Tools marked `deferLoading: true` (including `project_create_new_engine`, `project_open`, `arrangement_play`, and `export_audio`) are omitted from `list-actions` by default. Discover them with `tool_search` and invoke any returned tool name directly with `--flag value`:
+
+```bash
+sas --api http://127.0.0.1:7655 tool_search --query "project"
+sas --api http://127.0.0.1:7655 tool_search --query "deck"
+```
+
+### Verified create / open / playback / async export examples
+
+```bash
+# Create & open a core .sasproject
+sas --api http://127.0.0.1:7655 project_create_new_engine --name "Trial"
+sas --api http://127.0.0.1:7655 project_open --path "/path/to/MySet.sasproject"
+
+# Playback (note: arrangement_play hands output to the arrangement and stops composition decks)
+sas --api http://127.0.0.1:7655 deck_play --deck-id loop-a
+sas --api http://127.0.0.1:7655 arrangement_play --from-seconds 12
+
+# Async export (manifestAsyncJob: true, irreversible: true; gated by user approval for agent calls)
+sas --api http://127.0.0.1:7655 export_audio --path "/path/to/out.wav"
+sas --api http://127.0.0.1:7655 jobs list
+sas --api http://127.0.0.1:7655 jobs get job-mock-1
+sas --api http://127.0.0.1:7655 jobs wait job-mock-1 --timeout 5000
+```
+
+`export_audio` queues a background job (`{ jobId, status: "queued" }`) and writes outside the app sandbox; inspect or wait on jobs with `sas jobs list`, `sas jobs get <id>`, `sas jobs wait <id>`, or `sas jobs cancel <id>`.
+
+---
+
+This directory hosts the **in-tree CLI build** that ships inside the
+`sas-app` package. It is bin-mapped from
+`sas-app/package.json` and produced by:
+
+```bash
+npm run build:cli   # → dist/cli/sas.js (executable)
+```
+
+It is the binary the **Errantry test harness** picks up via
+`npm run build:cli && npm link`.
+
+For architectural context on the planning system and prerequisite graph in the standalone [`sas-cli`](../../sas-cli/) package, see [`../../sas-cli/README.md`](../../sas-cli/README.md) (keeping in mind that standalone `sas-cli` flags and subcommands differ from `dist/cli/sas.js` as documented above).
+
+## One CLI (chat-to-DAW M0, S-392): why this directory still exists
+
+The design deletes this directory once `sas-cli` (generated from the tool manifest, `ToolDefinition.cli`) is the
+only `sas`. S-392 did the generator side (the manifest's `readOnly` / `consentClass` / `asyncJob` in generated help;
+`sas runs …` / `sas skill …` from `cli.command`; `SAS_RUN_ID` → `X-SAS-Run-Id` in both binaries) and left the deletion,
+because these still need the in-tree build (`dist/cli/sas.js`):
+
+- `src/main/ipc-cli-install.ts` (`resolveInstallParams`) + `src/main/services/cli-installer.ts`: the installed
+  `/usr/local/bin/sas` wrapper runs `dist/cli/sas.js` via `ELECTRON_RUN_AS_NODE`. Shipping `sas-cli` instead needs it
+  bundled into the app (a `file:` dependency or a build step + `build.files` / `asarUnpack` + its axios / commander /
+  eventsource runtime deps) — a packaging change and an `npm install`.
+- `host.getCliPaths()` (`src/main/services/plugin-host-mixins/host-services.ts`, SDK `plugin-sdk.types.ts`): returns
+  `dist/cli/sas.js`; `sas-chat-plugin` spawns it for its `SAS_CHAT_TOOL_TRANSPORT=cli` rollback.
+- Errantry's CLI suite (`errantry-tests/helpers/cli.ts`) drives `dist/cli/sas.js`; its scenarios and baselines use
+  this binary's grammar (`sas <action> --flag value`, compact JSON by default). `sas-cli` prints human output unless
+  `--json` and parses flags differently, so a switch re-baselines Errantry (real tokens: Steve's word).
+- `package.json`: `bin.sas`, `build` / `build:cli`, `build.files` `dist/cli/**/*`; `tsconfig.cli.json`;
+  `scripts/make-executable.js`.
+- Docs: this README, `README.md` (CLI install section), `errantry-tests/README.md`, `errantry-tests-pi/README.md`,
+  the docs site (`src/automation/{for-agents,cli-reference,README}.md`), the `tool-authoring` / `build-release` skills.

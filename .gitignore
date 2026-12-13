@@ -1,0 +1,89 @@
+# Environment files — never commit any actual env file. Each subproject
+# ships a `.env*.example` template that contributors copy locally.
+.env
+.env.local
+.env.development
+.env.development.local
+.env.test
+.env.test.local
+.env.production
+.env.production.local
+
+# IDE files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+caddy.log
+server.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Keys and certificates
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Temporary files
+*.tmp
+*.temp
+.tmp/
+.temp/
+
+# Binaries and executables
+caddy
+*.tar.gz
+
+# Native build output (final binaries are copied to sas-app/resources/)
+sas-stem-splitter/dist-arm64/
+sas-stem-splitter/dist-x86_64/
+
+# Separate repos not tracked as submodules
+sas-plugin-template/
+sas-inference/
+
+# Internal working notes — not part of the public tree
+notes-private/
+
+# Test caches
+.pytest_cache/
+
+# Claude files
+.claude/
+*.claude
+# .claude/skills/ IS committed (shared context); the rest of .claude/ stays local
+!/.claude/
+/.claude/*
+!/.claude/skills/
+# Claude settings (may contain sensitive info)
+.claude/settings.local.json
+
+# Machine-local portable toolchain (Node, 7-Zip) used by the Windows port
+.tools/
+
+

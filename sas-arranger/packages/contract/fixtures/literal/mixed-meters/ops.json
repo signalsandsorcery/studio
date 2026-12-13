@@ -1,0 +1,65 @@
+[
+  {
+    "op": "create_arrangement",
+    "arrangementId": "arr-mixed-meters",
+    "projectId": "proj-literal",
+    "name": "mixed-meters"
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-mixed-meters:i1",
+    "orderKey": "a0",
+    "newVariant": {
+      "variantId": "arr-mixed-meters:v1",
+      "sceneId": "sc_c",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-mixed-meters:i2",
+    "orderKey": "a1",
+    "newVariant": {
+      "variantId": "arr-mixed-meters:v2",
+      "sceneId": "sc_a",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "insert_instance",
+    "instanceId": "arr-mixed-meters:i3",
+    "orderKey": "a2",
+    "newVariant": {
+      "variantId": "arr-mixed-meters:v3",
+      "sceneId": "sc_c",
+      "lengthBars": 4,
+      "newLayers": "on"
+    }
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-mixed-meters:v1",
+    "trackId": "t_a_bass",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-mixed-meters:v3",
+    "trackId": "t_a_bass",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-mixed-meters:v2",
+    "trackId": "t_c_bell",
+    "play": "on"
+  },
+  {
+    "op": "set_layer_play",
+    "variantId": "arr-mixed-meters:v2",
+    "trackId": "t_a_pad",
+    "play": "off"
+  }
+]

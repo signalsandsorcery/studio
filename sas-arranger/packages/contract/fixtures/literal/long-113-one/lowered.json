@@ -1,0 +1,63 @@
+{
+  "blocks": [
+    {
+      "block_id": "arr-long-113-one:i1",
+      "kind": "section",
+      "scene_id": "sc_loop",
+      "scene_name": "loop",
+      "section_handle": "A1",
+      "length_bars": 144,
+      "time_signature": "4/4",
+      "lanes": [
+        {
+          "stem_ref": "t_kick",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        },
+        {
+          "stem_ref": "t_pad",
+          "enter_bar": 1,
+          "fade_in_beats": 0,
+          "source_offset_beats": 0
+        }
+      ]
+    }
+  ],
+  "markers": [
+    {
+      "instanceId": "arr-long-113-one:i1",
+      "variantId": "arr-long-113-one:v1",
+      "blockId": "arr-long-113-one:i1",
+      "blockIndex": 0,
+      "sceneId": "sc_loop",
+      "label": "loop 1",
+      "handle": "A1",
+      "startBar": 1,
+      "lengthBars": 144,
+      "startBeat": 0,
+      "lengthBeats": 576,
+      "meter": "4/4",
+      "linked": false,
+      "missing": false
+    }
+  ],
+  "stems": {
+    "t_kick": {
+      "trackId": "t_kick",
+      "sceneId": "sc_loop",
+      "loopBars": 4,
+      "meter": "4/4"
+    },
+    "t_pad": {
+      "trackId": "t_pad",
+      "sceneId": "sc_loop",
+      "loopBars": 4,
+      "meter": "4/4"
+    }
+  },
+  "phaseJumps": [],
+  "deferred": [],
+  "totalBars": 144,
+  "totalBeats": 576
+}

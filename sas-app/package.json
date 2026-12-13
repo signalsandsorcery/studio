@@ -1,0 +1,470 @@
+{
+  "name": "signals-and-sorcery",
+  "version": "6.0.5",
+  "private": true,
+  "description": "Signals & Sorcery Studio - an AI-driven desktop music workstation with its own native audio engine",
+  "main": "./dist/main/main-entry.js",
+  "bin": {
+    "sas": "./dist/cli/sas.js"
+  },
+  "scripts": {
+    "dev": "vite",
+    "errantry": "bash scripts/errantry.sh",
+    "errantry:up": "bash scripts/errantry.sh up",
+    "errantry:down": "bash scripts/errantry.sh down",
+    "errantry:smoke": "bash scripts/errantry.sh smoke",
+    "errantry:run": "bash scripts/errantry.sh run",
+    "errantry:all": "bash scripts/errantry.sh all",
+    "errantry:coverage": "node ../Errantry/scripts/coverage-report.mjs",
+    "clean:dist": "node scripts/clean.js dist/main dist/preload dist/renderer",
+    "clean:main": "node scripts/clean.js dist/main",
+    "clean:renderer": "node scripts/clean.js dist/renderer dist/preload",
+    "_comment:build": "build = TS/React only. build:all = native DSP tools + TS/React. build:native* = the Rust audio-tool (../sas-native-tools) and the C++ stem-splitter only; build:native:core = the Rust engine core + plugin-host child (dev tree only, never in build:native or build:all).",
+    "prebuild": "npm run generate:prereq-graph && npm run build:contract",
+    "build": "npm run clean:dist && npm run build:utils && npm run build:renderer && npm run build:main && npm run build:cli",
+    "build:all": "npm run build:native && npm run build",
+    "build:native": "node ./scripts/build-native.js",
+    "build:native:stem-splitter": "node ./scripts/build-native.js --stem-splitter",
+    "build:native:tool": "node ./scripts/build-native.js --tool",
+    "build:native:core": "node ./scripts/build-native.js --core",
+    "build:renderer": "npm run clean:renderer && vite build",
+    "build:main": "npm run clean:main && tsc -p tsconfig.main.json",
+    "build:utils": "tsc -p tsconfig.utils.json",
+    "build:cli": "tsc -p tsconfig.cli.json && node scripts/make-executable.js dist/cli/sas.js",
+    "build:prod": "node ./scripts/build-prod.js",
+    "verify:plugin-dists": "npx ts-node -P tsconfig.scripts.json scripts/verify-plugin-dists.ts",
+    "release-notes:write": "npx ts-node --transpile-only -P tsconfig.scripts.json scripts/write-preview-release-notes.ts",
+    "verify:plugin-dists:strict": "cross-env VERIFY_STRICT=true npx ts-node -P tsconfig.scripts.json scripts/verify-plugin-dists.ts",
+    "audit:tools": "cross-env AUDIT_STRICT_EXAMPLES=true npx ts-node --transpile-only -P tsconfig.scripts.json scripts/audit-tool-surface.ts",
+    "audit:tools:lenient": "npx ts-node --transpile-only -P tsconfig.scripts.json scripts/audit-tool-surface.ts",
+    "generate:prereq-graph": "npx ts-node --transpile-only -P tsconfig.scripts.json scripts/generate-prereq-graph.ts",
+    "verify:versions": "node ./scripts/verify-version-consistency.js",
+    "preview": "vite preview",
+    "electron": "npm run rebuild:electron && cross-env NODE_ENV=production electron .",
+    "preelectron:dev": "npm run build:contract && (npm run verify:plugin-dists || true)",
+    "electron:dev": "node scripts/preflight-dev.js && npm run rebuild:electron && npm run build:main && concurrently -k \"cross-env SKIP_ELECTRON_PLUGIN=true npm run dev\" \"wait-on http://localhost:5173 && electron ./dist/main/index.js\"",
+    "dev:smart": "node ./scripts/dev.js",
+    "dev:force": "node ./scripts/dev.js --force",
+    "dev:safe": "node ./scripts/electron-dev-safe.js",
+    "start": "npm run dev:safe",
+    "trace": "npm run build && npm start 2>&1 | grep --line-buffered -E 'steve[0-9]+' | sed 's/.*\\(steve[0-9]*.*\\)/\\1/'",
+    "trace:full": "npm run build && npm start 2>&1 | grep --line-buffered -E 'steve|error|Error'",
+    "pre-start": "node ./scripts/pre-start.js",
+    "check:ports": "node ./scripts/utils/port-checker.js 5173 7654 7655 8765 19100",
+    "preflight:dev": "node ./scripts/preflight-dev.js",
+    "check:processes": "node ./scripts/utils/process-checker.js",
+    "check:all": "npm run pre-start",
+    "test:regression:baseline": "node src/test/test-full-stack.js --baseline",
+    "test:regression:verbose": "node src/test/test-full-stack.js --verbose --report",
+    "test:regression:electron": "node src/test/test-full-stack-electron.js",
+    "kill:ports": "node -e \"const {killProcessOnPort} = require('./scripts/utils/port-checker'); killProcessOnPort(5173); killProcessOnPort(8765);\"",
+    "pretest": "npm run build:contract",
+    "test": "npm run rebuild:jest && jest --forceExit",
+    "test:source": "node ./node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/plugins/sdk/__tests__/synth-history-continuous.test.tsx src/main/services/__tests__/stem-model-setup.test.ts",
+    "lint": "eslint . --ext .ts,.tsx",
+    "pretypecheck": "npm run build:contract",
+    "typecheck": "tsc --noEmit",
+    "rebuild:jest": "npm rebuild better-sqlite3",
+    "rebuild:electron": "node ./scripts/rebuild-electron.js",
+    "postinstall": "electron-builder install-app-deps && node scripts/postinstall-platform-deps.js",
+    "setup": "./scripts/setup.sh",
+    "check": "node ./scripts/check-dependencies.js",
+    "test:e2e:electron": "npm run build && npx playwright test --config=playwright.electron.config.ts",
+    "test:e2e:electron:list": "npx playwright test --config=playwright.electron.config.ts --list",
+    "test:errantry": "playwright test --config=errantry-tests/playwright.errantry.config.ts",
+    "test:errantry:smoke": "playwright test --config=errantry-tests/playwright.errantry.config.ts 00-wiring-smoke",
+    "test:errantry:ui": "playwright test --config=errantry-tests/playwright.errantry.config.ts --ui",
+    "test:errantry:setup": "bash errantry-tests/scripts/setup-fixtures.sh",
+    "test:errantry:diff": "node errantry-tests/scripts/diff-baselines.mjs",
+    "test:errantry-pi": "playwright test --config=errantry-tests-pi/playwright.errantry-pi.config.ts",
+    "test:errantry-pi:smoke": "cross-env ERRANTRY_PI_SKIP_PREFLIGHT=1 playwright test --config=errantry-tests-pi/playwright.errantry-pi.config.ts 00-wiring-smoke",
+    "test:errantry-pi:ui": "playwright test --config=errantry-tests-pi/playwright.errantry-pi.config.ts --ui",
+    "test:errantry-pi:diff": "node errantry-tests-pi/scripts/diff-baselines.mjs",
+    "errantry:goals": "ts-node --transpile-only -P tsconfig.scripts.json errantry-tests-pi/goal-runner/cli.ts",
+    "live:electron:goal-replay": "node scripts/live-electron/s393-goal-replay.mjs",
+    "live:electron:keys-mouse": "node scripts/live-electron/keys-mouse.mjs",
+    "live:electron:core-proof": "node scripts/live-electron/core-proof.mjs",
+    "live:electron:bus-fx": "node scripts/live-electron/bus-fx.mjs",
+    "live:electron:peaks": "node scripts/live-electron/peaks.mjs",
+    "live:electron:busy": "node scripts/live-electron/busy.mjs",
+    "update-downloads": "node ./scripts/update-download-links.js",
+    "build:deps": "node scripts/build-file-deps.js",
+    "build:contract": "node scripts/build-contract-dist.js"
+  },
+  "keywords": [
+    "electron",
+    "react",
+    "music",
+    "daw",
+    "ai",
+    "chat"
+  ],
+  "author": "Steve Hiehn",
+  "homepage": "https://signalsandsorcery.com",
+  "bugs": {
+    "url": "https://github.com/signalsandsorcery"
+  },
+  "desktopName": "signals-and-sorcery.desktop",
+  "license": "GPL-3.0-only",
+  "engines": {
+    "node": ">=22.14.0",
+    "npm": ">=10.0.0"
+  },
+  "devDependencies": {
+    "@electron/notarize": "^2.5.0",
+    "@electron/osx-sign": "^1.3.3",
+    "@electron/rebuild": "^4.2.1",
+    "@errantry/core": "file:../Errantry/packages/core",
+    "@esbuild-plugins/node-globals-polyfill": "^0.2.3",
+    "@esbuild-plugins/node-modules-polyfill": "^0.2.2",
+    "@playwright/test": "^1.48.0",
+    "@signalsandsorcery/arranger-ui": "file:../sas-arranger/packages/ui",
+    "@testing-library/react": "^16.3.0",
+    "@types/archiver": "^7.0.0",
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.3",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^20.19.25",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/uuid": "^9.0.8",
+    "@types/ws": "^8.18.1",
+    "@types/yauzl": "^2.10.3",
+    "@typescript-eslint/eslint-plugin": "^6.21.0",
+    "@typescript-eslint/parser": "^6.21.0",
+    "@vitejs/plugin-react": "^4.3.3",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^2.1.1",
+    "autoprefixer": "^10.4.20",
+    "buffer": "^6.0.3",
+    "chalk": "^5.6.2",
+    "commander": "^14.0.1",
+    "concurrently": "^8.2.2",
+    "cors": "^2.8.5",
+    "cross-env": "^10.1.0",
+    "crypto-browserify": "^3.12.1",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.1",
+    "eslint": "^8.57.1",
+    "eslint-plugin-react": "^7.37.2",
+    "eslint-plugin-react-hooks": "^4.6.2",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^30.0.5",
+    "js-yaml": "^4.3.0",
+    "markdown-it": "13.0.2",
+    "parse5": "7.3.0",
+    "path-browserify": "^1.0.1",
+    "postcss": "^8.4.49",
+    "stream-browserify": "^3.0.0",
+    "tailwindcss": "^3.4.15",
+    "ts-jest": "^29.4.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11",
+    "vite-plugin-electron": "^0.29.0",
+    "vite-plugin-electron-renderer": "^0.14.6",
+    "wait-on": "^7.2.0"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "^0.74.0",
+    "@errantry/electron-bridge": "file:../Errantry/packages/electron-bridge",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@reduxjs/toolkit": "^2.3.0",
+    "@signalsandsorcery/animate": "file:../sas-animate-plugin",
+    "@signalsandsorcery/arp-generator": "file:../sas-arpeggiator-plugin",
+    "@signalsandsorcery/arranger-contract": "file:../sas-arranger/packages/contract",
+    "@signalsandsorcery/bass-generator": "file:../sas-bass-plugin",
+    "@signalsandsorcery/chat-plugin": "file:../sas-chat-plugin",
+    "@signalsandsorcery/drum-generator": "file:../sas-drum-plugin",
+    "@signalsandsorcery/ensemble-generator": "file:../sas-ensemble-plugin",
+    "@signalsandsorcery/freesound": "file:../sas-freesound-plugin",
+    "@signalsandsorcery/instrument-generator": "file:../sas-instrument-plugin",
+    "@signalsandsorcery/loops": "file:../sas-loops-plugin",
+    "@signalsandsorcery/mix-assets": "file:../sas-mix-assets",
+    "@signalsandsorcery/pad-generator": "file:../sas-pad-plugin",
+    "@signalsandsorcery/plugin-sdk": "file:../sas-plugin-sdk",
+    "@signalsandsorcery/recorder": "file:../sas-recorder",
+    "@signalsandsorcery/stems": "file:../sas-stems-plugin",
+    "@signalsandsorcery/synth-generator": "file:../sas-synth-plugin",
+    "@signalsandsorcery/text2voice-generator": "file:../sas-text2voice-plugin",
+    "archiver": "^7.0.1",
+    "better-sqlite3": "^13.2.0",
+    "bufferutil": "^4.0.9",
+    "date-fns": "^4.1.0",
+    "dotenv": "^17.2.1",
+    "electron-log": "^5.4.3",
+    "electron-store": "^8.2.0",
+    "express": "^5.1.0",
+    "fast-glob": "^3.3.3",
+    "lucide-react": "^0.525.0",
+    "midi-writer-js": "^3.2.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-icons": "^5.5.0",
+    "react-redux": "^9.1.2",
+    "react-router-dom": "^6.28.0",
+    "undici": "^7.30.2",
+    "utf-8-validate": "^6.0.5",
+    "uuid": "^9.0.1",
+    "winston": "^3.17.0",
+    "ws": "^8.18.3",
+    "yauzl": "^3.2.0",
+    "zod": "^3.25.76"
+  },
+  "build": {
+    "appId": "com.stevehiehn.signals-and-sorcery",
+    "productName": "Signals & Sorcery",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/main/**/*",
+      "dist/renderer/**/*",
+      "dist/preload/**/*",
+      "dist/audio-engine/**/*",
+      "dist/music-engine/**/*",
+      "dist/services/**/*",
+      "dist/shared/**/*",
+      "dist/utils/**/*",
+      "dist/types/**/*",
+      "dist/config/**/*",
+      "dist/constants/**/*",
+      "dist/plugins/**/*",
+      "dist/cli/**/*",
+      "skills/**/*",
+      "!dist/main/main/**/*",
+      "!dist/mac*",
+      "!dist/*.dmg",
+      "!dist/*.zip",
+      "!dist/*.blockmap",
+      "!dist/builder-*.yaml"
+    ],
+    "asarUnpack": [
+      "node_modules/electron-store/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/synth-presets/",
+        "to": "synth-presets/",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "src/utils/",
+        "to": "utils/",
+        "filter": [
+          "surge-probe.js",
+          "install-surge-xt.sh",
+          "install-surge-xt.ps1"
+        ]
+      },
+      {
+        "from": "resources/audio-tool/",
+        "to": "audio-tool/",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/ffmpeg/",
+        "to": "ffmpeg/",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/sas-core/",
+        "to": "sas-core/",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/ableton-extension/",
+        "to": "ableton-extension/",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/mir/",
+        "to": "mir/",
+        "filter": [
+          "*.json"
+        ]
+      }
+    ],
+    "afterPack": "./scripts/release-after-pack.js",
+    "mac": {
+      "minimumSystemVersion": "13.0",
+      "extraResources": [
+        {
+          "from": "resources/release-smoke/arm64",
+          "to": "release-smoke/arm64",
+          "filter": [
+            "owned-process-metadata",
+            "staged-from.json"
+          ]
+        },
+        {
+          "from": "..",
+          "to": "notices",
+          "filter": [
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md"
+          ]
+        },
+        {
+          "from": "resources/stem-splitter/",
+          "to": "stem-splitter/",
+          "filter": [
+            "arm64/sas-stem-splitter",
+            "x86_64/sas-stem-splitter",
+            "models/htdemucs/ggml-model-htdemucs-4s-f16.bin"
+          ]
+        }
+      ],
+      "category": "public.app-category.music",
+      "icon": "build/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "identity": "Stephen Hiehn (PD2P7M9P57)",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Signals & Sorcery Studio uses your microphone to record vocal takes, sing along to your loops, and capture line-in audio through the Recorder plugin."
+      },
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "signIgnore": [
+        "sas-core/arm64/(sas-core|sas-host-child|libsummoner_editor\\.dylib|libsas_hc_editor\\.dylib|sas-convert)$",
+        "release-smoke/arm64/owned-process-metadata$"
+      ],
+      "files": [
+        "package.json",
+        "!node_modules/better-sqlite3/prebuilds/!(darwin-arm64).node",
+        "!node_modules/{bufferutil,utf-8-validate}/prebuilds/!(darwin-arm64)/**"
+      ]
+    },
+    "dmg": {
+      "sign": true,
+      "format": "ULFO",
+      "contents": [
+        {
+          "x": 410,
+          "y": 150,
+          "type": "link",
+          "path": "/Applications"
+        },
+        {
+          "x": 130,
+          "y": 150,
+          "type": "file"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "backgroundColor": "#1e1e1e"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "files": [
+        "package.json",
+        "!node_modules/better-sqlite3/prebuilds/!(win32-x64).node",
+        "!node_modules/{bufferutil,utf-8-validate}/prebuilds/!(win32-x64)/**"
+      ],
+      "extraResources": [
+        {
+          "from": "..",
+          "to": "notices",
+          "filter": [
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md"
+          ]
+        },
+        {
+          "from": "resources/stem-splitter/",
+          "to": "stem-splitter/",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh",
+      "shortcutName": "Signals & Sorcery Studio",
+      "uninstallDisplayName": "Signals & Sorcery Studio"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Audio",
+      "syncDesktopName": true,
+      "icon": "build/icons",
+      "files": [
+        "package.json",
+        "!node_modules/better-sqlite3/prebuilds/!(linux-x64).node",
+        "!node_modules/{bufferutil,utf-8-validate}/prebuilds/!(linux-x64)/**"
+      ],
+      "extraResources": [
+        {
+          "from": "..",
+          "to": "notices",
+          "filter": [
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md"
+          ]
+        },
+        {
+          "from": "resources/stem-splitter/",
+          "to": "stem-splitter/",
+          "filter": [
+            "**/*"
+          ]
+        }
+      ],
+      "extraFiles": [
+        {
+          "from": "build/linux/sas-server",
+          "to": "sas-server"
+        }
+      ]
+    },
+    "deb": {
+      "packageCategory": "sound",
+      "fpm": [
+        "--depends=libasound2t64 | libasound2",
+        "--depends=libc6 (>= 2.34)",
+        "--depends=libgcc-s1 (>= 4.0)",
+        "--depends=libstdc++6 (>= 11)",
+        "build/linux/signals-and-sorcery.service=/usr/lib/systemd/user/signals-and-sorcery.service"
+      ],
+      "afterInstall": "build/linux/after-install.tpl",
+      "afterRemove": "build/linux/after-remove.tpl"
+    },
+    "beforePack": "./scripts/release-before-pack.js",
+    "afterSign": "./scripts/release-after-sign.js"
+  },
+  "overrides": {
+    "basic-ftp": "^6.2.4"
+  }
+}

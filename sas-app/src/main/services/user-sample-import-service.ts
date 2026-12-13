@@ -1,0 +1,613 @@
+/**
+ * User Sample Import Service — scan a folder of the user's own samples and
+ * commit them into `<userData>/user-samples/<kind>/<slug>/` in the exact layout
+ * the plugin resolvers read.
+ *
+ * v1 is **WAV-only**. The bundled `sas-audio-tool` decodes WAV only (dr_wav), so
+ * there is no in-app transcoder for aiff/flac/mp3/ogg and the project forbids
+ * pulling in ffmpeg/python. Rather than silently drop non-WAV files, the scan
+ * REPORTS them (count + formats) so the wizard can tell the user exactly what
+ * was excluded. (The legacy engine itself decodes those formats at playback,
+ * so a future version can support them by widening the resolver's listing
+ * filter — no transcode needed; see docs/local-samples.md.)
+ *
+ * Atomicity: a commit stages the whole pack in a sibling `.staging-*` dir and
+ * `fs.rename`s it into place only once fully written. A failure before the
+ * rename leaves the library untouched (the half-built staging dir is removed).
+ */
+
+import * as fs from 'fs';
+import * as path from 'path';
+import * as crypto from 'crypto';
+import { computeMD5 } from './sample-ingestion-service';
+import { UserSampleLibraryService } from './user-sample-library-service';
+import {
+  normalizeFolderToken,
+  suggestDrumRole,
+  suggestInstrumentCategory,
+  buildDrumSidecarPrompt,
+  buildInstrumentPrompt,
+  resolveRootNoteFromChunks,
+  parseRootNoteFromFilename,
+  pitchClassFromName,
+  pitchClassToNearest60,
+} from './sample-import-classifier';
+import { readWavChunks } from './wav-chunk-reader';
+import {
+  DRUM_FOLDER_TO_INSTRUMENT,
+  INSTRUMENT_CATEGORY_TO_INSTRUMENT,
+} from '../../music-engine/constants/instrument-classification';
+import { UNMAPPED_ROLE, type UserSampleKind } from '../../shared/constants/user-sample-import';
+import type {
+  ScanFolderGroup,
+  UserSampleScanResult,
+  UserSampleImportCommit,
+  UserSampleImportResult,
+  UserImportManifest,
+  UserImportManifestFile,
+  UserPackVersionMarker,
+} from '../../shared/types/user-samples.types';
+
+/** Only these audio formats can be imported in v1. */
+const IMPORTABLE_EXTS: ReadonlySet<string> = new Set(['.wav']);
+/** Non-WAV audio we recognise but cannot import yet — reported, not imported. */
+const KNOWN_AUDIO_EXTS: ReadonlySet<string> = new Set([
+  '.aif', '.aiff', '.flac', '.mp3', '.ogg', '.m4a', '.aac', '.wv', '.caf',
+]);
+const MAX_WALK_DEPTH = 10;
+const COPY_CONCURRENCY = 8;
+const VERSION_MARKER_NAME = '_pack-version.json';
+const IMPORT_MANIFEST_NAME = '_import-manifest.json';
+
+/** Per-file detail held main-side between scan and commit (never serialized). */
+interface ScannedFile {
+  absPath: string;
+  /** Forward-slash folder path relative to the source root. */
+  sourceFolder: string;
+  folderName: string;
+  filename: string;
+  md5: string;
+  sizeBytes: number;
+  isDuplicate: boolean;
+}
+
+interface ScannedSource {
+  scanId: string;
+  kind: UserSampleKind;
+  sourcePath: string;
+  files: ScannedFile[];
+}
+
+/** Run an async fn over items with a bounded concurrency window. */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const workers: Promise<void>[] = [];
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next;
+      next += 1;
+      results[i] = await fn(items[i], i);
+    }
+  };
+  for (let w = 0; w < Math.min(limit, items.length); w += 1) workers.push(worker());
+  await Promise.all(workers);
+  return results;
+}
+
+export class UserSampleImportService {
+  /**
+   * Short-lived cache of scanned sources keyed by scanId. The wizard scans
+   * once, the user reviews, then commits referencing the scanId — so the
+   * (expensive) md5 pass runs once and the large per-file detail never crosses
+   * IPC. Bounded so an abandoned scan can't leak memory.
+   */
+  private static scanCache = new Map<string, ScannedSource>();
+  private static readonly MAX_CACHED_SCANS = 8;
+
+  /** Canonical target roles/categories for `kind` (v1 restricts to existing). */
+  static validTargetsForKind(kind: UserSampleKind): string[] {
+    return kind === 'drums'
+      ? Object.keys(DRUM_FOLDER_TO_INSTRUMENT).sort()
+      : Object.keys(INSTRUMENT_CATEGORY_TO_INSTRUMENT).sort();
+  }
+
+  /**
+   * Recursively walk `root` collecting importable audio files plus a tally of
+   * what was skipped. Dot/underscore dirs and symlinked dirs are skipped.
+   */
+  private static async walk(
+    root: string,
+  ): Promise<{
+    files: Array<{ absPath: string; sourceFolder: string; folderName: string; filename: string }>;
+    nonWavAudio: number;
+    nonWavFormats: Set<string>;
+    other: number;
+  }> {
+    const files: Array<{ absPath: string; sourceFolder: string; folderName: string; filename: string }> = [];
+    const nonWavFormats = new Set<string>();
+    let nonWavAudio = 0;
+    let other = 0;
+
+    const recurse = async (dir: string, depth: number): Promise<void> => {
+      if (depth > MAX_WALK_DEPTH) return;
+      let entries: fs.Dirent[];
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (entry.name.startsWith('.') || entry.name.startsWith('_')) continue;
+        const abs = path.join(dir, entry.name);
+        if (entry.isSymbolicLink()) continue; // avoid loops + outside-tree refs
+        if (entry.isDirectory()) {
+          await recurse(abs, depth + 1);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (IMPORTABLE_EXTS.has(ext)) {
+          const rel = path.relative(root, path.dirname(abs)).split(path.sep).join('/');
+          files.push({
+            absPath: abs,
+            sourceFolder: rel === '' ? '.' : rel,
+            folderName: path.basename(path.dirname(abs)),
+            filename: entry.name,
+          });
+        } else if (KNOWN_AUDIO_EXTS.has(ext)) {
+          nonWavAudio += 1;
+          nonWavFormats.add(ext.replace('.', ''));
+        } else {
+          other += 1;
+        }
+      }
+    };
+
+    await recurse(root, 0);
+    return { files, nonWavAudio, nonWavFormats, other };
+  }
+
+  /**
+   * Scan a source folder: hash every importable file, group by immediate
+   * parent folder, suggest a role per group, flag md5 duplicates against
+   * already-imported packs, and report what was skipped. Caches the per-file
+   * detail under the returned scanId for a later `commitImport`.
+   */
+  static async scanSource(sourcePath: string, kind: UserSampleKind): Promise<UserSampleScanResult> {
+    const walked = await this.walk(sourcePath);
+
+    // Hash every importable file (bounded concurrency).
+    const hashed: ScannedFile[] = await mapWithConcurrency(
+      walked.files,
+      COPY_CONCURRENCY,
+      async (f) => {
+        let md5 = '';
+        let sizeBytes = 0;
+        try {
+          const stat = await fs.promises.stat(f.absPath);
+          sizeBytes = stat.size;
+          md5 = await computeMD5(f.absPath);
+        } catch {
+          // Unreadable file — keep it with empty md5 so it still imports; it
+          // just won't dedupe.
+        }
+        return { ...f, md5, sizeBytes, isDuplicate: false };
+      },
+    );
+
+    // Duplicate detection vs existing imported packs of this kind.
+    const existingMd5s = await this.collectExistingMd5s(kind);
+    for (const f of hashed) {
+      if (f.md5 && existingMd5s.has(f.md5)) f.isDuplicate = true;
+    }
+
+    // Group by source folder, suggest a role per group.
+    const overrides = (await UserSampleLibraryService.readAliasOverrides())[kind];
+    const byFolder = new Map<string, ScannedFile[]>();
+    for (const f of hashed) {
+      const list = byFolder.get(f.sourceFolder);
+      if (list) list.push(f);
+      else byFolder.set(f.sourceFolder, [f]);
+    }
+
+    const groups: ScanFolderGroup[] = [];
+    for (const [sourceFolder, list] of byFolder) {
+      const folderName = list[0].folderName || path.basename(sourcePath);
+      const suggestion =
+        kind === 'drums'
+          ? suggestDrumRole(folderName, overrides)
+          : suggestInstrumentCategory(folderName, overrides);
+      groups.push({
+        sourceFolder,
+        folderName,
+        suggestedRole: suggestion.role,
+        suggestionSource: suggestion.source,
+        fileCount: list.length,
+        totalBytes: list.reduce((s, f) => s + f.sizeBytes, 0),
+        duplicateCount: list.filter((f) => f.isDuplicate).length,
+        exampleFilenames: list.slice(0, 4).map((f) => f.filename),
+      });
+    }
+    groups.sort((a, b) => a.folderName.localeCompare(b.folderName));
+
+    const scanId = crypto.randomUUID();
+    this.rememberScan({ scanId, kind, sourcePath, files: hashed });
+
+    return {
+      scanId,
+      kind,
+      sourcePath,
+      groups,
+      validTargets: this.validTargetsForKind(kind),
+      totalImportableFiles: hashed.length,
+      totalImportableBytes: hashed.reduce((s, f) => s + f.sizeBytes, 0),
+      skipped: {
+        nonWavAudio: walked.nonWavAudio,
+        nonWavFormats: Array.from(walked.nonWavFormats).sort(),
+        other: walked.other,
+      },
+      suggestedPackName: path.basename(sourcePath) || 'My Samples',
+    };
+  }
+
+  /**
+   * Commit a reviewed scan into a new pack. Stages everything under a sibling
+   * `.staging-*` dir and atomically renames it in; persists any user role
+   * corrections as learned aliases.
+   */
+  static async commitImport(commit: UserSampleImportCommit): Promise<UserSampleImportResult> {
+    const scanned = this.scanCache.get(commit.scanId);
+    if (!scanned) {
+      return { success: false, error: 'Scan expired — please re-scan the folder and try again.' };
+    }
+    const { kind, sourcePath } = scanned;
+
+    // Resolve the files to actually import: folder mapped to a real role, and
+    // (optionally) not a known duplicate.
+    const planned: Array<{ file: ScannedFile; role: string }> = [];
+    for (const f of scanned.files) {
+      const role = commit.folderRoles[f.sourceFolder];
+      if (!role || role === UNMAPPED_ROLE) continue;
+      if (commit.skipDuplicates && f.isDuplicate) continue;
+      planned.push({ file: f, role });
+    }
+    if (planned.length === 0) {
+      const anyMapped = scanned.files.some((f) => {
+        const r = commit.folderRoles[f.sourceFolder];
+        return r && r !== UNMAPPED_ROLE;
+      });
+      return {
+        success: false,
+        error: anyMapped
+          ? 'All mapped files are already imported (duplicates).'
+          : 'Nothing to import — map at least one folder to a role.',
+      };
+    }
+
+    const displayName = commit.packName.trim() || path.basename(sourcePath) || 'My Samples';
+    const slug = await UserSampleLibraryService.ensureUniqueSlug(kind, displayName);
+    const packId = `user-${kind}-${slug}`;
+    const kindRoot = UserSampleLibraryService.getKindRoot(kind);
+    const finalRoot = path.join(kindRoot, slug);
+    const stagingRoot = path.join(kindRoot, `.staging-${slug}-${crypto.randomUUID().slice(0, 8)}`);
+
+    let skippedDuplicates = 0;
+    for (const f of scanned.files) {
+      if (commit.skipDuplicates && f.isDuplicate && commit.folderRoles[f.sourceFolder]) {
+        skippedDuplicates += 1;
+      }
+    }
+
+    try {
+      await fs.promises.mkdir(stagingRoot, { recursive: true });
+
+      // Collision tracker: per-role filenames (drums) / per-category
+      // instrument-ids (instruments), so two source folders mapped to the same
+      // target don't clobber each other.
+      const used = new Map<string, Set<string>>();
+      const manifestFiles: UserImportManifestFile[] = [];
+      const analyzePitch = !!commit.analyzePitch;
+      let copied = 0;
+
+      await mapWithConcurrency(planned, COPY_CONCURRENCY, async ({ file, role }) => {
+        const entry =
+          kind === 'instruments'
+            ? await this.materializeInstrumentFile(stagingRoot, file, role, used, analyzePitch)
+            : await this.materializeDrumFile(stagingRoot, file, role, used);
+        manifestFiles.push(entry);
+
+        copied += 1;
+        if (copied % 25 === 0) {
+          UserSampleLibraryService.broadcastProgress(
+            kind,
+            (copied / planned.length) * 100,
+            `Copying ${copied}/${planned.length}…`,
+          );
+        }
+      });
+
+      // Build the folder→role mapping actually used (for the manifest).
+      const mapping: Record<string, string> = {};
+      for (const { file, role } of planned) mapping[file.sourceFolder] = role;
+
+      const now = new Date().toISOString();
+      const manifest: UserImportManifest = {
+        schemaVersion: 1,
+        packId,
+        kind,
+        displayName,
+        slug,
+        createdAt: now,
+        updatedAt: now,
+        appVersion: getAppVersionSafe(),
+        sourcePath,
+        mapping,
+        files: manifestFiles,
+        stats: {
+          fileCount: manifestFiles.length,
+          totalBytes: manifestFiles.reduce((s, f) => s + f.sizeBytes, 0),
+        },
+      };
+      await fs.promises.writeFile(
+        path.join(stagingRoot, IMPORT_MANIFEST_NAME),
+        JSON.stringify(manifest, null, 2),
+        'utf-8',
+      );
+
+      const marker: UserPackVersionMarker = { version: '1', userPack: true, packId };
+      await fs.promises.writeFile(
+        path.join(stagingRoot, VERSION_MARKER_NAME),
+        JSON.stringify(marker, null, 2),
+        'utf-8',
+      );
+
+      // Atomic publish: rename staging → final. The slug is unique, so the
+      // destination does not exist.
+      await fs.promises.rename(stagingRoot, finalRoot);
+
+      // Persist the user's role corrections so future scans suggest them.
+      await this.persistLearnedAliases(kind, scanned, commit);
+
+      this.scanCache.delete(commit.scanId);
+      UserSampleLibraryService.broadcastChanged(kind, `Imported ${displayName}`);
+
+      return {
+        success: true,
+        packId,
+        slug,
+        displayName,
+        importedFiles: manifestFiles.length,
+        skippedDuplicates,
+      };
+    } catch (err) {
+      // Roll back the half-built staging dir; the library is untouched.
+      await fs.promises.rm(stagingRoot, { recursive: true, force: true }).catch(() => {});
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  // --- helpers -----------------------------------------------------------
+
+  private static rememberScan(scan: ScannedSource): void {
+    this.scanCache.set(scan.scanId, scan);
+    while (this.scanCache.size > this.MAX_CACHED_SCANS) {
+      const oldest = this.scanCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.scanCache.delete(oldest);
+    }
+  }
+
+  /** All md5s already present in imported packs of `kind` (dup detection). */
+  private static async collectExistingMd5s(kind: UserSampleKind): Promise<Set<string>> {
+    const set = new Set<string>();
+    for (const rootPath of await UserSampleLibraryService.getPackRoots(kind)) {
+      const manifest = await UserSampleLibraryService.readImportManifest(rootPath);
+      if (manifest) for (const f of manifest.files) if (f.md5) set.add(f.md5);
+    }
+    return set;
+  }
+
+  /** Pick a collision-free filename within a role folder. */
+  private static uniqueName(used: Map<string, Set<string>>, role: string, filename: string): string {
+    let set = used.get(role);
+    if (!set) {
+      set = new Set<string>();
+      used.set(role, set);
+    }
+    const ext = path.extname(filename);
+    const base = filename.slice(0, filename.length - ext.length);
+    let candidate = filename;
+    let n = 2;
+    while (set.has(candidate.toLowerCase())) {
+      candidate = `${base} (${n})${ext}`;
+      n += 1;
+    }
+    set.add(candidate.toLowerCase());
+    return candidate;
+  }
+
+  /** A drum one-shot: copy into `<role>/` + write a `.txt` prompt sidecar. */
+  private static async materializeDrumFile(
+    stagingRoot: string,
+    file: ScannedFile,
+    role: string,
+    used: Map<string, Set<string>>,
+  ): Promise<UserImportManifestFile> {
+    const roleDir = path.join(stagingRoot, role);
+    await fs.promises.mkdir(roleDir, { recursive: true });
+    const safeName = this.uniqueName(used, role, file.filename);
+    await fs.promises.copyFile(file.absPath, path.join(roleDir, safeName));
+    const sidecarName = safeName.replace(/\.[^.]+$/u, '.txt');
+    const prompt = buildDrumSidecarPrompt(role, file.folderName, file.filename);
+    await fs.promises.writeFile(path.join(roleDir, sidecarName), `${prompt}\n`, 'utf-8');
+    return {
+      relPath: `${role}/${safeName}`,
+      originalPath: `${file.sourceFolder}/${file.filename}`,
+      md5: file.md5,
+      sizeBytes: file.sizeBytes,
+      target: role,
+    };
+  }
+
+  /**
+   * A pitched instrument: copy into `<category>/<instrument-id>/<id>.wav` and
+   * write a single-zone `manifest.json` (exactly the shape the instrument
+   * resolver reads), with a root note resolved from the WAV chunks / filename /
+   * optional detect-key.
+   */
+  private static async materializeInstrumentFile(
+    stagingRoot: string,
+    file: ScannedFile,
+    category: string,
+    used: Map<string, Set<string>>,
+    analyzePitch: boolean,
+  ): Promise<UserImportManifestFile> {
+    const baseName = file.filename.replace(/\.[^.]+$/u, '');
+    const instrumentId = this.uniqueId(used, category, UserSampleLibraryService.slugify(baseName));
+    const instDir = path.join(stagingRoot, category, instrumentId);
+    await fs.promises.mkdir(instDir, { recursive: true });
+
+    const sampleName = `${instrumentId}.wav`;
+    await fs.promises.copyFile(file.absPath, path.join(instDir, sampleName));
+
+    const root = await this.detectRootNote(file.absPath, file.filename, analyzePitch);
+
+    const manifest = {
+      schema_version: 1 as const,
+      instrument_id: instrumentId,
+      category_id: category,
+      category_display: titleCaseToken(category),
+      prompt: buildInstrumentPrompt(category, file.folderName, file.filename),
+      sources: [{ file: sampleName, target_pitch_midi: root.rootMidi }],
+      loop: null,
+      open_ended: false,
+      zones: [{ sample: sampleName, root_midi: root.rootMidi, min_midi: 0, max_midi: 127 }],
+    };
+    await fs.promises.writeFile(
+      path.join(instDir, 'manifest.json'),
+      JSON.stringify(manifest, null, 2),
+      'utf-8',
+    );
+
+    return {
+      relPath: `${category}/${instrumentId}/${sampleName}`,
+      originalPath: `${file.sourceFolder}/${file.filename}`,
+      md5: file.md5,
+      sizeBytes: file.sizeBytes,
+      target: category,
+      rootMidi: root.rootMidi,
+      rootSource: root.source,
+    };
+  }
+
+  /** Resolve a pitched sample's root note: chunks → filename → detect-key → 60. */
+  private static async detectRootNote(
+    absPath: string,
+    filename: string,
+    analyzePitch: boolean,
+  ): Promise<{ rootMidi: number; source: import('../../shared/types/user-samples.types').RootNoteSource }> {
+    // Read just the file head — the smpl/inst/acid chunks sit before audio data.
+    try {
+      const fd = await fs.promises.open(absPath, 'r');
+      try {
+        const buf = Buffer.alloc(65536);
+        const { bytesRead } = await fd.read(buf, 0, 65536, 0);
+        const fromChunks = resolveRootNoteFromChunks(readWavChunks(buf.subarray(0, bytesRead)));
+        if (fromChunks) return fromChunks;
+      } finally {
+        await fd.close();
+      }
+    } catch {
+      // unreadable head — fall through to filename / default
+    }
+
+    const fromName = parseRootNoteFromFilename(filename);
+    if (fromName !== null) return { rootMidi: fromName, source: 'filename' };
+
+    if (analyzePitch) {
+      try {
+        const { detectKey } = await import('./audio-feature-service');
+        const res = await detectKey(absPath);
+        if (res.success && res.estimate && res.estimate.confidence >= 0.4) {
+          const pc = pitchClassFromName(res.estimate.key);
+          if (pc !== null) return { rootMidi: pitchClassToNearest60(pc), source: 'detect-key' };
+        }
+      } catch {
+        // tool missing / failed — fall through to default
+      }
+    }
+
+    return { rootMidi: 60, source: 'default' };
+  }
+
+  /** Pick a collision-free instrument-id (folder name) within a category. */
+  private static uniqueId(used: Map<string, Set<string>>, category: string, idBase: string): string {
+    let set = used.get(category);
+    if (!set) {
+      set = new Set<string>();
+      used.set(category, set);
+    }
+    let candidate = idBase;
+    let n = 2;
+    while (set.has(candidate)) {
+      candidate = `${idBase}-${n}`;
+      n += 1;
+    }
+    set.add(candidate);
+    return candidate;
+  }
+
+  /**
+   * Record any folder whose chosen target differs from what the classifier
+   * would have suggested (i.e. a real user correction) as a learned alias.
+   */
+  private static async persistLearnedAliases(
+    kind: UserSampleKind,
+    scanned: ScannedSource,
+    commit: UserSampleImportCommit,
+  ): Promise<void> {
+    const overrides = (await UserSampleLibraryService.readAliasOverrides())[kind];
+    const suggest = kind === 'drums' ? suggestDrumRole : suggestInstrumentCategory;
+    const additions: Record<string, string> = {};
+    const seenFolders = new Set<string>();
+    for (const f of scanned.files) {
+      if (seenFolders.has(f.sourceFolder)) continue;
+      seenFolders.add(f.sourceFolder);
+      const chosen = commit.folderRoles[f.sourceFolder];
+      if (!chosen || chosen === UNMAPPED_ROLE) continue;
+      const token = normalizeFolderToken(f.folderName);
+      if (!token) continue;
+      const suggested = suggest(f.folderName, overrides).role;
+      if (chosen !== suggested) additions[token] = chosen;
+    }
+    await UserSampleLibraryService.mergeAliasOverrides(kind, additions);
+  }
+}
+
+/** "pianos" → "Pianos"; "reese-bass" → "Reese Bass". For category_display. */
+function titleCaseToken(token: string): string {
+  return token
+    .split(/[^a-z0-9]+/iu)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
+
+/** App version for the manifest; resilient when Electron isn't present (tests). */
+function getAppVersionSafe(): string {
+  try {
+    // Lazy + guarded: jest runs without a real Electron app.
+    const electron = require('electron') as { app?: { getVersion?: () => string } };
+    return electron.app?.getVersion?.() ?? 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
