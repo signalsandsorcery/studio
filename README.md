@@ -1,6 +1,12 @@
 # Signals & Sorcery Studio
 
+<img src="sas-app/assets/icon.svg" alt="Blue Signals &amp; Sorcery Studio icon" width="96">
+
 Signals & Sorcery Studio is a desktop digital audio workstation for arranging, recording, mixing and rendering music. Its desktop panels and command-line tools share the same project and audio services. [Studio download and system requirements](https://signalsandsorcery.com/downloads/)
+
+[Compile from source](#compile-from-source) · [Run synthetic tests](#run-synthetic-tests) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine)
+
+For music interchange formats, see the [Arrangement export contract](https://github.com/signalsandsorcery/sas-arrangement-export-contract) and [Interactive music contract](https://github.com/signalsandsorcery/sas-interactive-contract).
 
 ## Compile from source
 
@@ -46,9 +52,9 @@ On Windows, native add-on builds need Python and the **Desktop development with 
 | --- | --- |
 | Desktop app, command-line client and arrangement code | [sas-app](sas-app/), [sas-cli](sas-cli/), [sas-arranger](sas-arranger/) |
 | Panel SDK, panels and agent test workspace | Pinned source workspaces included in this tree, built by [build-workspace-deps.js](scripts/build-workspace-deps.js) with `--in-tree` |
-| Realtime primitives, process isolation and shared audio contracts | [Runecraft Audio Core](https://github.com/shiehn/runecraft-audio-core) |
-| Tempo, meter, transport and musical time | [Orrery Musical Time](https://github.com/shiehn/orrery-musical-time) |
-| Out-of-process VST3 and Audio Unit hosting | [Summoner Plugin Host](https://github.com/shiehn/summoner-plugin-host) |
+| Realtime primitives, process isolation and shared audio contracts | [Runecraft Audio Core](https://github.com/signalsandsorcery/runecraft-audio-core) |
+| Tempo, meter, transport and musical time | [Orrery Musical Time](https://github.com/signalsandsorcery/orrery-musical-time) |
+| Out-of-process VST3 and Audio Unit hosting | [Summoner Plugin Host](https://github.com/signalsandsorcery/summoner-plugin-host) |
 | File-to-file audio tools and splitter wrapper | [sas-native-tools](sas-native-tools/), [sas-stem-splitter](sas-stem-splitter/), [demucs.cpp](https://github.com/sevagh/demucs.cpp) |
 
 ## Releases and source provenance
