@@ -1,6 +1,8 @@
 # Signals & Sorcery Studio
 
-<img src="sas-app/assets/icon.svg" alt="Blue Signals &amp; Sorcery Studio icon" width="96">
+<p align="center">
+  <img src="docs/images/studio.png" alt="A mixing desk and keyboard beneath a crescent moon and an oscilloscope" width="540">
+</p>
 
 Signals & Sorcery Studio is a desktop digital audio workstation for arranging, recording, mixing and rendering music. Its desktop panels and command-line tools share the same project and audio services. [Studio download and system requirements](https://signalsandsorcery.com/downloads/)
 
