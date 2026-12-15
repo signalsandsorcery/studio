@@ -8,6 +8,12 @@ Signals & Sorcery Studio is a desktop digital audio workstation for arranging, r
 
 For music interchange formats, see the [Arrangement export contract](https://github.com/signalsandsorcery/sas-arrangement-export-contract) and [Interactive music contract](https://github.com/signalsandsorcery/sas-interactive-contract).
 
+## From Studio to Lab
+
+Studio currently exports fixed performances and stems. The first Lab phase keeps the familiar Track Arranger for scene order and adds a dedicated Transitions view for fades and other joins. Define every directed scene pair plus entrances from silence and exits to silence. Interactive export renders the scenes and transitions into a `.sasplay` bundle for Minstrel.
+
+The second phase will let a Lab project hold multiple songs, with transitions between songs and, where authored, direct links between scenes in different songs. [Planned authoring workflow](https://signalsandsorcery.com/app/#from-studio-to-lab)
+
 ## Compile from source
 
 Use Git, Node 22.14 or later on the Node 22 line, and npm 10 or later. A native dependency that builds from source also needs Python and a C++ toolchain. Start in a fresh checkout with no existing `sas-app/node_modules` or `sas-app/dist`.
