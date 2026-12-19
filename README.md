@@ -8,7 +8,7 @@ Signals & Sorcery Studio is a desktop digital audio workstation for arranging, r
 
 [Compile from source](#compile-from-source) · [Run synthetic tests](#run-synthetic-tests) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine)
 
-For music interchange formats, see the [Arrangement export contract](https://github.com/signalsandsorcery/sas-arrangement-export-contract) and [Interactive music contract](https://github.com/signalsandsorcery/sas-interactive-contract).
+For music interchange formats, see the [Arrangement export contract](https://github.com/signalsandsorcery/sas-arrangement-export-contract) and [Interactive music contract](https://github.com/signalsandsorcery/runepact-contract).
 
 ## From Studio to Lab
 
