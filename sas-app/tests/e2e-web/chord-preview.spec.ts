@@ -1,0 +1,67 @@
+import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { launchStudio } from './helpers/studio-harness';
+
+for (const trailingSlash of [false, true]) {
+  test(`generated minor funk contract previews with missing sample (slash=${trailingSlash})`, async ({ webContext, webLabUrl }) => {
+    const page = await webContext.newPage();
+    const url = new URL(webLabUrl);
+    url.pathname = url.pathname.replace(/\/$/, '') + (trailingSlash ? '/' : '');
+    url.hash = '/workstation';
+    await page.route('**/*', route => new URL(route.request().url()).origin === url.origin
+      ? route.continue() : route.abort());
+    await page.route('**/s/_/config.json', route => route.fulfill({ json: {} }));
+    await page.route('**/chord-preview/piano-c4.mp3', route => route.fulfill({
+      status: trailingSlash ? 200 : 404,
+      contentType: trailingSlash ? 'text/html' : 'application/json',
+      body: trailingSlash ? '<html>Missing sample</html>' : '{}',
+    }));
+    // Tap the actual destination signal without replacing the audio renderer.
+    await page.addInitScript(() => {
+      const taps: AnalyserNode[] = [];
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (destination: AudioNode | AudioParam, ...args: number[]) {
+        if (destination instanceof AudioDestinationNode) {
+          const tap = (this.context as AudioContext).createAnalyser();
+          connect.call(this, tap);
+          taps.push(tap);
+        }
+        return Reflect.apply(connect, this, [destination, ...args]);
+      } as typeof connect;
+      Object.assign(window, { previewPeak: () => Math.max(0, ...taps.map(tap => {
+        const samples = new Float32Array(tap.fftSize);
+        tap.getFloatTimeDomainData(samples);
+        return samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
+      })) });
+    });
+    const errors = await launchStudio(page, { url: url.href, e2eTestMode: true });
+    expect(page.url()).toBe(url.href);
+    const prompt = page.getByTestId('contract-description-input');
+    await expect(prompt).toBeVisible();
+    await prompt.fill('8 bars minor funk in E minor 108 bpm');
+    await page.getByTestId('contract-description-submit').click();
+    await expect(page.getByTestId('chord-display').locator('[data-testid^="chord-bar-"]')).toHaveCount(8);
+    const expected = ['E:min', 'C:maj', 'G:maj', 'D:maj', 'E:min', 'C:maj', 'G:maj', 'D:maj'];
+    for (let bar = 0; bar < expected.length; bar++) {
+      for (let beat = 0; beat < 4; beat++) {
+        await expect(page.getByTestId(`chord-beat-${bar}-${beat}`)).toHaveText(expected[bar]);
+      }
+    }
+    const preview = page.getByTestId('chord-preview-button');
+    const peak = () => page.evaluate(() => (window as unknown as { previewPeak: () => number }).previewPeak());
+    await expect.poll(peak).toBeLessThan(0.0001);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await preview.click();
+      await expect(preview).toHaveAccessibleName('Stop chord preview');
+      await expect(page.getByTestId('chord-preview-error')).toHaveCount(0);
+      await expect.poll(peak).toBeGreaterThan(0.001);
+      await expect(page.getByTestId('chord-bar-0')).toHaveAttribute('data-bar-playing', 'true');
+      // At 108 BPM the second 4/4 bar begins after about 2.22 seconds.
+      await expect(page.getByTestId('chord-bar-1')).toHaveAttribute('data-bar-playing', 'true', { timeout: 3500 });
+      await preview.click();
+      await expect(preview).toHaveAccessibleName('Play chord preview');
+      await expect.poll(peak).toBeLessThan(0.0001);
+    }
+    await errors.assertClean();
+    await page.close();
+  });
+}

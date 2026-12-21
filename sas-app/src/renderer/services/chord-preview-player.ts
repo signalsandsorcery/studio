@@ -3,14 +3,15 @@
  *
  * Lightweight in-renderer chord preview. Plays a progression once, one
  * chord per bar as a full-bar hold at scene BPM, using the Web Audio API
- * and a single bundled piano sample pitch-shifted per chord tone.
+ * with the desktop piano sample or the built-in Web Audio electric piano.
  *
  * Design notes:
  * - Runs in its own `AudioContext`, independent of the engine output —
  *   safe to play simultaneously with main-deck playback.
- * - Loads the sample lazily on first `play()` and caches the decoded
+ * - Web uses the existing Warm Electric Piano preset without a sample fetch.
+ * - Desktop loads the sample lazily on first `play()` and caches the decoded
  *   `AudioBuffer` for the instance's lifetime.
- * - If the sample asset is absent (dev environment, missing resource),
+ * - If the desktop sample asset is absent (dev environment, missing resource),
  *   `play()` resolves without throwing and calls `onError`. The UI
  *   should present a disabled / explanatory state.
  * - No polyphony cap beyond what the voicing produces (≤5 notes per
@@ -24,6 +25,9 @@
  */
 
 import { chordSymbolToMidi, midiToPlaybackRate } from './chord-to-pitches';
+import { isBrowserShimActive } from './browserModeAuth';
+import { playWebSynthChord, type WebSynthActiveSource } from './browserPolySynth';
+import { getWebSynthPresetById } from '../../shared/audio/webSynthPresets';
 import {
   DEFAULT_TIME_SIGNATURE,
   parseTimeSignature,
@@ -137,7 +141,9 @@ export class ChordPreviewPlayer {
   private readonly sampleUrl: string;
   private audioContext: AudioContext | null = null;
   private sampleBufferPromise: Promise<AudioBuffer | null> | null = null;
-  private activeSources: AudioBufferSourceNode[] = [];
+  private activeSources: Pick<WebSynthActiveSource, 'stop' | 'disconnect'>[] = [];
+  private masterGain: GainNode | null = null;
+  private generation = 0;
   private advanceTimers: ReturnType<typeof setTimeout>[] = [];
   private listeners = new Set<ChordPreviewListener>();
   private playing = false;
@@ -172,6 +178,7 @@ export class ChordPreviewPlayer {
    */
   async play(options: ChordPreviewPlayOptions): Promise<void> {
     this.stop();
+    const generation = this.generation;
 
     const { bpm, voicingOctave = DEFAULT_VOICING_OCTAVE } = options;
 
@@ -203,8 +210,11 @@ export class ChordPreviewPlayer {
       await context.resume().catch(() => undefined);
     }
 
-    const buffer = await this.loadSample(context);
-    if (!buffer) {
+    const preset = isBrowserShimActive(window.electronAPI)
+      ? getWebSynthPresetById('keys-warm-ep') : undefined;
+    const buffer = preset ? null : await this.loadSample(context);
+    if (generation !== this.generation) return;
+    if (!preset && !buffer) {
       this.emit({ type: 'error', message: `Chord preview sample not available at ${this.sampleUrl}` });
       return;
     }
@@ -222,6 +232,7 @@ export class ChordPreviewPlayer {
     const masterGain = context.createGain();
     masterGain.gain.value = dbToLinear(MASTER_GAIN_DB);
     masterGain.connect(context.destination);
+    this.masterGain = masterGain;
 
     for (let i = 0; i < slices.length; i++) {
       const slice = slices[i];
@@ -229,26 +240,36 @@ export class ChordPreviewPlayer {
       const sliceDurationSec = (slice.endQn - slice.startQn) * beatDurationSec;
       const midiNotes = chordSymbolToMidi(slice.symbol, voicingOctave);
 
-      for (const midi of midiNotes) {
-        const source = context.createBufferSource();
-        source.buffer = buffer;
-        source.playbackRate.value = midiToPlaybackRate(midi, SAMPLE_REFERENCE_MIDI);
+      if (preset) {
+        playWebSynthChord({
+          ctx: context, out: masterGain, preset, midiNotes,
+          when: sliceStartSec, durationSec: sliceDurationSec,
+          trackSource: (source, extras = []) => {
+            this.activeSources.push(source, ...extras);
+          },
+        });
+      } else if (buffer) {
+        for (const midi of midiNotes) {
+          const source = context.createBufferSource();
+          source.buffer = buffer;
+          source.playbackRate.value = midiToPlaybackRate(midi, SAMPLE_REFERENCE_MIDI);
 
-        const envelope = context.createGain();
-        // Small attack so the sample's own transient isn't clipped; long
-        // release matches the piano sample's natural decay into silence.
-        envelope.gain.setValueAtTime(0, sliceStartSec);
-        envelope.gain.linearRampToValueAtTime(1, sliceStartSec + VOICE_ATTACK_SEC);
-        envelope.gain.setValueAtTime(1, sliceStartSec + sliceDurationSec);
-        envelope.gain.linearRampToValueAtTime(
-          0,
-          sliceStartSec + sliceDurationSec + VOICE_RELEASE_SEC
-        );
+          const envelope = context.createGain();
+          // Small attack so the sample's own transient isn't clipped; long
+          // release matches the piano sample's natural decay into silence.
+          envelope.gain.setValueAtTime(0, sliceStartSec);
+          envelope.gain.linearRampToValueAtTime(1, sliceStartSec + VOICE_ATTACK_SEC);
+          envelope.gain.setValueAtTime(1, sliceStartSec + sliceDurationSec);
+          envelope.gain.linearRampToValueAtTime(
+            0,
+            sliceStartSec + sliceDurationSec + VOICE_RELEASE_SEC
+          );
 
-        source.connect(envelope).connect(masterGain);
-        source.start(sliceStartSec);
-        source.stop(sliceStartSec + sliceDurationSec + VOICE_RELEASE_SEC);
-        this.activeSources.push(source);
+          source.connect(envelope).connect(masterGain);
+          source.start(sliceStartSec);
+          source.stop(sliceStartSec + sliceDurationSec + VOICE_RELEASE_SEC);
+          this.activeSources.push(source);
+        }
       }
 
       // Schedule an advance notification at each slice start (skip the first —
@@ -267,27 +288,30 @@ export class ChordPreviewPlayer {
     // Schedule end-of-progression stop emit.
     const lastEndQn = slices[slices.length - 1].endQn;
     const totalMs = (startTime - context.currentTime + lastEndQn * beatDurationSec + VOICE_RELEASE_SEC) * 1000;
-    const endTimer = setTimeout(() => {
-      this.playing = false;
-      this.activeSources = [];
-      this.emit({ type: 'stop' });
-    }, Math.max(0, totalMs));
+    const endTimer = setTimeout(() => this.stop(), Math.max(0, totalMs));
     this.advanceTimers.push(endTimer);
   }
 
   /** Cancel any scheduled sources and emit a stop event. */
   stop(): void {
+    this.generation++;
     for (const timer of this.advanceTimers) clearTimeout(timer);
     this.advanceTimers = [];
     for (const source of this.activeSources) {
       try {
-        source.stop();
-        source.disconnect();
+        source.stop?.();
       } catch {
         // Already stopped — ignore.
       }
+      try {
+        source.disconnect?.();
+      } catch {
+        // Already disconnected — ignore.
+      }
     }
     this.activeSources = [];
+    this.masterGain?.disconnect();
+    this.masterGain = null;
     if (this.playing) {
       this.playing = false;
       this.emit({ type: 'stop' });
