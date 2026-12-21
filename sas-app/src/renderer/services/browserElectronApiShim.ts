@@ -631,9 +631,18 @@ function createBrowserElectronAPI() {
       },
       clerkCancelLogin: async () => ({ success: true }),
       clerkLogout: async () => {
-        const win = window as unknown as { __SAS_CLERK_LOGOUT__?: () => Promise<void> };
-        if (typeof win.__SAS_CLERK_LOGOUT__ === 'function') {
-          await win.__SAS_CLERK_LOGOUT__();
+        const win = window as unknown as {
+          __SAS_CLERK_LOGOUT__?: () => Promise<void>;
+          Clerk?: { signOut?: () => Promise<void> };
+        };
+        try {
+          if (typeof win.__SAS_CLERK_LOGOUT__ === 'function') {
+            await win.__SAS_CLERK_LOGOUT__();
+          } else if (typeof win.Clerk?.signOut === 'function') {
+            await win.Clerk.signOut();
+          }
+        } catch {
+          // Always clear local cached token even if Clerk signOut rejects
         }
         try {
           localStorage.removeItem(`${STORE_PREFIX}auth_token`);

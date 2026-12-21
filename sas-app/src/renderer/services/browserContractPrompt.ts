@@ -1,3 +1,14 @@
+import {
+  buildContractSystemPrompt,
+  expandChordsToBeats,
+  genreToStyle,
+  parseContractJsonObject,
+  validateBPM,
+  validateGenre,
+  validateKey,
+  validateStyle,
+} from '../../music-engine/services/contract-prompt-pure';
+
 export interface BrowserContractPromptParams {
   prompt: string;
   bars?: 2 | 4 | 8 | 16;
@@ -197,7 +208,6 @@ export async function generateContractPromptViaGateway(
 
   const beatsMatch = effectiveTimeSignature.match(/^(\d+)\//);
   const beatsPerBar = beatsMatch ? Math.max(1, Math.min(16, Number(beatsMatch[1]))) : 4;
-  const totalBeats = effectiveBars * beatsPerBar;
 
   const res = await callGatewayJson(
     '/v1/gemini/chat/completions',
@@ -207,8 +217,7 @@ export async function generateContractPromptViaGateway(
       messages: [
         {
           role: 'system',
-          content:
-            'Extract musical contract JSON with keys: bpm (integer 40-240), key ({tonic, mode}), style (string), genre (string|null), chords (string[] of length bars, one chord per bar, canonical root:quality format like A:min7, D:min7, E:7). Respond with JSON only.',
+          content: buildContractSystemPrompt(),
         },
         {
           role: 'user',
@@ -230,50 +239,29 @@ export async function generateContractPromptViaGateway(
     text?: string;
   } | null;
   const rawText = rawData?.choices?.[0]?.message?.content ?? rawData?.text ?? '';
-  let parsed: Record<string, unknown> = {};
-  if (typeof rawText === 'string' && rawText.trim()) {
-    const cleaned = rawText.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
-    try {
-      parsed = JSON.parse(cleaned) as Record<string, unknown>;
-    } catch {
-      parsed = {};
-    }
-  }
+  const parsed = parseContractJsonObject(typeof rawText === 'string' ? rawText : '') ?? {};
 
-  const rawBpm = typeof parsed.bpm === 'number' && Number.isFinite(parsed.bpm) ? Math.round(parsed.bpm) : 120;
-  const bpm = Math.min(240, Math.max(40, rawBpm));
-  const rawKey = (parsed.key && typeof parsed.key === 'object' ? parsed.key : {}) as {
-    tonic?: unknown;
-    mode?: unknown;
-  };
-  const key = {
-    tonic: typeof rawKey.tonic === 'string' && rawKey.tonic.trim() ? rawKey.tonic.trim() : 'C',
-    mode: typeof rawKey.mode === 'string' && rawKey.mode.trim() ? rawKey.mode.trim() : 'minor',
-  };
-  const style = typeof parsed.style === 'string' && parsed.style.trim() ? parsed.style.trim() : prompt;
-  const genre = typeof parsed.genre === 'string' && parsed.genre.trim() ? parsed.genre.trim() : null;
+  const bpm = validateBPM(parsed.bpm);
+  const key = validateKey(parsed.key) ?? { tonic: 'C', mode: 'minor' };
+  const genre = validateGenre(parsed.genre);
+  const style =
+    (typeof parsed.style === 'string' && parsed.style.trim() ? genreToStyle(parsed.style) : null) ??
+    genreToStyle(genre) ??
+    validateStyle(parsed.style);
   const rawChords = Array.isArray(parsed.chords)
     ? parsed.chords
         .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
         .map((c) => toCanonicalChordSymbol(c))
     : [];
   const usedDefaults = rawChords.length === 0;
-  let progression: string[];
-  if (usedDefaults) {
-    const mode = /^maj/i.test(key.mode) ? 'major' : 'minor';
-    progression = buildOfflineProgression(key.tonic, mode, effectiveBars, effectiveTimeSignature);
-  } else if (rawChords.length === totalBeats) {
-    progression = rawChords;
-  } else if (rawChords.length === effectiveBars) {
-    // Expand 1 chord per bar -> beatsPerBar beats per bar so every bar is filled.
-    progression = [];
-    for (const chord of rawChords) {
-      for (let b = 0; b < beatsPerBar; b++) progression.push(chord);
-    }
-  } else {
-    // Tile shorter/longer progressions cleanly to exact totalBeats (no '-' empty bars).
-    progression = Array.from({ length: totalBeats }, (_, i) => rawChords[i % rawChords.length]);
-  }
+  const progression = usedDefaults
+    ? buildOfflineProgression(
+        key.tonic,
+        /^maj/i.test(key.mode) ? 'major' : 'minor',
+        effectiveBars,
+        effectiveTimeSignature,
+      )
+    : expandChordsToBeats(rawChords, effectiveBars, beatsPerBar);
 
   return {
     success: true,

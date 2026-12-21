@@ -146,7 +146,7 @@ export function initBrowserClerk(): Promise<void> {
       };
       window.__SAS_CLERK_LOGOUT__ = async () => {
         try {
-          await clerk.signOut({ redirectUrl: window.location.href });
+          await clerk.signOut();
         } catch {
           // ignore sign-out errors
         }

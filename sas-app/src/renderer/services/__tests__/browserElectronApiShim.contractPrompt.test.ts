@@ -63,7 +63,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
       parameters: {
         bpm: 140,
         key: { tonic: 'F#', mode: 'minor' },
-        style: 'dark dubstep',
+        style: 'dubstep',
         genre: 'dubstep',
         progression: expectedChords,
       },
@@ -90,7 +90,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
       parameters: {
         bpm: 120,
         key: { tonic: 'C', mode: 'minor' },
-        style: 'ambient pad',
+        style: 'pop',
         genre: null,
         progression: expectedFallback,
       },

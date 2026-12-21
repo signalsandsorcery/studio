@@ -11,8 +11,6 @@ import {
   type ContractParameters,
   type ContractPromptResult,
   type ContractStyle,
-  type NoteTonic,
-  type KeyMode,
   type MusicalKey,
 } from '../../shared/types/contract-prompt.types';
 import { romanToChord } from './chord-progression-generator';
@@ -32,120 +30,16 @@ import {
   tryParseTimeSignature,
 } from '../../shared/utils/time-signature';
 
-/**
- * Valid note tonics for validation
- */
-const VALID_TONICS: NoteTonic[] = [
-  'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B',
-  'Db', 'Eb', 'Gb', 'Ab', 'Bb'
-];
+import {
+  CONTRACT_DEFAULT_BPM as DEFAULT_BPM,
+  validateBPM,
+  validateKey,
+  validateStyle,
+  validateGenre,
+  genreToStyle,
+} from './contract-prompt-pure';
 
-/**
- * Valid modes for validation
- */
-const VALID_MODES: KeyMode[] = ['major', 'minor'];
-
-/**
- * Valid styles for validation
- */
-const VALID_STYLES: ContractStyle[] = [
-  // Original styles
-  'pop', 'jazz', 'blues', 'electronic', 'minimal',
-  // Classical/Orchestral
-  'classical', 'impressionist', 'modal',
-  // Ethnic/World Music
-  'flamenco', 'bossanova', 'reggae', 'afrobeat', 'arabic', 'celtic', 'balkan',
-  // Electronic Sub-genres
-  'dnb', 'dubstep', 'synthwave', 'lofi', 'psytrance', 'deephouse', 'industrial', 'proghouse',
-  // Other Western Genres
-  'funk', 'soul', 'gospel', 'country', 'folk', 'metal', 'punk', 'grunge', 'disco',
-];
-
-/**
- * BPM constraints
- */
-const MIN_BPM = 60;
-const MAX_BPM = 180;
-const DEFAULT_BPM = 120;
-
-/**
- * Validate and clamp BPM to valid range
- */
-export function validateBPM(bpm: unknown): number {
-  if (typeof bpm !== 'number' || isNaN(bpm)) {
-    return DEFAULT_BPM;
-  }
-  return Math.max(MIN_BPM, Math.min(MAX_BPM, Math.round(bpm)));
-}
-
-/**
- * Validate a note tonic
- */
-function isValidTonic(tonic: unknown): tonic is NoteTonic {
-  return typeof tonic === 'string' && VALID_TONICS.includes(tonic as NoteTonic);
-}
-
-/**
- * Validate a key mode
- */
-function isValidMode(mode: unknown): mode is KeyMode {
-  return typeof mode === 'string' && VALID_MODES.includes(mode as KeyMode);
-}
-
-/**
- * Validate and return key, or null if invalid
- */
-export function validateKey(key: unknown): MusicalKey | null {
-  if (key === null || key === undefined) {
-    return null;
-  }
-
-  if (typeof key !== 'object') {
-    return null;
-  }
-
-  const keyObj = key as Record<string, unknown>;
-
-  if (!isValidTonic(keyObj.tonic) || !isValidMode(keyObj.mode)) {
-    return null;
-  }
-
-  return {
-    tonic: keyObj.tonic,
-    mode: keyObj.mode,
-  };
-}
-
-/**
- * Validate style, defaulting to 'pop' if invalid
- */
-export function validateStyle(style: unknown): ContractStyle {
-  if (typeof style === 'string' && VALID_STYLES.includes(style as ContractStyle)) {
-    return style as ContractStyle;
-  }
-  return 'pop';
-}
-
-/**
- * Validate and normalize genre
- * Returns null for invalid, empty, or "null"/"none" string values
- * Preserves original case, truncates to 125 characters max
- */
-export function validateGenre(genre: unknown): string | null {
-  if (genre === null || genre === undefined) {
-    return null;
-  }
-  if (typeof genre !== 'string') {
-    return null;
-  }
-  const trimmed = genre.trim();
-  const lowerTrimmed = trimmed.toLowerCase();
-  if (lowerTrimmed === '' || lowerTrimmed === 'null' || lowerTrimmed === 'none') {
-    return null;
-  }
-  // Truncate to 125 chars max, preserve original case
-  return trimmed.length > 125 ? trimmed.substring(0, 125) : trimmed;
-}
+export { validateBPM, validateKey, validateStyle, validateGenre, genreToStyle };
 
 /**
  * Generate a random key when LLM can't determine one
@@ -188,72 +82,6 @@ export function parseAndValidateLLMResponse(responseText: string): ContractParam
   const genre = validateGenre(parsed.genre);
 
   return { bpm, key, style, genre };
-}
-
-/**
- * Map an LLM-extracted genre string to a valid ContractStyle.
- * Returns null when no mapping is found, so callers can fall back.
- */
-export function genreToStyle(genre: string | null | undefined): ContractStyle | null {
-  if (!genre) return null;
-
-  const lower = genre.toLowerCase().trim();
-  if (lower === '') return null;
-
-  // Direct match against VALID_STYLES
-  if (VALID_STYLES.includes(lower as ContractStyle)) {
-    return lower as ContractStyle;
-  }
-
-  // Fuzzy mapping for common terms not in VALID_STYLES
-  const GENRE_MAP: Record<string, ContractStyle> = {
-    'techno': 'electronic',
-    'house': 'electronic',
-    'edm': 'electronic',
-    'trance': 'electronic',
-    'ambient': 'electronic',
-    'idm': 'electronic',
-    'electro': 'electronic',
-    'drum and bass': 'dnb',
-    'drum & bass': 'dnb',
-    'jungle': 'dnb',
-    'hip hop': 'funk',
-    'hip-hop': 'funk',
-    'hiphop': 'funk',
-    'trap': 'funk',
-    'r&b': 'soul',
-    'rnb': 'soul',
-    'neo soul': 'soul',
-    'neo-soul': 'soul',
-    'bossa nova': 'bossanova',
-    'bossa': 'bossanova',
-    'deep house': 'deephouse',
-    'prog house': 'proghouse',
-    'progressive house': 'proghouse',
-    'lo-fi': 'lofi',
-    'lo fi': 'lofi',
-    'synthpop': 'synthwave',
-    'retro': 'synthwave',
-    'psy trance': 'psytrance',
-    'psy-trance': 'psytrance',
-    'rock': 'pop',
-    'indie': 'pop',
-    'alternative': 'pop',
-  };
-
-  // Exact match in the fuzzy map
-  if (GENRE_MAP[lower]) {
-    return GENRE_MAP[lower];
-  }
-
-  // Substring match (e.g. "dark techno" contains "techno")
-  for (const [keyword, style] of Object.entries(GENRE_MAP)) {
-    if (lower.includes(keyword)) {
-      return style;
-    }
-  }
-
-  return null;
 }
 
 /**
