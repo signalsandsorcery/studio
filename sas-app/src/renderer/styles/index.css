@@ -801,4 +801,22 @@ button:not(:disabled):active {
     align-items: center;
     justify-content: center;
   }
+
+  /* PanelMasterStrip: wrap bus controls cleanly on <sm so 'FX +' never clips past 390px */
+  [data-testid="panel-master-strip"] > div:first-child {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  [data-testid="bus-sidechain"],
+  [data-testid="bus-motion"] {
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+
+  [data-testid="bus-fx-add-button"] {
+    min-height: 32px;
+  }
 }

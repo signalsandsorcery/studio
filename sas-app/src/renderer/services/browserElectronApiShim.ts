@@ -18,6 +18,7 @@ import {
 import {
   anchorMixApply as persistAnchorMixApply,
   createSceneInBrowser as persistCreateScene,
+  deleteProjectState as deleteBrowserProjectState,
   deleteScene as persistDeleteScene,
   duplicateScene as persistDuplicateScene,
   freezeScene as persistFreezeScene,
@@ -794,7 +795,7 @@ function createBrowserElectronAPI() {
         return { success: true, kind: 'core', projectId: id, projectName: rec.name };
       },
       saveProject: async () => {
-        const activeId = readActiveProjectId() ?? 'browser-preview';
+        const activeId = readActiveProjectId() ?? 'browser-default';
         const active = readLocalProjects().find((p) => p.id === activeId);
         const now = new Date().toISOString();
         if (active) {
@@ -802,10 +803,15 @@ function createBrowserElectronAPI() {
             readLocalProjects().map((p) => (p.id === activeId ? { ...p, updatedAt: now } : p)),
           );
         }
-        return { success: true, projectId: activeId, projectName: active?.name ?? 'Untitled Studio Project' };
+        return {
+          success: true,
+          projectId: activeId,
+          projectName: active?.name ?? 'Untitled Studio Project',
+          filePath: active?.fileName ?? 'browser storage',
+        };
       },
       saveProjectAs: async (projectId?: string) => {
-        const targetId = projectId || readActiveProjectId() || 'browser-preview';
+        const targetId = projectId || readActiveProjectId() || 'browser-default';
         const existing = readLocalProjects();
         const current = existing.find((p) => p.id === targetId);
         const defaultName = current?.name ?? 'Untitled Studio Project';
@@ -837,7 +843,7 @@ function createBrowserElectronAPI() {
             }
           }
         }
-        return performBrowserSaveProjectAs({
+        const saveRes = performBrowserSaveProjectAs({
           projectId: id,
           sourceProjectId: targetId,
           projectName,
@@ -848,11 +854,23 @@ function createBrowserElectronAPI() {
           persistActiveProject: () => writeActiveProjectId(id),
           buildZip: buildSasplayZip,
         });
+        if (saveRes.success) {
+          saveBrowserProjectState({
+            ...sourceState,
+            projectId: id,
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        return saveRes;
       },
       removeProject: async (projectId?: string) => {
         if (projectId) {
-          writeLocalProjects(readLocalProjects().filter((p) => p.id !== projectId));
-          if (readActiveProjectId() === projectId) writeActiveProjectId(null);
+          const remaining = readLocalProjects().filter((p) => p.id !== projectId);
+          writeLocalProjects(remaining);
+          deleteBrowserProjectState(projectId);
+          if (readActiveProjectId() === projectId) {
+            writeActiveProjectId(remaining[0]?.id ?? null);
+          }
         }
         return { success: true };
       },

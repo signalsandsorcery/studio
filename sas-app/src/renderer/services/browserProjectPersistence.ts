@@ -150,6 +150,18 @@ export function loadProjectState(
   }
 }
 
+export function deleteProjectState(projectId: string, storage?: StorageLike): { success: boolean } {
+  if (!projectId) return { success: false };
+  const store = resolveStorage(storage);
+  if (!store) return { success: false };
+  try {
+    store.removeItem(`${STATE_PREFIX}${projectId}`);
+    return { success: true };
+  } catch {
+    return { success: false };
+  }
+}
+
 export function saveProjectState(
   state: BrowserProjectState,
   storage?: StorageLike,

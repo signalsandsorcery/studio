@@ -210,7 +210,7 @@ export function PanelMasterStrip({
       }`}
     >
       {/* Strip row: label | fader | M | S | chips | FX+ */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 min-w-0">
         <span
           className="text-[9px] font-bold tracking-widest text-sas-muted/70 select-none"
           title="Panel mix bus — volume, mute/solo and FX applied to this panel's summed output"
@@ -218,7 +218,7 @@ export function PanelMasterStrip({
           BUS
         </span>
 
-        <div className="flex-1 min-w-[8rem] flex flex-col gap-0.5">
+        <div className="flex-1 min-w-[4.5rem] sm:min-w-[8rem] flex flex-col gap-0.5">
           <VolumeSlider
             value={dbToSlider(bus.volume)}
             onChange={(sliderValue: number) => onVolumeChange(sliderToDb(sliderValue))}
@@ -271,7 +271,7 @@ export function PanelMasterStrip({
         {showSidechain && (
           <div
             data-testid="bus-sidechain"
-            className={`flex items-center gap-1 px-1.5 py-0.5 rounded-sm border whitespace-nowrap ${
+            className={`flex flex-wrap sm:flex-nowrap items-center gap-1 px-1.5 py-0.5 rounded-sm border max-w-full min-w-0 sm:whitespace-nowrap ${
               sidechain.amount > 0
                 ? 'border-sas-accent/60 bg-sas-accent/10'
                 : 'border-sas-border bg-sas-panel'
