@@ -19,9 +19,16 @@ const PITCH_CLASS: Record<string, number> = {
   'b': 11, 'cb': 11,
 };
 
+/**
+ * Normalize Unicode sharp/flat accidentals (♯/♭) to ASCII (#/b).
+ */
+export function normalizeAccidentals(text: string): string {
+  return text.replace(/\u266F/g, '#').replace(/\u266D/g, 'b');
+}
+
 export function pitchClassOf(key: string | null | undefined): number | null {
   if (!key) return null;
-  const norm = key.trim().toLowerCase().replace('♯', '#').replace('♭', 'b');
+  const norm = normalizeAccidentals(key.trim().toLowerCase());
   return PITCH_CLASS[norm] ?? null;
 }
 

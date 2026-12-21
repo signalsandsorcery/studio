@@ -360,7 +360,7 @@ export function TrackRow({
       <div
         data-testid="sdk-track-row"
         ref={rowRef}
-        className={`relative flex items-stretch gap-1 p-2 ${levels ? 'rounded-t-sm' : 'rounded-sm'} border w-full overflow-hidden ${borderClass} bg-sas-panel-alt ${drag?.isDragging ? 'opacity-40' : ''} ${drag?.isDragTarget ? 'ring-2 ring-sas-accent ring-inset' : ''}`}
+        className={`relative flex flex-wrap sm:flex-nowrap items-stretch gap-1 p-2 ${levels ? 'rounded-t-sm' : 'rounded-sm'} border w-full overflow-hidden ${borderClass} bg-sas-panel-alt ${drag?.isDragging ? 'opacity-40' : ''} ${drag?.isDragTarget ? 'ring-2 ring-sas-accent ring-inset' : ''}`}
         style={{
           borderLeftColor: needsGeneration ? '#f59e0b' : borderColorStyle,
           borderLeftWidth: '3px',
@@ -406,7 +406,7 @@ export function TrackRow({
             buttons below stay full-opacity and interactive so the user can un-solo. */}
         <div
           data-testid="sdk-track-content"
-          className={`flex flex-col flex-1 min-w-0 relative z-10 transition-opacity ${soloedOut ? 'opacity-40' : ''}`}
+          className={`flex flex-col flex-1 min-w-[200px] sm:min-w-0 relative z-10 transition-opacity ${soloedOut ? 'opacity-40' : ''}`}
           title={soloedOut ? 'Silenced — another track is soloed' : undefined}
         >
           {contentSlot ? contentSlot : onPromptChange ? (
@@ -422,7 +422,7 @@ export function TrackRow({
             />
           ) : null}
           {/* Track name, volume slider, and pan slider in horizontal row */}
-          <div className="flex items-center gap-2 mt-1">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1">
             {track.name && (
               <span className="text-[10px] text-sas-muted/60 truncate pl-2 flex-shrink-0 max-w-[80px]" title={track.name}>
                 {track.name}
@@ -466,7 +466,7 @@ export function TrackRow({
         )}
 
         {/* Right: Button grid (2 rows) - z-30 to stay above generating overlay */}
-        <div ref={controlsRef} className="flex flex-col gap-0.5 flex-shrink-0 relative z-30 justify-center">
+        <div ref={controlsRef} className="flex flex-col gap-0.5 flex-shrink-0 relative z-30 justify-center ml-auto sm:ml-0">
           {/* Top row: [Create] [Copy] M x — Create/Copy only shown when handlers provided */}
           <div className="flex gap-1 items-center">
             {onGenerate && (

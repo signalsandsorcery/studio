@@ -475,7 +475,7 @@ export function PanelMasterStrip({
         )}
 
         {/* FX chips */}
-        <div className="flex items-center gap-1 max-w-[45%] min-w-0 overflow-x-auto">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 max-w-full sm:max-w-[45%] min-w-0 sm:overflow-x-auto">
           {bus.fx.map((fx: PanelBusFxEntry) => (
             <span
               key={`${fx.index}:${fx.pluginId}`}

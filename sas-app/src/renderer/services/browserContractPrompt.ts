@@ -1,3 +1,7 @@
+import {
+  normalizeAccidentals,
+  normalizeMode,
+} from '../../shared/utils/key-compare';
 import { tryNotePc } from '../../music-engine/music-theory-constants';
 import {
   DEFAULT_TIME_SIGNATURE,
@@ -56,10 +60,6 @@ const CHROMATIC = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', '
 
 function noteAt(root: number, offset: number): string {
   return CHROMATIC[(root + offset + 12) % 12];
-}
-
-function normalizeAccidentals(input: string): string {
-  return input.replace(/\u266F/g, '#').replace(/\u266D/g, 'b');
 }
 
 /**
@@ -173,7 +173,7 @@ export function parseContractPromptOffline(
   if (keyMatch) {
     const semitone = tryNotePc(keyMatch[1]);
     if (semitone !== undefined) tonic = CHROMATIC[semitone];
-    mode = /^maj/i.test(keyMatch[2]) ? 'major' : 'minor';
+    mode = normalizeMode(keyMatch[2]) === 'major' ? 'major' : 'minor';
   } else if (/\b(dark|moody|sad|brooding|melancholic|heavy)\b/i.test(cleanPrompt)) {
     mode = 'minor';
   } else if (/\b(bright|happy|uplifting|sunny|warm|cheerful)\b/i.test(cleanPrompt)) {
@@ -261,7 +261,7 @@ export async function generateContractPromptViaGateway(
   const progression = usedDefaults
     ? buildOfflineProgression(
         key.tonic,
-        /^maj/i.test(key.mode) ? 'major' : 'minor',
+        normalizeMode(key.mode) === 'major' ? 'major' : 'minor',
         effectiveBars,
         effectiveTimeSignature,
       )
