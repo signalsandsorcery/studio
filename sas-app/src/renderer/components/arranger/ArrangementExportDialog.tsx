@@ -185,14 +185,14 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
   const running = phase.kind === 'running';
   const label = 'block text-[10px] text-sas-muted uppercase tracking-wide mb-1';
-  const input = 'px-2 py-1 text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50';
+  const input = 'px-2 py-1 text-base sm:text-xs bg-sas-panel-alt border border-sas-border rounded-sm text-sas-text focus:border-sas-accent focus:outline-none disabled:opacity-50';
   const check = 'flex items-center gap-2 text-xs text-sas-text';
-  const button = 'px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40';
-  const primary = 'px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover disabled:opacity-40';
+  const button = 'min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40';
+  const primary = 'min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover disabled:opacity-40';
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" onClick={running ? undefined : onClose}>
-      <div className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-4" data-testid="arrangement-export" onClick={(e): void => e.stopPropagation()}>
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" onClick={running ? undefined : onClose}>
+      <div className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-4" data-testid="arrangement-export" onClick={(e): void => e.stopPropagation()}>
         <h2 className="text-sm font-medium text-sas-text uppercase tracking-wide mb-1">Export “{arrangementName}”</h2>
         <p className="text-[11px] text-sas-muted mb-3">Rendered offline from the arrangement, never recorded live. The monitor-only master chain is not included.</p>
 
@@ -491,13 +491,13 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal(path:
       )}
 
       <div className="flex justify-end gap-2">
-        <button className="px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent" onClick={onAgain}>
+        <button className="min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent" onClick={onAgain}>
           Export again
         </button>
-        <button className="px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent" onClick={onClose}>
+        <button className="min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent" onClick={onClose}>
           Close
         </button>
-        <button className="px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover" data-testid="export-reveal" onClick={(): void => onReveal(summary.folder)}>
+        <button className="min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover" data-testid="export-reveal" onClick={(): void => onReveal(summary.folder)}>
           Reveal in Finder
         </button>
       </div>

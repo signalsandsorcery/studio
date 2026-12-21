@@ -73,7 +73,7 @@ const TitleBar: React.FC = () => {
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setShowUserMenu(!showUserMenu)}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-sm hover:bg-sas-panel-alt border border-transparent hover:border-sas-border transition-all"
+              className="flex items-center gap-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 rounded-sm hover:bg-sas-panel-alt border border-transparent hover:border-sas-border transition-all"
               title={clerkUser.email || undefined}
             >
               {/* Green dot indicator */}
@@ -121,7 +121,7 @@ const TitleBar: React.FC = () => {
           <button
             onClick={handleLogin}
             disabled={isAuthenticating}
-            className={`px-3 py-1 text-xs font-mono font-semibold uppercase tracking-wider text-sas-accent hover:text-sas-bg border border-sas-accent hover:bg-sas-accent rounded-sm transition-all disabled:opacity-50${
+            className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-3 py-1 text-xs font-mono font-semibold uppercase tracking-wider text-sas-accent hover:text-sas-bg border border-sas-accent hover:bg-sas-accent rounded-sm transition-all disabled:opacity-50${
               needsLoginAttention ? ' animate-auth-attention' : ''
             }`}
           >

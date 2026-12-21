@@ -262,10 +262,10 @@ export function PluginManagerPanel(): React.ReactElement {
           the text becomes unreadable. */}
       {showRestartModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 overflow-y-auto"
           data-testid="plugin-restart-modal"
         >
-          <div className="max-w-sm w-full mx-4 p-4 rounded bg-sas-panel border border-sas-border shadow-xl space-y-3">
+          <div className="max-w-sm w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto mx-4 p-4 rounded bg-sas-panel border border-sas-border shadow-xl space-y-3">
             <div className="text-sm font-medium text-sas-text">Restart Required</div>
             <div className="text-xs text-sas-muted leading-relaxed">
               Plugin settings changed (enabled state or panel order). Restart the app for the change to fully take effect in the editor.
@@ -278,17 +278,17 @@ export function PluginManagerPanel(): React.ReactElement {
                 {restartError}
               </div>
             )}
-            <div className="flex items-center justify-end gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
               <button
                 onClick={handleDismissRestartModal}
-                className="text-[10px] px-3 py-1 rounded border border-sas-border text-sas-muted hover:text-sas-text transition-colors"
+                className="min-h-[36px] sm:min-h-0 text-[10px] px-3 py-1 rounded border border-sas-border text-sas-muted hover:text-sas-text transition-colors"
                 data-testid="plugin-restart-modal-later-button"
               >
                 Later
               </button>
               <button
                 onClick={handleRestartNow}
-                className="text-[10px] px-3 py-1 rounded bg-sas-accent text-white hover:bg-sas-accent/80 transition-colors"
+                className="min-h-[36px] sm:min-h-0 text-[10px] px-3 py-1 rounded bg-sas-accent text-white hover:bg-sas-accent/80 transition-colors"
                 data-testid="plugin-restart-modal-restart-button"
               >
                 Restart Now

@@ -59,7 +59,7 @@ export const MasterStrip: React.FC<MasterStripProps> = ({
       <button
         data-testid="master-fx-toggle"
         onClick={() => onToggleDrawer(!drawerOpen)}
-        className={`px-1.5 py-0.5 rounded-sm border text-[10px] whitespace-nowrap transition-colors ${
+        className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-1.5 py-0.5 rounded-sm border text-[10px] whitespace-nowrap transition-colors ${
           drawerOpen
             ? 'border-sas-accent text-sas-accent bg-sas-accent/10'
             : 'border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'

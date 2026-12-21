@@ -98,7 +98,7 @@ export const ContractPromptInput: React.FC<ContractPromptInputProps> = ({
           type="submit"
           disabled={isDisabled || !inputValue.trim()}
           data-testid="contract-prompt-submit"
-          className={`shrink-0 px-3 py-1.5 sm:py-1 text-xs font-medium rounded-sm border transition-colors flex items-center gap-1 whitespace-nowrap ${
+          className={`shrink-0 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-3 py-1.5 sm:py-1 text-xs font-medium rounded-sm border transition-colors flex items-center justify-center gap-1 whitespace-nowrap ${
             isDisabled || !inputValue.trim()
               ? 'bg-sas-panel border-sas-border text-sas-muted cursor-not-allowed'
               : 'bg-sas-accent border-sas-accent text-sas-bg hover:bg-sas-accent/80'

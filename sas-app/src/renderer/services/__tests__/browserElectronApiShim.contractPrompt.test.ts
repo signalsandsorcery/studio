@@ -1,0 +1,103 @@
+/**
+ * Focused unit tests for browserContractPrompt (gateway-backed contractPrompt.generate)
+ * and browserElectronApiShim's binding.saveProjectAs / newProject / listProjects contract.
+ */
+import { describe, it, expect, jest } from '@jest/globals';
+import * as fs from 'fs';
+import * as path from 'path';
+import { generateContractPromptViaGateway } from '../browserContractPrompt';
+
+describe('browserContractPrompt.generateContractPromptViaGateway', () => {
+  it('rejects empty prompt cleanly without calling gateway', async () => {
+    const caller = jest.fn<any>();
+    const res = await generateContractPromptViaGateway({ prompt: '   ' }, caller);
+    expect(res).toEqual({ success: false, error: 'Prompt is required' });
+    expect(caller).not.toHaveBeenCalled();
+  });
+
+  it('returns structured error when gateway call fails (e.g. unauthenticated)', async () => {
+    const caller = jest.fn<any>(async () => ({
+      success: false,
+      error: 'Please sign in to use Signals & Sorcery AI features.',
+      status: 401,
+      errorCategory: 'no_token',
+    }));
+    const res = await generateContractPromptViaGateway({ prompt: 'dark dubstep 140 bpm' }, caller);
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/sign in/i);
+  });
+
+  it('parses gateway JSON into preload contractPrompt.generate shape', async () => {
+    const caller = jest.fn<any>(async () => ({
+      success: true,
+      data: {
+        choices: [
+          {
+            message: {
+              content:
+                '```json\n{"bpm":140,"key":{"tonic":"F#","mode":"minor"},"style":"dark dubstep","genre":"dubstep","chords":["F#m","D","A","E"]}\n```',
+            },
+          },
+        ],
+      },
+    }));
+
+    const res = await generateContractPromptViaGateway(
+      { prompt: 'dark dubstep', bars: 4, timeSignature: '4/4' },
+      caller,
+    );
+    expect(caller).toHaveBeenCalledWith(
+      '/v1/gemini/chat/completions',
+      expect.objectContaining({ model: 'gemini-2.5-flash' }),
+      'POST',
+    );
+    expect(res).toEqual({
+      success: true,
+      usedDefaults: false,
+      parameters: {
+        bpm: 140,
+        key: { tonic: 'F#', mode: 'minor' },
+        style: 'dark dubstep',
+        genre: 'dubstep',
+        progression: ['F#m', 'D', 'A', 'E'],
+      },
+      chords: ['F#m', 'D', 'A', 'E'],
+      genre: 'dubstep',
+      effectiveBars: 4,
+      effectiveTimeSignature: '4/4',
+    });
+  });
+
+  it('falls back to bounded defaults when gateway returns non-JSON text', async () => {
+    const caller = jest.fn<any>(async () => ({
+      success: true,
+      data: { text: 'unstructured reply' },
+    }));
+    const res = await generateContractPromptViaGateway(
+      { prompt: 'ambient pad', bars: 2, timeSignature: '3/4' },
+      caller,
+    );
+    expect(res).toEqual({
+      success: true,
+      usedDefaults: true,
+      parameters: {
+        bpm: 120,
+        key: { tonic: 'C', mode: 'minor' },
+        style: 'ambient pad',
+        genre: null,
+        progression: ['Cm', 'Cm'],
+      },
+      chords: ['Cm', 'Cm'],
+      genre: null,
+      effectiveBars: 2,
+      effectiveTimeSignature: '3/4',
+    });
+  });
+
+  it('verifies browserElectronApiShim wires contractPrompt.generate & saveProjectAs', () => {
+    const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
+    const src = fs.readFileSync(shimPath, 'utf8');
+    expect(src).toContain('generateContractPromptViaGateway(params, callGatewayJson)');
+    expect(src).toContain("saveProjectAs: async () => ({ success: false, canceled: true })");
+  });
+});

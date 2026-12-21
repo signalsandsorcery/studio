@@ -4,6 +4,7 @@ import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { buildSasplayZip } from './browserSasplayExport';
 import { buildSasseedContainer } from './sasseedContainer';
+import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -713,7 +714,8 @@ function createBrowserElectronAPI() {
       getStatus: async () => ({ installed: false }),
     },
     contractPrompt: {
-      generate: async () => ({ prompt: '' }),
+      generate: (params: BrowserContractPromptParams) =>
+        generateContractPromptViaGateway(params, callGatewayJson),
     },
     engine: {
       start: async () => audioEngine.resume(),

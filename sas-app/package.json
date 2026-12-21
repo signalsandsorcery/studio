@@ -71,6 +71,7 @@
     "check": "node ./scripts/check-dependencies.js",
     "test:e2e:electron": "npm run build && npx playwright test --config=playwright.electron.config.ts",
     "test:e2e:electron:list": "npx playwright test --config=playwright.electron.config.ts --list",
+    "test:e2e:web:mobile": "playwright test --config=playwright.web.config.ts tests/e2e-web/mobile-viewport.spec.ts",
     "test:errantry": "playwright test --config=errantry-tests/playwright.errantry.config.ts",
     "test:errantry:smoke": "playwright test --config=errantry-tests/playwright.errantry.config.ts 00-wiring-smoke",
     "test:errantry:ui": "playwright test --config=errantry-tests/playwright.errantry.config.ts --ui",
