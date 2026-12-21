@@ -151,4 +151,23 @@ describe('browserProjectPersistence + Save As fixes', () => {
     expect(errRes.success).toBe(false);
     expect(errRes.error).toContain('QuotaExceededError');
   });
+
+  it('always revokes zip.blobUrl even when doc is undefined (headless/no-DOM path)', () => {
+    const store = new MemoryStorage();
+    const revokeMock = jest.fn();
+    const res = performBrowserSaveProjectAs({
+      projectId: 'p-headless',
+      projectName: 'Headless Track',
+      bpm: 120,
+      persistProjects: () => ({ ok: true }),
+      persistActiveProject: () => ({ ok: true }),
+      buildZip: () => ({ fileName: 'Headless-Track.sasplay', blobUrl: 'blob:headless-1' }),
+      storage: store,
+      doc: undefined,
+      urlApi: { revokeObjectURL: revokeMock },
+    });
+    expect(res.success).toBe(true);
+    expect(revokeMock).toHaveBeenCalledTimes(1);
+    expect(revokeMock).toHaveBeenCalledWith('blob:headless-1');
+  });
 });

@@ -1,6 +1,10 @@
 // localStorage-backed Web Audio-compatible masterMonitor FX chain (S-1109 / web-shim).
 
 import type { StorageLike } from './browserProjectPersistence';
+import {
+  BrowserMasterFxAudioChain,
+  type WebAudioContextLike,
+} from './browserMasterFxAudio';
 
 export interface AvailableMasterFx {
   id: string;
@@ -126,10 +130,44 @@ export class BrowserMasterFxStore {
   private chain: LoadedMasterFx[] = [];
   private listeners = new Set<(fx: LoadedMasterFx[]) => void>();
   private readonly storage?: StorageLike;
+  private audioChain: BrowserMasterFxAudioChain | null = null;
+  private audioSource?: { connect(dest: unknown): unknown; disconnect?: () => void };
+  private audioDestination?: unknown;
 
   constructor(storage?: StorageLike) {
     this.storage = storage;
     this.loadFromStorage();
+  }
+
+  attachAudioContext(
+    ctx: WebAudioContextLike | null,
+    source?: { connect(dest: unknown): unknown; disconnect?: () => void },
+    destination?: unknown,
+  ): { applied: boolean; nodeCount: number } {
+    this.detachAudioContext();
+    if (!ctx) {
+      return { applied: false, nodeCount: 0 };
+    }
+    this.audioChain = new BrowserMasterFxAudioChain(ctx);
+    this.audioSource = source;
+    this.audioDestination = destination;
+    return this.syncAudioChain();
+  }
+
+  syncAudioChain(): { applied: boolean; nodeCount: number } {
+    if (!this.audioChain) {
+      return { applied: false, nodeCount: 0 };
+    }
+    return this.audioChain.applyChain(this.chain, this.audioSource, this.audioDestination);
+  }
+
+  detachAudioContext(): void {
+    if (this.audioChain) {
+      this.audioChain.dispose();
+      this.audioChain = null;
+    }
+    this.audioSource = undefined;
+    this.audioDestination = undefined;
   }
 
   private loadFromStorage(): void {
@@ -156,6 +194,7 @@ export class BrowserMasterFxStore {
   }
 
   private notify(): void {
+    this.syncAudioChain();
     const snap = this.chain.map(cloneFx);
     for (const cb of this.listeners) {
       cb(snap);

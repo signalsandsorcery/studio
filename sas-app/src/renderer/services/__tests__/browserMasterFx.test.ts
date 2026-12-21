@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach } from '@jest/globals';
+import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
   BrowserMasterFxStore,
   WEB_AUDIO_MASTER_FX,
   hydrateMasterFxState,
   serializeMasterFxState,
 } from '../browserMasterFx';
+import type { WebAudioContextLike } from '../browserMasterFxAudio';
 import type { StorageLike } from '../browserProjectPersistence';
 
 class MemoryStorage implements StorageLike {
@@ -98,5 +99,84 @@ describe('BrowserMasterFxStore', () => {
     expect(quotaFail.success).toBe(false);
     expect(quotaFail.error).toContain('QuotaExceededError');
     expect(fx.listFx().fx.map((x) => x.id)).toEqual(['web-eq-3band', 'web-reverb']);
+  });
+
+  it('syncs Web Audio graph lifecycle across loadFx -> moveFx -> setFxEnabled(false) -> removeFx', () => {
+    const created: Array<{ kind: string; connect: jest.Mock; disconnect: jest.Mock; tag?: string }> = [];
+    const mockCtx: WebAudioContextLike = {
+      createBiquadFilter: () => {
+        const n = {
+          kind: 'biquad',
+          type: 'lowpass' as BiquadFilterType,
+          frequency: { value: 350 },
+          Q: { value: 1 },
+          gain: { value: 0 },
+          connect: jest.fn(),
+          disconnect: jest.fn(),
+        };
+        created.push(n);
+        return n;
+      },
+      createDynamicsCompressor: () => {
+        const n = {
+          kind: 'comp',
+          threshold: { value: -24 },
+          knee: { value: 30 },
+          ratio: { value: 12 },
+          attack: { value: 0.003 },
+          release: { value: 0.25 },
+          connect: jest.fn(),
+          disconnect: jest.fn(),
+        };
+        created.push(n);
+        return n;
+      },
+      createGain: () => {
+        const n = {
+          kind: 'gain',
+          gain: { value: 1 },
+          connect: jest.fn(),
+          disconnect: jest.fn(),
+        };
+        created.push(n);
+        return n;
+      },
+    };
+
+    const src = { connect: jest.fn() };
+    const dest = { id: 'master-out' };
+    const fx = new BrowserMasterFxStore(store);
+
+    // Attaching empty chain connects source directly to destination.
+    expect(fx.attachAudioContext(mockCtx, src, dest)).toEqual({ applied: true, nodeCount: 0 });
+    expect(src.connect).toHaveBeenLastCalledWith(dest);
+
+    // loadFx: EQ (3 biquads) then Limiter (1 comp) -> 4 nodes
+    expect(fx.loadFx('web-eq-3band').success).toBe(true);
+    expect(fx.loadFx('web-limiter').success).toBe(true);
+    expect(fx.syncAudioChain()).toEqual({ applied: true, nodeCount: 4 });
+    const preMoveCount = created.length;
+
+    // moveFx(1, 0): Limiter moves before EQ -> previous nodes disconnected, new order connected
+    expect(fx.moveFx(1, 0).success).toBe(true);
+    expect(created[preMoveCount - 1].disconnect).toHaveBeenCalled();
+    const afterMove = created.slice(preMoveCount);
+    expect(afterMove.map((n) => n.kind)).toEqual(['comp', 'biquad', 'biquad', 'biquad']);
+    expect(src.connect).toHaveBeenLastCalledWith(afterMove[0]);
+    expect(afterMove[3].connect).toHaveBeenLastCalledWith(dest);
+
+    // setFxEnabled(false) on limiter -> replaced with bypass GainNode
+    const preBypassCount = created.length;
+    expect(fx.setFxEnabled('web-limiter', false).success).toBe(true);
+    const afterBypass = created.slice(preBypassCount);
+    expect(afterBypass.map((n) => n.kind)).toEqual(['gain', 'biquad', 'biquad', 'biquad']);
+    expect(src.connect).toHaveBeenLastCalledWith(afterBypass[0]);
+
+    // removeFx('web-limiter') -> only 3 EQ biquads remain
+    expect(fx.removeFx('web-limiter').success).toBe(true);
+    expect(fx.syncAudioChain()).toEqual({ applied: true, nodeCount: 3 });
+
+    fx.detachAudioContext();
+    expect(fx.syncAudioChain()).toEqual({ applied: false, nodeCount: 0 });
   });
 });

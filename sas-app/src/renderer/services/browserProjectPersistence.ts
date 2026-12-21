@@ -277,17 +277,19 @@ export function performBrowserSaveProjectAs(opts: SaveProjectAsOptions): {
     activeSceneId: persistedState.activeSceneId,
     scenes: Object.values(persistedState.scenes).map((s) => ({ ...s })),
   });
-  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : undefined);
+  const doc = 'doc' in opts ? opts.doc : (typeof document !== 'undefined' ? document : undefined);
   const urlApi = opts.urlApi ?? (typeof URL !== 'undefined' ? URL : undefined);
-  if (zip.blobUrl && doc) {
+  if (zip.blobUrl) {
     try {
-      const a = doc.createElement('a');
-      a.href = zip.blobUrl;
-      a.download = zip.fileName;
-      a.rel = 'noopener';
-      doc.body.appendChild(a);
-      a.click();
-      a.remove();
+      if (doc) {
+        const a = doc.createElement('a');
+        a.href = zip.blobUrl;
+        a.download = zip.fileName;
+        a.rel = 'noopener';
+        doc.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
     } finally {
       if (urlApi && typeof urlApi.revokeObjectURL === 'function') {
         urlApi.revokeObjectURL(zip.blobUrl);
