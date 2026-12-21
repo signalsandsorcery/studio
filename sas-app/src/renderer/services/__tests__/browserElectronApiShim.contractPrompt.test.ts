@@ -51,6 +51,12 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
       expect.objectContaining({ model: 'gemini-2.5-flash' }),
       'POST',
     );
+    const expectedChords = [
+      'F#:min', 'F#:min', 'F#:min', 'F#:min',
+      'D:maj', 'D:maj', 'D:maj', 'D:maj',
+      'A:maj', 'A:maj', 'A:maj', 'A:maj',
+      'E:maj', 'E:maj', 'E:maj', 'E:maj',
+    ];
     expect(res).toEqual({
       success: true,
       usedDefaults: false,
@@ -59,9 +65,9 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
         key: { tonic: 'F#', mode: 'minor' },
         style: 'dark dubstep',
         genre: 'dubstep',
-        progression: ['F#m', 'D', 'A', 'E'],
+        progression: expectedChords,
       },
-      chords: ['F#m', 'D', 'A', 'E'],
+      chords: expectedChords,
       genre: 'dubstep',
       effectiveBars: 4,
       effectiveTimeSignature: '4/4',
@@ -77,6 +83,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
       { prompt: 'ambient pad', bars: 2, timeSignature: '3/4' },
       caller,
     );
+    const expectedFallback = ['C:min', 'C:min', 'C:min', 'Ab:maj', 'Ab:maj', 'Ab:maj'];
     expect(res).toEqual({
       success: true,
       usedDefaults: true,
@@ -85,9 +92,9 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
         key: { tonic: 'C', mode: 'minor' },
         style: 'ambient pad',
         genre: null,
-        progression: ['Cm', 'Cm'],
+        progression: expectedFallback,
       },
-      chords: ['Cm', 'Cm'],
+      chords: expectedFallback,
       genre: null,
       effectiveBars: 2,
       effectiveTimeSignature: '3/4',

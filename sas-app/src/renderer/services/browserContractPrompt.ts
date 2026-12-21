@@ -195,6 +195,10 @@ export async function generateContractPromptViaGateway(
       ? params.timeSignature
       : '4/4';
 
+  const beatsMatch = effectiveTimeSignature.match(/^(\d+)\//);
+  const beatsPerBar = beatsMatch ? Math.max(1, Math.min(16, Number(beatsMatch[1]))) : 4;
+  const totalBeats = effectiveBars * beatsPerBar;
+
   const res = await callGatewayJson(
     '/v1/gemini/chat/completions',
     {
@@ -204,7 +208,7 @@ export async function generateContractPromptViaGateway(
         {
           role: 'system',
           content:
-            'Extract musical contract JSON with keys: bpm (integer 40-240), key ({tonic, mode}), style (string), genre (string|null), chords (string[] of length bars). Respond with JSON only.',
+            'Extract musical contract JSON with keys: bpm (integer 40-240), key ({tonic, mode}), style (string), genre (string|null), chords (string[] of length bars, one chord per bar, canonical root:quality format like A:min7, D:min7, E:7). Respond with JSON only.',
         },
         {
           role: 'user',
@@ -248,13 +252,28 @@ export async function generateContractPromptViaGateway(
   };
   const style = typeof parsed.style === 'string' && parsed.style.trim() ? parsed.style.trim() : prompt;
   const genre = typeof parsed.genre === 'string' && parsed.genre.trim() ? parsed.genre.trim() : null;
-  const chords = Array.isArray(parsed.chords)
-    ? parsed.chords.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+  const rawChords = Array.isArray(parsed.chords)
+    ? parsed.chords
+        .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+        .map((c) => toCanonicalChordSymbol(c))
     : [];
-  const usedDefaults = chords.length === 0;
-  const progression = usedDefaults
-    ? Array.from({ length: effectiveBars }, () => `${key.tonic}${key.mode === 'minor' ? 'm' : ''}`)
-    : chords;
+  const usedDefaults = rawChords.length === 0;
+  let progression: string[];
+  if (usedDefaults) {
+    const mode = /^maj/i.test(key.mode) ? 'major' : 'minor';
+    progression = buildOfflineProgression(key.tonic, mode, effectiveBars, effectiveTimeSignature);
+  } else if (rawChords.length === totalBeats) {
+    progression = rawChords;
+  } else if (rawChords.length === effectiveBars) {
+    // Expand 1 chord per bar -> beatsPerBar beats per bar so every bar is filled.
+    progression = [];
+    for (const chord of rawChords) {
+      for (let b = 0; b < beatsPerBar; b++) progression.push(chord);
+    }
+  } else {
+    // Tile shorter/longer progressions cleanly to exact totalBeats (no '-' empty bars).
+    progression = Array.from({ length: totalBeats }, (_, i) => rawChords[i % rawChords.length]);
+  }
 
   return {
     success: true,
