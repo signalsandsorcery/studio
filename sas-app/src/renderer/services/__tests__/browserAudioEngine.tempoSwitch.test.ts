@@ -90,10 +90,16 @@ function createSchedulerMockCtx() {
     })),
     createBiquadFilter: jest.fn(() => ({
       type: 'lowpass',
+      Q: {
+        value: 1,
+        setValueAtTime: jest.fn(),
+      },
       frequency: {
         setValueAtTime: jest.fn((_v: number, t: number) => {
           scheduledTimes.push(t);
         }),
+        linearRampToValueAtTime: jest.fn(),
+        exponentialRampToValueAtTime: jest.fn(),
       },
       connect: jest.fn(),
       disconnect: jest.fn(),
@@ -116,7 +122,9 @@ describe('BrowserAudioEngine rapid tempo/bar/scene-switch scheduling', () => {
   it('produces zero NaN/negative times across 120->140 BPM, 4->8->2 bars, seek, and background catch-up', async () => {
     const { ctx, scheduledTimes } = createSchedulerMockCtx();
     const engine = new BrowserAudioEngine(() => ctx as unknown as AudioContext);
-    engine.syncTracks([{ id: 'trk-1', role: 'drums', volume: 0.8, pan: 0 }]);
+    engine.syncTracks([
+      { id: 'trk-1', pluginId: '@signalsandsorcery/drum-generator', role: 'kick', volume: 0.8, pan: 0 },
+    ]);
     engine.setChordProgression(['Cm', 'Ab', 'Eb', 'Bb']);
 
     await engine.play();
@@ -156,7 +164,9 @@ describe('BrowserAudioEngine rapid tempo/bar/scene-switch scheduling', () => {
   it('stops & disconnects old chord pad oscillators when switching scene chords mid-bar', async () => {
     const { ctx, oscEvents } = createSchedulerMockCtx();
     const engine = new BrowserAudioEngine(() => ctx as unknown as AudioContext);
-    engine.syncTracks([{ id: 'trk-1', role: 'drums', volume: 0.8, pan: 0 }]);
+    engine.syncTracks([
+      { id: 'trk-1', pluginId: '@signalsandsorcery/drum-generator', role: 'kick', volume: 0.8, pan: 0 },
+    ]);
     engine.setChordProgression(['Cm', 'Ab', 'Eb', 'Bb']);
 
     await engine.play();
