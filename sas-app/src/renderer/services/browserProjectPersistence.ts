@@ -11,6 +11,7 @@ export interface BrowserSceneRecord {
   name?: string;
   genre?: string;
   contractPrompt?: string;
+  extractionAudit?: Record<string, unknown>;
   bars?: number;
   timeSignature?: string;
   frozen?: boolean;
@@ -221,6 +222,37 @@ export function setSceneTimeSignature(
   storage?: StorageLike,
 ): PersistResult {
   return updateScene(projectId, sceneId, (s) => ({ ...s, timeSignature }), storage);
+}
+
+export function setSceneName(
+  projectId: string,
+  sceneId: string,
+  name: string,
+  storage?: StorageLike,
+): PersistResult {
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  return updateScene(projectId, sceneId, (s) => ({ ...s, name: trimmed || s.name || sceneId }), storage);
+}
+
+export function saveSceneExtractionAudit(
+  projectId: string,
+  sceneId: string,
+  audit: Record<string, unknown>,
+  storage?: StorageLike,
+): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, extractionAudit: audit }), storage);
+}
+
+export function setProjectBpm(
+  projectId: string,
+  bpm: number,
+  storage?: StorageLike,
+): PersistResult {
+  if (!projectId) return { success: false, error: 'projectId is required' };
+  const clamped = Number.isFinite(bpm) ? Math.min(300, Math.max(20, bpm)) : 120;
+  const state = loadProjectState(projectId, storage);
+  state.bpm = clamped;
+  return saveProjectState(state, storage);
 }
 
 export interface SaveProjectAsOptions {

@@ -16,29 +16,111 @@ export interface BrowserFallbackDeps {
   getActiveProjectId: () => string | null;
 }
 
-export function createArrangementFallback() {
+export function createArrangementFallback(transport?: {
+  play?: () => unknown;
+  stop?: () => unknown;
+  seek?: (beats: number) => unknown;
+  getTransportState?: () => { playing: boolean; bpm: number; positionBeats: number; beatsPerBar?: number };
+}) {
   let clipboard: unknown = null;
+  let activeMode = 'session';
+  let loopEnabled = false;
+  let loopStart = 0;
+  let loopEnd = 4;
+  let levelStreaming = false;
+  let sceneGainsBypassed = false;
+  const sceneGains: Record<string, number> = {};
+  const listeners = new Set<(event: string, payload?: unknown) => void>();
+  const emit = (event: string, payload?: unknown) => {
+    listeners.forEach((cb) => {
+      try {
+        cb(event, payload);
+      } catch {
+        // Ignore listener errors
+      }
+    });
+  };
   return {
-    getView: async () => ({ success: false, unsupported: true, view: null }),
-    getPosition: async () => ({ success: true, seconds: 0, beats: 0, playing: false }),
+    getView: async () => ({
+      success: true,
+      mode: activeMode,
+      loop: { enabled: loopEnabled, start: loopStart, end: loopEnd },
+      sceneGains: { ...sceneGains },
+      sceneGainsBypassed,
+      view: {
+        mode: activeMode,
+        sections: [],
+        loop: { enabled: loopEnabled, start: loopStart, end: loopEnd },
+        sceneGains: { ...sceneGains },
+        sceneGainsBypassed,
+      },
+    }),
+    getPosition: async () => {
+      const st = transport?.getTransportState?.() ?? { playing: false, bpm: 120, positionBeats: 0 };
+      const seconds = (st.positionBeats * 60) / Math.max(1, st.bpm);
+      return { success: true, seconds, beats: st.positionBeats, playing: st.playing };
+    },
     applyOps: async () => ({ success: false, unsupported: true }),
     undo: async () => ({ success: false, unsupported: true }),
     undoRemote: async () => ({ success: false, unsupported: true }),
     redo: async () => ({ success: false, unsupported: true }),
-    enterMode: async () => ({ success: true, mode: 'browser' }),
-    leaveMode: async () => ({ success: true }),
-    play: async () => ({ success: true }),
-    stop: async () => ({ success: true }),
-    seek: async () => ({ success: true }),
-    setLoop: async () => ({ success: true }),
-    setLoopRange: async () => ({ success: true }),
-    setLevelStreaming: async () => ({ success: true }),
+    enterMode: async () => {
+      activeMode = 'arrangement';
+      emit('mode', { mode: activeMode });
+      return { success: true, mode: activeMode };
+    },
+    leaveMode: async () => {
+      activeMode = 'session';
+      emit('mode', { mode: activeMode });
+      return { success: true, mode: activeMode };
+    },
+    play: async () => {
+      await transport?.play?.();
+      emit('play', { playing: true });
+      return { success: true };
+    },
+    stop: async () => {
+      await transport?.stop?.();
+      emit('stop', { playing: false });
+      return { success: true };
+    },
+    seek: async (beats = 0) => {
+      const next = Number.isFinite(beats) ? Math.max(0, beats) : 0;
+      await transport?.seek?.(next);
+      emit('seek', { beats: next });
+      return { success: true, beats: next };
+    },
+    setLoop: async (enabled = false) => {
+      loopEnabled = Boolean(enabled);
+      emit('loop', { enabled: loopEnabled, start: loopStart, end: loopEnd });
+      return { success: true, enabled: loopEnabled };
+    },
+    setLoopRange: async (start = 0, end = 4) => {
+      loopStart = Number.isFinite(start) ? Math.max(0, start) : 0;
+      loopEnd = Number.isFinite(end) ? Math.max(loopStart, end) : loopStart + 4;
+      emit('loop', { enabled: loopEnabled, start: loopStart, end: loopEnd });
+      return { success: true, start: loopStart, end: loopEnd };
+    },
+    setLevelStreaming: async (enabled = false) => {
+      levelStreaming = Boolean(enabled);
+      return { success: true, enabled: levelStreaming };
+    },
     acknowledgeNewLayer: async () => ({ success: true }),
     renderStale: async () => ({ success: true, stale: false }),
     normalizeKickLevels: async () => ({ success: false, unsupported: true }),
     assignTakes: async () => ({ success: false, unsupported: true }),
-    setSceneGain: async () => ({ success: true }),
-    setSceneGainsBypassed: async () => ({ success: true }),
+    setSceneGain: async (sceneId = 'scene-1', gainDb = 0) => {
+      if (sceneId && Number.isFinite(gainDb)) {
+        sceneGains[sceneId] = gainDb;
+        emit('sceneGain', { sceneId, gainDb });
+      }
+      return { success: true, sceneId, gainDb: sceneGains[sceneId] ?? 0 };
+    },
+    setSceneGainsBypassed: async (bypassed = false) => {
+      sceneGainsBypassed = Boolean(bypassed);
+      emit('sceneGainsBypassed', { bypassed: sceneGainsBypassed });
+      return { success: true, bypassed: sceneGainsBypassed };
+    },
     getPeaks: async () => ({ success: true, peaks: [] }),
     clipboardGet: async () => ({ success: true, clipboard }),
     clipboardSet: async (next: unknown) => {
@@ -60,17 +142,31 @@ export function createArrangementFallback() {
     }),
     exportCancel: async () => ({ success: true }),
     chooseExportFolder: async () => ({ canceled: true, folderPath: null }),
-    on: (): FallbackUnsub => noopUnsub,
+    on: (cb?: (event: string, payload?: unknown) => void): FallbackUnsub => {
+      if (typeof cb !== 'function') return noopUnsub;
+      listeners.add(cb);
+      return () => {
+        listeners.delete(cb);
+      };
+    },
   };
 }
 
 export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
   let autoHeal = false;
   let diagMode: 'off' | 'normal' | 'verbose' = 'normal';
+  const analyticsBuffer: Array<{ event: string; payload?: unknown; ts: string }> = [];
+  const recordAnalytics = (event: string, payload?: unknown) => {
+    analyticsBuffer.push({ event, payload, ts: new Date().toISOString() });
+    if (analyticsBuffer.length > 200) analyticsBuffer.shift();
+    return { success: true };
+  };
 
   return {
     namespaces: {
-      arrangement: createArrangementFallback(),
+      arrangement: createArrangementFallback({
+        getTransportState: deps.getTransportState,
+      }),
       synthTrack: {
         loadToEngine: async () => ({ success: true, tracksLoaded: 0, totalTracks: 0 }),
         invalidateEngineMap: async () => ({ success: true }),
@@ -133,11 +229,11 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
         },
       },
       analytics: {
-        wizardStarted: async () => ({ success: true }),
-        wizardCompleted: async () => ({ success: true }),
-        wizardStep: async () => ({ success: true }),
-        signupGateShown: async () => ({ success: true }),
-        signupBrowserAbandoned: async () => ({ success: true }),
+        wizardStarted: async (payload?: unknown) => recordAnalytics('wizardStarted', payload),
+        wizardCompleted: async (payload?: unknown) => recordAnalytics('wizardCompleted', payload),
+        wizardStep: async (payload?: unknown) => recordAnalytics('wizardStep', payload),
+        signupGateShown: async (payload?: unknown) => recordAnalytics('signupGateShown', payload),
+        signupBrowserAbandoned: async (payload?: unknown) => recordAnalytics('signupBrowserAbandoned', payload),
       },
     },
     authExtensions: {

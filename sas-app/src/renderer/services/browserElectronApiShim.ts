@@ -14,8 +14,11 @@ import {
   performBrowserSaveProjectAs,
   saveProjectState as saveBrowserProjectState,
   saveSceneContractPrompt as persistSceneContractPrompt,
+  saveSceneExtractionAudit as persistSceneExtractionAudit,
   saveSceneGenre as persistSceneGenre,
+  setProjectBpm as persistProjectBpm,
   setSceneBars as persistSceneBars,
+  setSceneName as persistSceneName,
   setSceneTimeSignature as persistSceneTimeSignature,
 } from './browserProjectPersistence';
 import { buildSasseedContainer } from './sasseedContainer';
@@ -144,7 +147,15 @@ function createBrowserDeck() {
     },
     setBPM: async (_deckId: string, nextBpm: number) => audio.setTempo(nextBpm),
     setGlobalBPM: async (nextBpm: number) => audio.setTempo(nextBpm),
-    setLoopBars: async () => ({ success: true }),
+    setLoopBars: async (deckIdOrBars: string | number, maybeBars?: number) => {
+      const bars = typeof maybeBars === 'number' ? maybeBars : Number(deckIdOrBars);
+      if (Number.isFinite(bars) && bars > 0) {
+        const pid = readActiveProjectId() || 'default';
+        const sid = activeSceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
+        persistSceneBars(pid, sid, bars);
+      }
+      return { success: true, bars: Number.isFinite(bars) ? bars : 4 };
+    },
     setOutputDevice: async () => ({ success: true }),
   };
 }
@@ -680,16 +691,21 @@ function createBrowserElectronAPI() {
         const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
         return { project };
       },
-      saveTempo: async (projectId: string, bpm: number) =>
-        studioFetch(`/v1/studio/projects/${encodeURIComponent(projectId)}/commit`, {
+      saveTempo: async (projectId: string, bpm: number) => {
+        const pid = projectId || readActiveProjectId() || 'default';
+        await audioEngine.setTempo(bpm);
+        persistProjectBpm(pid, bpm);
+        return studioFetch(`/v1/studio/projects/${encodeURIComponent(pid)}/commit`, {
           method: 'POST',
           body: JSON.stringify({ patch: { bpm } }),
-        }).catch(() => ({ success: true, localOnly: true })),
+        }).catch(() => ({ success: true, localOnly: true, bpm }));
+      },
       saveSceneGenre: async (projectId: string, sceneId: string, genre: string) =>
         persistSceneGenre(projectId || readActiveProjectId() || 'default', sceneId, genre),
       saveSceneContractPrompt: async (projectId: string, sceneId: string, prompt: string) =>
         persistSceneContractPrompt(projectId || readActiveProjectId() || 'default', sceneId, prompt),
-      saveSceneExtractionAudit: async () => ({ success: true }),
+      saveSceneExtractionAudit: async (projectId: string, sceneId: string, audit: Record<string, unknown>) =>
+        persistSceneExtractionAudit(projectId || readActiveProjectId() || 'default', sceneId, audit ?? {}),
       deleteScene: async (projectId: string, sceneId: string) => {
         const res = persistDeleteScene(projectId || readActiveProjectId() || 'default', sceneId);
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
@@ -754,25 +770,43 @@ function createBrowserElectronAPI() {
       linuxSurgeSetup: undefined,
       ...fallbacks.setupExtensions,
     },
-    audioDevice: {
-      list: async () => ({
-        devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
-      }),
-      listInputs: async () => ({ devices: [] }),
-      getCurrentInput: async () => ({ deviceId: null }),
-      getInputGain: async () => ({ gain: 1 }),
-      getInputLevel: async () => ({ level: 0, peak: 0, clipping: false }),
-      getRecordingLatencyOffset: async () => ({ offsetMs: 0 }),
-      setBufferSize: async () => ({ success: true }),
-      setInput: async () => ({ success: true }),
-      setInputGain: async () => ({ success: true }),
-      setRecordingLatencyOffset: async () => ({ success: true }),
-      autoSetInputGain: async () => ({ success: true, gain: 1 }),
-      clearInputClipIndicator: async () => ({ success: true }),
-      startInputMonitoring: async () => ({ success: true }),
-      stopInputMonitoring: async () => ({ success: true }),
-      onInputDeviceChanged: () => noopUnsub,
-    },
+    audioDevice: (() => {
+      let inputGain = 1;
+      let latencyOffsetMs = 0;
+      let bufferSize = 512;
+      let currentInputId: string | null = null;
+      return {
+        list: async () => ({
+          devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
+        }),
+        listInputs: async () => ({ devices: [] }),
+        getCurrentInput: async () => ({ deviceId: currentInputId }),
+        getInputGain: async () => ({ gain: inputGain }),
+        getInputLevel: async () => ({ level: 0, peak: 0, clipping: false }),
+        getRecordingLatencyOffset: async () => ({ offsetMs: latencyOffsetMs }),
+        setBufferSize: async (size: number) => {
+          if (Number.isFinite(size) && size > 0) bufferSize = Math.round(size);
+          return { success: true, bufferSize };
+        },
+        setInput: async (deviceId: string | null) => {
+          currentInputId = deviceId ?? null;
+          return { success: true, deviceId: currentInputId };
+        },
+        setInputGain: async (gain: number) => {
+          if (Number.isFinite(gain)) inputGain = Math.max(0, Math.min(4, gain));
+          return { success: true, gain: inputGain };
+        },
+        setRecordingLatencyOffset: async (offsetMs: number) => {
+          if (Number.isFinite(offsetMs)) latencyOffsetMs = offsetMs;
+          return { success: true, offsetMs: latencyOffsetMs };
+        },
+        autoSetInputGain: async () => ({ success: true, gain: inputGain }),
+        clearInputClipIndicator: async () => ({ success: true }),
+        startInputMonitoring: async () => ({ success: true }),
+        stopInputMonitoring: async () => ({ success: true }),
+        onInputDeviceChanged: () => noopUnsub,
+      };
+    })(),
     audioRouting: {
       getConfig: async () => ({ mode: 'stereo', inputId: null, outputId: 'browser-default' }),
       getDeviceCapabilities: async () => ({ inputs: [], outputs: [], sampleRates: [48000] }),
@@ -836,22 +870,68 @@ function createBrowserElectronAPI() {
       },
       subscribe: () => noopUnsub,
     },
-    pluginManager: {
-      list: async () => [],
-      install: async () => ({ success: false, unsupported: true }),
-      remove: async () => ({ success: false, unsupported: true }),
-      reorder: async () => ({ success: true }),
-      setEnabled: async () => ({ success: true }),
-      refresh: async () => [],
-      scan: async () => ({
-        success: false,
-        unsupported: true,
-        plugins: [],
-        message: 'Native VST3/AU plugin scanning is available in the desktop app.',
-      }),
-      openFolder: async () => ({ success: false, unsupported: true }),
-      relaunchApp: async () => ({ success: false, unsupported: true }),
-    },
+    pluginManager: (() => {
+      const ORDER_KEY = `${STORE_PREFIX}browser-plugin-order`;
+      const ENABLED_KEY = `${STORE_PREFIX}browser-plugin-enabled`;
+      const readOrder = (): string[] => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]');
+          return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+        } catch {
+          return [];
+        }
+      };
+      const readEnabled = (): Record<string, boolean> => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(ENABLED_KEY) ?? '{}');
+          return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+        } catch {
+          return {};
+        }
+      };
+      return {
+        list: async () => {
+          const enabled = readEnabled();
+          return readOrder().map((id) => ({ id, enabled: enabled[id] !== false }));
+        },
+        install: async () => ({ success: false, unsupported: true }),
+        remove: async () => ({ success: false, unsupported: true }),
+        reorder: async (ids: string[]) => {
+          if (Array.isArray(ids)) {
+            try {
+              localStorage.setItem(ORDER_KEY, JSON.stringify(ids));
+            } catch {
+              // ignore storage errors
+            }
+          }
+          return { success: true };
+        },
+        setEnabled: async (id: string, enabled: boolean) => {
+          if (typeof id === 'string' && id) {
+            const map = readEnabled();
+            map[id] = Boolean(enabled);
+            try {
+              localStorage.setItem(ENABLED_KEY, JSON.stringify(map));
+            } catch {
+              // ignore storage errors
+            }
+          }
+          return { success: true };
+        },
+        refresh: async () => {
+          const enabled = readEnabled();
+          return readOrder().map((id) => ({ id, enabled: enabled[id] !== false }));
+        },
+        scan: async () => ({
+          success: false,
+          unsupported: true,
+          plugins: [],
+          message: 'Native VST3/AU plugin scanning is available in the desktop app.',
+        }),
+        openFolder: async () => ({ success: false, unsupported: true }),
+        relaunchApp: async () => ({ success: false, unsupported: true }),
+      };
+    })(),
     logging: {
       enable: async () => ({ enabled: false }),
       disable: async () => ({ enabled: false }),
@@ -906,7 +986,8 @@ function createBrowserElectronAPI() {
       onProjectLoaded: () => noopUnsub,
       onSystemDefaultDeviceChanged: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
-      onTransportStateChanged: () => noopUnsub,
+      onTransportStateChanged: (cb?: (st: unknown) => void) =>
+        typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
       ...fallbacks.engineExtensions,
     },
     engineState: {
@@ -939,7 +1020,12 @@ function createBrowserElectronAPI() {
       onStateChanged: (cb?: (st: unknown) => void) =>
         typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
       onDeckStateChanged: () => noopUnsub,
-      onProjectLoaded: () => noopUnsub,
+      onProjectLoaded: (cb?: (payload: unknown) => void) => {
+        if (typeof cb !== 'function' || typeof window === 'undefined') return noopUnsub;
+        const handler = (ev: Event) => cb((ev as CustomEvent).detail);
+        window.addEventListener('newProjectSceneData', handler);
+        return () => window.removeEventListener('newProjectSceneData', handler);
+      },
       onProjectLoadingState: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
     },
@@ -947,7 +1033,8 @@ function createBrowserElectronAPI() {
       onDomainEvent: () => noopUnsub,
     },
     loopProject: {
-      updateSceneDisplayName: async () => ({ success: true }),
+      updateSceneDisplayName: async (sceneId: string, displayName: string) =>
+        persistSceneName(readActiveProjectId() || 'default', sceneId, displayName),
     },
     masterMonitor: {
       applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),
@@ -980,7 +1067,14 @@ function createBrowserElectronAPI() {
     samplePack: {
       cancelDownload: async () => ({ success: true }),
       checkInstallation: async () => ({ installed: true }),
-      getAvailablePacks: async () => ({ success: true, packs: [] }),
+      getAvailablePacks: async () => {
+        const hdr = await getAuthHeader();
+        const packs = await getBrowserSamplePackCache().listAvailable(
+          (p) => studioFetch(p),
+          Boolean(hdr.Authorization),
+        );
+        return { success: true, packs };
+      },
       getPackInstallInfo: async () => ({ installed: true, version: 'browser-web-1.0.0' }),
       isPackInstalled: async () => ({ installed: true }),
       onProgress: () => noopUnsub,
@@ -998,8 +1092,19 @@ function createBrowserElectronAPI() {
         persistSceneTimeSignature(readActiveProjectId() || 'default', sceneId, timeSignature),
     },
     toast: {
-      show: async () => ({ success: true }),
-      onShow: () => noopUnsub,
+      show: async (payload: unknown) => {
+        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+          const detail = payload && typeof payload === 'object' ? payload : { message: String(payload ?? ''), type: 'info' };
+          window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail }));
+        }
+        return { success: true };
+      },
+      onShow: (cb?: (payload: unknown) => void) => {
+        if (typeof cb !== 'function' || typeof window === 'undefined') return noopUnsub;
+        const handler = (ev: Event) => cb((ev as CustomEvent).detail);
+        window.addEventListener('sas:plugin-toast', handler);
+        return () => window.removeEventListener('sas:plugin-toast', handler);
+      },
     },
     tools: {
       execute: async () => ({ success: true }),
