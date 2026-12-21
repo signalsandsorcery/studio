@@ -1,5 +1,12 @@
-// Shared compact web sample-pack manifest types & validator (R2-ready, zero-Node).
-// Used by browser OPFS/Cache-API lazy pack loading while keeping Electron 100% unchanged.
+// Shared compact web sample-pack manifest types & validator (GCS-aligned, zero-Node).
+// Reuses PACK_BASE_URL and PackVariantName ('small') from ../constants/sample-packs
+// for browser OPFS/Cache-API lazy pack loading while keeping Electron 100% unchanged.
+
+import { PACK_BASE_URL, type PackVariantName } from '../constants/sample-packs';
+
+export { PACK_BASE_URL, type PackVariantName };
+
+export const WEB_SAMPLE_PACK_VARIANT: PackVariantName = 'small';
 
 export type SamplePackFormat = 'opus' | 'ogg' | 'wav' | 'qoa';
 export type SamplePackCategory = 'drums' | 'instruments';
@@ -196,4 +203,22 @@ export function validateWebSamplePackManifest(
 export function resolveSamplePackAssetUrl(manifest: WebSamplePackManifest): string {
   const base = manifest.baseUrl.replace(/\/+$/, '');
   return `${base}/${encodeURIComponent(manifest.packId)}.${manifest.format}`;
+}
+
+/**
+ * Build the canonical Google Cloud Storage base URL for a compact (`small`) web
+ * sample pack under `PACK_BASE_URL` (`https://storage.googleapis.com/docs-assets`).
+ */
+export function buildGcsSmallPackBaseUrl(packId: string, version?: string): string {
+  if (!isSafeSamplePackId(packId)) {
+    throw new Error('Invalid sample packId');
+  }
+  const base = PACK_BASE_URL.replace(/\/+$/, '');
+  if (version !== undefined) {
+    if (!isSafeSamplePackId(version)) {
+      throw new Error('Invalid sample pack version');
+    }
+    return `${base}/${encodeURIComponent(packId)}/${encodeURIComponent(version)}/${WEB_SAMPLE_PACK_VARIANT}`;
+  }
+  return `${base}/${encodeURIComponent(packId)}/${WEB_SAMPLE_PACK_VARIANT}`;
 }
