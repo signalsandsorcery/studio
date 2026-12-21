@@ -45,11 +45,18 @@ export function createArrangementFallback() {
       clipboard = next ?? null;
       return { success: true };
     },
-    exportContext: async () => ({ success: false, unsupported: true, tracks: [], scenes: [] }),
-    export: async () => ({
+    exportContext: async () => ({
+      ok: false,
       success: false,
       unsupported: true,
-      error: 'Arrangement export is available in the desktop app.',
+      tracks: [],
+      scenes: [],
+    }),
+    export: async () => ({
+      ok: false,
+      success: false,
+      unsupported: true,
+      error: { code: 'UNSUPPORTED', message: 'Arrangement export is available in the desktop app.' },
     }),
     exportCancel: async () => ({ success: true }),
     chooseExportFolder: async () => ({ canceled: true, folderPath: null }),

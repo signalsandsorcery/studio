@@ -110,6 +110,18 @@ function buildStoreZip(entries: Array<{ name: string; data: Uint8Array }>): Uint
   return out;
 }
 
+const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+export function sanitizeSasplayFileName(projectName?: string): string {
+  const cleaned = (projectName || '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  if (!cleaned) return 'studio-project.sasplay';
+  const safe = WINDOWS_RESERVED_NAME.test(cleaned) ? `${cleaned}-project` : cleaned;
+  return `${safe}.sasplay`;
+}
+
 export function buildSasplayZip(input: SasplayExportInput): {
   fileName: string;
   bytes: Uint8Array;
@@ -139,11 +151,10 @@ export function buildSasplayZip(input: SasplayExportInput): {
     { name: 'manifest.json', data: enc.encode(JSON.stringify(manifest, null, 2)) },
     { name: 'project.json', data: enc.encode(JSON.stringify(project, null, 2)) },
   ]);
-  const safeName = (input.projectName || 'studio-project').replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 48);
   let blobUrl: string | null = null;
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined') {
     const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
     blobUrl = URL.createObjectURL(new Blob([ab], { type: 'application/zip' }));
   }
-  return { fileName: `${safeName || 'studio-project'}.sasplay`, bytes, blobUrl };
+  return { fileName: sanitizeSasplayFileName(input.projectName), bytes, blobUrl };
 }

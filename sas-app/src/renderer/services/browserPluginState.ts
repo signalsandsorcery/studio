@@ -224,9 +224,9 @@ export class BrowserPluginStateStore {
     return { success: true };
   }
 
-  getSetting(pluginId: string, key: string): unknown {
+  getSetting(pluginId: string, key: string, defaultValue: unknown = null): unknown {
     const bucket = this.settings[pluginId];
-    if (!bucket || !Object.prototype.hasOwnProperty.call(bucket, key)) return null;
+    if (!bucket || !Object.prototype.hasOwnProperty.call(bucket, key)) return defaultValue;
     return bucket[key];
   }
 
@@ -234,19 +234,27 @@ export class BrowserPluginStateStore {
     return { ...(this.settings[pluginId] ?? {}) };
   }
 
-  showToast(pluginId: string, arg0: unknown, arg1?: unknown): { success: boolean } {
+  showToast(pluginId: string, arg0: unknown, arg1?: unknown, arg2?: unknown): { success: boolean } {
     const obj = arg0 && typeof arg0 === 'object' ? (arg0 as Record<string, unknown>) : null;
-    const message = obj
-      ? String(obj.message ?? '')
-      : typeof arg0 === 'string'
-        ? arg0
-        : '';
-    const type = obj
-      ? String(obj.type ?? 'info')
-      : typeof arg1 === 'string'
-        ? arg1
-        : 'info';
-    emitBrowserEvent('sas:plugin-toast', { pluginId, message, type });
+    const isToastType = (v: unknown): v is string =>
+      v === 'info' || v === 'success' || v === 'warning' || v === 'error';
+    let type = 'info';
+    let title = '';
+    let message = '';
+    if (obj) {
+      type = String(obj.type ?? 'info');
+      title = String(obj.title ?? '');
+      message = String(obj.message ?? title);
+    } else if (isToastType(arg0) && typeof arg1 === 'string') {
+      type = arg0;
+      title = arg1;
+      message = typeof arg2 === 'string' ? arg2 : arg1;
+    } else {
+      message = typeof arg0 === 'string' ? arg0 : '';
+      type = typeof arg1 === 'string' ? arg1 : 'info';
+      title = message;
+    }
+    emitBrowserEvent('sas:plugin-toast', { pluginId, type, title, message });
     return { success: true };
   }
 
@@ -383,12 +391,13 @@ export class BrowserPluginStateStore {
       }
       case 'settings.get': {
         const key = typeof args[0] === 'string' ? args[0] : 'default';
-        return { handled: true, result: this.getSetting(pluginId, key) };
+        const fallback = args.length > 1 ? args[1] : null;
+        return { handled: true, result: this.getSetting(pluginId, key, fallback) };
       }
       case 'settings.getAll':
         return { handled: true, result: this.getAllSettings(pluginId) };
       case 'showToast':
-        return { handled: true, result: this.showToast(pluginId, args[0], args[1]) };
+        return { handled: true, result: this.showToast(pluginId, args[0], args[1], args[2]) };
       case 'setProgress': {
         const progress = typeof args[0] === 'number' ? args[0] : 0;
         const message = typeof args[1] === 'string' ? args[1] : undefined;

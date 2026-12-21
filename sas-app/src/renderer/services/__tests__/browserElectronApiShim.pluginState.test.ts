@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach } from '@jest/globals';
 import * as fs from 'fs';
 import * as path from 'path';
 import { BrowserPluginStateStore } from '../browserPluginState';
+import { createBrowserShimFallbacks } from '../browserShimFallbacks';
 
 describe('BrowserPluginStateStore', () => {
   beforeEach(() => {
@@ -102,6 +103,10 @@ describe('BrowserPluginStateStore', () => {
       handled: true,
       result: null,
     });
+    expect(store.invoke('@signalsandsorcery/synth', 'settings.get', ['missing', 'dark'])).toEqual({
+      handled: true,
+      result: 'dark',
+    });
 
     const reloaded = new BrowserPluginStateStore();
     expect(reloaded.invoke('@signalsandsorcery/synth', 'settings.getAll', [])).toEqual({
@@ -130,6 +135,13 @@ describe('BrowserPluginStateStore', () => {
         handled: true,
         result: { success: true },
       });
+      expect(store.invoke('p1', 'showToast', ['warning', 'Select SCENE', 'Pick one'])).toEqual({
+        handled: true,
+        result: { success: true },
+      });
+      expect(events.find((e) => e.type === 'toast' && (e.detail as { title?: string }).title === 'Select SCENE')?.detail).toEqual(
+        expect.objectContaining({ type: 'warning', title: 'Select SCENE', message: 'Pick one' }),
+      );
       expect(store.invoke('p1', 'setProgress', [0.5, 'Generating'])).toEqual({
         handled: true,
         result: { success: true },
@@ -146,7 +158,7 @@ describe('BrowserPluginStateStore', () => {
       expect(store.getMetricLog()[0]).toEqual(
         expect.objectContaining({ pluginId: 'p1', name: 'gen_ms', data: { ms: 42 } }),
       );
-      expect(events).toHaveLength(3);
+      expect(events).toHaveLength(4);
     } finally {
       window.removeEventListener('sas:plugin-toast', onToast);
       window.removeEventListener('sas:plugin-progress', onProgress);
@@ -199,5 +211,20 @@ describe('BrowserPluginStateStore', () => {
         trackFound: true,
       }),
     );
+  });
+
+  it('arrangement export fallback returns ok: false and unsupported: true for ArrangementExportDialog', async () => {
+    const { namespaces } = createBrowserShimFallbacks({
+      getActiveProjectId: () => 'proj-1',
+      getAuthHeader: async () => ({}),
+      studioFetch: async () => ({}),
+      getGatewayBase: () => '',
+      getAudioEngineState: () => ({ contextState: 'running', isPlaying: false }),
+      noopUnsub: () => {},
+    });
+    const ctx = await namespaces.arrangement.exportContext();
+    expect(ctx).toEqual(expect.objectContaining({ ok: false, success: false, unsupported: true }));
+    const exp = await namespaces.arrangement.export();
+    expect(exp).toEqual(expect.objectContaining({ ok: false, success: false, unsupported: true }));
   });
 });
