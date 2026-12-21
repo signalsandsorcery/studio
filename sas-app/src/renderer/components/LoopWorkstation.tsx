@@ -34,6 +34,7 @@ import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars'
 import { SceneMeterSelect } from './SceneMeterSelect';
 import { runTimeSignatureChange } from './loop-workstation/time-signature-change';
 import { getSceneBarsButtonState, type SceneBarOption } from './loop-workstation/scene-bars-button';
+import { resolveEffectiveAuth } from '../services/browserModeAuth';
 import { useAccordionState, AccordionSectionId } from '../hooks/useAccordionState';
 import { consumeExpandSection } from '../orchestration/expand-section-buffer';
 import { useDeck, type SceneDeckId } from '../contexts/DeckContext';
@@ -223,7 +224,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // Check both direct window property (injected via page.evaluate) and contextBridge exposed value
   const isE2ETestMode = typeof window !== 'undefined' &&
     ((window as any).__E2E_TEST_MODE__ === true || window.__E2E_TEST_MODE__ === true);
-  const effectiveIsAuthenticated = isE2ETestMode || isAuthenticated;
+  const effectiveIsAuthenticated = resolveEffectiveAuth({
+    isE2ETestMode,
+    isAuthenticated,
+    electronAPI: typeof window !== 'undefined' ? window.electronAPI : undefined,
+  });
 
   const [project, setProject] = useState<LoopProject | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);

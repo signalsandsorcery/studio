@@ -8,7 +8,9 @@ import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
   getBrowserConnectionStatus,
+  getBrowserSurgeStatus,
   subscribeBrowserConnectionStatus,
+  subscribeBrowserSurgeStatus,
 } from './browserConnectionStatus';
 import {
   anchorMixApply as persistAnchorMixApply,
@@ -835,7 +837,7 @@ function createBrowserElectronAPI() {
       loadToEngine: async () => ({ success: true, tracksLoaded: 0 }),
     },
     surge: {
-      checkStatus: async () => ({ installed: true, loadable: true }),
+      checkStatus: async () => getBrowserSurgeStatus(),
       checkInstall: async () => ({
         installed: false,
         supported: false,
@@ -847,7 +849,8 @@ function createBrowserElectronAPI() {
         error: 'Native Surge XT installation is only available in the desktop app.',
       }),
       onInstallProgress: () => noopUnsub,
-      onStatusUpdate: () => noopUnsub,
+      onStatusUpdate: (cb?: (status: unknown) => void) =>
+        subscribeBrowserSurgeStatus(cb as ((status: unknown) => void) | undefined, noopUnsub),
     },
     pluginHost: {
       invoke: async (

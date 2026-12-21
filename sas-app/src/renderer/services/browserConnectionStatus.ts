@@ -50,3 +50,36 @@ export function subscribeBrowserConnectionStatus(
   }
   return noopUnsub;
 }
+
+export interface BrowserSurgeStatus {
+  installed: true;
+  loadable: true;
+  checking: false;
+  installing: false;
+  pluginName: string;
+}
+
+export function getBrowserSurgeStatus(): BrowserSurgeStatus {
+  return {
+    installed: true,
+    loadable: true,
+    checking: false,
+    installing: false,
+    pluginName: 'Web Audio Synth',
+  };
+}
+
+export function subscribeBrowserSurgeStatus(
+  cb?: (status: BrowserSurgeStatus) => void,
+  noopUnsub: () => void = () => {},
+): () => void {
+  if (typeof cb === 'function') {
+    const emit = () => cb(getBrowserSurgeStatus());
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(emit);
+    } else {
+      setTimeout(emit, 0);
+    }
+  }
+  return noopUnsub;
+}
