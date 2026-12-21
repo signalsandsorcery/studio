@@ -198,7 +198,7 @@ export function PanelMasterStrip({
     if (!q) return availableFx;
     return availableFx.filter(
       (fx: InstrumentDescriptor) =>
-        fx.name.toLowerCase().includes(q) || fx.manufacturer.toLowerCase().includes(q)
+        (fx.name ?? '').toLowerCase().includes(q) || (fx.manufacturer ?? '').toLowerCase().includes(q)
     );
   }, [availableFx, search]);
 
@@ -615,11 +615,11 @@ export function PanelMasterStrip({
                   data-testid={`bus-fx-pick-${fx.pluginId}`}
                   onClick={() => onAddFx(fx.pluginId)}
                   className="flex flex-col items-start px-2 py-1.5 rounded-sm border text-left transition-colors border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent"
-                  title={`${fx.name} by ${fx.manufacturer} (${fx.type.toUpperCase()})`}
+                  title={`${fx.name ?? ''} by ${fx.manufacturer ?? ''} (${(fx.type ?? '').toUpperCase()})`}
                 >
                   <span className="text-xs font-medium truncate w-full">{fx.name}</span>
                   <span className="text-[9px] text-sas-muted/50 truncate w-full">
-                    {fx.manufacturer || fx.type.toUpperCase()}
+                    {fx.manufacturer || (fx.type ?? '').toUpperCase()}
                   </span>
                 </button>
               ))}

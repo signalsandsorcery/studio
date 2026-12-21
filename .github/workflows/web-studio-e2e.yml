@@ -1,0 +1,60 @@
+name: Web Studio E2E
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'sas-app/src/renderer/**'
+      - 'sas-app/tests/e2e-web/**'
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sas-app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: sas-app/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck browser build
+        run: npm run typecheck:browser
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build browser bundle
+        run: npx vite build --config vite.browser.config.mts
+
+      - name: Run Steve Web Studio E2E regressions
+        env:
+          WEB_LAB_URL: http://127.0.0.1:12865/studio/
+          SAS_E2E_EMAIL: ${{ secrets.SAS_E2E_EMAIL }}
+          SAS_E2E_PASSWORD: ${{ secrets.SAS_E2E_PASSWORD }}
+        run: |
+          npx vite preview --config vite.browser.config.mts --host 127.0.0.1 --port 12865 --strictPort &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:12865/ >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          npx playwright test -c playwright.web.config.ts tests/e2e-web/steve-regressions.spec.ts

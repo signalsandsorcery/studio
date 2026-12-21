@@ -142,8 +142,14 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
+      if (
+        event.key === 'Escape' ||
+        event.key === 'Esc' ||
+        event.code === 'Escape' ||
+        event.keyCode === 27
+      ) {
         event.preventDefault();
+        event.stopPropagation();
         onClose();
       }
     };
@@ -161,6 +167,18 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
+      onKeyDown={(e) => {
+        if (
+          e.key === 'Escape' ||
+          e.key === 'Esc' ||
+          e.nativeEvent.code === 'Escape' ||
+          e.keyCode === 27
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          handleClose();
+        }
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleClose();
       }}

@@ -256,7 +256,7 @@ export function TrackDrawer({
       const q = search.toLowerCase();
       all = all.filter(
         (i: InstrumentDescriptor) =>
-          i.name.toLowerCase().includes(q) || i.manufacturer.toLowerCase().includes(q),
+          (i.name ?? '').toLowerCase().includes(q) || (i.manufacturer ?? '').toLowerCase().includes(q),
       );
     }
     if (currentPluginId) {
@@ -595,14 +595,14 @@ export function TrackDrawer({
                       ? 'border-amber-500/50 bg-amber-500/10 text-amber-400 hover:border-amber-500'
                       : 'border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                 }`}
-                title={`${inst.name} by ${inst.manufacturer} (${inst.type.toUpperCase()})${inst.missing ? ' — MISSING' : ''}`}
+                title={`${inst.name ?? ''} by ${inst.manufacturer ?? ''} (${(inst.type ?? '').toUpperCase()})${inst.missing ? ' — MISSING' : ''}`}
               >
                 <span className="text-xs font-medium truncate w-full">
                   {selected && '✓ '}
                   {inst.name}
                 </span>
                 <span className="text-[9px] text-sas-muted/50 truncate w-full">
-                  {inst.manufacturer || inst.type.toUpperCase()}
+                  {inst.manufacturer || (inst.type ?? '').toUpperCase()}
                 </span>
               </button>
             );

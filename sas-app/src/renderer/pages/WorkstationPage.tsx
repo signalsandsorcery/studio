@@ -130,7 +130,12 @@ const WorkstationPage: React.FC = () => {
       setShowProjectSelector(false);
     };
     const handleEscapeKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') {
+      if (
+        event.key === 'Escape' ||
+        event.key === 'Esc' ||
+        event.code === 'Escape' ||
+        event.keyCode === 27
+      ) {
         handleCloseModals();
       }
     };

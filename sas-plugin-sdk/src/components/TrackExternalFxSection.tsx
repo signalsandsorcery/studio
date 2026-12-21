@@ -67,8 +67,8 @@ export function TrackExternalFxSection({
     if (!q) return availableFx;
     return availableFx.filter(
       (candidate: InstrumentDescriptor) =>
-        candidate.name.toLowerCase().includes(q) ||
-        candidate.manufacturer.toLowerCase().includes(q)
+        (candidate.name ?? '').toLowerCase().includes(q) ||
+        (candidate.manufacturer ?? '').toLowerCase().includes(q)
     );
   }, [availableFx, search]);
 
@@ -237,11 +237,11 @@ export function TrackExternalFxSection({
                   onClick={() => onAddFx(candidate.pluginId)}
                   disabled={disabled}
                   className="flex flex-col items-start px-2 py-1.5 rounded-sm border text-left transition-colors border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent disabled:opacity-50"
-                  title={`${candidate.name} by ${candidate.manufacturer} (${candidate.type.toUpperCase()})`}
+                  title={`${candidate.name ?? ''} by ${candidate.manufacturer ?? ''} (${(candidate.type ?? '').toUpperCase()})`}
                 >
                   <span className="text-xs font-medium truncate w-full">{candidate.name}</span>
                   <span className="text-[9px] text-sas-muted/50 truncate w-full">
-                    {candidate.manufacturer || candidate.type.toUpperCase()}
+                    {candidate.manufacturer || (candidate.type ?? '').toUpperCase()}
                   </span>
                 </button>
               ))}
