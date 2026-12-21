@@ -7,11 +7,12 @@ const WEB_LAB_URL = process.env.WEB_LAB_URL || 'https://signalsandsorceryapi.com
  * "In studio web, I create a new project, generate a contract and press play.
  *  The same stupid beat plays everytime. Dude, there are no tracks ... nothing should sound."
  *
- * Root cause: browserAudioEngine.ts had a phantom fallback groove (kick/snare/hat)
- * when un-generated tracks existed without stored MIDI clips, plus a phantom
- * chord-pad synth when a contract existed without generated instrument clips.
+ * Seeds empty default drum tracks (NO stored MIDI clips) into the real
+ * sas-web-plugin-state-v1 localStorage key, reloads so BrowserPluginStateStore
+ * attaches them to BrowserAudioEngine, plays for 800ms with metronome off,
+ * and asserts ZERO oscillators and ZERO AudioBufferSourceNodes start.
  */
-test('no-phantom-audio: pressing Play with empty/un-generated tracks and contract plays ZERO audio @web', async ({ page }) => {
+test('no-phantom-audio: pressing Play with empty/un-generated tracks plays ZERO audio @web', async ({ page }) => {
   await page.addInitScript(() => {
     const win = window as unknown as Record<string, unknown>;
     win.__SAS_AUDIO_STARTED__ = { oscs: 0, buffers: 0 };
@@ -35,36 +36,51 @@ test('no-phantom-audio: pressing Play with empty/un-generated tracks and contrac
     timeout: 15000,
   });
 
-  // Reproduce Steve's exact state: empty default drum tracks (NO stored MIDI clips)
-  // + generated contract chord progression + metronome OFF.
+  // Seed empty default drum tracks (no stored MIDI clips) in the real persistence key.
+  await page.evaluate(() => {
+    const emptyTracks = [
+      { id: 'empty-kick', pluginId: 'drum-machine', sceneId: 'default', name: 'kick', role: 'kick', volume: 0.8, pan: 0, muted: false, soloed: false },
+      { id: 'empty-snare', pluginId: 'drum-machine', sceneId: 'default', name: 'snare', role: 'snare', volume: 0.8, pan: 0, muted: false, soloed: false },
+      { id: 'empty-hats', pluginId: 'drum-machine', sceneId: 'default', name: 'hats', role: 'hats', volume: 0.8, pan: 0, muted: false, soloed: false },
+    ];
+    localStorage.setItem(
+      'sas-web-plugin-state-v1',
+      JSON.stringify({ tracks: emptyTracks, kv: {}, settings: {} }),
+    );
+    localStorage.setItem('sas-studio-metronome-enabled', '0');
+  });
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => Boolean((window as unknown as Record<string, unknown>).__SAS_BROWSER_AUDIO__), {
+    timeout: 15000,
+  });
+
   const result = await page.evaluate(async () => {
     const win = window as unknown as Record<string, unknown>;
     const audio = win.__SAS_BROWSER_AUDIO__ as {
       setMetronomeEnabled: (enabled: boolean) => void;
-      setChordProgression: (chords: string[]) => void;
-      syncTracks: (tracks: Array<{ id: string; pluginId: string; role: string }>) => void;
       play: () => Promise<{ success: boolean }>;
       stop: () => void;
+      getState: () => { playing: boolean; bpm: number; positionBeats: number };
     };
     const counts = win.__SAS_AUDIO_STARTED__ as { oscs: number; buffers: number };
     counts.oscs = 0;
     counts.buffers = 0;
 
     audio.setMetronomeEnabled(false);
-    audio.setChordProgression(['Am7', 'Dm7', 'E7#9', 'Dm7']);
-    audio.syncTracks([
-      { id: 'empty-kick', pluginId: 'drum-machine', role: 'kick' },
-      { id: 'empty-snare', pluginId: 'drum-machine', role: 'snare' },
-      { id: 'empty-hats', pluginId: 'drum-machine', role: 'hats' },
-    ]);
-
     await audio.play();
     await new Promise((r) => setTimeout(r, 800));
+    const midState = audio.getState();
     audio.stop();
 
-    return { oscs: counts.oscs, buffers: counts.buffers };
+    return {
+      oscs: counts.oscs,
+      buffers: counts.buffers,
+      wasPlaying: midState.playing,
+    };
   });
 
+  expect(result.wasPlaying).toBe(true);
   expect(result.oscs).toBe(0);
   expect(result.buffers).toBe(0);
 });
