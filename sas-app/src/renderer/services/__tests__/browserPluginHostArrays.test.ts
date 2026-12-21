@@ -84,4 +84,24 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
       expect(Array.isArray(res)).toBe(true);
     }
   });
+
+  it('returns disengaged SDK-shaped PanelBus defaults (never null) to avoid usePanelBus retry warnings', async () => {
+    const api = loadFreshShim();
+    const state = await api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'getPanelBusState', [
+      'scene-1',
+    ]);
+    expect(state).toEqual({ engaged: false, volume: 0, muted: false, soloed: false, fx: [] });
+
+    const sidechain = await api.pluginHost.invoke(
+      '@signalsandsorcery/drum-generator',
+      'getPanelBusSidechain',
+      ['scene-1'],
+    );
+    expect(sidechain).toMatchObject({ engaged: false, amount: 0, presetId: 'classic', source: 'kicks' });
+
+    const motion = await api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'getPanelBusMotion', [
+      'scene-1',
+    ]);
+    expect(motion).toMatchObject({ engaged: false, amount: 0, target: 'filter', mode: 'lfo', patternQn: [] });
+  });
 });

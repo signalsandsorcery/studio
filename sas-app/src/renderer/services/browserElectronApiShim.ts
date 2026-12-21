@@ -1262,8 +1262,14 @@ function createBrowserElectronAPI() {
           const trackId = typeof args?.[0] === 'string' ? args[0] : '';
           const clipData = args?.[1] && typeof args[1] === 'object' ? (args[1] as Record<string, unknown>) : null;
           if (pluginId && trackId && clipData) {
-            const sid = activeSceneId || loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId || 'scene-1';
-            getBrowserPluginStateStore().invoke(pluginId, 'setSceneData', [sid, `track:${trackId}:midi`, clipData], sid);
+            const stateStore = getBrowserPluginStateStore();
+            const existingTrack = stateStore.listAllTracks().find((t) => t.id === trackId && t.pluginId === pluginId);
+            const sid =
+              activeSceneId ??
+              existingTrack?.sceneId ??
+              (loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId || 'scene-1');
+            stateStore.invoke(pluginId, 'setSceneData', [sid, `track:${trackId}:midi`, clipData], sid);
+            audioEngine.syncTracks(stateStore.listAllTracks());
           }
           const notes = Array.isArray(clipData?.notes) ? clipData.notes : [];
           return { success: true, trackId, noteCount: notes.length };
@@ -1272,6 +1278,39 @@ function createBrowserElectronAPI() {
         if (method === 'getSamplePackInstalledVersion') return 'browser-web-1.0.0';
         if (method === 'getSamplePackInfo') return null;
         if (method === 'isSamplePackCurrent') return true;
+        if (method === 'getPanelBusState') {
+          return { engaged: false, volume: 0, muted: false, soloed: false, fx: [] };
+        }
+        if (method === 'getPanelBusSidechain') {
+          return {
+            engaged: false,
+            amount: 0,
+            presetId: 'classic',
+            source: 'kicks',
+            length: 'preset',
+            kickTrackCount: 0,
+            kickOnsetCount: 0,
+          };
+        }
+        if (method === 'getPanelBusMotion') {
+          return {
+            engaged: false,
+            amount: 0,
+            target: 'filter',
+            mode: 'lfo',
+            filter: 'lp',
+            shape: 'sine',
+            rateQn: 1,
+            patternQn: [],
+            phase01: 0,
+            baseHz: 2000,
+            depthOct: 2,
+            resonance01: 0,
+            sweepFromHz: 200,
+            sweepToHz: 8000,
+            sweepCurve: 'exp',
+          };
+        }
         if (method === 'settings.getAll') return {};
         if (
           method === 'getSamples' ||
