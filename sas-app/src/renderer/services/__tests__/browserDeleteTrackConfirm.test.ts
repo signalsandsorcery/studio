@@ -1,6 +1,21 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+
+jest.mock(
+  '@signalsandsorcery/plugin-sdk',
+  () => ({
+    PluginError: class PluginError extends Error {
+      code: string;
+      constructor(code: string, message: string) {
+        super(message);
+        this.code = code;
+      }
+    },
+  }),
+  { virtual: true },
+);
+
 import { BrowserPluginStateStore } from '../browserPluginState';
 import { RendererPluginHost } from '../renderer-plugin-host';
 
