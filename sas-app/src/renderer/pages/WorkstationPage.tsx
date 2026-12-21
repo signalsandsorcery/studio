@@ -762,7 +762,9 @@ const WorkstationPage: React.FC = () => {
                       try {
                         await dispatch(loginWithClerk()).unwrap();
                       } catch (error) {
-                        console.error('[WorkstationPage] Re-open login failed:', error);
+                        if (error !== LOGIN_SUPERSEDED) {
+                          console.error('[WorkstationPage] Re-open login failed:', error);
+                        }
                       }
                     }}
                     className="text-sas-accent hover:text-sas-text text-xs underline transition-colors"
@@ -799,13 +801,7 @@ const WorkstationPage: React.FC = () => {
             ) : (
               <div className="flex flex-col items-center gap-3">
                 <button
-                  onClick={async () => {
-                    try {
-                      await dispatch(loginWithClerk()).unwrap();
-                    } catch (error) {
-                      console.error('[WorkstationPage] Login failed:', error);
-                    }
-                  }}
+                  onClick={startClerkLogin}
                   className="sas-btn-primary py-3 px-8 w-full max-w-xs"
                   data-testid="signup-gate-primary"
                 >
@@ -813,13 +809,7 @@ const WorkstationPage: React.FC = () => {
                 </button>
                 {!isReauth && (
                   <button
-                    onClick={async () => {
-                      try {
-                        await dispatch(loginWithClerk()).unwrap();
-                      } catch (error) {
-                        console.error('[WorkstationPage] Login failed:', error);
-                      }
-                    }}
+                    onClick={startClerkLogin}
                     className="text-sas-muted hover:text-sas-text text-xs underline transition-colors"
                   >
                     Already have an account? Sign in

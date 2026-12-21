@@ -53,7 +53,7 @@ export async function startLogin(): Promise<ApiResponse<{ token: string }>> {
     console.log('[GatewayClient] IPC login result:', result.success ? 'SUCCESS' : 'FAILED');
 
     if (!result.success) {
-      if (result.code !== 'AUTH_SUPERSEDED' && result.code !== 'AUTH_CANCELLED') {
+      if (result.code !== 'AUTH_SUPERSEDED' && result.code !== 'AUTH_CANCELLED' && result.code !== 'AUTH_PENDING') {
         console.error('[GatewayClient] IPC login error:', result.error);
       }
       return {
