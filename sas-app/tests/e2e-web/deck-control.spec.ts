@@ -48,6 +48,10 @@ test('deck-control: Play/Stop/Tempo/Mute/Pan and AudioContext running @web', asy
       { name: 'E2E Kick', role: 'kick' },
     ])) as { id?: string; trackId?: string } | null;
     const trackId = created?.id ?? created?.trackId ?? null;
+    if (!trackId || !api.pluginHost) throw new Error('Missing fixture track');
+    await api.pluginHost.invoke(pid, 'writeMidiClip', [trackId, {
+      notes: [{ pitch: 60, velocity: 95, startBeat: 0, durationBeats: 1 }],
+    }]);
 
     const playRes = await api.engine.play();
     let maxRms = 0;

@@ -716,6 +716,17 @@ export class BrowserAudioEngine {
     }
   }
 
+  // Browser playback tests can meter individual voices before the master sum.
+  // No analyser or extra audio node is created during normal playback.
+  private trackOutput(id: string, bus: GainNode | null): AudioNode | null {
+    if (!bus || typeof window === 'undefined') return bus;
+    const probe = window as unknown as {
+      __E2E_TEST_MODE__?: boolean;
+      __SAS_TEST_TRACK_METER__?: (id: string, bus: GainNode) => AudioNode;
+    };
+    return probe.__E2E_TEST_MODE__ ? probe.__SAS_TEST_TRACK_METER__?.(id, bus) ?? bus : bus;
+  }
+
   private triggerStep(step: number, when: number): void {
     if (!Number.isFinite(when) || when < 0) return;
     if (this.metronomeEnabled && !this.muted && step % 4 === 0) {
@@ -754,14 +765,17 @@ export class BrowserAudioEngine {
           const offsetSec = (n.startBeat - beatInLoop) * beatSec;
           const vol = Math.min(2, Math.max(0, tr.volume * n.velocity));
           if (vol > 0) {
-            const roleKey = this.drumPitchRoleKey(n.pitch);
+            // Electron's single-sample drum panel flattens all hits to middle C.
+            // Preserve its MIDI and translate only for the Web drum synth.
+            const pitch = n.pitch === 60 ? drumVoicePitch(tr.role) : n.pitch;
+            const roleKey = this.drumPitchRoleKey(pitch);
             const sampleBuf = this.resolveSampleBuffer([
               `${trackId}:${n.pitch}`,
               trackId,
               roleKey,
             ]);
             if (sampleBuf) {
-              playSample(this.ctx, this.voiceBus ?? this.masterGain, sampleBuf, {
+              playSample(this.ctx, this.trackOutput(trackId, this.voiceBus ?? this.masterGain), sampleBuf, {
                 velocity: n.velocity,
                 gainScale: tr.volume,
                 pan: tr.pan,
@@ -769,7 +783,8 @@ export class BrowserAudioEngine {
                 trackSource: (src, extras) => this.trackSource(src, extras),
               });
             } else {
-              this.triggerDrumMidiNote(n.pitch, when + offsetSec, {
+              this.triggerDrumMidiNote(pitch, when + offsetSec, {
+                trackId,
                 audible: true,
                 volume: vol,
                 pan: tr.pan,
@@ -805,7 +820,7 @@ export class BrowserAudioEngine {
           ]);
           if (sampleBuf) {
             const playbackRate = Math.pow(2, (n.pitch - 60) / 12);
-            playSample(this.ctx, this.voiceBus ?? this.masterGain, sampleBuf, {
+            playSample(this.ctx, this.trackOutput(tr.id, this.voiceBus ?? this.masterGain), sampleBuf, {
               velocity: n.velocity,
               playbackRate,
               gainScale: Math.min(1, tr.volume),
@@ -817,7 +832,7 @@ export class BrowserAudioEngine {
           } else {
             playWebSynthNote({
               ctx: this.ctx,
-              out: this.voiceBus ?? this.masterGain,
+              out: this.trackOutput(tr.id, this.voiceBus ?? this.masterGain),
               preset: tr.preset,
               midiNote: n.pitch,
               velocity: n.velocity,
@@ -850,7 +865,7 @@ export class BrowserAudioEngine {
   private triggerDrumMidiNote(
     pitch: number,
     when: number,
-    mix: { audible: boolean; volume: number; pan: number },
+    mix: { audible: boolean; volume: number; pan: number; trackId?: string },
   ): void {
     if (pitch === 35 || pitch === 36) {
       this.triggerKick(when, mix);
@@ -918,10 +933,11 @@ export class BrowserAudioEngine {
 
   private triggerKick(
     when: number,
-    mixOverride?: { audible: boolean; volume: number; pan: number },
+    mixOverride?: { audible: boolean; volume: number; pan: number; trackId?: string },
   ): void {
     const ctx = this.ctx;
-    const out = this.voiceBus ?? this.masterGain;
+    const bus = this.voiceBus ?? this.masterGain;
+    const out = bus && mixOverride?.trackId ? this.trackOutput(mixOverride.trackId, bus) : bus;
     if (!ctx || !out) return;
     const mix = mixOverride ?? this.resolveVoiceMix('kick');
     if (!mix.audible) return;
@@ -944,10 +960,11 @@ export class BrowserAudioEngine {
 
   private triggerSnare(
     when: number,
-    mixOverride?: { audible: boolean; volume: number; pan: number },
+    mixOverride?: { audible: boolean; volume: number; pan: number; trackId?: string },
   ): void {
     const ctx = this.ctx;
-    const out = this.voiceBus ?? this.masterGain;
+    const bus = this.voiceBus ?? this.masterGain;
+    const out = bus && mixOverride?.trackId ? this.trackOutput(mixOverride.trackId, bus) : bus;
     if (!ctx || !out || !this.noiseBuffer) return;
     const mix = mixOverride ?? this.resolveVoiceMix('snare');
     if (!mix.audible) return;
@@ -973,10 +990,11 @@ export class BrowserAudioEngine {
 
   private triggerHat(
     when: number,
-    mixOverride?: { audible: boolean; volume: number; pan: number },
+    mixOverride?: { audible: boolean; volume: number; pan: number; trackId?: string },
   ): void {
     const ctx = this.ctx;
-    const out = this.voiceBus ?? this.masterGain;
+    const bus = this.voiceBus ?? this.masterGain;
+    const out = bus && mixOverride?.trackId ? this.trackOutput(mixOverride.trackId, bus) : bus;
     if (!ctx || !out || !this.noiseBuffer) return;
     const mix = mixOverride ?? this.resolveVoiceMix('hat');
     if (!mix.audible) return;
@@ -1003,10 +1021,11 @@ export class BrowserAudioEngine {
   private triggerTom(
     when: number,
     baseFreqHz: number,
-    mix: { audible: boolean; volume: number; pan: number },
+    mix: { audible: boolean; volume: number; pan: number; trackId?: string },
   ): void {
     const ctx = this.ctx;
-    const out = this.voiceBus ?? this.masterGain;
+    const bus = this.voiceBus ?? this.masterGain;
+    const out = bus && mix?.trackId ? this.trackOutput(mix.trackId, bus) : bus;
     if (!ctx || !out || !mix.audible) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -1093,4 +1112,11 @@ export function getBrowserAudioEngine(): BrowserAudioEngine {
     }
   }
   return singleton;
+}
+
+function drumVoicePitch(role?: string | null): number {
+  if (/snare|clap/i.test(role ?? '')) return 38;
+  if (/hat|cymbal/i.test(role ?? '')) return 42;
+  if (/tom/i.test(role ?? '')) return 45;
+  return 36;
 }

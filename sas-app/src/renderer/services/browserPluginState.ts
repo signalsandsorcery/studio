@@ -1,3 +1,4 @@
+import { resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { browserStorageKey } from './browserClerkLoader';
 /**
  * In-memory + localStorage-backed plugin host state for Web Lab browser mode.
@@ -655,14 +656,31 @@ export class BrowserPluginStateStore {
           rawRoot &&
           !rawRoot.includes('..') &&
           !rawRoot.includes('\\') &&
-          !/[\x00-\x1f]/.test(rawRoot) &&
-          rawRoot.length <= 256
+          rawRoot.length <= 256 &&
+          Array.from(rawRoot).every(ch => ch.charCodeAt(0) >= 32)
             ? rawRoot
             : 'opfs://browser-packs';
+        if (pluginId === '@signalsandsorcery/instrument-generator' && rawRoot === 'opfs://browser-packs') {
+          // Virtual zones select Web Audio voices. No sample download or native sampler is involved.
+          return { handled: true, result: { root: safeRoot, version: 'web-synth-1', folders: [], flat: [
+            { categoryId: 'flute', filename: 'lead-soft-sine.wav', prompt: 'Flute (Web synth)' },
+            { categoryId: 'keys', filename: 'electric-piano.wav', prompt: 'Electric piano (Web synth)' },
+          ] } };
+        }
         return { handled: true, result: { root: safeRoot, version: '', flat: [], folders: [] } };
       }
+      case 'setTrackInstrumentSampler': {
+        const instrument = args[1] as { zones?: Array<{ samplePath?: string }> } | undefined;
+        const path = instrument?.zones?.[0]?.samplePath;
+        if (pluginId === '@signalsandsorcery/instrument-generator' && typeof args[0] === 'string' &&
+            typeof path === 'string' && path) {
+          const presetId = path.endsWith('/lead-soft-sine.wav') ? 'lead-soft-sine'
+            : resolveDefaultWebSynthPreset(pluginId).id;
+          this.updateTrack(pluginId, args[0], { meta: { presetId } }, activeSceneId);
+        }
+        return { handled: true, result: { success: true } };
+      }
       case 'setTrackInstrument':
-      case 'setTrackInstrumentSampler':
       case 'auditionNote':
         return { handled: true, result: { success: true } };
       case 'save': {

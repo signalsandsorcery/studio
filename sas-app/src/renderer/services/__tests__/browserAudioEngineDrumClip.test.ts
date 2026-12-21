@@ -121,6 +121,21 @@ describe('BrowserAudioEngine stored GM drum MIDI clip playback', () => {
     }
   });
 
+  it('plays the desktop sampler middle-C trigger using the drum role', async () => {
+    const { ctx, startedOscs, startedNoise } = createMockCtx();
+    const engine = new BrowserAudioEngine(() => ctx);
+    engines.push(engine);
+    const midiNotes = [{ pitch: 60, velocity: 100, startBeat: 0, durationBeats: 0.25 }];
+    engine.syncTracks(['kick', 'snare', 'hat', 'tom'].map(role => ({
+      id: role, role, pluginId: '@signalsandsorcery/drum-generator', midiNotes,
+    })));
+    await engine.play();
+    engine.stop();
+    expect(startedOscs).toHaveLength(2);
+    expect(startedNoise).toHaveLength(2);
+    expect(midiNotes[0].pitch).toBe(60);
+  });
+
   it('keeps 0-track Play 100% silent', async () => {
     const { ctx, startedOscs, startedNoise } = createMockCtx();
     const engine = new BrowserAudioEngine(() => ctx);

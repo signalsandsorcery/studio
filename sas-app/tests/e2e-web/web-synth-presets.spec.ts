@@ -68,6 +68,10 @@ test('web-synth-presets: 6 categories, 18 presets, Web Poly Synth, audition, and
       { name: 'E2E Web Bass', role: 'bass' },
     ])) as { id?: string; trackId?: string } | null;
     const trackId = created?.id ?? created?.trackId ?? null;
+    if (!trackId || !api.pluginHost) throw new Error('Missing fixture track');
+    await api.pluginHost.invoke(bassPid, 'writeMidiClip', [trackId, {
+      notes: [{ pitch: 36, velocity: 95, startBeat: 0, durationBeats: 1 }],
+    }]);
 
     const playRes = await api.engine.play();
     let maxRms = 0;

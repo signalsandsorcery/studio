@@ -80,6 +80,14 @@ Every shared UI and music-workflow behavior:
 - `web-metronome.spec.ts` — Web-only transport `BrowserMetronomeToggle` (`aria-pressed`, `localStorage` persistence, hidden on Electron, responsive at `1440×900` and `390×844`)
 - Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from GitHub Actions Secrets or `~/.sas-secrets/e2e-user.env`)
 
+## Seven-panel playback regression
+
+`track-combinations.spec.ts` creates a new project in an isolated browser, submits a contract and drives the same seven panel components as Electron. It checks every track for valid MIDI and a Web voice before and after reload. Bass can split a line and Ensemble requires at least two voices, so the test counts actual tracks. Each nonempty subset must produce a signal on every selected track and at the master. The all-muted control must stay silent. The check samples the start of playback, up to 4.5 seconds for delayed entrances.
+
+Use `playwright.web.config.ts` with `WEB_LAB_URL` pointed at the local Studio build for repeatable offline coverage. The optional signed-in test uses `WEB_STUDIO_LIVE_MIDI=1` and the dedicated E2E credentials. This mode creates a disposable project and consumes real generation quota. Set `WEB_LAB_URL=https://signalsandsorceryapi.com/studio/` and optionally `WEB_STUDIO_LOCAL_BUNDLE=1` to serve the current dist/browser files in that test tab while retaining real authentication and gateway calls. Keep recording and tracing off during sign-in.
+
+Electron's chord timing and tool option helpers supply the Web host's SDK context. The authenticated host uses the gateway. The offline path uses local patterns. Web Instruments maps flute and piano to Web Audio synth voices. The drum panel writes sampler middle C, which the Web player maps to a synthesized hit by role. These checks do not prove native sampler timbre, physical device output, or full-song musical quality.
+
 ## Rule for Every Bug Report
 Every reported bug gets a permanent regression test in the **common base suite** (or the matching platform-specific group) before the fix is considered closed.
 

@@ -1,3 +1,6 @@
+import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models';
+import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
+import { browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
 import {
   getWebSynthPresetById,
@@ -1549,6 +1552,10 @@ function createBrowserElectronAPI() {
           });
         }
         if (method === 'listAudioFiles') {
+          if (pluginId?.includes('drum-generator') && args?.[0] === 'opfs://browser-packs') {
+            // The desktop kit resolver discovers roles by parent folder.
+            return ['kick', 'snare', 'hat', 'tom'].map(role => `web-synth://drums/${role}/${role}.wav`);
+          }
           return listBrowserAudioFiles(args?.[0], args?.[1], {
             getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
           });
@@ -1568,9 +1575,11 @@ function createBrowserElectronAPI() {
             bpm,
             bars,
             timeSignature,
-            key,
+            key: key.tonic,
+            mode: key.mode,
+            contractPrompt: sc?.contractPrompt ?? null,
             chords,
-            chordProgression: chords,
+            chordProgression: browserHarmony(sc).timing,
             genre: typeof sc?.genre === 'string' ? sc.genre : '',
             sceneId: sid,
             sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
@@ -1592,41 +1601,53 @@ function createBrowserElectronAPI() {
           const st = loadBrowserProjectState(pid);
           const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
           const sc = st.scenes[sid];
-          const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
-          const parsedTs = tryParseTimeSignature(sc?.timeSignature);
-          const beatsPerBar = parsedTs?.num ?? 4;
-          const totalBeats = bars * beatsPerBar;
-          const role = userText.includes('snare') || userText.includes('clap')
-            ? 'snare'
-            : userText.includes('hat') || userText.includes('hi-hat') || userText.includes('cymbal')
-              ? 'hat'
-              : 'kick';
-          const notes: Array<{ pitch: number; startBeat: number; durationBeats: number; velocity: number }> = [];
-          for (let beat = 0; beat < totalBeats; beat += 1) {
-            if (role === 'kick') {
-              if (beat % beatsPerBar === 0 || (beatsPerBar >= 4 && beat % beatsPerBar === 2)) {
-                notes.push({ pitch: 60, startBeat: beat, durationBeats: 0.25, velocity: 112 });
-              }
-            } else if (role === 'snare') {
-              if (beat % beatsPerBar === 1 || (beatsPerBar >= 4 && beat % beatsPerBar === 3)) {
-                notes.push({ pitch: 60, startBeat: beat, durationBeats: 0.25, velocity: 104 });
-              }
-            } else {
-              notes.push({ pitch: 60, startBeat: beat, durationBeats: 0.125, velocity: 84 });
-              notes.push({ pitch: 60, startBeat: beat + 0.5, durationBeats: 0.125, velocity: 68 });
-            }
+          if ((await getAuthHeader()).Authorization) {
+            // Match Electron's host-services.generateWithLLM context and LLMService request.
+            const { bars, meter, timing } = browserHarmony(sc);
+            const prompt = typeof req.user === 'string' ? req.user : '';
+            const prefix = [
+              'Musical Context:',
+              `- Key: ${sc?.key?.tonic ?? 'C'} ${sc?.key?.mode ?? 'major'}`,
+              `- BPM: ${audioEngine.getState().bpm}`,
+              `- Time Signature: ${formatMeter(meter)}`,
+              `- Bars: ${bars}`,
+              `- Genre: ${sc?.genre || 'unspecified'}`,
+              '- Chord Progression: ' + timing.map(c => `${c.symbol} (beat ${c.startQn}-${c.endQn})`).join(', '),
+              `- Total clip length: ${bars * meter.quarterNotesPerBar} quarter-note beats (${bars} bars of ${formatMeter(meter)})`,
+              ...(sc?.contractPrompt ? ['- Scene Contract: ' + sc.contractPrompt] : []),
+            ];
+            const model = resolveModelId();
+            const result = await callGatewayJson('/v1/gemini/chat/completions', {
+              model,
+              messages: [
+                { role: 'system', content: req.system },
+                { role: 'user', content: req.skipContextPrefix ? prompt : [...prefix, prompt].join('\n') },
+              ],
+              ...(req.maxTokens ? { max_tokens: req.maxTokens } : {}),
+              thinking_level: typeof req.thinkingLevel === 'string'
+                ? req.thinkingLevel.toLowerCase() : GEMINI_THINKING.GENERATION_DEFAULT,
+            });
+            const content = (result.data as {choices?: {message?: {content?: string}}[]} | undefined)?.choices?.[0]?.message?.content;
+            if (!result.success || !content) throw new Error(result.error || 'No MIDI response from gateway');
+            return { content, model, tokensUsed: 0 };
           }
           return {
-            content: JSON.stringify({ role, notes }),
+            content: JSON.stringify(browserPattern(pluginId ?? '', userText, sc)),
             model: 'browser-offline-pattern',
             usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
           };
         }
         if (method === 'generateWithLLMTools') {
-          return {
-            candidates: [],
-            usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0 },
-          };
+          if (!args?.[0]) return { candidates: [] };
+          if ((await getAuthHeader()).Authorization) {
+            const { model, body } = browserToolBody(args[0] as Parameters<typeof browserToolBody>[0]);
+            const result = await callGatewayJson(geminiNativeGenerateContentPath(resolveModelId(model)), body);
+            if (!result.success) throw new Error(result.error || 'No tool response from gateway');
+            return result.data;
+          }
+          const state = loadBrowserProjectState(readActiveProjectId() ?? 'browser-default');
+          const scene = state.scenes[activeSceneId || state.activeSceneId || 'scene-1'];
+          return browserToolPattern(args[0] as Parameters<typeof browserToolPattern>[0], scene);
         }
         if (method === 'postProcessMidi') {
           return Array.isArray(args?.[0]) ? args[0] : [];
@@ -1641,6 +1662,11 @@ function createBrowserElectronAPI() {
               activeSceneId ??
               existingTrack?.sceneId ??
               (loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId || 'scene-1');
+            if (existingTrack && !existingTrack.meta?.presetId) {
+              const presetId = pluginId.includes('drum') ? 'web-drum-kit'
+                : resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
+              stateStore.updateTrackById(trackId, { meta: { presetId } });
+            }
             stateStore.invoke(pluginId, 'setSceneData', [sid, `track:${trackId}:midi`, clipData], sid);
             audioEngine.syncTracks(stateStore.listAllTracks());
           }

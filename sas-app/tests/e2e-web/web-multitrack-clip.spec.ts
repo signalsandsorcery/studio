@@ -50,7 +50,11 @@ test('web-multitrack-clip: 4-track simultaneous playback stays finite, <= 1.05 p
         { name: s.name, role: s.role },
       ])) as { id?: string; trackId?: string } | null;
       const id = res?.id ?? res?.trackId ?? null;
-      if (id) created.push({ pid: s.pid, id });
+      if (!id) throw new Error('Missing fixture track');
+      await api.pluginHost.invoke(s.pid, 'writeMidiClip', [id, {
+        notes: [{ pitch: { kick: 60, bass: 36, lead: 64, pad: 55 }[s.role], velocity: 90, startBeat: 0, durationBeats: 1 }],
+      }]);
+      created.push({ pid: s.pid, id });
     }
 
     audio.setMuted(false);

@@ -29,7 +29,7 @@ describe('Browser mode instrument & synth pluginHost audit', () => {
     jest.restoreAllMocks();
   });
 
-  it('returns { root, version: "", flat: [], folders: [] } for scanInstrumentLibrary("opfs://browser-packs")', async () => {
+  it('exposes virtual Web synth zones and assigns the flute voice through the SDK', async () => {
     const store = new BrowserPluginStateStore();
     (window as unknown as { electronAPI: unknown }).electronAPI = {
       pluginHost: {
@@ -57,20 +57,15 @@ describe('Browser mode instrument & synth pluginHost audit', () => {
     const instHost = new RendererPluginHost('@signalsandsorcery/instrument-generator');
     instHost._setActiveSceneId('scene-1');
     const scan = await instHost.scanInstrumentLibrary('opfs://browser-packs');
-    expect(scan).toEqual({
-      root: 'opfs://browser-packs',
-      version: '',
-      flat: [],
-      folders: [],
-    });
-    expect(scan.flat.length).toBe(0);
-    expect(scan.folders.length).toBe(0);
+    expect(scan.root).toBe('opfs://browser-packs');
+    expect(scan.flat.map(f => f.categoryId)).toEqual(['flute', 'keys']);
+    expect(scan.folders).toHaveLength(0);
     expect(await instHost.getPluginTracks()).toEqual([]);
-
-    const samplerRes = (await instHost.invoke('setTrackInstrumentSampler', 'trk-1', [])) as {
-      success: boolean;
-    };
-    expect(samplerRes.success).toBe(true);
+    const track = store.addTrack('@signalsandsorcery/instrument-generator', {}, 'scene-1');
+    await instHost.invoke('setTrackInstrumentSampler', track.id, {
+      zones: [{ samplePath: scan.root + '/flute/' + scan.flat[0].filename }],
+    });
+    expect(store.listAllTracks().find(t => t.id === track.id)?.meta?.presetId).toBe('lead-soft-sine');
 
     const synthHost = new RendererPluginHost('@signalsandsorcery/synth-generator');
     synthHost._setActiveSceneId('scene-1');
