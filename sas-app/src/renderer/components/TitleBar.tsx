@@ -56,19 +56,19 @@ const TitleBar: React.FC = () => {
   };
 
   return (
-    <div className="h-9 bg-sas-panel border-b border-sas-border text-sas-text flex items-center drag-region">
+    <div className="h-9 w-full max-w-full overflow-hidden bg-sas-panel border-b border-sas-border text-sas-text flex items-center drag-region">
       {/* Wordmark - left side */}
-      <div className="flex items-center px-4 flex-shrink-0" style={{ paddingLeft: isMac ? '80px' : '16px' }}>
-        <span className="text-sas-text font-mono text-xs font-semibold tracking-[0.2em] uppercase title-glow whitespace-nowrap">
+      <div className="flex items-center px-2 sm:px-4 min-w-0 flex-shrink" style={{ paddingLeft: isMac ? '80px' : undefined }}>
+        <span className="text-sas-text font-mono text-[11px] sm:text-xs font-semibold tracking-[0.08em] sm:tracking-[0.2em] uppercase title-glow truncate">
           {APP_DISPLAY_NAME}
         </span>
       </div>
 
       {/* Spacer to push everything else to the right */}
-      <div className="flex-1"></div>
+      <div className="flex-1 min-w-2"></div>
 
       {/* Auth Section - compact indicator */}
-      <div className="flex items-center no-drag relative">
+      <div className="flex items-center no-drag relative flex-shrink-0">
         {clerkUser ? (
           <div className="relative" ref={menuRef}>
             <button

@@ -77,17 +77,18 @@ export const ContractPromptInput: React.FC<ContractPromptInputProps> = ({
     : 'Describe the mood (e.g., "slow dark jazz")';
 
   return (
-    <form onSubmit={handleSubmit} className="mb-2">
-      <div className="flex gap-2">
+    <form onSubmit={handleSubmit} className="mb-2 w-full min-w-0">
+      <div className="flex gap-2 min-w-0">
         <input
           type="text"
+          enterKeyHint="send"
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           disabled={isDisabled}
           data-testid="contract-prompt-input"
-          className={`flex-1 px-2 py-1 text-xs rounded-sm border transition-colors ${
+          className={`flex-1 min-w-0 px-2 py-1.5 sm:py-1 text-base sm:text-xs rounded-sm border transition-colors ${
             isDisabled
               ? 'bg-sas-panel border-sas-border text-sas-muted cursor-not-allowed'
               : 'bg-sas-panel-alt border-sas-border text-sas-text placeholder-sas-muted/60 focus:border-sas-accent focus:outline-none'
@@ -97,7 +98,7 @@ export const ContractPromptInput: React.FC<ContractPromptInputProps> = ({
           type="submit"
           disabled={isDisabled || !inputValue.trim()}
           data-testid="contract-prompt-submit"
-          className={`px-3 py-1 text-xs font-medium rounded-sm border transition-colors flex items-center gap-1 ${
+          className={`shrink-0 px-3 py-1.5 sm:py-1 text-xs font-medium rounded-sm border transition-colors flex items-center gap-1 whitespace-nowrap ${
             isDisabled || !inputValue.trim()
               ? 'bg-sas-panel border-sas-border text-sas-muted cursor-not-allowed'
               : 'bg-sas-accent border-sas-accent text-sas-bg hover:bg-sas-accent/80'
