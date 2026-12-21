@@ -3,6 +3,18 @@ import { initBrowserClerk } from './browserClerkLoader';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { buildSasplayZip } from './browserSasplayExport';
+import {
+  anchorMixApply as persistAnchorMixApply,
+  deleteScene as persistDeleteScene,
+  duplicateScene as persistDuplicateScene,
+  freezeScene as persistFreezeScene,
+  loadProjectState as loadBrowserProjectState,
+  performBrowserSaveProjectAs,
+  saveSceneContractPrompt as persistSceneContractPrompt,
+  saveSceneGenre as persistSceneGenre,
+  setSceneBars as persistSceneBars,
+  setSceneTimeSignature as persistSceneTimeSignature,
+} from './browserProjectPersistence';
 import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { getBrowserPluginStateStore } from './browserPluginState';
@@ -156,11 +168,12 @@ function readLocalProjects(): BrowserProjectRecord[] {
   }
 }
 
-function writeLocalProjects(projects: BrowserProjectRecord[]): void {
+function writeLocalProjects(projects: BrowserProjectRecord[]): { ok: boolean; error?: string } {
   try {
     localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(projects));
-  } catch {
-    // Ignore storage quota errors in browser preview
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -172,12 +185,13 @@ function readActiveProjectId(): string | null {
   }
 }
 
-function writeActiveProjectId(id: string | null): void {
+function writeActiveProjectId(id: string | null): { ok: boolean; error?: string } {
   try {
     if (id === null) localStorage.removeItem(BROWSER_ACTIVE_PROJECT_KEY);
     else localStorage.setItem(BROWSER_ACTIVE_PROJECT_KEY, id);
-  } catch {
-    // Ignore storage errors
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -519,31 +533,16 @@ function createBrowserElectronAPI() {
           kind: 'core',
           updatedAt: new Date().toISOString(),
         };
-        writeLocalProjects([rec, ...existing]);
-        writeActiveProjectId(id);
         const st = audioEngine.getState();
-        const zip = buildSasplayZip({
+        return performBrowserSaveProjectAs({
           projectId: id,
           projectName,
           bpm: st.bpm,
           beatsPerBar: st.beatsPerBar,
+          persistProjects: () => writeLocalProjects([rec, ...existing]),
+          persistActiveProject: () => writeActiveProjectId(id),
+          buildZip: buildSasplayZip,
         });
-        if (zip.blobUrl && typeof document !== 'undefined') {
-          const a = document.createElement('a');
-          a.href = zip.blobUrl;
-          a.download = zip.fileName;
-          a.rel = 'noopener';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-        }
-        return {
-          success: true,
-          kind: 'core',
-          projectId: id,
-          projectName,
-          filePath: zip.fileName,
-        };
       },
       removeProject: async (projectId?: string) => {
         if (projectId) {
@@ -566,17 +565,32 @@ function createBrowserElectronAPI() {
           method: 'POST',
           body: JSON.stringify({ patch: { bpm } }),
         }).catch(() => ({ success: true, localOnly: true })),
-      saveSceneGenre: async () => ({ success: true }),
-      saveSceneContractPrompt: async () => ({ success: true }),
+      saveSceneGenre: async (projectId: string, sceneId: string, genre: string) =>
+        persistSceneGenre(projectId || readActiveProjectId() || 'default', sceneId, genre),
+      saveSceneContractPrompt: async (projectId: string, sceneId: string, prompt: string) =>
+        persistSceneContractPrompt(projectId || readActiveProjectId() || 'default', sceneId, prompt),
       saveSceneExtractionAudit: async () => ({ success: true }),
-      deleteScene: async () => ({ success: true }),
-      duplicateScene: async () => ({ success: true }),
-      freezeScene: async () => ({ success: true }),
+      deleteScene: async (projectId: string, sceneId: string) =>
+        persistDeleteScene(projectId || readActiveProjectId() || 'default', sceneId),
+      duplicateScene: async (projectId: string, sceneId: string, newSceneId?: string) =>
+        persistDuplicateScene(projectId || readActiveProjectId() || 'default', sceneId, newSceneId),
+      freezeScene: async (projectId: string, sceneId: string, frozen = true) =>
+        persistFreezeScene(projectId || readActiveProjectId() || 'default', sceneId, frozen),
       beginFreezeOperation: async () => ({ success: true }),
       endFreezeOperation: async () => ({ success: true }),
-      getSceneFreezeStates: async () => ({ states: {} }),
+      getSceneFreezeStates: async (projectId?: string) => {
+        const pid = projectId || readActiveProjectId();
+        if (!pid) return { states: {} };
+        const st = loadBrowserProjectState(pid);
+        const states: Record<string, boolean> = {};
+        for (const [sid, sc] of Object.entries(st.scenes)) {
+          states[sid] = Boolean(sc.frozen);
+        }
+        return { states };
+      },
       anchorMixPlan: async () => ({ success: true, plan: null }),
-      anchorMixApply: async () => ({ success: true }),
+      anchorMixApply: async (projectId: string, sceneId: string, plan: Record<string, unknown>) =>
+        persistAnchorMixApply(projectId || readActiveProjectId() || 'default', sceneId, plan ?? {}),
       ...fallbacks.projectBindingExtensions,
     },
     pack: {
@@ -833,8 +847,10 @@ function createBrowserElectronAPI() {
       onStructureViolation: () => noopUnsub,
     },
     scene: {
-      setBars: async () => ({ success: true }),
-      setTimeSignature: async () => ({ success: true }),
+      setBars: async (sceneId: string, bars: number) =>
+        persistSceneBars(readActiveProjectId() || 'default', sceneId, bars),
+      setTimeSignature: async (sceneId: string, timeSignature: string) =>
+        persistSceneTimeSignature(readActiveProjectId() || 'default', sceneId, timeSignature),
     },
     toast: {
       show: async () => ({ success: true }),

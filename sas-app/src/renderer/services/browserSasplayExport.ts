@@ -7,6 +7,8 @@ export interface SasplayExportInput {
   bpm: number;
   beatsPerBar?: number;
   drumPattern?: readonly number[];
+  activeSceneId?: string | null;
+  scenes?: readonly Record<string, unknown>[];
 }
 
 function crc32(data: Uint8Array): number {
@@ -129,6 +131,8 @@ export function buildSasplayZip(input: SasplayExportInput): {
     name: input.projectName,
     bpm: input.bpm,
     beatsPerBar: input.beatsPerBar ?? 4,
+    activeSceneId: input.activeSceneId ?? null,
+    scenes: input.scenes ?? [],
     drumPattern: [...(input.drumPattern ?? [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])],
   };
   const bytes = buildStoreZip([

@@ -1,0 +1,304 @@
+// localStorage-backed persistence for browser-mode projectBinding & scene state.
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface BrowserSceneRecord {
+  id: string;
+  name?: string;
+  genre?: string;
+  contractPrompt?: string;
+  bars?: number;
+  timeSignature?: string;
+  frozen?: boolean;
+  anchorMix?: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export interface BrowserProjectState {
+  projectId: string;
+  bpm?: number;
+  beatsPerBar?: number;
+  activeSceneId: string | null;
+  scenes: Record<string, BrowserSceneRecord>;
+  updatedAt: string;
+}
+
+export interface PersistResult {
+  success: boolean;
+  error?: string;
+  sceneId?: string;
+  state?: BrowserProjectState;
+}
+
+const STATE_PREFIX = 'sas_browser_project_state::';
+
+function resolveStorage(storage?: StorageLike): StorageLike | null {
+  if (storage) return storage;
+  if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
+    return (globalThis as unknown as { localStorage?: StorageLike }).localStorage ?? null;
+  }
+  return null;
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error && err.message) return err.message;
+  return String(err);
+}
+
+export function loadProjectState(
+  projectId: string,
+  storage?: StorageLike,
+): BrowserProjectState {
+  const store = resolveStorage(storage);
+  if (!store || !projectId) {
+    return {
+      projectId,
+      activeSceneId: null,
+      scenes: {},
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  try {
+    const raw = store.getItem(`${STATE_PREFIX}${projectId}`);
+    if (!raw) {
+      return {
+        projectId,
+        activeSceneId: null,
+        scenes: {},
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<BrowserProjectState>;
+    return {
+      projectId,
+      bpm: typeof parsed.bpm === 'number' ? parsed.bpm : undefined,
+      beatsPerBar: typeof parsed.beatsPerBar === 'number' ? parsed.beatsPerBar : undefined,
+      activeSceneId: typeof parsed.activeSceneId === 'string' ? parsed.activeSceneId : null,
+      scenes: parsed.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+    };
+  } catch {
+    return {
+      projectId,
+      activeSceneId: null,
+      scenes: {},
+      updatedAt: new Date().toISOString(),
+    };
+  }
+}
+
+export function saveProjectState(
+  state: BrowserProjectState,
+  storage?: StorageLike,
+): PersistResult {
+  const store = resolveStorage(storage);
+  if (!store) {
+    return { success: false, error: 'localStorage unavailable' };
+  }
+  const next: BrowserProjectState = {
+    ...state,
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    store.setItem(`${STATE_PREFIX}${next.projectId}`, JSON.stringify(next));
+    return { success: true, state: next };
+  } catch (err) {
+    return { success: false, error: errorMessage(err) };
+  }
+}
+
+function updateScene(
+  projectId: string,
+  sceneId: string,
+  mutate: (scene: BrowserSceneRecord, state: BrowserProjectState) => BrowserSceneRecord,
+  storage?: StorageLike,
+): PersistResult {
+  if (!projectId || !sceneId) {
+    return { success: false, error: 'projectId and sceneId are required' };
+  }
+  const state = loadProjectState(projectId, storage);
+  const existing = state.scenes[sceneId] ?? { id: sceneId, updatedAt: new Date().toISOString() };
+  const updated = mutate(existing, state);
+  state.scenes[sceneId] = { ...updated, id: sceneId, updatedAt: new Date().toISOString() };
+  state.activeSceneId = sceneId;
+  const res = saveProjectState(state, storage);
+  return res.success ? { ...res, sceneId } : res;
+}
+
+export function saveSceneGenre(
+  projectId: string,
+  sceneId: string,
+  genre: string,
+  storage?: StorageLike,
+): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, genre }), storage);
+}
+
+export function saveSceneContractPrompt(
+  projectId: string,
+  sceneId: string,
+  contractPrompt: string,
+  storage?: StorageLike,
+): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, contractPrompt }), storage);
+}
+
+export function deleteScene(
+  projectId: string,
+  sceneId: string,
+  storage?: StorageLike,
+): PersistResult {
+  if (!projectId || !sceneId) {
+    return { success: false, error: 'projectId and sceneId are required' };
+  }
+  const state = loadProjectState(projectId, storage);
+  delete state.scenes[sceneId];
+  if (state.activeSceneId === sceneId) {
+    const remaining = Object.keys(state.scenes);
+    state.activeSceneId = remaining.length > 0 ? remaining[0] : null;
+  }
+  return saveProjectState(state, storage);
+}
+
+export function duplicateScene(
+  projectId: string,
+  sceneId: string,
+  newSceneId?: string,
+  storage?: StorageLike,
+): PersistResult {
+  if (!projectId || !sceneId) {
+    return { success: false, error: 'projectId and sceneId are required' };
+  }
+  const state = loadProjectState(projectId, storage);
+  const src = state.scenes[sceneId];
+  const copyId = newSceneId && newSceneId.length > 0 ? newSceneId : `${sceneId}-copy-${Date.now()}`;
+  state.scenes[copyId] = {
+    ...(src ?? { id: sceneId }),
+    id: copyId,
+    name: src?.name ? `${src.name} (Copy)` : undefined,
+    updatedAt: new Date().toISOString(),
+  };
+  state.activeSceneId = copyId;
+  const res = saveProjectState(state, storage);
+  return res.success ? { ...res, sceneId: copyId } : res;
+}
+
+export function freezeScene(
+  projectId: string,
+  sceneId: string,
+  frozen = true,
+  storage?: StorageLike,
+): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, frozen }), storage);
+}
+
+export function anchorMixApply(
+  projectId: string,
+  sceneId: string,
+  anchorMix: Record<string, unknown>,
+  storage?: StorageLike,
+): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, anchorMix }), storage);
+}
+
+export function setSceneBars(
+  projectId: string,
+  sceneId: string,
+  bars: number,
+  storage?: StorageLike,
+): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, bars }), storage);
+}
+
+export function setSceneTimeSignature(
+  projectId: string,
+  sceneId: string,
+  timeSignature: string,
+  storage?: StorageLike,
+): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, timeSignature }), storage);
+}
+
+export interface SaveProjectAsOptions {
+  projectId: string;
+  projectName: string;
+  bpm: number;
+  beatsPerBar?: number;
+  persistProjects: () => { ok: boolean; error?: string };
+  persistActiveProject: () => { ok: boolean; error?: string };
+  buildZip: (input: {
+    projectId: string;
+    projectName: string;
+    bpm: number;
+    beatsPerBar?: number;
+    activeSceneId?: string | null;
+    scenes?: readonly Record<string, unknown>[];
+  }) => { fileName: string; blobUrl: string | null };
+  storage?: StorageLike;
+  doc?: {
+    body: { appendChild: (el: unknown) => void };
+    createElement: (tag: string) => {
+      href: string;
+      download: string;
+      rel: string;
+      click: () => void;
+      remove: () => void;
+    };
+  };
+  urlApi?: { revokeObjectURL: (url: string) => void };
+}
+
+export function performBrowserSaveProjectAs(opts: SaveProjectAsOptions): {
+  success: boolean;
+  error?: string;
+  kind?: 'core';
+  projectId?: string;
+  projectName?: string;
+  filePath?: string;
+} {
+  const writeRes = opts.persistProjects();
+  if (!writeRes.ok) {
+    return { success: false, error: writeRes.error ?? 'Failed to persist project' };
+  }
+  const activeRes = opts.persistActiveProject();
+  if (!activeRes.ok) {
+    return { success: false, error: activeRes.error ?? 'Failed to persist active project' };
+  }
+  const persistedState = loadProjectState(opts.projectId, opts.storage);
+  const zip = opts.buildZip({
+    projectId: opts.projectId,
+    projectName: opts.projectName,
+    bpm: opts.bpm,
+    beatsPerBar: opts.beatsPerBar,
+    activeSceneId: persistedState.activeSceneId,
+    scenes: Object.values(persistedState.scenes).map((s) => ({ ...s })),
+  });
+  const doc = opts.doc ?? (typeof document !== 'undefined' ? document : undefined);
+  const urlApi = opts.urlApi ?? (typeof URL !== 'undefined' ? URL : undefined);
+  if (zip.blobUrl && doc) {
+    try {
+      const a = doc.createElement('a');
+      a.href = zip.blobUrl;
+      a.download = zip.fileName;
+      a.rel = 'noopener';
+      doc.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      if (urlApi && typeof urlApi.revokeObjectURL === 'function') {
+        urlApi.revokeObjectURL(zip.blobUrl);
+      }
+    }
+  }
+  return {
+    success: true,
+    kind: 'core',
+    projectId: opts.projectId,
+    projectName: opts.projectName,
+    filePath: zip.fileName,
+  };
+}
