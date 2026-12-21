@@ -1,0 +1,380 @@
+// Browser-mode Web Audio API engine for S-1108 Phase 2.
+// Provides AudioContext lifecycle, lookahead BPM/time-sig transport clock,
+// synthesized drum one-shot voices (kick/snare/hat), stereo L/R RMS & peak metering,
+// per-track volume/pan/mute/solo controls, and clean master mute/stop silence.
+
+export interface TrackControlState {
+  volume: number;
+  pan: number;
+  muted: boolean;
+  solo: boolean;
+}
+
+export interface StereoLevels {
+  left: number;
+  right: number;
+  peakLeft: number;
+  peakRight: number;
+}
+
+export class BrowserAudioEngine {
+  private ctx: AudioContext | null = null;
+  private voiceBus: GainNode | null = null;
+  private masterPan: StereoPannerNode | null = null;
+  private masterGain: GainNode | null = null;
+  private analyserL: AnalyserNode | null = null;
+  private analyserR: AnalyserNode | null = null;
+  private bufL: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(256 * 4));
+  private bufR: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(256 * 4));
+  private noiseBuffer: AudioBuffer | null = null;
+
+  private playing = false;
+  private muted = false;
+  private masterPanValue = 0;
+  private bpm = 120;
+  private beatsPerBar = 4;
+  private positionBeats = 0;
+  private nextStepTime = 0;
+  private currentStep = 0;
+  private timerId: ReturnType<typeof setInterval> | null = null;
+  private lastPeakL = 0;
+  private lastPeakR = 0;
+
+  private tracks = new Map<string, TrackControlState>();
+  private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
+
+  public ensureContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtor =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtor) return null;
+      this.ctx = new AudioCtor();
+      this.voiceBus = this.ctx.createGain();
+      this.voiceBus.gain.value = 1;
+      this.masterPan = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
+      if (this.masterPan) {
+        this.masterPan.pan.value = this.masterPanValue;
+      }
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : 0.85;
+
+      const splitter = this.ctx.createChannelSplitter(2);
+      this.analyserL = this.ctx.createAnalyser();
+      this.analyserR = this.ctx.createAnalyser();
+      this.analyserL.fftSize = 256;
+      this.analyserR.fftSize = 256;
+      this.bufL = new Float32Array(new ArrayBuffer(this.analyserL.fftSize * 4));
+      this.bufR = new Float32Array(new ArrayBuffer(this.analyserR.fftSize * 4));
+
+      if (this.masterPan) {
+        this.voiceBus.connect(this.masterPan);
+        this.masterPan.connect(this.masterGain);
+      } else {
+        this.voiceBus.connect(this.masterGain);
+      }
+      this.masterGain.connect(splitter);
+      splitter.connect(this.analyserL, 0);
+      splitter.connect(this.analyserR, 1);
+      this.masterGain.connect(this.ctx.destination);
+
+      this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
+    }
+    return this.ctx;
+  }
+
+  private buildNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * 0.25);
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  public async resume(): Promise<AudioContextState | 'unsupported'> {
+    const ctx = this.ensureContext();
+    if (!ctx) return 'unsupported';
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Ignore gesture-blocked resume until next user interaction
+      }
+    }
+    return ctx.state;
+  }
+
+  public getState() {
+    return {
+      ready: true,
+      contextState: this.ctx?.state ?? 'suspended',
+      playing: this.playing,
+      muted: this.muted,
+      bpm: this.bpm,
+      beatsPerBar: this.beatsPerBar,
+      positionBeats: this.positionBeats,
+    };
+  }
+
+  public onStateChanged(cb: (state: { playing: boolean; bpm: number; positionBeats: number }) => void): () => void {
+    this.stateListeners.add(cb);
+    return () => this.stateListeners.delete(cb);
+  }
+
+  private emitState(): void {
+    const snap = { playing: this.playing, bpm: this.bpm, positionBeats: this.positionBeats };
+    for (const cb of this.stateListeners) {
+      try {
+        cb(snap);
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
+  public async play(): Promise<{ success: boolean; state: string }> {
+    const ctx = this.ensureContext();
+    if (!ctx) return { success: false, state: 'unsupported' };
+    await this.resume();
+    if (this.playing) return { success: true, state: ctx.state };
+    this.playing = true;
+    this.nextStepTime = ctx.currentTime + 0.02;
+    this.scheduler();
+    this.timerId = setInterval(() => this.scheduler(), 25);
+    this.emitState();
+    return { success: true, state: ctx.state };
+  }
+
+  public pause(): { success: boolean } {
+    this.playing = false;
+    if (this.timerId !== null) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
+    this.emitState();
+    return { success: true };
+  }
+
+  public stop(): { success: boolean } {
+    this.pause();
+    this.positionBeats = 0;
+    this.currentStep = 0;
+    this.lastPeakL = 0;
+    this.lastPeakR = 0;
+    this.emitState();
+    return { success: true };
+  }
+
+  public seek(beats: number): { success: boolean; positionBeats: number } {
+    if (Number.isFinite(beats) && beats >= 0) {
+      this.positionBeats = beats;
+      this.currentStep = Math.floor(beats * 4) % 16;
+    }
+    this.emitState();
+    return { success: true, positionBeats: this.positionBeats };
+  }
+
+  public setTempo(nextBpm: number): { success: boolean; bpm: number } {
+    if (Number.isFinite(nextBpm) && nextBpm >= 20 && nextBpm <= 300) {
+      this.bpm = nextBpm;
+      this.emitState();
+    }
+    return { success: true, bpm: this.bpm };
+  }
+
+  public setTimeSignature(beatsPerBar: number): { success: boolean } {
+    if (Number.isInteger(beatsPerBar) && beatsPerBar >= 1 && beatsPerBar <= 16) {
+      this.beatsPerBar = beatsPerBar;
+    }
+    return { success: true };
+  }
+
+  public setMuted(muted: boolean): { success: boolean; muted: boolean } {
+    this.muted = muted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setValueAtTime(muted ? 0 : 0.85, this.ctx.currentTime);
+    }
+    if (muted) {
+      this.lastPeakL = 0;
+      this.lastPeakR = 0;
+    }
+    return { success: true, muted: this.muted };
+  }
+
+  public setMasterPan(pan: number): { success: boolean; pan: number } {
+    if (Number.isFinite(pan)) {
+      this.masterPanValue = Math.min(1, Math.max(-1, pan));
+      if (this.masterPan && this.ctx) {
+        this.masterPan.pan.setValueAtTime(this.masterPanValue, this.ctx.currentTime);
+      }
+    }
+    return { success: true, pan: this.masterPanValue };
+  }
+
+  public getMasterPan(): number {
+    return this.masterPanValue;
+  }
+
+  private getOrCreateTrack(trackId: string): TrackControlState {
+    let t = this.tracks.get(trackId);
+    if (!t) {
+      t = { volume: 1, pan: 0, muted: false, solo: false };
+      this.tracks.set(trackId, t);
+    }
+    return t;
+  }
+
+  public setTrackVolume(trackId: string, volume: number): { success: boolean } {
+    const t = this.getOrCreateTrack(trackId);
+    t.volume = Number.isFinite(volume) ? Math.min(2, Math.max(0, volume)) : t.volume;
+    return { success: true };
+  }
+
+  public setTrackPan(trackId: string, pan: number): { success: boolean } {
+    const t = this.getOrCreateTrack(trackId);
+    t.pan = Number.isFinite(pan) ? Math.min(1, Math.max(-1, pan)) : t.pan;
+    return { success: true };
+  }
+
+  public setTrackMute(trackId: string, muted: boolean): { success: boolean } {
+    const t = this.getOrCreateTrack(trackId);
+    t.muted = Boolean(muted);
+    return { success: true };
+  }
+
+  public setTrackSolo(trackId: string, solo: boolean): { success: boolean } {
+    const t = this.getOrCreateTrack(trackId);
+    t.solo = Boolean(solo);
+    return { success: true };
+  }
+
+  private scheduler(): void {
+    const ctx = this.ctx;
+    if (!this.playing || !ctx || !this.masterGain) return;
+    const lookaheadSec = 0.1;
+    const stepSec = 60 / this.bpm / 4; // 16th note
+    while (this.nextStepTime < ctx.currentTime + lookaheadSec) {
+      this.triggerStep(this.currentStep, this.nextStepTime);
+      this.nextStepTime += stepSec;
+      this.currentStep = (this.currentStep + 1) % 16;
+      this.positionBeats += 0.25;
+    }
+  }
+
+  private triggerStep(step: number, when: number): void {
+    // Default synthesized 4/4 groove: kick (0,4,8,12), snare (4,12), hat (every 2 steps)
+    if (step % 4 === 0) this.triggerKick(when);
+    if (step === 4 || step === 12) this.triggerSnare(when);
+    if (step % 2 === 0) this.triggerHat(when);
+  }
+
+  private triggerKick(when: number): void {
+    const ctx = this.ctx;
+    const out = this.voiceBus ?? this.masterGain;
+    if (!ctx || !out) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(140, when);
+    osc.frequency.exponentialRampToValueAtTime(42, when + 0.12);
+    gain.gain.setValueAtTime(0.9, when);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.18);
+    osc.connect(gain);
+    gain.connect(out);
+    osc.start(when);
+    osc.stop(when + 0.2);
+  }
+
+  private triggerSnare(when: number): void {
+    const ctx = this.ctx;
+    const out = this.voiceBus ?? this.masterGain;
+    if (!ctx || !out || !this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1800, when);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.45, when);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(when);
+    src.stop(when + 0.14);
+  }
+
+  private triggerHat(when: number): void {
+    const ctx = this.ctx;
+    const out = this.voiceBus ?? this.masterGain;
+    if (!ctx || !out || !this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(7500, when);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.18, when);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(when);
+    src.stop(when + 0.05);
+  }
+
+  public getLevels(): StereoLevels {
+    if (!this.analyserL || !this.analyserR || !this.playing || this.muted) {
+      return { left: 0, right: 0, peakLeft: 0, peakRight: 0 };
+    }
+    this.analyserL.getFloatTimeDomainData(this.bufL);
+    this.analyserR.getFloatTimeDomainData(this.bufR);
+    let sumL = 0;
+    let sumR = 0;
+    let peakL = 0;
+    let peakR = 0;
+    for (let i = 0; i < this.bufL.length; i += 1) {
+      const aL = Math.abs(this.bufL[i]);
+      const aR = Math.abs(this.bufR[i]);
+      sumL += aL * aL;
+      sumR += aR * aR;
+      if (aL > peakL) peakL = aL;
+      if (aR > peakR) peakR = aR;
+    }
+    const rmsL = Math.sqrt(sumL / this.bufL.length);
+    const rmsR = Math.sqrt(sumR / this.bufR.length);
+    this.lastPeakL = Math.max(peakL, this.lastPeakL * 0.9);
+    this.lastPeakR = Math.max(peakR, this.lastPeakR * 0.9);
+    return {
+      left: rmsL,
+      right: rmsR,
+      peakLeft: this.lastPeakL,
+      peakRight: this.lastPeakR,
+    };
+  }
+}
+
+let singleton: BrowserAudioEngine | null = null;
+
+export function getBrowserAudioEngine(): BrowserAudioEngine {
+  if (!singleton) {
+    singleton = new BrowserAudioEngine();
+    if (typeof window !== 'undefined') {
+      (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {
+        play: () => singleton!.play(),
+        pause: () => singleton!.pause(),
+        stop: () => singleton!.stop(),
+        setMuted: (m: boolean) => singleton!.setMuted(m),
+        setMasterPan: (pan: number) => singleton!.setMasterPan(pan),
+        getMasterPan: () => singleton!.getMasterPan(),
+        setTempo: (bpm: number) => singleton!.setTempo(bpm),
+        getState: () => singleton!.getState(),
+        getLevels: () => singleton!.getLevels(),
+      };
+    }
+  }
+  return singleton;
+}

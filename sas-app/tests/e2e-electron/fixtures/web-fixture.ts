@@ -1,0 +1,127 @@
+/**
+ * Dual-target Playwright fixture for Web Lab (/studio/).
+ *
+ * Mirrors tests/e2e-electron/fixtures/electron-fixture.ts exports (test, expect,
+ * waitAndClick, waitForText) so shared UI/workflow specs can run unchanged
+ * against a deployed or locally served Web Lab build.
+ *
+ * Environment variables:
+ *   WEB_LAB_URL               Target URL (default: http://127.0.0.1:12865/studio/)
+ *   WEB_LAB_CLERK_TEST_TOKEN  Optional bearer token for authenticated cloud runs.
+ *                             Never hardcoded and never logged.
+ */
+
+import { test as base, expect, type BrowserContext, type Page } from '@playwright/test';
+
+export { expect };
+
+export const DEFAULT_WEB_LAB_URL = 'http://127.0.0.1:12865/studio/';
+
+export interface WebLabDiagnostics {
+  pageErrors: string[];
+  consoleErrors: string[];
+  httpErrors: Array<{ url: string; status: number }>;
+}
+
+interface WebFixtures {
+  webContext: BrowserContext;
+  page: Page;
+  diagnostics: WebLabDiagnostics;
+  webLabUrl: string;
+}
+
+function getTargetUrl(): string {
+  return (process.env.WEB_LAB_URL || DEFAULT_WEB_LAB_URL).trim();
+}
+
+function getTargetOrigin(targetUrl: string): string {
+  return new URL(targetUrl).origin;
+}
+
+export const test = base.extend<WebFixtures>({
+  webLabUrl: async ({}, use) => {
+    await use(getTargetUrl());
+  },
+
+  webContext: async ({ browser, webLabUrl }, use) => {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      serviceWorkers: 'block',
+    });
+
+    // Optional authenticated cloud run token (never hardcoded, never logged)
+    const testToken = process.env.WEB_LAB_CLERK_TEST_TOKEN?.trim();
+    if (testToken) {
+      const origin = getTargetOrigin(webLabUrl);
+      await context.route(`${origin}/v1/**`, async (route) => {
+        const headers = {
+          ...route.request().headers(),
+          authorization: `Bearer ${testToken}`,
+        };
+        await route.continue({ headers });
+      });
+    }
+
+    await use(context);
+    await context.close();
+  },
+
+  diagnostics: async ({}, use) => {
+    await use({ pageErrors: [], consoleErrors: [], httpErrors: [] });
+  },
+
+  page: async ({ webContext, webLabUrl, diagnostics }, use) => {
+    const origin = getTargetOrigin(webLabUrl);
+    const page = await webContext.newPage();
+
+    page.on('pageerror', (err) => {
+      diagnostics.pageErrors.push(err.message || String(err));
+    });
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        diagnostics.consoleErrors.push(msg.text());
+      }
+    });
+    page.on('response', (res) => {
+      if (res.url().startsWith(origin) && res.status() >= 400) {
+        diagnostics.httpErrors.push({ url: res.url(), status: res.status() });
+      }
+    });
+
+    await page.goto(webLabUrl, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => {
+        const txt = (document.body?.innerText || '').toUpperCase();
+        return txt.includes('SCENES') && txt.includes('DRUMS') && txt.includes('LOOPS');
+      },
+      { timeout: 30000 },
+    );
+
+    await use(page);
+
+    // Strict zero-error assertions after every spec
+    expect(diagnostics.pageErrors, `Unexpected pageerror(s): ${diagnostics.pageErrors.join(' | ')}`).toEqual([]);
+    expect(diagnostics.httpErrors, `Unexpected HTTP >=400 response(s): ${JSON.stringify(diagnostics.httpErrors)}`).toEqual([]);
+    expect(diagnostics.consoleErrors, `Unexpected console.error(s): ${diagnostics.consoleErrors.join(' | ')}`).toEqual([]);
+
+    await page.close();
+  },
+});
+
+export async function waitAndClick(
+  page: Page,
+  selector: string,
+  options: { timeout?: number } = {},
+): Promise<void> {
+  const element = page.locator(selector);
+  await element.waitFor({ state: 'visible', timeout: options.timeout ?? 30000 });
+  await element.click();
+}
+
+export async function waitForText(
+  page: Page,
+  text: string | RegExp,
+  options: { timeout?: number } = {},
+): Promise<void> {
+  await page.getByText(text).waitFor({ state: 'visible', timeout: options.timeout ?? 30000 });
+}

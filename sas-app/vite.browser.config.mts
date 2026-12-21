@@ -1,0 +1,67 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@': resolve(__dirname, './src'),
+      '@main': resolve(__dirname, './src/main'),
+      '@renderer': resolve(__dirname, './src/renderer'),
+      '@shared': resolve(__dirname, './src/shared'),
+      '@signalsandsorcery/plugin-sdk': resolve(__dirname, '../sas-plugin-sdk/src/index.ts'),
+      '@signalsandsorcery/arranger-ui': resolve(__dirname, '../sas-arranger/packages/ui/src/index.ts'),
+      '@signalsandsorcery/arranger-contract': resolve(__dirname, '../sas-arranger/packages/contract/src/index.ts'),
+      '@signalsandsorcery/chat-plugin': resolve(__dirname, '../sas-chat-plugin/src/index.ts'),
+      '@signalsandsorcery/animate': resolve(__dirname, '../sas-animate-plugin/index.ts'),
+      '@signalsandsorcery/arp-generator': resolve(__dirname, '../sas-arpeggiator-plugin/index.ts'),
+      '@signalsandsorcery/bass-generator': resolve(__dirname, '../sas-bass-plugin/index.ts'),
+      '@signalsandsorcery/drum-generator': resolve(__dirname, '../sas-drum-plugin/index.ts'),
+      '@signalsandsorcery/ensemble-generator': resolve(__dirname, '../sas-ensemble-plugin/index.ts'),
+      '@signalsandsorcery/freesound': resolve(__dirname, '../sas-freesound-plugin/index.ts'),
+      '@signalsandsorcery/instrument-generator': resolve(__dirname, '../sas-instrument-plugin/index.ts'),
+      '@signalsandsorcery/loops': resolve(__dirname, '../sas-loops-plugin/index.ts'),
+      '@signalsandsorcery/mix-assets': resolve(__dirname, '../sas-mix-assets/index.ts'),
+      '@signalsandsorcery/pad-generator': resolve(__dirname, '../sas-pad-plugin/index.ts'),
+      '@signalsandsorcery/recorder': resolve(__dirname, '../sas-recorder/index.ts'),
+      '@signalsandsorcery/stems': resolve(__dirname, '../sas-stems-plugin/index.ts'),
+      '@signalsandsorcery/synth-generator': resolve(__dirname, '../sas-synth-plugin/index.ts'),
+      '@signalsandsorcery/text2voice-generator': resolve(__dirname, '../sas-text2voice-plugin/index.ts'),
+      'node:child_process': resolve(__dirname, './src/renderer/polyfills/child-process.ts'),
+      'child_process': resolve(__dirname, './src/renderer/polyfills/child-process.ts'),
+      'fs/promises': resolve(__dirname, './src/renderer/polyfills/fs-promises.ts'),
+      'path': 'path-browserify',
+      'fs': resolve(__dirname, './src/renderer/polyfills/fs.ts'),
+      'os': resolve(__dirname, './src/renderer/polyfills/os.ts'),
+      'crypto': 'crypto-browserify',
+      'stream': 'stream-browserify',
+      'buffer': 'buffer',
+    },
+    dedupe: ['react', 'react-dom'],
+  },
+  optimizeDeps: {
+    exclude: ['electron', 'fs', 'path', 'crypto', 'os', 'util', 'stream', 'buffer', 'child_process'],
+  },
+  define: {
+    'process.env.VITE_ENABLE_LOOP_WORKSTATION': JSON.stringify('false'),
+    'process.env.VITE_ENABLE_TEST_SERVER': JSON.stringify('false'),
+    'process.env': {},
+    'global': 'globalThis',
+  },
+  base: process.env.STUDIO_BASE || '/studio/',
+  root: '.',
+  publicDir: 'public',
+  build: {
+    outDir: 'dist/browser',
+    emptyOutDir: true,
+    chunkSizeWarningLimit: 2000,
+    rollupOptions: {
+      input: resolve(__dirname, 'index.html'),
+    },
+  },
+});
