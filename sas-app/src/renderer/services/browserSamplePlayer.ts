@@ -1,6 +1,15 @@
 // Browser-mode Web Audio sample decoder cache & velocity/pitch player.
 // Keeps AudioBuffer memory bounded (mobile Safari safe) and guarantees clean node teardown.
 
+import {
+  DEFAULT_MAX_SAMPLE_PACK_BYTES,
+  isSafeSamplePackId,
+} from '../../shared/audio/webSamplePackManifest';
+import {
+  type BrowserSamplePackCache,
+  getBrowserSamplePackCache,
+} from './browserSamplePackCache';
+
 export interface SampleActiveSource {
   stop?: (when?: number) => void;
   disconnect?: () => void;
@@ -219,4 +228,143 @@ export function getBrowserSampleBufferCache(): BrowserSampleBufferCache {
     singletonCache = new BrowserSampleBufferCache();
   }
   return singletonCache;
+}
+
+export interface LoadLocalSampleOptions {
+  /** AudioContext used to decode audio bytes. */
+  ctx?: AudioContext | null;
+  /** Optional custom decoded AudioBuffer cache (defaults to singleton). */
+  bufferCache?: BrowserSampleBufferCache;
+  /** Optional custom raw byte persistence cache (defaults to singleton). */
+  packCache?: BrowserSamplePackCache;
+  /** Maximum accepted file size in bytes (defaults to 15 MiB). */
+  maxBytes?: number;
+}
+
+export type LoadLocalSampleErrorCode =
+  | 'INVALID_KEY'
+  | 'OVERSIZED'
+  | 'EMPTY_FILE'
+  | 'NO_AUDIO_CONTEXT'
+  | 'DECODE_FAILED';
+
+export type LoadLocalSampleResult =
+  | {
+      ok: true;
+      key: string;
+      buffer: AudioBuffer;
+      byteSize: number;
+      stored: 'opfs' | 'cache' | 'memory' | 'rejected';
+    }
+  | {
+      ok: false;
+      code: LoadLocalSampleErrorCode;
+      error: string;
+    };
+
+function isBlobLike(value: unknown): value is { size: number; arrayBuffer: () => Promise<ArrayBuffer> } {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    typeof (value as { arrayBuffer?: unknown }).arrayBuffer === 'function' &&
+    typeof (value as { size?: unknown }).size === 'number'
+  );
+}
+
+function isLoadOptionsObject(value: unknown): value is LoadLocalSampleOptions {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    ('ctx' in (value as object) ||
+      'bufferCache' in (value as object) ||
+      'packCache' in (value as object) ||
+      'maxBytes' in (value as object))
+  );
+}
+
+export async function loadLocalSampleIntoEngine(
+  key: string,
+  fileOrBytes: Blob | Uint8Array | ArrayBuffer,
+  ctxOrOptions?: AudioContext | LoadLocalSampleOptions | null,
+): Promise<LoadLocalSampleResult> {
+  if (!isSafeSamplePackId(key)) {
+    return {
+      ok: false,
+      code: 'INVALID_KEY',
+      error: 'Invalid sample key',
+    };
+  }
+
+  const opts: LoadLocalSampleOptions = isLoadOptionsObject(ctxOrOptions)
+    ? ctxOrOptions
+    : { ctx: ctxOrOptions ?? null };
+  const maxBytes =
+    typeof opts.maxBytes === 'number' && Number.isFinite(opts.maxBytes) && opts.maxBytes > 0
+      ? Math.floor(opts.maxBytes)
+      : DEFAULT_MAX_SAMPLE_PACK_BYTES;
+
+  let bytes: Uint8Array;
+  if (isBlobLike(fileOrBytes)) {
+    if (fileOrBytes.size <= 0) {
+      return { ok: false, code: 'EMPTY_FILE', error: 'Sample file is empty' };
+    }
+    if (fileOrBytes.size > maxBytes) {
+      return {
+        ok: false,
+        code: 'OVERSIZED',
+        error: `Sample file (${fileOrBytes.size} bytes) exceeds maxBytes (${maxBytes})`,
+      };
+    }
+    bytes = new Uint8Array(await fileOrBytes.arrayBuffer());
+  } else if (fileOrBytes instanceof Uint8Array) {
+    bytes = fileOrBytes;
+  } else if (fileOrBytes instanceof ArrayBuffer) {
+    bytes = new Uint8Array(fileOrBytes);
+  } else {
+    return { ok: false, code: 'EMPTY_FILE', error: 'Unsupported sample input' };
+  }
+
+  if (bytes.byteLength <= 0) {
+    return { ok: false, code: 'EMPTY_FILE', error: 'Sample data is empty' };
+  }
+  if (bytes.byteLength > maxBytes) {
+    return {
+      ok: false,
+      code: 'OVERSIZED',
+      error: `Sample data (${bytes.byteLength} bytes) exceeds maxBytes (${maxBytes})`,
+    };
+  }
+
+  const ctx = opts.ctx ?? null;
+  if (!ctx || typeof ctx.decodeAudioData !== 'function') {
+    return {
+      ok: false,
+      code: 'NO_AUDIO_CONTEXT',
+      error: 'AudioContext is unavailable for decoding',
+    };
+  }
+
+  const bufferCache = opts.bufferCache ?? getBrowserSampleBufferCache();
+  const packCache = opts.packCache ?? getBrowserSamplePackCache();
+
+  const decoded = await bufferCache.decode(ctx, key, bytes);
+  if (!decoded) {
+    return {
+      ok: false,
+      code: 'DECODE_FAILED',
+      error: 'Unable to decode sample audio data',
+    };
+  }
+
+  // Persist raw bytes locally ($0 server cost) only after successful decode
+  const persistKey = key.startsWith('local-') ? key : `local-${key}`;
+  const { stored } = await packCache.put(persistKey, bytes);
+
+  return {
+    ok: true,
+    key,
+    buffer: decoded,
+    byteSize: bytes.byteLength,
+    stored,
+  };
 }

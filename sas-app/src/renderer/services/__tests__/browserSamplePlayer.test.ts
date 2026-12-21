@@ -1,10 +1,13 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import {
   BrowserSampleBufferCache,
+  loadLocalSampleIntoEngine,
   MAX_PLAYBACK_RATE,
   MIN_PLAYBACK_RATE,
   playSample,
 } from '../browserSamplePlayer';
+import { BrowserSamplePackCache } from '../browserSamplePackCache';
+import { DEFAULT_MAX_SAMPLE_PACK_BYTES } from '../../../shared/audio/webSamplePackManifest';
 
 function createMockCtx() {
   const sources: Array<{
@@ -185,5 +188,93 @@ describe('browserSamplePlayer', () => {
     expect(playSample(ctx, out, mockBuffer, { when: -1 })).toBe(0);
     expect(playSample(ctx, out, mockBuffer, { when: Number.NaN })).toBe(0);
     expect(sources).toHaveLength(0);
+  });
+
+  it('loadLocalSampleIntoEngine decodes valid bytes into buffer cache and persists raw bytes', async () => {
+    const { ctx, mockBuffer } = createMockCtx();
+    const bufferCache = new BrowserSampleBufferCache();
+    const packCache = new BrowserSamplePackCache();
+    const bytes = new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]);
+
+    const res = await loadLocalSampleIntoEngine('kick-user', bytes, {
+      ctx,
+      bufferCache,
+      packCache,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.key).toBe('kick-user');
+      expect(res.buffer).toBe(mockBuffer);
+      expect(res.byteSize).toBe(bytes.byteLength);
+      expect(res.stored).toBe('memory');
+    }
+    expect(bufferCache.get('kick-user')).toBe(mockBuffer);
+    const persisted = await packCache.get('local-kick-user');
+    expect(persisted).not.toBeNull();
+    expect(Array.from(persisted!)).toEqual(Array.from(bytes));
+  });
+
+  it('loadLocalSampleIntoEngine rejects oversized files/bytes before decoding or persisting', async () => {
+    const { ctx, decodeAudioData } = createMockCtx();
+    const bufferCache = new BrowserSampleBufferCache();
+    const packCache = new BrowserSamplePackCache();
+
+    const oversizedBlob = {
+      size: DEFAULT_MAX_SAMPLE_PACK_BYTES + 1,
+      arrayBuffer: jest.fn(async () => new ArrayBuffer(8)),
+    } as unknown as Blob;
+
+    const blobRes = await loadLocalSampleIntoEngine('huge-kick', oversizedBlob, {
+      ctx,
+      bufferCache,
+      packCache,
+    });
+    expect(blobRes.ok).toBe(false);
+    if (!blobRes.ok) {
+      expect(blobRes.code).toBe('OVERSIZED');
+    }
+    expect(decodeAudioData).not.toHaveBeenCalled();
+    expect(await packCache.get('local-huge-kick')).toBeNull();
+
+    const bytesRes = await loadLocalSampleIntoEngine('over-cap', new Uint8Array(64), {
+      ctx,
+      bufferCache,
+      packCache,
+      maxBytes: 32,
+    });
+    expect(bytesRes.ok).toBe(false);
+    if (!bytesRes.ok) {
+      expect(bytesRes.code).toBe('OVERSIZED');
+    }
+  });
+
+  it('loadLocalSampleIntoEngine rejects unsafe keys and handles decode errors safely', async () => {
+    const { ctx, decodeAudioData } = createMockCtx();
+    const bufferCache = new BrowserSampleBufferCache();
+    const packCache = new BrowserSamplePackCache();
+
+    const badKeyRes = await loadLocalSampleIntoEngine('../evil/key', new Uint8Array([1, 2]), {
+      ctx,
+      bufferCache,
+      packCache,
+    });
+    expect(badKeyRes.ok).toBe(false);
+    if (!badKeyRes.ok) {
+      expect(badKeyRes.code).toBe('INVALID_KEY');
+    }
+    expect(decodeAudioData).not.toHaveBeenCalled();
+
+    decodeAudioData.mockRejectedValueOnce(new Error('invalid wav'));
+    const decodeRes = await loadLocalSampleIntoEngine('corrupt-snare', new Uint8Array([9, 8, 7]), {
+      ctx,
+      bufferCache,
+      packCache,
+    });
+    expect(decodeRes.ok).toBe(false);
+    if (!decodeRes.ok) {
+      expect(decodeRes.code).toBe('DECODE_FAILED');
+    }
+    expect(bufferCache.has('corrupt-snare')).toBe(false);
+    expect(await packCache.get('local-corrupt-snare')).toBeNull();
   });
 });
