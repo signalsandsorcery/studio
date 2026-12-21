@@ -476,8 +476,62 @@ function createBrowserElectronAPI() {
         writeActiveProjectId(id);
         return { success: true, kind: 'core', projectId: id, projectName: rec.name };
       },
-      saveProject: async () => ({ success: true }),
-      saveProjectAs: async () => ({ success: false, canceled: true }),
+      saveProject: async () => {
+        const activeId = readActiveProjectId() ?? 'browser-preview';
+        const active = readLocalProjects().find((p) => p.id === activeId);
+        const now = new Date().toISOString();
+        if (active) {
+          writeLocalProjects(
+            readLocalProjects().map((p) => (p.id === activeId ? { ...p, updatedAt: now } : p)),
+          );
+        }
+        return { success: true, projectId: activeId, projectName: active?.name ?? 'Untitled Studio Project' };
+      },
+      saveProjectAs: async (projectId?: string) => {
+        const targetId = projectId || readActiveProjectId() || 'browser-preview';
+        const existing = readLocalProjects();
+        const current = existing.find((p) => p.id === targetId);
+        const defaultName = current?.name ?? 'Untitled Studio Project';
+        const entered = typeof window !== 'undefined' && typeof window.prompt === 'function'
+          ? window.prompt('Save project as:', defaultName)
+          : defaultName;
+        if (entered === null) {
+          return { success: false, canceled: true };
+        }
+        const projectName = entered.trim() || defaultName;
+        const id = `web-${Date.now()}`;
+        const rec: BrowserProjectRecord = {
+          id,
+          name: projectName,
+          kind: 'core',
+          updatedAt: new Date().toISOString(),
+        };
+        writeLocalProjects([rec, ...existing]);
+        writeActiveProjectId(id);
+        const st = audioEngine.getState();
+        const zip = buildSasplayZip({
+          projectId: id,
+          projectName,
+          bpm: st.bpm,
+          beatsPerBar: st.beatsPerBar,
+        });
+        if (zip.blobUrl && typeof document !== 'undefined') {
+          const a = document.createElement('a');
+          a.href = zip.blobUrl;
+          a.download = zip.fileName;
+          a.rel = 'noopener';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+        return {
+          success: true,
+          kind: 'core',
+          projectId: id,
+          projectName,
+          filePath: zip.fileName,
+        };
+      },
       removeProject: async (projectId?: string) => {
         if (projectId) {
           writeLocalProjects(readLocalProjects().filter((p) => p.id !== projectId));
@@ -520,7 +574,7 @@ function createBrowserElectronAPI() {
         );
         return { packs };
       },
-      getInstalledInfo: async () => ({ installed: [], version: null }),
+      getInstalledInfo: async () => ({ installed: ['browser-web'], version: 'browser-web-1.0.0' }),
       onProgress: () => noopUnsub,
       startDownload: async () => ({ success: false, unsupported: true }),
     },
@@ -603,14 +657,10 @@ function createBrowserElectronAPI() {
     pluginHost: {
       invoke: async (_pluginId?: string, method?: string) => {
         if (method === 'getUserSampleRoots' || method === 'listAudioFiles') return [];
-        if (
-          method === 'getSamplePackRoot' ||
-          method === 'getSamplePackInstalledVersion' ||
-          method === 'getSamplePackInfo'
-        ) {
-          return null;
-        }
-        if (method === 'isSamplePackCurrent') return false;
+        if (method === 'getSamplePackRoot') return 'opfs://browser-packs';
+        if (method === 'getSamplePackInstalledVersion') return 'browser-web-1.0.0';
+        if (method === 'getSamplePackInfo') return null;
+        if (method === 'isSamplePackCurrent') return true;
         if (method === 'settings.getAll') return {};
         if (method && /list|getAll|roots/i.test(method)) return [];
         return null;
@@ -746,8 +796,8 @@ function createBrowserElectronAPI() {
       cancelDownload: async () => ({ success: true }),
       checkInstallation: async () => ({ installed: true }),
       getAvailablePacks: async () => ({ success: true, packs: [] }),
-      getPackInstallInfo: async () => ({ installed: false }),
-      isPackInstalled: async () => ({ installed: false }),
+      getPackInstallInfo: async () => ({ installed: true, version: 'browser-web-1.0.0' }),
+      isPackInstalled: async () => ({ installed: true }),
       onProgress: () => noopUnsub,
       startDownload: async () => ({ success: false, unsupported: true, error: 'Sample pack downloads are available in the desktop app.' }),
     },
