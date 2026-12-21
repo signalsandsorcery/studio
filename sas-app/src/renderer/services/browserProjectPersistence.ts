@@ -191,6 +191,46 @@ export function saveSceneContractPrompt(
   return updateScene(projectId, sceneId, (s) => ({ ...s, contractPrompt }), storage);
 }
 
+export function saveSceneChordProgression(
+  projectId: string,
+  sceneId: string,
+  chordProgression: {
+    key?: { tonic?: string; mode?: string };
+    chords?: unknown[];
+  },
+  storage?: StorageLike,
+): PersistResult {
+  const rawKey = chordProgression?.key;
+  const key =
+    rawKey && typeof rawKey.tonic === 'string' && rawKey.tonic.trim() && typeof rawKey.mode === 'string' && rawKey.mode.trim()
+      ? { tonic: rawKey.tonic.trim(), mode: rawKey.mode.trim() }
+      : undefined;
+  const rawChords = Array.isArray(chordProgression?.chords) ? chordProgression.chords : [];
+  const chords = rawChords
+    .map((c) => {
+      if (typeof c === 'string' && c.trim()) return c.trim();
+      if (c && typeof c === 'object') {
+        const obj = c as { root?: unknown; quality?: unknown };
+        if (typeof obj.root === 'string' && obj.root.trim()) {
+          const quality = typeof obj.quality === 'string' && obj.quality.trim() ? obj.quality.trim() : 'maj';
+          return `${obj.root.trim()}:${quality}`;
+        }
+      }
+      return '';
+    })
+    .filter((c) => c.length > 0);
+  return updateScene(
+    projectId,
+    sceneId,
+    (s) => ({
+      ...s,
+      ...(key ? { key } : {}),
+      ...(chords.length > 0 ? { chords } : {}),
+    }),
+    storage,
+  );
+}
+
 export function createSceneInBrowser(
   projectId: string,
   name?: string,

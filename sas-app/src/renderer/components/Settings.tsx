@@ -15,6 +15,7 @@ import { PREVIEW_SETTINGS_SECTION } from '../../shared/preview/preview-limitatio
 import { featureFlags } from '../utils/feature-flags';
 import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 
 interface SettingsProps {
   isOpen: boolean;
@@ -44,6 +45,7 @@ const SAVED_CUE_MS = 2000;
  * quiet "Saved" cue in the footer says so.
  */
 const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) => {
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
   const [logPath, setLogPath] = useState<string>('');
@@ -212,34 +214,38 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
             <TokenUsageDisplay />
           </CollapsibleSection>
 
-          {/* Developer Tools Section */}
-          <CollapsibleSection title="Developer Tools — sas CLI" defaultOpen={false}>
-            <CliIntegrationSection />
-          </CollapsibleSection>
+          {!isBrowserMode && (
+            <>
+              {/* Developer Tools Section */}
+              <CollapsibleSection title="Developer Tools — sas CLI" defaultOpen={false}>
+                <CliIntegrationSection />
+              </CollapsibleSection>
 
-          {/* Diagnostics — S-484: the engine core's diagnostic log + "Save diagnostics bundle…" */}
-          <CollapsibleSection title="Diagnostics" defaultOpen={false}>
-            <DiagnosticsSection />
-          </CollapsibleSection>
+              {/* Diagnostics — S-484: the engine core's diagnostic log + "Save diagnostics bundle…" */}
+              <CollapsibleSection title="Diagnostics" defaultOpen={false}>
+                <DiagnosticsSection />
+              </CollapsibleSection>
 
-          {/* Troubleshooting Section — engine↔UI track-sync recovery */}
-          <CollapsibleSection
-            title="Troubleshooting"
-            defaultOpen={false}
-            forceOpen={initialSection === 'Troubleshooting'}
-          >
-            <TrackSyncPanel />
-          </CollapsibleSection>
+              {/* Troubleshooting Section — engine↔UI track-sync recovery */}
+              <CollapsibleSection
+                title="Troubleshooting"
+                defaultOpen={false}
+                forceOpen={initialSection === 'Troubleshooting'}
+              >
+                <TrackSyncPanel />
+              </CollapsibleSection>
 
-          {/* Audio I/O Section */}
-          <CollapsibleSection title="Audio In / Out" defaultOpen={false} forceOpen={initialSection === 'Audio In / Out'}>
-            <div className="space-y-2">
-              <p className="text-xs text-gray-400 mb-3">
-                Output device and channels, input device (mic/recording), and recording latency
-              </p>
-              <AudioRoutingPanel />
-            </div>
-          </CollapsibleSection>
+              {/* Audio I/O Section */}
+              <CollapsibleSection title="Audio In / Out" defaultOpen={false} forceOpen={initialSection === 'Audio In / Out'}>
+                <div className="space-y-2">
+                  <p className="text-xs text-gray-400 mb-3">
+                    Output device and channels, input device (mic/recording), and recording latency
+                  </p>
+                  <AudioRoutingPanel />
+                </div>
+              </CollapsibleSection>
+            </>
+          )}
 
           {/* General Settings */}
           <CollapsibleSection title="General Settings" defaultOpen={false}>
@@ -263,43 +269,45 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
               </label>
             </div>
 
-            {/* Application Logging */}
-            <div className="border-t border-gray-700 pt-4">
-              <label className="flex items-center justify-between">
-                <div>
-                  <span className="text-sm font-medium text-gray-100">
-                    Enable Application Logs
-                  </span>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Save detailed logs to file for troubleshooting
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={settings.loggingEnabled}
-                  onChange={(e) => handleChange('loggingEnabled', e.target.checked)}
-                  className="h-4 w-4 text-primary focus:ring-primary border-gray-700 rounded"
-                />
-              </label>
-
-              {settings.loggingEnabled && logPath && (
-                <div className="mt-3 p-3 bg-dark-bg border border-gray-700 rounded">
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs font-medium text-gray-300 mb-1">Log File Location:</p>
-                      <p className="text-xs text-gray-400 font-mono break-all">{logPath}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => window.electronAPI.logging.openFolder()}
-                      className="ml-3 px-2 py-1 text-xs font-medium text-white bg-primary border border-transparent rounded hover:bg-primary-dark whitespace-nowrap"
-                    >
-                      Open Folder
-                    </button>
+            {/* Application Logging (desktop file logs only) */}
+            {!isBrowserMode && (
+              <div className="border-t border-gray-700 pt-4">
+                <label className="flex items-center justify-between">
+                  <div>
+                    <span className="text-sm font-medium text-gray-100">
+                      Enable Application Logs
+                    </span>
+                    <p className="text-xs text-gray-400 mt-1">
+                      Save detailed logs to file for troubleshooting
+                    </p>
                   </div>
-                </div>
-              )}
-            </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.loggingEnabled}
+                    onChange={(e) => handleChange('loggingEnabled', e.target.checked)}
+                    className="h-4 w-4 text-primary focus:ring-primary border-gray-700 rounded"
+                  />
+                </label>
+
+                {settings.loggingEnabled && logPath && (
+                  <div className="mt-3 p-3 bg-dark-bg border border-gray-700 rounded">
+                    <div className="flex items-start justify-between">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-gray-300 mb-1">Log File Location:</p>
+                        <p className="text-xs text-gray-400 font-mono break-all">{logPath}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => window.electronAPI.logging.openFolder()}
+                        className="ml-3 px-2 py-1 text-xs font-medium text-white bg-primary border border-transparent rounded hover:bg-primary-dark whitespace-nowrap"
+                      >
+                        Open Folder
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </CollapsibleSection>
 
           {/* Plugin Manager Section */}
@@ -307,49 +315,53 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
             <PluginManagerPanel />
           </CollapsibleSection>
 
-          {/* AI Agent Workflows Section */}
-          <CollapsibleSection title="AI Agent Workflows" defaultOpen={false} forceOpen={initialSection === 'AI Agent Workflows'}>
-            <div className="space-y-3">
-              <p className="text-xs text-gray-400">
-                {APP_DISPLAY_NAME} can be controlled by external AI coding agents like <strong className="text-gray-300">Claude Code</strong>, <strong className="text-gray-300">Cursor</strong>, or any MCP-compatible tool.
-              </p>
-              <div className="p-3 bg-dark-bg border border-gray-700 rounded">
-                <p className="text-xs font-medium text-gray-300 mb-2">How it works:</p>
-                <ol className="text-xs text-gray-400 space-y-1.5 list-decimal list-inside">
-                  <li>The app automatically starts a native MCP server on <span className="font-mono text-gray-300">port 19100</span></li>
-                  <li>A discovery file is written to <span className="font-mono text-gray-300">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span></li>
-                  <li>Your AI agent connects to the SSE endpoint and can execute music production workflows</li>
-                </ol>
-              </div>
-              <div className="p-3 bg-dark-bg border border-gray-700 rounded">
-                <p className="text-xs font-medium text-gray-300 mb-2">Claude Code</p>
-                <p className="text-xs text-gray-400 mb-1">Run this in your terminal (not inside Claude Code):</p>
-                <p className="text-xs font-mono text-gray-300 bg-black/30 p-2 rounded mb-1">
-                  claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse
+          {/* AI Agent Workflows Section (desktop local MCP server only) */}
+          {!isBrowserMode && (
+            <CollapsibleSection title="AI Agent Workflows" defaultOpen={false} forceOpen={initialSection === 'AI Agent Workflows'}>
+              <div className="space-y-3">
+                <p className="text-xs text-gray-400">
+                  {APP_DISPLAY_NAME} can be controlled by external AI coding agents like <strong className="text-gray-300">Claude Code</strong>, <strong className="text-gray-300">Cursor</strong>, or any MCP-compatible tool.
                 </p>
-                <p className="text-xs text-gray-400 mb-3">Then start a new Claude Code session.</p>
-                <p className="text-xs font-medium text-gray-300 mb-2">Other MCP-compatible agents</p>
-                <p className="text-xs text-gray-400 mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
-                <p className="text-xs font-mono text-gray-300 bg-black/30 p-2 rounded mb-1">
-                  http://localhost:19100/sse
+                <div className="p-3 bg-dark-bg border border-gray-700 rounded">
+                  <p className="text-xs font-medium text-gray-300 mb-2">How it works:</p>
+                  <ol className="text-xs text-gray-400 space-y-1.5 list-decimal list-inside">
+                    <li>The app automatically starts a native MCP server on <span className="font-mono text-gray-300">port 19100</span></li>
+                    <li>A discovery file is written to <span className="font-mono text-gray-300">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span></li>
+                    <li>Your AI agent connects to the SSE endpoint and can execute music production workflows</li>
+                  </ol>
+                </div>
+                <div className="p-3 bg-dark-bg border border-gray-700 rounded">
+                  <p className="text-xs font-medium text-gray-300 mb-2">Claude Code</p>
+                  <p className="text-xs text-gray-400 mb-1">Run this in your terminal (not inside Claude Code):</p>
+                  <p className="text-xs font-mono text-gray-300 bg-black/30 p-2 rounded mb-1">
+                    claude mcp add signals-and-sorcery -t sse -- http://localhost:19100/sse
+                  </p>
+                  <p className="text-xs text-gray-400 mb-3">Then start a new Claude Code session.</p>
+                  <p className="text-xs font-medium text-gray-300 mb-2">Other MCP-compatible agents</p>
+                  <p className="text-xs text-gray-400 mb-1">Add this SSE endpoint to your agent{"'"}s MCP server configuration:</p>
+                  <p className="text-xs font-mono text-gray-300 bg-black/30 p-2 rounded mb-1">
+                    http://localhost:19100/sse
+                  </p>
+                  <p className="text-xs text-gray-400">A discovery file is also written to <span className="font-mono text-gray-300">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
+                </div>
+                <p className="text-xs text-gray-400">
+                  Check the <strong className="text-gray-300">AI Agent Bridge</strong> status in the connection panel to see if an agent is connected.
                 </p>
-                <p className="text-xs text-gray-400">A discovery file is also written to <span className="font-mono text-gray-300">{window.electronAPI?.setup?.mcpDiscoveryFileHint ?? '~/.signals-and-sorcery/mcp.json'}</span> if your agent supports auto-discovery.</p>
               </div>
-              <p className="text-xs text-gray-400">
-                Check the <strong className="text-gray-300">AI Agent Bridge</strong> status in the connection panel to see if an agent is connected.
-              </p>
-            </div>
-          </CollapsibleSection>
+            </CollapsibleSection>
+          )}
 
           {/* Sample Library — import / manage / back up user-owned sample packs */}
           <CollapsibleSection title="Sample Library" defaultOpen={false} forceOpen={initialSection === 'Sample Library'}>
             <SampleLibrarySection />
           </CollapsibleSection>
 
-          {/* File Locations Section — read-only paths (Ableton export, samples, presets, app data) */}
-          <CollapsibleSection title="File Locations" defaultOpen={false} forceOpen={initialSection === 'File Locations'}>
-            <FileLocationsSection />
-          </CollapsibleSection>
+          {/* File Locations Section — read-only paths (desktop filesystem only) */}
+          {!isBrowserMode && (
+            <CollapsibleSection title="File Locations" defaultOpen={false} forceOpen={initialSection === 'File Locations'}>
+              <FileLocationsSection />
+            </CollapsibleSection>
+          )}
 
           {/* S-871 P12 (D-671): what the preview does not do yet (the Recorder's notice links here) */}
           <CollapsibleSection

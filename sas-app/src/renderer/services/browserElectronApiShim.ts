@@ -24,6 +24,7 @@ import {
   loadProjectState as loadBrowserProjectState,
   performBrowserSaveProjectAs,
   saveProjectState as saveBrowserProjectState,
+  saveSceneChordProgression as persistSaveSceneChordProgression,
   saveSceneContractPrompt as persistSceneContractPrompt,
   saveSceneExtractionAudit as persistSceneExtractionAudit,
   saveSceneGenre as persistSceneGenre,
@@ -272,8 +273,13 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     const genre = sc.genre ?? (isStarter ? 'Electronic' : null);
     const contractPrompt = sc.contractPrompt ?? (isStarter ? 'Starter groove in C major' : null);
     const chordProgression = {
-      key: { tonic: 'C', mode: 'major' as const },
-      chords: ['C:maj', 'A:min', 'F:maj', 'G:maj'],
+      key: sc.key
+        ? { tonic: sc.key.tonic, mode: sc.key.mode as 'major' | 'minor' }
+        : { tonic: 'C', mode: 'major' as const },
+      chords:
+        Array.isArray(sc.chords) && sc.chords.length > 0
+          ? [...sc.chords]
+          : ['C:maj', 'A:min', 'F:maj', 'G:maj'],
       barsPerChord: 1,
       locked: false,
       seed: 12345,
@@ -897,6 +903,26 @@ function createBrowserElectronAPI() {
         const sid = isLegacy3 ? (genreOrSceneId ?? '') : sceneIdOrProjectId;
         const genre = (isLegacy3 ? maybeGenre : genreOrSceneId) ?? '';
         return persistSceneGenre(pid, sid, genre);
+      },
+      saveSceneChordProgression: async (params: {
+        sceneId?: string;
+        chordProgression?: {
+          key?: { tonic?: string; mode?: string };
+          chords?: unknown[];
+          barsPerChord?: number;
+          locked?: boolean;
+          seed?: number;
+        };
+      }) => {
+        const pid = readActiveProjectId() || 'browser-default';
+        const sid =
+          params?.sceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
+        const res = persistSaveSceneChordProgression(pid, sid, params?.chordProgression ?? {});
+        if (res.success) {
+          const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
+          syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sid });
+        }
+        return res;
       },
       saveSceneContractPrompt: async (
         sceneIdOrProjectId: string,

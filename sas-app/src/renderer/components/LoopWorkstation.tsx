@@ -3914,7 +3914,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   }
                 }}
                 data-testid="contract-description-submit"
-                className={`shrink-0 px-3 py-1.5 sm:py-1 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
+                className={`shrink-0 min-h-[36px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-3 py-1.5 sm:py-1 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
                   contractInputLocked || contractUnavailable || !contractDescription.trim()
                     ? 'bg-sas-panel border-sas-border text-sas-muted cursor-not-allowed'
                     : 'bg-sas-accent border-sas-accent text-sas-bg hover:bg-sas-accent/80'
@@ -3947,7 +3947,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               return (
                 <>
                 <div
-                  className="flex items-center gap-2 p-2 bg-sas-panel-alt rounded-sm border border-sas-border"
+                  className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 p-2 bg-sas-panel-alt rounded-sm border border-sas-border min-w-0"
                   data-testid="scene-bars-selector"
                 >
                   <span className="text-sas-muted text-xs uppercase tracking-wide whitespace-nowrap">

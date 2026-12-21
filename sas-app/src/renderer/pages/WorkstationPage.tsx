@@ -22,6 +22,7 @@ import { composeReveal } from '../services/compose-reveal';
 import { useArcaneBackgrounds } from '../hooks/useArcaneBackgrounds';
 import { useDocumentDirty } from '../hooks/useDocumentDirty';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 
 // Same platform derivation as useKeyboardShortcuts — Windows/Linux users get
 // Ctrl-based tooltip hints, not mac glyphs.
@@ -30,6 +31,7 @@ const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 const SHIFT_MOD = IS_MAC ? '⇧⌘' : 'Ctrl+Shift+';
 
 const WorkstationPage: React.FC = () => {
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialSection, setSettingsInitialSection] = useState<string | undefined>(undefined);
   const [showProjectMenu, setShowProjectMenu] = useState(false);
@@ -554,15 +556,19 @@ const WorkstationPage: React.FC = () => {
                       Empty set-aside edits...
                     </button>
                   )}
-                  <div className="border-t border-sas-border" />
-                  <button
-                    onClick={handleExportProjectToAbleton}
-                    disabled={!boundProject?.projectId}
-                    className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono disabled:text-sas-muted disabled:cursor-not-allowed"
-                    title="Export all scenes to Ableton (audio + MIDI)"
-                  >
-                    Export to Ableton...
-                  </button>
+                  {!isBrowserMode && (
+                    <>
+                      <div className="border-t border-sas-border" />
+                      <button
+                        onClick={handleExportProjectToAbleton}
+                        disabled={!boundProject?.projectId}
+                        className="w-full text-left px-3 py-2 text-xs text-sas-text hover:bg-sas-panel-alt transition-colors font-mono disabled:text-sas-muted disabled:cursor-not-allowed"
+                        title="Export all scenes to Ableton (audio + MIDI)"
+                      >
+                        Export to Ableton...
+                      </button>
+                    </>
+                  )}
                   <div className="border-t border-sas-border" />
                   <button
                     onClick={handleSwitchProject}

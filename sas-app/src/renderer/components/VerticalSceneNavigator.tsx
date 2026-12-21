@@ -666,7 +666,8 @@ export function VerticalSceneNavigator({
                   <button
                     data-testid={`${testIdPrefix}-duplicate-btn`}
                     className="
-                      p-1 rounded text-sas-muted hover:text-sas-accent
+                      min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0
+                      inline-flex items-center justify-center p-1 rounded text-sas-muted hover:text-sas-accent
                       hover:bg-sas-accent/10 transition-colors
                     "
                     onClick={(e) => {
@@ -696,7 +697,8 @@ export function VerticalSceneNavigator({
                   <button
                     data-testid={`${testIdPrefix}-delete-btn`}
                     className="
-                      p-1 rounded text-sas-muted hover:text-sas-danger
+                      min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0
+                      inline-flex items-center justify-center p-1 rounded text-sas-muted hover:text-sas-danger
                       hover:bg-sas-danger/10 transition-colors
                     "
                     onClick={(e) => {
@@ -820,7 +822,7 @@ export function VerticalSceneNavigator({
         <div className="scene-picker-footer">
           <button
             data-testid={`${testIdPrefix}-add-btn`}
-            className="scene-picker-add-btn"
+            className="scene-picker-add-btn min-h-[36px] sm:min-h-0"
             onClick={onSceneCreate}
             title="Create new scene"
           >
