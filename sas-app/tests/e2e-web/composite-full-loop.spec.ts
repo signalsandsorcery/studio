@@ -50,7 +50,8 @@ test('composite-full-loop: create project, play/stop audio, persist across reloa
   expect(run.createdOk).toBe(true);
   expect(run.boundState).toBe('BOUND_CONNECTED');
   expect(run.ctxState).toBe('running');
-  expect(run.maxRms).toBeGreaterThan(0);
+  // Empty project (0 tracks) must stay silent — matches Electron & Steve's 0-track silence fix (578c3e4).
+  expect(run.maxRms).toBe(0);
   expect(run.playingAfterStop).toBe(false);
 
   await page.reload({ waitUntil: 'domcontentloaded' });

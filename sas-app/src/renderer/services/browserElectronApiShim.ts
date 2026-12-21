@@ -103,6 +103,70 @@ async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+interface StudioProjectMeta {
+  id: string;
+  user_id?: string;
+  title?: string;
+  name?: string;
+  current_generation?: number;
+  created_at?: string;
+  updated_at?: string;
+  updatedAt?: string;
+}
+
+interface StudioProjectDetail {
+  meta?: StudioProjectMeta;
+  project?: Record<string, unknown>;
+  scenes?: Record<string, unknown>;
+  mixer_graph?: Record<string, unknown>;
+  // Flat fallbacks for older test mocks
+  id?: string;
+  projectId?: string;
+  name?: string;
+  title?: string;
+}
+
+const remoteProjectGenerations = new Map<string, number>();
+
+function isLocalOnlyProjectId(id: string): boolean {
+  return id.startsWith('browser-') || id.startsWith('web-');
+}
+
+function recordRemoteGeneration(id: string, gen: unknown): void {
+  if (typeof gen === 'number' && Number.isInteger(gen) && gen >= 1) {
+    remoteProjectGenerations.set(id, gen);
+  }
+}
+
+function mapRemoteProjectMeta(raw: StudioProjectMeta): BrowserProjectRecord {
+  recordRemoteGeneration(raw.id, raw.current_generation);
+  return {
+    id: raw.id,
+    name: (raw.title ?? raw.name ?? 'Untitled Studio Project').trim() || 'Untitled Studio Project',
+    kind: 'core',
+    updatedAt: raw.updated_at ?? raw.updatedAt ?? raw.created_at ?? new Date().toISOString(),
+  };
+}
+
+function buildRemoteCommitBody(
+  pid: string,
+  expectedGeneration: number,
+  summary: string,
+  overrideBpm?: number,
+): Record<string, unknown> {
+  const snap = loadBrowserProjectState(pid);
+  const activeProject = readLocalProjects().find((p) => p.id === pid);
+  const title = (activeProject?.name ?? 'Untitled Studio Project').slice(0, 200) || 'Untitled Studio Project';
+  const bpm = typeof overrideBpm === 'number' && Number.isFinite(overrideBpm) ? overrideBpm : snap.bpm;
+  return {
+    expected_generation: expectedGeneration,
+    summary: summary.slice(0, 500),
+    project: { title, bpm },
+    scenes: { active_scene_id: snap.activeSceneId ?? null, scenes: snap.scenes ?? [] },
+    mixer_graph: { master: { eq_cutoff_hz: 20000, delay_mix: 0.0, gain: 1.0 }, tracks: [] },
+  };
+}
+
 function createBrowserStore() {
   return {
     get: async (key: string) => {
@@ -761,9 +825,9 @@ function createBrowserElectronAPI() {
         const hdr = await getAuthHeader();
         if (hdr.Authorization) {
           try {
-            const remote = await studioFetch<{ projects?: BrowserProjectRecord[] }>('/v1/studio/projects');
+            const remote = await studioFetch<{ projects?: StudioProjectMeta[] }>('/v1/studio/projects');
             if (Array.isArray(remote?.projects)) {
-              return { success: true, projects: remote.projects };
+              return { success: true, projects: remote.projects.map(mapRemoteProjectMeta) };
             }
           } catch {
             // Fall through to local preview projects
@@ -772,16 +836,30 @@ function createBrowserElectronAPI() {
         return { success: true, projects: readLocalProjects() };
       },
       newProject: async (payload?: Record<string, unknown>) => {
-        const name = typeof payload?.name === 'string' && payload.name.trim() ? payload.name.trim() : 'Untitled Studio Project';
+        const rawName =
+          typeof payload?.title === 'string' && payload.title.trim()
+            ? payload.title.trim()
+            : typeof payload?.name === 'string' && payload.name.trim()
+              ? payload.name.trim()
+              : 'Untitled Studio Project';
+        const name = rawName.slice(0, 200);
         const hdr = await getAuthHeader();
         if (hdr.Authorization) {
           try {
-            const created = await studioFetch<{ id?: string; projectId?: string; name?: string }>('/v1/studio/projects', {
+            const created = await studioFetch<StudioProjectDetail>('/v1/studio/projects', {
               method: 'POST',
-              body: JSON.stringify({ name, ...(payload ?? {}) }),
+              body: JSON.stringify({ title: name }),
             });
-            const id = created?.projectId ?? created?.id ?? `web-${Date.now()}`;
-            const rec: BrowserProjectRecord = { id, name: created?.name ?? name, kind: 'core', updatedAt: new Date().toISOString() };
+            const meta = created?.meta;
+            const id = meta?.id ?? created?.projectId ?? created?.id ?? `web-${Date.now()}`;
+            if (meta?.current_generation) recordRemoteGeneration(id, meta.current_generation);
+            const resolvedName = (meta?.title ?? created?.title ?? created?.name ?? name).trim() || name;
+            const rec: BrowserProjectRecord = {
+              id,
+              name: resolvedName,
+              kind: 'core',
+              updatedAt: meta?.updated_at ?? new Date().toISOString(),
+            };
             writeLocalProjects([rec, ...readLocalProjects().filter((p) => p.id !== id)]);
             writeActiveProjectId(id);
             const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
@@ -801,13 +879,19 @@ function createBrowserElectronAPI() {
       },
       openProject: async (id: string) => {
         const hdr = await getAuthHeader();
-        if (hdr.Authorization) {
+        if (hdr.Authorization && !isLocalOnlyProjectId(id)) {
           try {
-            await studioFetch(`/v1/studio/projects/${encodeURIComponent(id)}`);
+            const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(id)}`);
+            if (detail?.meta?.current_generation) {
+              recordRemoteGeneration(id, detail.meta.current_generation);
+            }
+            const resolvedName = detail?.meta?.title ?? detail?.title ?? detail?.name;
             writeActiveProjectId(id);
             const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
             if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
-            return { success: true, kind: 'core', projectId: id };
+            return resolvedName
+              ? { success: true, kind: 'core', projectId: id, projectName: resolvedName }
+              : { success: true, kind: 'core', projectId: id };
           } catch {
             // Fall through to local lookup
           }
@@ -1009,13 +1093,24 @@ function createBrowserElectronAPI() {
           recordBrowserUndo('Change tempo', pid, beforeSnap, persistRes.state);
         }
         const hdr = await getAuthHeader();
-        if (!hdr.Authorization) {
+        const expectedGen = remoteProjectGenerations.get(pid);
+        if (!hdr.Authorization || isLocalOnlyProjectId(pid) || !expectedGen) {
           return { success: true, localOnly: true, bpm };
         }
-        return studioFetch(`/v1/studio/projects/${encodeURIComponent(pid)}/commit`, {
-          method: 'POST',
-          body: JSON.stringify({ patch: { bpm } }),
-        }).catch(() => ({ success: true, localOnly: true, bpm }));
+        return studioFetch<{ generation?: number; detail?: StudioProjectDetail }>(
+          `/v1/studio/projects/${encodeURIComponent(pid)}/commit`,
+          {
+            method: 'POST',
+            body: JSON.stringify(buildRemoteCommitBody(pid, expectedGen, `Set tempo to ${bpm} BPM`, bpm)),
+          },
+        )
+          .then((res) => {
+            if (typeof res?.generation === 'number') {
+              recordRemoteGeneration(pid, res.generation);
+            }
+            return { success: true, bpm, generation: res?.generation };
+          })
+          .catch(() => ({ success: true, localOnly: true, bpm }));
       },
       saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => {
         // Canonical preload signature: saveSceneGenre(sceneId, genre).

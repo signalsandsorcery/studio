@@ -12,7 +12,7 @@ test('inspect: project, scene, and track metadata visible in DOM @web', async ({
       electronAPI: {
         binding: {
           newProject: (args: { name: string }) => Promise<{ success?: boolean }>;
-          getState: () => Promise<{ state?: string; boundProject?: { id?: string; name?: string } | null }>;
+          getState: () => Promise<{ state?: string; boundProject?: { projectId?: string; projectName?: string } | null }>;
         };
       };
     }).electronAPI;
@@ -21,7 +21,7 @@ test('inspect: project, scene, and track metadata visible in DOM @web', async ({
     const upper = (document.body?.innerText || '').toUpperCase();
     return {
       boundState: st?.state ?? null,
-      hasProjectId: Boolean(st?.boundProject?.id),
+      hasProjectId: Boolean(st?.boundProject?.projectId),
       hasScenes: upper.includes('SCENES'),
       hasDrums: upper.includes('DRUMS'),
       hasBass: upper.includes('BASS'),

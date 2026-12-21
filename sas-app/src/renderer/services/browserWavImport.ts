@@ -43,6 +43,19 @@ export function computePeaksFromBytes(bytes: Uint8Array, buckets = 32): number[]
   return peaks;
 }
 
+function inferBlobExt(fileName: string): 'wav' | 'qoa' | 'json' {
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.qoa')) return 'qoa';
+  if (lower.endsWith('.json')) return 'json';
+  return 'wav';
+}
+
+function inferContentType(ext: 'wav' | 'qoa' | 'json'): string {
+  if (ext === 'json') return 'application/json';
+  if (ext === 'qoa') return 'application/octet-stream';
+  return 'audio/wav';
+}
+
 export async function importAudioBytes(
   fileName: string,
   bytes: Uint8Array,
@@ -50,45 +63,62 @@ export async function importAudioBytes(
     projectId?: string | null;
     gatewayBase?: string;
     authHeader?: Record<string, string>;
+    kind?: 'stem' | 'export' | 'take' | 'misc';
   },
 ): Promise<ImportedBlobResult> {
   const sha256 = await sha256Hex(bytes);
   const peaks = computePeaksFromBytes(bytes, 32);
   let uploaded = false;
 
-  if (opts?.projectId && opts?.authHeader?.Authorization) {
+  if (opts?.projectId && opts?.authHeader?.Authorization && bytes.length > 0) {
     const base = opts.gatewayBase ?? '';
+    const ext = inferBlobExt(fileName);
+    const contentType = inferContentType(ext);
     try {
       const presignRes = await fetch(
         `${base}/v1/studio/projects/${encodeURIComponent(opts.projectId)}/blobs/presign-put`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...opts.authHeader },
-          body: JSON.stringify({ fileName, sha256, sizeBytes: bytes.length }),
+          body: JSON.stringify({
+            sha256,
+            ext,
+            kind: opts.kind ?? 'misc',
+            byte_size: bytes.length,
+            content_type: contentType,
+          }),
         },
       );
       if (presignRes.ok) {
-        const presign = (await presignRes.json()) as { putUrl?: string; blobId?: string };
-        if (presign.putUrl) {
+        const presign = (await presignRes.json()) as {
+          sha256?: string;
+          key?: string;
+          upload_url?: string;
+          deduplicated?: boolean;
+        };
+        const targetSha = presign.sha256 || sha256;
+        if (presign.deduplicated) {
+          uploaded = true;
+        } else if (presign.upload_url) {
           const rawBuf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
-          const putRes = await fetch(presign.putUrl, {
+          const putRes = await fetch(presign.upload_url, {
             method: 'PUT',
-            headers: { 'Content-Type': 'audio/wav' },
+            headers: { 'Content-Type': contentType },
             body: rawBuf,
           });
           if (putRes.ok) {
             uploaded = true;
-            if (presign.blobId) {
-              await fetch(
-                `${base}/v1/studio/projects/${encodeURIComponent(opts.projectId)}/blobs/${encodeURIComponent(presign.blobId)}/peaks`,
-                {
-                  method: 'PUT',
-                  headers: { 'Content-Type': 'application/json', ...opts.authHeader },
-                  body: JSON.stringify({ peaks }),
-                },
-              ).catch(() => {});
-            }
           }
+        }
+        if (uploaded) {
+          await fetch(
+            `${base}/v1/studio/projects/${encodeURIComponent(opts.projectId)}/blobs/${encodeURIComponent(targetSha)}/peaks`,
+            {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json', ...opts.authHeader },
+              body: JSON.stringify({ peaks }),
+            },
+          ).catch(() => {});
         }
       }
     } catch {
