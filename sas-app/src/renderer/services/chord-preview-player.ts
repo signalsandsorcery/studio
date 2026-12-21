@@ -26,6 +26,7 @@
 
 import { chordSymbolToMidi, midiToPlaybackRate } from './chord-to-pitches';
 import { isBrowserShimActive } from './browserModeAuth';
+import { observePreview, recordDiagnostic } from './browserDiagnostics';
 import { playWebSynthChord, type WebSynthActiveSource } from './browserPolySynth';
 import { getWebSynthPresetById } from '../../shared/audio/webSynthPresets';
 import {
@@ -143,6 +144,7 @@ export class ChordPreviewPlayer {
   private sampleBufferPromise: Promise<AudioBuffer | null> | null = null;
   private activeSources: Pick<WebSynthActiveSource, 'stop' | 'disconnect'>[] = [];
   private masterGain: GainNode | null = null;
+  private detachProbe?: () => void;
   private generation = 0;
   private advanceTimers: ReturnType<typeof setTimeout>[] = [];
   private listeners = new Set<ChordPreviewListener>();
@@ -233,6 +235,10 @@ export class ChordPreviewPlayer {
     masterGain.gain.value = dbToLinear(MASTER_GAIN_DB);
     masterGain.connect(context.destination);
     this.masterGain = masterGain;
+    if (preset) {
+      recordDiagnostic('preview_start', bpm);
+      this.detachProbe = observePreview(masterGain);
+    }
 
     for (let i = 0; i < slices.length; i++) {
       const slice = slices[i];
@@ -310,6 +316,11 @@ export class ChordPreviewPlayer {
       }
     }
     this.activeSources = [];
+    if (this.detachProbe) {
+      this.detachProbe();
+      this.detachProbe = undefined;
+      recordDiagnostic('preview_stop');
+    }
     this.masterGain?.disconnect();
     this.masterGain = null;
     if (this.playing) {

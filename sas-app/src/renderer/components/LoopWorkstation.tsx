@@ -1,4 +1,5 @@
 import { coreContractViewFields } from '../../music-engine/services/core-scene-contract-view';
+import { recordDiagnostic } from '../services/browserDiagnostics';
 import type { CoreSceneContractView } from '../../shared/types/core-scene-contract';
 /**
  * Loop Workstation Component
@@ -3336,6 +3337,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
    * then generates appropriate chord progression.
    */
   const handleContractPromptSubmit = async (prompt: string): Promise<void> => {
+    recordDiagnostic('contract_submit');
     // Guard: require scene selection
     if (!getActiveScene()) {
       window.toast?.warning('Select SCENE');

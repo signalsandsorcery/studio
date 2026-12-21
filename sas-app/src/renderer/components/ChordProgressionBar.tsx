@@ -1,3 +1,5 @@
+import { recordDiagnostic } from '../services/browserDiagnostics';
+
 /**
  * ChordProgressionBar Component
  *
@@ -222,6 +224,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
       return;
     }
     setPreviewError(null);
+    recordDiagnostic('preview_click');
     const unsubscribe = player.addListener((event: ChordPreviewEvent): void => {
       if (event.type === 'start' || event.type === 'advance') {
         setPlayingBarIndex(event.barIndex);
@@ -229,6 +232,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
         setPlayingBarIndex(null);
         unsubscribe();
       } else if (event.type === 'error') {
+        recordDiagnostic('preview_error');
         setPlayingBarIndex(null);
         setPreviewError(event.message);
         unsubscribe();
@@ -239,6 +243,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
       bpm: tempo ?? 120,
       timeSignature,
     }).catch((err: unknown) => {
+      recordDiagnostic('preview_error');
       const msg = err instanceof Error ? err.message : String(err);
       setPreviewError(msg);
       setPlayingBarIndex(null);

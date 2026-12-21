@@ -4,6 +4,7 @@
 // per-track volume/pan/mute/solo controls, and clean master mute/stop silence.
 
 import type { BrowserMasterFxStore } from './browserMasterFx';
+import { recordDiagnostic } from './browserDiagnostics';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
 import {
   readMetronomePreference,
@@ -414,6 +415,7 @@ export class BrowserAudioEngine {
       this.timerId = null;
     }
     this.playing = true;
+    recordDiagnostic('deck_play');
     this.nextStepTime = ctx.currentTime + 0.02;
     this.scheduler();
     this.timerId = setInterval(() => this.scheduler(), 25);
@@ -433,6 +435,7 @@ export class BrowserAudioEngine {
   }
 
   public stop(): { success: boolean } {
+    if (this.playing) recordDiagnostic('deck_stop');
     this.pause();
     this.positionBeats = 0;
     this.currentStep = 0;

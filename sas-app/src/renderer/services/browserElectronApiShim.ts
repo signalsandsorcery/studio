@@ -44,6 +44,7 @@ import {
 import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
+import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
@@ -85,9 +86,23 @@ async function getAuthHeader(): Promise<Record<string, string>> {
   return {};
 }
 
+async function gatewayFetch(path: string, init: RequestInit): Promise<Response> {
+  const started = performance.now();
+  try {
+    const response = await fetch(`${getGatewayBase()}${path}`, init);
+    if (!response.ok) recordDiagnostic('api_error', response.status);
+    return response;
+  } catch (error) {
+    recordDiagnostic('api_error', 0);
+    throw error;
+  } finally {
+    recordDiagnostic('api_duration', performance.now() - started);
+  }
+}
+
 async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const auth = await getAuthHeader();
-  const res = await fetch(`${getGatewayBase()}${path}`, {
+  const res = await gatewayFetch(path, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -619,7 +634,7 @@ async function callGatewayJson(
     };
   }
   try {
-    const res = await fetch(`${getGatewayBase()}${path}`, {
+    const res = await gatewayFetch(path, {
       method,
       headers: {
         'Content-Type': 'application/json',

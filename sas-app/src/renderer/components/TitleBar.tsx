@@ -3,6 +3,7 @@ import { useAppSelector, useAppDispatch } from '../store/hooks';
 import { loginWithClerk, logoutFromClerk } from '../store/slices/authSlice';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
+import { BrowserDiagnosticsToggle } from './BrowserDiagnosticsToggle';
 
 const TitleBar: React.FC = () => {
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
@@ -10,6 +11,7 @@ const TitleBar: React.FC = () => {
   const dispatch = useAppDispatch();
   const { clerkUser, isAuthenticating, needsLoginAttention } = useAppSelector((state) => state.auth);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const diagnosticsAllowed = isBrowserMode && !!clerkUser?.id && clerkUser.studio_diagnostics_enabled === true;
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Close menu when clicking outside
@@ -91,8 +93,8 @@ const TitleBar: React.FC = () => {
             </button>
 
             {/* User Menu Dropdown */}
-            {showUserMenu && (
-              <div className="absolute right-0 top-full mt-1 w-48 bg-sas-panel border border-sas-border rounded-sm shadow-lg z-50">
+            {(showUserMenu || diagnosticsAllowed) && (
+              <div hidden={!showUserMenu} className="absolute right-0 top-full mt-1 w-48 bg-sas-panel border border-sas-border rounded-sm shadow-lg z-50">
                 <div className="p-2 border-b border-sas-border">
                   <div className="text-[10px] text-sas-muted uppercase tracking-wider">Account</div>
                   <div className="text-xs text-sas-text font-mono truncate" title={clerkUser.email || undefined}>
@@ -115,6 +117,9 @@ const TitleBar: React.FC = () => {
                 >
                   {clerkUser.plan === 'free' ? 'Upgrade to Paid' : 'Manage Billing'}
                 </button>
+                {diagnosticsAllowed && (
+                  <BrowserDiagnosticsToggle key={clerkUser.id} account={clerkUser.id} visible={showUserMenu} />
+                )}
                 <button
                   onClick={handleLogout}
                   className="w-full text-left px-3 py-2 text-xs text-sas-muted hover:text-sas-danger hover:bg-sas-panel-alt transition-colors font-mono"

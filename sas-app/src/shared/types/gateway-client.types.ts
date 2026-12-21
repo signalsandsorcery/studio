@@ -132,6 +132,7 @@ export interface TokenLimitError {
  * Gateway user profile
  */
 export interface GatewayUser {
+  studio_diagnostics_enabled?: boolean;
   id: string;
   clerk_user_id: string;
   email: string | null;
