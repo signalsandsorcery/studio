@@ -80,15 +80,14 @@ test.describe('Web Studio functional smoke @smoke @mobile', () => {
 
     // Desktop-only Settings sections hidden in browser mode
     const settingsBtn = page.getByRole('button', { name: /settings/i }).first();
-    if (await settingsBtn.isVisible().catch(() => false)) {
-      await settingsBtn.click();
-      await expect(page.getByText('General Settings')).toBeVisible();
-      await expect(page.getByText('Developer Tools — sas CLI')).toHaveCount(0);
-      await expect(page.getByText('Diagnostics', { exact: true })).toHaveCount(0);
-      await expect(page.getByText('Audio In / Out')).toHaveCount(0);
-      await expect(page.getByText('File Locations')).toHaveCount(0);
-      await page.keyboard.press('Escape');
-    }
+    await expect(settingsBtn).toBeVisible();
+    await settingsBtn.click();
+    await expect(page.getByText('General Settings')).toBeVisible();
+    await expect(page.getByText('Developer Tools — sas CLI')).toHaveCount(0);
+    await expect(page.getByText('Diagnostics', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Audio In / Out')).toHaveCount(0);
+    await expect(page.getByText('File Locations')).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     await errors.assertClean();
   });

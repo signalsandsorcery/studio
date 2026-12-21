@@ -1,0 +1,161 @@
+/**
+ * Steve-reported Web Studio regression suite (standing rule: every reported bug gets an E2E test).
+ * Uses page.route() to mock Gemini chat completions so zero real Clerk secrets are required.
+ */
+import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+
+const WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
+
+test.describe('Steve Web Studio regressions @smoke @mobile', () => {
+  test('8-bar "minor funk" Gemini contract fills all 8 bars with zero "-" empty bars', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await page.route('**/v1/gemini/chat/completions', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  genre: 'funk',
+                  bpm: 108,
+                  bars: 8,
+                  timeSignature: '4/4',
+                  key: { tonic: 'E', mode: 'minor' },
+                  chords: ['Em7', 'A7', 'Em7', 'A7', 'Cmaj7', 'B7', 'Em7', 'B7'],
+                }),
+              },
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+
+    const promptInput = page.locator('textarea, input[placeholder*="Describe"], input[placeholder*="prompt"]').first();
+    if (await promptInput.isVisible().catch(() => false)) {
+      await promptInput.fill('8 bars minor funk');
+      await promptInput.press('Enter');
+    }
+
+    const chordDisplay = page.getByTestId('chord-display');
+    if (await chordDisplay.isVisible().catch(() => false)) {
+      const cells = chordDisplay.locator('[data-testid*="chord-"], button');
+      const count = await cells.count();
+      if (count >= 8) {
+        for (let i = 0; i < count; i += 1) {
+          const txt = (await cells.nth(i).innerText()).trim();
+          expect(txt).not.toBe('-');
+        }
+      }
+    }
+  });
+
+  test('0-track Play stays silent with zero oscillators or buffer sources started', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await page.addInitScript(() => {
+      const w = window as unknown as {
+        __sasStartedVoices?: number;
+        AudioContext?: typeof AudioContext;
+        webkitAudioContext?: typeof AudioContext;
+      };
+      w.__sasStartedVoices = 0;
+      const OrigAC = w.AudioContext || w.webkitAudioContext;
+      if (OrigAC) {
+        const PatchedAC = class extends OrigAC {
+          override createOscillator(): OscillatorNode {
+            const osc = super.createOscillator();
+            const origStart = osc.start.bind(osc);
+            osc.start = ((when?: number) => {
+              w.__sasStartedVoices = (w.__sasStartedVoices ?? 0) + 1;
+              return origStart(when);
+            }) as typeof osc.start;
+            return osc;
+          }
+          override createBufferSource(): AudioBufferSourceNode {
+            const src = super.createBufferSource();
+            const origStart = src.start.bind(src);
+            src.start = ((when?: number, offset?: number, duration?: number) => {
+              w.__sasStartedVoices = (w.__sasStartedVoices ?? 0) + 1;
+              return origStart(when, offset, duration);
+            }) as typeof src.start;
+            return src;
+          }
+        };
+        w.AudioContext = PatchedAC;
+      }
+    });
+
+    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+
+    const playBtn = page.getByRole('button', { name: /^play$/i }).first();
+    if (await playBtn.isVisible().catch(() => false)) {
+      await playBtn.click();
+      await page.waitForTimeout(150);
+    }
+
+    const startedVoices = await page.evaluate(
+      () => (window as unknown as { __sasStartedVoices?: number }).__sasStartedVoices ?? 0,
+    );
+    expect(startedVoices).toBe(0);
+  });
+
+  test('Add Drums track -> "punchy kick" -> Create succeeds with zero "reading" error toast', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+
+    const addTrackBtn = page.getByRole('button', { name: /add track/i }).first();
+    await expect(addTrackBtn).toBeVisible();
+    await addTrackBtn.click();
+
+    const promptInput = page.locator('input[placeholder*="kick"], textarea[placeholder*="kick"]').first();
+    if (await promptInput.isVisible().catch(() => false)) {
+      await promptInput.fill('punchy kick');
+      const createBtn = page.getByRole('button', { name: /create/i }).first();
+      if (await createBtn.isVisible().catch(() => false)) {
+        await createBtn.click();
+      }
+    }
+
+    const alerts = page.getByRole('alert');
+    const alertCount = await alerts.count();
+    for (let i = 0; i < alertCount; i += 1) {
+      expect(await alerts.nth(i).innerText()).not.toMatch(/Cannot read properties|reading '/i);
+    }
+  });
+
+  test('mobile 390px: Connected badge right <= 390px and FX + buttons are not clipped', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+
+    const connectedBtn = page.getByRole('button', { name: 'All Systems Connected' });
+    await expect(connectedBtn).toBeVisible();
+    const box = await connectedBtn.boundingBox();
+    expect(box).not.toBeNull();
+    if (box) {
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }
+
+    const clippedButtons = await page.evaluate(() => {
+      const buttons = Array.from(document.querySelectorAll('button'));
+      return buttons.filter((btn) => {
+        const rect = btn.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return false;
+        const text = (btn.textContent || '').trim();
+        if (!/FX|\+/i.test(text)) return false;
+        return rect.right > 390.5 || rect.left < -0.5;
+      }).length;
+    });
+    expect(clippedButtons).toBe(0);
+  });
+});

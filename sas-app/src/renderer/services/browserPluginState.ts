@@ -5,6 +5,7 @@
  */
 
 const STORAGE_KEY = 'sas-web-plugin-state-v1';
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export interface BrowserPluginTrack {
   id: string;
@@ -338,23 +339,33 @@ export class BrowserPluginStateStore {
   getAllSceneData(pluginId: string, activeSceneId?: string | null): Record<string, unknown> {
     const sceneId = this.sceneKey(activeSceneId);
     const prefix = `${pluginId}::${sceneId}::`;
-    const out: Record<string, unknown> = {};
+    const out = Object.create(null) as Record<string, unknown>;
     for (const [k, v] of this.kv.entries()) {
       if (k.startsWith(prefix)) {
-        out[k.slice(prefix.length)] = v;
+        const subKey = k.slice(prefix.length);
+        if (!UNSAFE_KEYS.has(subKey)) {
+          out[subKey] = v;
+        }
       }
     }
     return out;
   }
 
   setSetting(pluginId: string, key: string, value: unknown): { success: boolean } {
-    if (!this.settings[pluginId]) this.settings[pluginId] = {};
+    if (!pluginId || !key || UNSAFE_KEYS.has(pluginId) || UNSAFE_KEYS.has(key)) {
+      return { success: false };
+    }
+    if (!Object.prototype.hasOwnProperty.call(this.settings, pluginId) || !this.settings[pluginId]) {
+      this.settings[pluginId] = Object.create(null) as Record<string, unknown>;
+    }
     this.settings[pluginId][key] = value;
     this.persist();
     return { success: true };
   }
 
   getSetting(pluginId: string, key: string, defaultValue: unknown = null): unknown {
+    if (UNSAFE_KEYS.has(pluginId) || UNSAFE_KEYS.has(key)) return defaultValue;
+    if (!Object.prototype.hasOwnProperty.call(this.settings, pluginId)) return defaultValue;
     const bucket = this.settings[pluginId];
     if (!bucket || !Object.prototype.hasOwnProperty.call(bucket, key)) return defaultValue;
     return bucket[key];
@@ -562,9 +573,16 @@ export class BrowserPluginStateStore {
       case 'classifyPresetCategory':
         return { handled: true, result: 'synth' };
       case 'scanInstrumentLibrary': {
-        const root =
-          typeof args[0] === 'string' && args[0].trim() ? args[0].trim() : 'opfs://browser-packs';
-        return { handled: true, result: { root, version: '', flat: [], folders: [] } };
+        const rawRoot = typeof args[0] === 'string' ? args[0].trim() : '';
+        const safeRoot =
+          rawRoot &&
+          !rawRoot.includes('..') &&
+          !rawRoot.includes('\\') &&
+          !/[\x00-\x1f]/.test(rawRoot) &&
+          rawRoot.length <= 256
+            ? rawRoot
+            : 'opfs://browser-packs';
+        return { handled: true, result: { root: safeRoot, version: '', flat: [], folders: [] } };
       }
       case 'setTrackInstrument':
       case 'setTrackInstrumentSampler':
