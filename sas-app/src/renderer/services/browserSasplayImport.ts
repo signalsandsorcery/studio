@@ -5,6 +5,7 @@
 
 import { crc32 } from '../../shared/utils/crc32';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import {
   saveProjectState,
@@ -100,7 +101,7 @@ function sanitizeScene(raw: unknown): BrowserSceneRecord | null {
   if (key) out.key = key;
   const chords = sanitizeChords(raw.chords);
   if (chords) out.chords = chords;
-  if (typeof raw.bars === 'number') out.bars = Math.round(clamp(raw.bars, 1, 64, 4));
+  if (typeof raw.bars === 'number') out.bars = clampSceneBars(raw.bars);
   if (typeof raw.timeSignature === 'string' && TIME_SIGNATURE_RE.test(raw.timeSignature.trim())) {
     out.timeSignature = raw.timeSignature.trim();
   }

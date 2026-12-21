@@ -39,6 +39,7 @@ export interface PersistResult {
 }
 
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 
@@ -401,7 +402,7 @@ export function setSceneBars(
   bars: number,
   storage?: StorageLike,
 ): PersistResult {
-  const clamped = Number.isFinite(bars) ? Math.min(64, Math.max(1, Math.round(bars))) : 4;
+  const clamped = clampSceneBars(bars);
   return updateScene(
     projectId,
     sceneId,

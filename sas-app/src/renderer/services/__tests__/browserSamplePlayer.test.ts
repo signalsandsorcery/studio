@@ -1,6 +1,7 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import {
   BrowserSampleBufferCache,
+  DEFAULT_MAX_BUFFER_CACHE_ENTRIES,
   loadLocalSampleIntoEngine,
   MAX_PLAYBACK_RATE,
   MIN_PLAYBACK_RATE,
@@ -325,5 +326,33 @@ describe('browserSamplePlayer', () => {
     if (!res.ok) {
       expect(res.code).toBe('INVALID_KEY');
     }
+  });
+
+  it('enforces default max 64 LRU eviction (retains recently accessed, evicts oldest) and handles decode errors cleanly', async () => {
+    expect(DEFAULT_MAX_BUFFER_CACHE_ENTRIES).toBe(64);
+    const { ctx, decodeAudioData } = createMockCtx();
+    // Invalid maxEntries (0 / negative) falls back to default 64
+    const cache = new BrowserSampleBufferCache(0);
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+
+    for (let i = 0; i < 64; i += 1) {
+      await cache.decode(ctx, `sample-${i}`, bytes);
+    }
+    expect(cache.size).toBe(64);
+
+    // Promote sample-0 so sample-1 becomes the least-recently-used entry
+    expect(cache.get('sample-0')).not.toBeNull();
+    await cache.decode(ctx, 'sample-64', bytes);
+
+    expect(cache.size).toBe(64);
+    expect(cache.has('sample-0')).toBe(true);
+    expect(cache.has('sample-1')).toBe(false);
+    expect(cache.has('sample-64')).toBe(true);
+
+    // Decode error / null return does not throw or evict/pollute cache
+    decodeAudioData.mockRejectedValueOnce(new Error('corrupt audio'));
+    expect(await cache.decode(ctx, 'corrupt-sample', bytes)).toBeNull();
+    expect(cache.has('corrupt-sample')).toBe(false);
+    expect(cache.size).toBe(64);
   });
 });

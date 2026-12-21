@@ -37,6 +37,7 @@ Both targets share:
 - Audio file extension helpers (`src/shared/utils/audio-extensions.ts`)
 - MIDI note/velocity clamping (`src/shared/utils/midi-clamp.ts`)
 - dB / linear gain conversion & metering floor (`src/shared/utils/db-linear.ts`)
+- MIDI note-number to scientific pitch-name conversion (`src/shared/utils/midi-note-names.ts`)
 
 ## Test Suite Split
 

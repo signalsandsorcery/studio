@@ -212,6 +212,8 @@ export function parseContractJsonObject(responseText: string): Record<string, un
   }
 }
 
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
+
 const MAX_CONTRACT_BARS = 64;
 
 /**
@@ -225,9 +227,7 @@ export function expandChordsToBeats(
   bars: number,
   beatsPerBar: number,
 ): string[] {
-  const safeBars = Number.isFinite(bars)
-    ? Math.max(1, Math.min(MAX_CONTRACT_BARS, Math.round(bars)))
-    : 4;
+  const safeBars = clampSceneBars(bars);
   const safeBeats = Number.isFinite(beatsPerBar)
     ? Math.max(1, Math.min(16, Math.round(beatsPerBar)))
     : 4;
