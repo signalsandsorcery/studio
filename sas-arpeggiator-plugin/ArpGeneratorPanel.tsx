@@ -164,7 +164,7 @@ function ArpVoiceGroupRow({
       className="rounded-sm border border-sas-border bg-sas-panel-alt overflow-hidden"
       style={{ borderLeftColor: '#06B6D4', borderLeftWidth: '3px' }}
     >
-      <div className="flex items-center gap-1.5 px-2 py-1.5 border-b border-sas-border">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 px-2 py-1.5 border-b border-sas-border">
         <GroupCollapseChevron collapsed={ctx.collapsed} onToggle={ctx.onToggleCollapse} what="arp" />
         <span className="text-[9px] uppercase tracking-wide text-sas-muted whitespace-nowrap">
           Arp · {group.members.length} {group.members.length === 1 ? 'voice' : 'voices'}
@@ -175,7 +175,7 @@ function ArpVoiceGroupRow({
           placeholder="Describe the arp…"
           onChange={(e) => ctx.handlers.promptChange(anchorTrack.handle.id, e.target.value)}
           onKeyDown={promptEnterToGenerate(regenerate.request, generateDisabled)}
-          className="flex-1 min-w-0 bg-sas-panel border border-sas-border rounded-sm px-2 py-0.5 text-xs text-sas-text placeholder:text-sas-muted/50 focus:border-sas-accent focus:outline-none"
+          className="flex-1 min-w-[140px] sm:min-w-0 bg-sas-panel border border-sas-border rounded-sm px-2 py-0.5 text-xs text-sas-text placeholder:text-sas-muted/50 focus:border-sas-accent focus:outline-none"
           data-testid="arp-group-prompt"
         />
         <select

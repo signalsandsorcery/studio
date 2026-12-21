@@ -206,23 +206,53 @@ function createBrowserStore() {
 function createBrowserDeck() {
   const audio = getBrowserAudioEngine();
   let activeSceneId: string | null = null;
+  let currentLoopBars = 4;
   const phaseController = createBrowserDeckPhaseController(audio);
   return {
-    getBpmLockStatus: async () => ({
-      success: true,
-      lockStatus: { isLocked: false },
-      locked: false,
-      bpm: audio.getState().bpm,
-    }),
+    addTrack: async (trackId: string, deckId: string) => ({ success: true, trackId, deckId }),
+    getBpmLockStatus: async () => {
+      const bpm = audio.getState().bpm;
+      const pid = readActiveProjectId() || 'browser-default';
+      const sceneCount = Object.keys(loadBrowserProjectState(pid).scenes).length;
+      return {
+        success: true,
+        lockStatus: {
+          isLocked: false,
+          currentBpm: bpm,
+          sceneCount,
+          transitionCount: 0,
+        },
+        locked: false,
+        bpm,
+      };
+    },
     getPhase: async () => {
       const st = audio.getState();
       return { playing: st.playing, beat: st.positionBeats, bar: Math.floor(st.positionBeats / st.beatsPerBar) + 1, bpm: st.bpm, sceneId: activeSceneId };
+    },
+    getSceneQueue: async () => ({
+      playingSceneId: activeSceneId,
+      queuedSceneId: null,
+    }),
+    getState: async (deckId: string) => {
+      const st = audio.getState();
+      return {
+        success: true,
+        deck: {
+          id: deckId,
+          playing: st.playing,
+          bpm: st.bpm,
+          activeSceneId,
+          loopBars: currentLoopBars,
+        },
+      };
     },
     list: async () => ({ decks: [] }),
     mute: async () => audio.setMuted(true),
     unmute: async () => audio.setMuted(false),
     onLoopBoundary: () => noopUnsub,
     onPhaseUpdate: (cb: (p: unknown) => void): Unsub => phaseController.onPhaseUpdate(cb),
+    onSceneQueueChanged: () => noopUnsub,
     play: async (deckId?: string) => {
       if (typeof deckId === 'string') {
         phaseController.setActiveDeckId(deckId);
@@ -254,6 +284,7 @@ function createBrowserDeck() {
     setLoopBars: async (deckIdOrBars: string | number, maybeBars?: number) => {
       const bars = typeof maybeBars === 'number' ? maybeBars : Number(deckIdOrBars);
       if (Number.isFinite(bars) && bars > 0) {
+        currentLoopBars = bars;
         phaseController.setLoopBars(bars);
         const pid = readActiveProjectId() || 'default';
         const sid = activeSceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
@@ -1438,12 +1469,12 @@ function createBrowserElectronAPI() {
         }
         if (method === 'getUserSampleRoots') {
           return getBrowserUserSampleRoots(args?.[0], {
-            getCachedPackIds: () => getBrowserSamplePackCache().listMemoryPackIds(),
+            getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
           });
         }
         if (method === 'listAudioFiles') {
           return listBrowserAudioFiles(args?.[0], args?.[1], {
-            getCachedPackIds: () => getBrowserSamplePackCache().listMemoryPackIds(),
+            getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
           });
         }
         if (method === 'getMusicalContext') {
@@ -1716,6 +1747,12 @@ function createBrowserElectronAPI() {
         return result;
       },
     },
+    audioEngine: {
+      getStatus: async () => ({
+        status: audioEngine.getState().contextState === 'running' ? 'running' : 'stopped',
+        version: 'browser-web-1.0.0',
+      }),
+    },
     engine: {
       start: async () => audioEngine.resume(),
       stop: async () => audioEngine.stop(),
@@ -1735,6 +1772,7 @@ function createBrowserElectronAPI() {
       onAudioDevicesChanged: () => noopUnsub,
       onDeckStateChanged: () => noopUnsub,
       onGraphReady: () => noopUnsub,
+      onPerformanceDeckStateChanged: () => noopUnsub,
       onPlaybackStalled: () => noopUnsub,
       onProjectLoaded: () => noopUnsub,
       onSystemDefaultDeviceChanged: () => noopUnsub,
@@ -1818,17 +1856,33 @@ function createBrowserElectronAPI() {
     },
     samplePack: {
       cancelDownload: async () => ({ success: true }),
-      checkInstallation: async () => ({ installed: true }),
+      checkInstallation: async (packId?: string) => {
+        const bytes = typeof packId === 'string' && packId ? await getBrowserSamplePackCache().get(packId) : null;
+        const installed = bytes !== null;
+        return {
+          flagInstalled: installed,
+          dbSampleCount: installed ? 1 : 0,
+          installed,
+        };
+      },
       getAvailablePacks: async () => {
         const hdr = await getAuthHeader();
-        const packs = await getBrowserSamplePackCache().listAvailable(
+        return getBrowserSamplePackCache().listAvailable(
           (p) => studioFetch(p),
           Boolean(hdr.Authorization),
         );
-        return { success: true, packs };
       },
-      getPackInstallInfo: async () => ({ installed: true, version: 'browser-web-1.0.0' }),
-      isPackInstalled: async () => ({ installed: true }),
+      getPackInstallInfo: async (packId?: string) => {
+        const bytes = typeof packId === 'string' && packId ? await getBrowserSamplePackCache().get(packId) : null;
+        return bytes !== null
+          ? { installed: true, sampleCount: 1, version: 'browser-web-1.0.0' }
+          : null;
+      },
+      getStatus: async () => ({ status: 'idle', progress: 0, message: '' }),
+      isPackInstalled: async (packId?: string) => {
+        if (typeof packId !== 'string' || !packId) return false;
+        return (await getBrowserSamplePackCache().get(packId)) !== null;
+      },
       onProgress: () => noopUnsub,
       startDownload: async () => ({ success: false, unsupported: true, error: 'Sample pack downloads are available in the desktop app.' }),
     },
