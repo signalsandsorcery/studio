@@ -77,6 +77,10 @@ export class BrowserSamplePackCache {
     return this.memory.get(packId) ?? null;
   }
 
+  public listMemoryPackIds(): string[] {
+    return Array.from(this.memory.keys());
+  }
+
   public async listAvailable(
     fetcher: (path: string) => Promise<{ packs?: StarterPackDescriptor[] }>,
     hasAuth: boolean,

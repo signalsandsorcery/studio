@@ -1,0 +1,102 @@
+import { describe, it, expect, beforeEach } from '@jest/globals';
+import {
+  BrowserMasterFxStore,
+  WEB_AUDIO_MASTER_FX,
+  hydrateMasterFxState,
+  serializeMasterFxState,
+} from '../browserMasterFx';
+import type { StorageLike } from '../browserProjectPersistence';
+
+class MemoryStorage implements StorageLike {
+  private map = new Map<string, string>();
+  public throwOnSet: Error | null = null;
+
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null;
+  }
+
+  setItem(key: string, value: string): void {
+    if (this.throwOnSet) throw this.throwOnSet;
+    this.map.set(key, value);
+  }
+
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+}
+
+describe('BrowserMasterFxStore', () => {
+  let store: MemoryStorage;
+
+  beforeEach(() => {
+    store = new MemoryStorage();
+  });
+
+  it('lists honest Web Audio-compatible FX descriptors and supports full CRUD + persistence', () => {
+    const fx = new BrowserMasterFxStore(store);
+    const avail = fx.listAvailableFx();
+    expect(avail.available).toBe(true);
+    expect(avail.fx.map((x) => x.id)).toEqual(WEB_AUDIO_MASTER_FX.map((x) => x.id));
+
+    expect(fx.loadFx('web-eq-3band').success).toBe(true);
+    expect(fx.loadFx('web-compressor').success).toBe(true);
+    expect(fx.loadFx('web-limiter', 1).success).toBe(true);
+    expect(fx.listFx().fx.map((x) => x.id)).toEqual([
+      'web-eq-3band',
+      'web-limiter',
+      'web-compressor',
+    ]);
+
+    expect(fx.setFxEnabled('web-limiter', false).success).toBe(true);
+    expect(fx.getStatus().active).toBe(true);
+
+    // Reloading from localStorage preserves order and enabled flags.
+    const reloaded = new BrowserMasterFxStore(store);
+    expect(reloaded.listFx().fx.map((x) => [x.id, x.enabled])).toEqual([
+      ['web-eq-3band', true],
+      ['web-limiter', false],
+      ['web-compressor', true],
+    ]);
+
+    expect(reloaded.removeFx('web-limiter').success).toBe(true);
+    expect(reloaded.listFx().fx.map((x) => x.id)).toEqual(['web-eq-3band', 'web-compressor']);
+  });
+
+  it('enforces safe bounds on loadFx, moveFx, removeFx, and setFxEnabled', () => {
+    const fx = new BrowserMasterFxStore(store);
+    expect(fx.loadFx('unknown-plugin').success).toBe(false);
+    expect(fx.loadFx('web-eq-3band', 5).success).toBe(false);
+    expect(fx.loadFx('web-eq-3band').success).toBe(true);
+    expect(fx.loadFx('web-eq-3band').success).toBe(false); // duplicate
+    expect(fx.loadFx('web-reverb').success).toBe(true);
+
+    expect(fx.moveFx(-1, 0).success).toBe(false);
+    expect(fx.moveFx(0, 99).success).toBe(false);
+    expect(fx.moveFx('missing-id', 0).success).toBe(false);
+    expect(fx.moveFx(0, 1).success).toBe(true);
+    expect(fx.listFx().fx.map((x) => x.id)).toEqual(['web-reverb', 'web-eq-3band']);
+
+    expect(fx.removeFx('missing-id').success).toBe(false);
+    expect(fx.removeFx(5).success).toBe(false);
+    expect(fx.setFxEnabled('missing-id', false).success).toBe(false);
+  });
+
+  it('round-trips applyPersisted(captureState()) identically and surfaces quota errors', () => {
+    const fx = new BrowserMasterFxStore(store);
+    fx.loadFx('web-eq-3band');
+    fx.loadFx('web-reverb');
+    fx.setFxEnabled('web-reverb', false);
+
+    const snap = fx.captureState();
+    const rehydrated = new BrowserMasterFxStore(new MemoryStorage());
+    expect(rehydrated.applyPersisted(snap).success).toBe(true);
+    expect(rehydrated.captureState()).toEqual(snap);
+    expect(serializeMasterFxState(hydrateMasterFxState(snap))).toEqual(snap);
+
+    store.throwOnSet = new Error('QuotaExceededError');
+    const quotaFail = fx.loadFx('web-limiter');
+    expect(quotaFail.success).toBe(false);
+    expect(quotaFail.error).toContain('QuotaExceededError');
+    expect(fx.listFx().fx.map((x) => x.id)).toEqual(['web-eq-3band', 'web-reverb']);
+  });
+});

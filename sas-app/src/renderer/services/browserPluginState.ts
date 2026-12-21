@@ -25,20 +25,41 @@ export interface BrowserPluginTrack {
 interface PersistedPluginState {
   tracks: BrowserPluginTrack[];
   kv: Record<string, unknown>;
+  settings?: Record<string, Record<string, unknown>>;
+}
+
+export interface BrowserMetricEntry {
+  pluginId: string;
+  name: string;
+  data: unknown;
+  ts: string;
+}
+
+const MAX_METRIC_LOG = 100;
+
+function emitBrowserEvent(name: string, detail: Record<string, unknown>): void {
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent(name, { detail }));
+    }
+  } catch {
+    // Ignore event dispatch errors in headless/non-DOM environments
+  }
 }
 
 function readStorage(): PersistedPluginState {
   try {
-    if (typeof localStorage === 'undefined') return { tracks: [], kv: {} };
+    if (typeof localStorage === 'undefined') return { tracks: [], kv: {}, settings: {} };
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { tracks: [], kv: {} };
+    if (!raw) return { tracks: [], kv: {}, settings: {} };
     const parsed = JSON.parse(raw) as Partial<PersistedPluginState>;
     return {
       tracks: Array.isArray(parsed.tracks) ? parsed.tracks : [],
       kv: parsed.kv && typeof parsed.kv === 'object' ? parsed.kv : {},
+      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
     };
   } catch {
-    return { tracks: [], kv: {} };
+    return { tracks: [], kv: {}, settings: {} };
   }
 }
 
@@ -54,6 +75,10 @@ function writeStorage(state: PersistedPluginState): void {
 export class BrowserPluginStateStore {
   private tracks: BrowserPluginTrack[] = [];
   private kv = new Map<string, unknown>();
+  private settings: Record<string, Record<string, unknown>> = {};
+  private progressByPlugin = new Map<string, { progress: number; message?: string }>();
+  private statusByPlugin = new Map<string, string>();
+  private metricLog: BrowserMetricEntry[] = [];
   private seq = 1;
 
   constructor() {
@@ -62,12 +87,14 @@ export class BrowserPluginStateStore {
     for (const [k, v] of Object.entries(initial.kv)) {
       this.kv.set(k, v);
     }
+    this.settings = initial.settings ?? {};
   }
 
   private persist(): void {
     writeStorage({
       tracks: this.tracks,
       kv: Object.fromEntries(this.kv.entries()),
+      settings: this.settings,
     });
   }
 
@@ -190,6 +217,106 @@ export class BrowserPluginStateStore {
     return { success: true, deleted };
   }
 
+  setSetting(pluginId: string, key: string, value: unknown): { success: boolean } {
+    if (!this.settings[pluginId]) this.settings[pluginId] = {};
+    this.settings[pluginId][key] = value;
+    this.persist();
+    return { success: true };
+  }
+
+  getSetting(pluginId: string, key: string): unknown {
+    const bucket = this.settings[pluginId];
+    if (!bucket || !Object.prototype.hasOwnProperty.call(bucket, key)) return null;
+    return bucket[key];
+  }
+
+  getAllSettings(pluginId: string): Record<string, unknown> {
+    return { ...(this.settings[pluginId] ?? {}) };
+  }
+
+  showToast(pluginId: string, arg0: unknown, arg1?: unknown): { success: boolean } {
+    const obj = arg0 && typeof arg0 === 'object' ? (arg0 as Record<string, unknown>) : null;
+    const message = obj
+      ? String(obj.message ?? '')
+      : typeof arg0 === 'string'
+        ? arg0
+        : '';
+    const type = obj
+      ? String(obj.type ?? 'info')
+      : typeof arg1 === 'string'
+        ? arg1
+        : 'info';
+    emitBrowserEvent('sas:plugin-toast', { pluginId, message, type });
+    return { success: true };
+  }
+
+  setProgress(pluginId: string, progress: number, message?: string): { success: boolean } {
+    const entry = {
+      progress: Number.isFinite(progress) ? progress : 0,
+      ...(typeof message === 'string' ? { message } : {}),
+    };
+    this.progressByPlugin.set(pluginId, entry);
+    emitBrowserEvent('sas:plugin-progress', { pluginId, ...entry });
+    return { success: true };
+  }
+
+  setStatusMessage(pluginId: string, message: string): { success: boolean } {
+    this.statusByPlugin.set(pluginId, message);
+    emitBrowserEvent('sas:plugin-status', { pluginId, message });
+    return { success: true };
+  }
+
+  logMetric(pluginId: string, name: string, data?: unknown): { success: boolean } {
+    this.metricLog.push({ pluginId, name, data: data ?? null, ts: new Date().toISOString() });
+    if (this.metricLog.length > MAX_METRIC_LOG) {
+      this.metricLog.shift();
+    }
+    return { success: true };
+  }
+
+  getMetricLog(): readonly BrowserMetricEntry[] {
+    return this.metricLog;
+  }
+
+  getSampleTrackInfo(pluginId: string, trackId: string, activeSceneId?: string | null): Record<string, unknown> | null {
+    const sceneId = activeSceneId != null ? this.sceneKey(activeSceneId) : null;
+    const track = this.tracks.find(
+      (t) => t.id === trackId && t.pluginId === pluginId && (sceneId === null || t.sceneId === sceneId),
+    );
+    if (!track) return null;
+    return {
+      id: track.id,
+      name: track.name,
+      role: track.role,
+      contentType: track.contentType,
+      samplePath: typeof track.meta?.samplePath === 'string' ? track.meta.samplePath : null,
+      bpm: typeof track.meta?.bpm === 'number' ? track.meta.bpm : null,
+      bars: typeof track.meta?.bars === 'number' ? track.meta.bars : null,
+      browserMode: true,
+    };
+  }
+
+  renderSampleEffect(
+    pluginId: string,
+    optsOrTrackId?: unknown,
+    activeSceneId?: string | null,
+  ): { success: boolean; unsupported: boolean; browserMode: boolean; reason: string; trackFound: boolean } {
+    const trackId =
+      typeof optsOrTrackId === 'string'
+        ? optsOrTrackId
+        : optsOrTrackId && typeof optsOrTrackId === 'object' && typeof (optsOrTrackId as Record<string, unknown>).trackId === 'string'
+          ? ((optsOrTrackId as Record<string, unknown>).trackId as string)
+          : '';
+    const trackFound = trackId ? this.getSampleTrackInfo(pluginId, trackId, activeSceneId) !== null : false;
+    return {
+      success: false,
+      unsupported: true,
+      browserMode: true,
+      reason: 'Offline sample effect rendering requires the desktop audio engine.',
+      trackFound,
+    };
+  }
+
   invoke(
     pluginId: string,
     method: string,
@@ -250,6 +377,37 @@ export class BrowserPluginStateStore {
         const key = typeof args[1] === 'string' ? args[1] : 'default';
         return { handled: true, result: this.delete(pluginId, key, sceneId) };
       }
+      case 'settings.set': {
+        const key = typeof args[0] === 'string' ? args[0] : 'default';
+        return { handled: true, result: this.setSetting(pluginId, key, args[1]) };
+      }
+      case 'settings.get': {
+        const key = typeof args[0] === 'string' ? args[0] : 'default';
+        return { handled: true, result: this.getSetting(pluginId, key) };
+      }
+      case 'settings.getAll':
+        return { handled: true, result: this.getAllSettings(pluginId) };
+      case 'showToast':
+        return { handled: true, result: this.showToast(pluginId, args[0], args[1]) };
+      case 'setProgress': {
+        const progress = typeof args[0] === 'number' ? args[0] : 0;
+        const message = typeof args[1] === 'string' ? args[1] : undefined;
+        return { handled: true, result: this.setProgress(pluginId, progress, message) };
+      }
+      case 'setStatusMessage': {
+        const message = typeof args[0] === 'string' ? args[0] : '';
+        return { handled: true, result: this.setStatusMessage(pluginId, message) };
+      }
+      case 'logMetric': {
+        const name = typeof args[0] === 'string' ? args[0] : 'unknown';
+        return { handled: true, result: this.logMetric(pluginId, name, args[1]) };
+      }
+      case 'getSampleTrackInfo': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        return { handled: true, result: this.getSampleTrackInfo(pluginId, trackId, activeSceneId) };
+      }
+      case 'renderSampleEffect':
+        return { handled: true, result: this.renderSampleEffect(pluginId, args[0], activeSceneId) };
       default:
         return { handled: false, result: undefined };
     }

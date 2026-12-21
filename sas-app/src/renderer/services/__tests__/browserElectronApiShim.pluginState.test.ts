@@ -87,4 +87,117 @@ describe('BrowserPluginStateStore', () => {
     const src = fs.readFileSync(shimPath, 'utf8');
     expect(src).toContain('getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId)');
   });
+
+  it('persists settings.set / settings.get / settings.getAll across reload', () => {
+    const store = new BrowserPluginStateStore();
+    expect(store.invoke('@signalsandsorcery/synth', 'settings.set', ['theme', 'midnight'])).toEqual({
+      handled: true,
+      result: { success: true },
+    });
+    expect(store.invoke('@signalsandsorcery/synth', 'settings.get', ['theme'])).toEqual({
+      handled: true,
+      result: 'midnight',
+    });
+    expect(store.invoke('@signalsandsorcery/synth', 'settings.get', ['missing'])).toEqual({
+      handled: true,
+      result: null,
+    });
+
+    const reloaded = new BrowserPluginStateStore();
+    expect(reloaded.invoke('@signalsandsorcery/synth', 'settings.getAll', [])).toEqual({
+      handled: true,
+      result: { theme: 'midnight' },
+    });
+  });
+
+  it('handles showToast, setProgress, setStatusMessage, and logMetric cleanly', () => {
+    const store = new BrowserPluginStateStore();
+    const events: Array<{ type: string; detail: unknown }> = [];
+    const onToast = (e: Event): void => {
+      events.push({ type: 'toast', detail: (e as CustomEvent).detail });
+    };
+    const onProgress = (e: Event): void => {
+      events.push({ type: 'progress', detail: (e as CustomEvent).detail });
+    };
+    const onStatus = (e: Event): void => {
+      events.push({ type: 'status', detail: (e as CustomEvent).detail });
+    };
+    window.addEventListener('sas:plugin-toast', onToast);
+    window.addEventListener('sas:plugin-progress', onProgress);
+    window.addEventListener('sas:plugin-status', onStatus);
+    try {
+      expect(store.invoke('p1', 'showToast', ['Saved!', 'success'])).toEqual({
+        handled: true,
+        result: { success: true },
+      });
+      expect(store.invoke('p1', 'setProgress', [0.5, 'Generating'])).toEqual({
+        handled: true,
+        result: { success: true },
+      });
+      expect(store.invoke('p1', 'setStatusMessage', ['Ready'])).toEqual({
+        handled: true,
+        result: { success: true },
+      });
+      expect(store.invoke('p1', 'logMetric', ['gen_ms', { ms: 42 }])).toEqual({
+        handled: true,
+        result: { success: true },
+      });
+      expect(store.getMetricLog()).toHaveLength(1);
+      expect(store.getMetricLog()[0]).toEqual(
+        expect.objectContaining({ pluginId: 'p1', name: 'gen_ms', data: { ms: 42 } }),
+      );
+      expect(events).toHaveLength(3);
+    } finally {
+      window.removeEventListener('sas:plugin-toast', onToast);
+      window.removeEventListener('sas:plugin-progress', onProgress);
+      window.removeEventListener('sas:plugin-status', onStatus);
+    }
+  });
+
+  it('returns track-backed getSampleTrackInfo and honest browser-mode renderSampleEffect', () => {
+    const store = new BrowserPluginStateStore();
+    const added = store.addTrack(
+      '@signalsandsorcery/loops',
+      {
+        name: 'Breakbeat',
+        role: 'drums',
+        contentType: 'sample',
+        meta: { samplePath: 'opfs://loops/break.wav', bpm: 128, bars: 4 },
+      },
+      'scene-1',
+    );
+    const info = store.invoke('@signalsandsorcery/loops', 'getSampleTrackInfo', [added.id], 'scene-1');
+    expect(info.handled).toBe(true);
+    expect(info.result).toEqual(
+      expect.objectContaining({
+        id: added.id,
+        name: 'Breakbeat',
+        samplePath: 'opfs://loops/break.wav',
+        bpm: 128,
+        bars: 4,
+        browserMode: true,
+      }),
+    );
+
+    expect(store.invoke('@signalsandsorcery/loops', 'getSampleTrackInfo', ['missing'], 'scene-1')).toEqual({
+      handled: true,
+      result: null,
+    });
+
+    const rendered = store.invoke(
+      '@signalsandsorcery/loops',
+      'renderSampleEffect',
+      [{ trackId: added.id }],
+      'scene-1',
+    );
+    expect(rendered.handled).toBe(true);
+    expect(rendered.result).toEqual(
+      expect.objectContaining({
+        success: false,
+        unsupported: true,
+        browserMode: true,
+        trackFound: true,
+      }),
+    );
+  });
 });

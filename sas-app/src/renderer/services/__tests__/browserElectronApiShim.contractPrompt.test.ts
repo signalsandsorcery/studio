@@ -98,6 +98,6 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
     const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
     const src = fs.readFileSync(shimPath, 'utf8');
     expect(src).toContain('generateContractPromptViaGateway(params, callGatewayJson)');
-    expect(src).toContain("saveProjectAs: async () => ({ success: false, canceled: true })");
+    expect(src).toContain('performBrowserSaveProjectAs({');
   });
 });

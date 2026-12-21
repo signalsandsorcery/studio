@@ -1,8 +1,10 @@
 import { getBrowserAudioEngine } from './browserAudioEngine';
 import { initBrowserClerk } from './browserClerkLoader';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
+import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { buildSasplayZip } from './browserSasplayExport';
+import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   anchorMixApply as persistAnchorMixApply,
   deleteScene as persistDeleteScene,
@@ -301,6 +303,7 @@ function createBrowserElectronAPI() {
   const store = createBrowserStore();
   const deck = createBrowserDeck();
   const audioEngine = getBrowserAudioEngine();
+  const masterFx = new BrowserMasterFxStore();
   const fallbacks = createBrowserShimFallbacks({
     getAuthToken: async () => {
       const hdr = await getAuthHeader();
@@ -694,7 +697,16 @@ function createBrowserElectronAPI() {
           const handled = getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
           if (handled.handled) return handled.result;
         }
-        if (method === 'getUserSampleRoots' || method === 'listAudioFiles') return [];
+        if (method === 'getUserSampleRoots') {
+          return getBrowserUserSampleRoots(args?.[0], {
+            getCachedPackIds: () => getBrowserSamplePackCache().listMemoryPackIds(),
+          });
+        }
+        if (method === 'listAudioFiles') {
+          return listBrowserAudioFiles(args?.[0], args?.[1], {
+            getCachedPackIds: () => getBrowserSamplePackCache().listMemoryPackIds(),
+          });
+        }
         if (method === 'getSamplePackRoot') return 'opfs://browser-packs';
         if (method === 'getSamplePackInstalledVersion') return 'browser-web-1.0.0';
         if (method === 'getSamplePackInfo') return null;
@@ -806,19 +818,20 @@ function createBrowserElectronAPI() {
       updateSceneDisplayName: async () => ({ success: true }),
     },
     masterMonitor: {
-      applyPersisted: async () => ({ success: true }),
-      captureState: async () => ({ fx: [] }),
+      applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),
+      captureState: async () => masterFx.captureState(),
       getLevels: async () => audioEngine.getLevels(),
-      getStatus: async () => ({ active: false, available: false, fx: [] }),
-      listAvailableFx: async () => ({ available: false, fx: [] }),
-      listFx: async () => ({ available: false, fx: [] }),
-      loadFx: async () => ({ success: false, unsupported: true }),
-      moveFx: async () => ({ success: true }),
-      removeFx: async () => ({ success: true }),
-      rescanAvailableFx: async () => ({ fx: [] }),
-      setFxEnabled: async () => ({ success: true }),
-      showFxEditor: async () => ({ success: false }),
-      onChanged: () => noopUnsub,
+      getStatus: async () => masterFx.getStatus(),
+      listAvailableFx: async () => masterFx.listAvailableFx(),
+      listFx: async () => masterFx.listFx(),
+      loadFx: async (id: string, index?: number) => masterFx.loadFx(id, index),
+      moveFx: async (from: number | string, toIndex: number) => masterFx.moveFx(from, toIndex),
+      removeFx: async (idOrIndex: string | number) => masterFx.removeFx(idOrIndex),
+      rescanAvailableFx: async () => masterFx.listAvailableFx(),
+      setFxEnabled: async (idOrIndex: string | number, enabled: boolean) =>
+        masterFx.setFxEnabled(idOrIndex, enabled),
+      showFxEditor: async () => ({ success: false, unsupported: true }),
+      onChanged: (cb: (fx: unknown) => void) => masterFx.onChanged(cb),
     },
     mcp: {
       initialize: async () => ({ success: true }),
