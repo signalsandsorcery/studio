@@ -341,9 +341,11 @@ export function setProjectBpm(
 
 export interface SaveProjectAsOptions {
   projectId: string;
+  sourceProjectId?: string;
   projectName: string;
   bpm: number;
   beatsPerBar?: number;
+  tracks?: readonly Record<string, unknown>[];
   persistProjects: () => { ok: boolean; error?: string };
   persistActiveProject: () => { ok: boolean; error?: string };
   buildZip: (input: {
@@ -353,6 +355,7 @@ export interface SaveProjectAsOptions {
     beatsPerBar?: number;
     activeSceneId?: string | null;
     scenes?: readonly Record<string, unknown>[];
+    tracks?: readonly Record<string, unknown>[];
   }) => { fileName: string; blobUrl: string | null };
   storage?: StorageLike;
   doc?: {
@@ -384,7 +387,7 @@ export function performBrowserSaveProjectAs(opts: SaveProjectAsOptions): {
   if (!activeRes.ok) {
     return { success: false, error: activeRes.error ?? 'Failed to persist active project' };
   }
-  const persistedState = loadProjectState(opts.projectId, opts.storage);
+  const persistedState = loadProjectState(opts.sourceProjectId ?? opts.projectId, opts.storage);
   const zip = opts.buildZip({
     projectId: opts.projectId,
     projectName: opts.projectName,
@@ -392,6 +395,7 @@ export function performBrowserSaveProjectAs(opts: SaveProjectAsOptions): {
     beatsPerBar: opts.beatsPerBar,
     activeSceneId: persistedState.activeSceneId,
     scenes: Object.values(persistedState.scenes).map((s) => ({ ...s })),
+    tracks: opts.tracks ?? [],
   });
   const doc = 'doc' in opts ? opts.doc : (typeof document !== 'undefined' ? document : undefined);
   const urlApi = opts.urlApi ?? (typeof URL !== 'undefined' ? URL : undefined);

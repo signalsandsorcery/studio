@@ -80,6 +80,7 @@ import { useTransitionRenderState } from '../hooks/useTransitionRenderState';
 import { useFreezeOperationState } from '../hooks/useFreezeOperationState';
 import { describeFreezeOperation } from '../../shared/types/freeze-operation.types';
 import { isAuthRelatedError } from '../../shared/utils/auth-error';
+import { applyLocalBarsChange, shouldFallbackToLocalBars } from './loop-workstation/bars-change-fallback';
 import { showFreezeFailureToast } from '../utils/freeze-refusal-toast';
 import { readLatestSceneFreezeStates, subscribeFreezeTrackChanged } from '../utils/scene-freeze-states';
 import { ALL_SCENES, beginFreezeBatch, endFreezeBatch, offersUnfreezeAll, setScopeUnfreezer, type FreezeDirection } from '../utils/freeze-toggle';
@@ -2986,6 +2987,23 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           !genResult.parameters ||
           !genResult.chords
         ) {
+          const errorCategory = (genResult as { errorCategory?: string }).errorCategory;
+          if (shouldFallbackToLocalBars(window.electronAPI, genResult.error, errorCategory)) {
+            await applyLocalBarsChange({
+              sceneId: scene.id,
+              bars: newBars,
+              setBars: (id, bars) => window.electronAPI.scene.setBars(id, bars),
+              updateServiceBars: (id, bars) => serviceRef.current?.updateSceneBars(id, bars),
+              applyStateBars: (id, bars) =>
+                setProject(prev =>
+                  prev
+                    ? { ...prev, scenes: prev.scenes.map(s => (s.id === id ? { ...s, bars } : s)) }
+                    : prev
+                ),
+              onErrorToast: (title, msg) => window.toast?.error(title, msg),
+            });
+            return;
+          }
           console.error('[LoopWorkstation] Bar-change regen failed:', genResult.error);
           if (window.toast && !isAuthRelatedError(genResult.error || '')) {
             window.toast.error('Set Bars Failed', genResult.error || 'Could not regenerate chords for new length');
@@ -3057,8 +3075,25 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
         window.toast?.success('Bars Updated', `Scene set to ${newBars} bars`);
       } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (shouldFallbackToLocalBars(window.electronAPI, errMsg, null)) {
+          await applyLocalBarsChange({
+            sceneId: scene.id,
+            bars: newBars,
+            setBars: (id, bars) => window.electronAPI.scene.setBars(id, bars),
+            updateServiceBars: (id, bars) => serviceRef.current?.updateSceneBars(id, bars),
+            applyStateBars: (id, bars) =>
+              setProject(prev =>
+                prev
+                  ? { ...prev, scenes: prev.scenes.map(s => (s.id === id ? { ...s, bars } : s)) }
+                  : prev
+              ),
+            onErrorToast: (title, msg) => window.toast?.error(title, msg),
+          });
+          return;
+        }
         console.error('[LoopWorkstation] handleBarsChange regen error:', err);
-        window.toast?.error('Set Bars Failed', err instanceof Error ? err.message : String(err));
+        window.toast?.error('Set Bars Failed', errMsg);
       } finally {
         setPendingSceneBars(prev => {
           const next = { ...prev };

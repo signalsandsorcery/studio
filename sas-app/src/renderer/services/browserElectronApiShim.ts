@@ -692,11 +692,26 @@ function createBrowserElectronAPI() {
           updatedAt: new Date().toISOString(),
         };
         const st = audioEngine.getState();
+        const sourceState = loadBrowserProjectState(targetId);
+        const pluginStore = getBrowserPluginStateStore();
+        const sceneIds = Object.keys(sourceState.scenes);
+        const seenTrackIds = new Set<string>();
+        const tracks: Record<string, unknown>[] = [];
+        for (const sid of sceneIds.length > 0 ? sceneIds : [sourceState.activeSceneId ?? 'scene-1']) {
+          for (const trk of pluginStore.listSceneTracks(sid)) {
+            if (!seenTrackIds.has(trk.id)) {
+              seenTrackIds.add(trk.id);
+              tracks.push({ ...trk });
+            }
+          }
+        }
         return performBrowserSaveProjectAs({
           projectId: id,
+          sourceProjectId: targetId,
           projectName,
           bpm: st.bpm,
           beatsPerBar: st.beatsPerBar,
+          tracks,
           persistProjects: () => writeLocalProjects([rec, ...existing]),
           persistActiveProject: () => writeActiveProjectId(id),
           buildZip: buildSasplayZip,
@@ -1232,11 +1247,27 @@ if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unkn
       const activeId = readActiveProjectId() ?? 'browser-preview';
       const active = readLocalProjects().find((p) => p.id === activeId);
       const st = getBrowserAudioEngine().getState();
+      const persisted = loadBrowserProjectState(activeId);
+      const pluginStore = getBrowserPluginStateStore();
+      const sceneIds = Object.keys(persisted.scenes);
+      const seenTrackIds = new Set<string>();
+      const tracks: Record<string, unknown>[] = [];
+      for (const sid of sceneIds.length > 0 ? sceneIds : [persisted.activeSceneId ?? 'scene-1']) {
+        for (const trk of pluginStore.listSceneTracks(sid)) {
+          if (!seenTrackIds.has(trk.id)) {
+            seenTrackIds.add(trk.id);
+            tracks.push({ ...trk });
+          }
+        }
+      }
       const zip = buildSasplayZip({
         projectId: activeId,
         projectName: projectName ?? active?.name ?? 'Untitled Studio Project',
         bpm: st.bpm,
         beatsPerBar: st.beatsPerBar,
+        activeSceneId: persisted.activeSceneId,
+        scenes: Object.values(persisted.scenes).map((s) => ({ ...s })),
+        tracks,
       });
       return {
         fileName: zip.fileName,
