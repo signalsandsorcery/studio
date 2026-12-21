@@ -188,7 +188,19 @@ describe('BrowserAudioEngine mobile/Safari unlock & node lifecycle', () => {
   it('disconnects oscillator, filter, gain, and panner nodes on natural onended and on stop()', async () => {
     const mock = makeMockContext('suspended');
     const engine = new BrowserAudioEngine(() => mock.ctx as unknown as AudioContext);
-    engine.syncTracks([{ id: 'trk-1', role: 'drums', volume: 0.9, pan: 0.25 }]);
+    engine.syncTracks([
+      {
+        id: 'trk-1',
+        pluginId: 'drum-machine',
+        role: 'drums',
+        volume: 0.9,
+        pan: 0.25,
+        midiNotes: [
+          { pitch: 36, velocity: 110, startBeat: 0, durationBeats: 0.25 },
+          { pitch: 42, velocity: 100, startBeat: 0, durationBeats: 0.25 },
+        ],
+      },
+    ]);
 
     await engine.play();
 

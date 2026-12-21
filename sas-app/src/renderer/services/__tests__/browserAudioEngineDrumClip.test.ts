@@ -191,7 +191,7 @@ describe('BrowserAudioEngine stored GM drum MIDI clip playback', () => {
     expect(snares[0].startAt - kicks[0].startAt).toBeCloseTo(0.0625, 2);
   });
 
-  it('falls back to default groove when a drum track has no stored MIDI clip', async () => {
+  it('stays completely silent when a drum track has no stored MIDI clip (no phantom groove)', async () => {
     const { ctx, startedOscs, startedNoise } = createMockCtx();
     const engine = new BrowserAudioEngine(() => ctx);
     engines.push(engine);
@@ -217,9 +217,9 @@ describe('BrowserAudioEngine stored GM drum MIDI clip playback', () => {
     await engine.play();
     engine.stop();
 
-    // Default groove triggers kick on beat 0 and hat on step 0
-    expect(startedOscs.some((o) => Math.abs(o.freq - 140) < 1)).toBe(true);
-    expect(startedNoise.some((n) => n.filterType === 'highpass' && n.filterFreq === 7500)).toBe(true);
+    // No stored MIDI clip -> zero oscillators, zero noise sources
+    expect(startedOscs).toHaveLength(0);
+    expect(startedNoise).toHaveLength(0);
   });
 
   it('stays silent when a drum track with stored MIDI clip is muted (no fallback groove)', async () => {

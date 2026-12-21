@@ -161,7 +161,7 @@ describe('BrowserAudioEngine rapid tempo/bar/scene-switch scheduling', () => {
     engine.reset();
   });
 
-  it('stops & disconnects old chord pad oscillators when switching scene chords mid-bar', async () => {
+  it('stays silent when switching scene chords with only un-generated tracks (no phantom chord pad)', async () => {
     const { ctx, oscEvents } = createSchedulerMockCtx();
     const engine = new BrowserAudioEngine(() => ctx as unknown as AudioContext);
     engine.syncTracks([
@@ -171,16 +171,12 @@ describe('BrowserAudioEngine rapid tempo/bar/scene-switch scheduling', () => {
 
     await engine.play();
 
-    const chordOscsBeforeSwitch = oscEvents.filter((o) => o.kind === 'chord');
-    expect(chordOscsBeforeSwitch.length).toBeGreaterThanOrEqual(1);
+    // No stored MIDI clip -> zero phantom chord pad or drum oscillators
+    expect(oscEvents.length).toBe(0);
 
-    // Switch scene chords mid-bar
+    // Switching scene chords mid-bar stays silent and clean
     engine.setChordProgression(['Dm', 'G', 'C', 'Am']);
-
-    for (const o of chordOscsBeforeSwitch) {
-      expect(o.stop).toHaveBeenCalledWith(0);
-      expect(o.disconnect).toHaveBeenCalled();
-    }
+    expect(oscEvents.length).toBe(0);
 
     engine.stop();
     engine.reset();

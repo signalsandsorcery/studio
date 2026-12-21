@@ -5,7 +5,7 @@
 
 import type { BrowserMasterFxStore } from './browserMasterFx';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
-import { scheduleChordPad, parseChordSymbolToMidi } from './browserChordPadSynth';
+import { parseChordSymbolToMidi } from './browserChordPadSynth';
 import {
   readMetronomePreference,
   scheduleMetronomeClick,
@@ -731,67 +731,57 @@ export class BrowserAudioEngine {
     const stepBeatLen = 0.25;
     const barBeats = Math.max(1, this.beatsPerBar);
 
-    // 0. Schedule stored drum MIDI hits (GM map) when any drum track has a stored clip;
-    //    only fall back to the default groove when drum tracks exist WITHOUT stored clips.
+    // 0. Schedule ONLY actual stored drum MIDI hits (GM map).
+    //    Never play a phantom default groove when tracks exist without generated clips.
     const allTrackEntries = Array.from(this.tracks.entries());
     const allTracks = allTrackEntries.map(([, t]) => t);
     const anySolo = allTracks.some((t) => t.solo);
-    const hasAnyDrumClip = allTracks.some(
-      (t) => this.isDrumTrack(t) && (t.midiNotes?.length ?? 0) > 0,
-    );
-    if (hasAnyDrumClip) {
-      for (const [trackId, tr] of allTrackEntries) {
-        if (!this.isDrumTrack(tr) || !tr.midiNotes || tr.midiNotes.length === 0) continue;
-        if (tr.muted || (anySolo && !tr.solo)) continue;
-        let maxEndBeat = barBeats;
-        for (const n of tr.midiNotes) {
-          const end = n.startBeat + n.durationBeats;
-          if (end > maxEndBeat) maxEndBeat = end;
-        }
-        const loopLengthBeats = Math.ceil(maxEndBeat / barBeats) * barBeats;
-        const beatInLoop = ((this.positionBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
-        const stepEndBeat = beatInLoop + stepBeatLen;
-        for (const n of tr.midiNotes) {
-          if (n.startBeat >= beatInLoop && n.startBeat < stepEndBeat) {
-            const offsetSec = (n.startBeat - beatInLoop) * beatSec;
-            const vol = Math.min(2, Math.max(0, tr.volume * n.velocity));
-            if (vol > 0) {
-              const roleKey = this.drumPitchRoleKey(n.pitch);
-              const sampleBuf = this.resolveSampleBuffer([
-                `${trackId}:${n.pitch}`,
-                trackId,
-                roleKey,
-              ]);
-              if (sampleBuf) {
-                playSample(this.ctx, this.voiceBus ?? this.masterGain, sampleBuf, {
-                  velocity: n.velocity,
-                  gainScale: tr.volume,
-                  pan: tr.pan,
-                  when: when + offsetSec,
-                  trackSource: (src, extras) => this.trackSource(src, extras),
-                });
-              } else {
-                this.triggerDrumMidiNote(n.pitch, when + offsetSec, {
-                  audible: true,
-                  volume: vol,
-                  pan: tr.pan,
-                });
-              }
+    for (const [trackId, tr] of allTrackEntries) {
+      if (!this.isDrumTrack(tr) || !tr.midiNotes || tr.midiNotes.length === 0) continue;
+      if (tr.muted || (anySolo && !tr.solo)) continue;
+      let maxEndBeat = barBeats;
+      for (const n of tr.midiNotes) {
+        const end = n.startBeat + n.durationBeats;
+        if (end > maxEndBeat) maxEndBeat = end;
+      }
+      const loopLengthBeats = Math.ceil(maxEndBeat / barBeats) * barBeats;
+      const beatInLoop = ((this.positionBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
+      const stepEndBeat = beatInLoop + stepBeatLen;
+      for (const n of tr.midiNotes) {
+        if (n.startBeat >= beatInLoop && n.startBeat < stepEndBeat) {
+          const offsetSec = (n.startBeat - beatInLoop) * beatSec;
+          const vol = Math.min(2, Math.max(0, tr.volume * n.velocity));
+          if (vol > 0) {
+            const roleKey = this.drumPitchRoleKey(n.pitch);
+            const sampleBuf = this.resolveSampleBuffer([
+              `${trackId}:${n.pitch}`,
+              trackId,
+              roleKey,
+            ]);
+            if (sampleBuf) {
+              playSample(this.ctx, this.voiceBus ?? this.masterGain, sampleBuf, {
+                velocity: n.velocity,
+                gainScale: tr.volume,
+                pan: tr.pan,
+                when: when + offsetSec,
+                trackSource: (src, extras) => this.trackSource(src, extras),
+              });
+            } else {
+              this.triggerDrumMidiNote(n.pitch, when + offsetSec, {
+                audible: true,
+                volume: vol,
+                pan: tr.pan,
+              });
             }
           }
         }
       }
-    } else {
-      // Synthesized fallback groove synced to beatsPerBar: kick on beats, snare on backbeats, hat on 8th notes
-      if (step % 4 === 0) this.triggerKick(when);
-      if (step % 8 === 4) this.triggerSnare(when);
-      if (step % 2 === 0) this.triggerHat(when);
     }
 
     const synthPresetTracks = this.resolveAudibleSynthTracks();
-    const chordFallbackTracks = synthPresetTracks.filter((tr) => !tr.midiNotes || tr.midiNotes.length === 0);
 
-    // 1. Schedule actual stored MIDI clip notes (cached AudioBuffer sample if present, else Web Poly Synth)
+    // 1. Schedule actual stored MIDI clip notes (cached AudioBuffer sample if present, else Web Poly Synth).
+    //    Tracks with no generated MIDI clip remain silent (no phantom chord pad / groove).
     for (const tr of synthPresetTracks) {
       if (!tr.midiNotes || tr.midiNotes.length === 0) continue;
       let maxEndBeat = barBeats;
@@ -839,86 +829,6 @@ export class BrowserAudioEngine {
       }
     }
 
-    // 2. Fallback to chord-derived synthesis for tracks with no stored MIDI clip yet
-    if (this.chordProgression.length === 0) return;
-
-    const barIndex = Math.max(0, Math.floor(this.positionBeats / Math.max(1, this.beatsPerBar)));
-    const chordSymbol = this.chordProgression[barIndex % this.chordProgression.length];
-    const barDurationSec = Math.max(0.2, beatSec * Math.max(1, this.beatsPerBar));
-    const chordNotes = parseChordSymbolToMidi(chordSymbol);
-
-    if (step === 0) {
-      if (synthPresetTracks.length === 0) {
-        scheduleChordPad({
-          ctx: this.ctx,
-          out: this.voiceBus ?? this.masterGain,
-          chordSymbol,
-          when,
-          durationSec: barDurationSec,
-          trackSource: (src) => this.trackSource(src, [], true),
-        });
-      } else {
-        for (const tr of chordFallbackTracks) {
-          if (chordNotes.length === 0) continue;
-          const cat = tr.preset.category;
-          if (cat === 'pad' || cat === 'ensemble' || cat === 'keys') {
-            playWebSynthChord({
-              ctx: this.ctx,
-              out: this.voiceBus ?? this.masterGain,
-              preset: tr.preset,
-              midiNotes: chordNotes,
-              when,
-              durationSec: barDurationSec * (cat === 'keys' ? 0.85 : 0.96),
-              gainScale: Math.min(1, tr.volume),
-              trackSource: (src, extras) => this.trackSource(src, extras, true),
-            });
-          } else if (cat === 'bass') {
-            const rootNote = Math.max(24, chordNotes[0] - 12);
-            playWebSynthNote({
-              ctx: this.ctx,
-              out: this.voiceBus ?? this.masterGain,
-              preset: tr.preset,
-              midiNote: rootNote,
-              when,
-              durationSec: Math.min(0.45, barDurationSec * 0.4),
-              gainScale: Math.min(1, tr.volume),
-              trackSource: (src, extras) => this.trackSource(src, extras, true),
-            });
-          }
-        }
-      }
-    }
-    // Step-based Web Audio synth voices for arp & lead tracks without stored MIDI clips
-    if (step % 2 === 0 && chordNotes.length > 0) {
-      const stepSec = beatSec / 4;
-      for (const tr of chordFallbackTracks) {
-        if (tr.preset.category === 'arp') {
-          const note = chordNotes[(step / 2) % chordNotes.length] + 12;
-          playWebSynthNote({
-            ctx: this.ctx,
-            out: this.voiceBus ?? this.masterGain,
-            preset: tr.preset,
-            midiNote: note,
-            when,
-            durationSec: stepSec * 1.4,
-            gainScale: Math.min(1, tr.volume) * 0.85,
-            trackSource: (src, extras) => this.trackSource(src, extras, true),
-          });
-        } else if (tr.preset.category === 'lead' && step % 4 === 0) {
-          const note = chordNotes[(step / 4) % chordNotes.length] + 12;
-          playWebSynthNote({
-            ctx: this.ctx,
-            out: this.voiceBus ?? this.masterGain,
-            preset: tr.preset,
-            midiNote: note,
-            when,
-            durationSec: stepSec * 3.0,
-            gainScale: Math.min(1, tr.volume) * 0.75,
-            trackSource: (src, extras) => this.trackSource(src, extras, true),
-          });
-        }
-      }
-    }
   }
 
   private isDrumTrack(tr: TrackControlState): boolean {

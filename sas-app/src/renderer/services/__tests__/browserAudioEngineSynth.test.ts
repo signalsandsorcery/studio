@@ -114,10 +114,20 @@ describe('BrowserAudioEngine Web Audio drum synth', () => {
     expect(bufferNodes.length).toBe(0);
     engine.stop();
 
-    // Sync drum tracks -> Step 0 triggers kick (osc) + hat (buffer)
+    // Sync drum tracks WITH stored MIDI clips -> Step 0 triggers kick (osc) + hat (buffer)
     engine.syncTracks([
-      { id: 'trk-kick', role: 'kicks' },
-      { id: 'trk-hat', role: 'hats' },
+      {
+        id: 'trk-kick',
+        pluginId: 'drum-machine',
+        role: 'kicks',
+        midiNotes: [{ pitch: 36, velocity: 110, startBeat: 0, durationBeats: 0.25 }],
+      },
+      {
+        id: 'trk-hat',
+        pluginId: 'drum-machine',
+        role: 'hats',
+        midiNotes: [{ pitch: 42, velocity: 100, startBeat: 0, durationBeats: 0.25 }],
+      },
     ]);
     const res = await engine.play();
     expect(res).toEqual({ success: true, state: 'running' });
@@ -156,11 +166,23 @@ describe('BrowserAudioEngine Web Audio drum synth', () => {
 
     // Unmute master, solo kick track with pan -0.5 -> kick plays panned, hat/snare muted
     engine.setMuted(false);
-    engine.setTrackRole('trk-kick', 'kicks');
-    engine.setTrackSolo('trk-kick', true);
-    engine.setTrackPan('trk-kick', -0.5);
-    engine.setTrackRole('trk-hat', 'hats');
-    engine.setTrackMute('trk-hat', true);
+    engine.syncTracks([
+      {
+        id: 'trk-kick',
+        pluginId: 'drum-machine',
+        role: 'kicks',
+        pan: -0.5,
+        solo: true,
+        midiNotes: [{ pitch: 36, velocity: 110, startBeat: 0, durationBeats: 0.25 }],
+      },
+      {
+        id: 'trk-hat',
+        pluginId: 'drum-machine',
+        role: 'hats',
+        muted: true,
+        midiNotes: [{ pitch: 42, velocity: 100, startBeat: 0, durationBeats: 0.25 }],
+      },
+    ]);
 
     await engine.play();
     expect(oscNodes.length).toBeGreaterThanOrEqual(1);

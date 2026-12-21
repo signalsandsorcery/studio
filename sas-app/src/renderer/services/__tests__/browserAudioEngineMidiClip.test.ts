@@ -178,7 +178,7 @@ describe('BrowserAudioEngine stored MIDI clip playback via browserPolySynth', ()
     expect(g4Hits[0].startAt - e4Hits[0].startAt).toBeCloseTo(0.0625, 2);
   });
 
-  it('falls back to chord-derived synthesis when a synth track has no stored MIDI clip', async () => {
+  it('stays completely silent when a synth track has no stored MIDI clip (even with chords)', async () => {
     const { ctx, startedOscs } = createMockCtx();
     const engine = new BrowserAudioEngine(() => ctx);
     engines.push(engine);
@@ -206,12 +206,8 @@ describe('BrowserAudioEngine stored MIDI clip playback via browserPolySynth', ()
     await engine.play();
     engine.stop();
 
-    // Cmaj7 root C4 (60) or C3 (48) should be scheduled by the fallback pad voice
-    const cNotes = [midiToFreq(48), midiToFreq(60)];
-    const hasChordVoice = startedOscs.some((o) =>
-      cNotes.some((f) => Math.abs(o.freq - f) < 1.0),
-    );
-    expect(hasChordVoice).toBe(true);
+    // No stored MIDI clip -> zero oscillators even when a contract/chord progression exists
+    expect(startedOscs).toHaveLength(0);
   });
 
   it('stays silent for muted synth track with stored MIDI clip', async () => {

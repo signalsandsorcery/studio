@@ -90,6 +90,20 @@ describe('BrowserAudioEngine live pluginHost track sync', () => {
       }
     ).id;
 
+    // Give both tracks real stored MIDI clips (empty tracks stay silent — no phantom groove)
+    store.save(
+      pluginId,
+      `track:${kick}:midi`,
+      [{ pitch: 36, velocity: 110, startBeat: 0, durationBeats: 0.25 }],
+      sceneId,
+    );
+    store.save(
+      pluginId,
+      `track:${hat}:midi`,
+      [{ pitch: 42, velocity: 100, startBeat: 0, durationBeats: 0.25 }],
+      sceneId,
+    );
+
     // Solo kick in plugin store -> hat is soloed-out
     store.invoke(pluginId, 'setTrackSolo', [kick, true], sceneId);
 
