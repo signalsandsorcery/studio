@@ -1,6 +1,14 @@
 // Browser-mode OPFS / Cache-API sample pack cache for S-1109 Phase 3.
 // Gracefully falls back when OPFS or Cache API is unavailable or pack list is empty.
 
+import {
+  DEFAULT_MAX_SAMPLE_PACK_BYTES,
+  isSafeSamplePackId,
+  resolveSamplePackAssetUrl,
+  validateWebSamplePackManifest,
+  type WebSamplePackManifest,
+} from '../../shared/audio/webSamplePackManifest';
+
 export interface StarterPackDescriptor {
   id: string;
   name?: string;
@@ -9,18 +17,49 @@ export interface StarterPackDescriptor {
   sha256?: string;
 }
 
+export type FetchPackErrorCode =
+  | 'INVALID_MANIFEST'
+  | 'OVERSIZED'
+  | 'NETWORK_ERROR'
+  | 'SIZE_MISMATCH'
+  | 'SHA256_MISMATCH';
+
+export type FetchAndCachePackResult =
+  | {
+      ok: true;
+      bytes: Uint8Array;
+      source: 'cache-hit' | 'opfs' | 'cache' | 'memory' | 'rejected';
+      manifest: WebSamplePackManifest;
+    }
+  | {
+      ok: false;
+      code: FetchPackErrorCode;
+      error: string;
+    };
+
+export interface FetchAndCachePackOptions {
+  cache?: BrowserSamplePackCache;
+  maxBytes?: number;
+  fetcher?: (url: string) => Promise<Response>;
+}
+
 const CACHE_NAME = 'sas-studio-packs-v1';
 
-function isSafePackId(packId: unknown): packId is string {
-  return (
-    typeof packId === 'string' &&
-    packId.length > 0 &&
-    packId.length <= 128 &&
-    !packId.includes('..') &&
-    !packId.includes('/') &&
-    !packId.includes('\\') &&
-    !/[\x00-\x1f]/.test(packId)
-  );
+async function computeSha256Hex(bytes: Uint8Array): Promise<string | null> {
+  try {
+    const subtle = typeof globalThis !== 'undefined' ? globalThis.crypto?.subtle : undefined;
+    if (!subtle || typeof subtle.digest !== 'function') return null;
+    const copy = new Uint8Array(bytes);
+    const digest = await subtle.digest('SHA-256', copy);
+    const view = new Uint8Array(digest);
+    let hex = '';
+    for (let i = 0; i < view.length; i += 1) {
+      hex += view[i].toString(16).padStart(2, '0');
+    }
+    return hex;
+  } catch {
+    return null;
+  }
 }
 
 export class BrowserSamplePackCache {
@@ -36,7 +75,7 @@ export class BrowserSamplePackCache {
   }
 
   public async put(packId: string, bytes: Uint8Array): Promise<{ stored: 'opfs' | 'cache' | 'memory' | 'rejected' }> {
-    if (!isSafePackId(packId)) {
+    if (!isSafeSamplePackId(packId)) {
       return { stored: 'rejected' };
     }
     const copy = new Uint8Array(bytes);
@@ -73,7 +112,7 @@ export class BrowserSamplePackCache {
   }
 
   public async get(packId: string): Promise<Uint8Array | null> {
-    if (!isSafePackId(packId)) {
+    if (!isSafeSamplePackId(packId)) {
       return null;
     }
     if (await this.hasOpfs()) {
@@ -131,4 +170,107 @@ let singleton: BrowserSamplePackCache | null = null;
 export function getBrowserSamplePackCache(): BrowserSamplePackCache {
   if (!singleton) singleton = new BrowserSamplePackCache();
   return singleton;
+}
+
+export async function fetchAndCacheSamplePack(
+  manifestInput: unknown,
+  options?: FetchAndCachePackOptions,
+): Promise<FetchAndCachePackResult> {
+  const maxBytes =
+    typeof options?.maxBytes === 'number' && Number.isFinite(options.maxBytes) && options.maxBytes > 0
+      ? Math.floor(options.maxBytes)
+      : DEFAULT_MAX_SAMPLE_PACK_BYTES;
+
+  const validated = validateWebSamplePackManifest(manifestInput, { maxBytes });
+  if (!validated.ok) {
+    const isOversized = validated.error.includes('exceeds maxBytes');
+    return {
+      ok: false,
+      code: isOversized ? 'OVERSIZED' : 'INVALID_MANIFEST',
+      error: validated.error,
+    };
+  }
+  const { manifest } = validated;
+  const cache = options?.cache ?? getBrowserSamplePackCache();
+
+  // Check permanent cache first (zero egress on repeat loads)
+  const cached = await cache.get(manifest.packId);
+  if (cached && cached.byteLength === manifest.byteSize) {
+    const cachedHash = await computeSha256Hex(cached);
+    if (cachedHash === null || cachedHash === manifest.sha256) {
+      return { ok: true, bytes: cached, source: 'cache-hit', manifest };
+    }
+  }
+
+  const doFetch = options?.fetcher ?? (typeof fetch === 'function' ? fetch : undefined);
+  if (!doFetch) {
+    return { ok: false, code: 'NETWORK_ERROR', error: 'Fetch API unavailable' };
+  }
+
+  const url = resolveSamplePackAssetUrl(manifest);
+  let res: Response;
+  try {
+    res = await doFetch(url);
+  } catch (err) {
+    return {
+      ok: false,
+      code: 'NETWORK_ERROR',
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+
+  if (!res.ok) {
+    return { ok: false, code: 'NETWORK_ERROR', error: `HTTP ${res.status} fetching sample pack` };
+  }
+
+  const contentLengthHeader = res.headers?.get?.('content-length');
+  if (contentLengthHeader) {
+    const parsedLength = Number(contentLengthHeader);
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      return {
+        ok: false,
+        code: 'OVERSIZED',
+        error: `Content-Length (${parsedLength}) exceeds maxBytes (${maxBytes})`,
+      };
+    }
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await res.arrayBuffer());
+  } catch (err) {
+    return {
+      ok: false,
+      code: 'NETWORK_ERROR',
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+
+  if (bytes.byteLength > maxBytes) {
+    return {
+      ok: false,
+      code: 'OVERSIZED',
+      error: `Downloaded pack (${bytes.byteLength} bytes) exceeds maxBytes (${maxBytes})`,
+    };
+  }
+
+  if (bytes.byteLength !== manifest.byteSize) {
+    return {
+      ok: false,
+      code: 'SIZE_MISMATCH',
+      error: `Expected ${manifest.byteSize} bytes, received ${bytes.byteLength}`,
+    };
+  }
+
+  const actualHash = await computeSha256Hex(bytes);
+  if (actualHash !== null && actualHash !== manifest.sha256) {
+    return {
+      ok: false,
+      code: 'SHA256_MISMATCH',
+      error: `SHA-256 mismatch (expected ${manifest.sha256}, got ${actualHash})`,
+    };
+  }
+
+  const { stored } = await cache.put(manifest.packId, bytes);
+  return { ok: true, bytes, source: stored, manifest };
 }

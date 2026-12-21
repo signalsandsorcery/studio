@@ -6,7 +6,7 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 
 | Area | Electron Desktop | Web Studio (Browser) |
 |---|---|---|
-| **Plugins & Synths** | Native VST3 / AU plugins & Surge XT via local host child process | No native VST3 / AU plugins; Web Audio drum & chord pad synth + browser Master FX chain |
+| **Plugins & Synths** | Native VST3 / AU plugins & Surge XT via local host child process | No native VST3 / AU plugins; Web Audio poly-synth (18 curated presets across 6 categories), GM drum synth, chord pad synth & browser Master FX chain |
 | **Audio Engine & Devices** | Native Rust audio engine + OS hardware audio device selection / multi-channel routing | Browser Web Audio API (`AudioContext`) with default stereo output |
 | **File Storage & Projects** | Local OS filesystem (`.sasproj` packages, Save / Open OS dialogs, local sample directories) | Browser `localStorage` project state + `.sasplay` ZIP download/upload; `opfs://browser-packs` sample cache |
 | **External Tools & Bridge** | Local `sas` CLI HTTP door, DAW bridge, Ableton export, local app logs / Open Folder | Hidden in browser mode; cloud/gateway calls only (`/v1/gemini/chat/completions`, etc.) |
@@ -16,6 +16,12 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 | **Auth Flow** | Desktop OAuth / Clerk callback via deep link | Browser Clerk JS session with in-place `clerk.signOut()` and `TitleBar` Account / `Logout` dropdown |
 | **Offline / Unauthenticated Generation** | Requires signed-in gateway session | Contract prompt supports deterministic offline fallback when signed out; drum/panel `Create` uses deterministic offline MIDI pattern fallback |
 | **Undo / Redo** | Native core document history stack | Bounded 50-entry browser snapshot stack synced to Web Audio & `edit:undo-changed` |
+
+## Sound & Asset Parity Gap
+
+- **Current Web Studio capabilities:** Built-in Web Audio poly-synth with 18 curated presets (`bass`, `lead`, `pad`, `keys`, `arp`, `ensemble`), synthesized GM drum kit, chord pad voice, browser Master FX chain (`EQ`, `Compressor`, `Limiter`, `Reverb`), and `opfs://browser-packs` sample caching.
+- **Gap vs. Electron Desktop:** Web Studio does not include the desktop sampled drum/instrument sample libraries or native Surge XT `.fxp` preset patches.
+- **Planned roadmap:** Compact Opus/OGG/QOA web sample packs served from R2 into OPFS (`opfs://browser-packs`), plus an optional `surge-common` WASM `AudioWorklet` for native Surge patch parity.
 
 ## Shared Architecture (Single Source of Truth)
 

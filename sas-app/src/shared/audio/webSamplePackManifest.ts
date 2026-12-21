@@ -1,0 +1,199 @@
+// Shared compact web sample-pack manifest types & validator (R2-ready, zero-Node).
+// Used by browser OPFS/Cache-API lazy pack loading while keeping Electron 100% unchanged.
+
+export type SamplePackFormat = 'opus' | 'ogg' | 'wav' | 'qoa';
+export type SamplePackCategory = 'drums' | 'instruments';
+
+export const SAMPLE_PACK_FORMATS: readonly SamplePackFormat[] = ['opus', 'ogg', 'wav', 'qoa'];
+export const SAMPLE_PACK_CATEGORIES: readonly SamplePackCategory[] = ['drums', 'instruments'];
+
+/** Default mobile-Safari-safe pack ceiling (15 MiB). */
+export const DEFAULT_MAX_SAMPLE_PACK_BYTES = 15 * 1024 * 1024;
+
+export interface SamplePackSlice {
+  offsetBytes: number;
+  lengthBytes: number;
+  durationMs?: number;
+  rootMidi?: number;
+  label?: string;
+}
+
+export interface WebSamplePackManifest {
+  packId: string;
+  category: SamplePackCategory;
+  format: SamplePackFormat;
+  byteSize: number;
+  sha256: string;
+  baseUrl: string;
+  version?: string;
+  notes?: Record<string, SamplePackSlice>;
+  slices?: Record<string, SamplePackSlice>;
+}
+
+export type ManifestValidationResult =
+  | { ok: true; manifest: WebSamplePackManifest }
+  | { ok: false; error: string };
+
+const UNSAFE_MAP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+
+export function isSafeSamplePackId(packId: unknown): packId is string {
+  return (
+    typeof packId === 'string' &&
+    packId.length > 0 &&
+    packId.length <= 128 &&
+    !packId.includes('..') &&
+    !packId.includes('/') &&
+    !packId.includes('\\') &&
+    !/[\x00-\x1f]/.test(packId)
+  );
+}
+
+export function isValidSha256Hex(sha256: unknown): sha256 is string {
+  return typeof sha256 === 'string' && SHA256_HEX_RE.test(sha256.trim());
+}
+
+function isAllowedBaseUrl(baseUrl: unknown): baseUrl is string {
+  if (typeof baseUrl !== 'string') return false;
+  const trimmed = baseUrl.trim();
+  if (!trimmed || /[\x00-\x1f\s]/.test(trimmed)) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') return true;
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function validateSliceMap(
+  raw: unknown,
+  label: string,
+  byteSize: number,
+): { ok: true; map?: Record<string, SamplePackSlice> } | { ok: false; error: string } {
+  if (raw === undefined) return { ok: true };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: `${label} must be an object map` };
+  }
+  const map: Record<string, SamplePackSlice> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!k || UNSAFE_MAP_KEYS.has(k)) {
+      return { ok: false, error: `${label} contains unsafe key` };
+    }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) {
+      return { ok: false, error: `${label}.${k} must be an object` };
+    }
+    const s = v as Record<string, unknown>;
+    const offsetBytes = s.offsetBytes;
+    const lengthBytes = s.lengthBytes;
+    if (
+      typeof offsetBytes !== 'number' ||
+      !Number.isInteger(offsetBytes) ||
+      offsetBytes < 0
+    ) {
+      return { ok: false, error: `${label}.${k}.offsetBytes must be a non-negative integer` };
+    }
+    if (
+      typeof lengthBytes !== 'number' ||
+      !Number.isInteger(lengthBytes) ||
+      lengthBytes <= 0
+    ) {
+      return { ok: false, error: `${label}.${k}.lengthBytes must be a positive integer` };
+    }
+    if (offsetBytes + lengthBytes > byteSize) {
+      return { ok: false, error: `${label}.${k} exceeds manifest byteSize` };
+    }
+    const slice: SamplePackSlice = { offsetBytes, lengthBytes };
+    if (typeof s.durationMs === 'number' && Number.isFinite(s.durationMs) && s.durationMs > 0) {
+      slice.durationMs = s.durationMs;
+    }
+    if (
+      typeof s.rootMidi === 'number' &&
+      Number.isInteger(s.rootMidi) &&
+      s.rootMidi >= 0 &&
+      s.rootMidi <= 127
+    ) {
+      slice.rootMidi = s.rootMidi;
+    }
+    if (typeof s.label === 'string' && s.label.length > 0 && s.label.length <= 128) {
+      slice.label = s.label;
+    }
+    map[k] = slice;
+  }
+  return { ok: true, map };
+}
+
+export function validateWebSamplePackManifest(
+  input: unknown,
+  opts?: { maxBytes?: number },
+): ManifestValidationResult {
+  const maxBytes =
+    typeof opts?.maxBytes === 'number' && Number.isFinite(opts.maxBytes) && opts.maxBytes > 0
+      ? Math.floor(opts.maxBytes)
+      : DEFAULT_MAX_SAMPLE_PACK_BYTES;
+
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, error: 'Manifest must be an object' };
+  }
+  const m = input as Record<string, unknown>;
+
+  if (!isSafeSamplePackId(m.packId)) {
+    return { ok: false, error: 'Invalid packId' };
+  }
+  if (
+    typeof m.category !== 'string' ||
+    !(SAMPLE_PACK_CATEGORIES as readonly string[]).includes(m.category)
+  ) {
+    return { ok: false, error: 'Invalid category (expected drums or instruments)' };
+  }
+  if (
+    typeof m.format !== 'string' ||
+    !(SAMPLE_PACK_FORMATS as readonly string[]).includes(m.format)
+  ) {
+    return { ok: false, error: 'Invalid format (expected opus, ogg, wav, or qoa)' };
+  }
+  if (typeof m.byteSize !== 'number' || !Number.isInteger(m.byteSize) || m.byteSize <= 0) {
+    return { ok: false, error: 'byteSize must be a positive integer' };
+  }
+  if (m.byteSize > maxBytes) {
+    return { ok: false, error: `byteSize (${m.byteSize}) exceeds maxBytes (${maxBytes})` };
+  }
+  if (!isValidSha256Hex(m.sha256)) {
+    return { ok: false, error: 'sha256 must be a 64-character hex string' };
+  }
+  if (!isAllowedBaseUrl(m.baseUrl)) {
+    return { ok: false, error: 'baseUrl must be an https URL, localhost http URL, or root-relative path' };
+  }
+
+  const notesRes = validateSliceMap(m.notes, 'notes', m.byteSize);
+  if (!notesRes.ok) return notesRes;
+
+  const slicesRes = validateSliceMap(m.slices, 'slices', m.byteSize);
+  if (!slicesRes.ok) return slicesRes;
+
+  const manifest: WebSamplePackManifest = {
+    packId: m.packId,
+    category: m.category as SamplePackCategory,
+    format: m.format as SamplePackFormat,
+    byteSize: m.byteSize,
+    sha256: m.sha256.trim().toLowerCase(),
+    baseUrl: m.baseUrl.trim(),
+    ...(typeof m.version === 'string' && m.version.trim().length > 0 ? { version: m.version.trim() } : {}),
+    ...(notesRes.map ? { notes: notesRes.map } : {}),
+    ...(slicesRes.map ? { slices: slicesRes.map } : {}),
+  };
+
+  return { ok: true, manifest };
+}
+
+export function resolveSamplePackAssetUrl(manifest: WebSamplePackManifest): string {
+  const base = manifest.baseUrl.replace(/\/+$/, '');
+  return `${base}/${encodeURIComponent(manifest.packId)}.${manifest.format}`;
+}
