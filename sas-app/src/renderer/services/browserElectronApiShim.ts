@@ -926,6 +926,9 @@ function createBrowserElectronAPI() {
             };
             writeLocalProjects([rec, ...readLocalProjects().filter((p) => p.id !== id)]);
             writeActiveProjectId(id);
+            audioEngine.stop();
+            getBrowserPluginStateStore().clearTracksAndSceneData();
+            audioEngine.syncTracks([]);
             const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
             if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
             return { success: true, kind: 'core', projectId: id, projectName: rec.name };
@@ -939,6 +942,9 @@ function createBrowserElectronAPI() {
         const rec: BrowserProjectRecord = { id, name, kind: 'core', updatedAt: new Date().toISOString() };
         writeLocalProjects([rec, ...readLocalProjects()]);
         writeActiveProjectId(id);
+        audioEngine.stop();
+        getBrowserPluginStateStore().clearTracksAndSceneData();
+        audioEngine.syncTracks([]);
         const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
         if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
         return { success: true, kind: 'core', projectId: id, projectName: rec.name };

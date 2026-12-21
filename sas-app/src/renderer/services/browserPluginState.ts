@@ -110,6 +110,21 @@ export class BrowserPluginStateStore {
     });
   }
 
+  /** Clear all project tracks and scene-scoped plugin KV data (e.g. on New Project). */
+  clearTracksAndSceneData(): void {
+    const removedIds = this.tracks.map((t) => t.id);
+    this.tracks = [];
+    this.kv.clear();
+    this.progressByPlugin.clear();
+    this.statusByPlugin.clear();
+    this.persist();
+    if (this.onTrackRemoved) {
+      for (const id of removedIds) {
+        this.onTrackRemoved(id);
+      }
+    }
+  }
+
   private sceneKey(activeSceneId?: string | null): string {
     return typeof activeSceneId === 'string' && activeSceneId.trim() ? activeSceneId.trim() : 'default';
   }
