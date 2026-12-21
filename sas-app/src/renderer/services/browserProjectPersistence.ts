@@ -36,6 +36,26 @@ export interface PersistResult {
 }
 
 const STATE_PREFIX = 'sas_browser_project_state::';
+const UNSAFE_SCENE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const TIME_SIGNATURE_RE = /^\d+\/\d+$/;
+
+function isSafeSceneId(sceneId: string): boolean {
+  return typeof sceneId === 'string' && sceneId.length > 0 && !UNSAFE_SCENE_KEYS.has(sceneId);
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function sanitizeScenes(rawScenes: unknown): Record<string, BrowserSceneRecord> {
+  const clean: Record<string, BrowserSceneRecord> = Object.create(null);
+  if (!isPlainObject(rawScenes)) return clean;
+  for (const [key, value] of Object.entries(rawScenes)) {
+    if (!isSafeSceneId(key) || !isPlainObject(value)) continue;
+    clean[key] = value as unknown as BrowserSceneRecord;
+  }
+  return clean;
+}
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
   if (storage) return storage;
@@ -73,13 +93,27 @@ export function loadProjectState(
         updatedAt: new Date().toISOString(),
       };
     }
-    const parsed = JSON.parse(raw) as Partial<BrowserProjectState>;
+    const rawParsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(rawParsed)) {
+      return {
+        projectId,
+        activeSceneId: null,
+        scenes: {},
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    const parsed = rawParsed as Partial<BrowserProjectState>;
+    const scenes = sanitizeScenes(parsed.scenes);
+    const activeSceneId =
+      typeof parsed.activeSceneId === 'string' && isSafeSceneId(parsed.activeSceneId)
+        ? parsed.activeSceneId
+        : null;
     return {
       projectId,
       bpm: typeof parsed.bpm === 'number' ? parsed.bpm : undefined,
       beatsPerBar: typeof parsed.beatsPerBar === 'number' ? parsed.beatsPerBar : undefined,
-      activeSceneId: typeof parsed.activeSceneId === 'string' ? parsed.activeSceneId : null,
-      scenes: parsed.scenes && typeof parsed.scenes === 'object' ? parsed.scenes : {},
+      activeSceneId,
+      scenes,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     };
   } catch {
@@ -121,6 +155,9 @@ function updateScene(
   if (!projectId || !sceneId) {
     return { success: false, error: 'projectId and sceneId are required' };
   }
+  if (!isSafeSceneId(sceneId)) {
+    return { success: false, error: 'invalid sceneId' };
+  }
   const state = loadProjectState(projectId, storage);
   const existing = state.scenes[sceneId] ?? { id: sceneId, updatedAt: new Date().toISOString() };
   const updated = mutate(existing, state);
@@ -156,6 +193,9 @@ export function deleteScene(
   if (!projectId || !sceneId) {
     return { success: false, error: 'projectId and sceneId are required' };
   }
+  if (!isSafeSceneId(sceneId)) {
+    return { success: false, error: 'invalid sceneId' };
+  }
   const state = loadProjectState(projectId, storage);
   delete state.scenes[sceneId];
   if (state.activeSceneId === sceneId) {
@@ -174,9 +214,15 @@ export function duplicateScene(
   if (!projectId || !sceneId) {
     return { success: false, error: 'projectId and sceneId are required' };
   }
+  if (!isSafeSceneId(sceneId)) {
+    return { success: false, error: 'invalid sceneId' };
+  }
   const state = loadProjectState(projectId, storage);
   const src = state.scenes[sceneId];
   const copyId = newSceneId && newSceneId.length > 0 ? newSceneId : `${sceneId}-copy-${Date.now()}`;
+  if (!isSafeSceneId(copyId)) {
+    return { success: false, error: 'invalid sceneId' };
+  }
   state.scenes[copyId] = {
     ...(src ?? { id: sceneId }),
     id: copyId,
@@ -212,7 +258,8 @@ export function setSceneBars(
   bars: number,
   storage?: StorageLike,
 ): PersistResult {
-  return updateScene(projectId, sceneId, (s) => ({ ...s, bars }), storage);
+  const clamped = Number.isFinite(bars) ? Math.min(64, Math.max(1, Math.round(bars))) : 4;
+  return updateScene(projectId, sceneId, (s) => ({ ...s, bars: clamped }), storage);
 }
 
 export function setSceneTimeSignature(
@@ -221,7 +268,11 @@ export function setSceneTimeSignature(
   timeSignature: string,
   storage?: StorageLike,
 ): PersistResult {
-  return updateScene(projectId, sceneId, (s) => ({ ...s, timeSignature }), storage);
+  const trimmed = typeof timeSignature === 'string' ? timeSignature.trim() : '';
+  if (!TIME_SIGNATURE_RE.test(trimmed)) {
+    return { success: false, error: 'invalid timeSignature' };
+  }
+  return updateScene(projectId, sceneId, (s) => ({ ...s, timeSignature: trimmed }), storage);
 }
 
 export function setSceneName(

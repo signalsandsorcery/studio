@@ -170,4 +170,52 @@ describe('browserProjectPersistence + Save As fixes', () => {
     expect(revokeMock).toHaveBeenCalledTimes(1);
     expect(revokeMock).toHaveBeenCalledWith('blob:headless-1');
   });
+
+  it('guards against prototype-pollution keys in scene IDs and stored payloads', () => {
+    for (const badId of ['__proto__', 'constructor', 'prototype']) {
+      expect(saveSceneGenre('p-proto', badId, 'techno', store).success).toBe(false);
+      expect(deleteScene('p-proto', badId, store).success).toBe(false);
+      expect(duplicateScene('p-proto', badId, 'safe-copy', store).success).toBe(false);
+      expect(duplicateScene('p-proto', 'safe-src', badId, store).success).toBe(false);
+    }
+
+    store.setItem(
+      'sas_browser_project_state::p-proto-load',
+      '{"projectId":"p-proto-load","activeSceneId":"__proto__","scenes":{"__proto__":{"id":"__proto__"},"constructor":{"id":"constructor"},"ok":{"id":"ok","updatedAt":"2026-01-01T00:00:00Z"}}}',
+    );
+    const loaded = loadProjectState('p-proto-load', store);
+    expect(loaded.activeSceneId).toBeNull();
+    expect(Object.keys(loaded.scenes)).toEqual(['ok']);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('clamps setSceneBars to finite integer bounds 1..64', () => {
+    expect(setSceneBars('p-bars', 's1', 0, store).state?.scenes.s1.bars).toBe(1);
+    expect(setSceneBars('p-bars', 's1', -12, store).state?.scenes.s1.bars).toBe(1);
+    expect(setSceneBars('p-bars', 's1', 999, store).state?.scenes.s1.bars).toBe(64);
+    expect(setSceneBars('p-bars', 's1', 7.6, store).state?.scenes.s1.bars).toBe(8);
+    expect(setSceneBars('p-bars', 's1', Number.NaN, store).state?.scenes.s1.bars).toBe(4);
+    expect(setSceneBars('p-bars', 's1', Number.POSITIVE_INFINITY, store).state?.scenes.s1.bars).toBe(4);
+  });
+
+  it('validates timeSignature against /^\\d+\\/\\d+$/', () => {
+    expect(setSceneTimeSignature('p-ts', 's1', '7/8', store).success).toBe(true);
+    expect(loadProjectState('p-ts', store).scenes.s1.timeSignature).toBe('7/8');
+    expect(setSceneTimeSignature('p-ts', 's1', ' 3/4 ', store).state?.scenes.s1.timeSignature).toBe('3/4');
+
+    for (const bad of ['', 'four/four', '4', '4/4/4', '3 / 4', '-4/4']) {
+      expect(setSceneTimeSignature('p-ts', 's1', bad, store).success).toBe(false);
+    }
+    expect(loadProjectState('p-ts', store).scenes.s1.timeSignature).toBe('3/4');
+  });
+
+  it('rejects non-object JSON payloads safely on load', () => {
+    for (const raw of ['null', '[]', '"hello"', '42', 'true']) {
+      store.setItem('sas_browser_project_state::p-bad', raw);
+      const loaded = loadProjectState('p-bad', store);
+      expect(loaded.projectId).toBe('p-bad');
+      expect(loaded.activeSceneId).toBeNull();
+      expect(loaded.scenes).toEqual({});
+    }
+  });
 });

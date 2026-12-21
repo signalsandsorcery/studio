@@ -3894,7 +3894,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 tracks (they share the contract lock; barsLocked below is the
                 single predicate for both controls). */}
             {(() => {
-              const activeBars = (getActiveScene()?.bars ?? 4) as 2 | 4 | 8 | 16;
+              const activeScene = getActiveScene();
+              const activeBars = (activeScene?.bars ?? 4) as 2 | 4 | 8 | 16;
               const barsLocked =
                 getActiveSceneTracks().length > 0 ||
                 getActiveSceneAudioTracks().length > 0;
