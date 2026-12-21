@@ -1,9 +1,6 @@
 # sas-native-tools
 
-Clean-room Rust rewrite of the native command-line tools the app spawns (D-830: the native tools are fully
-rewritten in Rust, with no pinned copies of code derived from the old engine "OE" or its framework "OF").
-It replaces `sas-audio-tool` command by command and preserves the app's JSON contract. The binary is called
-`sas-audio-tool`, like the one it replaces.
+Native Rust command-line audio tool (`sas-audio-tool`) spawned by Signals & Sorcery Studio, exposing a JSON contract over stdout/stderr.
 `npm run build:native:tool` in `sas-app` builds it (`scripts/build-native-tool.js`) and stages it at
 `resources/audio-tool/<arch>/sas-audio-tool`.
 

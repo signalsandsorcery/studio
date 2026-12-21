@@ -38,10 +38,10 @@ Going through the same `sas` CLI subprocess external agents use means:
 
 The cost is ~80ms × N tool calls per turn (subprocess + HTTP). Acceptable for an interactive chat where the LLM call already dominates latency.
 
-### What's new in 2.0.0
+### Highlights
 
-- **Native Gemini function-calling** via `host.generateWithLLMTools` (SDK 2.4.0+) — replaces the prior 290-line custom JSON-protocol-in-text loop.
-- **`sas` CLI subprocess as tool surface** — replaces direct `host.executeAppTool` calls that discarded the registry's structured remediation envelope.
+- **Native Gemini function-calling** via `host.generateWithLLMTools` (SDK 2.4.0+).
+- **`sas` CLI subprocess as tool surface** preserving the registry's structured remediation envelope.
 - **Renderer ↔ main IPC bridge** — the React panel proxies user messages to the main-process `AgentLoop` and subscribes to streaming `tool_call_*` / `final_text` events.
 
 ## Install

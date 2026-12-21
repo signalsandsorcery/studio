@@ -89,11 +89,11 @@ You'll need accounts on each of these. The desktop app won't work without at lea
 
 ### Google Gemini (required — the sole LLM provider)
 
-Generate a key at <https://aistudio.google.com/app/apikey> → `GEMINI_API_KEY`. Gemini powers the app's MIDI and text generation (through the proxy) and the arranger's matrix and verbal-edit calls, and Lyria audio uses the same key. Every model id the gateway chooses itself lives in `app/llm_models.py`, the single registry; `tests/test_llm_models.py` fails on a `gemini-…` / `lyria-…` literal anywhere else, and `scripts/probe_models.py` checks the ids against the live API. The proxy forwards whatever model id the desktop app sends. (OpenAI/GPT support was removed — the gateway is Gemini-only.)
+Generate a key at <https://aistudio.google.com/app/apikey> → `GEMINI_API_KEY`. Gemini powers the app's MIDI and text generation (through the proxy) and the arranger's matrix and verbal-edit calls, and Lyria audio uses the same key. Every model id the gateway chooses itself lives in `app/llm_models.py`, the single registry; `tests/test_llm_models.py` fails on a `gemini-…` / `lyria-…` literal anywhere else, and `scripts/probe_models.py` checks the ids against the live API. The proxy forwards whatever model id the desktop app sends.
 
-### Google Vertex AI (legacy, unused)
+### Google Vertex AI (unused)
 
-`VERTEX_AI_PROJECT_ID`, `VERTEX_AI_LOCATION` and `GOOGLE_APPLICATION_CREDENTIALS_JSON` are still declared in `app/config.py` and `.env.example`, but no code reads them: Lyria goes through the Gemini API key above. Leave them blank.
+`VERTEX_AI_PROJECT_ID`, `VERTEX_AI_LOCATION` and `GOOGLE_APPLICATION_CREDENTIALS_JSON` are unused; Lyria runs through the Gemini API key above. Leave them blank.
 
 ### Tigris and the arranger secrets (needed for the arranger cloud)
 
