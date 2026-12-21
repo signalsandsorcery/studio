@@ -20,6 +20,7 @@ import {
   type WebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
+import { clampMidiPitch, normalizeMidiVelocityUnit } from '../../shared/utils/midi-clamp';
 
 export interface BrowserMidiNoteInput {
   pitch?: number;
@@ -100,13 +101,12 @@ function normalizeMidiNotes(raw: unknown): NormalizedMidiNote[] {
     const n = item as BrowserMidiNoteInput;
     const rawPitch = n.pitch ?? n.note ?? n.midi;
     if (typeof rawPitch !== 'number' || !Number.isFinite(rawPitch)) continue;
-    const pitch = Math.max(0, Math.min(127, Math.round(rawPitch)));
+    const pitch = clampMidiPitch(rawPitch);
 
     const rawVel = n.velocity ?? n.vel;
     let velocity = 0.85;
     if (typeof rawVel === 'number' && Number.isFinite(rawVel)) {
-      velocity = rawVel > 1 ? rawVel / 127 : rawVel;
-      velocity = Math.max(0.05, Math.min(1, velocity));
+      velocity = normalizeMidiVelocityUnit(rawVel);
     }
 
     const rawStart = n.startBeat ?? n.start ?? n.time;

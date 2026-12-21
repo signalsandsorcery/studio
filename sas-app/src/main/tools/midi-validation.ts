@@ -4,6 +4,11 @@
 
 import type { ClipSpec, Note } from '../../shared/types/midi-types';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
+import {
+  clampMidiChannel,
+  clampMidiPitch,
+  clampMidiVelocity,
+} from '../../shared/utils/midi-clamp';
 
 export interface ValidationResult {
   valid: boolean;
@@ -149,9 +154,9 @@ function validateNote(note: unknown, maxQN: number): Note | null {
   return {
     start_qn: clampedStart,
     dur_qn: clampedDur,
-    pitch: Math.max(0, Math.min(127, Math.floor(pitch))),
-    vel: Math.max(1, Math.min(127, Math.floor(vel))),
-    chan: noteObj.chan !== undefined ? Math.max(0, Math.min(15, Math.floor(Number(noteObj.chan)))) : 0,
+    pitch: clampMidiPitch(pitch, Math.floor),
+    vel: clampMidiVelocity(vel),
+    chan: noteObj.chan !== undefined ? clampMidiChannel(Number(noteObj.chan)) : 0,
     // 303 slide flag — generation metadata, preserved through repair so the
     // overlap-removal pass downstream can honor it.
     ...(noteObj.slide === true ? { slide: true } : {})
@@ -186,8 +191,8 @@ function validateRegister(register: unknown): [number, number] | undefined {
   const max = Number(register[1]);
   if (isNaN(min) || isNaN(max)) return undefined;
   return [
-    Math.max(0, Math.min(127, Math.floor(min))),
-    Math.max(0, Math.min(127, Math.floor(max)))
+    clampMidiPitch(min, Math.floor),
+    clampMidiPitch(max, Math.floor),
   ];
 }
 
