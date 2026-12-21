@@ -1,10 +1,13 @@
 /**
- * Dual-target Web Lab musical-context spec (browser-mode equivalent of cli-ui-parity/musical-context.spec.ts).
+ * Unified Web & Electron musical-context spec (uses shared studio-harness).
  * Verifies tempo, key, and time-signature updates stay consistent across BrowserAudioEngine.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('musical-context: tempo/key/time-sig updates stay consistent @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
+
   const res = await page.evaluate(() => {
     const audio = (window as unknown as {
       __SAS_BROWSER_AUDIO__?: {
@@ -29,4 +32,6 @@ test('musical-context: tempo/key/time-sig updates stay consistent @web', async (
   expect(res.t1Bpm).toBe(96);
   expect(res.t2Bpm).toBe(138);
   expect(res.ctx).toEqual({ bpm: 138, key: 'D minor', timeSig: '4/4' });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

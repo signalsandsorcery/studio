@@ -1,8 +1,9 @@
 /**
- * Dual-target Web Lab wiring smoke spec (equivalent to errantry 00-wiring-smoke).
+ * Unified Web & Electron wiring smoke spec (uses shared studio-harness).
  * Verifies core Studio chrome, 10 workstation sections, and browser capabilities.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 const REQUIRED_MARKERS = [
   'Project',
@@ -31,6 +32,8 @@ const WORKSTATION_SECTIONS = [
 ];
 
 test('00-wiring-smoke: renders Studio chrome and all 10 sections @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
+
   const upper = (await page.locator('body').innerText()).toUpperCase();
   for (const marker of REQUIRED_MARKERS) {
     expect(upper, `Missing chrome marker: ${marker}`).toContain(marker.toUpperCase());
@@ -45,4 +48,7 @@ test('00-wiring-smoke: renders Studio chrome and all 10 sections @web', async ({
   expect(caps?.isWeb).toBe(true);
   expect(caps?.supportsWebAudio).toBe(true);
   expect(caps?.supportsNativeVst).toBe(false);
+
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

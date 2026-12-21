@@ -4,6 +4,20 @@
 import { expect, type Page } from '@playwright/test';
 
 export const DEFAULT_WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
+export const WEB_LAB_URL = DEFAULT_WEB_LAB_URL;
+
+export async function enableE2ETestMode(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __E2E_TEST_MODE__?: boolean }).__E2E_TEST_MODE__ = true;
+  });
+}
+
+export async function bootstrapWorkstation(page: Page): Promise<void> {
+  await enableE2ETestMode(page);
+  await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('body', { state: 'visible' });
+  await dismissProjectModal(page);
+}
 
 export interface StudioLaunchOptions {
   url?: string;

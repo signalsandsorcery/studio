@@ -42,6 +42,7 @@ interface ShimApi {
         scenes: Array<{
           id: string;
           name: string;
+          displayName?: string;
           bars: number;
           timeSignature: string;
           chordProgression: { chords: string[]; key: { tonic: string; mode: string } };
@@ -120,14 +121,28 @@ describe('Browser scene chords lifecycle (Scene 1 -> Add -> Duplicate -> Rename 
     expect(init.project.scenes).toHaveLength(1);
     assertCanonicalBeatChords(init.project.scenes[0].chordProgression.chords, 16);
 
-    // 2. Add Scene (Scene 2)
-    const created = await api.projectBinding.createScene('Verse', '#10B981');
+    // 2. Add Scene (Scene 2) with empty name (mirrors UI Add Scene) -> verify BOTH Scene 1 & Scene 2 survive Reload
+    const created = await api.projectBinding.createScene('', '#10B981');
     expect(created.success).toBe(true);
     const scene2Id = created.id!;
 
     // Persisted immediately in localStorage with 16 canonical beat-chords
     const afterAddStorage = loadProjectState('browser-default');
     assertCanonicalBeatChords(afterAddStorage.scenes[scene2Id].chords ?? [], 16);
+
+    // Simulate reload right after Add Scene 2 (Round 36 check): BOTH Scene 1 & Scene 2 survive
+    const reloadAfterAddApi = mountRealShim(false);
+    const reloadAfterAdd = await reloadAfterAddApi.projectBinding.getCurrentProject();
+    expect(reloadAfterAdd.project.scenes).toHaveLength(2);
+    const rScene1 = reloadAfterAdd.project.scenes.find((s) => s.name === 'Scene 1');
+    const rScene2 = reloadAfterAdd.project.scenes.find((s) => s.id === scene2Id);
+    expect(rScene1).toBeDefined();
+    expect(rScene1?.displayName).toBe('Scene 1');
+    expect(rScene2).toBeDefined();
+    expect(rScene2?.name).toBe('Scene 2');
+    expect(rScene2?.displayName).toBe('Scene 2');
+    assertCanonicalBeatChords(rScene1!.chordProgression.chords, 16);
+    assertCanonicalBeatChords(rScene2!.chordProgression.chords, 16);
 
     // 3. Customize Scene 2 chords (4-bar minor progression) and Duplicate
     saveSceneChordProgression('browser-default', scene2Id, {

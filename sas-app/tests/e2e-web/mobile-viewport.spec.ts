@@ -1,9 +1,14 @@
 /**
- * Mobile / Android Web Lab viewport spec (390x844 & 360x800).
+ * Mobile / Android Web Lab viewport spec (390x844 & 360x800, uses shared studio-harness).
  * Verifies zero horizontal overflow (scrollWidth <= innerWidth) and that the
  * contract prompt submit button is visible and clickable within the viewport.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import {
+  assertMobileBounds,
+  assertNoErrorBoundary,
+  launchStudio,
+} from './helpers/studio-harness';
 
 test.describe('Web Lab mobile viewport @mobile', () => {
   for (const vp of [
@@ -11,17 +16,12 @@ test.describe('Web Lab mobile viewport @mobile', () => {
     { name: '360x800', width: 360, height: 800 },
   ]) {
     test(`zero horizontal overflow and contract submit visible at ${vp.name}`, async ({ page }) => {
-      await page.setViewportSize({ width: vp.width, height: vp.height });
-      await page.goto(process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/', {
-        waitUntil: 'domcontentloaded',
+      const errors = await launchStudio(page, {
+        viewport: { width: vp.width, height: vp.height },
+        e2eTestMode: true,
       });
-      await page.waitForSelector('body', { state: 'visible' });
 
-      const metrics = await page.evaluate(() => ({
-        scrollWidth: document.documentElement.scrollWidth,
-        innerWidth: window.innerWidth,
-      }));
-      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth);
+      await assertMobileBounds(page, { maxWidth: vp.width });
 
       const submitBtn = page
         .locator('[data-testid="contract-prompt-submit"], [data-testid="contract-description-submit"]')
@@ -37,6 +37,9 @@ test.describe('Web Lab mobile viewport @mobile', () => {
           expect(box.height).toBeGreaterThan(0);
         }
       }
+
+      await assertNoErrorBoundary(page);
+      await errors.assertClean();
     });
   }
 });

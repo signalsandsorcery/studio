@@ -42,7 +42,7 @@ jobs:
       - name: Build browser bundle
         run: npx vite build --config vite.browser.config.mts
 
-      - name: Run Steve Web Studio E2E regressions
+      - name: Run Web Studio E2E specs
         env:
           WEB_LAB_URL: http://127.0.0.1:12865/studio/
           SAS_E2E_EMAIL: ${{ secrets.SAS_E2E_EMAIL }}
@@ -63,4 +63,10 @@ jobs:
             echo "ERROR: Preview server at http://127.0.0.1:12865/studio/ did not become ready within 30s" >&2
             exit 1
           fi
-          npx playwright test -c playwright.web.config.ts tests/e2e-web/steve-regressions.spec.ts
+          npx playwright test -c playwright.web.config.ts \
+            tests/e2e-web/steve-regressions.spec.ts \
+            tests/e2e-web/scene-crud.spec.ts \
+            tests/e2e-web/track-crud.spec.ts \
+            tests/e2e-web/midi-generation.spec.ts \
+            tests/e2e-web/transport.spec.ts \
+            tests/e2e-web/history-undo.spec.ts

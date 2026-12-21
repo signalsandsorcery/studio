@@ -1,12 +1,15 @@
 /**
- * Dual-target Web Lab error-recovery spec (browser-mode equivalent of error-recovery.spec.ts).
+ * Unified Web & Electron error-recovery spec (uses shared studio-harness).
  * Verifies graceful fallback envelopes on 429 quota, 500 server error, and offline network failure
  * with zero uncaught exceptions.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('error-recovery: graceful fallback on 429/500/offline without uncaught exceptions @web', async ({ page }) => {
-  // Mock /v1/studio/chat-like responses cleanly via route interception
+  const errors = await launchStudio(page, { e2eTestMode: true });
+
+  // Mock /v1/studio/chat-like responses cleanly
   for (const scenario of [
     { name: '429', fulfill: { status: 429, contentType: 'application/json', body: JSON.stringify({ error: 'rate_limit' }) } },
     { name: '500', fulfill: { status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'internal' }) } },
@@ -53,4 +56,7 @@ test('error-recovery: graceful fallback on 429/500/offline without uncaught exce
   });
   expect(chatEnv?.success).toBe(false);
   expect(typeof chatEnv?.errorCategory).toBe('string');
+
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

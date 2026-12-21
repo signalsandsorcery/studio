@@ -1,11 +1,14 @@
 /**
- * Dual-target Web Lab project lifecycle spec.
+ * Unified Web & Electron project lifecycle spec (uses shared studio-harness).
  * Verifies + New Project (or binding.newProject() when signed out), BOUND_CONNECTED state,
  * modal dismissal, and persistence across reload.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('project-lifecycle: create project binds and persists across reload @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true, dismissModal: false });
+
   const created = await page.evaluate(async () => {
     const newBtn = Array.from(document.querySelectorAll('button')).find((b) =>
       (b.textContent || '').includes('New Project'),
@@ -54,4 +57,6 @@ test('project-lifecycle: create project binds and persists across reload @web', 
     }
   });
   expect(persisted).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });
