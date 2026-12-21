@@ -165,6 +165,10 @@ export class BrowserPluginStateStore {
     return { success: true, removed };
   }
 
+  listAllTracks(): BrowserPluginTrack[] {
+    return this.tracks.map((t) => ({ ...t }));
+  }
+
   listSceneTracks(activeSceneId?: string | null): BrowserPluginTrack[] {
     const sceneId = this.sceneKey(activeSceneId);
     return this.tracks.filter((t) => t.sceneId === sceneId).map((t) => ({ ...t }));

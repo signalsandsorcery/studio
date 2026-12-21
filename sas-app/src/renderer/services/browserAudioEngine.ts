@@ -27,6 +27,20 @@ export interface StereoLevels {
   peakRight: number;
 }
 
+export interface PluginTrackSnapshot {
+  id: string;
+  role?: string | null;
+  volume?: number;
+  pan?: number;
+  muted?: boolean;
+  soloed?: boolean;
+  solo?: boolean;
+}
+
+export interface PluginTrackSource {
+  listAllTracks(): PluginTrackSnapshot[];
+}
+
 export class BrowserAudioEngine {
   private ctx: AudioContext | null = null;
   private voiceBus: GainNode | null = null;
@@ -34,6 +48,7 @@ export class BrowserAudioEngine {
   private masterGain: GainNode | null = null;
   private masterOutTap: GainNode | null = null;
   private masterFxStore: BrowserMasterFxStore | null = null;
+  private pluginStateStore: PluginTrackSource | null = null;
   private readonly createAudioContext?: () => AudioContext | null;
 
   constructor(createAudioContext?: () => AudioContext | null) {
@@ -218,10 +233,34 @@ export class BrowserAudioEngine {
     }
   }
 
+  public attachPluginStateStore(store: PluginTrackSource | null): void {
+    this.pluginStateStore = store;
+    if (store) {
+      this.syncTracks(store.listAllTracks());
+    }
+  }
+
+  public syncTracks(tracks: PluginTrackSnapshot[]): void {
+    this.tracks.clear();
+    for (const t of tracks) {
+      if (!t || typeof t.id !== 'string' || !t.id) continue;
+      this.tracks.set(t.id, {
+        volume: typeof t.volume === 'number' && Number.isFinite(t.volume) ? Math.min(2, Math.max(0, t.volume)) : 0.8,
+        pan: typeof t.pan === 'number' && Number.isFinite(t.pan) ? Math.min(1, Math.max(-1, t.pan)) : 0,
+        muted: Boolean(t.muted),
+        solo: Boolean(t.soloed ?? t.solo),
+        ...(typeof t.role === 'string' && t.role ? { role: t.role } : {}),
+      });
+    }
+  }
+
   public async play(): Promise<{ success: boolean; state: string }> {
     const ctx = this.ensureContext();
     if (!ctx) return { success: false, state: 'unsupported' };
     await this.resume();
+    if (this.pluginStateStore) {
+      this.syncTracks(this.pluginStateStore.listAllTracks());
+    }
     if (this.playing) return { success: true, state: ctx.state };
     this.playing = true;
     this.nextStepTime = ctx.currentTime + 0.02;

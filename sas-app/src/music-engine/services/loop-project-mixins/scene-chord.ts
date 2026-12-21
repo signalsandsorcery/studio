@@ -184,6 +184,12 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
         if (dbScene?.id) {
           newScene.id = dbScene.id;
           newScene.engineFolderId = dbScene.engine_item_id || dbScene.engine_folder_id || null;
+          if (typeof dbScene.displayName === 'string' && dbScene.displayName) {
+            newScene.displayName = dbScene.displayName;
+          }
+          if (typeof dbScene.name === 'string' && dbScene.name && !newScene.name) {
+            newScene.name = dbScene.name;
+          }
         }
       } catch (error) {
         console.error('[LoopProjectService] Failed to persist scene to database:', error);

@@ -2321,10 +2321,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const sceneName = '';
 
         // Create the scene
-        await service.createScene(sceneName);
+        const createdScene = await service.createScene(sceneName);
 
         // Reload project to reflect new scene
         await service.reloadTracks();
+
+        // Immediately select the newly created scene on this deck so it is active & editable
+        if (createdScene?.id && deckId) {
+          deckContext.setDeckScene(deckId, createdScene.id);
+        }
 
         // Auto-open the Contract accordion so the user knows to describe
         // their scene before adding tracks — contract is required.
