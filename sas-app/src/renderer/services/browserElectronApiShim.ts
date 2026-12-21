@@ -136,7 +136,12 @@ function createBrowserDeck() {
   let activeSceneId: string | null = null;
   const phaseController = createBrowserDeckPhaseController(audio);
   return {
-    getBpmLockStatus: async () => ({ locked: false, bpm: audio.getState().bpm }),
+    getBpmLockStatus: async () => ({
+      success: true,
+      lockStatus: { isLocked: false },
+      locked: false,
+      bpm: audio.getState().bpm,
+    }),
     getPhase: async () => {
       const st = audio.getState();
       return { playing: st.playing, beat: st.positionBeats, bar: Math.floor(st.positionBeats / st.beatsPerBar) + 1, bpm: st.bpm, sceneId: activeSceneId };
@@ -853,10 +858,27 @@ function createBrowserElectronAPI() {
         const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
         return { success: true, project };
       },
-      saveTempo: async (projectId: string, bpm: number) => {
-        const pid = projectId || readActiveProjectId() || 'browser-default';
+      saveTempo: async (tempoOrProjectId: number | string, projectIdOrTempo?: string | number) => {
+        // Canonical preload signature: saveTempo(tempo: number, projectId?: string).
+        const isSwapped = typeof tempoOrProjectId === 'string' && typeof projectIdOrTempo === 'number';
+        const bpm = isSwapped ? projectIdOrTempo : Number(tempoOrProjectId);
+        const pid =
+          (isSwapped
+            ? tempoOrProjectId
+            : typeof projectIdOrTempo === 'string'
+              ? projectIdOrTempo
+              : '') ||
+          readActiveProjectId() ||
+          'browser-default';
+        if (!Number.isFinite(bpm)) {
+          return { success: false, error: 'Invalid tempo value' };
+        }
         await audioEngine.setTempo(bpm);
         persistProjectBpm(pid, bpm);
+        const hdr = await getAuthHeader();
+        if (!hdr.Authorization) {
+          return { success: true, localOnly: true, bpm };
+        }
         return studioFetch(`/v1/studio/projects/${encodeURIComponent(pid)}/commit`, {
           method: 'POST',
           body: JSON.stringify({ patch: { bpm } }),
@@ -1209,6 +1231,8 @@ function createBrowserElectronAPI() {
       pause: async () => audioEngine.pause(),
       seek: async (beats: number) => audioEngine.seek(beats),
       setTempo: async (bpm: number) => audioEngine.setTempo(bpm),
+      setMasterVolume: async (volume: number) => audioEngine.setMasterVolume(volume),
+      setMasterMute: async (muted: boolean) => audioEngine.setMuted(muted),
       getHealthMetrics: async () => ({
         ok: true,
         cpu: 0,

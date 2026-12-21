@@ -26,6 +26,9 @@ export interface StereoLevels {
   right: number;
   peakLeft: number;
   peakRight: number;
+  leftDb: number;
+  rightDb: number;
+  active: boolean;
 }
 
 export interface PluginTrackSnapshot {
@@ -63,6 +66,7 @@ export class BrowserAudioEngine {
 
   private playing = false;
   private muted = false;
+  private masterVolume = 0.85;
   private masterPanValue = 0;
   private bpm = 120;
   private beatsPerBar = 4;
@@ -98,7 +102,7 @@ export class BrowserAudioEngine {
         this.masterPan.pan.value = this.masterPanValue;
       }
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.85;
+      this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
 
       const splitter = this.ctx.createChannelSplitter(2);
       this.analyserL = this.ctx.createAnalyser();
@@ -344,13 +348,30 @@ export class BrowserAudioEngine {
   public setMuted(muted: boolean): { success: boolean; muted: boolean } {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setValueAtTime(muted ? 0 : 0.85, this.ctx.currentTime);
+      this.masterGain.gain.setValueAtTime(muted ? 0 : this.masterVolume, this.ctx.currentTime);
     }
     if (muted) {
       this.lastPeakL = 0;
       this.lastPeakR = 0;
     }
     return { success: true, muted: this.muted };
+  }
+
+  public setMasterVolume(volume: number): { success: boolean; volume: number } {
+    if (Number.isFinite(volume)) {
+      this.masterVolume = Math.min(2, Math.max(0, volume));
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setValueAtTime(
+          this.muted ? 0 : this.masterVolume,
+          this.ctx.currentTime,
+        );
+      }
+    }
+    return { success: true, volume: this.masterVolume };
+  }
+
+  public getMasterVolume(): number {
+    return this.masterVolume;
   }
 
   public setMasterPan(pan: number): { success: boolean; pan: number } {
@@ -563,7 +584,15 @@ export class BrowserAudioEngine {
 
   public getLevels(): StereoLevels {
     if (!this.analyserL || !this.analyserR || !this.playing || this.muted) {
-      return { left: 0, right: 0, peakLeft: 0, peakRight: 0 };
+      return {
+        left: 0,
+        right: 0,
+        peakLeft: 0,
+        peakRight: 0,
+        leftDb: -96,
+        rightDb: -96,
+        active: false,
+      };
     }
     this.analyserL.getFloatTimeDomainData(this.bufL);
     this.analyserR.getFloatTimeDomainData(this.bufR);
@@ -583,11 +612,16 @@ export class BrowserAudioEngine {
     const rmsR = Math.sqrt(sumR / this.bufR.length);
     this.lastPeakL = Math.max(peakL, this.lastPeakL * 0.9);
     this.lastPeakR = Math.max(peakR, this.lastPeakR * 0.9);
+    const leftDb = rmsL > 1e-5 ? Math.max(-96, 20 * Math.log10(rmsL)) : -96;
+    const rightDb = rmsR > 1e-5 ? Math.max(-96, 20 * Math.log10(rmsR)) : -96;
     return {
       left: rmsL,
       right: rmsR,
       peakLeft: this.lastPeakL,
       peakRight: this.lastPeakR,
+      leftDb,
+      rightDb,
+      active: true,
     };
   }
 }
