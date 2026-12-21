@@ -112,6 +112,7 @@ export function BrowserSamplePackStatusBadge({
         ref={fileInputRef}
         type="file"
         accept="audio/*"
+        aria-label="Load local audio sample"
         data-testid="web-local-sample-input"
         className="hidden"
         onChange={(e) => {

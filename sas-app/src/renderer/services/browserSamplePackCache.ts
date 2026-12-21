@@ -144,6 +144,40 @@ export class BrowserSamplePackCache {
     return mem;
   }
 
+  public async delete(packId: string): Promise<boolean> {
+    if (!isSafeSamplePackId(packId)) {
+      return false;
+    }
+    let removed = false;
+    if (await this.hasOpfs()) {
+      try {
+        const root = await navigator.storage.getDirectory();
+        const dir = await root.getDirectoryHandle('sas-packs', { create: false });
+        if (typeof dir.removeEntry === 'function') {
+          await dir.removeEntry(`${packId}.bin`);
+          removed = true;
+        }
+      } catch {
+        // Ignore missing entry or OPFS errors
+      }
+    }
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        if (await cache.delete(`/studio/__packs/${encodeURIComponent(packId)}`)) {
+          removed = true;
+        }
+      } catch {
+        // Ignore Cache API errors
+      }
+    }
+    if (this.memory.delete(packId)) {
+      removed = true;
+    }
+    this.knownPackIds.delete(packId);
+    return removed;
+  }
+
   public listMemoryPackIds(): string[] {
     return Array.from(this.memory.keys());
   }

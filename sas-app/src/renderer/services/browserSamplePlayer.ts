@@ -368,3 +368,49 @@ export async function loadLocalSampleIntoEngine(
     stored,
   };
 }
+
+export interface RemoveLocalSampleOptions {
+  /** Optional custom decoded AudioBuffer cache (defaults to singleton). */
+  bufferCache?: BrowserSampleBufferCache;
+  /** Optional custom raw byte persistence cache (defaults to singleton). */
+  packCache?: BrowserSamplePackCache;
+}
+
+export type RemoveLocalSampleResult =
+  | {
+      ok: true;
+      key: string;
+      evictedBuffer: boolean;
+      removedPersisted: boolean;
+    }
+  | {
+      ok: false;
+      code: 'INVALID_KEY';
+      error: string;
+    };
+
+export async function removeLocalSampleFromEngine(
+  key: string,
+  options?: RemoveLocalSampleOptions,
+): Promise<RemoveLocalSampleResult> {
+  if (!isSafeSamplePackId(key)) {
+    return {
+      ok: false,
+      code: 'INVALID_KEY',
+      error: 'Invalid sample key',
+    };
+  }
+  const bufferCache = options?.bufferCache ?? getBrowserSampleBufferCache();
+  const packCache = options?.packCache ?? getBrowserSamplePackCache();
+
+  const evictedBuffer = bufferCache.delete(key);
+  const persistKey = key.startsWith('local-') ? key : `local-${key}`;
+  const removedPersisted = await packCache.delete(persistKey);
+
+  return {
+    ok: true,
+    key,
+    evictedBuffer,
+    removedPersisted,
+  };
+}

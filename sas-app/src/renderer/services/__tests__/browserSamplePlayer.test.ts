@@ -5,6 +5,7 @@ import {
   MAX_PLAYBACK_RATE,
   MIN_PLAYBACK_RATE,
   playSample,
+  removeLocalSampleFromEngine,
 } from '../browserSamplePlayer';
 import { BrowserSamplePackCache } from '../browserSamplePackCache';
 import { DEFAULT_MAX_SAMPLE_PACK_BYTES } from '../../../shared/audio/webSamplePackManifest';
@@ -276,5 +277,53 @@ describe('browserSamplePlayer', () => {
     }
     expect(bufferCache.has('corrupt-snare')).toBe(false);
     expect(await packCache.get('local-corrupt-snare')).toBeNull();
+  });
+
+  it('removeLocalSampleFromEngine evicts cached AudioBuffer and persisted bytes', async () => {
+    const { ctx } = createMockCtx();
+    const bufferCache = new BrowserSampleBufferCache();
+    const packCache = new BrowserSamplePackCache();
+    const bytes = new Uint8Array([82, 73, 70, 70, 5, 6, 7, 8]);
+
+    const loaded = await loadLocalSampleIntoEngine('kick-rm', bytes, {
+      ctx,
+      bufferCache,
+      packCache,
+    });
+    expect(loaded.ok).toBe(true);
+    expect(bufferCache.has('kick-rm')).toBe(true);
+    expect(await packCache.get('local-kick-rm')).not.toBeNull();
+
+    const removed = await removeLocalSampleFromEngine('kick-rm', { bufferCache, packCache });
+    expect(removed).toEqual({
+      ok: true,
+      key: 'kick-rm',
+      evictedBuffer: true,
+      removedPersisted: true,
+    });
+    expect(bufferCache.has('kick-rm')).toBe(false);
+    expect(await packCache.get('local-kick-rm')).toBeNull();
+  });
+
+  it('removeLocalSampleFromEngine handles missing keys safely', async () => {
+    const bufferCache = new BrowserSampleBufferCache();
+    const packCache = new BrowserSamplePackCache();
+    const res = await removeLocalSampleFromEngine('never-loaded', { bufferCache, packCache });
+    expect(res).toEqual({
+      ok: true,
+      key: 'never-loaded',
+      evictedBuffer: false,
+      removedPersisted: false,
+    });
+  });
+
+  it('removeLocalSampleFromEngine rejects unsafe keys cleanly', async () => {
+    const bufferCache = new BrowserSampleBufferCache();
+    const packCache = new BrowserSamplePackCache();
+    const res = await removeLocalSampleFromEngine('../escape', { bufferCache, packCache });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.code).toBe('INVALID_KEY');
+    }
   });
 });

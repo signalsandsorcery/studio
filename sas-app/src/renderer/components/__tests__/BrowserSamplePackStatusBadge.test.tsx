@@ -99,7 +99,12 @@ describe('BrowserSamplePackStatusBadge', () => {
       });
 
     render(<BrowserSamplePackStatusBadge packId="sas-drum-pack" />);
+    const badge = await screen.findByTestId('web-sample-pack-status-badge');
+    await waitFor(() => {
+      expect(badge.textContent).toBe('Synth fallback (0 KB)');
+    });
     const input = await screen.findByTestId('web-local-sample-input');
+    expect(input.getAttribute('aria-label')).toBe('Load local audio sample');
     const file = new File([new Uint8Array([1, 2, 3, 4])], 'kick.wav', { type: 'audio/wav' });
     fireEvent.change(input, { target: { files: [file] } });
 
@@ -108,7 +113,6 @@ describe('BrowserSamplePackStatusBadge', () => {
     expect(feedback.textContent).toBe('Loaded kick.wav');
     expect(feedback.getAttribute('data-feedback-kind')).toBe('ok');
 
-    const badge = screen.getByTestId('web-sample-pack-status-badge');
     await waitFor(() => {
       expect(badge.getAttribute('data-pack-id')).toBe('local-custom-drum');
       expect(badge.textContent).toBe('Memory (4 B)');
