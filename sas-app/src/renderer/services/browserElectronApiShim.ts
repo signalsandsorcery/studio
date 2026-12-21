@@ -621,12 +621,25 @@ function createBrowserElectronAPI() {
       isTokenExpired: async () => false,
       clerkLogin: async () => {
         const win = window as unknown as { __SAS_CLERK_OPEN_SIGN_IN__?: () => void };
+        if (typeof win.__SAS_CLERK_OPEN_SIGN_IN__ !== 'function') {
+          await initBrowserClerk();
+        }
         if (typeof win.__SAS_CLERK_OPEN_SIGN_IN__ === 'function') {
           win.__SAS_CLERK_OPEN_SIGN_IN__();
           return { success: true };
         }
         const returnUrl = encodeURIComponent(window.location.href);
-        window.open(`${getGatewayBase()}/sign-in?redirect_url=${returnUrl}`, '_blank', 'noopener,noreferrer');
+        const popup = window.open(
+          `${getGatewayBase()}/sign-in?redirect_url=${returnUrl}`,
+          '_blank',
+          'noopener,noreferrer',
+        );
+        if (!popup) {
+          return {
+            success: false,
+            error: 'Sign-in unavailable offline or popup blocked. Please check your connection and try again.',
+          };
+        }
         return { success: false, pending: true };
       },
       clerkCancelLogin: async () => ({ success: true }),

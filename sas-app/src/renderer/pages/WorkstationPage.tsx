@@ -129,12 +129,19 @@ const WorkstationPage: React.FC = () => {
       setShowProjectMenu(false);
       setShowProjectSelector(false);
     };
+    const handleEscapeKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        handleCloseModals();
+      }
+    };
     window.addEventListener('openSettings', handleOpenSettings);
     window.addEventListener('closeModals', handleCloseModals);
+    window.addEventListener('keydown', handleEscapeKey, true);
 
     return () => {
       window.removeEventListener('openSettings', handleOpenSettings);
       window.removeEventListener('closeModals', handleCloseModals);
+      window.removeEventListener('keydown', handleEscapeKey, true);
     };
   }, []);
 

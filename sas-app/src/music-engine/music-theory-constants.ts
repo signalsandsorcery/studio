@@ -83,6 +83,26 @@ export function notePc(note: string): PitchClass {
     return pc;
 }
 
+/**
+ * Case-insensitive pitch-class lookup returning `undefined` for unknown notes.
+ * Shared across Electron and Web Studio so enharmonic spellings (B#, E#, Fb, Cb)
+ * behave identically without duplicating note-to-semitone tables.
+ */
+export function tryNotePc(note: string): PitchClass | undefined {
+    if (typeof note !== 'string') return undefined;
+    const trimmed = note.trim();
+    if (!trimmed) return undefined;
+    const normalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+    return NOTE_TO_PC[normalized];
+}
+
+/**
+ * Convert a MIDI note number to frequency in Hz (A4 = 69 = 440 Hz).
+ */
+export function midiToFreq(midi: number): number {
+    return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
 export function buildScale(rootNote: string, scale: ScaleName): { pcs: Set<number>, notes: string[] } {
     const preferSharps = SHARP_KEYS.has(rootNote);
     const rootPc = notePc(rootNote);

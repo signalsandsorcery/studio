@@ -4,29 +4,13 @@
  * into MIDI frequencies and schedules soft detuned triangle OscillatorNodes.
  */
 
-const NOTE_SEMITONES: Record<string, number> = {
-  C: 0,
-  'C#': 1,
-  DB: 1,
-  D: 2,
-  'D#': 3,
-  EB: 3,
-  E: 4,
-  F: 5,
-  'F#': 6,
-  GB: 6,
-  G: 7,
-  'G#': 8,
-  AB: 8,
-  A: 9,
-  'A#': 10,
-  BB: 10,
-  B: 11,
-};
+import {
+  CHORD_TYPES,
+  midiToFreq,
+  tryNotePc,
+} from '../../music-engine/music-theory-constants';
 
-export function midiToFreq(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
-}
+export { midiToFreq };
 
 export function parseChordSymbolToMidi(symbol: string): number[] {
   if (typeof symbol !== 'string') return [];
@@ -36,38 +20,35 @@ export function parseChordSymbolToMidi(symbol: string): number[] {
   const match = trimmed.match(/^([A-Ga-g])([#b]?)(?::)?(.*)$/);
   if (!match) return [];
 
-  const rootKey = `${match[1].toUpperCase()}${match[2] ? match[2].toUpperCase() : ''}`;
-  const semitone = NOTE_SEMITONES[rootKey];
+  const semitone = tryNotePc(`${match[1]}${match[2] ?? ''}`);
   if (semitone === undefined) return [];
 
   const rootMidi = 48 + semitone; // C3..B3 pad register
   const qual = match[3].trim().toLowerCase();
 
-  if (qual === 'dim' || qual === 'dim7') {
-    return [rootMidi, rootMidi + 3, rootMidi + 6];
+  let intervals: readonly number[];
+  if (qual === 'dim7') {
+    intervals = CHORD_TYPES.DIM7.intervals;
+  } else if (qual === 'dim') {
+    intervals = CHORD_TYPES.DIM.intervals;
+  } else if (qual === 'aug' || qual === '+') {
+    intervals = CHORD_TYPES.AUG.intervals;
+  } else if (qual === 'sus2') {
+    intervals = CHORD_TYPES.SUS2.intervals;
+  } else if (qual === 'sus4' || qual === 'sus') {
+    intervals = CHORD_TYPES.SUS4.intervals;
+  } else if (qual.startsWith('min7') || qual === 'm7') {
+    intervals = CHORD_TYPES.MIN7.intervals;
+  } else if (qual.startsWith('min') || (qual.startsWith('m') && !qual.startsWith('maj'))) {
+    intervals = CHORD_TYPES.MIN.intervals;
+  } else if (qual.startsWith('maj7')) {
+    intervals = CHORD_TYPES.MAJ7.intervals;
+  } else if (qual === '7' || qual === 'dom7') {
+    intervals = CHORD_TYPES.DOM7.intervals;
+  } else {
+    intervals = CHORD_TYPES.MAJ.intervals;
   }
-  if (qual === 'aug' || qual === '+') {
-    return [rootMidi, rootMidi + 4, rootMidi + 8];
-  }
-  if (qual === 'sus2') {
-    return [rootMidi, rootMidi + 2, rootMidi + 7];
-  }
-  if (qual === 'sus4' || qual === 'sus') {
-    return [rootMidi, rootMidi + 5, rootMidi + 7];
-  }
-  if (qual.startsWith('min7') || qual === 'm7') {
-    return [rootMidi, rootMidi + 3, rootMidi + 7, rootMidi + 10];
-  }
-  if (qual.startsWith('min') || (qual.startsWith('m') && !qual.startsWith('maj'))) {
-    return [rootMidi, rootMidi + 3, rootMidi + 7];
-  }
-  if (qual.startsWith('maj7')) {
-    return [rootMidi, rootMidi + 4, rootMidi + 7, rootMidi + 11];
-  }
-  if (qual === '7' || qual === 'dom7') {
-    return [rootMidi, rootMidi + 4, rootMidi + 7, rootMidi + 10];
-  }
-  return [rootMidi, rootMidi + 4, rootMidi + 7];
+  return intervals.map((iv) => rootMidi + iv);
 }
 
 export interface ChordPadActiveSource {

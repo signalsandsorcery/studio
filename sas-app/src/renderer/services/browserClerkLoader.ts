@@ -32,9 +32,23 @@ let loaderPromise: Promise<void> | null = null;
 
 function loadScript(src: string, publishableKey?: string, integrity?: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const existing = document.querySelector(`script[src="${src}"]`);
+    const existing = Array.from(document.querySelectorAll('script')).find(
+      (el) => el.getAttribute('src') === src || el.src === src,
+    );
     if (existing) {
-      resolve();
+      if (window.Clerk || existing.dataset.sasLoaded === 'true') {
+        resolve();
+        return;
+      }
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener(
+        'error',
+        () => {
+          existing.remove();
+          reject(new Error(`Failed to load Clerk script: ${src}`));
+        },
+        { once: true },
+      );
       return;
     }
     const script = document.createElement('script');
@@ -47,8 +61,14 @@ function loadScript(src: string, publishableKey?: string, integrity?: string): P
     if (integrity) {
       script.integrity = integrity;
     }
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Failed to load Clerk script: ${src}`));
+    script.onload = () => {
+      script.dataset.sasLoaded = 'true';
+      resolve();
+    };
+    script.onerror = () => {
+      script.remove();
+      reject(new Error(`Failed to load Clerk script: ${src}`));
+    };
     document.head.appendChild(script);
   });
 }
@@ -93,8 +113,10 @@ function consumeReturnTo(): string | null {
 
 export function initBrowserClerk(): Promise<void> {
   if (loaderPromise) return loaderPromise;
-  loaderPromise = (async () => {
+  const run = (async () => {
+    let initialized = false;
     if (typeof window === 'undefined' || (window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim !== true) {
+      loaderPromise = null;
       return;
     }
     try {
@@ -151,9 +173,15 @@ export function initBrowserClerk(): Promise<void> {
           // ignore sign-out errors
         }
       };
+      initialized = true;
     } catch {
       // Safe no-op when /s/_/config.json is unavailable in offline/dev preview
+    } finally {
+      if (!initialized) {
+        loaderPromise = null;
+      }
     }
   })();
-  return loaderPromise;
+  loaderPromise = run;
+  return run;
 }

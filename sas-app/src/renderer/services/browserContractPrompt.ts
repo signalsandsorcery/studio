@@ -1,3 +1,4 @@
+import { tryNotePc } from '../../music-engine/music-theory-constants';
 import {
   buildContractSystemPrompt,
   expandChordsToBeats,
@@ -47,10 +48,6 @@ const KNOWN_GENRES: Array<{ pattern: RegExp; genre: string; defaultBpm: number; 
 ];
 
 const CHROMATIC = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
-const NOTE_TO_SEMITONE: Record<string, number> = {
-  c: 0, 'c#': 1, db: 1, d: 2, 'd#': 3, eb: 3, e: 4, f: 5,
-  'f#': 6, gb: 6, g: 7, 'g#': 8, ab: 8, a: 9, 'a#': 10, bb: 10, b: 11,
-};
 
 function noteAt(root: number, offset: number): string {
   return CHROMATIC[(root + offset + 12) % 12];
@@ -89,7 +86,7 @@ function buildOfflineProgression(
   bars: 2 | 4 | 8 | 16,
   timeSignature = '4/4',
 ): string[] {
-  const root = NOTE_TO_SEMITONE[tonic.toLowerCase()] ?? 0;
+  const root = tryNotePc(tonic) ?? 0;
   const cycle =
     mode === 'minor'
       ? [
@@ -163,7 +160,7 @@ export function parseContractPromptOffline(
     cleanPrompt.match(/\b(?:in\s+)?([A-Ga-g][#b]?)\s*(major|minor|maj|min)\b/i) ??
     cleanPrompt.match(/\bin\s+([A-Ga-g][#b]?)(m)\b/);
   if (keyMatch) {
-    const semitone = NOTE_TO_SEMITONE[keyMatch[1].toLowerCase()];
+    const semitone = tryNotePc(keyMatch[1]);
     if (semitone !== undefined) tonic = CHROMATIC[semitone];
     mode = /^maj/i.test(keyMatch[2]) ? 'major' : 'minor';
   } else if (/\b(dark|moody|sad|brooding|melancholic|heavy)\b/i.test(cleanPrompt)) {

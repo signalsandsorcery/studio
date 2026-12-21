@@ -51,13 +51,20 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
     const handleCloseModals = () => {
       setShowDetails(false);
     };
+    const handleEscapeKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowDetails(false);
+      }
+    };
 
     if (showDetails) {
       document.addEventListener('mousedown', handleClickOutside);
       window.addEventListener('closeModals', handleCloseModals);
+      window.addEventListener('keydown', handleEscapeKey, true);
       return () => {
         document.removeEventListener('mousedown', handleClickOutside);
         window.removeEventListener('closeModals', handleCloseModals);
+        window.removeEventListener('keydown', handleEscapeKey, true);
       };
     }
   }, [showDetails]);

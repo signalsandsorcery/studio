@@ -1,0 +1,98 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+
+describe('Browser mode Sign-In -> redirect -> token -> Logout -> Sign-In loop', () => {
+  const origFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    jest.resetModules();
+    document.head.innerHTML = '';
+    sessionStorage.clear();
+    localStorage.clear();
+    const win = window as unknown as Record<string, unknown>;
+    win.electronAPI = { __isBrowserShim: true };
+    delete win.Clerk;
+    delete win.__SAS_CLERK_GET_TOKEN__;
+    delete win.__SAS_CLERK_OPEN_SIGN_IN__;
+    delete win.__SAS_CLERK_LOGOUT__;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = origFetch;
+    jest.restoreAllMocks();
+  });
+
+  it('retries after offline config failure, avoids duplicate script tags, and supports Sign-In -> Logout -> Sign-In', async () => {
+    let failOffline = true;
+    const scriptUrl = 'https://clerk.example.test/clerk.browser.js';
+    const tokenMock = jest.fn(async () => 'jwt-token-1');
+    const openSignInMock = jest.fn();
+    const signOutMock = jest.fn(async () => {
+      (window.Clerk as { session: unknown }).session = null;
+    });
+
+    globalThis.fetch = jest.fn(async () => {
+      if (failOffline) {
+        throw new Error('Network offline');
+      }
+      return {
+        ok: true,
+        headers: { get: () => 'application/json' },
+        json: async () => ({
+          clerk: { scriptUrl, publishableKey: 'pk_test_123' },
+        }),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    const { initBrowserClerk } = await import('../browserClerkLoader');
+
+    // 1. Offline attempt fails gracefully without throwing or wedging loaderPromise
+    await initBrowserClerk();
+    expect(window.__SAS_CLERK_OPEN_SIGN_IN__).toBeUndefined();
+    expect(document.head.querySelectorAll('script')).toHaveLength(0);
+
+    // 2. Network recovers -> retry succeeds, appends exactly 1 script tag
+    failOffline = false;
+    const initPromise = initBrowserClerk();
+    await new Promise((r) => setTimeout(r, 10));
+    const scripts = document.head.querySelectorAll('script');
+    expect(scripts).toHaveLength(1);
+
+    window.Clerk = {
+      load: jest.fn(async () => {}),
+      session: { getToken: tokenMock },
+      openSignIn: openSignInMock,
+      signOut: signOutMock,
+    };
+    scripts[0].dispatchEvent(new Event('load'));
+    await initPromise;
+
+    // Concurrent/subsequent call must not append duplicate script tags
+    await initBrowserClerk();
+    expect(document.head.querySelectorAll('script')).toHaveLength(1);
+
+    // 3. Sign-In -> token hydration -> Logout (clears token) -> Sign-In again
+    window.__SAS_CLERK_OPEN_SIGN_IN__!();
+    expect(openSignInMock).toHaveBeenCalledTimes(1);
+    expect(await window.__SAS_CLERK_GET_TOKEN__!()).toBe('jwt-token-1');
+
+    await window.__SAS_CLERK_LOGOUT__!();
+    expect(signOutMock).toHaveBeenCalledTimes(1);
+    expect(await window.__SAS_CLERK_GET_TOKEN__!()).toBeNull();
+
+    window.__SAS_CLERK_OPEN_SIGN_IN__!();
+    expect(openSignInMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('wires initBrowserClerk retry and offline/popup-blocked error copy in browserElectronApiShim.ts', () => {
+    const shimSrc = fs.readFileSync(
+      path.resolve(__dirname, '../browserElectronApiShim.ts'),
+      'utf8',
+    );
+    expect(shimSrc).toContain('await initBrowserClerk();');
+    expect(shimSrc).toContain(
+      'Sign-in unavailable offline or popup blocked. Please check your connection and try again.',
+    );
+  });
+});
