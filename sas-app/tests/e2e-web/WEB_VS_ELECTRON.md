@@ -1,0 +1,62 @@
+# Web Studio vs. Electron Desktop — Differences & Test Split
+
+Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript logic on both **Web Studio** (`https://signalsandsorceryapi.com/studio/`) and **Electron Desktop**. This document lists the intentional platform differences and how the Playwright test suite splits into a **common base suite** plus **platform-specific additions**.
+
+## Intentional Platform Differences
+
+| Area | Electron Desktop | Web Studio (Browser) |
+|---|---|---|
+| **Plugins & Synths** | Native VST3 / AU plugins & Surge XT via local host child process | No native VST3 / AU plugins; Web Audio drum & chord pad synth + browser Master FX chain |
+| **Audio Engine & Devices** | Native Rust audio engine + OS hardware audio device selection / multi-channel routing | Browser Web Audio API (`AudioContext`) with default stereo output |
+| **File Storage & Projects** | Local OS filesystem (`.sasproj` packages, Save / Open OS dialogs, local sample directories) | Browser `localStorage` project state + `.sasplay` ZIP download/upload; `opfs://browser-packs` sample cache |
+| **External Tools & Bridge** | Local `sas` CLI HTTP door, DAW bridge, Ableton export, local app logs / Open Folder | Hidden in browser mode; cloud/gateway calls only (`/v1/gemini/chat/completions`, etc.) |
+| **Window Chrome** | Frameless desktop window controls (`—`, `□`, `×`) and macOS 80px traffic-light padding | Standard browser chrome; desktop window controls & macOS padding hidden |
+| **Settings Sections** | Full desktop settings (Audio In/Out, `sas` CLI, Diagnostics, Troubleshooting, File Locations, App Logs, Open Folder, AI Agent Workflows) | Desktop-only sections hidden; browser-relevant settings shown |
+| **Responsive Layout** | Desktop window sizing | Desktop + mobile `390×844` responsive layout (`overflowX=false`, compact `Connected` badge, `>= 36px` tap targets) |
+| **Auth Flow** | Desktop OAuth / Clerk callback via deep link | Browser Clerk JS session with in-place `clerk.signOut()` and `TitleBar` Account / `Logout` dropdown |
+| **Offline / Unauthenticated Generation** | Requires signed-in gateway session | Contract prompt supports deterministic offline fallback when signed out; drum/panel `Create` uses deterministic offline MIDI pattern fallback |
+| **Undo / Redo** | Native core document history stack | Bounded 50-entry browser snapshot stack synced to Web Audio & `edit:undo-changed` |
+
+## Shared Architecture (Single Source of Truth)
+
+Both targets share:
+- React UI components (`sas-app/src/renderer/`)
+- Contract prompt building, parsing, validation & beat-chord expansion (`src/music-engine/services/contract-prompt-pure.ts`)
+- Music theory constants, note lookup & chord intervals (`src/shared/utils/music-theory-constants.ts` / `music-theory`)
+- Time signature parsing & formatting (`src/shared/utils/time-signature.ts`)
+
+## Test Suite Split
+
+Playwright uses two configs over the shared specs:
+- **Electron:** `playwright.electron.config.ts`
+- **Web:** `playwright.web.config.ts` (sets `grepInvert: /@desktop-only|@cli-http|@native-vst|@os-fs/`, supports `PLAYWRIGHT_CHANNEL=chrome`)
+
+### 1. Common Base Suite (no platform tag — runs on BOTH)
+Every shared UI and music-workflow behavior:
+- Starter `Scene 1` loads with all 4 bars populated (`0` `-` dashes)
+- Contract generation (8-bar `"minor funk"` → all 8 bars filled, persists across reload)
+- 0-track Play stays silent
+- Add track + `Create` across all 7 generator panels (Drums, Instruments, Synths, Bass, Ensemble, Arpeggiator, Pads) — zero `"reading"` errors, zero `ErrorBoundary`
+- Scene CRUD (`Add`, `Duplicate`, `Rename`, `Delete`, last-scene guard, independent 16-beat chords)
+- Undo / Redo & keyboard shortcuts (`Escape` closes Project menu, Settings dialog, inline rename)
+- Project menu lifecycle (`New` → `Save` → `Save As` → `Open` → `Delete`)
+- `Master FX` drawer opens cleanly (no `ErrorBoundary`)
+- `TitleBar` Account menu & `Logout` flow (when signed in)
+
+### 2. Electron-Only Additions (`@desktop-only`, `@cli-http`, `@native-vst`, `@os-fs`)
+- Native VST3 / AU scanning, loading, and parameter automation
+- Surge XT installation/status & local audio engine start/restart
+- OS filesystem dialogs, `.sasproj` disk persistence, Ableton export, and sample root scanning
+- Local `sas` CLI HTTP door & DAW bridge parity tests
+- Desktop window controls (`minimize` / `maximize` / `close`) & macOS traffic-light padding
+
+### 3. Web-Only Additions (`@web-only` / `@mobile`)
+- Mobile `390×844` viewport (`overflowX=false`, `Connected` badge `<= 390px`, `FX +` unclipped, `>= 36px` tap targets)
+- Hidden desktop-only chrome (`hasWindowControls=false`, `0` Ableton export buttons, desktop Settings sections hidden)
+- `.sasplay` ZIP export/import round-trip & malformed ZIP rejection (`../evil.txt`, bad CRC32, duplicate entries, untrimmed `__proto__`)
+- `opfs://browser-packs` empty-library handling (zero `TypeError`)
+- Browser-mode `AudioContext` unlock (`interrupted` / `closed` recovery) & zero `usePanelBus` retry warnings
+- Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from GitHub Actions Secrets or `~/.sas-secrets/e2e-user.env`)
+
+## Rule for Every Bug Report
+Every reported bug gets a permanent regression test in the **common base suite** (or the matching platform-specific group) before the fix is considered closed.
