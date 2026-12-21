@@ -1,4 +1,11 @@
 import { getBrowserAudioEngine } from './browserAudioEngine';
+import {
+  getWebSynthPresetById,
+  getWebSynthPresetCategories,
+  getWebSynthPresets,
+  resolveDefaultWebSynthPreset,
+} from '../../shared/audio/webSynthPresets';
+import { auditionWebSynthPreset } from './browserPolySynth';
 import { createBrowserDeckPhaseController } from './browserDeckPhase';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { initBrowserClerk } from './browserClerkLoader';
@@ -1609,16 +1616,49 @@ function createBrowserElectronAPI() {
           };
         }
         if (method === 'settings.getAll') return {};
+        if (method === 'getPresetCategories') {
+          return getWebSynthPresetCategories();
+        }
+        if (method === 'getPluginPresets') {
+          const category = typeof args?.[0] === 'string' ? args[0] : typeof args?.[1] === 'string' ? args[1] : null;
+          return getWebSynthPresets(category).map((p) => ({
+            id: p.id,
+            name: p.name,
+            category: p.category,
+            description: p.description,
+            pluginId: 'web-synth',
+            format: 'web-audio',
+          }));
+        }
+        if (method === 'getAvailableInstruments') {
+          const defaultPreset = resolveDefaultWebSynthPreset(pluginId);
+          return [
+            {
+              id: 'web-synth',
+              pluginId: 'web-synth',
+              name: 'Web Poly Synth',
+              manufacturer: 'Signals & Sorcery',
+              type: 'synth',
+              format: 'web-audio',
+              defaultPresetId: defaultPreset.id,
+              presetCount: getWebSynthPresets().length,
+            },
+          ];
+        }
+        if (method === 'previewPreset' || method === 'auditionPreset') {
+          const presetId = typeof args?.[0] === 'string' ? args[0] : undefined;
+          const ctx = audioEngine.ensureContext();
+          const out = ctx?.destination ?? null;
+          const scheduled = auditionWebSynthPreset(ctx, out, presetId);
+          return { success: scheduled > 0, presetId: getWebSynthPresetById(presetId)?.id ?? null };
+        }
         if (
           method === 'getSamples' ||
           method === 'getTrackPlugins' ||
-          method === 'getAvailableInstruments' ||
           method === 'getAvailableFx' ||
           method === 'rescanAvailableFx' ||
           method === 'getTrackExternalFx' ||
           method === 'getTrackLevels' ||
-          method === 'getPresetCategories' ||
-          method === 'getPluginPresets' ||
           method === 'getAudioInputDevices'
         ) {
           return [];

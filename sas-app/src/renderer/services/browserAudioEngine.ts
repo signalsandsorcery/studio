@@ -5,7 +5,13 @@
 
 import type { BrowserMasterFxStore } from './browserMasterFx';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
-import { scheduleChordPad } from './browserChordPadSynth';
+import { scheduleChordPad, parseChordSymbolToMidi } from './browserChordPadSynth';
+import { playWebSynthChord, playWebSynthNote } from './browserPolySynth';
+import {
+  getWebSynthPresetById,
+  resolveDefaultWebSynthPreset,
+  type WebSynthPreset,
+} from '../../shared/audio/webSynthPresets';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 
 export interface TrackControlState {
@@ -14,6 +20,8 @@ export interface TrackControlState {
   muted: boolean;
   solo: boolean;
   role?: string;
+  pluginId?: string;
+  presetId?: string;
 }
 
 type ActiveAudioSource = {
@@ -34,12 +42,14 @@ export interface StereoLevels {
 
 export interface PluginTrackSnapshot {
   id: string;
+  pluginId?: string;
   role?: string | null;
   volume?: number;
   pan?: number;
   muted?: boolean;
   soloed?: boolean;
   solo?: boolean;
+  meta?: Record<string, unknown>;
 }
 
 export interface PluginTrackSource {
@@ -268,6 +278,8 @@ export class BrowserAudioEngine {
         muted: Boolean(t.muted),
         solo: Boolean(t.soloed ?? t.solo),
         ...(typeof t.role === 'string' && t.role ? { role: t.role } : {}),
+        ...(typeof t.pluginId === 'string' && t.pluginId ? { pluginId: t.pluginId } : {}),
+        ...(t.meta && typeof t.meta.presetId === 'string' && t.meta.presetId ? { presetId: t.meta.presetId } : {}),
       });
     }
   }
@@ -579,15 +591,102 @@ export class BrowserAudioEngine {
       const chordSymbol = this.chordProgression[barIndex % this.chordProgression.length];
       const safeBpm = safeEngineBpm(this.bpm);
       const barDurationSec = Math.max(0.2, (60 / safeBpm) * Math.max(1, this.beatsPerBar));
-      scheduleChordPad({
-        ctx: this.ctx,
-        out: this.voiceBus ?? this.masterGain,
-        chordSymbol,
-        when,
-        durationSec: barDurationSec,
-        trackSource: (src) => this.trackSource(src, [], true),
-      });
+      const chordNotes = parseChordSymbolToMidi(chordSymbol);
+      const synthPresetTracks = this.resolveAudibleSynthTracks();
+      if (synthPresetTracks.length === 0) {
+        scheduleChordPad({
+          ctx: this.ctx,
+          out: this.voiceBus ?? this.masterGain,
+          chordSymbol,
+          when,
+          durationSec: barDurationSec,
+          trackSource: (src) => this.trackSource(src, [], true),
+        });
+      } else {
+        for (const tr of synthPresetTracks) {
+          if (chordNotes.length === 0) continue;
+          const cat = tr.preset.category;
+          if (cat === 'pad' || cat === 'ensemble' || cat === 'keys') {
+            playWebSynthChord({
+              ctx: this.ctx,
+              out: this.voiceBus ?? this.masterGain,
+              preset: tr.preset,
+              midiNotes: chordNotes,
+              when,
+              durationSec: barDurationSec * (cat === 'keys' ? 0.85 : 0.96),
+              gainScale: Math.min(1, tr.volume),
+              trackSource: (src, extras) => this.trackSource(src, extras, true),
+            });
+          } else if (cat === 'bass') {
+            const rootNote = Math.max(24, chordNotes[0] - 12);
+            playWebSynthNote({
+              ctx: this.ctx,
+              out: this.voiceBus ?? this.masterGain,
+              preset: tr.preset,
+              midiNote: rootNote,
+              when,
+              durationSec: Math.min(0.45, barDurationSec * 0.4),
+              gainScale: Math.min(1, tr.volume),
+              trackSource: (src, extras) => this.trackSource(src, extras, true),
+            });
+          }
+        }
+      }
     }
+    // Step-based Web Audio synth voices for arp & lead tracks
+    if (this.tracks.size > 0 && this.chordProgression.length > 0 && !this.muted && step % 2 === 0) {
+      const barIndex = Math.max(0, Math.floor(this.positionBeats / Math.max(1, this.beatsPerBar)));
+      const chordSymbol = this.chordProgression[barIndex % this.chordProgression.length];
+      const chordNotes = parseChordSymbolToMidi(chordSymbol);
+      if (chordNotes.length > 0) {
+        const safeBpm = safeEngineBpm(this.bpm);
+        const stepSec = 60 / safeBpm / 4;
+        for (const tr of this.resolveAudibleSynthTracks()) {
+          if (tr.preset.category === 'arp') {
+            const note = chordNotes[(step / 2) % chordNotes.length] + 12;
+            playWebSynthNote({
+              ctx: this.ctx,
+              out: this.voiceBus ?? this.masterGain,
+              preset: tr.preset,
+              midiNote: note,
+              when,
+              durationSec: stepSec * 1.4,
+              gainScale: Math.min(1, tr.volume) * 0.85,
+              trackSource: (src, extras) => this.trackSource(src, extras, true),
+            });
+          } else if (tr.preset.category === 'lead' && step % 4 === 0) {
+            const note = chordNotes[(step / 4) % chordNotes.length] + 12;
+            playWebSynthNote({
+              ctx: this.ctx,
+              out: this.voiceBus ?? this.masterGain,
+              preset: tr.preset,
+              midiNote: note,
+              when,
+              durationSec: stepSec * 3.0,
+              gainScale: Math.min(1, tr.volume) * 0.75,
+              trackSource: (src, extras) => this.trackSource(src, extras, true),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  private resolveAudibleSynthTracks(): Array<{ preset: WebSynthPreset; volume: number }> {
+    const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
+    const out: Array<{ preset: WebSynthPreset; volume: number }> = [];
+    for (const tr of this.tracks.values()) {
+      const pid = (tr.pluginId ?? '').toLowerCase();
+      const role = (tr.role ?? '').toLowerCase();
+      if (pid.includes('drum') || role.includes('kick') || role.includes('snare') || role.includes('hat')) {
+        continue;
+      }
+      if (!pid && !role && !tr.presetId) continue;
+      if (tr.muted || (anySolo && !tr.solo)) continue;
+      const preset = getWebSynthPresetById(tr.presetId) ?? resolveDefaultWebSynthPreset(tr.pluginId, tr.role);
+      out.push({ preset, volume: Number.isFinite(tr.volume) ? Math.max(0, Math.min(1.5, tr.volume)) : 0.8 });
+    }
+    return out;
   }
 
   private triggerKick(when: number): void {
