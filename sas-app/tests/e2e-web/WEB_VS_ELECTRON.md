@@ -94,3 +94,18 @@ Every reported bug gets a permanent regression test in the **common base suite**
 ## Web Roadmap
 - **Server-side `Save As`:** Clone the active project to a new named project on the user's server account (`POST /v1/studio/projects` + commit cloned state) when signed in, falling back to local browser storage only when signed out — with no automatic file download.
 - **Explicit `Export / Download .sasplay`:** Keep `.sasplay` ZIP download as a separate, user-initiated export action for offline backup and opening in Desktop Electron.
+
+### Web sampler pilot
+
+Build with `VITE_STUDIO_SAMPLER=1 node_modules/.bin/vite build --config vite.browser.config.mts`.
+After Vite finishes, stage Grimoire's `crates/grimoire-web/sampler` worklet.js and
+grimoire_web_sampler.wasm (revision adfcb8a), packs.json and the five WAV bundles
+in dist/browser/sampler/ for same-origin delivery at /studio/sampler/. Keep media
+outside Git. The pilot uses the S&S v3 large drum and small instrument packs.
+It includes 66 one-shots across 24 roles and three root zones per flute or piano.
+The 12 MiB drum budget is a pilot choice. Each instrument downloads separately.
+
+Run `WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:18767/studio/ node_modules/.bin/playwright test -c playwright.web.config.ts wasm-sampler`
+against an isolated server hosting that build. This tests the plugin API through
+master output, checking all five downloads and rejecting oscillator substitution.
+Use track-combinations separately for the generation UI and mute combinations.

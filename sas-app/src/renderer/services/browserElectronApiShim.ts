@@ -2,6 +2,7 @@ import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models'
 import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
 import { browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
+import { drumFiles } from './browserGrimoireSampler';
 import {
   getWebSynthPresetById,
   getWebSynthPresetCategories,
@@ -1556,6 +1557,8 @@ function createBrowserElectronAPI() {
         }
         if (method === 'listAudioFiles') {
           if (pluginId?.includes('drum-generator') && args?.[0] === 'opfs://browser-packs') {
+            const files = drumFiles();
+            if (files.length) return files;
             // The desktop kit resolver discovers roles by parent folder.
             return ['kick', 'snare', 'hat', 'tom'].flatMap(role =>
               ['', '-deep', '-bright'].map(tone => 'web-synth://drums/' + role + '/' + role + tone + '.wav'));

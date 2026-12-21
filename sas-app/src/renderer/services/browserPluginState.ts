@@ -1,5 +1,6 @@
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { browserStorageKey } from './browserClerkLoader';
+import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
 /**
  * In-memory + localStorage-backed plugin host state for Web Lab browser mode.
  * Supports track lifecycle (addTrack/removeTrack/listSceneTracks/getSceneTracks/
@@ -662,6 +663,13 @@ export class BrowserPluginStateStore {
       }
       case 'setTrackDrumKit': {
         const path = (args[1] as {samplePath?: unknown} | undefined)?.samplePath;
+        const sample = typeof path === 'string' && presetForSample(path, 'drums');
+        if (sample && pluginId === '@signalsandsorcery/drum-generator') {
+          this.updateTrack(pluginId, String(args[0]), {
+            meta: { presetId: sample, samplePath: path },
+          }, activeSceneId);
+          return { handled: true, result: { success: true } };
+        }
         const hit = typeof path === 'string' && /^web-synth:\/\/drums\/(kick|snare|hat|tom)\/\1(-deep|-bright)?\.wav$/.exec(path);
         if (hit && pluginId === '@signalsandsorcery/drum-generator') {
           this.updateTrack(pluginId, String(args[0]), {
@@ -684,6 +692,8 @@ export class BrowserPluginStateStore {
             ? rawRoot
             : 'opfs://browser-packs';
         if (pluginId === '@signalsandsorcery/instrument-generator' && rawRoot === 'opfs://browser-packs') {
+          const folders = instrumentFolders();
+          if (folders.length) return { handled: true, result: { root: safeRoot, version: '1', flat: [], folders } };
           // Virtual zones select Web Audio voices. No sample download or native sampler is involved.
           return { handled: true, result: { root: safeRoot, version: 'web-synth-1', folders: [], flat: [
             { categoryId: 'flute', filename: 'lead-soft-sine.wav', prompt: 'Flute (Web synth)' },
@@ -699,7 +709,7 @@ export class BrowserPluginStateStore {
         const path = instrument?.zones?.[0]?.samplePath;
         if (pluginId === '@signalsandsorcery/instrument-generator' && typeof args[0] === 'string' &&
             typeof path === 'string' && path) {
-          const presetId = getWebSynthPresetById(path.split('/').pop()?.replace(/\.wav$/, ''))?.id
+          const presetId = presetForSample(path, 'instruments') ?? getWebSynthPresetById(path.split('/').pop()?.replace(/\.wav$/, ''))?.id
             ?? resolveDefaultWebSynthPreset(pluginId).id;
           this.updateTrack(pluginId, args[0], { meta: { presetId } }, activeSceneId);
         }

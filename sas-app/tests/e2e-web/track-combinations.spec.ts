@@ -173,9 +173,15 @@ test('new Web project plays every generated MIDI track alone and in all combinat
     expect(t.notes.every(n => Number.isInteger(n.pitch) && n.pitch >= 0 && n.pitch <= 127 &&
       Number.isFinite(n.startBeat) && n.startBeat >= 0 && Number.isFinite(n.durationBeats) &&
       n.durationBeats > 0 && n.velocity > 0 && n.velocity <= 127)).toBe(true);
-    if (t.plugin.endsWith('/drum-generator')) expect(t.voice).toMatch(/^web-drum-kit(-deep|-bright)?$/);
+    if (process.env.WEB_STUDIO_SAMPLER === '1' && t.plugin.endsWith('/drum-generator')) {
+      expect(t.voice).toMatch(/^grimoire:kick-/);
+    } else if (process.env.WEB_STUDIO_SAMPLER === '1' && t.plugin.endsWith('/instrument-generator')) {
+      expect(t.voice).toMatch(/^grimoire:studio-winds-/);
+    } else if (t.plugin.endsWith('/drum-generator')) expect(t.voice).toMatch(/^web-drum-kit(-deep|-bright)?$/);
     else expect(getWebSynthPresetById(String(t.voice))).toBeTruthy();
-    if (t.plugin.endsWith('/instrument-generator')) expect(['lead-soft-sine','keys-glass-fm']).toContain(t.voice);
+    if (process.env.WEB_STUDIO_SAMPLER !== '1' && t.plugin.endsWith('/instrument-generator')) {
+      expect(['lead-soft-sine','keys-glass-fm']).toContain(t.voice);
+    }
   }
   await page.reload();
   await page.waitForFunction(() => !!window.electronAPI?.projectBinding);

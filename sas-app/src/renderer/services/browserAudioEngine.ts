@@ -13,6 +13,7 @@ import {
   writeMetronomePreference,
 } from './browserMetronome';
 import { playWebSynthNote } from './browserPolySynth';
+import { BrowserSamplers } from './browserGrimoireSampler';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
   getWebSynthPresetById,
@@ -157,6 +158,8 @@ export class BrowserAudioEngine {
   private lastPeakR = 0;
 
   private tracks = new Map<string, TrackControlState>();
+  private samplers = new BrowserSamplers();
+  private transportVersion = 0;
   private chordProgression: string[] = [];
   private activeSources = new Map<ActiveAudioSource, ActiveAudioSource[]>();
   private activeChordSources = new Set<ActiveAudioSource>();
@@ -271,6 +274,7 @@ export class BrowserAudioEngine {
 
   public reset(): void {
     this.stop();
+    this.samplers.prune(null, this.tracks);
     this.masterFxStore?.detachAudioContext();
     try {
       this.masterOutTap?.disconnect();
@@ -400,9 +404,21 @@ export class BrowserAudioEngine {
         ...(midiNotes.length > 0 ? { midiNotes } : {}),
       });
     }
+    this.samplers.prune(this.ctx, this.tracks);
+    if (this.playing && this.ctx) {
+      const version = this.transportVersion;
+      void this.syncSamplers(this.ctx).catch(() => {
+        if (version === this.transportVersion) this.stop();
+      });
+    }
+  }
+
+  private syncSamplers(ctx: AudioContext) {
+    return this.samplers.sync(ctx, this.tracks, id => this.trackOutput(id, this.voiceBus ?? this.masterGain));
   }
 
   public async play(): Promise<{ success: boolean; state: string }> {
+    const version = ++this.transportVersion;
     const ctx = this.ensureContext();
     if (!ctx) return { success: false, state: 'unsupported' };
     await this.resume();
@@ -410,6 +426,12 @@ export class BrowserAudioEngine {
       this.syncTracks(this.pluginStateStore.listAllTracks());
     }
     if (this.playing) return { success: true, state: ctx.state };
+    try {
+      await this.syncSamplers(ctx);
+    } catch {
+      return { success: false, state: 'sample-unavailable' };
+    }
+    if (version !== this.transportVersion) return { success: false, state: 'cancelled' };
     if (this.timerId !== null) {
       clearInterval(this.timerId);
       this.timerId = null;
@@ -424,6 +446,8 @@ export class BrowserAudioEngine {
   }
 
   public pause(): { success: boolean } {
+    this.transportVersion++;
+    this.samplers.reset();
     this.playing = false;
     if (this.timerId !== null) {
       clearInterval(this.timerId);
@@ -475,6 +499,7 @@ export class BrowserAudioEngine {
   }
 
   public seek(beats: number): { success: boolean; positionBeats: number } {
+    this.samplers.reset();
     if (Number.isFinite(beats) && beats >= 0) {
       this.positionBeats = beats;
       const totalSteps = Math.max(4, this.beatsPerBar * 4);
@@ -600,24 +625,28 @@ export class BrowserAudioEngine {
   public setTrackVolume(trackId: string, volume: number): { success: boolean } {
     const t = this.getOrCreateTrack(trackId);
     t.volume = Number.isFinite(volume) ? Math.min(2, Math.max(0, volume)) : t.volume;
+    this.samplers.mix(this.tracks);
     return { success: true };
   }
 
   public setTrackPan(trackId: string, pan: number): { success: boolean } {
     const t = this.getOrCreateTrack(trackId);
     t.pan = Number.isFinite(pan) ? Math.min(1, Math.max(-1, pan)) : t.pan;
+    this.samplers.mix(this.tracks);
     return { success: true };
   }
 
   public setTrackMute(trackId: string, muted: boolean): { success: boolean } {
     const t = this.getOrCreateTrack(trackId);
     t.muted = Boolean(muted);
+    this.samplers.mix(this.tracks);
     return { success: true };
   }
 
   public setTrackSolo(trackId: string, solo: boolean): { success: boolean } {
     const t = this.getOrCreateTrack(trackId);
     t.solo = Boolean(solo);
+    this.samplers.mix(this.tracks);
     return { success: true };
   }
 
@@ -629,6 +658,7 @@ export class BrowserAudioEngine {
 
   public removeTrack(trackId: string): { success: boolean } {
     this.tracks.delete(trackId);
+    this.samplers.prune(this.ctx, this.tracks);
     return { success: true };
   }
 
@@ -768,6 +798,7 @@ export class BrowserAudioEngine {
             // Electron's single-sample drum panel flattens all hits to middle C.
             // Preserve its MIDI and translate only for the Web drum synth.
             const pitch = n.pitch === 60 ? drumVoicePitch(tr.role) : n.pitch;
+            if (this.samplers.schedule(trackId, n.pitch, n.velocity, when + offsetSec, n.durationBeats * beatSec)) continue;
             const roleKey = this.drumPitchRoleKey(pitch);
             const sampleBuf = this.resolveSampleBuffer([
               `${trackId}:${n.pitch}`,
@@ -813,6 +844,7 @@ export class BrowserAudioEngine {
         if (n.startBeat >= beatInLoop && n.startBeat < stepEndBeat) {
           const offsetSec = (n.startBeat - beatInLoop) * beatSec;
           const durationSec = Math.max(0.05, n.durationBeats * beatSec);
+          if (this.samplers.schedule(tr.id, n.pitch, n.velocity, when + offsetSec, durationSec)) continue;
           const sampleBuf = this.resolveSampleBuffer([
             `${tr.id}:${n.pitch}`,
             tr.id,
