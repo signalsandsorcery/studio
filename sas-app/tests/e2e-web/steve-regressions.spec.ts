@@ -6,6 +6,23 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 
 const WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
 
+async function dismissProjectModal(page: import('@playwright/test').Page): Promise<void> {
+  const modal = page.getByTestId('project-binding-modal');
+  const appeared = await modal.waitFor({ state: 'visible', timeout: 6000 }).then(() => true).catch(() => false);
+  if (appeared) {
+    const newBtn = modal.getByRole('button', { name: /\+?\s*new project/i }).first();
+    if (await newBtn.isVisible().catch(() => false)) {
+      await newBtn.click();
+      const nameInput = modal.locator('input[type="text"]').first();
+      if (await nameInput.waitFor({ state: 'visible', timeout: 2500 }).then(() => true).catch(() => false)) {
+        await nameInput.fill('E2E Test Project');
+        await nameInput.press('Enter');
+      }
+    }
+    await modal.waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
+  }
+}
+
 test.describe('Steve Web Studio regressions @smoke @mobile', () => {
   test('8-bar "minor funk" Gemini contract fills all 8 bars with zero "-" empty bars', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -59,6 +76,7 @@ test.describe('Steve Web Studio regressions @smoke @mobile', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
 
     await page.addInitScript(() => {
+      (window as unknown as { __E2E_TEST_MODE__?: boolean }).__E2E_TEST_MODE__ = true;
       const w = window as unknown as {
         __sasStartedVoices?: number;
         AudioContext?: typeof AudioContext;
@@ -93,6 +111,7 @@ test.describe('Steve Web Studio regressions @smoke @mobile', () => {
 
     await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('body', { state: 'visible' });
+    await dismissProjectModal(page);
 
     const playBtn = page.getByRole('button', { name: /^play$/i }).first();
     if (await playBtn.isVisible().catch(() => false)) {
@@ -108,11 +127,22 @@ test.describe('Steve Web Studio regressions @smoke @mobile', () => {
 
   test('Add Drums track -> "punchy kick" -> Create succeeds with zero "reading" error toast', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
+    await page.addInitScript(() => {
+      (window as unknown as { __E2E_TEST_MODE__?: boolean }).__E2E_TEST_MODE__ = true;
+    });
 
     await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('body', { state: 'visible' });
+    await dismissProjectModal(page);
 
-    const addTrackBtn = page.getByRole('button', { name: /add track/i }).first();
+    const drumsHeader = page.getByTestId('accordion-header-@signalsandsorcery/drum-generator');
+    if (await drumsHeader.isVisible().catch(() => false)) {
+      const expanded = await drumsHeader.getAttribute('aria-expanded');
+      if (expanded === 'false') {
+        await drumsHeader.click();
+      }
+    }
+    const addTrackBtn = page.getByRole('button', { name: /^add track$/i }).first();
     await expect(addTrackBtn).toBeVisible();
     await addTrackBtn.click();
 

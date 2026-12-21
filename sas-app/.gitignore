@@ -116,3 +116,6 @@ resources/release-smoke/
 
 # Linux build-only .deb output (scripts/release-linux-deb.js --out)
 /dist-deb/
+
+playwright-report-web/
+test-results/
