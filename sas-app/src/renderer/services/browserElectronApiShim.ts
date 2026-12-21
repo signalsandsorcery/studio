@@ -6,6 +6,11 @@ import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { buildSasplayZip } from './browserSasplayExport';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
+  getBrowserAudioEngineStatus,
+  getBrowserConnectionStatus,
+  subscribeBrowserConnectionStatus,
+} from './browserConnectionStatus';
+import {
   anchorMixApply as persistAnchorMixApply,
   deleteScene as persistDeleteScene,
   duplicateScene as persistDuplicateScene,
@@ -238,14 +243,21 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     position: idx,
     color: '#3B82F6',
     bars: sc.bars ?? 4,
+    length_bars: sc.bars ?? 4,
     startBar: 1,
+    start_bar: 1,
     timeSignature: sc.timeSignature ?? '4/4',
+    time_signature: sc.timeSignature ?? '4/4',
     genre: sc.genre ?? null,
     contractPrompt: sc.contractPrompt ?? null,
+    contract_prompt: sc.contractPrompt ?? null,
+    chord_progression: null,
     engineFolderId: null,
+    engine_folder_id: null,
     collapsed: false,
     frozen: Boolean(sc.frozen),
     createdAt: sc.updatedAt,
+    created_at: sc.updatedAt,
   }));
   const activeSceneId = state.activeSceneId ?? scenes[0]?.id ?? 'scene-1';
   const localRec = readLocalProjects().find((p) => p.id === pid);
@@ -255,6 +267,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     tempo: state.bpm ?? bpm,
     activeSceneId,
     scenes,
+    tracks: [],
     currentLoop: {
       id: 'default-loop',
       name: 'Loop 1',
@@ -690,7 +703,7 @@ function createBrowserElectronAPI() {
         const pid = readActiveProjectId() || 'browser-default';
         if (!readActiveProjectId()) writeActiveProjectId(pid);
         const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
-        return { project };
+        return { success: true, project };
       },
       saveTempo: async (projectId: string, bpm: number) => {
         const pid = projectId || readActiveProjectId() || 'default';
@@ -746,13 +759,9 @@ function createBrowserElectronAPI() {
       startDownload: async () => ({ success: false, unsupported: true }),
     },
     connection: {
-      status: async () => ({ mcp: 'connected', api: 'connected', engine: 'connected' }),
-      onStatusChange: (cb?: (status: unknown) => void) => {
-        if (typeof cb === 'function') {
-          setTimeout(() => cb({ mcp: 'connected', api: 'connected', engine: 'connected' }), 0);
-        }
-        return noopUnsub;
-      },
+      status: async () => getBrowserConnectionStatus(),
+      onStatusChange: (cb?: (status: unknown) => void) =>
+        subscribeBrowserConnectionStatus(cb as ((status: unknown) => void) | undefined, noopUnsub),
       onError: () => noopUnsub,
       reconnect: async () => {
         await audioEngine.resume();
@@ -760,13 +769,13 @@ function createBrowserElectronAPI() {
     },
     setup: {
       checkSurgeXt: async () => ({ installed: true, loadable: true }),
-      checkAudioEngine: async () => ({ installed: true, running: true }),
+      checkAudioEngine: async () => getBrowserAudioEngineStatus(),
       checkAudioTool: async () => ({ installed: true }),
       checkPresets: async () => ({ installed: true, status: 'ready' }),
       installBundledDeps: async () => ({ success: true }),
       reinstallAudioTool: async () => ({ success: true }),
-      restartAudioEngine: async () => ({ success: true }),
-      startAudioEngine: async () => ({ success: true }),
+      restartAudioEngine: async () => ({ success: true, ...getBrowserAudioEngineStatus() }),
+      startAudioEngine: async () => ({ success: true, ...getBrowserAudioEngineStatus() }),
       onPresetsStatusChanged: () => noopUnsub,
       linuxSurgeSetup: undefined,
       ...fallbacks.setupExtensions,
@@ -1078,9 +1087,9 @@ function createBrowserElectronAPI() {
     },
     scene: {
       setBars: async (sceneId: string, bars: number) =>
-        persistSceneBars(readActiveProjectId() || 'default', sceneId, bars),
+        persistSceneBars(readActiveProjectId() || 'browser-default', sceneId, bars),
       setTimeSignature: async (sceneId: string, timeSignature: string) =>
-        persistSceneTimeSignature(readActiveProjectId() || 'default', sceneId, timeSignature),
+        persistSceneTimeSignature(readActiveProjectId() || 'browser-default', sceneId, timeSignature),
     },
     toast: {
       show: async (payload: unknown) => {

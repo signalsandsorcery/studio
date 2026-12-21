@@ -61,6 +61,32 @@ describe('authSlice profileCheckFailure', () => {
     expect(state.isProfileChecked).toBe(true);
   });
 
+  it('fetchUserProfile.rejected does not call console.error on expected no_token, but logs console.error for auth/unreachable', () => {
+    const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const dbgSpy = jest.spyOn(console, 'debug').mockImplementation(() => {});
+    try {
+      reducer(initial(), {
+        type: fetchUserProfile.rejected.type,
+        payload: { message: 'unauthenticated', category: 'no_token' },
+      });
+      expect(errSpy).not.toHaveBeenCalled();
+      expect(dbgSpy).toHaveBeenCalledTimes(1);
+
+      reducer(initial(), {
+        type: fetchUserProfile.rejected.type,
+        payload: { message: 'expired', category: 'auth' },
+      });
+      reducer(initial(), {
+        type: fetchUserProfile.rejected.type,
+        payload: { message: 'offline', category: 'unreachable' },
+      });
+      expect(errSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      errSpy.mockRestore();
+      dbgSpy.mockRestore();
+    }
+  });
+
   it('fetchUserProfile.rejected preserves an existing clerkUser (mid-session refetch)', () => {
     let state = reducer(initial(), {
       type: fetchUserProfile.fulfilled.type,

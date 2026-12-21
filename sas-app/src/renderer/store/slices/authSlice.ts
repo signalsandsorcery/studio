@@ -333,7 +333,11 @@ const authSlice = createSlice({
         const rejection = action.payload as ProfileFetchRejection | undefined;
         state.profileCheckFailure = rejection?.category ?? 'unreachable';
         state.error = rejection?.message ?? 'Failed to fetch user profile';
-        console.error('[AuthSlice] fetchUserProfile.rejected - error:', state.error, state.profileCheckFailure);
+        if (state.profileCheckFailure === 'no_token') {
+          console.debug('[AuthSlice] fetchUserProfile.rejected (signed out):', state.error, state.profileCheckFailure);
+        } else {
+          console.error('[AuthSlice] fetchUserProfile.rejected - error:', state.error, state.profileCheckFailure);
+        }
       })
       // Clerk logout
       .addCase(logoutFromClerk.fulfilled, (state) => {
