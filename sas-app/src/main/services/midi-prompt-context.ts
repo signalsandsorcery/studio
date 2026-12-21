@@ -55,6 +55,8 @@ export interface MidiPromptConcurrentTrack {
   notesByChord?: MidiPromptChordSegment[];
 }
 
+import { midiToNoteName } from '../../shared/utils/midi-note-names';
+
 export interface MidiPromptChordProgression {
   chordsPerBeat: string[];
   barsPerChord?: number;
@@ -62,8 +64,6 @@ export interface MidiPromptChordProgression {
   mode?: string;
   genre?: string | null;
 }
-
-const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 /** Slot-unit noun for a chart header ("eighth notes" for /8 meters). */
 function chartSlotUnit(den: number): string {
@@ -166,11 +166,7 @@ export function buildMidiContextSection(opts: {
 
             const pitchSet = new Set(segment.notes.map((n: { pitch: number }) => n.pitch));
             const pitches = Array.from(pitchSet).sort((a: number, b: number) => a - b);
-            const pitchNames = pitches.map((p: number) => {
-              const note = NOTE_NAMES[p % 12];
-              const octave = Math.floor(p / 12) - 1;
-              return `${note}${octave}`;
-            });
+            const pitchNames = pitches.map((p: number) => midiToNoteName(p));
 
             contextSection += `\n  - During ${segment.chord}: playing ${pitchNames.join(', ')} (${segment.notes.length} notes)`;
           }

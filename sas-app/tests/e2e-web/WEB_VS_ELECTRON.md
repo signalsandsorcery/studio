@@ -36,6 +36,7 @@ Both targets share:
 - Shared browser/audio status type guards (`src/renderer/services/browserConnectionStatus.ts`)
 - Audio file extension helpers (`src/shared/utils/audio-extensions.ts`)
 - MIDI note/velocity clamping (`src/shared/utils/midi-clamp.ts`)
+- dB / linear gain conversion & metering floor (`src/shared/utils/db-linear.ts`)
 
 ## Test Suite Split
 

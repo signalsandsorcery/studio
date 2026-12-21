@@ -171,4 +171,36 @@ describe('BrowserAudioEngine master safety DynamicsCompressorNode limiter', () =
     expect(stopped.peakRight).toBe(0);
     engine.reset();
   });
+
+  it('clamps master volume/pan against NaN/Infinity/out-of-range and reset() cleans up and re-arms limiter', () => {
+    const mock = makeMockAudioContext(true);
+    const engine = new BrowserAudioEngine(() => mock.ctx);
+    engine.ensureContext();
+
+    // Volume clamping [0, 2] + NaN/Infinity guard
+    expect(engine.setMasterVolume(1.25)).toEqual({ success: true, volume: 1.25 });
+    expect(engine.setMasterVolume(Number.NaN)).toEqual({ success: true, volume: 1.25 });
+    expect(engine.setMasterVolume(Number.POSITIVE_INFINITY)).toEqual({ success: true, volume: 1.25 });
+    expect(engine.setMasterVolume(-5)).toEqual({ success: true, volume: 0 });
+    expect(engine.setMasterVolume(9)).toEqual({ success: true, volume: 2 });
+
+    // Pan clamping [-1, 1] + NaN/Infinity guard
+    expect(engine.setMasterPan(-0.5)).toEqual({ success: true, pan: -0.5 });
+    expect(engine.setMasterPan(Number.NaN)).toEqual({ success: true, pan: -0.5 });
+    expect(engine.setMasterPan(Number.NEGATIVE_INFINITY)).toEqual({ success: true, pan: -0.5 });
+    expect(engine.setMasterPan(-4)).toEqual({ success: true, pan: -1 });
+    expect(engine.setMasterPan(4)).toEqual({ success: true, pan: 1 });
+
+    // reset() closes context & clears active levels, then re-initializes limiter on next ensureContext()
+    engine.reset();
+    expect((mock.ctx as unknown as { close: jest.Mock }).close).toHaveBeenCalledTimes(1);
+    expect(engine.getLevels().active).toBe(false);
+
+    engine.ensureContext();
+    const limiter = mock.getCompressor();
+    expect(limiter!.threshold.value).toBe(-3);
+    expect(limiter!.knee.value).toBe(6);
+    expect(limiter!.ratio.value).toBe(12);
+    engine.reset();
+  });
 });

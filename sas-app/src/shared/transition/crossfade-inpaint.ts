@@ -60,7 +60,7 @@ export interface CrossfadeInpaintInput {
   percussive?: boolean;
 }
 
-const PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+import { midiToNoteName } from '../utils/midi-note-names';
 
 /** Round to 3 dp, dropping trailing-zero noise. */
 function round3(n: number): number {
@@ -69,7 +69,7 @@ function round3(n: number): number {
 
 /** MIDI number → scientific pitch name (60 → C4), the app's octave convention. */
 function pitchName(p: number): string {
-  return `${PITCH_NAMES[((p % 12) + 12) % 12]}${Math.floor(p / 12) - 1}`;
+  return midiToNoteName(p);
 }
 
 /** Compact a note to the 4 fields the LLM needs (drops channel), beats rounded. */
