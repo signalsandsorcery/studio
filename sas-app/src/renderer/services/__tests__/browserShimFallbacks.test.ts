@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import { createBrowserShimFallbacks } from '../browserShimFallbacks.ts';
+import { test } from '@jest/globals';
+import { createBrowserShimFallbacks } from '../browserShimFallbacks';
 
 function makeFallbacks() {
   return createBrowserShimFallbacks({

@@ -102,12 +102,23 @@ describe('BrowserAudioEngine Web Audio drum synth', () => {
     expect(engine.stop()).toEqual({ success: true });
   });
 
-  it('schedules kick/hat steps on play, respects beatsPerBar, and cleans up on stop()', async () => {
+  it('stays silent with 0 tracks, schedules kick/hat steps once tracks are synced, and cleans up on stop()', async () => {
     const { ctx, oscNodes, bufferNodes } = createMockAudioContext();
     const engine = new BrowserAudioEngine(() => ctx as unknown as AudioContext);
     engine.setTempo(120);
     engine.setTimeSignature(3);
 
+    // 0 tracks -> silent on play
+    await engine.play();
+    expect(oscNodes.length).toBe(0);
+    expect(bufferNodes.length).toBe(0);
+    engine.stop();
+
+    // Sync drum tracks -> Step 0 triggers kick (osc) + hat (buffer)
+    engine.syncTracks([
+      { id: 'trk-kick', role: 'kicks' },
+      { id: 'trk-hat', role: 'hats' },
+    ]);
     const res = await engine.play();
     expect(res).toEqual({ success: true, state: 'running' });
     // Step 0 triggers kick (osc) + hat (buffer)

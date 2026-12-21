@@ -72,10 +72,10 @@ describe('ChordProgressionBar — browser mode offline contract & shuffle/BPM sm
     expect((screen.getByTestId('genre-input') as HTMLInputElement).value).toBe('dubstep');
 
     const chordDisplay = screen.getByTestId('chord-display').textContent ?? '';
-    expect(chordDisplay).toContain('Cm');
-    expect(chordDisplay).toContain('Ab');
-    expect(chordDisplay).toContain('Eb');
-    expect(chordDisplay).toContain('Bb');
+    expect(chordDisplay).toContain('C:min');
+    expect(chordDisplay).toContain('Ab:maj');
+    expect(chordDisplay).toContain('Eb:maj');
+    expect(chordDisplay).toContain('Bb:maj');
 
     fireEvent.click(screen.getByTestId('key-shuffle-button'));
     fireEvent.click(screen.getByTestId('chord-shuffle-button'));

@@ -118,11 +118,17 @@ describe('browserChordPadSynth', () => {
     expect(oscNodes.filter((o) => o.type === 'triangle').length).toBe(0);
     engine.stop();
 
-    // With chords: schedules 3 triangle oscillators for C:maj at bar 0
+    // With chords but 0 tracks: playback stays silent (0 chord pad oscillators)
     expect(engine.setChordProgression(['C:maj', 'A:min', 'F:maj', 'G:maj'])).toEqual({
       success: true,
       count: 4,
     });
+    await engine.play();
+    expect(oscNodes.filter((o) => o.type === 'triangle').length).toBe(0);
+    engine.stop();
+
+    // With chords and at least 1 track: schedules 3 triangle oscillators for C:maj at bar 0
+    engine.syncTracks([{ id: 'trk-pad-1', role: 'chords', volume: 0.8, pan: 0, muted: false, solo: false }]);
     await engine.play();
     const padOscs = oscNodes.filter((o) => o.type === 'triangle');
     expect(padOscs.length).toBe(3);
