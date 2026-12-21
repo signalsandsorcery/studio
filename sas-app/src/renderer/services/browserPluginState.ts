@@ -8,6 +8,7 @@ const STORAGE_KEY = 'sas-web-plugin-state-v1';
 
 export interface BrowserPluginTrack {
   id: string;
+  dbId?: string;
   pluginId: string;
   sceneId: string;
   name: string;
@@ -117,8 +118,11 @@ export class BrowserPluginStateStore {
     const now = new Date().toISOString();
     const contentType =
       opts.contentType === 'sample' || opts.contentType === 'audio' ? opts.contentType : 'midi';
+    const trackId = typeof opts.id === 'string' && opts.id.trim() ? opts.id.trim() : `trk-${Date.now()}-${this.seq++}`;
+    const dbId = typeof opts.dbId === 'string' && opts.dbId.trim() ? opts.dbId.trim() : trackId;
     const track: BrowserPluginTrack = {
-      id: typeof opts.id === 'string' && opts.id.trim() ? opts.id.trim() : `trk-${Date.now()}-${this.seq++}`,
+      id: trackId,
+      dbId,
       pluginId,
       sceneId,
       name: typeof opts.name === 'string' && opts.name.trim() ? opts.name.trim() : 'Track',
@@ -194,6 +198,47 @@ export class BrowserPluginStateStore {
     activeSceneId?: string | null,
   ): BrowserPluginTrack | null {
     return this.updateTrack(pluginId, trackId, mix, activeSceneId);
+  }
+
+  updateTrackById(
+    trackId: string,
+    patch: Record<string, unknown> = {},
+  ): BrowserPluginTrack | null {
+    const idx = this.tracks.findIndex((t) => t.id === trackId);
+    if (idx === -1) return null;
+    const cur = this.tracks[idx];
+    return this.updateTrack(cur.pluginId, trackId, patch, cur.sceneId);
+  }
+
+  getTrackInfo(
+    pluginId: string,
+    trackId: string,
+    activeSceneId?: string | null,
+  ): (BrowserPluginTrack & {
+    dbId: string;
+    plugins: unknown[];
+    hasMidi: boolean;
+    hasAudio: boolean;
+  }) | null {
+    const sceneId = this.sceneKey(activeSceneId);
+    const track = this.tracks.find(
+      (t) => t.id === trackId && t.pluginId === pluginId && (activeSceneId == null || t.sceneId === sceneId),
+    );
+    if (!track) return null;
+    return {
+      ...track,
+      dbId: track.dbId ?? track.id,
+      plugins: [],
+      hasMidi: track.contentType === 'midi',
+      hasAudio: track.contentType === 'audio' || track.contentType === 'sample',
+    };
+  }
+
+  isAnySoloActive(activeSceneId?: string | null): boolean {
+    const sceneId = this.sceneKey(activeSceneId);
+    return this.tracks.some(
+      (t) => (activeSceneId == null || t.sceneId === sceneId) && t.soloed === true,
+    );
   }
 
   save(pluginId: string, key: string, value: unknown, activeSceneId?: string | null): { success: boolean } {
@@ -362,6 +407,32 @@ export class BrowserPluginStateStore {
         };
         return { handled: true, result: this.setTrackMix(pluginId, trackId, mix, activeSceneId) };
       }
+      case 'setTrackMute': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        const muted = Boolean(args[1]);
+        return { handled: true, result: this.updateTrack(pluginId, trackId, { muted }, activeSceneId) };
+      }
+      case 'setTrackSolo': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        const soloed = Boolean(args[1]);
+        return { handled: true, result: this.updateTrack(pluginId, trackId, { soloed }, activeSceneId) };
+      }
+      case 'setTrackVolume': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        const volume = typeof args[1] === 'number' ? args[1] : undefined;
+        return { handled: true, result: this.updateTrack(pluginId, trackId, { volume }, activeSceneId) };
+      }
+      case 'setTrackPan': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        const pan = typeof args[1] === 'number' ? args[1] : undefined;
+        return { handled: true, result: this.updateTrack(pluginId, trackId, { pan }, activeSceneId) };
+      }
+      case 'getTrackInfo': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        return { handled: true, result: this.getTrackInfo(pluginId, trackId, activeSceneId) };
+      }
+      case 'isAnySoloActive':
+        return { handled: true, result: this.isAnySoloActive(activeSceneId) };
       case 'save': {
         const key = typeof args[0] === 'string' ? args[0] : 'default';
         return { handled: true, result: this.save(pluginId, key, args[1], activeSceneId) };

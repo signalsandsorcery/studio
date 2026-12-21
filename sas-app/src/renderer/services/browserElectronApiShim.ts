@@ -213,6 +213,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
   let state = existing;
   if (sceneKeys.length === 0) {
     const defaultId = 'scene-1';
+    const isStarter = pid === 'browser-default';
     state = {
       ...existing,
       projectId: pid,
@@ -223,6 +224,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
         [defaultId]: {
           id: defaultId,
           name: 'Scene 1',
+          ...(isStarter ? { genre: 'Electronic', contractPrompt: 'Starter groove in C major' } : {}),
           bars: 4,
           timeSignature: '4/4',
           updatedAt: new Date().toISOString(),
@@ -239,7 +241,18 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     };
     saveBrowserProjectState(state);
   }
-  const scenes = Object.values(state.scenes).map((sc, idx) => ({
+  const scenes = Object.values(state.scenes).map((sc, idx) => {
+    const isStarter = pid === 'browser-default';
+    const genre = sc.genre ?? (isStarter ? 'Electronic' : null);
+    const contractPrompt = sc.contractPrompt ?? (isStarter ? 'Starter groove in C major' : null);
+    const chordProgression = {
+      key: { tonic: 'C', mode: 'major' as const },
+      chords: ['C:maj', 'A:min', 'F:maj', 'G:maj'],
+      barsPerChord: 1,
+      locked: false,
+      seed: 12345,
+    };
+    return {
     id: sc.id,
     name: sc.name ?? `Scene ${idx + 1}`,
     position: idx,
@@ -250,17 +263,19 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     start_bar: 1,
     timeSignature: sc.timeSignature ?? '4/4',
     time_signature: sc.timeSignature ?? '4/4',
-    genre: sc.genre ?? null,
-    contractPrompt: sc.contractPrompt ?? null,
-    contract_prompt: sc.contractPrompt ?? null,
-    chord_progression: null,
+    genre,
+    contractPrompt,
+    contract_prompt: contractPrompt,
+    chordProgression,
+    chord_progression: chordProgression,
     engineFolderId: null,
     engine_folder_id: null,
     collapsed: false,
     frozen: Boolean(sc.frozen),
     createdAt: sc.updatedAt,
     created_at: sc.updatedAt,
-  }));
+  };
+  });
   const activeSceneId = state.activeSceneId ?? scenes[0]?.id ?? 'scene-1';
   const localRec = readLocalProjects().find((p) => p.id === pid);
   const project = {
@@ -861,7 +876,21 @@ function createBrowserElectronAPI() {
       ) => {
         if (pluginId && method) {
           const handled = getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
-          if (handled.handled) return handled.result;
+          if (handled.handled) {
+            const targetId = typeof args?.[0] === 'string' ? args[0] : '';
+            if (targetId) {
+              if (method === 'setTrackMute') {
+                audioEngine.setTrackMute(targetId, Boolean(args?.[1]));
+              } else if (method === 'setTrackSolo') {
+                audioEngine.setTrackSolo(targetId, Boolean(args?.[1]));
+              } else if (method === 'setTrackVolume' && typeof args?.[1] === 'number') {
+                audioEngine.setTrackVolume(targetId, args[1]);
+              } else if (method === 'setTrackPan' && typeof args?.[1] === 'number') {
+                audioEngine.setTrackPan(targetId, args[1]);
+              }
+            }
+            return handled.result;
+          }
         }
         if (method === 'getUserSampleRoots') {
           return getBrowserUserSampleRoots(args?.[0], {
@@ -1114,10 +1143,42 @@ function createBrowserElectronAPI() {
       list: async () => ({ tools: [] }),
     },
     trackControl: {
-      setMute: async (trackId: string, muted: boolean) => audioEngine.setTrackMute(trackId, muted),
-      setPan: async (trackId: string, pan: number) => audioEngine.setTrackPan(trackId, pan),
-      setSolo: async (trackId: string, solo: boolean) => audioEngine.setTrackSolo(trackId, solo),
-      setVolume: async (trackId: string, volume: number) => audioEngine.setTrackVolume(trackId, volume),
+      setMute: async (
+        arg1: string | { trackId: string; muted: boolean },
+        muted?: boolean,
+      ) => {
+        const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
+        const val = typeof arg1 === 'string' ? Boolean(muted) : Boolean(arg1.muted);
+        getBrowserPluginStateStore().updateTrackById(trackId, { muted: val });
+        return audioEngine.setTrackMute(trackId, val);
+      },
+      setPan: async (
+        arg1: string | { trackId: string; pan: number },
+        pan?: number,
+      ) => {
+        const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
+        const val = typeof arg1 === 'string' ? Number(pan ?? 0) : Number(arg1.pan);
+        getBrowserPluginStateStore().updateTrackById(trackId, { pan: val });
+        return audioEngine.setTrackPan(trackId, val);
+      },
+      setSolo: async (
+        arg1: string | { trackId: string; solo: boolean },
+        solo?: boolean,
+      ) => {
+        const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
+        const val = typeof arg1 === 'string' ? Boolean(solo) : Boolean(arg1.solo);
+        getBrowserPluginStateStore().updateTrackById(trackId, { soloed: val });
+        return audioEngine.setTrackSolo(trackId, val);
+      },
+      setVolume: async (
+        arg1: string | { trackId: string; volume: number },
+        volume?: number,
+      ) => {
+        const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
+        const val = typeof arg1 === 'string' ? Number(volume ?? 0.8) : Number(arg1.volume);
+        getBrowserPluginStateStore().updateTrackById(trackId, { volume: val });
+        return audioEngine.setTrackVolume(trackId, val);
+      },
     },
     versionUpdate: {
       onUpdateAvailable: () => noopUnsub,
