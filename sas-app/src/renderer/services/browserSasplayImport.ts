@@ -3,6 +3,7 @@
 // validates schema/bounds safely (no prototype-pollution keys), and restores
 // project scenes + plugin tracks into browser storage.
 
+import { crc32 } from '../../shared/utils/crc32';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import {
@@ -48,17 +49,6 @@ export interface ParsedSasplayProject {
 export type ParseSasplayResult =
   | { ok: true; project: ParsedSasplayProject }
   | { ok: false; error: string };
-
-function crc32(data: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < data.length; i += 1) {
-    crc ^= data[i];
-    for (let j = 0; j < 8; j += 1) {
-      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
 
 function isSafeEntryName(name: string): boolean {
   if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0')) return false;

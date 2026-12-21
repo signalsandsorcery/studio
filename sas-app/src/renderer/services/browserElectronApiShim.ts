@@ -1071,6 +1071,23 @@ function createBrowserElectronAPI() {
         const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
         return { success: true, project };
       },
+      getTracks: async () => ({
+        success: true,
+        tracks: getBrowserPluginStateStore().listAllTracks(),
+      }),
+      switchActiveScene: async (sceneId: string): Promise<boolean> => {
+        if (typeof sceneId !== 'string' || !sceneId.trim()) return false;
+        const pid = readActiveProjectId() || 'browser-default';
+        const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
+        const st = loadBrowserProjectState(pid);
+        if (!Object.prototype.hasOwnProperty.call(st.scenes, sceneId)) {
+          return false;
+        }
+        st.activeSceneId = sceneId;
+        saveBrowserProjectState(st);
+        syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sceneId });
+        return true;
+      },
       saveTempo: async (tempoOrProjectId: number | string, projectIdOrTempo?: string | number) => {
         // Canonical preload signature: saveTempo(tempo: number, projectId?: string).
         const isSwapped = typeof tempoOrProjectId === 'string' && typeof projectIdOrTempo === 'number';
@@ -1183,11 +1200,13 @@ function createBrowserElectronAPI() {
         if (!readActiveProjectId()) writeActiveProjectId(pid);
         const res = persistCreateScene(pid, name, color);
         const created = res.sceneId ? res.state?.scenes[res.sceneId] : undefined;
+        const finalName = created?.name ?? (name || 'Scene');
         return {
           ...res,
           id: res.sceneId,
-          displayName: created?.name ?? (name || 'Scene'),
-          name: created?.name ?? (name || 'Scene'),
+          display_name: finalName,
+          displayName: finalName,
+          name: finalName,
           color: created?.color ?? color,
         };
       },
@@ -1207,17 +1226,30 @@ function createBrowserElectronAPI() {
         const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'browser-default';
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
         const res = persistDuplicateScene(pid, sid, newSceneId);
+        let tracksCopied = 0;
         if (res.success && res.sceneId) {
-          getBrowserPluginStateStore().cloneSceneTracks(sid, res.sceneId);
-          audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+          const store = getBrowserPluginStateStore();
+          store.cloneSceneTracks(sid, res.sceneId);
+          const allTracks = store.listAllTracks();
+          tracksCopied = allTracks.filter((t) => t.sceneId === res.sceneId).length;
+          audioEngine.syncTracks(allTracks);
         }
         const dup = res.sceneId ? res.state?.scenes[res.sceneId] : undefined;
+        const displayName = dup?.name ?? 'Scene (Copy)';
+        const position =
+          res.sceneId && res.state?.scenes
+            ? Math.max(0, Object.keys(res.state.scenes).indexOf(res.sceneId))
+            : 0;
         return {
           ...res,
           dbScene:
             res.success && res.sceneId
-              ? { id: res.sceneId, displayName: dup?.name ?? 'Scene (Copy)' }
+              ? { id: res.sceneId, name: displayName, displayName, position }
               : undefined,
+          engineSceneId: res.success && res.sceneId ? res.sceneId : null,
+          tracksCopied,
+          sampleTracksCopied: 0,
+          audioTracksCopied: 0,
         };
       },
       freezeScene: async (
@@ -1238,13 +1270,13 @@ function createBrowserElectronAPI() {
       endFreezeOperation: async () => ({ success: true }),
       getSceneFreezeStates: async (projectId?: string) => {
         const pid = projectId || readActiveProjectId();
-        if (!pid) return { states: {} };
+        if (!pid) return { success: true, states: {} };
         const st = loadBrowserProjectState(pid);
         const states: Record<string, boolean> = {};
         for (const [sid, sc] of Object.entries(st.scenes)) {
           states[sid] = Boolean(sc.frozen);
         }
-        return { states };
+        return { success: true, states };
       },
       anchorMixPlan: async () => ({ success: true, plan: null }),
       anchorMixApply: async (

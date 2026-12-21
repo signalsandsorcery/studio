@@ -39,22 +39,13 @@ export interface SasseedBuildInput {
   readonly extensionsRequired?: readonly string[];
 }
 
+import { crc32 } from '../../shared/utils/crc32';
+
 export interface SasseedVerifyResult {
   readonly ok: boolean;
   readonly code: string | null;
   readonly byteLen: number;
   readonly skippedOptionalExtensions: readonly string[];
-}
-
-function crc32(data: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < data.length; i += 1) {
-    crc ^= data[i];
-    for (let j = 0; j < 8; j += 1) {
-      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
 }
 
 function writeU16(view: DataView, offset: number, val: number): void {

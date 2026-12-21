@@ -10,6 +10,8 @@ const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export interface BrowserPluginTrack {
   id: string;
   dbId?: string;
+  altGroupId?: string | null;
+  altGroupOrder?: number | null;
   pluginId: string;
   sceneId: string;
   name: string;
@@ -130,13 +132,15 @@ export class BrowserPluginStateStore {
     const track: BrowserPluginTrack = {
       id: trackId,
       dbId,
+      altGroupId: null,
+      altGroupOrder: null,
       pluginId,
       sceneId,
       name: typeof opts.name === 'string' && opts.name.trim() ? opts.name.trim() : 'Track',
       role: typeof opts.role === 'string' ? opts.role : null,
       contentType,
-      volume: typeof opts.volume === 'number' && Number.isFinite(opts.volume) ? opts.volume : 0.8,
-      pan: typeof opts.pan === 'number' && Number.isFinite(opts.pan) ? opts.pan : 0,
+      volume: typeof opts.volume === 'number' && Number.isFinite(opts.volume) ? Math.max(0, Math.min(2, opts.volume)) : 0.8,
+      pan: typeof opts.pan === 'number' && Number.isFinite(opts.pan) ? Math.max(-1, Math.min(1, opts.pan)) : 0,
       muted: opts.muted === true,
       soloed: opts.soloed === true,
       createdAt: now,
@@ -150,12 +154,20 @@ export class BrowserPluginStateStore {
 
   removeTrack(pluginId: string, trackId: string, activeSceneId?: string | null): { success: boolean; removed: boolean } {
     const sceneId = this.sceneKey(activeSceneId);
-    const before = this.tracks.length;
-    this.tracks = this.tracks.filter(
-      (t) => !(t.id === trackId && t.pluginId === pluginId && (activeSceneId == null || t.sceneId === sceneId)),
-    );
-    const removed = this.tracks.length < before;
+    const removedScenes = new Set<string>();
+    this.tracks = this.tracks.filter((t) => {
+      const match = t.id === trackId && t.pluginId === pluginId && (activeSceneId == null || t.sceneId === sceneId);
+      if (match) removedScenes.add(t.sceneId);
+      return !match;
+    });
+    const removed = removedScenes.size > 0;
     if (removed) {
+      for (const sc of removedScenes) {
+        const prefix = `${pluginId}::${sc}::track:${trackId}:`;
+        for (const k of Array.from(this.kv.keys())) {
+          if (k.startsWith(prefix)) this.kv.delete(k);
+        }
+      }
       this.persist();
       try {
         this.onTrackRemoved?.(trackId);
@@ -226,16 +238,33 @@ export class BrowserPluginStateStore {
     return this.tracks.map((t) => ({ ...t }));
   }
 
-  listSceneTracks(activeSceneId?: string | null): BrowserPluginTrack[] {
+  listSceneTracks(activeSceneId?: string | null): Array<BrowserPluginTrack & { dbId: string; hasMidi: boolean }> {
     const sceneId = this.sceneKey(activeSceneId);
-    return this.tracks.filter((t) => t.sceneId === sceneId).map((t) => ({ ...t }));
+    return this.tracks
+      .filter((t) => t.sceneId === sceneId)
+      .map((t) => {
+        const savedMidi = this.get(t.pluginId, `track:${t.id}:midi`, t.sceneId) as { notes?: unknown[] } | null;
+        const hasMidi = t.contentType === 'midi' || (Array.isArray(savedMidi?.notes) && savedMidi.notes.length > 0);
+        return {
+          ...t,
+          dbId: t.dbId ?? t.id,
+          altGroupId: t.altGroupId ?? null,
+          altGroupOrder: t.altGroupOrder ?? null,
+          hasMidi,
+        };
+      });
   }
 
   getSceneTracks(pluginId: string, activeSceneId?: string | null): BrowserPluginTrack[] {
     const sceneId = this.sceneKey(activeSceneId);
     return this.tracks
       .filter((t) => t.pluginId === pluginId && t.sceneId === sceneId)
-      .map((t) => ({ ...t }));
+      .map((t) => ({
+        ...t,
+        dbId: t.dbId ?? t.id,
+        altGroupId: t.altGroupId ?? null,
+        altGroupOrder: t.altGroupOrder ?? null,
+      }));
   }
 
   updateTrack(
@@ -250,14 +279,16 @@ export class BrowserPluginStateStore {
     );
     if (idx === -1) return null;
     const cur = this.tracks[idx];
+    const mutedVal = typeof patch.muted === 'boolean' ? patch.muted : typeof patch.mute === 'boolean' ? patch.mute : undefined;
+    const soloedVal = typeof patch.soloed === 'boolean' ? patch.soloed : typeof patch.solo === 'boolean' ? patch.solo : undefined;
     const next: BrowserPluginTrack = {
       ...cur,
       ...(typeof patch.name === 'string' ? { name: patch.name } : {}),
       ...(typeof patch.role === 'string' || patch.role === null ? { role: patch.role as string | null } : {}),
-      ...(typeof patch.volume === 'number' && Number.isFinite(patch.volume) ? { volume: patch.volume } : {}),
-      ...(typeof patch.pan === 'number' && Number.isFinite(patch.pan) ? { pan: patch.pan } : {}),
-      ...(typeof patch.muted === 'boolean' ? { muted: patch.muted } : {}),
-      ...(typeof patch.soloed === 'boolean' ? { soloed: patch.soloed } : {}),
+      ...(typeof patch.volume === 'number' && Number.isFinite(patch.volume) ? { volume: Math.max(0, Math.min(2, patch.volume)) } : {}),
+      ...(typeof patch.pan === 'number' && Number.isFinite(patch.pan) ? { pan: Math.max(-1, Math.min(1, patch.pan)) } : {}),
+      ...(mutedVal !== undefined ? { muted: mutedVal } : {}),
+      ...(soloedVal !== undefined ? { soloed: soloedVal } : {}),
       updatedAt: new Date().toISOString(),
     };
     this.tracks[idx] = next;
@@ -268,7 +299,7 @@ export class BrowserPluginStateStore {
   setTrackMix(
     pluginId: string,
     trackId: string,
-    mix: { volume?: number; pan?: number; muted?: boolean; soloed?: boolean } = {},
+    mix: { volume?: number; pan?: number; muted?: boolean; mute?: boolean; soloed?: boolean; solo?: boolean } = {},
     activeSceneId?: string | null,
   ): BrowserPluginTrack | null {
     return this.updateTrack(pluginId, trackId, mix, activeSceneId);
@@ -542,21 +573,41 @@ export class BrowserPluginStateStore {
       case 'duplicateTrack': {
         const trackId = typeof args[0] === 'string' ? args[0] : '';
         const orig = this.getTrackInfo(pluginId, trackId, activeSceneId);
-        return {
-          handled: true,
-          result: this.addTrack(
-            pluginId,
-            {
-              name: orig ? `${orig.name} Copy` : 'Track Copy',
-              role: orig?.role ?? null,
-              contentType: orig?.contentType ?? 'midi',
-              volume: orig?.volume ?? 0.8,
-              pan: orig?.pan ?? 0,
-              sceneId: orig?.sceneId ?? this.sceneKey(activeSceneId),
-            },
-            activeSceneId,
-          ),
-        };
+        if (!orig) {
+          return { handled: true, result: null };
+        }
+        const copy = this.addTrack(
+          pluginId,
+          {
+            name: `${orig.name} Copy`,
+            role: orig.role,
+            contentType: orig.contentType,
+            volume: orig.volume,
+            pan: orig.pan,
+            sceneId: orig.sceneId,
+            ...(orig.meta ? { meta: { ...orig.meta } } : {}),
+          },
+          activeSceneId,
+        );
+        const srcPrefix = `${pluginId}::${orig.sceneId}::track:${trackId}:`;
+        let copiedKv = false;
+        for (const [k, v] of Array.from(this.kv.entries())) {
+          if (k.startsWith(srcPrefix)) {
+            const suffix = k.slice(srcPrefix.length);
+            const dstKey = this.kvKey(pluginId, copy.sceneId, `track:${copy.id}:${suffix}`);
+            this.kv.set(
+              dstKey,
+              typeof structuredClone === 'function'
+                ? structuredClone(v)
+                : v === undefined
+                  ? undefined
+                  : JSON.parse(JSON.stringify(v)),
+            );
+            copiedKv = true;
+          }
+        }
+        if (copiedKv) this.persist();
+        return { handled: true, result: copy };
       }
       case 'adoptSceneTracks':
         return { handled: true, result: this.getSceneTracks(pluginId, activeSceneId) };

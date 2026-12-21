@@ -1,6 +1,8 @@
 // Pure-TS .sasplay ZIP exporter for S-1109 Phase 3 (zero external npm dependencies).
 // Emits a valid uncompressed (STORE, method 0) ZIP containing manifest.json + project.json.
 
+import { crc32 } from '../../shared/utils/crc32';
+
 export interface SasplayExportInput {
   projectId: string;
   projectName: string;
@@ -12,17 +14,6 @@ export interface SasplayExportInput {
   activeSceneId?: string | null;
   scenes?: readonly Record<string, unknown>[];
   tracks?: readonly Record<string, unknown>[];
-}
-
-function crc32(data: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (let i = 0; i < data.length; i += 1) {
-    crc ^= data[i];
-    for (let j = 0; j < 8; j += 1) {
-      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-    }
-  }
-  return (crc ^ 0xffffffff) >>> 0;
 }
 
 function writeU16(view: DataView, offset: number, val: number): void {
