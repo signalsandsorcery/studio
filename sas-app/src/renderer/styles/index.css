@@ -788,3 +788,17 @@ button:not(:disabled):active {
 
 /* S-216 (D-091) / S-236 (D-099): the track in focus in Compose is marked by
    services/track-focus.ts (one host style rule keyed on the row's data-track-db-id). */
+
+/* Mobile comfortable touch targets for TrackRow M / S / Copy / Del buttons (<sm) */
+@media (max-width: 639px) {
+  [data-testid="sdk-mute-button"],
+  [data-testid="sdk-solo-button"],
+  [data-testid="sdk-copy-button"],
+  [data-testid="sdk-delete-button"] {
+    min-width: 36px;
+    min-height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}

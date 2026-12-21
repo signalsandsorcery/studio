@@ -438,13 +438,13 @@ const WorkstationPage: React.FC = () => {
       {/* Main layout */}
       <div className="flex flex-col h-full overflow-hidden">
         {/* Shared Status bar */}
-        <div className="flex items-center justify-between bg-dark-surface px-4 py-2 border-b border-gray-800 flex-shrink-0">
-          <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 bg-dark-surface px-2 sm:px-4 py-1.5 sm:py-2 border-b border-gray-800 flex-shrink-0 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             {/* Project Menu */}
             <div className="relative" ref={projectMenuRef}>
               <button
                 onClick={() => setShowProjectMenu(!showProjectMenu)}
-                className="px-3 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors flex items-center gap-1"
+                className="px-2 sm:px-3 py-1 text-xs sm:text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors flex items-center gap-1"
                 title="Project options"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -583,34 +583,37 @@ const WorkstationPage: React.FC = () => {
             {/* Settings button */}
             <button
               onClick={() => setShowSettings(true)}
-              className="px-3 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors"
+              className="px-2 sm:px-3 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors flex items-center"
               title="Settings"
+              aria-label="Settings"
             >
-              <svg className="w-4 h-4 inline-block mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4 inline-block sm:mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
               </svg>
-              Settings
+              <span className="hidden sm:inline">Settings</span>
             </button>
 
             {/* Undo / Redo. Executed in LoopWorkstation via these events. */}
             <button
               onClick={() => window.dispatchEvent(new CustomEvent('edit:undo'))}
               disabled={!canUndo}
-              className="px-2 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors disabled:text-gray-700 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+              className="px-1.5 sm:px-2 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors disabled:text-gray-700 disabled:hover:bg-transparent disabled:cursor-not-allowed"
               title={`Undo (${MOD}Z)`}
+              aria-label={`Undo (${MOD}Z)`}
             >
-              ↶ Undo
+              ↶<span className="hidden sm:inline"> Undo</span>
             </button>
             <button
               onClick={() => window.dispatchEvent(new CustomEvent('edit:redo'))}
               disabled={!canRedo}
-              className="px-2 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors disabled:text-gray-700 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+              className="px-1.5 sm:px-2 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors disabled:text-gray-700 disabled:hover:bg-transparent disabled:cursor-not-allowed"
               title={`Redo (${SHIFT_MOD}Z)`}
+              aria-label={`Redo (${SHIFT_MOD}Z)`}
             >
-              ↷ Redo
+              ↷<span className="hidden sm:inline"> Redo</span>
             </button>
           </div>
-          <div className="flex items-center space-x-4">
+          <div className="flex items-center flex-shrink-0 ml-auto">
             <ConnectionStatus onOpenAgentWorkflows={() => { setSettingsInitialSection('AI Agent Workflows'); setShowSettings(true); }} />
           </div>
         </div>

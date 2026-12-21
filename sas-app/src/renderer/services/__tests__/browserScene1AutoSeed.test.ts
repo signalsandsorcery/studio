@@ -95,7 +95,16 @@ describe('browserElectronApiShim Scene 1 auto-seed & isolation', () => {
 
   it('auto-seeds scene-1 on empty localStorage and persists prompt/bars/meter onto scene-1', async () => {
     const api = loadFreshShim();
-    expect(localStorage.length).toBe(0);
+    // Shim init auto-seeds browser-default's scene-1 immediately on mount
+    expect(localStorage.length).toBe(1);
+    const seededKey = localStorage.key(0);
+    expect(seededKey).toContain('browser-default');
+    const seededState = JSON.parse(localStorage.getItem(seededKey!) ?? '{}') as {
+      activeSceneId?: string;
+      scenes?: Record<string, { id: string; name?: string }>;
+    };
+    expect(seededState.activeSceneId).toBe('scene-1');
+    expect(seededState.scenes?.['scene-1']?.id).toBe('scene-1');
 
     const current = await api.projectBinding.getCurrentProject();
     expect(current.project.id).toBe('browser-default');

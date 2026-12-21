@@ -2,8 +2,10 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAppSelector, useAppDispatch } from '../store/hooks';
 import { loginWithClerk, logoutFromClerk } from '../store/slices/authSlice';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 
 const TitleBar: React.FC = () => {
+  const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
   const dispatch = useAppDispatch();
   const { clerkUser, isAuthenticating, needsLoginAttention } = useAppSelector((state) => state.auth);
@@ -58,7 +60,10 @@ const TitleBar: React.FC = () => {
   return (
     <div className="h-9 w-full max-w-full overflow-hidden bg-sas-panel border-b border-sas-border text-sas-text flex items-center drag-region">
       {/* Wordmark - left side */}
-      <div className="flex items-center px-2 sm:px-4 min-w-0 flex-shrink" style={{ paddingLeft: isMac ? '80px' : undefined }}>
+      <div
+        className="flex items-center px-2 sm:px-4 min-w-0 flex-shrink"
+        style={{ paddingLeft: isMac && !isBrowserMode ? '80px' : undefined }}
+      >
         <span className="text-sas-text font-mono text-[11px] sm:text-xs font-semibold tracking-[0.08em] sm:tracking-[0.2em] uppercase title-glow truncate">
           {APP_DISPLAY_NAME}
         </span>
@@ -130,7 +135,8 @@ const TitleBar: React.FC = () => {
         )}
       </div>
 
-      {/* Window controls - right side */}
+      {/* Window controls - right side (desktop Electron only) */}
+      {!isBrowserMode && (
       <div className="flex items-center no-drag">
         <button
           onClick={handleMinimize}
@@ -159,6 +165,7 @@ const TitleBar: React.FC = () => {
           </svg>
         </button>
       </div>
+      )}
     </div>
   );
 };
