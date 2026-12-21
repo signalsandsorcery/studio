@@ -712,7 +712,7 @@ function createBrowserElectronAPI() {
         }
         if (typeof win.__SAS_CLERK_OPEN_SIGN_IN__ === 'function') {
           win.__SAS_CLERK_OPEN_SIGN_IN__();
-          return { success: true };
+          return { success: false, pending: true, code: 'AUTH_PENDING' };
         }
         const returnUrl = encodeURIComponent(window.location.href);
         const popup = window.open(

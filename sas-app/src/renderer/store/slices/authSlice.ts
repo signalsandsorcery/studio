@@ -152,8 +152,13 @@ export const loginWithClerk = createAsyncThunk(
       console.log('[Auth] OAuth result:', loginResult.success ? 'SUCCESS' : 'FAILED');
 
       if (!loginResult.success) {
-        // S-610: a newer Sign in replaced this attempt, or the user cancelled: not a failure to show.
-        if (loginResult.code === 'AUTH_SUPERSEDED' || loginResult.code === 'AUTH_CANCELLED') {
+        // S-610: a newer Sign in replaced this attempt, the user cancelled, or browser modal is still open (pending): not a failure to show.
+        if (
+          loginResult.code === 'AUTH_SUPERSEDED' ||
+          loginResult.code === 'AUTH_CANCELLED' ||
+          loginResult.code === 'AUTH_PENDING' ||
+          Boolean((loginResult as { pending?: boolean }).pending)
+        ) {
           return rejectWithValue(LOGIN_SUPERSEDED);
         }
         console.error('[Auth] Login failed:', loginResult.error);

@@ -14,7 +14,7 @@ import { trackFocus } from '../services/track-focus';
 import { DeckProvider } from '../contexts/DeckContext';
 import { UIOrchestratorProvider } from '../orchestration/UIOrchestrator';
 import { useAppSelector, useAppDispatch } from '../store/hooks';
-import { loginWithClerk, cancelLogin, shouldShowSignupGate, lateSignInCallback } from '../store/slices/authSlice';
+import { loginWithClerk, cancelLogin, shouldShowSignupGate, lateSignInCallback, LOGIN_SUPERSEDED } from '../store/slices/authSlice';
 import { useDeckColumnResize } from '../hooks/useDeckColumnResize';
 import { DeckRows } from '../components/DeckRows';
 import { ArrangementPane } from '../components/arranger/ArrangementPane';
@@ -89,7 +89,9 @@ const WorkstationPage: React.FC = () => {
     try {
       await dispatch(loginWithClerk()).unwrap();
     } catch (error) {
-      console.error('[WorkstationPage] Login failed:', error);
+      if (error !== LOGIN_SUPERSEDED) {
+        console.error('[WorkstationPage] Login failed:', error);
+      }
     }
   }, [dispatch]);
   // S-610 (D-872): a browser came back for an expired / replaced / cancelled sign-in. Its page already
