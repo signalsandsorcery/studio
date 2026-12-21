@@ -40,6 +40,7 @@ Both targets share:
 - MIDI note-number to scientific pitch-name conversion (`src/shared/utils/midi-note-names.ts`)
 - Bar count clamping (`src/shared/utils/bars-clamp.ts`)
 - Prototype-safe object key guards (`src/shared/utils/safe-object-keys.ts`)
+- Error-to-message normalization (`src/shared/utils/error-message.ts`)
 
 ## Test Suite Split
 

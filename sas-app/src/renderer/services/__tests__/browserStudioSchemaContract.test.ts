@@ -1,4 +1,6 @@
 /**
+ * @jest-environment jsdom
+ *
  * Contract test verifying Web Studio /v1/studio/* payloads match
  * sas-gateway/app/routes/studio.py Pydantic schemas:
  * - POST /v1/studio/projects -> { title } -> { meta: { id, title, current_generation, updated_at }, ... }
@@ -9,6 +11,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import ts from 'typescript';
 import { importAudioBytes } from '../browserWavImport';
 
 const FAKE_SHA256 = 'a'.repeat(64);
@@ -127,5 +130,102 @@ describe('Web Studio <-> sas-gateway /v1/studio/* schema contract', () => {
     expect(res.uploaded).toBe(true);
     expect(calls.filter((c) => c.method === 'PUT').length).toBe(1);
     expect(calls.some((c) => c.url.endsWith(`/blobs/${FAKE_SHA256}/peaks`))).toBe(true);
+  });
+
+  it('saveTempo() sends CommitProjectBody with expected_generation, project, scenes, and mixer_graph', async () => {
+    localStorage.clear();
+    localStorage.setItem('sas-auth_token', JSON.stringify('test-jwt-token'));
+
+    const commitPayloads: Array<Record<string, unknown>> = [];
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === '/v1/studio/projects' && method === 'POST') {
+        return {
+          ok: true,
+          status: 201,
+          json: async () => ({
+            meta: {
+              id: 'remote-proj-1',
+              title: 'Commit Audit',
+              current_generation: 3,
+              updated_at: '2026-12-21T00:00:00Z',
+            },
+          }),
+        } as Response;
+      }
+      if (url === '/v1/studio/projects/remote-proj-1/commit' && method === 'POST') {
+        const parsed = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        commitPayloads.push(parsed);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ generation: 4 }),
+        } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    }) as typeof fetch;
+
+    const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
+    const rawSource = fs
+      .readFileSync(shimPath, 'utf8')
+      .replace(/\bimport\.meta\b/g, '({ env: {} })');
+    const { outputText } = ts.transpileModule(rawSource, {
+      fileName: shimPath,
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020,
+        esModuleInterop: true,
+      },
+    });
+    const shimDir = path.dirname(shimPath);
+    const jestRequire = (id: string): unknown =>
+      id.startsWith('.') ? require(path.resolve(shimDir, id)) : require(id);
+    const cjsModule = { exports: {} as Record<string, unknown> };
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    new Function('require', 'module', 'exports', outputText)(jestRequire, cjsModule, cjsModule.exports);
+
+    const api = (window as unknown as {
+      electronAPI: {
+        binding: { newProject: (args: { name: string }) => Promise<{ success: boolean; projectId: string }> };
+        pluginHost: { invoke: (pid: string, method: string, args: unknown[]) => Promise<unknown> };
+        projectBinding: { saveTempo: (tempo: number) => Promise<{ success: boolean; generation?: number }> };
+      };
+    }).electronAPI;
+
+    const created = await api.binding.newProject({ name: 'Commit Audit' });
+    expect(created.success).toBe(true);
+    expect(created.projectId).toBe('remote-proj-1');
+
+    await api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'createTrack', [
+      { name: 'Audit Kick', role: 'kick' },
+    ]);
+
+    const tempoRes = await api.projectBinding.saveTempo(132);
+    expect(tempoRes).toEqual({ success: true, bpm: 132, generation: 4 });
+
+    expect(commitPayloads).toHaveLength(1);
+    const body = commitPayloads[0];
+    expect(Object.keys(body).sort()).toEqual([
+      'expected_generation',
+      'mixer_graph',
+      'project',
+      'scenes',
+      'summary',
+    ]);
+    expect(body.expected_generation).toBe(3);
+    expect(body.project).toEqual({ title: 'Commit Audit', bpm: 132 });
+    expect(typeof body.summary).toBe('string');
+    expect((body.summary as string).length).toBeGreaterThan(0);
+    expect((body.summary as string).length).toBeLessThanOrEqual(500);
+    expect(body.scenes).toMatchObject({
+      active_scene_id: expect.any(String),
+      scenes: expect.any(Object),
+    });
+    // Documented current stub: buildRemoteCommitBody hardcodes mixer_graph.tracks: [] and static master
+    expect(body.mixer_graph).toEqual({
+      master: { eq_cutoff_hz: 20000, delay_mix: 0, gain: 1 },
+      tracks: [],
+    });
   });
 });

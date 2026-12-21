@@ -1,4 +1,5 @@
 import { assertCoreOperationCurrent } from './core-operation-guard';
+import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 /**
  * S-638 (D-499 "Signals & Sorcery must be able to operate 100% headless for 100% of functionality"): bounces, exports
  * and previews on a project of the engine core. The tools (`tools/core/core-export-handlers.ts`) and the panel host
@@ -355,8 +356,7 @@ export async function coreExportSceneIpc(
   defaultFilename: string | undefined,
   choosePath: (defaultPath: string) => Promise<string | null>
 ): Promise<{ success: true; filePath: string; warning?: string } | { success: false; canceled: true } | { success: false; error: string }> {
-  // eslint-disable-next-line no-control-regex
-  const safeBase = (defaultFilename || 'scene').replace(/[<>:"/\\|?*\x00-\x1f]/g, '_');
+  const safeBase = sanitizeFileBaseName(defaultFilename, 'scene', '_');
   const filePath = await choosePath(`${safeBase}.wav`);
   if (!filePath) return { success: false, canceled: true };
   // The registry's package guard (core-package-guard.ts), as export_audio meets it: never a file inside the open package.

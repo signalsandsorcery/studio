@@ -9,4 +9,9 @@ describe('error-message shared helper', () => {
     expect(toErrorMessage(422)).toBe('422');
     expect(toErrorMessage(null)).toBe('null');
   });
+
+  it('handles undefined and plain objects safely without throwing', () => {
+    expect(toErrorMessage(undefined)).toBe('undefined');
+    expect(toErrorMessage({ code: 'E_FAIL' })).toBe('[object Object]');
+  });
 });

@@ -43,6 +43,7 @@ import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
+import { sanitizeDisplayName } from '../../shared/utils/sanitize-text';
 
 const STATE_PREFIX = 'sas_browser_project_state::';
 const UNSAFE_SCENE_KEYS = UNSAFE_OBJECT_KEYS;
@@ -450,10 +451,7 @@ export function setSceneName(
   name: string,
   storage?: StorageLike,
 ): PersistResult {
-  const sanitized =
-    typeof name === 'string'
-      ? name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80)
-      : '';
+  const sanitized = sanitizeDisplayName(name, 80);
   return updateScene(
     projectId,
     sceneId,

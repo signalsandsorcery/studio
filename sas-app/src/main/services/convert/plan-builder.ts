@@ -631,10 +631,11 @@ function sha256Hex(b: Buffer | string): string {
   return createHash('sha256').update(b).digest('hex');
 }
 
+import { stripControlChars } from '../../../shared/utils/sanitize-text';
+
 /** The name rule (§2.1 N8): control characters removed, at most `max` UTF-8 bytes. */
 export function cleanName(s: string, max = 256): string {
-  // eslint-disable-next-line no-control-regex
-  const cps = Array.from(s.replace(/[\u0000-\u001f\u007f]/g, '').trim());
+  const cps = Array.from(stripControlChars(s).trim());
   // S-695: cut whole code points, never half a surrogate pair, until the UTF-8 form fits `max` bytes.
   let bytes = Buffer.byteLength(cps.join(''), 'utf8');
   while (bytes > max && cps.length > 0) bytes -= Buffer.byteLength(cps.pop() as string, 'utf8');
