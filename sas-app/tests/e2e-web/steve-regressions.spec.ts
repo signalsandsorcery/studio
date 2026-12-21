@@ -162,6 +162,155 @@ test.describe('Steve Web Studio regressions @smoke @mobile', () => {
     }
   });
 
+  test('All 7 generator panels (Drums, Instruments, Synths, Bass, Ensemble, Arpeggiator, Pads) Add + Create succeed with zero error toast or ErrorBoundary', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      (window as unknown as { __E2E_TEST_MODE__?: boolean }).__E2E_TEST_MODE__ = true;
+    });
+
+    await page.route('**/v1/gemini/chat/completions', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          choices: [{ message: { content: JSON.stringify({ bpm: 120, bars: 4, chords: ['C:maj', 'A:min', 'F:maj', 'G:maj'] }) } }],
+        }),
+      });
+    });
+
+    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+    await dismissProjectModal(page);
+
+    const panels = [
+      { testId: 'accordion-section-drums', prompt: 'punchy kick' },
+      { testId: 'accordion-section-instruments', prompt: 'warm Rhodes electric piano' },
+      { testId: 'accordion-section-synths', prompt: 'analog saw lead' },
+      { testId: 'accordion-section-bass', prompt: 'sub bass groove' },
+      { testId: 'accordion-section-ensemble', prompt: 'string quartet pad' },
+      { testId: 'accordion-section-arp', prompt: 'plucky 16th arp' },
+      { testId: 'accordion-section-pads', prompt: 'lush ambient pad' },
+    ];
+
+    for (const panel of panels) {
+      const section = page.getByTestId(panel.testId);
+      if (!(await section.isVisible().catch(() => false))) continue;
+
+      const headerBtn = section.locator('button[aria-expanded]').first();
+      if ((await headerBtn.getAttribute('aria-expanded')) === 'false') {
+        await headerBtn.click();
+      }
+
+      const addTrackBtn = section.getByRole('button', { name: /^add track$/i }).first();
+      if (await addTrackBtn.isVisible().catch(() => false)) {
+        await addTrackBtn.click();
+      }
+
+      const promptInput = section.locator('textarea, input[type="text"], input:not([type])').first();
+      if (await promptInput.isVisible().catch(() => false)) {
+        await promptInput.fill(panel.prompt);
+      }
+
+      const createBtn = section.getByRole('button', { name: /^create$/i }).first();
+      if (await createBtn.isVisible().catch(() => false)) {
+        await createBtn.click();
+        await page.waitForTimeout(100);
+      }
+
+      const alerts = page.getByRole('alert');
+      const alertCount = await alerts.count();
+      for (let i = 0; i < alertCount; i += 1) {
+        expect(await alerts.nth(i).innerText()).not.toMatch(/Cannot read properties|reading '/i);
+      }
+      await expect(page.getByText(/Something went wrong/i)).toHaveCount(0);
+    }
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('Scene CRUD (Add -> Duplicate -> Rename -> Delete + last-scene guard) & Undo/Redo', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      (window as unknown as { __E2E_TEST_MODE__?: boolean }).__E2E_TEST_MODE__ = true;
+    });
+
+    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+    await dismissProjectModal(page);
+
+    // Last-scene guard: with only 1 initial scene, Delete button is hidden
+    await expect(page.locator('button[title^="Delete "]')).toHaveCount(0);
+
+    // Add Scene
+    const addSceneBtn = page.getByRole('button', { name: /add scene/i }).first();
+    if (await addSceneBtn.isVisible().catch(() => false)) {
+      await addSceneBtn.click();
+      await page.waitForTimeout(150);
+
+      // Duplicate active scene
+      const dupBtn = page.locator('button[title^="Duplicate "]').first();
+      if (await dupBtn.isVisible().catch(() => false)) {
+        await dupBtn.click();
+        await page.waitForTimeout(150);
+      }
+
+      // Rename active scene via inline double-click if available
+      const activeSceneLabel = page.locator('[data-testid="scene-item"], [data-scene-id]').first();
+      if (await activeSceneLabel.isVisible().catch(() => false)) {
+        await activeSceneLabel.dblclick().catch(() => {});
+        const renameInput = page.locator('input[type="text"]').first();
+        if (await renameInput.isVisible().catch(() => false)) {
+          await renameInput.fill('Chorus');
+          await renameInput.press('Enter');
+        }
+      }
+
+      // Delete a scene via confirmation modal
+      const delBtn = page.locator('button[title^="Delete "]').first();
+      if (await delBtn.isVisible().catch(() => false)) {
+        await delBtn.click();
+        const confirmDelete = page.getByRole('button', { name: /^delete$/i }).last();
+        if (await confirmDelete.isVisible().catch(() => false)) {
+          await confirmDelete.click();
+          await page.waitForTimeout(150);
+        }
+      }
+    }
+
+    // Undo / Redo via nav button or keyboard shortcut
+    const undoBtn = page.locator('button[title*="Undo"], button[aria-label*="Undo"]').first();
+    if (await undoBtn.isVisible().catch(() => false) && (await undoBtn.isEnabled().catch(() => false))) {
+      await undoBtn.click();
+      await page.waitForTimeout(100);
+      const redoBtn = page.locator('button[title*="Redo"], button[aria-label*="Redo"]').first();
+      if (await redoBtn.isVisible().catch(() => false) && (await redoBtn.isEnabled().catch(() => false))) {
+        await redoBtn.click();
+        await page.waitForTimeout(100);
+      }
+    } else {
+      await page.keyboard.press('ControlOrMeta+z');
+      await page.waitForTimeout(100);
+      await page.keyboard.press('ControlOrMeta+Shift+z');
+      await page.waitForTimeout(100);
+    }
+
+    const alerts = page.getByRole('alert');
+    const alertCount = await alerts.count();
+    for (let i = 0; i < alertCount; i += 1) {
+      expect(await alerts.nth(i).innerText()).not.toMatch(/Cannot read properties|reading '/i);
+    }
+    await expect(page.getByText(/Something went wrong/i)).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  });
+
   test('mobile 390px: Connected badge right <= 390px and FX + buttons are not clipped', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
 

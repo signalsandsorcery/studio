@@ -1,10 +1,13 @@
 /**
- * Dual-target Web Lab midi-generation spec (equivalent to errantry midi-generation.spec.ts).
+ * Dual-target midi-generation spec (Web Studio + Electron).
  * Verifies AI gateway endpoints return clean structured no_token envelopes when signed out.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 
 test('midi-generation: signed-out gateway calls return clean auth envelopes @web', async ({ page }) => {
+  await bootstrapWorkstation(page);
+
   const res = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
