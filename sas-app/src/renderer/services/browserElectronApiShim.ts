@@ -875,7 +875,7 @@ function createBrowserElectronAPI() {
         if (method === 'getSamplePackInfo') return null;
         if (method === 'isSamplePackCurrent') return true;
         if (method === 'settings.getAll') return {};
-        if (method && /list|getAll|roots/i.test(method)) return [];
+        if (method && /list|getAll|roots|Tracks$/i.test(method)) return [];
         return null;
       },
       subscribe: () => noopUnsub,
@@ -894,7 +894,7 @@ function createBrowserElectronAPI() {
       const readEnabled = (): Record<string, boolean> => {
         try {
           const parsed = JSON.parse(localStorage.getItem(ENABLED_KEY) ?? '{}');
-          return parsed && typeof parsed === 'object' ? (parsed as Record<string, boolean>) : {};
+          return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, boolean>) : {};
         } catch {
           return {};
         }

@@ -65,4 +65,29 @@ describe('BrowserToastHost', () => {
     fireEvent.click(screen.getByLabelText('Dismiss notification'));
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  it('clears auto-dismiss timers for evicted toasts when >4 toasts arrive', () => {
+    render(<BrowserToastHost autoDismissMs={4000} />);
+
+    act(() => {
+      for (let i = 1; i <= 5; i++) {
+        window.dispatchEvent(
+          new CustomEvent('sas:plugin-toast', {
+            detail: {
+              pluginId: '@signalsandsorcery/loops',
+              type: 'info',
+              title: `Toast ${i}`,
+              message: `Body ${i}`,
+            },
+          }),
+        );
+      }
+    });
+
+    // Only the newest 4 remain visible and only 4 timers remain active (evicted Toast 1 timer cleared).
+    expect(screen.getAllByRole('status')).toHaveLength(4);
+    expect(screen.queryByText('Toast 1')).toBeNull();
+    expect(screen.getByText('Toast 5')).toBeTruthy();
+    expect(jest.getTimerCount()).toBe(4);
+  });
 });

@@ -33,6 +33,7 @@ import { getSceneDisplayName } from '../../shared/utils/scene-display-name';
 import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars';
 import { SceneMeterSelect } from './SceneMeterSelect';
 import { runTimeSignatureChange } from './loop-workstation/time-signature-change';
+import { getSceneBarsButtonState, type SceneBarOption } from './loop-workstation/scene-bars-button';
 import { useAccordionState, AccordionSectionId } from '../hooks/useAccordionState';
 import { consumeExpandSection } from '../orchestration/expand-section-buffer';
 import { useDeck, type SceneDeckId } from '../contexts/DeckContext';
@@ -227,6 +228,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const [project, setProject] = useState<LoopProject | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [generatingContractScenes, setGeneratingContractScenes] = useState<Set<string>>(new Set());
+  const [pendingSceneBars, setPendingSceneBars] = useState<Record<string, SceneBarOption>>({});
   const [bulkGeneratingScenes, setBulkGeneratingScenes] = useState<Set<string>>(new Set());
   const bulkGeneratingScenesRef = useRef<Set<string>>(new Set());
   const [bulkAddTracksByScene] = useState<Map<string, LoopTrack[]>>(new Map());
@@ -2957,6 +2959,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (scene.bars === newBars && !storedPrompt) return;
 
     if (storedPrompt) {
+      setPendingSceneBars(prev => ({ ...prev, [scene.id]: newBars }));
       setGeneratingContractScenes(prev => new Set(prev).add(scene.id));
       try {
         const augmentedPrompt = `${storedPrompt} (${newBars} bars)`;
@@ -3052,6 +3055,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         console.error('[LoopWorkstation] handleBarsChange regen error:', err);
         window.toast?.error('Set Bars Failed', err instanceof Error ? err.message : String(err));
       } finally {
+        setPendingSceneBars(prev => {
+          const next = { ...prev };
+          delete next[scene.id];
+          return next;
+        });
         setGeneratingContractScenes(prev => {
           const next = new Set(prev);
           next.delete(scene.id);
@@ -3900,23 +3908,28 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                     Bars:
                   </span>
                   <div className="flex gap-1">
-                    {ALLOWED_SCENE_BARS.map(b => (
-                      <button
-                        key={b}
-                        type="button"
-                        onClick={() => { void handleBarsChange(b); }}
-                        disabled={barsLocked}
-                        data-testid={`scene-bars-option-${b}`}
-                        aria-pressed={activeBars === b}
-                        className={`px-2 py-1 text-xs font-medium rounded-sm border transition-colors ${
-                          activeBars === b
-                            ? 'bg-sas-accent border-sas-accent text-sas-bg'
-                            : 'bg-sas-panel border-sas-border text-sas-text hover:border-sas-accent'
-                        } ${barsLocked ? 'opacity-50 cursor-not-allowed' : ''}`}
-                      >
-                        {b}
-                      </button>
-                    ))}
+                    {ALLOWED_SCENE_BARS.map(b => {
+                      const btnState = getSceneBarsButtonState({
+                        option: b,
+                        activeBars,
+                        pendingBars: activeScene ? pendingSceneBars[activeScene.id] : undefined,
+                        barsLocked,
+                      });
+                      return (
+                        <button
+                          key={b}
+                          type="button"
+                          onClick={() => { void handleBarsChange(b); }}
+                          disabled={barsLocked}
+                          data-testid={`scene-bars-option-${b}`}
+                          aria-pressed={btnState.ariaPressed}
+                          data-pending={btnState.isPending ? 'true' : undefined}
+                          className={btnState.className}
+                        >
+                          {b}
+                        </button>
+                      );
+                    })}
                   </div>
                   {barsLocked && (
                     <span className="text-yellow-500 text-[10px]" title="Delete tracks to unlock">

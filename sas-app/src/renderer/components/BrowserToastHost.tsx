@@ -39,7 +39,17 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
     const timers = timersRef.current;
     const uninstall = installBrowserToastBridge((payload) => {
       const id = `browser-toast-${seqRef.current++}`;
-      setToasts((prev) => [...prev.slice(-3), { ...payload, id }]);
+      setToasts((prev) => {
+        const evicted = prev.slice(0, Math.max(0, prev.length - 3));
+        for (const item of evicted) {
+          const oldTimer = timers.get(item.id);
+          if (oldTimer !== undefined) {
+            clearTimeout(oldTimer);
+            timers.delete(item.id);
+          }
+        }
+        return [...prev.slice(-3), { ...payload, id }];
+      });
       const timer = setTimeout(() => {
         timers.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));

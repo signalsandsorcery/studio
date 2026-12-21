@@ -473,16 +473,18 @@ button:not(:disabled):active {
   @apply bg-sas-accent text-black;
 }
 
-.binding-modal-actions .btn-primary:hover {
-  filter: brightness(1.1);
-}
-
 .binding-modal-actions .btn-secondary {
   @apply bg-sas-bg text-sas-text border border-sas-border;
 }
 
-.binding-modal-actions .btn-secondary:hover {
-  @apply bg-gray-700;
+@media (hover: hover) and (pointer: fine) {
+  .binding-modal-actions .btn-primary:hover {
+    filter: brightness(1.1);
+  }
+
+  .binding-modal-actions .btn-secondary:hover {
+    @apply bg-gray-700;
+  }
 }
 
 .binding-modal-actions .btn:disabled {
@@ -741,8 +743,10 @@ button:not(:disabled):active {
 }
 
 /* Scene item hover */
-.scene-picker-item:hover:not(.active) {
-  @apply bg-sas-panel-alt border-sas-muted;
+@media (hover: hover) and (pointer: fine) {
+  .scene-picker-item:hover:not(.active) {
+    @apply bg-sas-panel-alt border-sas-muted;
+  }
 }
 
 /* Scene item content */
@@ -771,8 +775,10 @@ button:not(:disabled):active {
          transition-colors cursor-pointer;
 }
 
-.scene-picker-add-btn:hover {
-  @apply bg-sas-accent/5;
+@media (hover: hover) and (pointer: fine) {
+  .scene-picker-add-btn:hover {
+    @apply bg-sas-accent/5;
+  }
 }
 
 /* Current playing scene box (Main Out right deck) */
