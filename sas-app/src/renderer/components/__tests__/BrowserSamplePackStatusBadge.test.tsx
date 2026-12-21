@@ -145,4 +145,62 @@ describe('BrowserSamplePackStatusBadge', () => {
     loadSpy.mockRestore();
     jest.restoreAllMocks();
   });
+
+  it('hides Clear when uncached, shows Clear after Load Sample, and resets to Synth fallback (0 KB)', async () => {
+    (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {};
+    const mockCtx = { decodeAudioData: jest.fn() } as unknown as AudioContext;
+    jest.spyOn(browserAudioEngine, 'getBrowserAudioEngine').mockReturnValue({
+      ensureContext: () => mockCtx,
+    } as unknown as browserAudioEngine.BrowserAudioEngine);
+    const loadSpy = jest
+      .spyOn(browserSamplePlayer, 'loadLocalSampleIntoEngine')
+      .mockImplementation(async (key) => {
+        await getBrowserSamplePackCache().put(key, new Uint8Array([9, 8, 7, 6]));
+        return {
+          ok: true,
+          key,
+          buffer: {} as AudioBuffer,
+          byteSize: 4,
+          stored: 'memory',
+        };
+      });
+    const removeSpy = jest
+      .spyOn(browserSamplePlayer, 'removeLocalSampleFromEngine')
+      .mockImplementation(async (key) => {
+        await getBrowserSamplePackCache().delete(key);
+        return {
+          ok: true,
+          key,
+          evictedBuffer: true,
+          removedPersisted: true,
+        };
+      });
+
+    render(<BrowserSamplePackStatusBadge packId="uncached-clear-pack" />);
+    const badge = await screen.findByTestId('web-sample-pack-status-badge');
+    await waitFor(() => {
+      expect(badge.textContent).toBe('Synth fallback (0 KB)');
+    });
+    expect(screen.queryByTestId('web-clear-sample-button')).toBeNull();
+
+    const input = await screen.findByTestId('web-local-sample-input');
+    const file = new File([new Uint8Array([9, 8, 7, 6])], 'snare.wav', { type: 'audio/wav' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    const clearBtn = await screen.findByTestId('web-clear-sample-button');
+    expect(clearBtn.textContent).toBe('Clear');
+    expect(badge.textContent).toBe('Memory (4 B)');
+
+    fireEvent.click(clearBtn);
+    await waitFor(() => {
+      expect(removeSpy).toHaveBeenCalledWith('local-custom-drum');
+      expect(screen.queryByTestId('web-clear-sample-button')).toBeNull();
+      expect(screen.queryByTestId('web-load-sample-feedback')).toBeNull();
+      expect(badge.getAttribute('data-pack-id')).toBe('uncached-clear-pack');
+      expect(badge.textContent).toBe('Synth fallback (0 KB)');
+    });
+    loadSpy.mockRestore();
+    removeSpy.mockRestore();
+    jest.restoreAllMocks();
+  });
 });

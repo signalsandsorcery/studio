@@ -95,6 +95,13 @@ async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (!res.ok) {
+    if (res.status !== 401) {
+      console.warn('[studio-shim]', {
+        path,
+        method: init?.method ?? 'GET',
+        status: res.status,
+      });
+    }
     if (res.status === 401 || res.status === 403) {
       const win = window as unknown as { __SAS_ON_AUTH_REQUIRED__?: (status: number) => void };
       if (typeof win.__SAS_ON_AUTH_REQUIRED__ === 'function') {
@@ -883,8 +890,10 @@ function createBrowserElectronAPI() {
             if (Array.isArray(remote?.projects)) {
               return { success: true, projects: remote.projects.map(mapRemoteProjectMeta) };
             }
-          } catch {
-            // Fall through to local preview projects
+          } catch (err) {
+            console.warn('[studio-shim] listProjects failed, using local fallback', {
+              error: err instanceof Error ? err.message : String(err),
+            });
           }
         }
         return { success: true, projects: readLocalProjects() };
@@ -919,8 +928,10 @@ function createBrowserElectronAPI() {
             const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
             if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
             return { success: true, kind: 'core', projectId: id, projectName: rec.name };
-          } catch {
-            // Fall through to local preview creation
+          } catch (err) {
+            console.warn('[studio-shim] newProject failed, using local fallback', {
+              error: err instanceof Error ? err.message : String(err),
+            });
           }
         }
         const id = `browser-${Date.now()}`;
@@ -946,8 +957,11 @@ function createBrowserElectronAPI() {
             return resolvedName
               ? { success: true, kind: 'core', projectId: id, projectName: resolvedName }
               : { success: true, kind: 'core', projectId: id };
-          } catch {
-            // Fall through to local lookup
+          } catch (err) {
+            console.warn('[studio-shim] openProject failed, using local lookup', {
+              id,
+              error: err instanceof Error ? err.message : String(err),
+            });
           }
         }
         const found = readLocalProjects().find((p) => p.id === id);
@@ -1181,7 +1195,13 @@ function createBrowserElectronAPI() {
             }
             return { success: true, bpm, generation: res?.generation };
           })
-          .catch(() => ({ success: true, localOnly: true, bpm }));
+          .catch((err) => {
+            console.warn('[studio-shim] commit tempo failed, keeping local state', {
+              projectId: pid,
+              error: err instanceof Error ? err.message : String(err),
+            });
+            return { success: true, localOnly: true, bpm };
+          });
       },
       saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => {
         // Canonical preload signature: saveSceneGenre(sceneId, genre).

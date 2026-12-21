@@ -9,7 +9,10 @@ import {
   type WebSamplePackStatus,
 } from '../services/browserSamplePackCache';
 import { getBrowserAudioEngine } from '../services/browserAudioEngine';
-import { loadLocalSampleIntoEngine } from '../services/browserSamplePlayer';
+import {
+  loadLocalSampleIntoEngine,
+  removeLocalSampleFromEngine,
+} from '../services/browserSamplePlayer';
 
 const LOCATION_LABELS: Record<WebSamplePackStatus['location'], string> = {
   opfs: 'OPFS',
@@ -98,6 +101,16 @@ export function BrowserSamplePackStatusBadge({
     }
   };
 
+  const hasLocalSample = effectivePackId === LOCAL_CUSTOM_DRUM_KEY && status.cached;
+
+  const handleClear = async (): Promise<void> => {
+    await removeLocalSampleFromEngine(LOCAL_CUSTOM_DRUM_KEY);
+    setFeedback(null);
+    setEffectivePackId(targetPackId);
+    setStatus({ cached: false, location: 'none' });
+    setRefreshTick((n) => n + 1);
+  };
+
   return (
     <span className={`inline-flex items-center gap-1.5 flex-wrap shrink-0 ${className}`.trim()}>
       <span
@@ -127,6 +140,18 @@ export function BrowserSamplePackStatusBadge({
       >
         Load Sample
       </button>
+      {hasLocalSample && (
+        <button
+          type="button"
+          data-testid="web-clear-sample-button"
+          onClick={() => {
+            void handleClear();
+          }}
+          className="inline-flex items-center px-2 py-0.5 rounded-sm text-[11px] border border-sas-border/60 bg-sas-surface/70 text-sas-muted hover:text-sas-text hover:bg-sas-surface transition-colors shrink-0"
+        >
+          Clear
+        </button>
+      )}
       {feedback && (
         <span
           data-testid="web-load-sample-feedback"

@@ -62,6 +62,10 @@ Every shared UI and music-workflow behavior:
 - `.sasplay` ZIP export/import round-trip & malformed ZIP rejection (`../evil.txt`, bad CRC32, duplicate entries, untrimmed `__proto__`)
 - `opfs://browser-packs` empty-library handling (zero `TypeError`)
 - Browser-mode `AudioContext` unlock (`interrupted` / `closed` recovery) & zero `usePanelBus` retry warnings
+- `web-synth-presets.spec.ts` — Web Poly Synth (6 categories, 18 presets, audition, and bass `RMS > 0` activity)
+- `web-preset-reload.spec.ts` — Synth (`lead-bright-square`), Bass (`bass-sub-sine`), and Pad (`pad-shimmer-air`) preset persistence across reload
+- `web-multitrack-clip.spec.ts` — 4 simultaneous tracks (Drums + Bass + Synth + Pad) finite output, `peak <= 1.05`, and silent stop
+- `web-sample-pack-badge.spec.ts` — Drums `BrowserSamplePackStatusBadge` + `Load Sample` button unclipped at `1440×900` and `390×844`
 - Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from GitHub Actions Secrets or `~/.sas-secrets/e2e-user.env`)
 
 ## Rule for Every Bug Report
