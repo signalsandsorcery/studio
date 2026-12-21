@@ -249,6 +249,19 @@ export interface WebSamplePackStatus {
   byteSize?: number;
 }
 
+const PACK_STATUS_LOCATIONS = new Set(['opfs', 'cache', 'memory', 'none']);
+
+export function isWebSamplePackStatus(value: unknown): value is WebSamplePackStatus {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  if (typeof v.cached !== 'boolean') return false;
+  if (typeof v.location !== 'string' || !PACK_STATUS_LOCATIONS.has(v.location)) return false;
+  if (v.byteSize !== undefined && (typeof v.byteSize !== 'number' || !Number.isFinite(v.byteSize) || v.byteSize < 0)) {
+    return false;
+  }
+  return true;
+}
+
 export async function getWebSamplePackStatus(
   packId: string,
   cache?: BrowserSamplePackCache,

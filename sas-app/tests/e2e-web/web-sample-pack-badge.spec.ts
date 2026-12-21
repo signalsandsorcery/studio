@@ -30,6 +30,9 @@ test('web-sample-pack-badge: Drums pack status badge fits cleanly at 1440x900 an
   await expect(loadSampleBtn).toBeVisible();
   await expect(loadSampleBtn).toContainText('Load Sample');
 
+  const clearSampleBtn = drumsSection.getByTestId('web-clear-sample-button');
+  await expect(clearSampleBtn).toHaveCount(0);
+
   const desktopBox = await badge.boundingBox();
   expect(desktopBox).not.toBeNull();
   expect(desktopBox!.x).toBeGreaterThanOrEqual(0);
@@ -46,6 +49,7 @@ test('web-sample-pack-badge: Drums pack status badge fits cleanly at 1440x900 an
   await expect(badge).toContainText('Synth fallback (0 KB)');
   await expect(loadSampleBtn).toBeVisible();
   await expect(loadSampleBtn).toContainText('Load Sample');
+  await expect(clearSampleBtn).toHaveCount(0);
 
   const mobileBox = await badge.boundingBox();
   expect(mobileBox).not.toBeNull();

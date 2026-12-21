@@ -1,0 +1,208 @@
+import { describe, it, expect, jest, afterEach } from '@jest/globals';
+import {
+  METRONOME_BEAT_HZ,
+  METRONOME_CLICK_DURATION_SEC,
+  METRONOME_DOWNBEAT_HZ,
+  scheduleMetronomeClick,
+} from '../browserMetronome';
+import { BrowserAudioEngine } from '../browserAudioEngine';
+
+function createMockCtx() {
+  const oscs: Array<{
+    type: string;
+    freq: number;
+    gainVal: number;
+    rampTarget: number | null;
+    rampTime: number | null;
+    startAt: number | null;
+    stopAt: number | null;
+    disconnected: boolean;
+    triggerEnded: () => void;
+  }> = [];
+
+  const ctx = {
+    state: 'running' as AudioContextState,
+    sampleRate: 48000,
+    currentTime: 0,
+    destination: { id: 'dest' },
+    resume: jest.fn(async () => {}),
+    close: jest.fn(async () => {}),
+    createGain: () => {
+      const latest = oscs[oscs.length - 1];
+      return {
+        gain: {
+          value: 1,
+          setValueAtTime: jest.fn((v: number) => {
+            if (latest) latest.gainVal = v;
+          }),
+          exponentialRampToValueAtTime: jest.fn((v: number, t: number) => {
+            if (latest) {
+              latest.rampTarget = v;
+              latest.rampTime = t;
+            }
+          }),
+          linearRampToValueAtTime: jest.fn(),
+        },
+        connect: jest.fn(),
+        disconnect: jest.fn(),
+      };
+    },
+    createStereoPanner: () => ({
+      pan: { value: 0, setValueAtTime: jest.fn() },
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+    }),
+    createChannelSplitter: () => ({ connect: jest.fn(), disconnect: jest.fn() }),
+    createAnalyser: () => ({
+      fftSize: 256,
+      getFloatTimeDomainData: jest.fn(),
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+    }),
+    createBuffer: () => ({ getChannelData: () => new Float32Array(12000) }),
+    createOscillator: () => {
+      const rec = {
+        type: '',
+        freq: 0,
+        gainVal: 0,
+        rampTarget: null as number | null,
+        rampTime: null as number | null,
+        startAt: null as number | null,
+        stopAt: null as number | null,
+        disconnected: false,
+        triggerEnded: () => {},
+      };
+      oscs.push(rec);
+      const node = {
+        get type() {
+          return rec.type;
+        },
+        set type(v: string) {
+          rec.type = v;
+        },
+        frequency: {
+          value: 440,
+          setValueAtTime: jest.fn((f: number) => {
+            rec.freq = f;
+          }),
+        },
+        connect: jest.fn(),
+        disconnect: jest.fn(() => {
+          rec.disconnected = true;
+        }),
+        start: jest.fn((when = 0) => {
+          rec.startAt = when;
+        }),
+        stop: jest.fn((when = 0) => {
+          rec.stopAt = when;
+        }),
+        onended: null as (() => void) | null,
+      };
+      rec.triggerEnded = () => {
+        if (typeof node.onended === 'function') node.onended();
+      };
+      return node;
+    },
+    createBufferSource: () => ({
+      buffer: null,
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+      start: jest.fn(),
+      stop: jest.fn(),
+      onended: null,
+    }),
+    createBiquadFilter: () => ({
+      type: 'lowpass',
+      frequency: { value: 1000, setValueAtTime: jest.fn() },
+      Q: { value: 1, setValueAtTime: jest.fn() },
+      gain: { value: 0 },
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+    }),
+  };
+
+  return {
+    ctx: ctx as unknown as AudioContext,
+    out: { id: 'out' } as unknown as AudioNode,
+    oscs,
+  };
+}
+
+describe('browserMetronome', () => {
+  const engines: BrowserAudioEngine[] = [];
+
+  afterEach(() => {
+    while (engines.length > 0) {
+      engines.pop()?.reset();
+    }
+  });
+
+  it('schedules accented downbeat at 1200 Hz and beat at 800 Hz with 25ms sine envelope', () => {
+    const { ctx, out, oscs } = createMockCtx();
+
+    expect(scheduleMetronomeClick(ctx, out, { when: 0.5, isDownbeat: true })).toBe(1);
+    expect(scheduleMetronomeClick(ctx, out, { when: 1.0, isDownbeat: false })).toBe(1);
+
+    expect(oscs[0].type).toBe('sine');
+    expect(oscs[0].freq).toBe(METRONOME_DOWNBEAT_HZ);
+    expect(oscs[0].rampTime).toBeCloseTo(0.5 + METRONOME_CLICK_DURATION_SEC, 5);
+    expect(oscs[0].gainVal).toBeGreaterThan(oscs[1].gainVal);
+
+    expect(oscs[1].type).toBe('sine');
+    expect(oscs[1].freq).toBe(METRONOME_BEAT_HZ);
+    expect(oscs[1].rampTime).toBeCloseTo(1.0 + METRONOME_CLICK_DURATION_SEC, 5);
+
+    oscs[0].triggerEnded();
+    expect(oscs[0].disconnected).toBe(true);
+  });
+
+  it('handles NaN/out-of-range parameters and missing context safely', () => {
+    const { ctx, out, oscs } = createMockCtx();
+    expect(scheduleMetronomeClick(null, out)).toBe(0);
+    expect(scheduleMetronomeClick(ctx, null)).toBe(0);
+    expect(scheduleMetronomeClick(ctx, out, { when: -1 })).toBe(0);
+    expect(scheduleMetronomeClick(ctx, out, { when: Number.NaN })).toBe(0);
+    expect(scheduleMetronomeClick(ctx, out, { gain: 0 })).toBe(0);
+    expect(oscs).toHaveLength(0);
+
+    expect(
+      scheduleMetronomeClick(ctx, out, {
+        when: 0.1,
+        isDownbeat: true,
+        gain: 5,
+        durationSec: 10,
+        downbeatHz: Number.NaN,
+      }),
+    ).toBe(1);
+    expect(oscs[0].gainVal).toBe(1);
+    expect(oscs[0].freq).toBe(METRONOME_DOWNBEAT_HZ);
+    expect(oscs[0].rampTime).toBeCloseTo(0.1 + 0.25, 5);
+  });
+
+  it('defaults metronome to off in BrowserAudioEngine (0-track Play stays silent)', async () => {
+    const { ctx, oscs } = createMockCtx();
+    const engine = new BrowserAudioEngine(() => ctx);
+    engines.push(engine);
+
+    expect(engine.isMetronomeEnabled()).toBe(false);
+    engine.syncTracks([]);
+    await engine.play();
+    engine.stop();
+
+    expect(oscs).toHaveLength(0);
+  });
+
+  it('schedules downbeat click when metronome is explicitly enabled', async () => {
+    const { ctx, oscs } = createMockCtx();
+    const engine = new BrowserAudioEngine(() => ctx);
+    engines.push(engine);
+
+    expect(engine.setMetronomeEnabled(true)).toEqual({ success: true, enabled: true });
+    expect(engine.isMetronomeEnabled()).toBe(true);
+    engine.syncTracks([]);
+    await engine.play();
+    engine.stop();
+
+    expect(oscs.some((o) => o.freq === METRONOME_DOWNBEAT_HZ)).toBe(true);
+  });
+});

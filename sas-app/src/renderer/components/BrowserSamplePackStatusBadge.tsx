@@ -9,6 +9,7 @@ import {
   type WebSamplePackStatus,
 } from '../services/browserSamplePackCache';
 import { getBrowserAudioEngine } from '../services/browserAudioEngine';
+import { isBrowserAudioActive } from '../services/browserConnectionStatus';
 import {
   loadLocalSampleIntoEngine,
   removeLocalSampleFromEngine,
@@ -27,13 +28,6 @@ export interface BrowserSamplePackStatusBadgeProps {
   packId?: string;
   pluginId?: string;
   className?: string;
-}
-
-function isBrowserAudioActive(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    Boolean((window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__)
-  );
 }
 
 function resolvePackId(packId?: string, pluginId?: string): string {

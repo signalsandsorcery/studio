@@ -9,6 +9,7 @@ import {
   getWebSynthPresets,
   resolveDefaultWebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
+import { isBrowserAudioActive } from '../services/browserConnectionStatus';
 
 const SYNTH_CAPABLE_PLUGINS = new Set([
   '@signalsandsorcery/synth-generator',
@@ -30,13 +31,6 @@ export interface BrowserWebSynthPresetPickerProps {
   pluginId: string;
   activeSceneId: string | null;
   isExpanded: boolean;
-}
-
-function isBrowserAudioActive(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    Boolean((window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__)
-  );
 }
 
 export function BrowserWebSynthPresetPicker({

@@ -6,6 +6,7 @@
 import type { BrowserMasterFxStore } from './browserMasterFx';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
 import { scheduleChordPad, parseChordSymbolToMidi } from './browserChordPadSynth';
+import { scheduleMetronomeClick } from './browserMetronome';
 import { playWebSynthChord, playWebSynthNote } from './browserPolySynth';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
@@ -137,6 +138,7 @@ export class BrowserAudioEngine {
 
   private playing = false;
   private muted = false;
+  private metronomeEnabled = false;
   private masterVolume = 0.85;
   private masterPanValue = 0;
   private bpm = 120;
@@ -531,6 +533,15 @@ export class BrowserAudioEngine {
     return { success: true, muted: this.muted };
   }
 
+  public setMetronomeEnabled(enabled: boolean): { success: boolean; enabled: boolean } {
+    this.metronomeEnabled = Boolean(enabled);
+    return { success: true, enabled: this.metronomeEnabled };
+  }
+
+  public isMetronomeEnabled(): boolean {
+    return this.metronomeEnabled;
+  }
+
   public setMasterVolume(volume: number): { success: boolean; volume: number } {
     if (Number.isFinite(volume)) {
       this.masterVolume = Math.min(2, Math.max(0, volume));
@@ -692,6 +703,13 @@ export class BrowserAudioEngine {
 
   private triggerStep(step: number, when: number): void {
     if (!Number.isFinite(when) || when < 0) return;
+    if (this.metronomeEnabled && !this.muted && step % 4 === 0) {
+      scheduleMetronomeClick(this.ctx, this.voiceBus ?? this.masterGain, {
+        when,
+        isDownbeat: step === 0,
+        trackSource: (src, extras) => this.trackSource(src, extras),
+      });
+    }
     // Never play phantom audio when the user has no tracks or master is muted.
     if (this.tracks.size === 0 || this.muted) return;
 
