@@ -1,5 +1,6 @@
 import { getBrowserAudioEngine } from './browserAudioEngine';
 import { createBrowserDeckPhaseController } from './browserDeckPhase';
+import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { initBrowserClerk } from './browserClerkLoader';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
@@ -160,6 +161,9 @@ function createBrowserDeck() {
     stopAll: async () => audio.stop(),
     setActiveScene: async (sceneId: string) => {
       activeSceneId = sceneId;
+      const pid = readActiveProjectId() || 'browser-default';
+      const seeded = ensureDefaultBrowserScene(pid, audio.getState().bpm);
+      syncActiveSceneChords({ audioEngine: audio, scenes: seeded.scenes, activeSceneId: sceneId });
       return { success: true, sceneId };
     },
     setBPM: async (_deckId: string, nextBpm: number) => audio.setTempo(nextBpm),
@@ -507,6 +511,13 @@ function createBrowserElectronAPI() {
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
+  const initialPid = readActiveProjectId() || 'browser-default';
+  const initialSeeded = ensureDefaultBrowserScene(initialPid, audioEngine.getState().bpm);
+  syncActiveSceneChords({
+    audioEngine,
+    scenes: initialSeeded.scenes,
+    activeSceneId: initialSeeded.activeSceneId,
+  });
   const fallbacks = createBrowserShimFallbacks({
     getAuthToken: async () => {
       const hdr = await getAuthHeader();
@@ -1169,6 +1180,7 @@ function createBrowserElectronAPI() {
           { ...params, allowOfflineFallback: true },
           callGatewayJson,
         );
+        syncGeneratedContractChords({ audioEngine, result });
         if ((result as { offlineFallback?: boolean }).offlineFallback === true) {
           try {
             if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
@@ -1221,6 +1233,11 @@ function createBrowserElectronAPI() {
         const pid = readActiveProjectId() || 'browser-default';
         if (!readActiveProjectId()) writeActiveProjectId(pid);
         const seeded = ensureDefaultBrowserScene(pid, st.bpm);
+        syncActiveSceneChords({
+          audioEngine,
+          scenes: seeded.scenes,
+          activeSceneId: seeded.activeSceneId,
+        });
         return {
           ready: true,
           project: seeded.project,

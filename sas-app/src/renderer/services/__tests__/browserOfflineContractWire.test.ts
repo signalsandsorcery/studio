@@ -88,7 +88,7 @@ describe('browserElectronApiShim contractPrompt offline fallback wiring', () => 
         effectiveTimeSignature: '4/4',
         parameters: { bpm: 140, key: { tonic: 'C', mode: 'minor' }, genre: 'dubstep' },
       });
-      expect(dubstep.chords).toHaveLength(4);
+      expect(dubstep.chords).toHaveLength(16);
 
       const waltz = await api.contractPrompt.generate({ prompt: 'ambient waltz 3/4' });
       expect(waltz).toMatchObject({

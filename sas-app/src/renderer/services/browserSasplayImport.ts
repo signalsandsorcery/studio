@@ -36,6 +36,8 @@ export interface ParsedSasplayProject {
   projectName: string;
   bpm: number;
   beatsPerBar: number;
+  key?: { tonic: string; mode: string };
+  chords?: string[];
   activeSceneId: string | null;
   scenes: BrowserSceneRecord[];
   tracks: SasplayImportedTrack[];
@@ -59,6 +61,22 @@ function clamp(val: number, min: number, max: number, fallback: number): number 
   return Math.min(max, Math.max(min, val));
 }
 
+function sanitizeKey(raw: unknown): { tonic: string; mode: string } | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const tonic = typeof raw.tonic === 'string' && raw.tonic.trim() ? raw.tonic.trim() : '';
+  const mode = typeof raw.mode === 'string' && raw.mode.trim() ? raw.mode.trim() : '';
+  if (!tonic || !mode) return undefined;
+  return { tonic, mode };
+}
+
+function sanitizeChords(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = raw
+    .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+    .map((c) => c.trim());
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 function sanitizeScene(raw: unknown): BrowserSceneRecord | null {
   if (!isPlainObject(raw) || !isSafeKey(raw.id)) return null;
   const out: BrowserSceneRecord = {
@@ -68,6 +86,10 @@ function sanitizeScene(raw: unknown): BrowserSceneRecord | null {
   if (typeof raw.name === 'string') out.name = raw.name;
   if (typeof raw.genre === 'string') out.genre = raw.genre;
   if (typeof raw.contractPrompt === 'string') out.contractPrompt = raw.contractPrompt;
+  const key = sanitizeKey(raw.key);
+  if (key) out.key = key;
+  const chords = sanitizeChords(raw.chords);
+  if (chords) out.chords = chords;
   if (typeof raw.bars === 'number') out.bars = Math.round(clamp(raw.bars, 1, 64, 4));
   if (typeof raw.timeSignature === 'string' && TIME_SIGNATURE_RE.test(raw.timeSignature.trim())) {
     out.timeSignature = raw.timeSignature.trim();
@@ -223,6 +245,10 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
     ? parsedProject.drumPattern.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0))
     : [];
 
+  const activeScene = scenes.find((s) => s.id === activeSceneId) ?? scenes[0];
+  const key = sanitizeKey(parsedProject.key) ?? activeScene?.key;
+  const chords = sanitizeChords(parsedProject.chords) ?? activeScene?.chords;
+
   return {
     ok: true,
     project: {
@@ -231,6 +257,8 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
       projectName,
       bpm,
       beatsPerBar,
+      ...(key ? { key } : {}),
+      ...(chords ? { chords } : {}),
       activeSceneId,
       scenes,
       tracks,

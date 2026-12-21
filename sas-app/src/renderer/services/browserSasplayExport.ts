@@ -6,6 +6,8 @@ export interface SasplayExportInput {
   projectName: string;
   bpm: number;
   beatsPerBar?: number;
+  key?: { tonic: string; mode: string } | null;
+  chords?: readonly string[];
   drumPattern?: readonly number[];
   activeSceneId?: string | null;
   scenes?: readonly Record<string, unknown>[];
@@ -144,6 +146,8 @@ export function buildSasplayZip(input: SasplayExportInput): {
     name: input.projectName,
     bpm: input.bpm,
     beatsPerBar: input.beatsPerBar ?? 4,
+    ...(input.key ? { key: { tonic: input.key.tonic, mode: input.key.mode } } : {}),
+    ...(Array.isArray(input.chords) ? { chords: [...input.chords] } : {}),
     activeSceneId: input.activeSceneId ?? null,
     scenes: input.scenes ?? [],
     tracks: input.tracks ?? [],

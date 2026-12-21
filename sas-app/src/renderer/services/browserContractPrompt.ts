@@ -45,13 +45,27 @@ function noteAt(root: number, offset: number): string {
   return CHROMATIC[(root + offset + 12) % 12];
 }
 
-function buildOfflineProgression(tonic: string, mode: 'minor' | 'major', bars: 2 | 4 | 8 | 16): string[] {
+function buildOfflineProgression(
+  tonic: string,
+  mode: 'minor' | 'major',
+  bars: 2 | 4 | 8 | 16,
+  timeSignature = '4/4',
+): string[] {
   const root = NOTE_TO_SEMITONE[tonic.toLowerCase()] ?? 0;
   const cycle =
     mode === 'minor'
       ? [`${noteAt(root, 0)}m`, noteAt(root, 8), noteAt(root, 3), noteAt(root, 10)]
       : [noteAt(root, 0), noteAt(root, 7), `${noteAt(root, 9)}m`, noteAt(root, 5)];
-  return Array.from({ length: bars }, (_, idx) => cycle[idx % cycle.length]);
+  const beatsMatch = timeSignature.match(/^(\d+)\//);
+  const beatsPerBar = beatsMatch ? Math.max(1, Math.min(16, Number(beatsMatch[1]))) : 4;
+  const out: string[] = [];
+  for (let bar = 0; bar < bars; bar++) {
+    const chord = cycle[bar % cycle.length];
+    for (let beat = 0; beat < beatsPerBar; beat++) {
+      out.push(chord);
+    }
+  }
+  return out;
 }
 
 function parseEffectiveBars(prompt: string, callerBars?: number, authority?: 'prompt' | 'caller'): 2 | 4 | 8 | 16 {
@@ -108,7 +122,7 @@ export function parseContractPromptOffline(
     mode = 'major';
   }
 
-  const progression = buildOfflineProgression(tonic, mode, effectiveBars);
+  const progression = buildOfflineProgression(tonic, mode, effectiveBars, effectiveTimeSignature);
   return {
     success: true,
     usedDefaults: true,

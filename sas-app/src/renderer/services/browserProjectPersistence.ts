@@ -12,6 +12,8 @@ export interface BrowserSceneRecord {
   color?: string;
   genre?: string;
   contractPrompt?: string;
+  key?: { tonic: string; mode: string };
+  chords?: string[];
   extractionAudit?: Record<string, unknown>;
   bars?: number;
   timeSignature?: string;

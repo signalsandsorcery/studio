@@ -123,7 +123,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
       effectiveTimeSignature: '4/4',
       parameters: { bpm: 140, key: { tonic: 'C', mode: 'minor' }, genre: 'dubstep' },
     });
-    expect(dubstep.chords).toHaveLength(4);
+    expect(dubstep.chords).toHaveLength(16);
 
     const waltz = await generateContractPromptViaGateway(
       { prompt: 'ambient waltz 3/4 8 bars in D major', allowOfflineFallback: true },
@@ -138,7 +138,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
       effectiveTimeSignature: '3/4',
       parameters: { bpm: 78, key: { tonic: 'D', mode: 'major' }, genre: 'ambient' },
     });
-    expect(waltz.chords).toHaveLength(8);
+    expect(waltz.chords).toHaveLength(24);
 
     // Non-no_token gateway failures (auth/quota/network) do NOT silently fall back.
     const quotaCaller = jest.fn<any>(async () => ({
