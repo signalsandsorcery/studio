@@ -54,8 +54,8 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
     if (!needle) return availableFx;
     return availableFx.filter(
       (candidate: InstrumentDescriptor) =>
-        candidate.name.toLowerCase().includes(needle) ||
-        candidate.manufacturer.toLowerCase().includes(needle)
+        (candidate.name ?? '').toLowerCase().includes(needle) ||
+        (candidate.manufacturer ?? '').toLowerCase().includes(needle)
     );
   }, [availableFx, search]);
 

@@ -15,7 +15,14 @@ interface ShimApi {
     }>;
   };
   projectBinding: {
-    getCurrentProject: () => Promise<{ project: { id: string; name?: string } }>;
+    getCurrentProject: () => Promise<{
+      project: {
+        id: string;
+        name?: string;
+        scenes: Array<{ id: string; chordProgression?: { chords: string[] } }>;
+        currentLoop?: { chordProgression?: { chords: string[] } };
+      };
+    }>;
     saveSceneContractPrompt: (
       projectId: string,
       sceneId: string,
@@ -108,6 +115,14 @@ describe('browserElectronApiShim Scene 1 auto-seed & isolation', () => {
 
     const current = await api.projectBinding.getCurrentProject();
     expect(current.project.id).toBe('browser-default');
+    const expected16Chords = [
+      'C:maj', 'C:maj', 'C:maj', 'C:maj',
+      'A:min', 'A:min', 'A:min', 'A:min',
+      'F:maj', 'F:maj', 'F:maj', 'F:maj',
+      'G:maj', 'G:maj', 'G:maj', 'G:maj',
+    ];
+    expect(current.project.scenes[0]?.chordProgression?.chords).toEqual(expected16Chords);
+    expect(current.project.currentLoop?.chordProgression?.chords).toEqual(expected16Chords);
 
     const st = await api.engineState.getState();
     expect(st.activeSceneId).toBe('scene-1');

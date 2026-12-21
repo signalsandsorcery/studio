@@ -8,7 +8,10 @@ import {
 
 export interface AvailableMasterFx {
   id: string;
+  pluginId: string;
   name: string;
+  manufacturer: string;
+  type: 'fx';
   category: 'eq' | 'dynamics' | 'reverb';
   webAudioNode: 'BiquadFilterNode' | 'DynamicsCompressorNode' | 'ConvolverNode';
   defaultParams: Record<string, number>;
@@ -37,28 +40,40 @@ export interface MasterFxOpResult {
 export const WEB_AUDIO_MASTER_FX: readonly AvailableMasterFx[] = [
   {
     id: 'web-eq-3band',
+    pluginId: 'web-eq-3band',
     name: 'Web Audio 3-Band EQ',
+    manufacturer: 'Web Audio',
+    type: 'fx',
     category: 'eq',
     webAudioNode: 'BiquadFilterNode',
     defaultParams: { lowGainDb: 0, midGainDb: 0, highGainDb: 0 },
   },
   {
     id: 'web-compressor',
+    pluginId: 'web-compressor',
     name: 'Web Audio Dynamics Compressor',
+    manufacturer: 'Web Audio',
+    type: 'fx',
     category: 'dynamics',
     webAudioNode: 'DynamicsCompressorNode',
     defaultParams: { thresholdDb: -18, ratio: 4, attackMs: 10, releaseMs: 120 },
   },
   {
     id: 'web-limiter',
+    pluginId: 'web-limiter',
     name: 'Web Audio Brickwall Limiter',
+    manufacturer: 'Web Audio',
+    type: 'fx',
     category: 'dynamics',
     webAudioNode: 'DynamicsCompressorNode',
     defaultParams: { ceilingDb: -1, releaseMs: 60 },
   },
   {
     id: 'web-reverb',
+    pluginId: 'web-reverb',
     name: 'Web Audio Convolver Reverb',
+    manufacturer: 'Web Audio',
+    type: 'fx',
     category: 'reverb',
     webAudioNode: 'ConvolverNode',
     defaultParams: { mix: 0.15, decaySec: 1.4 },

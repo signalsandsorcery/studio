@@ -36,6 +36,7 @@ import {
 } from './browserProjectPersistence';
 import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
+import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
@@ -257,7 +258,14 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
         [defaultId]: {
           id: defaultId,
           name: 'Scene 1',
-          ...(isStarter ? { genre: 'Electronic', contractPrompt: 'Starter groove in C major' } : {}),
+          ...(isStarter
+            ? {
+                genre: 'Electronic',
+                contractPrompt: 'Starter groove in C major',
+                key: { tonic: 'C', mode: 'major' },
+                chords: expandChordsToBeats(['C:maj', 'A:min', 'F:maj', 'G:maj'], 4, 4),
+              }
+            : {}),
           bars: 4,
           timeSignature: '4/4',
           updatedAt: new Date().toISOString(),
@@ -278,14 +286,22 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     const isStarter = pid === 'browser-default';
     const genre = sc.genre ?? (isStarter ? 'Electronic' : null);
     const contractPrompt = sc.contractPrompt ?? (isStarter ? 'Starter groove in C major' : null);
+    const bars = sc.bars ?? 4;
+    const ts = sc.timeSignature ?? '4/4';
+    const beatsPerBar = tryParseTimeSignature(ts)?.slotsPerBar ?? 4;
+    const baseChords =
+      Array.isArray(sc.chords) && sc.chords.length > 0
+        ? [...sc.chords]
+        : ['C:maj', 'A:min', 'F:maj', 'G:maj'];
+    const chords =
+      baseChords.length >= bars * beatsPerBar
+        ? baseChords
+        : expandChordsToBeats(baseChords, bars, beatsPerBar);
     const chordProgression = {
       key: sc.key
         ? { tonic: sc.key.tonic, mode: sc.key.mode as 'major' | 'minor' }
         : { tonic: 'C', mode: 'major' as const },
-      chords:
-        Array.isArray(sc.chords) && sc.chords.length > 0
-          ? [...sc.chords]
-          : ['C:maj', 'A:min', 'F:maj', 'G:maj'],
+      chords,
       barsPerChord: 1,
       locked: false,
       seed: 12345,
@@ -318,6 +334,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
   });
   const activeSceneId = state.activeSceneId ?? scenes[0]?.id ?? 'scene-1';
   const localRec = readLocalProjects().find((p) => p.id === pid);
+  const activeScene = scenes.find((s) => s.id === activeSceneId) ?? scenes[0];
   const project = {
     id: pid,
     name: localRec?.name ?? 'Untitled Studio Project',
@@ -329,11 +346,11 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     currentLoop: {
       id: 'default-loop',
       name: 'Loop 1',
-      bars: scenes.find((s) => s.id === activeSceneId)?.bars ?? 4,
+      bars: activeScene?.bars ?? 4,
       startBar: 1,
-      chordProgression: {
-        key: { tonic: 'C', mode: 'minor' as const },
-        chords: ['Cm', 'Cm', 'Cm', 'Cm'],
+      chordProgression: activeScene?.chordProgression ?? {
+        key: { tonic: 'C', mode: 'major' as const },
+        chords: expandChordsToBeats(['C:maj', 'A:min', 'F:maj', 'G:maj'], 4, 4),
         barsPerChord: 1,
         locked: false,
         seed: 12345,
