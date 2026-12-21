@@ -100,4 +100,57 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
     expect(src).toContain('generateContractPromptViaGateway(params, callGatewayJson)');
     expect(src).toContain('performBrowserSaveProjectAs({');
   });
+
+  it('uses deterministic offline fallback ONLY when allowOfflineFallback=true and errorCategory=no_token', async () => {
+    const noTokenCaller = jest.fn<any>(async () => ({
+      success: false,
+      error: 'Please sign in to use Signals & Sorcery AI features.',
+      status: 401,
+      errorCategory: 'no_token',
+    }));
+
+    const dubstep = await generateContractPromptViaGateway(
+      { prompt: 'dark dubstep 140 bpm', allowOfflineFallback: true },
+      noTokenCaller,
+    );
+    expect(dubstep).toMatchObject({
+      success: true,
+      usedDefaults: true,
+      offlineFallback: true,
+      genre: 'dubstep',
+      effectiveBars: 4,
+      effectiveTimeSignature: '4/4',
+      parameters: { bpm: 140, key: { tonic: 'C', mode: 'minor' }, genre: 'dubstep' },
+    });
+    expect(dubstep.chords).toHaveLength(4);
+
+    const waltz = await generateContractPromptViaGateway(
+      { prompt: 'ambient waltz 3/4 8 bars in D major', allowOfflineFallback: true },
+      noTokenCaller,
+    );
+    expect(waltz).toMatchObject({
+      success: true,
+      usedDefaults: true,
+      offlineFallback: true,
+      genre: 'ambient',
+      effectiveBars: 8,
+      effectiveTimeSignature: '3/4',
+      parameters: { bpm: 78, key: { tonic: 'D', mode: 'major' }, genre: 'ambient' },
+    });
+    expect(waltz.chords).toHaveLength(8);
+
+    // Non-no_token gateway failures (auth/quota/network) do NOT silently fall back.
+    const quotaCaller = jest.fn<any>(async () => ({
+      success: false,
+      error: 'Daily usage limit reached.',
+      status: 429,
+      errorCategory: 'quota',
+    }));
+    const quotaRes = await generateContractPromptViaGateway(
+      { prompt: 'dark dubstep 140 bpm', allowOfflineFallback: true },
+      quotaCaller,
+    );
+    expect(quotaRes.success).toBe(false);
+    expect(quotaRes.error).toMatch(/usage limit/i);
+  });
 });

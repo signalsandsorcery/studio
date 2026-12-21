@@ -455,11 +455,16 @@ export class BrowserAudioEngine {
     const lookaheadSec = 0.1;
     const stepSec = 60 / this.bpm / 4; // 16th note
     const totalSteps = Math.max(4, this.beatsPerBar * 4);
+    let advanced = false;
     while (this.nextStepTime < ctx.currentTime + lookaheadSec) {
       this.triggerStep(this.currentStep, this.nextStepTime);
       this.nextStepTime += stepSec;
       this.currentStep = (this.currentStep + 1) % totalSteps;
       this.positionBeats += 0.25;
+      advanced = true;
+    }
+    if (advanced) {
+      this.emitState();
     }
   }
 

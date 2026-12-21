@@ -152,6 +152,7 @@ function updateScene(
   sceneId: string,
   mutate: (scene: BrowserSceneRecord, state: BrowserProjectState) => BrowserSceneRecord,
   storage?: StorageLike,
+  preserveActiveScene = false,
 ): PersistResult {
   if (!projectId || !sceneId) {
     return { success: false, error: 'projectId and sceneId are required' };
@@ -163,7 +164,9 @@ function updateScene(
   const existing = state.scenes[sceneId] ?? { id: sceneId, updatedAt: new Date().toISOString() };
   const updated = mutate(existing, state);
   state.scenes[sceneId] = { ...updated, id: sceneId, updatedAt: new Date().toISOString() };
-  state.activeSceneId = sceneId;
+  if (!preserveActiveScene || !state.activeSceneId || !state.scenes[state.activeSceneId]) {
+    state.activeSceneId = sceneId;
+  }
   const res = saveProjectState(state, storage);
   return res.success ? { ...res, sceneId } : res;
 }
@@ -315,7 +318,13 @@ export function setSceneName(
   storage?: StorageLike,
 ): PersistResult {
   const trimmed = typeof name === 'string' ? name.trim() : '';
-  return updateScene(projectId, sceneId, (s) => ({ ...s, name: trimmed || s.name || sceneId }), storage);
+  return updateScene(
+    projectId,
+    sceneId,
+    (s) => ({ ...s, name: trimmed || s.name || sceneId }),
+    storage,
+    true,
+  );
 }
 
 export function saveSceneExtractionAudit(

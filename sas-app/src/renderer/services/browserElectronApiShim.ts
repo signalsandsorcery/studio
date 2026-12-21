@@ -1,4 +1,5 @@
 import { getBrowserAudioEngine } from './browserAudioEngine';
+import { createBrowserDeckPhaseController } from './browserDeckPhase';
 import { initBrowserClerk } from './browserClerkLoader';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
@@ -132,7 +133,7 @@ function createBrowserStore() {
 function createBrowserDeck() {
   const audio = getBrowserAudioEngine();
   let activeSceneId: string | null = null;
-  const phaseListeners = new Set<(p: unknown) => void>();
+  const phaseController = createBrowserDeckPhaseController(audio);
   return {
     getBpmLockStatus: async () => ({ locked: false, bpm: audio.getState().bpm }),
     getPhase: async () => {
@@ -143,12 +144,19 @@ function createBrowserDeck() {
     mute: async () => audio.setMuted(true),
     unmute: async () => audio.setMuted(false),
     onLoopBoundary: () => noopUnsub,
-    onPhaseUpdate: (cb: (p: unknown) => void): Unsub => {
-      phaseListeners.add(cb);
-      return () => phaseListeners.delete(cb);
+    onPhaseUpdate: (cb: (p: unknown) => void): Unsub => phaseController.onPhaseUpdate(cb),
+    play: async (deckId?: string) => {
+      if (typeof deckId === 'string') {
+        phaseController.setActiveDeckId(deckId);
+      }
+      return audio.play();
     },
-    play: async () => audio.play(),
-    stop: async () => audio.stop(),
+    stop: async (deckId?: string) => {
+      if (typeof deckId === 'string') {
+        phaseController.setActiveDeckId(deckId);
+      }
+      return audio.stop();
+    },
     stopAll: async () => audio.stop(),
     setActiveScene: async (sceneId: string) => {
       activeSceneId = sceneId;
@@ -159,6 +167,7 @@ function createBrowserDeck() {
     setLoopBars: async (deckIdOrBars: string | number, maybeBars?: number) => {
       const bars = typeof maybeBars === 'number' ? maybeBars : Number(deckIdOrBars);
       if (Number.isFinite(bars) && bars > 0) {
+        phaseController.setLoopBars(bars);
         const pid = readActiveProjectId() || 'default';
         const sid = activeSceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
         persistSceneBars(pid, sid, bars);
@@ -883,7 +892,7 @@ function createBrowserElectronAPI() {
         };
       },
       freezeScene: async (projectId: string, sceneId: string, frozen = true) =>
-        persistFreezeScene(projectId || readActiveProjectId() || 'default', sceneId, frozen),
+        persistFreezeScene(projectId || readActiveProjectId() || 'browser-default', sceneId, frozen),
       beginFreezeOperation: async () => ({ success: true }),
       endFreezeOperation: async () => ({ success: true }),
       getSceneFreezeStates: async (projectId?: string) => {
@@ -898,7 +907,7 @@ function createBrowserElectronAPI() {
       },
       anchorMixPlan: async () => ({ success: true, plan: null }),
       anchorMixApply: async (projectId: string, sceneId: string, plan: Record<string, unknown>) =>
-        persistAnchorMixApply(projectId || readActiveProjectId() || 'default', sceneId, plan ?? {}),
+        persistAnchorMixApply(projectId || readActiveProjectId() || 'browser-default', sceneId, plan ?? {}),
       ...fallbacks.projectBindingExtensions,
     },
     pack: {
@@ -1213,8 +1222,8 @@ function createBrowserElectronAPI() {
       onDomainEvent: () => noopUnsub,
     },
     loopProject: {
-      updateSceneDisplayName: async (sceneId: string, displayName: string) =>
-        persistSceneName(readActiveProjectId() || 'default', sceneId, displayName),
+      updateSceneDisplayName: async (sceneId: string, displayName: string | null) =>
+        persistSceneName(readActiveProjectId() || 'browser-default', sceneId, displayName ?? ''),
     },
     masterMonitor: {
       applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),

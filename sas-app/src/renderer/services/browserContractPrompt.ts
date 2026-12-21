@@ -5,6 +5,8 @@ export interface BrowserContractPromptParams {
   barsAuthority?: 'prompt' | 'caller';
   meterAuthority?: 'prompt' | 'caller';
   timeSignature?: string;
+  /** When true and gateway returns `errorCategory: 'no_token'`, return a deterministic local parse. */
+  allowOfflineFallback?: boolean;
 }
 
 export type GatewayJsonCaller = (
@@ -18,6 +20,112 @@ export type GatewayJsonCaller = (
   status?: number;
   errorCategory?: string;
 }>;
+
+const KNOWN_GENRES: Array<{ pattern: RegExp; genre: string; defaultBpm: number; defaultMode: 'minor' | 'major' }> = [
+  { pattern: /\b(dubstep|riddim)\b/i, genre: 'dubstep', defaultBpm: 140, defaultMode: 'minor' },
+  { pattern: /\b(dnb|drum\s*(?:&|and|n)\s*bass|jungle)\b/i, genre: 'dnb', defaultBpm: 174, defaultMode: 'minor' },
+  { pattern: /\b(techno)\b/i, genre: 'techno', defaultBpm: 130, defaultMode: 'minor' },
+  { pattern: /\b(deep\s+house|house)\b/i, genre: 'house', defaultBpm: 124, defaultMode: 'minor' },
+  { pattern: /\b(trap)\b/i, genre: 'trap', defaultBpm: 140, defaultMode: 'minor' },
+  { pattern: /\b(hip[\s-]?hop|boom\s*bap)\b/i, genre: 'hip-hop', defaultBpm: 92, defaultMode: 'minor' },
+  { pattern: /\b(lo[\s-]?fi)\b/i, genre: 'lofi', defaultBpm: 84, defaultMode: 'major' },
+  { pattern: /\b(synthwave|retrowave)\b/i, genre: 'synthwave', defaultBpm: 108, defaultMode: 'minor' },
+  { pattern: /\b(ambient|drone|pad)\b/i, genre: 'ambient', defaultBpm: 78, defaultMode: 'major' },
+  { pattern: /\b(pop)\b/i, genre: 'pop', defaultBpm: 118, defaultMode: 'major' },
+  { pattern: /\b(rock)\b/i, genre: 'rock', defaultBpm: 122, defaultMode: 'major' },
+];
+
+const CHROMATIC = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
+const NOTE_TO_SEMITONE: Record<string, number> = {
+  c: 0, 'c#': 1, db: 1, d: 2, 'd#': 3, eb: 3, e: 4, f: 5,
+  'f#': 6, gb: 6, g: 7, 'g#': 8, ab: 8, a: 9, 'a#': 10, bb: 10, b: 11,
+};
+
+function noteAt(root: number, offset: number): string {
+  return CHROMATIC[(root + offset + 12) % 12];
+}
+
+function buildOfflineProgression(tonic: string, mode: 'minor' | 'major', bars: 2 | 4 | 8 | 16): string[] {
+  const root = NOTE_TO_SEMITONE[tonic.toLowerCase()] ?? 0;
+  const cycle =
+    mode === 'minor'
+      ? [`${noteAt(root, 0)}m`, noteAt(root, 8), noteAt(root, 3), noteAt(root, 10)]
+      : [noteAt(root, 0), noteAt(root, 7), `${noteAt(root, 9)}m`, noteAt(root, 5)];
+  return Array.from({ length: bars }, (_, idx) => cycle[idx % cycle.length]);
+}
+
+function parseEffectiveBars(prompt: string, callerBars?: number, authority?: 'prompt' | 'caller'): 2 | 4 | 8 | 16 {
+  const validCaller: 2 | 4 | 8 | 16 =
+    callerBars === 2 || callerBars === 4 || callerBars === 8 || callerBars === 16 ? callerBars : 4;
+  if (authority === 'caller') return validCaller;
+  const m = prompt.match(/\b(2|4|8|16)[\s-]*bars?\b/i);
+  if (m) {
+    const n = Number(m[1]);
+    if (n === 2 || n === 4 || n === 8 || n === 16) return n;
+  }
+  return validCaller;
+}
+
+function parseEffectiveMeter(prompt: string, callerMeter?: string, authority?: 'prompt' | 'caller'): string {
+  const validCaller =
+    typeof callerMeter === 'string' && /^\d+\/\d+$/.test(callerMeter) ? callerMeter : '4/4';
+  if (authority === 'caller') return validCaller;
+  const m = prompt.match(/\b(\d+\/\d+)\b/);
+  if (m) return m[1];
+  if (/\bwaltz\b/i.test(prompt)) return '3/4';
+  return validCaller;
+}
+
+/**
+ * Deterministic local parser used only when signed-out callers explicitly opt in
+ * (`allowOfflineFallback: true`). Always sets `usedDefaults: true` and `offlineFallback: true`.
+ */
+export function parseContractPromptOffline(
+  prompt: string,
+  opts?: Pick<BrowserContractPromptParams, 'bars' | 'barsAuthority' | 'timeSignature' | 'meterAuthority'>,
+) {
+  const cleanPrompt = prompt.trim();
+  const effectiveBars = parseEffectiveBars(cleanPrompt, opts?.bars, opts?.barsAuthority);
+  const effectiveTimeSignature = parseEffectiveMeter(cleanPrompt, opts?.timeSignature, opts?.meterAuthority);
+
+  const genreHit = KNOWN_GENRES.find((g) => g.pattern.test(cleanPrompt));
+  const bpmMatch =
+    cleanPrompt.match(/\b(\d{2,3})\s*bpm\b/i) ??
+    cleanPrompt.match(/\b(?:bpm|tempo)\s*[:=]?\s*(\d{2,3})\b/i);
+  const rawBpm = bpmMatch ? Number(bpmMatch[1]) : (genreHit?.defaultBpm ?? 120);
+  const bpm = Math.min(240, Math.max(40, Math.round(Number.isFinite(rawBpm) ? rawBpm : 120)));
+
+  let tonic = 'C';
+  let mode: 'minor' | 'major' = genreHit?.defaultMode ?? 'minor';
+  const keyMatch = cleanPrompt.match(/\b(?:in\s+)?([A-Ga-g][#b]?)\s*(major|minor|maj|min)\b/i);
+  if (keyMatch) {
+    const semitone = NOTE_TO_SEMITONE[keyMatch[1].toLowerCase()];
+    if (semitone !== undefined) tonic = CHROMATIC[semitone];
+    mode = /^maj/i.test(keyMatch[2]) ? 'major' : 'minor';
+  } else if (/\b(dark|moody|sad|brooding|melancholic|heavy)\b/i.test(cleanPrompt)) {
+    mode = 'minor';
+  } else if (/\b(bright|happy|uplifting|sunny|warm|cheerful)\b/i.test(cleanPrompt)) {
+    mode = 'major';
+  }
+
+  const progression = buildOfflineProgression(tonic, mode, effectiveBars);
+  return {
+    success: true,
+    usedDefaults: true,
+    offlineFallback: true,
+    parameters: {
+      bpm,
+      key: { tonic, mode },
+      style: cleanPrompt,
+      genre: genreHit?.genre ?? null,
+      progression,
+    },
+    chords: progression,
+    genre: genreHit?.genre ?? null,
+    effectiveBars,
+    effectiveTimeSignature,
+  };
+}
 
 export async function generateContractPromptViaGateway(
   params: BrowserContractPromptParams,
@@ -54,6 +162,9 @@ export async function generateContractPromptViaGateway(
     'POST',
   );
   if (!res.success) {
+    if (res.errorCategory === 'no_token' && params.allowOfflineFallback === true) {
+      return parseContractPromptOffline(prompt, params);
+    }
     return { success: false, error: res.error ?? 'Gateway request failed' };
   }
 

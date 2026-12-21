@@ -1,0 +1,146 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
+import {
+  createSceneInBrowser,
+  deleteScene,
+  duplicateScene,
+  loadProjectState,
+  setSceneName,
+} from '../browserProjectPersistence';
+import { LoopProjectService } from '../../../music-engine/services/loop-project-service';
+
+function createMemoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+    removeItem: (k: string) => {
+      map.delete(k);
+    },
+  };
+}
+
+describe('Browser mode Duplicate / Delete / Rename Scene end-to-end', () => {
+  const origElectronApi = (window as unknown as { electronAPI?: unknown }).electronAPI;
+  let storage: ReturnType<typeof createMemoryStorage>;
+  let scene1Id: string;
+
+  beforeEach(() => {
+    storage = createMemoryStorage();
+    const seeded = createSceneInBrowser('browser-default', 'Scene 1', '#3B82F6', storage);
+    scene1Id = seeded.sceneId!;
+
+    const buildProject = () => {
+      const st = loadProjectState('browser-default', storage);
+      const scenes = Object.values(st.scenes).map((sc, idx) => ({
+        id: sc.id,
+        name: sc.name ?? `Scene ${idx + 1}`,
+        displayName: sc.name ?? `Scene ${idx + 1}`,
+        display_name: sc.name ?? `Scene ${idx + 1}`,
+        position: idx,
+        color: sc.color ?? '#3B82F6',
+        length_bars: sc.bars ?? 4,
+        time_signature: sc.timeSignature ?? '4/4',
+        start_bar: 1,
+      }));
+      const activeSceneId = st.activeSceneId ?? scenes[0]?.id ?? scene1Id;
+      return {
+        id: 'browser-default',
+        name: 'Untitled Studio Project',
+        tempo: st.bpm ?? 120,
+        activeSceneId,
+        active_scene_id: activeSceneId,
+        scenes,
+        tracks: [],
+      };
+    };
+
+    (window as unknown as { electronAPI: unknown }).electronAPI = {
+      projectBinding: {
+        getCurrentProject: async () => ({ success: true, project: buildProject() }),
+        duplicateScene: async (sceneId: string) => {
+          const res = duplicateScene('browser-default', sceneId, undefined, storage);
+          const dup = res.sceneId ? res.state?.scenes[res.sceneId] : undefined;
+          return {
+            ...res,
+            dbScene:
+              res.success && res.sceneId
+                ? { id: res.sceneId, displayName: dup?.name ?? 'Scene (Copy)' }
+                : undefined,
+          };
+        },
+        deleteScene: async (sceneId: string) => {
+          const res = deleteScene('browser-default', sceneId, storage);
+          return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
+        },
+      },
+      loopProject: {
+        updateSceneDisplayName: async (sceneId: string, displayName: string | null) =>
+          setSceneName('browser-default', sceneId, displayName ?? '', storage),
+      },
+    };
+  });
+
+  afterEach(() => {
+    if (origElectronApi === undefined) {
+      delete (window as unknown as { electronAPI?: unknown }).electronAPI;
+    } else {
+      (window as unknown as { electronAPI?: unknown }).electronAPI = origElectronApi;
+    }
+  });
+
+  it('duplicates, renames non-active scene without clobbering activeSceneId, and deletes active scene with fallback', async () => {
+    const api = (window as unknown as {
+      electronAPI: {
+        projectBinding: {
+          duplicateScene: (id: string) => Promise<{ success: boolean; dbScene?: { id: string; displayName: string } }>;
+          deleteScene: (id: string) => Promise<{ success: boolean; newActiveSceneId: string | null }>;
+        };
+        loopProject: {
+          updateSceneDisplayName: (id: string, name: string | null) => Promise<{ success: boolean }>;
+        };
+      };
+    }).electronAPI;
+
+    const service = new LoopProjectService();
+    await service.reloadTracks();
+    expect(service.getProject()!.scenes).toHaveLength(1);
+
+    // 1. Duplicate Scene 1 -> becomes active Scene 1 (Copy)
+    const dupRes = await api.projectBinding.duplicateScene(scene1Id);
+    expect(dupRes.success).toBe(true);
+    expect(dupRes.dbScene?.displayName).toBe('Scene 1 (Copy)');
+    const dupId = dupRes.dbScene!.id;
+
+    await service.reloadTracks();
+    expect(service.getProject()!.scenes).toHaveLength(2);
+    expect(service.getProject()!.activeSceneId).toBe(dupId);
+
+    // 2. Rename non-active Scene 1 -> preserves activeSceneId (dupId)
+    const renameRes = await api.loopProject.updateSceneDisplayName(scene1Id, 'Intro');
+    expect(renameRes.success).toBe(true);
+    await service.reloadTracks();
+    const renamed = service.getProject()!.scenes.find((s) => s.id === scene1Id);
+    expect(renamed?.displayName).toBe('Intro');
+    expect(service.getProject()!.activeSceneId).toBe(dupId);
+
+    // 3. Delete active duplicated scene -> falls back to Scene 1 ('Intro')
+    const delRes = await api.projectBinding.deleteScene(dupId);
+    expect(delRes.success).toBe(true);
+    expect(delRes.newActiveSceneId).toBe(scene1Id);
+
+    await service.reloadTracks();
+    expect(service.getProject()!.scenes).toHaveLength(1);
+    expect(service.getProject()!.activeSceneId).toBe(scene1Id);
+  });
+
+  it('uses browser-default fallback in browserElectronApiShim.ts updateSceneDisplayName', () => {
+    const shimSrc = fs.readFileSync(path.resolve(__dirname, '../browserElectronApiShim.ts'), 'utf8');
+    expect(shimSrc).toContain(
+      "persistSceneName(readActiveProjectId() || 'browser-default', sceneId, displayName ?? '')",
+    );
+  });
+});
