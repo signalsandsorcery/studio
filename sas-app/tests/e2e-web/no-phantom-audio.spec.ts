@@ -1,27 +1,41 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 const WEB_LAB_URL = process.env.WEB_LAB_URL || 'https://signalsandsorceryapi.com/studio/';
 
-/**
- * Regression test for Steve's bug report:
- * "In studio web, I create a new project, generate a contract and press play.
- *  The same stupid beat plays everytime. Dude, there are no tracks ... nothing should sound."
- *
- * Seeds empty default drum tracks (NO stored MIDI clips) into the real
- * sas-web-plugin-state-v1 localStorage key, reloads so BrowserPluginStateStore
- * attaches them to BrowserAudioEngine, plays for 800ms with metronome off,
- * and asserts ZERO oscillators and ZERO AudioBufferSourceNodes start.
- */
-test('no-phantom-audio: pressing Play with empty/un-generated tracks plays ZERO audio @web', async ({ page }) => {
+interface EmptyTrackSeed {
+  id: string;
+  pluginId: string;
+  sceneId: string;
+  name: string;
+  role: string;
+  volume: number;
+  pan: number;
+  muted: boolean;
+  soloed: boolean;
+}
+
+async function assertEmptyTracksProduceZeroAudio(
+  page: Page,
+  emptyTracks: EmptyTrackSeed[],
+): Promise<void> {
+  const pageErrors: string[] = [];
+  const consoleTypeErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleTypeErrors.push(msg.text());
+    }
+  });
+
   await page.addInitScript(() => {
     const win = window as unknown as Record<string, unknown>;
     win.__SAS_AUDIO_STARTED__ = { oscs: 0, buffers: 0 };
     const counts = win.__SAS_AUDIO_STARTED__ as { oscs: number; buffers: number };
 
-    const wrapStart = (proto: { start?: (...args: unknown[]) => unknown } | undefined, key: 'oscs' | 'buffers') => {
+    const wrapStart = (proto: { start?: (...args: never[]) => unknown } | undefined, key: 'oscs' | 'buffers') => {
       if (!proto || typeof proto.start !== 'function') return;
       const orig = proto.start;
-      proto.start = function patchedStart(this: unknown, ...args: unknown[]) {
+      proto.start = function patchedStart(this: unknown, ...args: never[]) {
         counts[key] += 1;
         return orig.apply(this, args);
       };
@@ -36,19 +50,13 @@ test('no-phantom-audio: pressing Play with empty/un-generated tracks plays ZERO 
     timeout: 15000,
   });
 
-  // Seed empty default drum tracks (no stored MIDI clips) in the real persistence key.
-  await page.evaluate(() => {
-    const emptyTracks = [
-      { id: 'empty-kick', pluginId: 'drum-machine', sceneId: 'default', name: 'kick', role: 'kick', volume: 0.8, pan: 0, muted: false, soloed: false },
-      { id: 'empty-snare', pluginId: 'drum-machine', sceneId: 'default', name: 'snare', role: 'snare', volume: 0.8, pan: 0, muted: false, soloed: false },
-      { id: 'empty-hats', pluginId: 'drum-machine', sceneId: 'default', name: 'hats', role: 'hats', volume: 0.8, pan: 0, muted: false, soloed: false },
-    ];
+  await page.evaluate((tracks) => {
     localStorage.setItem(
       'sas-web-plugin-state-v1',
-      JSON.stringify({ tracks: emptyTracks, kv: {}, settings: {} }),
+      JSON.stringify({ tracks, kv: {}, settings: {} }),
     );
     localStorage.setItem('sas-studio-metronome-enabled', '0');
-  });
+  }, emptyTracks);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean((window as unknown as Record<string, unknown>).__SAS_BROWSER_AUDIO__), {
@@ -83,4 +91,27 @@ test('no-phantom-audio: pressing Play with empty/un-generated tracks plays ZERO 
   expect(result.wasPlaying).toBe(true);
   expect(result.oscs).toBe(0);
   expect(result.buffers).toBe(0);
+  expect(pageErrors).toEqual([]);
+  expect(consoleTypeErrors).toEqual([]);
+}
+
+/**
+ * Regression test for Steve's bug report:
+ * "In studio web, I create a new project, generate a contract and press play.
+ *  The same stupid beat plays everytime. Dude, there are no tracks ... nothing should sound."
+ */
+test('no-phantom-audio: pressing Play with empty/un-generated drum tracks plays ZERO audio @web', async ({ page }) => {
+  await assertEmptyTracksProduceZeroAudio(page, [
+    { id: 'empty-kick', pluginId: 'drum-machine', sceneId: 'default', name: 'kick', role: 'kick', volume: 0.8, pan: 0, muted: false, soloed: false },
+    { id: 'empty-snare', pluginId: 'drum-machine', sceneId: 'default', name: 'snare', role: 'snare', volume: 0.8, pan: 0, muted: false, soloed: false },
+    { id: 'empty-hats', pluginId: 'drum-machine', sceneId: 'default', name: 'hats', role: 'hats', volume: 0.8, pan: 0, muted: false, soloed: false },
+  ]);
+});
+
+test('no-phantom-audio: pressing Play with empty/un-generated synth, bass, and pad tracks plays ZERO audio @web', async ({ page }) => {
+  await assertEmptyTracksProduceZeroAudio(page, [
+    { id: 'empty-synth', pluginId: '@signalsandsorcery/synth-generator', sceneId: 'default', name: 'synth', role: 'lead', volume: 0.8, pan: 0, muted: false, soloed: false },
+    { id: 'empty-bass', pluginId: '@signalsandsorcery/bass-generator', sceneId: 'default', name: 'bass', role: 'bass', volume: 0.8, pan: 0, muted: false, soloed: false },
+    { id: 'empty-pad', pluginId: '@signalsandsorcery/pad-generator', sceneId: 'default', name: 'pad', role: 'pad', volume: 0.8, pan: 0, muted: false, soloed: false },
+  ]);
 });

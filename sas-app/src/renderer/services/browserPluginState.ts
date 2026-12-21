@@ -4,8 +4,10 @@
  * updateTrack/setTrackMix) and scoped key-value persistence (save/delete/get).
  */
 
+import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
+
 const STORAGE_KEY = 'sas-web-plugin-state-v1';
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
 
 export interface BrowserPluginTrack {
   id: string;

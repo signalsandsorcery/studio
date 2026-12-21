@@ -42,9 +42,10 @@ import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
+import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 
 const STATE_PREFIX = 'sas_browser_project_state::';
-const UNSAFE_SCENE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const UNSAFE_SCENE_KEYS = UNSAFE_OBJECT_KEYS;
 const DEFAULT_SCENE_CHORDS = ['C:maj', 'A:min', 'F:maj', 'G:maj'] as const;
 
 function normalizeSceneChords(

@@ -3,6 +3,7 @@
 // for browser OPFS/Cache-API lazy pack loading while keeping Electron 100% unchanged.
 
 import { PACK_BASE_URL, type PackVariantName } from '../constants/sample-packs';
+import { isSafeObjectKey } from '../utils/safe-object-keys';
 
 export { PACK_BASE_URL, type PackVariantName };
 
@@ -41,7 +42,6 @@ export type ManifestValidationResult =
   | { ok: true; manifest: WebSamplePackManifest }
   | { ok: false; error: string };
 
-const UNSAFE_MAP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
 
 export function isSafeSamplePackId(packId: unknown): packId is string {
@@ -91,7 +91,7 @@ function validateSliceMap(
   }
   const map: Record<string, SamplePackSlice> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (!k || UNSAFE_MAP_KEYS.has(k)) {
+    if (!isSafeObjectKey(k)) {
       return { ok: false, error: `${label} contains unsafe key` };
     }
     if (!v || typeof v !== 'object' || Array.isArray(v)) {

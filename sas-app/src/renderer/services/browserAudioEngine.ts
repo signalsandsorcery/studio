@@ -5,14 +5,13 @@
 
 import type { BrowserMasterFxStore } from './browserMasterFx';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
-import { parseChordSymbolToMidi } from './browserChordPadSynth';
 import {
   readMetronomePreference,
   scheduleMetronomeClick,
   toggleMetronomeState,
   writeMetronomePreference,
 } from './browserMetronome';
-import { playWebSynthChord, playWebSynthNote } from './browserPolySynth';
+import { playWebSynthNote } from './browserPolySynth';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
   getWebSynthPresetById,

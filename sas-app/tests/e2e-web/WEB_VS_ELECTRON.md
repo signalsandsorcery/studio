@@ -19,7 +19,7 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 
 ## Sound & Asset Parity Gap
 
-- **Current Web Studio capabilities:** Built-in Web Audio poly-synth with 18 curated presets (`bass`, `lead`, `pad`, `keys`, `arp`, `ensemble`), synthesized GM drum kit, chord pad voice, opt-in metronome click (`browserMetronome.ts` + `BrowserMetronomeToggle.tsx`, default off with `localStorage` persistence), browser Master FX chain (`EQ`, `Compressor`, `Limiter`, `Reverb`), `opfs://browser-packs` sample caching, and BYOS local sample `Load Sample` / `Clear` (`loadLocalSampleIntoEngine()` / `removeLocalSampleFromEngine()`).
+- **Current Web Studio capabilities:** Built-in Web Audio poly-synth with 18 curated presets (`bass`, `lead`, `pad`, `keys`, `arp`, `ensemble`), synthesized GM drum kit, opt-in metronome click (`browserMetronome.ts` + `BrowserMetronomeToggle.tsx`, default off with `localStorage` persistence), browser Master FX chain (`EQ`, `Compressor`, `Limiter`, `Reverb`), `opfs://browser-packs` sample caching, and BYOS local sample `Load Sample` / `Clear` (`loadLocalSampleIntoEngine()` / `removeLocalSampleFromEngine()`). No stored MIDI clip = silence (no phantom drum groove or chord pad).
 - **Gap vs. Electron Desktop:** Web Studio does not include the desktop sampled drum/instrument sample libraries or native Surge XT `.fxp` preset patches.
 - **Optional roadmap:** Compact compressed `small` web sample packs (Opus/OGG/QOA, ~1–5 MB per kit) distributed from the existing Google Cloud Storage bucket (`PACK_BASE_URL = https://storage.googleapis.com/docs-assets`, `PackVariantName = 'small'`, indexed via `fetchWebSamplePackIndex()`) and cached once in OPFS (`opfs://browser-packs`) via `fetchAndCacheSamplePack()`, plus an optional `surge-common` WASM `AudioWorklet` for native Surge patch parity.
 
@@ -38,6 +38,7 @@ Both targets share:
 - MIDI note/velocity clamping (`src/shared/utils/midi-clamp.ts`)
 - dB / linear gain conversion & metering floor (`src/shared/utils/db-linear.ts`)
 - MIDI note-number to scientific pitch-name conversion (`src/shared/utils/midi-note-names.ts`)
+- Bar count clamping (`src/shared/utils/bars-clamp.ts`)
 
 ## Test Suite Split
 

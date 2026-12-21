@@ -13,10 +13,11 @@ import {
   type BrowserSceneRecord,
   type StorageLike,
 } from './browserProjectPersistence';
+import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 
 const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
 const MAX_ENTRIES = 64;
-const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
 const TIME_SIGNATURE_RE = /^\d+\/\d+$/;
 
 export interface SasplayImportedTrack {
