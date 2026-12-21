@@ -3,6 +3,7 @@
  * Targets the built dist/browser app served at WEB_LAB_URL (default http://127.0.0.1:12865/studio/).
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { bootstrapWorkstation } from './helpers/studio-harness';
 
 const WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
 
@@ -45,16 +46,18 @@ test.describe('Web Studio functional smoke @smoke @mobile', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const errors = await attachErrorCollectors(page);
 
-    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('body', { state: 'visible' });
+    await bootstrapWorkstation(page);
 
     // Real default 'Scene 1' renders (not empty, not legacy_scene)
     const sceneText = await page.locator('body').innerText();
-    expect(sceneText).toContain('Scene 1');
-    expect(sceneText).not.toContain('legacy_scene');
+    expect(sceneText).toMatch(/\bScene 1\b/i);
+    expect(sceneText).not.toMatch(/legacy_scene/i);
 
     // Drums 'Add Track' button is visible and clickable without throwing
-    const addTrackBtn = page.getByRole('button', { name: /add track/i }).first();
+    await page.getByTestId('contract-description-input').fill('4 bars funk 120 bpm');
+    await page.getByTestId('contract-description-submit').click();
+    await expect(page.getByTestId('chord-display')).toBeVisible();
+    const addTrackBtn = page.getByTestId('accordion-section-drums').getByRole('button', { name: /^add\b/i }).first();
     await expect(addTrackBtn).toBeVisible();
     await addTrackBtn.click();
 
@@ -96,8 +99,7 @@ test.describe('Web Studio functional smoke @smoke @mobile', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     const errors = await attachErrorCollectors(page);
 
-    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('body', { state: 'visible' });
+    await bootstrapWorkstation(page);
 
     const promptInput = page
       .locator(
