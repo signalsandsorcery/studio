@@ -5,6 +5,8 @@ import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { buildSasplayZip } from './browserSasplayExport';
 import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
+import { getBrowserPluginStateStore } from './browserPluginState';
+import { createBrowserShimFallbacks } from './browserShimFallbacks';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -285,9 +287,18 @@ function createBrowserElectronAPI() {
   const store = createBrowserStore();
   const deck = createBrowserDeck();
   const audioEngine = getBrowserAudioEngine();
+  const fallbacks = createBrowserShimFallbacks({
+    getAuthToken: async () => {
+      const hdr = await getAuthHeader();
+      return hdr.Authorization ? hdr.Authorization.replace(/^Bearer\s+/i, '') : null;
+    },
+    getTransportState: () => audioEngine.getState(),
+    getActiveProjectId: readActiveProjectId,
+  });
 
   return {
     __isBrowserShim: true,
+    ...fallbacks.namespaces,
     capabilities: {
       isWeb: true,
       supportsNativeVst: false,
@@ -328,6 +339,7 @@ function createBrowserElectronAPI() {
         return { success: true };
       },
       copyPendingAuthUrl: async () => ({ success: false }),
+      ...fallbacks.authExtensions,
     },
     invoke: async () => ({ success: false, unsupported: true }),
     gateway: {
@@ -565,6 +577,7 @@ function createBrowserElectronAPI() {
       getSceneFreezeStates: async () => ({ states: {} }),
       anchorMixPlan: async () => ({ success: true, plan: null }),
       anchorMixApply: async () => ({ success: true }),
+      ...fallbacks.projectBindingExtensions,
     },
     pack: {
       getAvailable: async () => {
@@ -603,6 +616,7 @@ function createBrowserElectronAPI() {
       startAudioEngine: async () => ({ success: true }),
       onPresetsStatusChanged: () => noopUnsub,
       linuxSurgeSetup: undefined,
+      ...fallbacks.setupExtensions,
     },
     audioDevice: {
       list: async () => ({
@@ -656,7 +670,16 @@ function createBrowserElectronAPI() {
       onStatusUpdate: () => noopUnsub,
     },
     pluginHost: {
-      invoke: async (_pluginId?: string, method?: string) => {
+      invoke: async (
+        pluginId?: string,
+        method?: string,
+        args?: unknown[],
+        activeSceneId?: string | null,
+      ) => {
+        if (pluginId && method) {
+          const handled = getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
+          if (handled.handled) return handled.result;
+        }
         if (method === 'getUserSampleRoots' || method === 'listAudioFiles') return [];
         if (method === 'getSamplePackRoot') return 'opfs://browser-packs';
         if (method === 'getSamplePackInstalledVersion') return 'browser-web-1.0.0';
@@ -739,6 +762,7 @@ function createBrowserElectronAPI() {
       onSystemDefaultDeviceChanged: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
       onTransportStateChanged: () => noopUnsub,
+      ...fallbacks.engineExtensions,
     },
     engineState: {
       getState: async () => {
