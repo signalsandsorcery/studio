@@ -14,6 +14,7 @@ import { ToastContainer } from './components/ToastContainer';
 import { RenderLockToastListener } from './components/RenderLockToastListener';
 import { PluginBusyToastListener } from './components/PluginBusyToastListener';
 import { CorePluginScanToastListener } from './components/CorePluginScanToastListener';
+import { BrowserToastHost } from './components/BrowserToastHost';
 import { BindingProvider } from './contexts/BindingContext';
 import { AuthExpiryGuard } from './components/AuthExpiryGuard';
 import { AudioRoutingProvider } from './contexts/AudioRoutingContext';
@@ -240,6 +241,9 @@ function App() {
             <RenderLockToastListener />
             <PluginBusyToastListener />
             <CorePluginScanToastListener />
+            {(window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim && (
+              <BrowserToastHost />
+            )}
             </EngineProvider>
           </AudioRoutingProvider>
         </BindingProvider>

@@ -419,6 +419,7 @@ function createBrowserElectronAPI() {
   const deck = createBrowserDeck();
   const audioEngine = getBrowserAudioEngine();
   const masterFx = new BrowserMasterFxStore();
+  audioEngine.attachMasterFxStore(masterFx);
   const fallbacks = createBrowserShimFallbacks({
     getAuthToken: async () => {
       const hdr = await getAuthHeader();

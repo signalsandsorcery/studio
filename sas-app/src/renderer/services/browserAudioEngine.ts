@@ -3,6 +3,9 @@
 // synthesized drum one-shot voices (kick/snare/hat), stereo L/R RMS & peak metering,
 // per-track volume/pan/mute/solo controls, and clean master mute/stop silence.
 
+import type { BrowserMasterFxStore } from './browserMasterFx';
+import type { WebAudioContextLike } from './browserMasterFxAudio';
+
 export interface TrackControlState {
   volume: number;
   pan: number;
@@ -22,6 +25,13 @@ export class BrowserAudioEngine {
   private voiceBus: GainNode | null = null;
   private masterPan: StereoPannerNode | null = null;
   private masterGain: GainNode | null = null;
+  private masterOutTap: GainNode | null = null;
+  private masterFxStore: BrowserMasterFxStore | null = null;
+  private readonly createAudioContext?: () => AudioContext | null;
+
+  constructor(createAudioContext?: () => AudioContext | null) {
+    this.createAudioContext = createAudioContext;
+  }
   private analyserL: AnalyserNode | null = null;
   private analyserR: AnalyserNode | null = null;
   private bufL: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(256 * 4));
@@ -44,13 +54,18 @@ export class BrowserAudioEngine {
   private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
 
   public ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
     if (!this.ctx) {
-      const AudioCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtor) return null;
-      this.ctx = new AudioCtor();
+      let created: AudioContext | null = null;
+      if (this.createAudioContext) {
+        created = this.createAudioContext();
+      } else if (typeof window !== 'undefined') {
+        const AudioCtor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtor) created = new AudioCtor();
+      }
+      if (!created) return null;
+      this.ctx = created;
       this.voiceBus = this.ctx.createGain();
       this.voiceBus.gain.value = 1;
       this.masterPan = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
@@ -77,11 +92,71 @@ export class BrowserAudioEngine {
       this.masterGain.connect(splitter);
       splitter.connect(this.analyserL, 0);
       splitter.connect(this.analyserR, 1);
-      this.masterGain.connect(this.ctx.destination);
+
+      this.masterOutTap = this.ctx.createGain();
+      this.masterOutTap.gain.value = 1;
+      this.masterGain.connect(this.masterOutTap);
+      if (this.masterFxStore) {
+        this.masterFxStore.attachAudioContext(
+          this.ctx as unknown as WebAudioContextLike,
+          this.masterOutTap,
+          this.ctx.destination,
+        );
+      } else {
+        this.masterOutTap.connect(this.ctx.destination);
+      }
 
       this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
     }
     return this.ctx;
+  }
+
+  public attachMasterFxStore(store: BrowserMasterFxStore | null): void {
+    if (this.masterFxStore && this.masterFxStore !== store) {
+      this.masterFxStore.detachAudioContext();
+    }
+    this.masterFxStore = store;
+    if (!this.ctx || !this.masterOutTap) return;
+    try {
+      this.masterOutTap.disconnect();
+    } catch {
+      // Ignore if not connected.
+    }
+    if (store) {
+      store.attachAudioContext(
+        this.ctx as unknown as WebAudioContextLike,
+        this.masterOutTap,
+        this.ctx.destination,
+      );
+    } else {
+      this.masterOutTap.connect(this.ctx.destination);
+    }
+  }
+
+  public reset(): void {
+    this.stop();
+    this.masterFxStore?.detachAudioContext();
+    try {
+      this.masterOutTap?.disconnect();
+    } catch {
+      // Ignore disconnect errors during reset.
+    }
+    try {
+      const maybePromise = this.ctx?.close?.();
+      if (maybePromise && typeof maybePromise.catch === 'function') {
+        maybePromise.catch(() => {});
+      }
+    } catch {
+      // Ignore close errors on suspended/closed AudioContext.
+    }
+    this.ctx = null;
+    this.voiceBus = null;
+    this.masterPan = null;
+    this.masterGain = null;
+    this.masterOutTap = null;
+    this.analyserL = null;
+    this.analyserR = null;
+    this.noiseBuffer = null;
   }
 
   private buildNoiseBuffer(ctx: AudioContext): AudioBuffer {

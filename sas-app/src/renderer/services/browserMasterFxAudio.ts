@@ -152,6 +152,14 @@ export class BrowserMasterFxAudioChain {
     }
     this.groups = built;
 
+    if (source && typeof source.disconnect === 'function') {
+      try {
+        source.disconnect();
+      } catch {
+        // Ignore disconnect errors if source had no active connections.
+      }
+    }
+
     if (built.length === 0) {
       if (source && destination !== undefined) {
         source.connect(destination);
