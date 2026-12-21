@@ -80,3 +80,7 @@ Every shared UI and music-workflow behavior:
 
 ## Rule for Every Bug Report
 Every reported bug gets a permanent regression test in the **common base suite** (or the matching platform-specific group) before the fix is considered closed.
+
+## Web Roadmap
+- **Server-side `Save As`:** Clone the active project to a new named project on the user's server account (`POST /v1/studio/projects` + commit cloned state) when signed in, falling back to local browser storage only when signed out — with no automatic file download.
+- **Explicit `Export / Download .sasplay`:** Keep `.sasplay` ZIP download as a separate, user-initiated export action for offline backup and opening in Desktop Electron.
