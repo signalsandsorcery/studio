@@ -21,6 +21,9 @@ test('deck-control: Play/Stop/Tempo/Mute/Pan and AudioContext running @web', asy
       electronAPI: {
         engine: { play: () => Promise<{ success?: boolean }>; stop: () => Promise<{ success?: boolean }> };
         masterMonitor: { getLevels: () => Promise<{ left: number; right: number }> };
+        pluginHost?: {
+          invoke: (pluginId: string, method: string, args: unknown[]) => Promise<unknown>;
+        };
       };
     }).electronAPI;
     if (!audio) return { supported: false };
@@ -28,6 +31,24 @@ test('deck-control: Play/Stop/Tempo/Mute/Pan and AudioContext running @web', asy
     audio.setMuted(false);
     audio.setTempo(128);
     audio.setMasterPan(-1);
+
+    // 0-track Play stays silent (per 578c3e4)
+    await api.engine.play();
+    let zeroTrackMaxRms = 0;
+    for (let i = 0; i < 6; i += 1) {
+      await new Promise((r) => setTimeout(r, 40));
+      const lv = await api.masterMonitor.getLevels();
+      zeroTrackMaxRms = Math.max(zeroTrackMaxRms, lv.left || 0, lv.right || 0);
+    }
+    await api.engine.stop();
+
+    // Create a track so audioEngine.syncTracks() registers an active voice source
+    const pid = '@signalsandsorcery/drum-generator';
+    const created = (await api.pluginHost?.invoke(pid, 'createTrack', [
+      { name: 'E2E Kick', role: 'kick' },
+    ])) as { id?: string; trackId?: string } | null;
+    const trackId = created?.id ?? created?.trackId ?? null;
+
     const playRes = await api.engine.play();
     let maxRms = 0;
     for (let i = 0; i < 12; i += 1) {
@@ -46,9 +67,14 @@ test('deck-control: Play/Stop/Tempo/Mute/Pan and AudioContext running @web', asy
     await new Promise((r) => setTimeout(r, 120));
     const afterStop = audio.getState();
     audio.setMasterPan(0);
+    if (trackId) {
+      await api.pluginHost?.invoke(pid, 'deleteTrack', [trackId]);
+    }
 
     return {
       supported: true,
+      zeroTrackMaxRms,
+      trackCreated: Boolean(trackId),
       playOk: Boolean(playRes?.success),
       contextState: whilePlaying.contextState,
       playing: whilePlaying.playing,
@@ -61,6 +87,8 @@ test('deck-control: Play/Stop/Tempo/Mute/Pan and AudioContext running @web', asy
   });
 
   expect(result.supported).toBe(true);
+  expect(result.zeroTrackMaxRms).toBe(0);
+  expect(result.trackCreated).toBe(true);
   expect(result.playOk).toBe(true);
   expect(result.contextState).toBe('running');
   expect(result.bpm).toBe(128);
