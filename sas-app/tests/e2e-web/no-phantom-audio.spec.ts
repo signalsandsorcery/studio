@@ -52,7 +52,7 @@ async function assertEmptyTracksProduceZeroAudio(
 
   await page.evaluate((tracks) => {
     localStorage.setItem(
-      'sas-web-plugin-state-v1',
+      'studio:v2:guest:sas-web-plugin-state-v1',
       JSON.stringify({ tracks, kv: {}, settings: {} }),
     );
     localStorage.setItem('sas-studio-metronome-enabled', '0');

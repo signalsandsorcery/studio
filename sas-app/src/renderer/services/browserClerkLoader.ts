@@ -11,6 +11,8 @@ interface ClerkConfigResponse {
 }
 
 interface ClerkInstance {
+  user?: { id: string } | null;
+  addListener?: (callback: () => void) => () => void;
   load: () => Promise<void>;
   session?: {
     getToken: () => Promise<string | null>;
@@ -29,6 +31,27 @@ declare global {
 }
 
 let loaderPromise: Promise<void> | null = null;
+let account: string | null | undefined;
+let leaving = false;
+
+// A document belongs to one identity for its entire lifetime. Never relabel
+// old data whose owner was not recorded, even on the first authenticated load.
+export function browserStorageKey(key: string): string {
+  if (account === undefined) return key;
+  const scope = account ? 'user:' + encodeURIComponent(account) : 'guest';
+  return 'studio:v2:' + scope + ':' + key;
+}
+
+function identityChanged(clerk: ClerkInstance): boolean {
+  if (leaving) return true;
+  if (account === undefined || (clerk.user?.id ?? null) === account) return false;
+  leaving = true;
+  // Drop the React tree, undo stack, audio engine and pending project state
+  // together. Never allow a token for the next user into the old document.
+  document.getElementById('root')?.replaceChildren();
+  window.location.reload();
+  return true;
+}
 
 function loadScript(src: string, publishableKey?: string, integrity?: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -111,11 +134,12 @@ function consumeReturnTo(): string | null {
   return null;
 }
 
-export function initBrowserClerk(): Promise<void> {
+export function initBrowserClerk(bootstrap = false): Promise<void> {
   if (loaderPromise) return loaderPromise;
+  if (bootstrap) account = null;
   const run = (async () => {
     let initialized = false;
-    if (typeof window === 'undefined' || (window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim !== true) {
+    if (typeof window === 'undefined' || (!bootstrap && (window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim !== true)) {
       loaderPromise = null;
       return;
     }
@@ -133,6 +157,10 @@ export function initBrowserClerk(): Promise<void> {
       const clerk = window.Clerk;
       if (!clerk) return;
       await clerk.load();
+      if (bootstrap) account = clerk.user?.id ?? null;
+      if (identityChanged(clerk)) return;
+      clerk.addListener?.(() => { identityChanged(clerk); });
+      window.addEventListener('pageshow', () => { identityChanged(clerk); });
 
       // W375: Restore hash-preserving return URL after Clerk redirect if present
       const savedReturn = consumeReturnTo();
@@ -146,7 +174,9 @@ export function initBrowserClerk(): Promise<void> {
 
       window.__SAS_CLERK_GET_TOKEN__ = async () => {
         try {
-          return (await clerk.session?.getToken()) ?? null;
+          if (identityChanged(clerk) || account === null) return null;
+          const token = await clerk.session?.getToken();
+          return identityChanged(clerk) ? null : token ?? null;
         } catch {
           return null;
         }
@@ -169,6 +199,7 @@ export function initBrowserClerk(): Promise<void> {
       window.__SAS_CLERK_LOGOUT__ = async () => {
         try {
           await clerk.signOut();
+          identityChanged(clerk);
         } catch {
           // ignore sign-out errors
         }

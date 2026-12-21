@@ -101,7 +101,7 @@ test('midi-generation: generator Create across 6 panels persists tracks & MIDI c
 
   const readSnapshot = async () =>
     page.evaluate(async (pluginIds: string[]) => {
-      const raw = localStorage.getItem('sas-web-plugin-state-v1');
+      const raw = localStorage.getItem('studio:v2:guest:sas-web-plugin-state-v1');
       const parsed = raw ? (JSON.parse(raw) as { tracks?: Array<{ id: string; pluginId: string; contentType?: string }>; kv?: Record<string, unknown> }) : {};
       const api = (window as unknown as {
         electronAPI: {
@@ -111,8 +111,8 @@ test('midi-generation: generator Create across 6 panels persists tracks & MIDI c
         };
       }).electronAPI;
 
-      const activeProjectId = localStorage.getItem('sas-browser-active-project') || 'browser-default';
-      const projRaw = localStorage.getItem(`sas_browser_project_state::${activeProjectId}`);
+      const activeProjectId = localStorage.getItem('studio:v2:guest:sas-browser-active-project') || 'browser-default';
+      const projRaw = localStorage.getItem(`studio:v2:guest:sas_browser_project_state::${activeProjectId}`);
       const projState = projRaw ? (JSON.parse(projRaw) as { activeSceneId?: string }) : {};
       const activeSceneId = projState.activeSceneId || 'scene-1';
 

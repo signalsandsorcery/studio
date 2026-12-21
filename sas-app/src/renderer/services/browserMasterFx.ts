@@ -1,3 +1,4 @@
+import { browserStorageKey } from './browserClerkLoader';
 // localStorage-backed Web Audio-compatible masterMonitor FX chain (S-1109 / web-shim).
 
 import type { StorageLike } from './browserProjectPersistence';
@@ -89,7 +90,7 @@ export const WEB_AUDIO_MASTER_FX: readonly AvailableMasterFx[] = [
   },
 ];
 
-const MASTER_FX_KEY = 'sas_browser_master_fx::v1';
+const MASTER_FX_KEY = browserStorageKey('sas_browser_master_fx::v1');
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
   if (storage) return storage;

@@ -49,7 +49,7 @@ test('project-lifecycle: create project binds and persists across reload @web', 
 
   const persisted = await page.evaluate(() => {
     try {
-      const raw = localStorage.getItem('sas-browser-projects');
+      const raw = localStorage.getItem('studio:v2:guest:sas-browser-projects');
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) && arr.length > 0;
     } catch {

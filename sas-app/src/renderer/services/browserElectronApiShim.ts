@@ -8,7 +8,7 @@ import {
 import { auditionWebSynthPreset } from './browserPolySynth';
 import { createBrowserDeckPhaseController } from './browserDeckPhase';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
-import { initBrowserClerk } from './browserClerkLoader';
+import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
@@ -61,8 +61,8 @@ import { toErrorMessage } from '../../shared/utils/error-message';
 type Unsub = () => void;
 const noopUnsub: Unsub = () => {};
 
-const STORE_PREFIX = 'sas-';
-const LEGACY_STORE_PREFIX = 'reaper-chat-';
+const STORE_PREFIX = browserStorageKey('sas-');
+const LEGACY_STORE_PREFIX = browserStorageKey('reaper-chat-');
 
 function getGatewayBase(): string {
   const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_GATEWAY_URL;
@@ -76,7 +76,7 @@ async function getAuthHeader(): Promise<Record<string, string>> {
     const win = window as unknown as { __SAS_CLERK_GET_TOKEN__?: () => Promise<string | null> };
     if (typeof win.__SAS_CLERK_GET_TOKEN__ === 'function') {
       const token = await win.__SAS_CLERK_GET_TOKEN__();
-      if (token) return { Authorization: `Bearer ${token}` };
+      return token ? { Authorization: `Bearer ${token}` } : {};
     }
     const stored = localStorage.getItem(`${STORE_PREFIX}auth_token`);
     if (stored) return { Authorization: `Bearer ${JSON.parse(stored)}` };

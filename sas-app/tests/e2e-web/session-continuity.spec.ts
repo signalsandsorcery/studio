@@ -35,7 +35,7 @@ test('session-continuity: active project and state persist across reload @web', 
     marker: localStorage.getItem('sas-web-session-continuity-marker'),
     hasProjects: (() => {
       try {
-        const arr = JSON.parse(localStorage.getItem('sas-browser-projects') || '[]');
+        const arr = JSON.parse(localStorage.getItem('studio:v2:guest:sas-browser-projects') || '[]');
         return Array.isArray(arr) && arr.length > 0;
       } catch {
         return false;

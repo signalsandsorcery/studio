@@ -7,7 +7,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'studio-browser-entry',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: html => html.replace('/src/renderer/main.tsx', '/src/renderer/browserMain.ts'),
+    },
+  }],
   resolve: {
     alias: {
       '@': resolve(__dirname, './src'),

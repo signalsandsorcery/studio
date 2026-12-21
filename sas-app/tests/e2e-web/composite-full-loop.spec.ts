@@ -57,7 +57,7 @@ test('composite-full-loop: create project, play/stop audio, persist across reloa
   await page.reload({ waitUntil: 'domcontentloaded' });
   const persisted = await page.evaluate(() => {
     try {
-      const raw = localStorage.getItem('sas-browser-projects');
+      const raw = localStorage.getItem('studio:v2:guest:sas-browser-projects');
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) && arr.length > 0;
     } catch {

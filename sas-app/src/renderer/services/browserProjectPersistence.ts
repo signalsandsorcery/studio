@@ -1,3 +1,4 @@
+import { browserStorageKey } from './browserClerkLoader';
 // localStorage-backed persistence for browser-mode projectBinding & scene state.
 
 export interface StorageLike {
@@ -45,7 +46,7 @@ import { expandChordsToBeats } from '../../music-engine/services/contract-prompt
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { sanitizeDisplayName } from '../../shared/utils/sanitize-text';
 
-const STATE_PREFIX = 'sas_browser_project_state::';
+const STATE_PREFIX = browserStorageKey('sas_browser_project_state::');
 const UNSAFE_SCENE_KEYS = UNSAFE_OBJECT_KEYS;
 const DEFAULT_SCENE_CHORDS = ['C:maj', 'A:min', 'F:maj', 'G:maj'] as const;
 

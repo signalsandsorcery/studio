@@ -1,3 +1,4 @@
+import { browserStorageKey } from './browserClerkLoader';
 /**
  * In-memory + localStorage-backed plugin host state for Web Lab browser mode.
  * Supports track lifecycle (addTrack/removeTrack/listSceneTracks/getSceneTracks/
@@ -6,7 +7,7 @@
 
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 
-const STORAGE_KEY = 'sas-web-plugin-state-v1';
+const STORAGE_KEY = browserStorageKey('sas-web-plugin-state-v1');
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
 
 export interface BrowserPluginTrack {
