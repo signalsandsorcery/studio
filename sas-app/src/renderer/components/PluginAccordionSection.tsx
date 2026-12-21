@@ -11,6 +11,7 @@
 import React, { Component, useState, useEffect, useCallback, type ErrorInfo, type ReactNode, type ComponentType } from 'react';
 import { AccordionSection } from './AccordionSection';
 import { RecordingPreviewNotice } from './RecordingPreviewNotice';
+import { BrowserWebSynthPresetPicker } from './BrowserWebSynthPresetPicker';
 import type {
   GeneratorPlugin,
   PluginHost,
@@ -345,6 +346,11 @@ export function PluginAccordionSection({
           })()
         )}
       </PluginErrorBoundary>
+      <BrowserWebSynthPresetPicker
+        pluginId={plugin.id}
+        activeSceneId={activeSceneId}
+        isExpanded={isExpanded}
+      />
       {footer}
     </AccordionSection>
   );

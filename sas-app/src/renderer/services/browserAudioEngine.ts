@@ -647,28 +647,65 @@ export class BrowserAudioEngine {
 
   private triggerStep(step: number, when: number): void {
     if (!Number.isFinite(when) || when < 0) return;
-    // Synthesized groove synced to beatsPerBar: kick on beats, snare on backbeats, hat on 8th notes
-    if (step % 4 === 0) this.triggerKick(when);
-    if (step % 8 === 4) this.triggerSnare(when);
-    if (step % 2 === 0) this.triggerHat(when);
-
+    // Never play phantom audio when the user has no tracks or master is muted.
     if (this.tracks.size === 0 || this.muted) return;
 
     const safeBpm = safeEngineBpm(this.bpm);
     const beatSec = 60 / safeBpm;
     const stepBeatLen = 0.25;
+    const barBeats = Math.max(1, this.beatsPerBar);
+
+    // 0. Schedule stored drum MIDI hits (GM map) when any drum track has a stored clip;
+    //    only fall back to the default groove when drum tracks exist WITHOUT stored clips.
+    const allTracks = Array.from(this.tracks.values());
+    const anySolo = allTracks.some((t) => t.solo);
+    const hasAnyDrumClip = allTracks.some(
+      (t) => this.isDrumTrack(t) && (t.midiNotes?.length ?? 0) > 0,
+    );
+    if (hasAnyDrumClip) {
+      for (const tr of allTracks) {
+        if (!this.isDrumTrack(tr) || !tr.midiNotes || tr.midiNotes.length === 0) continue;
+        if (tr.muted || (anySolo && !tr.solo)) continue;
+        let maxEndBeat = barBeats;
+        for (const n of tr.midiNotes) {
+          const end = n.startBeat + n.durationBeats;
+          if (end > maxEndBeat) maxEndBeat = end;
+        }
+        const loopLengthBeats = Math.ceil(maxEndBeat / barBeats) * barBeats;
+        const beatInLoop = ((this.positionBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
+        const stepEndBeat = beatInLoop + stepBeatLen;
+        for (const n of tr.midiNotes) {
+          if (n.startBeat >= beatInLoop && n.startBeat < stepEndBeat) {
+            const offsetSec = (n.startBeat - beatInLoop) * beatSec;
+            const vol = Math.min(2, Math.max(0, tr.volume * n.velocity));
+            if (vol > 0) {
+              this.triggerDrumMidiNote(n.pitch, when + offsetSec, {
+                audible: true,
+                volume: vol,
+                pan: tr.pan,
+              });
+            }
+          }
+        }
+      }
+    } else {
+      // Synthesized fallback groove synced to beatsPerBar: kick on beats, snare on backbeats, hat on 8th notes
+      if (step % 4 === 0) this.triggerKick(when);
+      if (step % 8 === 4) this.triggerSnare(when);
+      if (step % 2 === 0) this.triggerHat(when);
+    }
+
     const synthPresetTracks = this.resolveAudibleSynthTracks();
     const chordFallbackTracks = synthPresetTracks.filter((tr) => !tr.midiNotes || tr.midiNotes.length === 0);
 
     // 1. Schedule actual stored MIDI clip notes (pitch, velocity, startBeat, durationBeats)
     for (const tr of synthPresetTracks) {
       if (!tr.midiNotes || tr.midiNotes.length === 0) continue;
-      let maxEndBeat = this.beatsPerBar;
+      let maxEndBeat = barBeats;
       for (const n of tr.midiNotes) {
         const end = n.startBeat + n.durationBeats;
         if (end > maxEndBeat) maxEndBeat = end;
       }
-      const barBeats = Math.max(1, this.beatsPerBar);
       const loopLengthBeats = Math.ceil(maxEndBeat / barBeats) * barBeats;
       const beatInLoop = ((this.positionBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
       const stepEndBeat = beatInLoop + stepBeatLen;
@@ -773,6 +810,51 @@ export class BrowserAudioEngine {
     }
   }
 
+  private isDrumTrack(tr: TrackControlState): boolean {
+    const pid = (tr.pluginId ?? '').toLowerCase();
+    const role = (tr.role ?? '').toLowerCase();
+    return (
+      pid.includes('drum') ||
+      role.includes('kick') ||
+      role.includes('snare') ||
+      role.includes('hat') ||
+      role.includes('clap') ||
+      role.includes('cymbal') ||
+      role.includes('tom')
+    );
+  }
+
+  private triggerDrumMidiNote(
+    pitch: number,
+    when: number,
+    mix: { audible: boolean; volume: number; pan: number },
+  ): void {
+    if (pitch === 35 || pitch === 36) {
+      this.triggerKick(when, mix);
+    } else if (pitch === 37 || pitch === 38 || pitch === 39 || pitch === 40) {
+      this.triggerSnare(when, mix);
+    } else if (pitch === 42 || pitch === 44 || pitch === 46) {
+      this.triggerHat(when, mix);
+    } else if (
+      pitch === 41 ||
+      pitch === 43 ||
+      pitch === 45 ||
+      pitch === 47 ||
+      pitch === 48 ||
+      pitch === 50
+    ) {
+      const tomFreqMap: Record<number, number> = {
+        41: 90,
+        43: 105,
+        45: 125,
+        47: 145,
+        48: 165,
+        50: 190,
+      };
+      this.triggerTom(when, tomFreqMap[pitch] ?? 120, mix);
+    }
+  }
+
   private resolveAudibleSynthTracks(): Array<{
     preset: WebSynthPreset;
     volume: number;
@@ -781,11 +863,11 @@ export class BrowserAudioEngine {
     const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
     const out: Array<{ preset: WebSynthPreset; volume: number; midiNotes?: NormalizedMidiNote[] }> = [];
     for (const tr of this.tracks.values()) {
-      const pid = (tr.pluginId ?? '').toLowerCase();
-      const role = (tr.role ?? '').toLowerCase();
-      if (pid.includes('drum') || role.includes('kick') || role.includes('snare') || role.includes('hat')) {
+      if (this.isDrumTrack(tr)) {
         continue;
       }
+      const pid = (tr.pluginId ?? '').toLowerCase();
+      const role = (tr.role ?? '').toLowerCase();
       if (!pid && !role && !tr.presetId && !tr.midiNotes?.length) continue;
       if (tr.muted || (anySolo && !tr.solo)) continue;
       const preset = getWebSynthPresetById(tr.presetId) ?? resolveDefaultWebSynthPreset(tr.pluginId, tr.role);
@@ -798,11 +880,14 @@ export class BrowserAudioEngine {
     return out;
   }
 
-  private triggerKick(when: number): void {
+  private triggerKick(
+    when: number,
+    mixOverride?: { audible: boolean; volume: number; pan: number },
+  ): void {
     const ctx = this.ctx;
     const out = this.voiceBus ?? this.masterGain;
     if (!ctx || !out) return;
-    const mix = this.resolveVoiceMix('kick');
+    const mix = mixOverride ?? this.resolveVoiceMix('kick');
     if (!mix.audible) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -821,11 +906,14 @@ export class BrowserAudioEngine {
     osc.stop(when + 0.2);
   }
 
-  private triggerSnare(when: number): void {
+  private triggerSnare(
+    when: number,
+    mixOverride?: { audible: boolean; volume: number; pan: number },
+  ): void {
     const ctx = this.ctx;
     const out = this.voiceBus ?? this.masterGain;
     if (!ctx || !out || !this.noiseBuffer) return;
-    const mix = this.resolveVoiceMix('snare');
+    const mix = mixOverride ?? this.resolveVoiceMix('snare');
     if (!mix.audible) return;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -847,11 +935,14 @@ export class BrowserAudioEngine {
     src.stop(when + 0.14);
   }
 
-  private triggerHat(when: number): void {
+  private triggerHat(
+    when: number,
+    mixOverride?: { audible: boolean; volume: number; pan: number },
+  ): void {
     const ctx = this.ctx;
     const out = this.voiceBus ?? this.masterGain;
     if (!ctx || !out || !this.noiseBuffer) return;
-    const mix = this.resolveVoiceMix('hat');
+    const mix = mixOverride ?? this.resolveVoiceMix('hat');
     if (!mix.audible) return;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -871,6 +962,32 @@ export class BrowserAudioEngine {
     ]);
     src.start(when);
     src.stop(when + 0.05);
+  }
+
+  private triggerTom(
+    when: number,
+    baseFreqHz: number,
+    mix: { audible: boolean; volume: number; pan: number },
+  ): void {
+    const ctx = this.ctx;
+    const out = this.voiceBus ?? this.masterGain;
+    if (!ctx || !out || !mix.audible) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const startFreq = Math.max(60, Math.min(260, baseFreqHz));
+    osc.frequency.setValueAtTime(startFreq, when);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(45, startFreq * 0.55), when + 0.14);
+    gain.gain.setValueAtTime(Math.max(0.001, 0.65 * mix.volume), when);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + 0.2);
+    osc.connect(gain);
+    const outNodes = this.connectVoiceOut(ctx, gain, out, mix.pan);
+    this.trackSource(osc as unknown as ActiveAudioSource, [
+      gain as unknown as ActiveAudioSource,
+      ...outNodes,
+    ]);
+    osc.start(when);
+    osc.stop(when + 0.22);
   }
 
   public getLevels(): StereoLevels {

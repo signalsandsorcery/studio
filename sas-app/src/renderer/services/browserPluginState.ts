@@ -289,6 +289,9 @@ export class BrowserPluginStateStore {
       ...(typeof patch.pan === 'number' && Number.isFinite(patch.pan) ? { pan: Math.max(-1, Math.min(1, patch.pan)) } : {}),
       ...(mutedVal !== undefined ? { muted: mutedVal } : {}),
       ...(soloedVal !== undefined ? { soloed: soloedVal } : {}),
+      ...(patch.meta && typeof patch.meta === 'object'
+        ? { meta: { ...(cur.meta ?? {}), ...(patch.meta as Record<string, unknown>) } }
+        : {}),
       updatedAt: new Date().toISOString(),
     };
     this.tracks[idx] = next;
