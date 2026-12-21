@@ -12,6 +12,7 @@ import React, { Component, useState, useEffect, useCallback, type ErrorInfo, typ
 import { AccordionSection } from './AccordionSection';
 import { RecordingPreviewNotice } from './RecordingPreviewNotice';
 import { BrowserWebSynthPresetPicker } from './BrowserWebSynthPresetPicker';
+import { BrowserSamplePackStatusBadge } from './BrowserSamplePackStatusBadge';
 import type {
   GeneratorPlugin,
   PluginHost,
@@ -351,6 +352,9 @@ export function PluginAccordionSection({
         activeSceneId={activeSceneId}
         isExpanded={isExpanded}
       />
+      {plugin.id === '@signalsandsorcery/drum-generator' && isExpanded && (
+        <BrowserSamplePackStatusBadge packId="sas-drum-pack" className="mx-2 mb-2" />
+      )}
       {footer}
     </AccordionSection>
   );

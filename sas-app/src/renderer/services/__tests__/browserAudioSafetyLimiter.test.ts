@@ -32,7 +32,12 @@ function makeMockAudioContext(withCompressor: boolean) {
       const names = ['voiceBus', 'masterGain', 'masterOutTap'];
       return {
         ...makeNode(names[gainCount - 1] ?? `gain-${gainCount}`),
-        gain: { value: 1, setValueAtTime: jest.fn() },
+        gain: {
+          value: 1,
+          setValueAtTime: jest.fn(),
+          linearRampToValueAtTime: jest.fn(),
+          exponentialRampToValueAtTime: jest.fn(),
+        },
       };
     }),
     createStereoPanner: jest.fn(() => ({
@@ -43,8 +48,39 @@ function makeMockAudioContext(withCompressor: boolean) {
     createAnalyser: jest.fn(() => ({
       ...makeNode('analyser'),
       fftSize: 256,
-      getFloatTimeDomainData: jest.fn(),
+      getFloatTimeDomainData: jest.fn((buf: Float32Array) => {
+        for (let i = 0; i < buf.length; i += 1) {
+          buf[i] = 0.72 * Math.sin(i * 0.25);
+        }
+      }),
     })),
+    createOscillator: jest.fn(() => ({
+      ...makeNode('osc'),
+      type: 'sine',
+      frequency: { value: 440, setValueAtTime: jest.fn(), exponentialRampToValueAtTime: jest.fn() },
+      start: jest.fn(),
+      stop: jest.fn(),
+      onended: null,
+    })),
+    createBufferSource: jest.fn(() => ({
+      ...makeNode('bufSrc'),
+      buffer: null,
+      start: jest.fn(),
+      stop: jest.fn(),
+      onended: null,
+    })),
+    createBiquadFilter: jest.fn(() => ({
+      ...makeNode('filter'),
+      type: 'lowpass',
+      Q: { value: 1, setValueAtTime: jest.fn() },
+      frequency: {
+        value: 1000,
+        setValueAtTime: jest.fn(),
+        linearRampToValueAtTime: jest.fn(),
+        exponentialRampToValueAtTime: jest.fn(),
+      },
+    })),
+    resume: jest.fn(async () => {}),
     createBuffer: jest.fn((_c: number, len: number) => ({
       getChannelData: () => new Float32Array(len),
     })),
@@ -105,6 +141,34 @@ describe('BrowserAudioEngine master safety DynamicsCompressorNode limiter', () =
     expect(mock.connections).toContainEqual({ from: 'masterGain', to: 'masterOutTap' });
     expect(mock.connections).toContainEqual({ from: 'masterOutTap', to: 'destination' });
 
+    engine.reset();
+  });
+
+  it('4-track simultaneous playback (Drums + Bass + Synth + Pad) produces finite bounded levels and silences on stop', async () => {
+    const mock = makeMockAudioContext(true);
+    const engine = new BrowserAudioEngine(() => mock.ctx);
+    engine.syncTracks([
+      { id: 't-drum', pluginId: '@signalsandsorcery/drum-generator', role: 'kick', volume: 0.85, pan: 0 },
+      { id: 't-bass', pluginId: '@signalsandsorcery/bass-generator', role: 'bass', volume: 0.85, pan: 0 },
+      { id: 't-synth', pluginId: '@signalsandsorcery/synth-generator', role: 'lead', volume: 0.85, pan: 0 },
+      { id: 't-pad', pluginId: '@signalsandsorcery/pad-generator', role: 'pad', volume: 0.85, pan: 0 },
+    ]);
+    engine.setChordProgression(['C:maj', 'A:min', 'F:maj', 'G:maj']);
+
+    await engine.play();
+    const lv = engine.getLevels();
+    expect(Number.isFinite(lv.left)).toBe(true);
+    expect(Number.isFinite(lv.right)).toBe(true);
+    expect(Number.isFinite(lv.leftDb)).toBe(true);
+    expect(lv.left).toBeGreaterThan(0);
+    expect(lv.peakLeft).toBeLessThanOrEqual(1.05);
+    expect(lv.peakRight).toBeLessThanOrEqual(1.05);
+
+    engine.stop();
+    const stopped = engine.getLevels();
+    expect(stopped.active).toBe(false);
+    expect(stopped.peakLeft).toBe(0);
+    expect(stopped.peakRight).toBe(0);
     engine.reset();
   });
 });

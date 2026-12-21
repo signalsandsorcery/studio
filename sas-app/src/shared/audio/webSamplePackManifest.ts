@@ -222,3 +222,67 @@ export function buildGcsSmallPackBaseUrl(packId: string, version?: string): stri
   }
   return `${base}/${encodeURIComponent(packId)}/${WEB_SAMPLE_PACK_VARIANT}`;
 }
+
+export const DEFAULT_WEB_PACKS_INDEX_URL = `${PACK_BASE_URL.replace(/\/+$/, '')}/web-packs-index.json`;
+
+export interface FetchWebSamplePackIndexOptions {
+  fetcher?: (url: string) => Promise<Response>;
+  maxBytes?: number;
+}
+
+/**
+ * Fetch and validate the remote web sample-pack index JSON (`WebSamplePackManifest[]`
+ * or `{ packs: WebSamplePackManifest[] }`). Rejects unsafe URLs and invalid entries,
+ * and returns `[]` gracefully on offline/404/invalid JSON.
+ */
+export async function fetchWebSamplePackIndex(
+  indexUrl?: string,
+  options?: FetchWebSamplePackIndexOptions,
+): Promise<WebSamplePackManifest[]> {
+  const url = indexUrl ?? DEFAULT_WEB_PACKS_INDEX_URL;
+  if (!isAllowedBaseUrl(url)) {
+    return [];
+  }
+
+  const doFetch = options?.fetcher ?? (typeof fetch === 'function' ? fetch : undefined);
+  if (!doFetch) {
+    return [];
+  }
+
+  let res: Response;
+  try {
+    res = await doFetch(url);
+  } catch {
+    return [];
+  }
+
+  if (!res || !res.ok || typeof res.json !== 'function') {
+    return [];
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = await res.json();
+  } catch {
+    return [];
+  }
+
+  const candidates = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { packs?: unknown }).packs)
+      ? (parsed as { packs: unknown[] }).packs
+      : null;
+
+  if (!candidates) {
+    return [];
+  }
+
+  const valid: WebSamplePackManifest[] = [];
+  for (const entry of candidates) {
+    const validated = validateWebSamplePackManifest(entry, { maxBytes: options?.maxBytes });
+    if (validated.ok) {
+      valid.push(validated.manifest);
+    }
+  }
+  return valid;
+}
