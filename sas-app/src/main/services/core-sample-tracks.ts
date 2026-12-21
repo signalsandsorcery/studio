@@ -52,13 +52,15 @@ import { isScratchSampleId, keepInScratch, runWithFitScratch, type FitScratchSco
 import { getCoreProjectSample, importIntoCoreProject, isCoreProjectSampleId, projectSampleFilePath, projectSampleInfo, projectSampleTempoOf, type CoreProjectSample } from './core-project-samples';
 
 const OWNER_KEY = META_REGISTRY.track.owner;
+import { AUDIO_FILE_EXTENSIONS } from '../../shared/utils/audio-extensions';
+
 const SAMPLE_KEY = META_REGISTRY.track.sample;
 /** The legacy sample track's default fader (sample_tracks.volume 0.75, a slider value). */
 const DEFAULT_SAMPLE_SLIDER = 0.75;
 /** A meta value is at most 1 KiB (core-meta.ts): a long file name is cut. */
 const FILENAME_MAX = 240;
 /** The formats the legacy writeAudioClip takes (the core's decoder reads them all, ADR 0007). */
-const AUDIO_FORMATS: readonly string[] = ['.wav', '.aiff', '.aif', '.mp3', '.flac', '.ogg'];
+const AUDIO_FORMATS: readonly string[] = AUDIO_FILE_EXTENSIONS;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);

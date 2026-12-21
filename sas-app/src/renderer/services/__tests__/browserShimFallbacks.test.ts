@@ -152,3 +152,40 @@ test('auth, engine, projectBinding, and setup fallback extensions exist and are 
   });
   assert.equal((await fb.setupExtensions.openSoundSettings()).opened, false);
 });
+
+test('system.getTransportState guards 0 bpm / 0 beatsPerBar and distinguishes stopped vs paused vs playing', async () => {
+  let state = { playing: false, bpm: 0, positionBeats: 0, beatsPerBar: 0 };
+  const fb = createBrowserShimFallbacks({
+    getAuthToken: async () => null,
+    getTransportState: () => state,
+    getActiveProjectId: () => null,
+  });
+
+  // Stopped at 0 with invalid 0 bpm / 0 beatsPerBar
+  const stopped = await fb.namespaces.system.getTransportState();
+  assert.equal(stopped.success, true);
+  assert.equal(stopped.bpm, 120);
+  assert.equal(stopped.beatsPerBar, 4);
+  assert.equal(stopped.position, 0);
+  assert.equal(stopped.isPlaying, false);
+  assert.equal(stopped.isPaused, false);
+  assert.equal(stopped.measures, 1);
+  assert.equal(stopped.currentMeasure, 1);
+
+  // Playing at 120 BPM, 6 beats
+  state = { playing: true, bpm: 120, positionBeats: 6, beatsPerBar: 4 };
+  const playing = await fb.namespaces.system.getTransportState();
+  assert.equal(playing.isPlaying, true);
+  assert.equal(playing.isPaused, false);
+  assert.equal(playing.position, 3);
+  assert.equal(playing.measures, 2);
+
+  // Paused at 6 beats
+  state = { playing: false, bpm: 120, positionBeats: 6, beatsPerBar: 4 };
+  const paused = await fb.namespaces.system.getTransportState();
+  assert.equal(paused.isPlaying, false);
+  assert.equal(paused.isPaused, true);
+
+  // Dialog shape
+  assert.deepEqual(await fb.namespaces.dialog.showMessageBox(), { success: true, response: 0 });
+});

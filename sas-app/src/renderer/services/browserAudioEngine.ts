@@ -6,7 +6,12 @@
 import type { BrowserMasterFxStore } from './browserMasterFx';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
 import { scheduleChordPad, parseChordSymbolToMidi } from './browserChordPadSynth';
-import { scheduleMetronomeClick } from './browserMetronome';
+import {
+  readMetronomePreference,
+  scheduleMetronomeClick,
+  toggleMetronomeState,
+  writeMetronomePreference,
+} from './browserMetronome';
 import { playWebSynthChord, playWebSynthNote } from './browserPolySynth';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
@@ -138,7 +143,7 @@ export class BrowserAudioEngine {
 
   private playing = false;
   private muted = false;
-  private metronomeEnabled = false;
+  private metronomeEnabled = readMetronomePreference();
   private masterVolume = 0.85;
   private masterPanValue = 0;
   private bpm = 120;
@@ -535,7 +540,14 @@ export class BrowserAudioEngine {
 
   public setMetronomeEnabled(enabled: boolean): { success: boolean; enabled: boolean } {
     this.metronomeEnabled = Boolean(enabled);
+    writeMetronomePreference(this.metronomeEnabled);
     return { success: true, enabled: this.metronomeEnabled };
+  }
+
+  public toggleMetronome(): { success: boolean; enabled: boolean; persisted: boolean } {
+    const { enabled, persisted } = toggleMetronomeState(this.metronomeEnabled);
+    this.metronomeEnabled = enabled;
+    return { success: true, enabled, persisted };
   }
 
   public isMetronomeEnabled(): boolean {
@@ -1159,6 +1171,9 @@ export function getBrowserAudioEngine(): BrowserAudioEngine {
         setMasterPan: (pan: number) => singleton!.setMasterPan(pan),
         getMasterPan: () => singleton!.getMasterPan(),
         setTempo: (bpm: number) => singleton!.setTempo(bpm),
+        setMetronomeEnabled: (enabled: boolean) => singleton!.setMetronomeEnabled(enabled),
+        toggleMetronome: () => singleton!.toggleMetronome(),
+        isMetronomeEnabled: () => singleton!.isMetronomeEnabled(),
         getState: () => singleton!.getState(),
         getLevels: () => singleton!.getLevels(),
       };

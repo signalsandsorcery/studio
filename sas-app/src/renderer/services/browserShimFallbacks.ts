@@ -220,13 +220,34 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
         getHomeDir: async () => '',
         getTransportState: async () => {
           const st = deps.getTransportState();
+          const playing = Boolean(st.playing);
+          const bpm = Number.isFinite(st.bpm) && st.bpm > 0 ? st.bpm : 120;
+          const beatsPerBar =
+            Number.isFinite(st.beatsPerBar) && (st.beatsPerBar ?? 0) > 0
+              ? (st.beatsPerBar as number)
+              : 4;
+          const positionBeats =
+            Number.isFinite(st.positionBeats) && st.positionBeats >= 0 ? st.positionBeats : 0;
+          const position = (positionBeats * 60) / bpm;
+          const measures = Math.max(1, Math.ceil(positionBeats / beatsPerBar));
           return {
-            playing: st.playing,
-            bpm: st.bpm,
-            positionBeats: st.positionBeats,
-            beatsPerBar: st.beatsPerBar ?? 4,
+            success: true,
+            isPlaying: playing,
+            isPaused: !playing && positionBeats > 0,
+            isRecording: false,
+            position,
+            measures,
+            currentMeasure: measures,
+            timestamp: Date.now(),
+            playing,
+            bpm,
+            positionBeats,
+            beatsPerBar,
           };
         },
+      },
+      dialog: {
+        showMessageBox: async () => ({ success: true, response: 0 }),
       },
       analytics: {
         wizardStarted: async (payload?: unknown) => recordAnalytics('wizardStarted', payload),

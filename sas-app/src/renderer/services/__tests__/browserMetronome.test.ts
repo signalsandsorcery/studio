@@ -1,9 +1,13 @@
-import { describe, it, expect, jest, afterEach } from '@jest/globals';
+import { describe, it, expect, jest, afterEach, beforeEach } from '@jest/globals';
 import {
   METRONOME_BEAT_HZ,
   METRONOME_CLICK_DURATION_SEC,
   METRONOME_DOWNBEAT_HZ,
+  METRONOME_STORAGE_KEY,
+  readMetronomePreference,
   scheduleMetronomeClick,
+  toggleMetronomeState,
+  writeMetronomePreference,
 } from '../browserMetronome';
 import { BrowserAudioEngine } from '../browserAudioEngine';
 
@@ -131,7 +135,12 @@ function createMockCtx() {
 describe('browserMetronome', () => {
   const engines: BrowserAudioEngine[] = [];
 
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   afterEach(() => {
+    localStorage.clear();
     while (engines.length > 0) {
       engines.pop()?.reset();
     }
@@ -204,5 +213,45 @@ describe('browserMetronome', () => {
     engine.stop();
 
     expect(oscs.some((o) => o.freq === METRONOME_DOWNBEAT_HZ)).toBe(true);
+  });
+
+  it('toggles on/off and persists preference across engine reload', async () => {
+    const { ctx, oscs } = createMockCtx();
+    const first = new BrowserAudioEngine(() => ctx);
+    engines.push(first);
+
+    expect(first.isMetronomeEnabled()).toBe(false);
+    expect(first.toggleMetronome()).toEqual({ success: true, enabled: true, persisted: true });
+    expect(localStorage.getItem(METRONOME_STORAGE_KEY)).toBe('1');
+
+    // Simulate reload with a fresh engine instance reading persisted preference
+    const reloaded = new BrowserAudioEngine(() => ctx);
+    engines.push(reloaded);
+    expect(reloaded.isMetronomeEnabled()).toBe(true);
+
+    // Toggle back off -> persists '0' and produces zero clicks
+    expect(reloaded.toggleMetronome()).toEqual({ success: true, enabled: false, persisted: true });
+    expect(localStorage.getItem(METRONOME_STORAGE_KEY)).toBe('0');
+    reloaded.syncTracks([]);
+    await reloaded.play();
+    reloaded.stop();
+    expect(oscs).toHaveLength(0);
+  });
+
+  it('handles localStorage errors safely without throwing', () => {
+    const throwingStorage = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    expect(readMetronomePreference(throwingStorage)).toBe(false);
+    expect(writeMetronomePreference(true, throwingStorage)).toBe(false);
+    expect(toggleMetronomeState(false, throwingStorage)).toEqual({
+      enabled: true,
+      persisted: false,
+    });
   });
 });

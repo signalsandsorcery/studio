@@ -30,6 +30,57 @@ export const METRONOME_BEAT_HZ = 800;
 export const METRONOME_CLICK_DURATION_SEC = 0.025;
 export const METRONOME_DOWNBEAT_GAIN = 0.35;
 export const METRONOME_BEAT_GAIN = 0.22;
+export const METRONOME_STORAGE_KEY = 'sas-studio-metronome-enabled';
+
+function resolveStorage(
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
+): Pick<Storage, 'getItem' | 'setItem'> | null {
+  if (storage !== undefined) return storage;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Ignore SecurityError in sandboxed contexts.
+  }
+  return null;
+}
+
+export function readMetronomePreference(
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
+): boolean {
+  try {
+    const store = resolveStorage(storage);
+    if (!store) return false;
+    const raw = store.getItem(METRONOME_STORAGE_KEY);
+    return raw === '1' || raw === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeMetronomePreference(
+  enabled: boolean,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
+): boolean {
+  try {
+    const store = resolveStorage(storage);
+    if (!store) return false;
+    store.setItem(METRONOME_STORAGE_KEY, enabled ? '1' : '0');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function toggleMetronomeState(
+  current: boolean,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
+): { enabled: boolean; persisted: boolean } {
+  const next = !current;
+  const persisted = writeMetronomePreference(next, storage);
+  return { enabled: next, persisted };
+}
 
 function clampFinite(value: number | undefined, min: number, max: number, fallback: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;

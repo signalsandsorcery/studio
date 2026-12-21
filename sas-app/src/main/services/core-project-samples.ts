@@ -52,13 +52,15 @@ import { getCurrentCoreProject } from './core-project-state';
 export const PROJECT_SAMPLES_OWNER = 'sas-app';
 /** The data name of the project's imported-sample index (`sas-app/projectSamples`). */
 export const PROJECT_SAMPLES_NAME = 'projectSamples';
+import { AUDIO_FILE_EXTENSIONS } from '../../shared/utils/audio-extensions';
+
 export const PROJECT_SAMPLE_PREFIX = 'core-sample:';
 /** One record is ~250 bytes: 2000 keep the value well under D27's 1 MiB. */
 export const PROJECT_SAMPLES_MAX = 2000;
 /** One import call takes at most this many files (a folder walk stops there and says so). */
 export const IMPORT_FILES_MAX = 256;
 /** The formats the core's decoder reads (ADR 0007), the legacy import's list. */
-export const PROJECT_SAMPLE_FORMATS: readonly string[] = ['.wav', '.aiff', '.aif', '.mp3', '.flac', '.ogg'];
+export const PROJECT_SAMPLE_FORMATS: readonly string[] = AUDIO_FILE_EXTENSIONS;
 const FILENAME_MAX = 240;
 
 export interface CoreProjectSample {
