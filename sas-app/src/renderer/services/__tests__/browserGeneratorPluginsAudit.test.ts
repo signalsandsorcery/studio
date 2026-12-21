@@ -58,11 +58,13 @@ describe('Generator plugins browser-mode invoke safety audit', () => {
     const cleared = store.invoke(pluginIds[0], 'clearMidi', ['t1'], sceneId);
     expect(cleared.handled).toBe(true);
 
-    const shuffled = store.invoke(pluginIds[1], 'shufflePreset', ['t1'], sceneId);
-    expect(shuffled).toEqual({
-      handled: true,
-      result: { presetName: 'Init Saw', presetCategory: 'synth' },
-    });
+    expect(() => store.invoke(pluginIds[1], 'shufflePreset', ['t1'], sceneId)).toThrow('unknown track');
+    const id = store.listAllTracks().find(t => t.pluginId === pluginIds[1])!.id;
+    const shuffled = store.invoke(pluginIds[1], 'shufflePreset', [id], sceneId);
+    expect(shuffled.result).toEqual({ presetName: expect.any(String), presetCategory: 'pad' });
+    const changed = store.getTrackInfo(pluginIds[1], id, sceneId)?.meta?.presetId;
+    expect(changed).toBeTruthy();
+    expect(new BrowserPluginStateStore().getTrackInfo(pluginIds[1], id, sceneId)?.meta?.presetId).toBe(changed);
 
     const cat = store.invoke(pluginIds[1], 'classifyPresetCategory', ['warm pad'], sceneId);
     expect(cat).toEqual({ handled: true, result: 'synth' });

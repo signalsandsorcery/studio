@@ -1522,6 +1522,9 @@ function createBrowserElectronAPI() {
               method === 'deleteTrack' ||
               method === 'updateTrack' ||
               method === 'setTrackMix' ||
+              method === 'shufflePreset' ||
+              method === 'setTrackInstrumentSampler' ||
+              method === 'setTrackDrumKit' ||
               method === 'setTrackRole'
             ) {
               audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
@@ -1554,7 +1557,8 @@ function createBrowserElectronAPI() {
         if (method === 'listAudioFiles') {
           if (pluginId?.includes('drum-generator') && args?.[0] === 'opfs://browser-packs') {
             // The desktop kit resolver discovers roles by parent folder.
-            return ['kick', 'snare', 'hat', 'tom'].map(role => `web-synth://drums/${role}/${role}.wav`);
+            return ['kick', 'snare', 'hat', 'tom'].flatMap(role =>
+              ['', '-deep', '-bright'].map(tone => 'web-synth://drums/' + role + '/' + role + tone + '.wav'));
           }
           return listBrowserAudioFiles(args?.[0], args?.[1], {
             getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),

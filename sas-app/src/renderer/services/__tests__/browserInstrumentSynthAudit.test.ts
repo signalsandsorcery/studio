@@ -58,7 +58,7 @@ describe('Browser mode instrument & synth pluginHost audit', () => {
     instHost._setActiveSceneId('scene-1');
     const scan = await instHost.scanInstrumentLibrary('opfs://browser-packs');
     expect(scan.root).toBe('opfs://browser-packs');
-    expect(scan.flat.map(f => f.categoryId)).toEqual(['flute', 'keys']);
+    expect(scan.flat.map(f => f.categoryId)).toEqual(['flute', 'flute', 'keys', 'keys']);
     expect(scan.folders).toHaveLength(0);
     expect(await instHost.getPluginTracks()).toEqual([]);
     const track = store.addTrack('@signalsandsorcery/instrument-generator', {}, 'scene-1');
@@ -74,9 +74,11 @@ describe('Browser mode instrument & synth pluginHost audit', () => {
     expect(await synthHost.invoke('getPluginPresets')).toEqual([]);
     expect(await synthHost.invoke('getAvailableInstruments')).toEqual([]);
     expect(await synthHost.invoke('getTrackPlugins', 'trk-1')).toEqual([]);
-    expect(await synthHost.invoke('shufflePreset')).toEqual({
-      presetName: 'Init Saw',
-      presetCategory: 'synth',
-    });
+    const synth = store.addTrack('@signalsandsorcery/synth-generator', {}, 'scene-1');
+    const first = await synthHost.shufflePreset(synth.id);
+    const second = await synthHost.shufflePreset(synth.id, [first.presetName]);
+    expect(second.presetName).not.toBe(first.presetName);
+    expect(second.presetCategory).toBe('lead');
+    expect(store.getTrackInfo('@signalsandsorcery/instrument-generator', track.id, 'scene-1')?.meta?.presetId).toBe('lead-soft-sine');
   });
 });

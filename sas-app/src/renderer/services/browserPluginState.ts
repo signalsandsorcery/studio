@@ -1,4 +1,4 @@
-import { resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
+import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { browserStorageKey } from './browserClerkLoader';
 /**
  * In-memory + localStorage-backed plugin host state for Web Lab browser mode.
@@ -646,8 +646,31 @@ export class BrowserPluginStateStore {
         const trackId = typeof args[0] === 'string' ? args[0] : '';
         return { handled: true, result: this.delete(pluginId, `track:${trackId}:midi`, activeSceneId) };
       }
-      case 'shufflePreset':
-        return { handled: true, result: { presetName: 'Init Saw', presetCategory: 'synth' } };
+      case 'shufflePreset': {
+        const track = this.getTrackInfo(pluginId, String(args[0]), activeSceneId);
+        if (!track) throw new Error('Cannot shuffle an unknown track');
+        const fallback = resolveDefaultWebSynthPreset(pluginId, track.role);
+        const current = getWebSynthPresetById(String(track.meta?.presetId ?? '')) ?? fallback;
+        // The shared SDK owns the history and retries on category exhaustion.
+        const excluded = new Set(Array.isArray(args[1]) ? args[1] : []);
+        const choices = getWebSynthPresets(fallback.category)
+          .filter(p => p.id !== current.id && !excluded.has(p.name));
+        if (!choices.length) throw new Error('No presets available in category "' + fallback.category + '"');
+        const next = choices[Math.floor(Math.random() * choices.length)];
+        this.updateTrack(pluginId, track.id, { meta: { presetId: next.id } }, activeSceneId);
+        return { handled: true, result: { presetName: next.name, presetCategory: next.category } };
+      }
+      case 'setTrackDrumKit': {
+        const path = (args[1] as {samplePath?: unknown} | undefined)?.samplePath;
+        const hit = typeof path === 'string' && /^web-synth:\/\/drums\/(kick|snare|hat|tom)\/\1(-deep|-bright)?\.wav$/.exec(path);
+        if (hit && pluginId === '@signalsandsorcery/drum-generator') {
+          this.updateTrack(pluginId, String(args[0]), {
+            meta: { presetId: 'web-drum-kit' + (hit[2] ?? ''), samplePath: path },
+          }, activeSceneId);
+          return { handled: true, result: { success: true } };
+        }
+        return { handled: false, result: undefined };
+      }
       case 'classifyPresetCategory':
         return { handled: true, result: 'synth' };
       case 'scanInstrumentLibrary': {
@@ -664,7 +687,9 @@ export class BrowserPluginStateStore {
           // Virtual zones select Web Audio voices. No sample download or native sampler is involved.
           return { handled: true, result: { root: safeRoot, version: 'web-synth-1', folders: [], flat: [
             { categoryId: 'flute', filename: 'lead-soft-sine.wav', prompt: 'Flute (Web synth)' },
-            { categoryId: 'keys', filename: 'electric-piano.wav', prompt: 'Electric piano (Web synth)' },
+            { categoryId: 'flute', filename: 'keys-glass-fm.wav', prompt: 'Glass flute (Web synth)' },
+            { categoryId: 'keys', filename: 'keys-warm-ep.wav', prompt: 'Electric piano (Web synth)' },
+            { categoryId: 'keys', filename: 'keys-lofi-rhodes.wav', prompt: 'Lo-fi Rhodes (Web synth)' },
           ] } };
         }
         return { handled: true, result: { root: safeRoot, version: '', flat: [], folders: [] } };
@@ -674,8 +699,8 @@ export class BrowserPluginStateStore {
         const path = instrument?.zones?.[0]?.samplePath;
         if (pluginId === '@signalsandsorcery/instrument-generator' && typeof args[0] === 'string' &&
             typeof path === 'string' && path) {
-          const presetId = path.endsWith('/lead-soft-sine.wav') ? 'lead-soft-sine'
-            : resolveDefaultWebSynthPreset(pluginId).id;
+          const presetId = getWebSynthPresetById(path.split('/').pop()?.replace(/\.wav$/, ''))?.id
+            ?? resolveDefaultWebSynthPreset(pluginId).id;
           this.updateTrack(pluginId, args[0], { meta: { presetId } }, activeSceneId);
         }
         return { handled: true, result: { success: true } };

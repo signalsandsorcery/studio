@@ -13,7 +13,7 @@ interface ClerkConfigResponse {
 interface ClerkInstance {
   user?: { id: string } | null;
   addListener?: (callback: () => void) => () => void;
-  load: () => Promise<void>;
+  load: (options?: Record<string, unknown>) => Promise<void>;
   session?: {
     getToken: () => Promise<string | null>;
   } | null;
@@ -156,11 +156,30 @@ export function initBrowserClerk(bootstrap = false): Promise<void> {
       await loadScript(scriptUrl, publishableKey, cfg?.clerk?.integrity);
       const clerk = window.Clerk;
       if (!clerk) return;
-      await clerk.load();
+      await clerk.load({
+        appearance: {
+          variables: {
+            colorBackground: '#0C1016',
+            colorInputBackground: '#121822',
+            colorInputText: '#F7FFFB',
+            colorText: '#F7FFFB',
+            colorTextSecondary: '#AAB8C7',
+            colorPrimary: '#6AF2C5',
+            colorTextOnPrimaryBackground: '#050608',
+            colorDanger: '#FF5C7A',
+            colorNeutral: '#F7FFFB',
+          },
+          elements: {
+            cardBox: { border: '1px solid #1F2A3A' },
+            footer: { background: '#121822' },
+          },
+        },
+      });
       if (bootstrap) account = clerk.user?.id ?? null;
       if (identityChanged(clerk)) return;
       clerk.addListener?.(() => { identityChanged(clerk); });
       window.addEventListener('pageshow', () => { identityChanged(clerk); });
+      window.addEventListener('focus', () => { identityChanged(clerk); });
 
       // W375: Restore hash-preserving return URL after Clerk redirect if present
       const savedReturn = consumeReturnTo();
@@ -181,16 +200,32 @@ export function initBrowserClerk(bootstrap = false): Promise<void> {
           return null;
         }
       };
+      let pendingCheck: number | undefined;
       window.__SAS_CLERK_OPEN_SIGN_IN__ = () => {
+        if (identityChanged(clerk)) return;
+        // A Clerk notification can arrive before its user property is ready.
+        // Observe only the SDK's in-memory identity and keep the same account
+        // isolation boundary as the normal listener. Never poll for tokens.
+        window.clearInterval(pendingCheck);
+        const deadline = Date.now() + 5 * 60_000;
+        pendingCheck = window.setInterval(() => {
+          if (identityChanged(clerk) || Date.now() >= deadline) window.clearInterval(pendingCheck);
+        }, 500);
         const returnUrl = window.location.href;
         saveReturnTo(returnUrl);
+        // A redirect to the current hash route only changes the fragment.
+        // Force a fresh document so Clerk hydrates the new session before
+        // Studio reads account-scoped storage. consumeReturnTo restores it.
+        const destination = new URL('/studio/', window.location.origin);
+        destination.searchParams.set('studio_signin', 'complete');
+        const redirect = destination.href;
         try {
           clerk.openSignIn({
-            redirectUrl: returnUrl,
-            afterSignInUrl: returnUrl,
-            afterSignUpUrl: returnUrl,
-            fallbackRedirectUrl: returnUrl,
-            forceRedirectUrl: returnUrl,
+            redirectUrl: redirect,
+            afterSignInUrl: redirect,
+            afterSignUpUrl: redirect,
+            fallbackRedirectUrl: redirect,
+            forceRedirectUrl: redirect,
           });
         } catch {
           window.open(`/sign-in?redirect_url=${encodeURIComponent(returnUrl)}`, '_blank', 'noopener,noreferrer');

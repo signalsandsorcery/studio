@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk, PayloadAction } from '@reduxjs/toolkit';
 import { LLMProvider } from '../../services/llm/types';
 import { getMe, startLogin, logout, GatewayUser } from '../../services/api/gateway-client';
+import { isBrowserShimActive } from '../../services/browserModeAuth';
 import type { ProfileFetchFailureCategory } from '../../../shared/types/gateway-client.types';
 
 type TierLevel = 'none' | 'basic';
@@ -143,7 +144,7 @@ export const clearAllCredentials = createAsyncThunk(
 // Clerk OAuth login flow
 export const loginWithClerk = createAsyncThunk(
   'auth/loginWithClerk',
-  async (_, { rejectWithValue }) => {
+  async (_, { dispatch, rejectWithValue }) => {
     try {
       console.log('[Auth] Starting OAuth login flow...');
 
@@ -152,6 +153,13 @@ export const loginWithClerk = createAsyncThunk(
       console.log('[Auth] OAuth result:', loginResult.success ? 'SUCCESS' : 'FAILED');
 
       if (!loginResult.success) {
+        // In Web Studio Clerk owns the in-page dialog. There is no separate
+        // browser callback to wait for, and dismissing it must allow a retry.
+        if (loginResult.code === 'AUTH_PENDING' && typeof window !== 'undefined' &&
+            isBrowserShimActive(window.electronAPI)) {
+          dispatch(authSlice.actions.webLoginOpened());
+          return rejectWithValue(LOGIN_SUPERSEDED);
+        }
         // S-610: a newer Sign in replaced this attempt, the user cancelled, or browser modal is still open (pending): not a failure to show.
         if (
           loginResult.code === 'AUTH_SUPERSEDED' ||
@@ -248,6 +256,9 @@ const authSlice = createSlice({
     },
     clearLoginError: (state) => {
       state.loginError = null;
+    },
+    webLoginOpened: (state) => {
+      state.isAuthenticating = false;
     },
     cancelLogin: (state) => {
       state.isAuthenticating = false;

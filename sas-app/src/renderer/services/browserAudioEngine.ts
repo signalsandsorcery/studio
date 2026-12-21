@@ -931,6 +931,11 @@ export class BrowserAudioEngine {
     return out;
   }
 
+  private drumTuning(trackId?: string): number {
+    const id = trackId && this.tracks.get(trackId)?.presetId;
+    return id === 'web-drum-kit-deep' ? 0.72 : id === 'web-drum-kit-bright' ? 1.35 : 1;
+  }
+
   private triggerKick(
     when: number,
     mixOverride?: { audible: boolean; volume: number; pan: number; trackId?: string },
@@ -944,8 +949,9 @@ export class BrowserAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, when);
-    osc.frequency.exponentialRampToValueAtTime(42, when + 0.12);
+    const tuning = this.drumTuning(mixOverride?.trackId);
+    osc.frequency.setValueAtTime(140 * tuning, when);
+    osc.frequency.exponentialRampToValueAtTime(42 * tuning, when + 0.12);
     gain.gain.setValueAtTime(Math.max(0.001, 0.9 * mix.volume), when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.18);
     osc.connect(gain);
@@ -972,7 +978,7 @@ export class BrowserAudioEngine {
     src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(1800, when);
+    filter.frequency.setValueAtTime(1800 * this.drumTuning(mixOverride?.trackId), when);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(Math.max(0.001, 0.45 * mix.volume), when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
@@ -1002,7 +1008,7 @@ export class BrowserAudioEngine {
     src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
-    filter.frequency.setValueAtTime(7500, when);
+    filter.frequency.setValueAtTime(7500 * this.drumTuning(mixOverride?.trackId), when);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(Math.max(0.001, 0.18 * mix.volume), when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
@@ -1030,7 +1036,7 @@ export class BrowserAudioEngine {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    const startFreq = Math.max(60, Math.min(260, baseFreqHz));
+    const startFreq = Math.max(60, Math.min(260, baseFreqHz * this.drumTuning(mix.trackId)));
     osc.frequency.setValueAtTime(startFreq, when);
     osc.frequency.exponentialRampToValueAtTime(Math.max(45, startFreq * 0.55), when + 0.14);
     gain.gain.setValueAtTime(Math.max(0.001, 0.65 * mix.volume), when);

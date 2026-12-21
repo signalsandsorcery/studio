@@ -25,11 +25,21 @@ type Workspace = {
 
 // Opt in explicitly. The live test writes a disposable project and uses
 // the dedicated test account's generation quota. Never run against other hosts.
-async function signIn(page: Page, url: string) {
+async function signIn(page: Page, url: string, checkDialog = false) {
   const origin = 'https://signalsandsorceryapi.com';
   if (new URL(url).origin !== origin) throw new Error('Unexpected Studio origin');
   const {SAS_E2E_EMAIL: email, SAS_E2E_PASSWORD: password} = process.env;
   if (!email || !password) throw new Error('Missing Studio E2E login');
+  if (process.env.WEB_STUDIO_LOCAL_BUNDLE === '1') {
+    // Exercise the built candidate before publishing it. Only static app
+    // files are served locally. Clerk, projects and Gemini use real requests.
+    await page.route(url => url.origin === 'https://signalsandsorceryapi.com' &&
+      (url.pathname === '/studio' || url.pathname.startsWith('/studio/')), route => {
+      const path = new URL(route.request().url()).pathname.slice('/studio/'.length);
+      if (path && !/^assets\/[\w.-]+\.(js|css)$/.test(path)) return route.continue();
+      return route.fulfill({path: resolve('dist/browser', path || 'index.html')});
+    });
+  }
   await page.goto(url, {waitUntil: 'domcontentloaded'});
   const gate = page.getByTestId('signup-gate-modal');
   if (await gate.waitFor({timeout: 6000}).then(() => true).catch(() => false)) {
@@ -40,6 +50,13 @@ async function signIn(page: Page, url: string) {
   const field = page.locator('input[name=identifier],input[type=email]').first();
   const secret = page.locator('input[type=password]').first();
   await field.waitFor();
+  if (checkDialog) {
+    // Clerk derives surface shades from the supplied palette.
+    const surface = await page.locator('.cl-card').first().evaluate(card => getComputedStyle(card).backgroundColor);
+    expect(surface).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+    expect(Math.max(...surface.match(/\d+/g)!.map(Number))).toBeLessThan(50);
+    await expect(page.getByText('Waiting for browser login...')).toHaveCount(0);
+  }
   if (new URL(page.url()).origin !== origin) throw new Error('Unexpected sign-in origin');
   await field.fill(email);
   if (!await secret.isVisible()) await field.press('Enter');
@@ -61,16 +78,6 @@ test('new Web project plays every generated MIDI track alone and in all combinat
   const page = await webContext.newPage();
   const signedIn = process.env.WEB_STUDIO_LIVE_MIDI === '1';
   if (signedIn) {
-    if (process.env.WEB_STUDIO_LOCAL_BUNDLE === '1') {
-      // Exercise the built candidate before publishing it. Only static app
-      // files are served locally. Clerk, projects and Gemini use real requests.
-      await page.route(url => url.origin === 'https://signalsandsorceryapi.com' &&
-        (url.pathname === '/studio' || url.pathname.startsWith('/studio/')), route => {
-        const path = new URL(route.request().url()).pathname.slice('/studio/'.length);
-        if (path && !/^assets\/[\w.-]+\.(js|css)$/.test(path)) return route.continue();
-        return route.fulfill({path: resolve('dist/browser', path || 'index.html')});
-      });
-    }
     await signIn(page, webLabUrl);
   }
   const calls: number[] = [];
@@ -144,6 +151,18 @@ test('new Web project plays every generated MIDI track alone and in all combinat
           rows.every(t => t.notes?.length > 0 && !!t.voice);
       }, {timeout: signedIn ? 180000 : 15000, message: panel + ' must persist MIDI and a playable voice'}).toBe(true);
       if (signedIn) expect(calls.slice(before)).toContain(200);
+      // Shuffle the sound with the actual shared TrackRow control. A split
+      // generator can have multiple voices, so verify the complete MIDI set.
+      const generated = await readTracks();
+      const rows = generated.filter(t => t.plugin === '@signalsandsorcery/' + plugin + '-generator');
+      const buttons = section.getByTestId('sdk-shuffle-button');
+      await expect(buttons.first()).toBeEnabled({ timeout: 5000 });
+      await buttons.first().click();
+      await expect.poll(async () => (await readTracks()).some(t =>
+        rows.some(old => t.id === old.id && t.voice && t.voice !== old.voice)
+      ), { timeout: 5000, message: panel + ' Shuffle must change a voice' }).toBe(true);
+      expect((await readTracks()).map(({id,notes}) => ({id,notes})))
+        .toEqual(generated.map(({id,notes}) => ({id,notes})));
     });
   }
   if (signedIn) expect(calls.length).toBeGreaterThanOrEqual(8);
@@ -154,9 +173,9 @@ test('new Web project plays every generated MIDI track alone and in all combinat
     expect(t.notes.every(n => Number.isInteger(n.pitch) && n.pitch >= 0 && n.pitch <= 127 &&
       Number.isFinite(n.startBeat) && n.startBeat >= 0 && Number.isFinite(n.durationBeats) &&
       n.durationBeats > 0 && n.velocity > 0 && n.velocity <= 127)).toBe(true);
-    if (t.plugin.endsWith('/drum-generator')) expect(t.voice).toBe('web-drum-kit');
+    if (t.plugin.endsWith('/drum-generator')) expect(t.voice).toMatch(/^web-drum-kit(-deep|-bright)?$/);
     else expect(getWebSynthPresetById(String(t.voice))).toBeTruthy();
-    if (t.plugin.endsWith('/instrument-generator')) expect(t.voice).toBe('lead-soft-sine');
+    if (t.plugin.endsWith('/instrument-generator')) expect(['lead-soft-sine','keys-glass-fm']).toContain(t.voice);
   }
   await page.reload();
   await page.waitForFunction(() => !!window.electronAPI?.projectBinding);
@@ -235,4 +254,13 @@ test('new Web project plays every generated MIDI track alone and in all combinat
     console.log('Playback checks', offset + chunk.length, '/', total);
   }
   await errors.assertClean();
+});
+
+test('live Web Clerk opens the project selector on the workstation without manual refresh @web', async ({webContext, webLabUrl}) => {
+  test.skip(process.env.WEB_STUDIO_LIVE_LOGIN !== '1', 'Dedicated E2E account required');
+  const page = await webContext.newPage();
+  await signIn(page, new URL('/studio#/workstation', webLabUrl).href, true);
+  await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
+  await expect(page.getByTestId('project-binding-modal')).toBeVisible();
+  await expect(page).toHaveURL(/#\/workstation$/);
 });
