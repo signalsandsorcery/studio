@@ -1,5 +1,10 @@
 import { tryNotePc } from '../../music-engine/music-theory-constants';
 import {
+  DEFAULT_TIME_SIGNATURE,
+  formatMeter,
+  tryParseTimeSignature,
+} from '../../shared/utils/time-signature';
+import {
   buildContractSystemPrompt,
   expandChordsToBeats,
   genreToStyle,
@@ -84,7 +89,7 @@ function buildOfflineProgression(
   tonic: string,
   mode: 'minor' | 'major',
   bars: 2 | 4 | 8 | 16,
-  timeSignature = '4/4',
+  timeSignature = DEFAULT_TIME_SIGNATURE,
 ): string[] {
   const root = tryNotePc(tonic) ?? 0;
   const cycle =
@@ -101,8 +106,7 @@ function buildOfflineProgression(
           `${noteAt(root, 9)}:min`,
           `${noteAt(root, 5)}:maj`,
         ];
-  const beatsMatch = timeSignature.match(/^(\d+)\//);
-  const beatsPerBar = beatsMatch ? Math.max(1, Math.min(16, Number(beatsMatch[1]))) : 4;
+  const beatsPerBar = tryParseTimeSignature(timeSignature)?.num ?? 4;
   const out: string[] = [];
   for (let bar = 0; bar < bars; bar++) {
     const chord = cycle[bar % cycle.length];
@@ -126,11 +130,14 @@ function parseEffectiveBars(prompt: string, callerBars?: number, authority?: 'pr
 }
 
 function parseEffectiveMeter(prompt: string, callerMeter?: string, authority?: 'prompt' | 'caller'): string {
-  const validCaller =
-    typeof callerMeter === 'string' && /^\d+\/\d+$/.test(callerMeter) ? callerMeter : '4/4';
+  const parsedCaller = tryParseTimeSignature(callerMeter);
+  const validCaller = parsedCaller ? formatMeter(parsedCaller) : DEFAULT_TIME_SIGNATURE;
   if (authority === 'caller') return validCaller;
   const m = prompt.match(/\b(\d+\/\d+)\b/);
-  if (m) return m[1];
+  if (m) {
+    const parsedPrompt = tryParseTimeSignature(m[1]);
+    if (parsedPrompt) return formatMeter(parsedPrompt);
+  }
   if (/\bwaltz\b/i.test(prompt)) return '3/4';
   return validCaller;
 }
@@ -198,13 +205,9 @@ export async function generateContractPromptViaGateway(
   }
   const effectiveBars: 2 | 4 | 8 | 16 =
     params.bars === 2 || params.bars === 4 || params.bars === 8 || params.bars === 16 ? params.bars : 4;
-  const effectiveTimeSignature =
-    typeof params.timeSignature === 'string' && /^\d+\/\d+$/.test(params.timeSignature)
-      ? params.timeSignature
-      : '4/4';
-
-  const beatsMatch = effectiveTimeSignature.match(/^(\d+)\//);
-  const beatsPerBar = beatsMatch ? Math.max(1, Math.min(16, Number(beatsMatch[1]))) : 4;
+  const parsedMeter = tryParseTimeSignature(params.timeSignature);
+  const effectiveTimeSignature = parsedMeter ? formatMeter(parsedMeter) : DEFAULT_TIME_SIGNATURE;
+  const beatsPerBar = parsedMeter?.num ?? 4;
 
   const res = await callGatewayJson(
     '/v1/gemini/chat/completions',

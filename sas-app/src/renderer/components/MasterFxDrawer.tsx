@@ -174,13 +174,13 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
       )}
 
       {/* Picker — open by default, stays open after a pick (SDK 3.1.0 idiom) */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 min-w-0">
         <input
           type="text"
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           placeholder="Search FX..."
-          className="sas-input flex-1 px-2 py-1 text-xs"
+          className="sas-input flex-1 min-w-0 px-2 py-1 text-base sm:text-xs"
           data-testid="master-fx-search"
         />
         <button
@@ -197,7 +197,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
       {fxLoading && availableFx.length === 0 ? (
         <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
       ) : (
-        <div className="grid grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
           {filtered.map((candidate: InstrumentDescriptor) => (
             <button
               key={candidate.pluginId}

@@ -242,6 +242,8 @@ export function VerticalSceneNavigator({
   const [centeredSceneId, setCenteredSceneId] = useState<string | null>(null);
   // Local state for editing display names (keyed by scene ID)
   const [editingDisplayNames, setEditingDisplayNames] = useState<Record<string, string>>({});
+  // Suppresses onBlur save when Escape cancels an inline rename
+  const cancelledRenameIdRef = useRef<string | null>(null);
   // Scene queued for deletion — drives the confirm modal (null = closed).
   const [scenePendingDelete, setScenePendingDelete] = useState<{ id: string; name: string } | null>(null);
 
@@ -465,6 +467,10 @@ export function VerticalSceneNavigator({
                       }));
                     }}
                     onBlur={(e) => {
+                      if (cancelledRenameIdRef.current === scene.id) {
+                        cancelledRenameIdRef.current = null;
+                        return;
+                      }
                       const newDisplayName = e.target.value.trim() || null;
                       // Only save if there's a change
                       if (newDisplayName !== (scene.displayName ?? null)) {
@@ -484,7 +490,8 @@ export function VerticalSceneNavigator({
                       if (e.key === 'Enter') {
                         e.currentTarget.blur();
                       } else if (e.key === 'Escape') {
-                        // Reset to original value
+                        // Reset to original value without triggering onBlur save
+                        cancelledRenameIdRef.current = scene.id;
                         setEditingDisplayNames(prev => {
                           const next = { ...prev };
                           delete next[scene.id];

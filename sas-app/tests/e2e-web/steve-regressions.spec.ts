@@ -158,4 +158,58 @@ test.describe('Steve Web Studio regressions @smoke @mobile', () => {
     });
     expect(clippedButtons).toBe(0);
   });
+
+  test('optional signed-in flow: Sign In -> 8-bar "minor funk" -> Account Logout -> Sign up / Sign in', async ({ page }) => {
+    const email = process.env.SAS_E2E_EMAIL;
+    const password = process.env.SAS_E2E_PASSWORD;
+    test.skip(!email || !password, 'SAS_E2E_EMAIL and SAS_E2E_PASSWORD required for live Clerk sign-in');
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+
+    // 1. Trigger Clerk Sign-In
+    const signInBtn = page.getByRole('button', { name: /sign up \/ sign in/i });
+    await expect(signInBtn).toBeVisible();
+    await signInBtn.click();
+
+    const emailInput = page.locator('input[name="identifier"], input[type="email"]').first();
+    await emailInput.waitFor({ state: 'visible', timeout: 20000 });
+    await emailInput.fill(email!);
+    await emailInput.press('Enter');
+
+    const passwordInput = page.locator('input[name="password"], input[type="password"]').first();
+    await passwordInput.waitFor({ state: 'visible', timeout: 20000 });
+    await passwordInput.fill(password!);
+    await passwordInput.press('Enter');
+
+    // Wait for authenticated green-dot menu trigger to replace Sign up / Sign in
+    const accountMenuBtn = page.locator(`button[title="${email}"]`).first();
+    await expect(accountMenuBtn).toBeVisible({ timeout: 25000 });
+
+    // 2. Submit 8-bar 'minor funk' contract and verify zero '-' empty bars
+    const promptInput = page.locator('textarea, input[placeholder*="Describe"], input[placeholder*="prompt"]').first();
+    await expect(promptInput).toBeVisible();
+    await promptInput.fill('8 bars minor funk');
+    await promptInput.press('Enter');
+
+    const chordDisplay = page.getByTestId('chord-display');
+    await expect(chordDisplay).toBeVisible({ timeout: 25000 });
+    const cells = chordDisplay.locator('[data-testid*="chord-"], button');
+    await expect(cells.first()).toBeVisible({ timeout: 25000 });
+    const count = await cells.count();
+    expect(count).toBeGreaterThanOrEqual(8);
+    for (let i = 0; i < count; i += 1) {
+      const txt = (await cells.nth(i).innerText()).trim();
+      expect(txt).not.toBe('-');
+    }
+
+    // 3. TitleBar Account menu -> Logout -> returns to Sign up / Sign in
+    await accountMenuBtn.click();
+    const logoutBtn = page.getByRole('button', { name: 'Logout' });
+    await expect(logoutBtn).toBeVisible();
+    await logoutBtn.click();
+
+    await expect(page.getByRole('button', { name: /sign up \/ sign in/i })).toBeVisible({ timeout: 15000 });
+  });
 });

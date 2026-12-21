@@ -38,6 +38,11 @@ import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
+import {
+  DEFAULT_TIME_SIGNATURE,
+  formatMeter,
+  tryParseTimeSignature,
+} from '../../shared/utils/time-signature';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -1303,9 +1308,8 @@ function createBrowserElectronAPI() {
           const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
           const sc = st.scenes[sid];
           const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
-          const timeSignature = typeof sc?.timeSignature === 'string' && /^\d+\/\d+$/.test(sc.timeSignature)
-            ? sc.timeSignature
-            : '4/4';
+          const parsedTs = tryParseTimeSignature(sc?.timeSignature);
+          const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
           const bpm = audioEngine.getState().bpm || 120;
           const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
           const chords = Array.isArray(sc?.chords) ? sc.chords : [];
@@ -1338,8 +1342,8 @@ function createBrowserElectronAPI() {
           const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
           const sc = st.scenes[sid];
           const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
-          const ts = typeof sc?.timeSignature === 'string' && /^\d+\/\d+$/.test(sc.timeSignature) ? sc.timeSignature : '4/4';
-          const beatsPerBar = Math.max(1, parseInt(ts.split('/')[0] || '4', 10) || 4);
+          const parsedTs = tryParseTimeSignature(sc?.timeSignature);
+          const beatsPerBar = parsedTs?.num ?? 4;
           const totalBeats = bars * beatsPerBar;
           const role = userText.includes('snare') || userText.includes('clap')
             ? 'snare'

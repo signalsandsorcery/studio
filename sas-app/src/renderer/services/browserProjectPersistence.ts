@@ -38,9 +38,10 @@ export interface PersistResult {
   state?: BrowserProjectState;
 }
 
+import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
+
 const STATE_PREFIX = 'sas_browser_project_state::';
 const UNSAFE_SCENE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-const TIME_SIGNATURE_RE = /^\d+\/\d+$/;
 
 function isSafeKey(value: string): boolean {
   if (typeof value !== 'string') return false;
@@ -389,10 +390,16 @@ export function setSceneTimeSignature(
   storage?: StorageLike,
 ): PersistResult {
   const trimmed = typeof timeSignature === 'string' ? timeSignature.trim() : '';
-  if (!TIME_SIGNATURE_RE.test(trimmed)) {
+  const parsed = tryParseTimeSignature(trimmed);
+  if (!parsed) {
     return { success: false, error: 'invalid timeSignature' };
   }
-  return updateScene(projectId, sceneId, (s) => ({ ...s, timeSignature: trimmed }), storage);
+  return updateScene(
+    projectId,
+    sceneId,
+    (s) => ({ ...s, timeSignature: formatMeter(parsed) }),
+    storage,
+  );
 }
 
 export function setSceneName(
