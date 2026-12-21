@@ -30,3 +30,51 @@ test('rack-tools: insert, bypass, reorder rack slots and web capability fallback
   await assertNoErrorBoundary(page);
   await errors.assertClean();
 });
+
+test('master-fx: open drawer -> search -> add -> bypass -> reorder -> reload -> remove @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
+
+  const toggle = page.getByTestId('master-fx-toggle');
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+
+  const drawer = page.getByTestId('master-fx-drawer');
+  await expect(drawer).toBeVisible();
+
+  const search = page.getByTestId('master-fx-search');
+  await search.fill('EQ');
+  await page.getByTestId('master-fx-pick-web-eq-3band').click();
+
+  await expect(page.getByTestId('master-fx-chip-0')).toContainText('EQ');
+  await expect(toggle).toContainText('MASTER FX 1');
+
+  const bypass0 = page.getByTestId('master-fx-bypass-0');
+  await expect(bypass0).toHaveText('●');
+  await bypass0.click();
+  await expect(bypass0).toHaveText('○');
+
+  await search.fill('Limiter');
+  await page.getByTestId('master-fx-pick-web-limiter').click();
+  await expect(page.getByTestId('master-fx-chip-1')).toContainText('Limiter');
+  await expect(toggle).toContainText('MASTER FX 2');
+
+  await page.getByTestId('master-fx-chip-1').dragTo(page.getByTestId('master-fx-chip-0'));
+  await expect(page.getByTestId('master-fx-chip-0')).toContainText('Limiter');
+  await expect(page.getByTestId('master-fx-chip-1')).toContainText('EQ');
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('body', { state: 'visible' });
+  await expect(page.getByTestId('master-fx-toggle')).toContainText('MASTER FX 2');
+  await page.getByTestId('master-fx-toggle').click();
+  await expect(page.getByTestId('master-fx-chip-0')).toContainText('Limiter');
+  await expect(page.getByTestId('master-fx-chip-1')).toContainText('EQ');
+
+  await page.getByTestId('master-fx-remove-0').click();
+  await expect(page.getByTestId('master-fx-chip-0')).toContainText('EQ');
+  await page.getByTestId('master-fx-remove-0').click();
+  await expect(page.getByTestId('master-fx-chips')).toHaveCount(0);
+  await expect(page.getByTestId('master-fx-toggle')).toContainText('MASTER FX ▾');
+
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
+});

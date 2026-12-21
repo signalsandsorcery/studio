@@ -102,12 +102,22 @@ test('all missing namespaces exist and resolve safely without throwing', async (
   assert.equal((await namespaces.diagnostics.saveBundle()).success, false);
 
   // system.getTransportState
-  assert.deepEqual(await namespaces.system.getTransportState(), {
-    playing: false,
-    bpm: 124,
-    positionBeats: 4,
-    beatsPerBar: 4,
-  });
+  const transportState = await namespaces.system.getTransportState();
+  assert.equal(transportState.success, true);
+  assert.equal(transportState.isPlaying, false);
+  assert.equal(transportState.isRecording, false);
+  assert.equal(transportState.isPaused, true);
+  assert.equal(transportState.bpm, 124);
+  assert.equal(transportState.measures, 1);
+  assert.equal(transportState.currentMeasure, 1);
+  assert.equal(typeof transportState.position, 'number');
+  assert.equal(typeof transportState.timestamp, 'number');
+  assert.equal(transportState.playing, false);
+  assert.equal(transportState.positionBeats, 4);
+  assert.equal(transportState.beatsPerBar, 4);
+
+  // dialog.showMessageBox
+  assert.deepEqual(await namespaces.dialog.showMessageBox(), { success: true, response: 0 });
 
   // analytics.*
   assert.deepEqual(await namespaces.analytics.wizardStarted(), { success: true });

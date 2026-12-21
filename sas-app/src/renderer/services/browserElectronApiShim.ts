@@ -207,6 +207,22 @@ function createBrowserStore() {
         // Ignore storage errors
       }
     },
+    clear: async () => {
+      try {
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith(STORE_PREFIX) || k.startsWith(LEGACY_STORE_PREFIX))) {
+            toRemove.push(k);
+          }
+        }
+        for (const k of toRemove) {
+          localStorage.removeItem(k);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    },
   };
 }
 
@@ -1740,10 +1756,11 @@ function createBrowserElectronAPI() {
     },
     shell: {
       openExternal: async (url: string) => {
-        if (/^https?:\/\//i.test(url)) {
+        if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
           window.open(url, '_blank', 'noopener,noreferrer');
+          return { success: true };
         }
-        return { success: true };
+        return { success: false, error: 'Only http/https URLs can be opened in browser mode.' };
       },
     },
     window: {
@@ -1752,7 +1769,7 @@ function createBrowserElectronAPI() {
       close: () => {},
     },
     appPaths: {
-      getPaths: async () => ({}),
+      getPaths: async () => [],
       reveal: async () => ({ success: false }),
       clearAbletonExports: async () => ({ success: true }),
     },
