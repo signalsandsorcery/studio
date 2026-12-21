@@ -113,10 +113,10 @@ describe('browserSampleRoots', () => {
     expect(listBrowserAudioFiles(undefined, { role: 'drums' }, deps)).toEqual([]);
     expect(listBrowserAudioFiles(undefined, { extension: 'v1' }, deps)).toEqual([]);
     expect(listBrowserAudioFiles(undefined, { extension: 'wav' }, deps)).toEqual([
-      `${BROWSER_IMPORTS_ROOT}/C%3A/kits/snare/room_hit.WAV`,
+      `${BROWSER_IMPORTS_ROOT}/C:/kits/snare/room_hit.WAV`,
     ]);
     expect(listBrowserAudioFiles(undefined, { role: 'room' }, deps)).toEqual([
-      `${BROWSER_IMPORTS_ROOT}/C%3A/kits/snare/room_hit.WAV`,
+      `${BROWSER_IMPORTS_ROOT}/C:/kits/snare/room_hit.WAV`,
     ]);
   });
 
@@ -134,6 +134,23 @@ describe('browserSampleRoots', () => {
     expect(listBrowserAudioFiles(`${BROWSER_PACKS_ROOT}-old`, undefined, deps)).toEqual([]);
     expect(listBrowserAudioFiles(`${BROWSER_IMPORTS_ROOT}/`, undefined, deps)).toEqual([
       `${BROWSER_IMPORTS_ROOT}/My%20Kit/kick%20%231%20(dry).wav`,
+    ]);
+  });
+
+  it('filters traversal segments, preserves UNC/drive prefixes, and strips trailing backslashes on root prefix', () => {
+    const deps = {
+      getImportedBlobs: () => [
+        makeBlob('kits/../../secret/kick.wav', 't1'),
+        makeBlob('\\\\server\\share\\drums\\snare.wav', 't2'),
+        makeBlob('D:\\samples\\.\\hat.wav', 't3'),
+      ],
+      getCachedPackIds: () => [],
+    };
+
+    expect(listBrowserAudioFiles(`${BROWSER_IMPORTS_ROOT}\\`, undefined, deps)).toEqual([
+      `${BROWSER_IMPORTS_ROOT}/kits/secret/kick.wav`,
+      `${BROWSER_IMPORTS_ROOT}///server/share/drums/snare.wav`,
+      `${BROWSER_IMPORTS_ROOT}/D:/samples/hat.wav`,
     ]);
   });
 });

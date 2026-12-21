@@ -69,8 +69,12 @@ const MASTER_FX_KEY = 'sas_browser_master_fx::v1';
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
   if (storage) return storage;
-  if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
-    return (globalThis as unknown as { localStorage?: StorageLike }).localStorage ?? null;
+  try {
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
+      return (globalThis as unknown as { localStorage?: StorageLike }).localStorage ?? null;
+    }
+  } catch {
+    return null;
   }
   return null;
 }
@@ -109,7 +113,11 @@ export function hydrateMasterFxState(raw: unknown): LoadedMasterFx[] {
     const params: Record<string, number> = { ...spec.defaultParams };
     if (rec.params && typeof rec.params === 'object') {
       for (const [k, v] of Object.entries(rec.params)) {
-        if (typeof v === 'number' && Number.isFinite(v)) {
+        if (
+          Object.prototype.hasOwnProperty.call(spec.defaultParams, k) &&
+          typeof v === 'number' &&
+          Number.isFinite(v)
+        ) {
           params[k] = v;
         }
       }

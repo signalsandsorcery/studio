@@ -310,6 +310,18 @@ export class BrowserPluginStateStore {
     return { success: true, deleted };
   }
 
+  getAllSceneData(pluginId: string, activeSceneId?: string | null): Record<string, unknown> {
+    const sceneId = this.sceneKey(activeSceneId);
+    const prefix = `${pluginId}::${sceneId}::`;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of this.kv.entries()) {
+      if (k.startsWith(prefix)) {
+        out[k.slice(prefix.length)] = v;
+      }
+    }
+    return out;
+  }
+
   setSetting(pluginId: string, key: string, value: unknown): { success: boolean } {
     if (!this.settings[pluginId]) this.settings[pluginId] = {};
     this.settings[pluginId][key] = value;
@@ -525,8 +537,9 @@ export class BrowserPluginStateStore {
       case 'classifyPresetCategory':
         return { handled: true, result: 'synth' };
       case 'scanInstrumentLibrary': {
-        const root = typeof args[0] === 'string' ? args[0] : '';
-        return { handled: true, result: { instruments: [], scannedAt: new Date().toISOString(), root } };
+        const root =
+          typeof args[0] === 'string' && args[0].trim() ? args[0].trim() : 'opfs://browser-packs';
+        return { handled: true, result: { root, version: '', flat: [], folders: [] } };
       }
       case 'setTrackInstrument':
       case 'setTrackInstrumentSampler':
@@ -554,6 +567,10 @@ export class BrowserPluginStateStore {
         const sceneId = typeof args[0] === 'string' ? args[0] : activeSceneId;
         const key = typeof args[1] === 'string' ? args[1] : 'default';
         return { handled: true, result: this.delete(pluginId, key, sceneId) };
+      }
+      case 'getAllSceneData': {
+        const sceneId = typeof args[0] === 'string' ? args[0] : activeSceneId;
+        return { handled: true, result: this.getAllSceneData(pluginId, sceneId) };
       }
       case 'settings.set': {
         const key = typeof args[0] === 'string' ? args[0] : 'default';

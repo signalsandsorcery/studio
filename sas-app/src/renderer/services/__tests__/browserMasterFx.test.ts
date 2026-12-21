@@ -179,4 +179,39 @@ describe('BrowserMasterFxStore', () => {
     fx.detachAudioContext();
     expect(fx.syncAudioChain()).toEqual({ applied: false, nodeCount: 0 });
   });
+
+  it('drops unknown param keys in hydrateMasterFxState and handles throwing localStorage getter', () => {
+    const hydrated = hydrateMasterFxState({
+      version: 1,
+      fx: [
+        {
+          id: 'web-eq-3band',
+          enabled: true,
+          params: { lowGainDb: 3, __proto__: 999, unknownParam: 42 },
+        },
+      ],
+    });
+    expect(hydrated).toHaveLength(1);
+    expect(hydrated[0].params).toEqual({ lowGainDb: 3, midGainDb: 0, highGainDb: 0 });
+    expect(Object.prototype.hasOwnProperty.call(hydrated[0].params, 'unknownParam')).toBe(false);
+
+    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError');
+      },
+    });
+    try {
+      const fx = new BrowserMasterFxStore();
+      expect(fx.listFx().fx).toEqual([]);
+      expect(fx.loadFx('web-eq-3band').success).toBe(true);
+    } finally {
+      if (desc) {
+        Object.defineProperty(globalThis, 'localStorage', desc);
+      } else {
+        delete (globalThis as Record<string, unknown>).localStorage;
+      }
+    }
+  });
 });

@@ -63,15 +63,28 @@ function matchesRole(fileName: string, role: string): boolean {
 }
 
 function encodeUriPath(rawPath: string): string {
-  return rawPath
+  let prefix = '';
+  let rest = rawPath;
+  if (/^[\\/]{2}/.test(rawPath)) {
+    prefix = '//';
+    rest = rawPath.slice(2);
+  } else {
+    const driveMatch = /^([A-Za-z]:)[\\/]+(.*)$/.exec(rawPath);
+    if (driveMatch) {
+      prefix = `${driveMatch[1]}/`;
+      rest = driveMatch[2];
+    }
+  }
+  const encoded = rest
     .split(/[\\/]+/)
-    .filter((seg) => seg.length > 0)
+    .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..')
     .map((seg) => encodeURIComponent(seg))
     .join('/');
+  return `${prefix}${encoded}`;
 }
 
 function matchesRootPrefix(rootPath: string, expectedRoot: string): boolean {
-  const normalized = rootPath.replace(/\/+$/, '');
+  const normalized = rootPath.replace(/[\\/]+$/, '');
   return normalized === expectedRoot || normalized.startsWith(`${expectedRoot}/`);
 }
 
