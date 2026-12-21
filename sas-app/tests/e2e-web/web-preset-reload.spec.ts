@@ -28,7 +28,7 @@ const PANEL_CASES: readonly PanelPresetCase[] = [
   },
   {
     sectionTestId: 'accordion-section-pads',
-    addBtnRegex: /^add (track|pad)$/i,
+    addBtnRegex: /^add (track|pads?)$/i,
     presetId: 'pad-shimmer-air',
   },
 ];
