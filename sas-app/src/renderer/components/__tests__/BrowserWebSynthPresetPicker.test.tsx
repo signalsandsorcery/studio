@@ -103,4 +103,54 @@ describe('BrowserWebSynthPresetPicker', () => {
       );
     });
   });
+
+  it('restores saved meta.presetId after unmount -> reload -> remount (including bass-generator)', async () => {
+    const bassId = '@signalsandsorcery/bass-generator';
+    const initialStore = new BrowserPluginStateStore();
+    const created = initialStore.addTrack(bassId, { name: 'Bassline', role: 'bass' }, 'scene-1');
+
+    (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {};
+    (window as unknown as { electronAPI?: unknown }).electronAPI = {
+      pluginHost: {
+        invoke: async (pid: string, method: string, args: unknown[] = [], sid?: string | null) =>
+          initialStore.invoke(pid, method, args, sid).result,
+      },
+    };
+
+    const firstRender = render(
+      <BrowserWebSynthPresetPicker
+        pluginId={bassId}
+        activeSceneId="scene-1"
+        isExpanded={true}
+      />,
+    );
+
+    const select1 = (await screen.findByTestId('web-synth-preset-select')) as HTMLSelectElement;
+    fireEvent.change(select1, { target: { value: 'bass-acid-saw' } });
+    await waitFor(() => {
+      expect(new BrowserPluginStateStore().getSceneTracks(bassId, 'scene-1')[0].meta?.presetId).toBe('bass-acid-saw');
+    });
+    firstRender.unmount();
+
+    // Simulate hard reload: fresh BrowserPluginStateStore reading from sas-web-plugin-state-v1
+    const reloadedStore = new BrowserPluginStateStore();
+    (window as unknown as { electronAPI?: unknown }).electronAPI = {
+      pluginHost: {
+        invoke: async (pid: string, method: string, args: unknown[] = [], sid?: string | null) =>
+          reloadedStore.invoke(pid, method, args, sid).result,
+      },
+    };
+
+    render(
+      <BrowserWebSynthPresetPicker
+        pluginId={bassId}
+        activeSceneId="scene-1"
+        isExpanded={true}
+      />,
+    );
+
+    const select2 = (await screen.findByTestId('web-synth-preset-select')) as HTMLSelectElement;
+    expect(select2.value).toBe('bass-acid-saw');
+    expect(reloadedStore.getSceneTracks(bassId, 'scene-1')[0].id).toBe(created.id);
+  });
 });

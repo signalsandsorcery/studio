@@ -68,10 +68,19 @@ export function BrowserWebSynthPresetPicker({
   }, [eligible, pluginId, activeSceneId]);
 
   useEffect(() => {
-    if (eligible && isExpanded) {
-      void refreshTracks();
-    }
-  }, [eligible, isExpanded, refreshTracks]);
+    if (!eligible || !isExpanded) return;
+    void refreshTracks();
+    const onTracksChanged = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ pluginId?: string }>).detail;
+      if (!detail?.pluginId || detail.pluginId === pluginId) {
+        void refreshTracks();
+      }
+    };
+    window.addEventListener('sas:browser-plugin-tracks-changed', onTracksChanged);
+    return () => {
+      window.removeEventListener('sas-browser-plugin-tracks-changed', onTracksChanged);
+    };
+  }, [eligible, isExpanded, pluginId, refreshTracks]);
 
   if (!eligible || !isExpanded || tracks.length === 0) {
     return null;

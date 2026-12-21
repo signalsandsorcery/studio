@@ -1462,6 +1462,10 @@ function createBrowserElectronAPI() {
         activeSceneId?: string | null,
       ) => {
         if (pluginId && method) {
+          activeSceneId =
+            activeSceneId ||
+            loadBrowserProjectState(readActiveProjectId() || 'browser-default').activeSceneId ||
+            activeSceneId;
           const handled = getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
           if (handled.handled) {
             const targetId = typeof args?.[0] === 'string' ? args[0] : '';
@@ -1476,6 +1480,13 @@ function createBrowserElectronAPI() {
               method === 'setTrackRole'
             ) {
               audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+                window.dispatchEvent(
+                  new CustomEvent('sas:browser-plugin-tracks-changed', {
+                    detail: { pluginId, sceneId: activeSceneId ?? null },
+                  }),
+                );
+              }
             } else if (targetId) {
               if (method === 'setTrackMute') {
                 audioEngine.setTrackMute(targetId, Boolean(args?.[1]));
