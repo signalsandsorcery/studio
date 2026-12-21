@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab sample-track-params spec (equivalent to errantry sample-track-params.spec.ts).
+ * Unified Web & Electron sample-track-params spec (uses shared studio-harness).
  * Verifies track volume, pan, mute, and solo controls plus project state persistence across reload.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, dismissProjectModal, launchStudio } from './helpers/studio-harness';
 
 test('sample-track-params: volume/pan/mute/solo controls and state persistence @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const audio = (window as unknown as {
       __SAS_BROWSER_AUDIO__?: {
@@ -42,9 +44,12 @@ test('sample-track-params: volume/pan/mute/solo controls and state persistence @
   expect(res.finalMuted).toBe(false);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await dismissProjectModal(page);
   const reloaded = await page.evaluate(() => {
     const raw = localStorage.getItem('sas-web-track-params-test');
     return raw ? JSON.parse(raw) : null;
   });
   expect(reloaded).toEqual({ bpm: 132, pan: 0.5, muted: false });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

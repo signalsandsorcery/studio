@@ -3,8 +3,10 @@
  * Verifies pluginManager.list returns an array and desktop-only VST scan shows a friendly web notice.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('plugin-discovery: desktop-only VST scan & Surge check return friendly web notices @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
@@ -42,4 +44,6 @@ test('plugin-discovery: desktop-only VST scan & Surge check return friendly web 
   expect(res.scanMessage.toLowerCase()).toContain('desktop');
   expect(res.surgeMessage.toLowerCase()).toContain('desktop');
   expect(res.sectionsPresent).toBe(10);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

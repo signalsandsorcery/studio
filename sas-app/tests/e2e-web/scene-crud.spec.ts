@@ -17,6 +17,9 @@ test('scene-crud: create, rename, duplicate, and delete scenes @web', async ({ p
           duplicateScene?: (sceneId: string, newSceneId?: string) => Promise<{ success?: boolean; sceneId?: string }>;
           deleteScene?: (sceneId: string) => Promise<{ success?: boolean }>;
         };
+        loopProject?: {
+          updateSceneDisplayName?: (sceneId: string, displayName: string | null) => Promise<{ success?: boolean }>;
+        };
         engineState?: {
           getState: () => Promise<{ scenes: Array<{ id: string; name?: string }> }>;
         };
@@ -24,7 +27,8 @@ test('scene-crud: create, rename, duplicate, and delete scenes @web', async ({ p
     }).electronAPI;
 
     const pb = api.projectBinding;
-    if (!pb?.createScene || !pb?.setSceneName || !pb?.duplicateScene || !pb?.deleteScene) {
+    const renameFn = api.loopProject?.updateSceneDisplayName ?? pb?.setSceneName;
+    if (!pb?.createScene || !renameFn || !pb?.duplicateScene || !pb?.deleteScene) {
       return { supported: false };
     }
 
@@ -32,7 +36,7 @@ test('scene-crud: create, rename, duplicate, and delete scenes @web', async ({ p
     const createdId = created?.sceneId;
     if (!createdId) return { supported: true, createdOk: false };
 
-    const renamed = await pb.setSceneName(createdId, 'Build');
+    const renamed = await renameFn(createdId, 'Build');
     const dup = await pb.duplicateScene(createdId);
     const dupId = dup?.sceneId;
 

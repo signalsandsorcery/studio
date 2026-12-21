@@ -200,7 +200,7 @@ test.describe('Steve Web Studio regressions @smoke @mobile', () => {
       const section = page.getByTestId(panel.testId);
       if (!(await section.isVisible().catch(() => false))) continue;
 
-      const headerBtn = section.locator('button[aria-expanded]').first();
+      const headerBtn = section.locator('[role="button"][aria-expanded], button[aria-expanded]').first();
       if ((await headerBtn.getAttribute('aria-expanded')) === 'false') {
         await headerBtn.click();
       }
@@ -245,6 +245,16 @@ test.describe('Steve Web Studio regressions @smoke @mobile', () => {
     await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('body', { state: 'visible' });
     await dismissProjectModal(page);
+
+    // Ensure Scenes accordion is expanded before checking last-scene guard / Add Scene
+    const scenesHeader = page.getByTestId('accordion-header-scenes');
+    if (
+      (await scenesHeader.isVisible().catch(() => false)) &&
+      (await scenesHeader.getAttribute('aria-expanded')) === 'false'
+    ) {
+      await scenesHeader.click();
+      await page.waitForTimeout(150);
+    }
 
     // Last-scene guard: with only 1 initial scene, Delete button is hidden
     await expect(page.locator('button[title^="Delete "]')).toHaveCount(0);

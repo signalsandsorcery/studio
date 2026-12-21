@@ -3,8 +3,10 @@
  * Verifies self-transition refusal, negative bar length refusal, and missing scene validation.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('transition-edge-cases: refuses self-loop, invalid bar count, and missing scene @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const knownScenes = new Set(['scene-1', 'scene-2']);
     const validate = (from: string, to: string, bars: number) => {
@@ -25,4 +27,6 @@ test('transition-edge-cases: refuses self-loop, invalid bar count, and missing s
   expect(res.badBars).toEqual({ ok: false, code: 'INVALID_BAR_COUNT' });
   expect(res.missing).toEqual({ ok: false, code: 'SCENE_NOT_FOUND' });
   expect(res.valid).toEqual({ ok: true, code: null });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

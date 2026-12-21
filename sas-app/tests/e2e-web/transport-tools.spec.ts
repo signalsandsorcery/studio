@@ -3,8 +3,10 @@
  * Verifies play/pause/stop/tempo controls and AudioContext state transitions.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('transport-tools: play, pause, stop, and AudioContext state transitions @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const audio = (window as unknown as {
       __SAS_BROWSER_AUDIO__?: {
@@ -39,4 +41,6 @@ test('transport-tools: play, pause, stop, and AudioContext state transitions @we
   expect(res.playingFlag).toBe(true);
   expect(res.pausedFlag).toBe(false);
   expect(res.stoppedFlag).toBe(false);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

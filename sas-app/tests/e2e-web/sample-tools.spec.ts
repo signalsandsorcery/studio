@@ -3,8 +3,10 @@
  * Verifies WAV byte import, SHA-256 hash, 32-bin peak extraction, and sample metadata assignment.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('sample-tools: import, hash, peaks, and metadata assignment @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const p3 = (window as unknown as {
       __SAS_PHASE3__?: {
@@ -28,4 +30,6 @@ test('sample-tools: import, hash, peaks, and metadata assignment @web', async ({
   expect(res.sha256Len).toBe(64);
   expect(res.peaksLen).toBe(32);
   expect(res.trackId).toBe('drums.hat');
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

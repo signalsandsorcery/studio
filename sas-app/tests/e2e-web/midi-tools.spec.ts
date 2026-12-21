@@ -3,8 +3,10 @@
  * Verifies quantize, transpose, velocity edit, and undo/redo operations on MIDI note events.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('midi-tools: quantize, transpose, velocity edit, and undo/redo @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const grid = 240; // 16th note at 960 PPQ
     const original = [{ tick: 253, pitch: 60, velocity: 90 }];
@@ -26,4 +28,6 @@ test('midi-tools: quantize, transpose, velocity edit, and undo/redo @web', async
   expect(res.transposedPitch).toBe(62);
   expect(res.newVelocity).toBe(105);
   expect(res.afterUndo).toEqual({ tick: 253, pitch: 60, velocity: 90 });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

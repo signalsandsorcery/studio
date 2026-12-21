@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab sample-library spec (browser-mode equivalent of sample-library.spec.ts).
+ * Unified Web & Electron sample-library spec (uses shared studio-harness).
  * Verifies OPFS pack cache round-trip, empty-state handling, and WAV import SHA-256 + 32 peaks.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('sample-library: OPFS pack cache round-trip and WAV import validation @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const p3 = (window as unknown as {
       __SAS_PHASE3__?: {
@@ -34,4 +36,6 @@ test('sample-library: OPFS pack cache round-trip and WAV import validation @web'
   expect(res.sha256Len).toBe(64);
   expect(res.peaksLen).toBe(32);
   expect(res.emptyHandled).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

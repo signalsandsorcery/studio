@@ -64,4 +64,16 @@ describe('BrowserPluginStateStore prototype-pollution & scanInstrumentLibrary ha
       folders: [],
     });
   });
+
+  it('handles setTrackName in invoke() and persists renamed track', () => {
+    const store = new BrowserPluginStateStore();
+    const created = store.invoke('p1', 'createTrack', [{ name: 'E2E Pad', role: 'chords' }], 'scene-1');
+    expect(created.handled).toBe(true);
+    const trackId = (created.result as { id: string }).id;
+
+    const renamed = store.invoke('p1', 'setTrackName', [trackId, 'Warm Pad'], 'scene-1');
+    expect(renamed.handled).toBe(true);
+    const info = store.invoke('p1', 'getTrackInfo', [trackId], 'scene-1');
+    expect((info.result as { name: string }).name).toBe('Warm Pad');
+  });
 });

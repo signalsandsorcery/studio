@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab deck-control spec (equivalent to errantry deck-control.spec.ts).
+ * Unified Web & Electron deck-control spec (uses shared studio-harness).
  * Verifies Play/Stop/Tempo/Mute/Stereo Pan + Web Audio AudioContext running state.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('deck-control: Play/Stop/Tempo/Mute/Pan and AudioContext running @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const result = await page.evaluate(async () => {
     const audio = (window as unknown as {
       __SAS_BROWSER_AUDIO__?: {
@@ -66,4 +68,6 @@ test('deck-control: Play/Stop/Tempo/Mute/Pan and AudioContext running @web', asy
   expect(result.maxRms).toBeGreaterThan(0);
   expect(result.mutedRms).toBe(0);
   expect(result.playingAfterStop).toBe(false);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

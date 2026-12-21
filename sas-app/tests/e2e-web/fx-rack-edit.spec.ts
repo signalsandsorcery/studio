@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab fx-rack-edit spec (browser-mode equivalent of fx-rack-edit.spec.ts).
+ * Unified Web & Electron fx-rack-edit spec (uses shared studio-harness).
  * Verifies FX rack add/reorder/remove UI state model and desktop-only native VST fallback notice.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('fx-rack-edit: rack add/reorder/remove state and native VST fallback notice @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
@@ -33,4 +35,6 @@ test('fx-rack-edit: rack add/reorder/remove state and native VST fallback notice
   expect(res.countAfterAdd).toBe(2);
   expect(res.reorderedFirst).toBe('comp-1');
   expect(res.countAfterRemove).toBe(1);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

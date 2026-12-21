@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab fx-error-recovery spec (browser-mode equivalent of fx-error-recovery.spec.ts).
+ * Unified Web & Electron fx-error-recovery spec (uses shared studio-harness).
  * Verifies missing/invalid FX parameter handling returns clean errors without uncaught exceptions.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('fx-error-recovery: missing/invalid FX target handled gracefully @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
@@ -24,4 +26,6 @@ test('fx-error-recovery: missing/invalid FX target handled gracefully @web', asy
 
   expect(res.supportsNativeVst).toBe(false);
   expect(res.invokeReturnedGracefully).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

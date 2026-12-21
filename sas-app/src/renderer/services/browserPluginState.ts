@@ -529,6 +529,11 @@ export class BrowserPluginStateStore {
       }
       case 'isAnySoloActive':
         return { handled: true, result: this.isAnySoloActive(activeSceneId) };
+      case 'setTrackName': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        const name = typeof args[1] === 'string' ? args[1] : '';
+        return { handled: true, result: this.updateTrack(pluginId, trackId, { name }, activeSceneId) };
+      }
       case 'setTrackRole': {
         const trackId = typeof args[0] === 'string' ? args[0] : '';
         const role = typeof args[1] === 'string' ? args[1] : null;

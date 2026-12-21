@@ -3,8 +3,10 @@
  * Asserts Browser Audio Output availability, mute toggle, and stereo pan routing.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('audio-routing: Web Audio output routing, mute, and stereo pan @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const audio = (window as unknown as {
       __SAS_BROWSER_AUDIO__?: {
@@ -49,4 +51,6 @@ test('audio-routing: Web Audio output routing, mute, and stereo pan @web', async
   expect(res.finalPan).toBe(0);
   expect(res.mutedCycle).toEqual([true, false]);
   expect(res.finalMuted).toBe(false);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

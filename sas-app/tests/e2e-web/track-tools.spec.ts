@@ -3,8 +3,10 @@
  * Verifies add/rename/reorder/remove track operations in renderer state.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('track-tools: add, rename, reorder, and remove tracks @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const tracks = [{ id: 't1', name: 'Drums' }];
     tracks.push({ id: 't2', name: 'Bass' });
@@ -23,4 +25,6 @@ test('track-tools: add, rename, reorder, and remove tracks @web', async ({ page 
   expect(res.renamed).toBe('Sub Bass');
   expect(res.reorderedFirst).toBe('t2');
   expect(res.remainingCount).toBe(1);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

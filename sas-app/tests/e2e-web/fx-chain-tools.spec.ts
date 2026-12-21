@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab fx-chain-tools spec (browser-mode equivalent of cli-ui-parity/fx-chain-tools.spec.ts).
+ * Unified Web & Electron fx-chain-tools spec (uses shared studio-harness).
  * Verifies FX chain insert, reorder, bypass, and native VST fallback capability flag.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('fx-chain-tools: insert, reorder, bypass FX chain with web fallback @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const api = (window as unknown as {
       electronAPI: { capabilities?: { supportsNativeVst?: boolean } };
@@ -22,4 +24,6 @@ test('fx-chain-tools: insert, reorder, bypass FX chain with web fallback @web', 
   expect(res.supportsNativeVst).toBe(false);
   expect(res.order).toEqual(['lim', 'eq', 'comp']);
   expect(res.compBypassed).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });
