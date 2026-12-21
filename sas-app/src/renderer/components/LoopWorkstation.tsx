@@ -3818,17 +3818,18 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           <div className="p-2 space-y-2">
             {/* Description input - AI-powered contract generation */}
             <div
-              className="flex items-center gap-2 p-2 bg-sas-panel-alt rounded-sm border border-sas-border"
+              className="flex items-center gap-2 p-2 min-w-0 bg-sas-panel-alt rounded-sm border border-sas-border"
               onClick={() => {
                 if (contractFillMode(getActiveScene(), getActiveSceneTracks().length) === 'locked') {
                   window.toast?.warning('Contract Locked', 'Delete all tracks in this scene to change the contract');
                 }
               }}
             >
-              <span className="text-sas-muted text-xs uppercase tracking-wide whitespace-nowrap">Description:</span>
+              <span className="text-sas-muted text-xs uppercase tracking-wide whitespace-nowrap hidden sm:inline">Description:</span>
               <input
                 ref={contractInputRef}
                 type="text"
+                enterKeyHint="send"
                 value={contractDescription}
                 onChange={(e) => setContractDescription(e.target.value)}
                 onKeyDown={(e) => {
@@ -3843,15 +3844,33 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   }
                 }}
                 aria-label="Describe your scene"
-                placeholder={contractUnavailable ? `Contract description unavailable (${activeContractView?.status})` : 'e.g. dark drum & bass, 174 BPM, moody pads'}
+                placeholder={contractUnavailable ? `Contract description unavailable (${activeContractView?.status})` : 'Describe your scene (e.g. dark drum & bass, 174 BPM)'}
                 disabled={contractInputLocked || contractUnavailable}
                 data-testid="contract-description-input"
-                className={`flex-1 px-2 py-1 text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 focus:border-sas-accent focus:outline-none ${
+                className={`flex-1 min-w-0 px-2 py-1.5 sm:py-1 text-base sm:text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 focus:border-sas-accent focus:outline-none ${
                   contractInputLocked ? 'opacity-50 cursor-not-allowed pointer-events-none' : ''
                 }`}
               />
+              <button
+                type="button"
+                disabled={contractInputLocked || contractUnavailable || !contractDescription.trim()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (contractDescription.trim()) {
+                    handleContractPromptSubmit(contractDescription.trim());
+                  }
+                }}
+                data-testid="contract-description-submit"
+                className={`shrink-0 px-3 py-1.5 sm:py-1 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
+                  contractInputLocked || contractUnavailable || !contractDescription.trim()
+                    ? 'bg-sas-panel border-sas-border text-sas-muted cursor-not-allowed'
+                    : 'bg-sas-accent border-sas-accent text-sas-bg hover:bg-sas-accent/80'
+                }`}
+              >
+                Send
+              </button>
               {contractInputLocked && (
-                <span className="text-yellow-500 text-[10px]" title="Delete tracks to unlock">🔒</span>
+                <span className="shrink-0 text-yellow-500 text-[10px]" title="Delete tracks to unlock">🔒</span>
               )}
             </div>
             {contractFailure?.sceneId === effectiveSceneId && (

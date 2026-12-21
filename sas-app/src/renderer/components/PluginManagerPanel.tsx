@@ -334,13 +334,14 @@ export function PluginManagerPanel(): React.ReactElement {
       {/* Add Plugin form */}
       {showInstallForm && (
         <div className="p-3 rounded bg-sas-panel-alt border border-sas-border space-y-2" data-testid="plugin-install-form">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <input
               type="text"
+              enterKeyHint="go"
               value={installUrl}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setInstallUrl(e.target.value)}
               placeholder="https://github.com/user/plugin-name"
-              className="flex-1 text-xs px-2 py-1 rounded bg-sas-bg border border-sas-border text-sas-text placeholder-sas-muted focus:outline-none focus:border-sas-accent"
+              className="flex-1 min-w-0 text-base sm:text-xs px-2 py-1 rounded bg-sas-bg border border-sas-border text-sas-text placeholder-sas-muted focus:outline-none focus:border-sas-accent"
               data-testid="plugin-install-url-input"
               disabled={installing}
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -350,7 +351,7 @@ export function PluginManagerPanel(): React.ReactElement {
             <button
               onClick={handleInstall}
               disabled={installing || !installUrl.trim()}
-              className="text-[10px] px-3 py-1 rounded bg-sas-accent text-white hover:bg-sas-accent/80 transition-colors disabled:opacity-50"
+              className="shrink-0 text-[10px] px-3 py-1 rounded bg-sas-accent text-white hover:bg-sas-accent/80 transition-colors disabled:opacity-50 whitespace-nowrap"
               data-testid="plugin-install-button"
             >
               {installing ? 'Cloning...' : 'Install'}
@@ -358,7 +359,7 @@ export function PluginManagerPanel(): React.ReactElement {
             <button
               onClick={handleCancelInstall}
               disabled={installing}
-              className="text-[10px] px-2 py-1 rounded border border-sas-border text-sas-muted hover:text-sas-text transition-colors disabled:opacity-50"
+              className="shrink-0 text-[10px] px-2 py-1 rounded border border-sas-border text-sas-muted hover:text-sas-text transition-colors disabled:opacity-50 whitespace-nowrap"
               data-testid="plugin-install-cancel-button"
             >
               Cancel

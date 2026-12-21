@@ -288,9 +288,10 @@ function SectionCard({ card, selected, busy, canRewrite, onSelect, onDraft, onCo
               Repeat {card.repeatTarget.label}
             </button>
           )}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 min-w-0">
             <input
-              className="flex-1 min-w-0 bg-sas-panel border border-sas-border rounded px-2 py-0.5 text-[11px] text-sas-text"
+              enterKeyHint="send"
+              className="flex-1 min-w-0 bg-sas-panel border border-sas-border rounded px-2 py-0.5 text-base sm:text-[11px] text-sas-text"
               data-testid={`lyrics-hint-${card.instanceId}`}
               placeholder="A note for this section (“darker”, “mention the river”)"
               value={card.hintText}
@@ -299,7 +300,7 @@ function SectionCard({ card, selected, busy, canRewrite, onSelect, onDraft, onCo
                 if (e.key === 'Enter') onHint();
               }}
             />
-            <button className={btn} data-testid={`lyrics-hint-send-${card.instanceId}`} disabled={busy || card.hintText.trim() === ''} onClick={onHint}>
+            <button className={`${btn} shrink-0 whitespace-nowrap`} data-testid={`lyrics-hint-send-${card.instanceId}`} disabled={busy || card.hintText.trim() === ''} onClick={onHint}>
               {busy ? 'Writing…' : canRewrite ? 'Rewrite this section' : 'Save note'}
             </button>
           </div>
