@@ -14,6 +14,7 @@ import {
 } from './browserConnectionStatus';
 import {
   anchorMixApply as persistAnchorMixApply,
+  createSceneInBrowser as persistCreateScene,
   deleteScene as persistDeleteScene,
   duplicateScene as persistDuplicateScene,
   freezeScene as persistFreezeScene,
@@ -737,12 +738,39 @@ function createBrowserElectronAPI() {
         persistSceneContractPrompt(projectId || readActiveProjectId() || 'default', sceneId, prompt),
       saveSceneExtractionAudit: async (projectId: string, sceneId: string, audit: Record<string, unknown>) =>
         persistSceneExtractionAudit(projectId || readActiveProjectId() || 'default', sceneId, audit ?? {}),
-      deleteScene: async (projectId: string, sceneId: string) => {
-        const res = persistDeleteScene(projectId || readActiveProjectId() || 'default', sceneId);
+      createScene: async (name?: string, color?: string) => {
+        const pid = readActiveProjectId() || 'default';
+        const res = persistCreateScene(pid, name, color);
+        const created = res.sceneId ? res.state?.scenes[res.sceneId] : undefined;
+        return {
+          ...res,
+          id: res.sceneId,
+          displayName: created?.name ?? (name || 'Scene'),
+          name: created?.name ?? (name || 'Scene'),
+          color: created?.color ?? color,
+        };
+      },
+      deleteScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => {
+        const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
+        const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'default';
+        const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
+        const res = persistDeleteScene(pid, sid);
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
       },
-      duplicateScene: async (projectId: string, sceneId: string, newSceneId?: string) =>
-        persistDuplicateScene(projectId || readActiveProjectId() || 'default', sceneId, newSceneId),
+      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string, newSceneId?: string) => {
+        const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
+        const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'default';
+        const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
+        const res = persistDuplicateScene(pid, sid, newSceneId);
+        const dup = res.sceneId ? res.state?.scenes[res.sceneId] : undefined;
+        return {
+          ...res,
+          dbScene:
+            res.success && res.sceneId
+              ? { id: res.sceneId, displayName: dup?.name ?? 'Scene (Copy)' }
+              : undefined,
+        };
+      },
       freezeScene: async (projectId: string, sceneId: string, frozen = true) =>
         persistFreezeScene(projectId || readActiveProjectId() || 'default', sceneId, frozen),
       beginFreezeOperation: async () => ({ success: true }),

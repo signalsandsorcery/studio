@@ -9,6 +9,7 @@ export interface StorageLike {
 export interface BrowserSceneRecord {
   id: string;
   name?: string;
+  color?: string;
   genre?: string;
   contractPrompt?: string;
   extractionAudit?: Record<string, unknown>;
@@ -183,6 +184,38 @@ export function saveSceneContractPrompt(
   storage?: StorageLike,
 ): PersistResult {
   return updateScene(projectId, sceneId, (s) => ({ ...s, contractPrompt }), storage);
+}
+
+export function createSceneInBrowser(
+  projectId: string,
+  name?: string,
+  color?: string,
+  storage?: StorageLike,
+): PersistResult {
+  if (!projectId) {
+    return { success: false, error: 'projectId is required' };
+  }
+  const state = loadProjectState(projectId, storage);
+  const existingCount = Object.keys(state.scenes).length;
+  const sceneId = `scene-${Date.now()}-${existingCount + 1}`;
+  if (!isSafeSceneId(sceneId)) {
+    return { success: false, error: 'invalid sceneId' };
+  }
+  const displayName =
+    typeof name === 'string' && name.trim().length > 0
+      ? name.trim()
+      : `Scene ${existingCount + 1}`;
+  state.scenes[sceneId] = {
+    id: sceneId,
+    name: displayName,
+    color: typeof color === 'string' && color.trim() ? color.trim() : undefined,
+    bars: 4,
+    timeSignature: '4/4',
+    updatedAt: new Date().toISOString(),
+  };
+  state.activeSceneId = sceneId;
+  const res = saveProjectState(state, storage);
+  return res.success ? { ...res, sceneId } : res;
 }
 
 export function deleteScene(

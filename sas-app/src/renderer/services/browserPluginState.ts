@@ -81,6 +81,12 @@ export class BrowserPluginStateStore {
   private statusByPlugin = new Map<string, string>();
   private metricLog: BrowserMetricEntry[] = [];
   private seq = 1;
+  private onTrackRemoved?: (trackId: string) => void;
+
+  /** Register a cleanup hook invoked when a track is deleted (e.g. AudioEngine track teardown). */
+  setOnTrackRemoved(cb?: (trackId: string) => void): void {
+    this.onTrackRemoved = cb;
+  }
 
   constructor() {
     const initial = readStorage();
@@ -148,7 +154,14 @@ export class BrowserPluginStateStore {
       (t) => !(t.id === trackId && t.pluginId === pluginId && (activeSceneId == null || t.sceneId === sceneId)),
     );
     const removed = this.tracks.length < before;
-    if (removed) this.persist();
+    if (removed) {
+      this.persist();
+      try {
+        this.onTrackRemoved?.(trackId);
+      } catch {
+        // Never fail track deletion if cleanup listener throws
+      }
+    }
     return { success: true, removed };
   }
 

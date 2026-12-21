@@ -68,9 +68,8 @@ native MCP 19100 (`SAS_NATIVE_MCP_PORT`); Errantry bridge 7656; test server 7654
 
 - Each project is a **`.sasproject`** package that the engine core (`sas-core`) owns; the app opens, saves and closes it
   through `sas-app/src/main/services/core-project-session.ts` (project id `core:<package path>`, `src/shared/types/project-ref.ts`).
-- The legacy single SQLite music database is retired (D-672) and its store, migrations and runner are deleted (D-879);
-  legacy `.sas` / `.sasproj` files are refused before they are read (`LEGACY_REFUSED`). Old projects reach the core only
-  through the converter (`sas-app/src/main/services/convert/`), which reads a v1 database read-only.
+- `.sas` and `.sasproj` files are refused before they are read (`LEGACY_REFUSED`); v1 projects are imported only
+  through the read-only converter (`sas-app/src/main/services/convert/`).
 - `sasTrackId` is the stable track key across loads.
 - Caches on disk: per-layer stems (`layer_stems`), scene renders (`renders`), freeze stems (`track_freezes`), samples.
   Caches self-heal through startup sweeps; user data is surfaced (`track:file-missing`) and never auto-deleted.

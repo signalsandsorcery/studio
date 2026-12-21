@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
   anchorMixApply,
+  createSceneInBrowser,
   deleteScene,
   duplicateScene,
   freezeScene,
@@ -217,5 +218,30 @@ describe('browserProjectPersistence + Save As fixes', () => {
       expect(loaded.activeSceneId).toBeNull();
       expect(loaded.scenes).toEqual({});
     }
+  });
+
+  it('supports Add Scene -> Duplicate -> Delete lifecycle via createSceneInBrowser, duplicateScene, deleteScene', () => {
+    const crudStore = new MemoryStorage();
+    const s1 = createSceneInBrowser('p-crud', '', '#6af2c5', crudStore);
+    expect(s1.success).toBe(true);
+    expect(s1.sceneId).toBeTruthy();
+    expect(s1.state?.scenes[s1.sceneId!]?.name).toBe('Scene 1');
+
+    const s2 = createSceneInBrowser('p-crud', '', undefined, crudStore);
+    expect(s2.success).toBe(true);
+    expect(s2.state?.scenes[s2.sceneId!]?.name).toBe('Scene 2');
+    expect(Object.keys(s2.state?.scenes ?? {})).toHaveLength(2);
+
+    const dup = duplicateScene('p-crud', s2.sceneId!, 'scene-2-copy', crudStore);
+    expect(dup.success).toBe(true);
+    expect(dup.sceneId).toBe('scene-2-copy');
+    expect(dup.state?.scenes['scene-2-copy']?.name).toBe('Scene 2 (Copy)');
+    expect(Object.keys(dup.state?.scenes ?? {})).toHaveLength(3);
+
+    const del = deleteScene('p-crud', 'scene-2-copy', crudStore);
+    expect(del.success).toBe(true);
+    expect(del.state?.scenes['scene-2-copy']).toBeUndefined();
+    expect(Object.keys(del.state?.scenes ?? {})).toHaveLength(2);
+    expect(del.state?.activeSceneId).toBeTruthy();
   });
 });
