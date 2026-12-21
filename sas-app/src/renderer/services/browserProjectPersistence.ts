@@ -42,8 +42,18 @@ const STATE_PREFIX = 'sas_browser_project_state::';
 const UNSAFE_SCENE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const TIME_SIGNATURE_RE = /^\d+\/\d+$/;
 
+function isSafeKey(value: string): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && !UNSAFE_SCENE_KEYS.has(trimmed);
+}
+
 function isSafeSceneId(sceneId: string): boolean {
-  return typeof sceneId === 'string' && sceneId.length > 0 && !UNSAFE_SCENE_KEYS.has(sceneId);
+  return isSafeKey(sceneId);
+}
+
+function isSafeProjectId(projectId: string): boolean {
+  return isSafeKey(projectId);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -62,14 +72,22 @@ function sanitizeScenes(rawScenes: unknown): Record<string, BrowserSceneRecord> 
 
 function resolveStorage(storage?: StorageLike): StorageLike | null {
   if (storage) return storage;
-  if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
-    return (globalThis as unknown as { localStorage?: StorageLike }).localStorage ?? null;
+  try {
+    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis) {
+      return (globalThis as unknown as { localStorage?: StorageLike }).localStorage ?? null;
+    }
+  } catch {
+    return null;
   }
   return null;
 }
 
 function errorMessage(err: unknown): string {
-  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === 'object') {
+    const { name, message } = err as { name?: unknown; message?: unknown };
+    if (typeof message === 'string' && message.trim().length > 0) return message;
+    if (typeof name === 'string' && name.trim().length > 0) return name;
+  }
   return String(err);
 }
 
@@ -78,7 +96,7 @@ export function loadProjectState(
   storage?: StorageLike,
 ): BrowserProjectState {
   const store = resolveStorage(storage);
-  if (!store || !projectId) {
+  if (!store || !isSafeProjectId(projectId)) {
     return {
       projectId,
       activeSceneId: null,
@@ -113,8 +131,11 @@ export function loadProjectState(
         : null;
     return {
       projectId,
-      bpm: typeof parsed.bpm === 'number' ? parsed.bpm : undefined,
-      beatsPerBar: typeof parsed.beatsPerBar === 'number' ? parsed.beatsPerBar : undefined,
+      bpm: typeof parsed.bpm === 'number' && Number.isFinite(parsed.bpm) ? parsed.bpm : undefined,
+      beatsPerBar:
+        typeof parsed.beatsPerBar === 'number' && Number.isFinite(parsed.beatsPerBar)
+          ? parsed.beatsPerBar
+          : undefined,
       activeSceneId,
       scenes,
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
@@ -133,6 +154,9 @@ export function saveProjectState(
   state: BrowserProjectState,
   storage?: StorageLike,
 ): PersistResult {
+  if (!isSafeProjectId(state.projectId)) {
+    return { success: false, error: 'invalid projectId' };
+  }
   const store = resolveStorage(storage);
   if (!store) {
     return { success: false, error: 'localStorage unavailable' };
@@ -156,8 +180,8 @@ function updateScene(
   storage?: StorageLike,
   preserveActiveScene = false,
 ): PersistResult {
-  if (!projectId || !sceneId) {
-    return { success: false, error: 'projectId and sceneId are required' };
+  if (!isSafeProjectId(projectId)) {
+    return { success: false, error: 'invalid projectId' };
   }
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
@@ -237,8 +261,8 @@ export function createSceneInBrowser(
   color?: string,
   storage?: StorageLike,
 ): PersistResult {
-  if (!projectId) {
-    return { success: false, error: 'projectId is required' };
+  if (!isSafeProjectId(projectId)) {
+    return { success: false, error: 'invalid projectId' };
   }
   const state = loadProjectState(projectId, storage);
   const existingCount = Object.keys(state.scenes).length;
@@ -268,8 +292,8 @@ export function deleteScene(
   sceneId: string,
   storage?: StorageLike,
 ): PersistResult {
-  if (!projectId || !sceneId) {
-    return { success: false, error: 'projectId and sceneId are required' };
+  if (!isSafeProjectId(projectId)) {
+    return { success: false, error: 'invalid projectId' };
   }
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
@@ -289,8 +313,8 @@ export function duplicateScene(
   newSceneId?: string,
   storage?: StorageLike,
 ): PersistResult {
-  if (!projectId || !sceneId) {
-    return { success: false, error: 'projectId and sceneId are required' };
+  if (!isSafeProjectId(projectId)) {
+    return { success: false, error: 'invalid projectId' };
   }
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
@@ -383,7 +407,7 @@ export function setProjectBpm(
   bpm: number,
   storage?: StorageLike,
 ): PersistResult {
-  if (!projectId) return { success: false, error: 'projectId is required' };
+  if (!isSafeProjectId(projectId)) return { success: false, error: 'invalid projectId' };
   const clamped = Number.isFinite(bpm) ? Math.min(300, Math.max(20, bpm)) : 120;
   const state = loadProjectState(projectId, storage);
   state.bpm = clamped;

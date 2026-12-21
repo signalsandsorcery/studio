@@ -80,6 +80,7 @@ export class BrowserAudioEngine {
   private tracks = new Map<string, TrackControlState>();
   private chordProgression: string[] = [];
   private activeSources = new Map<ActiveAudioSource, ActiveAudioSource[]>();
+  private activeChordSources = new Set<ActiveAudioSource>();
   private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
 
   public ensureContext(): AudioContext | null {
@@ -322,6 +323,7 @@ export class BrowserAudioEngine {
       this.disconnectNodes(src, extras);
     }
     this.activeSources.clear();
+    this.activeChordSources.clear();
   }
 
   private disconnectNodes(src: ActiveAudioSource, extras: ActiveAudioSource[]): void {
@@ -344,6 +346,9 @@ export class BrowserAudioEngine {
       this.positionBeats = beats;
       const totalSteps = Math.max(4, this.beatsPerBar * 4);
       this.currentStep = Math.floor(beats * 4) % totalSteps;
+      if (this.playing && this.ctx) {
+        this.nextStepTime = Math.max(0, this.ctx.currentTime) + 0.01;
+      }
     }
     this.emitState();
     return { success: true, positionBeats: this.positionBeats };
@@ -360,14 +365,34 @@ export class BrowserAudioEngine {
   public setTimeSignature(beatsPerBar: number): { success: boolean } {
     if (Number.isInteger(beatsPerBar) && beatsPerBar >= 1 && beatsPerBar <= 16) {
       this.beatsPerBar = beatsPerBar;
+      const totalSteps = Math.max(4, this.beatsPerBar * 4);
+      this.currentStep = ((this.currentStep % totalSteps) + totalSteps) % totalSteps;
     }
     return { success: true };
   }
 
   public setChordProgression(chords: string[]): { success: boolean; count: number } {
-    this.chordProgression = Array.isArray(chords)
+    const next = Array.isArray(chords)
       ? chords.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
       : [];
+    const changed =
+      next.length !== this.chordProgression.length ||
+      next.some((c, i) => c !== this.chordProgression[i]);
+    this.chordProgression = next;
+    if (changed && this.activeChordSources.size > 0) {
+      for (const src of this.activeChordSources) {
+        src.onended = null;
+        try {
+          src.stop?.(0);
+        } catch {
+          // Ignore already-stopped chord oscillators.
+        }
+        const extras = this.activeSources.get(src) ?? [];
+        this.activeSources.delete(src);
+        this.disconnectNodes(src, extras);
+      }
+      this.activeChordSources.clear();
+    }
     return { success: true, count: this.chordProgression.length };
   }
 
@@ -499,10 +524,18 @@ export class BrowserAudioEngine {
     return [];
   }
 
-  private trackSource(src: ActiveAudioSource, extras: ActiveAudioSource[] = []): void {
+  private trackSource(
+    src: ActiveAudioSource,
+    extras: ActiveAudioSource[] = [],
+    isChord = false,
+  ): void {
     this.activeSources.set(src, extras);
+    if (isChord) {
+      this.activeChordSources.add(src);
+    }
     src.onended = () => {
       this.activeSources.delete(src);
+      this.activeChordSources.delete(src);
       this.disconnectNodes(src, extras);
     };
   }
@@ -510,13 +543,20 @@ export class BrowserAudioEngine {
   private scheduler(): void {
     const ctx = this.ctx;
     if (!this.playing || !ctx || !this.masterGain) return;
+    const now = Number.isFinite(ctx.currentTime) && ctx.currentTime >= 0 ? ctx.currentTime : 0;
+    const safeBpm = Number.isFinite(this.bpm) && this.bpm >= 20 ? Math.min(300, this.bpm) : 120;
     const lookaheadSec = 0.1;
-    const stepSec = 60 / this.bpm / 4; // 16th note
+    const stepSec = 60 / safeBpm / 4; // 16th note
     const totalSteps = Math.max(4, this.beatsPerBar * 4);
+    if (!Number.isFinite(this.nextStepTime) || this.nextStepTime < now - stepSec) {
+      this.nextStepTime = now;
+    }
+    this.currentStep = ((this.currentStep % totalSteps) + totalSteps) % totalSteps;
     let advanced = false;
-    while (this.nextStepTime < ctx.currentTime + lookaheadSec) {
-      this.triggerStep(this.currentStep, this.nextStepTime);
-      this.nextStepTime += stepSec;
+    while (this.nextStepTime < now + lookaheadSec) {
+      const when = Math.max(0, this.nextStepTime);
+      this.triggerStep(this.currentStep, when);
+      this.nextStepTime = when + stepSec;
       this.currentStep = (this.currentStep + 1) % totalSteps;
       this.positionBeats += 0.25;
       advanced = true;
@@ -527,21 +567,23 @@ export class BrowserAudioEngine {
   }
 
   private triggerStep(step: number, when: number): void {
+    if (!Number.isFinite(when) || when < 0) return;
     // Synthesized groove synced to beatsPerBar: kick on beats, snare on backbeats, hat on 8th notes
     if (step % 4 === 0) this.triggerKick(when);
     if (step % 8 === 4) this.triggerSnare(when);
     if (step % 2 === 0) this.triggerHat(when);
     if (step === 0 && this.chordProgression.length > 0 && !this.muted) {
-      const barIndex = Math.floor(this.positionBeats / Math.max(1, this.beatsPerBar));
+      const barIndex = Math.max(0, Math.floor(this.positionBeats / Math.max(1, this.beatsPerBar)));
       const chordSymbol = this.chordProgression[barIndex % this.chordProgression.length];
-      const barDurationSec = Math.max(0.2, (60 / this.bpm) * Math.max(1, this.beatsPerBar));
+      const safeBpm = Number.isFinite(this.bpm) && this.bpm >= 20 ? Math.min(300, this.bpm) : 120;
+      const barDurationSec = Math.max(0.2, (60 / safeBpm) * Math.max(1, this.beatsPerBar));
       scheduleChordPad({
         ctx: this.ctx,
         out: this.voiceBus ?? this.masterGain,
         chordSymbol,
         when,
         durationSec: barDurationSec,
-        trackSource: (src) => this.trackSource(src),
+        trackSource: (src) => this.trackSource(src, [], true),
       });
     }
   }

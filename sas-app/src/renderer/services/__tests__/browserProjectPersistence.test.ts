@@ -244,4 +244,90 @@ describe('browserProjectPersistence + Save As fixes', () => {
     expect(Object.keys(del.state?.scenes ?? {})).toHaveLength(2);
     expect(del.state?.activeSceneId).toBeTruthy();
   });
+
+  it('recovers gracefully from corrupt/truncated JSON and throwing getItem without crashing', () => {
+    for (const corrupt of ['{', '{"scenes":', 'not-json-at-all', '{bad: true}']) {
+      store.setItem('sas_browser_project_state::p-corrupt', corrupt);
+      const loaded = loadProjectState('p-corrupt', store);
+      expect(loaded.projectId).toBe('p-corrupt');
+      expect(loaded.activeSceneId).toBeNull();
+      expect(loaded.scenes).toEqual({});
+    }
+
+    const throwingStore: StorageLike = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    const loaded = loadProjectState('p-sec', throwingStore);
+    expect(loaded.projectId).toBe('p-sec');
+    expect(loaded.activeSceneId).toBeNull();
+    expect(loaded.scenes).toEqual({});
+  });
+
+  it('surfaces DOMException-style QuotaExceededError names even when message is empty', () => {
+    const quotaErr = Object.assign(new Error(''), { name: 'QuotaExceededError' });
+    store.throwOnSet = quotaErr;
+    const res = saveSceneGenre('p-quota-dom', 's1', 'dnb', store);
+    expect(res.success).toBe(false);
+    expect(res.error).toBe('QuotaExceededError');
+
+    const geckoQuota = Object.assign(new Error(''), { name: 'NS_ERROR_DOM_QUOTA_REACHED' });
+    store.throwOnSet = geckoQuota;
+    const res2 = saveSceneGenre('p-quota-dom', 's1', 'dnb', store);
+    expect(res2.success).toBe(false);
+    expect(res2.error).toBe('NS_ERROR_DOM_QUOTA_REACHED');
+  });
+
+  it('rejects whitespace-padded unsafe scene/project IDs and strips them on load', () => {
+    for (const badId of [' __proto__ ', ' constructor ', ' prototype ', '   ']) {
+      expect(saveSceneGenre('p-pad', badId, 'ambient', store).success).toBe(false);
+      expect(saveSceneGenre(badId, 's1', 'ambient', store).success).toBe(false);
+      expect(deleteScene('p-pad', badId, store).success).toBe(false);
+      expect(duplicateScene('p-pad', badId, 'safe', store).success).toBe(false);
+      expect(duplicateScene('p-pad', 'safe', badId, store).success).toBe(false);
+      expect(createSceneInBrowser(badId, 'Name', undefined, store).success).toBe(false);
+    }
+    expect(saveSceneGenre('p-pad', '', 'ambient', store).success).toBe(false);
+    expect(saveSceneGenre('', 's1', 'ambient', store).success).toBe(false);
+
+    store.setItem(
+      'sas_browser_project_state::p-pad-load',
+      '{"projectId":"p-pad-load","activeSceneId":" __proto__ ","scenes":{" __proto__ ":{"id":"x"},"   ":{"id":"y"},"valid":{"id":"valid","updatedAt":"2026-01-01T00:00:00Z"}}}',
+    );
+    const loaded = loadProjectState('p-pad-load', store);
+    expect(loaded.activeSceneId).toBeNull();
+    expect(Object.keys(loaded.scenes)).toEqual(['valid']);
+
+    store.setItem('sas_browser_project_state:: __proto__ ', '{"projectId":" __proto__ ","scenes":{"a":{"id":"a"}}}');
+    const badProjLoaded = loadProjectState(' __proto__ ', store);
+    expect(badProjLoaded.activeSceneId).toBeNull();
+    expect(badProjLoaded.scenes).toEqual({});
+  });
+
+  it('handles throwing globalThis.localStorage getter gracefully', () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError');
+      },
+    });
+    try {
+      const loaded = loadProjectState('p-no-ls');
+      expect(loaded.activeSceneId).toBeNull();
+      expect(loaded.scenes).toEqual({});
+      const saved = saveSceneGenre('p-no-ls', 's1', 'house');
+      expect(saved.success).toBe(false);
+      expect(saved.error).toBe('localStorage unavailable');
+    } finally {
+      if (desc) {
+        Object.defineProperty(globalThis, 'localStorage', desc);
+      } else {
+        delete (globalThis as Record<string, unknown>).localStorage;
+      }
+    }
+  });
 });

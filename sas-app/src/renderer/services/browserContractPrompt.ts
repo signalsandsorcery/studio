@@ -141,14 +141,16 @@ export function parseContractPromptOffline(
 
   const genreHit = KNOWN_GENRES.find((g) => g.pattern.test(cleanPrompt));
   const bpmMatch =
-    cleanPrompt.match(/\b(\d{2,3})\s*bpm\b/i) ??
-    cleanPrompt.match(/\b(?:bpm|tempo)\s*[:=]?\s*(\d{2,3})\b/i);
+    cleanPrompt.match(/\b(\d{1,4})\s*bpm\b/i) ??
+    cleanPrompt.match(/\b(?:bpm|tempo)\s*[:=]?\s*(\d{1,4})\b/i);
   const rawBpm = bpmMatch ? Number(bpmMatch[1]) : (genreHit?.defaultBpm ?? 120);
   const bpm = Math.min(240, Math.max(40, Math.round(Number.isFinite(rawBpm) ? rawBpm : 120)));
 
   let tonic = 'C';
   let mode: 'minor' | 'major' = genreHit?.defaultMode ?? 'minor';
-  const keyMatch = cleanPrompt.match(/\b(?:in\s+)?([A-Ga-g][#b]?)\s*(major|minor|maj|min)\b/i);
+  const keyMatch =
+    cleanPrompt.match(/\b(?:in\s+)?([A-Ga-g][#b]?)\s*(major|minor|maj|min)\b/i) ??
+    cleanPrompt.match(/\bin\s+([A-Ga-g][#b]?)(m)\b/);
   if (keyMatch) {
     const semitone = NOTE_TO_SEMITONE[keyMatch[1].toLowerCase()];
     if (semitone !== undefined) tonic = CHROMATIC[semitone];
