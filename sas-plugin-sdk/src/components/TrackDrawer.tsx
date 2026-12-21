@@ -542,13 +542,13 @@ export function TrackDrawer({
     <div className="flex flex-col gap-2">
       {header}
       {/* Search + Refresh row */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 min-w-0">
         <input
           type="text"
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           placeholder="Search instruments..."
-          className="sas-input flex-1 px-2 py-1 text-xs"
+          className="sas-input flex-1 min-w-0 px-2 py-1 text-base sm:text-xs"
         />
         <button
           onClick={() => onRefresh?.()}
@@ -564,7 +564,7 @@ export function TrackDrawer({
       {isLoading && instruments.length === 0 ? (
         <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
       ) : (
-        <div className="grid grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
           {/* Permanent "Surge XT (Default)" entry — always available */}
           <button
             key="__surge-xt-default__"

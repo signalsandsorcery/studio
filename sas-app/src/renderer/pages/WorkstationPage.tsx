@@ -117,6 +117,11 @@ const WorkstationPage: React.FC = () => {
   }, [dispatch, clerkUser, startClerkLogin]);
   // Listen for settings event. Callers can pass `{ detail: { section } }`
   // on a CustomEvent to deep-link into a specific Settings subsection
+  const handleCloseSettings = useCallback((): void => {
+    setShowSettings(false);
+    setSettingsInitialSection(undefined);
+  }, []);
+
   // (e.g. the recorder panel opens "Audio In / Out" when no input is set).
   useEffect(() => {
     const handleOpenSettings = (event: Event): void => {
@@ -126,6 +131,7 @@ const WorkstationPage: React.FC = () => {
     };
     const handleCloseModals = (): void => {
       setShowSettings(false);
+      setSettingsInitialSection(undefined);
       setShowProjectMenu(false);
       setShowProjectSelector(false);
     };
@@ -428,7 +434,7 @@ const WorkstationPage: React.FC = () => {
 
       {/* Modals */}
       {showSettings && (
-        <Settings isOpen={showSettings} onClose={() => { setShowSettings(false); setSettingsInitialSection(undefined); }} initialSection={settingsInitialSection} />
+        <Settings isOpen={showSettings} onClose={handleCloseSettings} initialSection={settingsInitialSection} />
       )}
       {/* App-level sample-import wizard — opens on host.openSampleImportWizard(kind) */}
       <UserSampleImportWizard />

@@ -187,7 +187,7 @@ export function TrackExternalFxSection({
           data-testid="track-fx-add-button"
           onClick={() => setPickerOpen(!pickerOpen)}
           disabled={disabled}
-          className={`px-1.5 py-0.5 rounded-sm border text-xs whitespace-nowrap transition-colors ${
+          className={`min-h-[36px] sm:min-h-0 px-1.5 py-0.5 rounded-sm border text-xs whitespace-nowrap transition-colors ${
             pickerOpen
               ? 'border-sas-accent text-sas-accent bg-sas-accent/10'
               : 'border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
@@ -205,13 +205,13 @@ export function TrackExternalFxSection({
       {/* FX picker (PanelMasterStrip idiom, over FX descriptors) */}
       {pickerOpen && (
         <div data-testid="track-fx-picker" className="flex flex-col gap-2 pt-1">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <input
               type="text"
               value={search}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
               placeholder="Search FX..."
-              className="sas-input flex-1 px-2 py-1 text-xs"
+              className="sas-input flex-1 min-w-0 px-2 py-1 text-base sm:text-xs"
             />
             <button
               onClick={() => refreshFx()}
@@ -226,7 +226,7 @@ export function TrackExternalFxSection({
           {fxLoading && availableFx.length === 0 ? (
             <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
           ) : (
-            <div className="grid grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
               {filtered.map((candidate: InstrumentDescriptor) => (
                 <button
                   key={candidate.pluginId}
@@ -246,7 +246,7 @@ export function TrackExternalFxSection({
                 </button>
               ))}
               {filtered.length === 0 && (
-                <div className="col-span-3 text-xs text-sas-muted/60 text-center py-2">
+                <div className="col-span-2 sm:col-span-3 text-xs text-sas-muted/60 text-center py-2">
                   {search.trim() ? 'No matches' : 'No FX plugins found'}
                 </div>
               )}

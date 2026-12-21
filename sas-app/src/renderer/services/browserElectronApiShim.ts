@@ -294,7 +294,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
         ? [...sc.chords]
         : ['C:maj', 'A:min', 'F:maj', 'G:maj'];
     const chords =
-      baseChords.length >= bars * beatsPerBar
+      baseChords.length === bars * beatsPerBar
         ? baseChords
         : expandChordsToBeats(baseChords, bars, beatsPerBar);
     const chordProgression = {

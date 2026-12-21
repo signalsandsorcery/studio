@@ -39,9 +39,23 @@ export interface PersistResult {
 }
 
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
+import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 
 const STATE_PREFIX = 'sas_browser_project_state::';
 const UNSAFE_SCENE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const DEFAULT_SCENE_CHORDS = ['C:maj', 'A:min', 'F:maj', 'G:maj'] as const;
+
+function normalizeSceneChords(
+  rawChords: readonly string[] | undefined,
+  bars: number,
+  timeSignature: string,
+): string[] {
+  const beatsPerBar = tryParseTimeSignature(timeSignature)?.slotsPerBar ?? 4;
+  const source = rawChords && rawChords.length > 0 ? rawChords : DEFAULT_SCENE_CHORDS;
+  return source.length === bars * beatsPerBar
+    ? [...source]
+    : expandChordsToBeats(source, bars, beatsPerBar);
+}
 
 function isSafeKey(value: string): boolean {
   if (typeof value !== 'string') return false;
@@ -283,6 +297,9 @@ export function createSceneInBrowser(
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
+  const activeScene = state.activeSceneId ? state.scenes[state.activeSceneId] : undefined;
+  const inheritedTs = activeScene?.timeSignature ?? '4/4';
+  const bars = 4;
   const displayName =
     typeof name === 'string' && name.trim().length > 0
       ? name.trim()
@@ -291,8 +308,10 @@ export function createSceneInBrowser(
     id: sceneId,
     name: displayName,
     color: typeof color === 'string' && color.trim() ? color.trim() : undefined,
-    bars: 4,
-    timeSignature: '4/4',
+    key: { tonic: 'C', mode: 'major' },
+    chords: normalizeSceneChords(undefined, bars, inheritedTs),
+    bars,
+    timeSignature: inheritedTs,
     updatedAt: new Date().toISOString(),
   };
   state.activeSceneId = sceneId;
@@ -342,10 +361,12 @@ export function duplicateScene(
     return { success: false, error: 'invalid sceneId' };
   }
   const dupName = src?.name ? `${src.name} (Copy)`.slice(0, 80) : undefined;
+  const bars = src?.bars ?? 4;
+  const timeSignature = src?.timeSignature ?? '4/4';
   state.scenes[copyId] = {
     ...(src ?? { id: sceneId }),
-    ...(src?.key ? { key: { ...src.key } } : {}),
-    ...(Array.isArray(src?.chords) ? { chords: [...src.chords] } : {}),
+    key: src?.key ? { ...src.key } : { tonic: 'C', mode: 'major' },
+    chords: normalizeSceneChords(src?.chords, bars, timeSignature),
     id: copyId,
     name: dupName,
     updatedAt: new Date().toISOString(),
@@ -380,7 +401,18 @@ export function setSceneBars(
   storage?: StorageLike,
 ): PersistResult {
   const clamped = Number.isFinite(bars) ? Math.min(64, Math.max(1, Math.round(bars))) : 4;
-  return updateScene(projectId, sceneId, (s) => ({ ...s, bars: clamped }), storage);
+  return updateScene(
+    projectId,
+    sceneId,
+    (s) => ({
+      ...s,
+      bars: clamped,
+      ...(Array.isArray(s.chords) && s.chords.length > 0
+        ? { chords: normalizeSceneChords(s.chords, clamped, s.timeSignature ?? '4/4') }
+        : {}),
+    }),
+    storage,
+  );
 }
 
 export function setSceneTimeSignature(
@@ -394,10 +426,17 @@ export function setSceneTimeSignature(
   if (!parsed) {
     return { success: false, error: 'invalid timeSignature' };
   }
+  const nextTs = formatMeter(parsed);
   return updateScene(
     projectId,
     sceneId,
-    (s) => ({ ...s, timeSignature: formatMeter(parsed) }),
+    (s) => ({
+      ...s,
+      timeSignature: nextTs,
+      ...(Array.isArray(s.chords) && s.chords.length > 0
+        ? { chords: normalizeSceneChords(s.chords, s.bars ?? 4, nextTs) }
+        : {}),
+    }),
     storage,
   );
 }

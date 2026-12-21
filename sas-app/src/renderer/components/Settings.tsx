@@ -48,6 +48,9 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const [logPath, setLogPath] = useState<string>('');
   const [saveCue, setSaveCue] = useState<{ kind: 'saved' } | { kind: 'error'; message: string } | null>(null);
   const cueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,6 +144,9 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
 
   useEffect(() => {
     if (!isOpen) return;
+    // Move focus into the dialog on open so keyboard/AT events originate inside
+    // the modal instead of remaining on the triggering toolbar button.
+    dialogRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         event.key === 'Escape' ||
@@ -150,20 +156,24 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
       ) {
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
     return () => {
       window.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 outline-none"
       role="dialog"
       aria-modal="true"
       aria-label="Settings"

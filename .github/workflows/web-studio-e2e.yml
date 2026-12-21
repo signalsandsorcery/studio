@@ -21,17 +21,17 @@ jobs:
         working-directory: sas-app
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: sas-app/package-lock.json
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Typecheck browser build
         run: npm run typecheck:browser
@@ -51,10 +51,16 @@ jobs:
           npx vite preview --config vite.browser.config.mts --host 127.0.0.1 --port 12865 --strictPort &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          READY=0
           for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:12865/ >/dev/null 2>&1; then
+            if curl -fsS http://127.0.0.1:12865/studio/ >/dev/null 2>&1; then
+              READY=1
               break
             fi
             sleep 1
           done
+          if [ "$READY" -ne 1 ]; then
+            echo "ERROR: Preview server at http://127.0.0.1:12865/studio/ did not become ready within 30s" >&2
+            exit 1
+          fi
           npx playwright test -c playwright.web.config.ts tests/e2e-web/steve-regressions.spec.ts

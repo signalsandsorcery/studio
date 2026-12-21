@@ -28,6 +28,7 @@ export default defineConfig({
   ],
   use: {
     ...devices['Desktop Chrome'],
+    ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
     headless: true,
     launchOptions: {
       args: ['--autoplay-policy=no-user-gesture-required'],
