@@ -21,7 +21,7 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 
 - **Current Web Studio capabilities:** Built-in Web Audio poly-synth with 18 curated presets (`bass`, `lead`, `pad`, `keys`, `arp`, `ensemble`), synthesized GM drum kit, chord pad voice, browser Master FX chain (`EQ`, `Compressor`, `Limiter`, `Reverb`), and `opfs://browser-packs` sample caching.
 - **Gap vs. Electron Desktop:** Web Studio does not include the desktop sampled drum/instrument sample libraries or native Surge XT `.fxp` preset patches.
-- **Planned roadmap:** Compact Opus/OGG/QOA web sample packs served from R2 into OPFS (`opfs://browser-packs`), plus an optional `surge-common` WASM `AudioWorklet` for native Surge patch parity.
+- **Planned roadmap:** Compact compressed `small` web sample packs (Opus/OGG/QOA, ~1–5 MB per kit) distributed from the existing Google Cloud Storage bucket (`PACK_BASE_URL = https://storage.googleapis.com/docs-assets`, `PackVariantName = 'small'`) and cached once in OPFS (`opfs://browser-packs`) via `fetchAndCacheSamplePack()`, plus an optional `surge-common` WASM `AudioWorklet` for native Surge patch parity.
 
 ## Shared Architecture (Single Source of Truth)
 

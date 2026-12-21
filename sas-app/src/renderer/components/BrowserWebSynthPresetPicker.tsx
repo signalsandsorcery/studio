@@ -78,7 +78,7 @@ export function BrowserWebSynthPresetPicker({
     };
     window.addEventListener('sas:browser-plugin-tracks-changed', onTracksChanged);
     return () => {
-      window.removeEventListener('sas-browser-plugin-tracks-changed', onTracksChanged);
+      window.removeEventListener('sas:browser-plugin-tracks-changed', onTracksChanged);
     };
   }, [eligible, isExpanded, pluginId, refreshTracks]);
 
