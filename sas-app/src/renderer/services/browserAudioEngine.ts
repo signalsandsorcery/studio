@@ -21,6 +21,7 @@ import {
 } from '../../shared/audio/webSynthPresets';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampMidiPitch, normalizeMidiVelocityUnit } from '../../shared/utils/midi-clamp';
+import { linearToDbFloored } from '../../shared/utils/db-linear';
 
 export interface BrowserMidiNoteInput {
   pitch?: number;
@@ -1143,8 +1144,8 @@ export class BrowserAudioEngine {
     const rmsR = Math.sqrt(sumR / this.bufR.length);
     this.lastPeakL = Math.max(peakL, this.lastPeakL * 0.9);
     this.lastPeakR = Math.max(peakR, this.lastPeakR * 0.9);
-    const leftDb = rmsL > 1e-5 ? Math.max(-96, 20 * Math.log10(rmsL)) : -96;
-    const rightDb = rmsR > 1e-5 ? Math.max(-96, 20 * Math.log10(rmsR)) : -96;
+    const leftDb = rmsL > 1e-5 ? linearToDbFloored(rmsL, -96) : -96;
+    const rightDb = rmsR > 1e-5 ? linearToDbFloored(rmsR, -96) : -96;
     return {
       left: rmsL,
       right: rmsR,

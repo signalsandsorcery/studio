@@ -6,9 +6,9 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 
 | Area | Electron Desktop | Web Studio (Browser) |
 |---|---|---|
-| **Plugins & Synths** | Native VST3 / AU plugins & Surge XT via local host child process | No native VST3 / AU plugins; Web Audio poly-synth (18 curated presets across 6 categories), GM drum synth, chord pad synth & browser Master FX chain |
+| **Plugins & Synths** | Native VST3 / AU plugins & Surge XT via local host child process | No native VST3 / AU plugins; Web Audio poly-synth (18 curated presets across 6 categories), GM drum synth, chord pad synth, browser metronome (`browserMetronome.ts` + `BrowserMetronomeToggle.tsx`), & browser Master FX chain |
 | **Audio Engine & Devices** | Native Rust audio engine + OS hardware audio device selection / multi-channel routing | Browser Web Audio API (`AudioContext`) with default stereo output |
-| **File Storage & Projects** | Local OS filesystem (`.sasproj` packages, Save / Open OS dialogs, local sample directories) | Browser `localStorage` project state + `.sasplay` ZIP download/upload; `opfs://browser-packs` sample cache |
+| **File Storage & Projects** | Local OS filesystem (`.sasproj` packages, Save / Open OS dialogs, local sample directories) | Browser `localStorage` project state + `.sasplay` ZIP download/upload; `opfs://browser-packs` sample cache + BYOS `Load Sample` / `Clear` (15 MiB cap) |
 | **External Tools & Bridge** | Local `sas` CLI HTTP door, DAW bridge, Ableton export, local app logs / Open Folder | Hidden in browser mode; cloud/gateway calls only (`/v1/gemini/chat/completions`, etc.) |
 | **Window Chrome** | Frameless desktop window controls (`—`, `□`, `×`) and macOS 80px traffic-light padding | Standard browser chrome; desktop window controls & macOS padding hidden |
 | **Settings Sections** | Full desktop settings (Audio In/Out, `sas` CLI, Diagnostics, Troubleshooting, File Locations, App Logs, Open Folder, AI Agent Workflows) | Desktop-only sections hidden; browser-relevant settings shown |
@@ -19,9 +19,9 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 
 ## Sound & Asset Parity Gap
 
-- **Current Web Studio capabilities:** Built-in Web Audio poly-synth with 18 curated presets (`bass`, `lead`, `pad`, `keys`, `arp`, `ensemble`), synthesized GM drum kit, chord pad voice, browser Master FX chain (`EQ`, `Compressor`, `Limiter`, `Reverb`), and `opfs://browser-packs` sample caching.
+- **Current Web Studio capabilities:** Built-in Web Audio poly-synth with 18 curated presets (`bass`, `lead`, `pad`, `keys`, `arp`, `ensemble`), synthesized GM drum kit, chord pad voice, opt-in metronome click (`browserMetronome.ts` + `BrowserMetronomeToggle.tsx`, default off with `localStorage` persistence), browser Master FX chain (`EQ`, `Compressor`, `Limiter`, `Reverb`), `opfs://browser-packs` sample caching, and BYOS local sample `Load Sample` / `Clear` (`loadLocalSampleIntoEngine()` / `removeLocalSampleFromEngine()`).
 - **Gap vs. Electron Desktop:** Web Studio does not include the desktop sampled drum/instrument sample libraries or native Surge XT `.fxp` preset patches.
-- **Planned roadmap:** Compact compressed `small` web sample packs (Opus/OGG/QOA, ~1–5 MB per kit) distributed from the existing Google Cloud Storage bucket (`PACK_BASE_URL = https://storage.googleapis.com/docs-assets`, `PackVariantName = 'small'`) and cached once in OPFS (`opfs://browser-packs`) via `fetchAndCacheSamplePack()`, plus an optional `surge-common` WASM `AudioWorklet` for native Surge patch parity.
+- **Optional roadmap:** Compact compressed `small` web sample packs (Opus/OGG/QOA, ~1–5 MB per kit) distributed from the existing Google Cloud Storage bucket (`PACK_BASE_URL = https://storage.googleapis.com/docs-assets`, `PackVariantName = 'small'`, indexed via `fetchWebSamplePackIndex()`) and cached once in OPFS (`opfs://browser-packs`) via `fetchAndCacheSamplePack()`, plus an optional `surge-common` WASM `AudioWorklet` for native Surge patch parity.
 
 ## Shared Architecture (Single Source of Truth)
 
@@ -30,6 +30,12 @@ Both targets share:
 - Contract prompt building, parsing, validation & beat-chord expansion (`src/music-engine/services/contract-prompt-pure.ts`)
 - Music theory constants, note lookup & chord intervals (`src/shared/utils/music-theory-constants.ts` / `music-theory`)
 - Time signature parsing & formatting (`src/shared/utils/time-signature.ts`)
+- BPM clamping & safe engine bounds (`src/shared/utils/bpm-clamp.ts`)
+- Musical key comparison & normalization (`src/shared/utils/key-compare.ts`)
+- CRC32 checksum calculation (`src/shared/utils/crc32.ts`)
+- Shared browser/audio status type guards (`src/renderer/services/browserConnectionStatus.ts`)
+- Audio file extension helpers (`src/shared/utils/audio-extensions.ts`)
+- MIDI note/velocity clamping (`src/shared/utils/midi-clamp.ts`)
 
 ## Test Suite Split
 
@@ -65,7 +71,8 @@ Every shared UI and music-workflow behavior:
 - `web-synth-presets.spec.ts` — Web Poly Synth (6 categories, 18 presets, audition, and bass `RMS > 0` activity)
 - `web-preset-reload.spec.ts` — Synth (`lead-bright-square`), Bass (`bass-sub-sine`), and Pad (`pad-shimmer-air`) preset persistence across reload
 - `web-multitrack-clip.spec.ts` — 4 simultaneous tracks (Drums + Bass + Synth + Pad) finite output, `peak <= 1.05`, and silent stop
-- `web-sample-pack-badge.spec.ts` — Drums `BrowserSamplePackStatusBadge` + `Load Sample` button unclipped at `1440×900` and `390×844`
+- `web-sample-pack-badge.spec.ts` — Drums/Instruments `BrowserSamplePackStatusBadge`, BYOS `Load Sample` button, `Clear` hidden when uncached, unclipped at `1440×900` and `390×844`
+- `web-metronome.spec.ts` — Web-only transport `BrowserMetronomeToggle` (`aria-pressed`, `localStorage` persistence, hidden on Electron, responsive at `1440×900` and `390×844`)
 - Optional live Clerk signed-in canary (`SAS_E2E_EMAIL` / `SAS_E2E_PASSWORD` from GitHub Actions Secrets or `~/.sas-secrets/e2e-user.env`)
 
 ## Rule for Every Bug Report

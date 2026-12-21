@@ -42,6 +42,8 @@ export interface ApplyLaneProcessorsArgs {
   bpm: number;
 }
 
+import { dbToLinear, linearToDbFloored } from '../../shared/utils/db-linear';
+
 export interface ApplyLaneProcessorsResult {
   /** Count of processors actually applied to the gain envelope. */
   applied: number;
@@ -52,13 +54,8 @@ export interface ApplyLaneProcessorsResult {
 /** dB anchor for a gain of 0 in exp/dB interpolation (≈ silence). */
 const DB_FLOOR = -60;
 
-function dbToLinear(db: number): number {
-  return Math.pow(10, db / 20);
-}
-
 function linToDbFloored(linear: number): number {
-  if (linear <= 0) return DB_FLOOR;
-  return Math.max(DB_FLOOR, 20 * Math.log10(linear));
+  return linearToDbFloored(linear, DB_FLOOR);
 }
 
 /**
