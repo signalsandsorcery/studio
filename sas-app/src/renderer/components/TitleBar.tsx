@@ -58,7 +58,7 @@ const TitleBar: React.FC = () => {
   };
 
   return (
-    <div className="h-9 w-full max-w-full overflow-hidden bg-sas-panel border-b border-sas-border text-sas-text flex items-center drag-region">
+    <div className="relative z-40 h-9 w-full max-w-full bg-sas-panel border-b border-sas-border text-sas-text flex items-center drag-region">
       {/* Wordmark - left side */}
       <div
         className="flex items-center px-2 sm:px-4 min-w-0 flex-shrink"
@@ -78,6 +78,8 @@ const TitleBar: React.FC = () => {
           <div className="relative" ref={menuRef}>
             <button
               onClick={() => setShowUserMenu(!showUserMenu)}
+              aria-label="Account menu"
+              aria-expanded={showUserMenu}
               className="flex items-center gap-1.5 min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 px-2 py-1 rounded-sm hover:bg-sas-panel-alt border border-transparent hover:border-sas-border transition-all"
               title={clerkUser.email || undefined}
             >

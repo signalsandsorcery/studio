@@ -2,7 +2,7 @@ import { describe, it, expect, afterEach } from '@jest/globals';
 import * as fs from 'fs';
 import * as path from 'path';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import TitleBar from '../TitleBar';
@@ -62,5 +62,31 @@ describe('TitleBar & WorkstationPage 390px mobile overflow fix', () => {
     expect(src).toContain('<span className="hidden sm:inline">Settings</span>');
     expect(src).toContain('<span className="hidden sm:inline"> Undo</span>');
     expect(src).toContain('<span className="hidden sm:inline"> Redo</span>');
+  });
+
+  it('does not clip the signed-in Account / Logout dropdown with overflow-hidden', () => {
+    win.electronAPI = {
+      __isBrowserShim: true,
+      window: { minimize: jest.fn(), maximize: jest.fn(), close: jest.fn() },
+    };
+    const signedInStore = configureStore({
+      reducer: {
+        auth: () => ({
+          clerkUser: { email: 'test@example.com', plan: 'free' },
+          isAuthenticating: false,
+          needsLoginAttention: false,
+        }),
+      },
+    });
+    const { container } = render(
+      <Provider store={signedInStore}>
+        <TitleBar />
+      </Provider>,
+    );
+    const root = container.firstChild as HTMLElement;
+    expect(root.className).not.toContain('overflow-hidden');
+    fireEvent.click(screen.getByRole('button', { name: /Account menu/i }));
+    expect(screen.getByText('Logout')).toBeTruthy();
+    expect(screen.getByText('test@example.com')).toBeTruthy();
   });
 });
