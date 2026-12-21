@@ -38,9 +38,25 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
   useEffect(() => {
     const timers = timersRef.current;
     const uninstall = installBrowserToastBridge((payload) => {
+      if (!payload.title && !payload.message) return;
       const id = `browser-toast-${seqRef.current++}`;
       setToasts((prev) => {
-        const evicted = prev.slice(0, Math.max(0, prev.length - 3));
+        // Deduplicate identical active toast (same type + title + message)
+        const dup = prev.find(
+          (t) =>
+            t.type === payload.type &&
+            t.title === payload.title &&
+            t.message === payload.message,
+        );
+        const withoutDup = dup ? prev.filter((t) => t.id !== dup.id) : prev;
+        if (dup) {
+          const dupTimer = timers.get(dup.id);
+          if (dupTimer !== undefined) {
+            clearTimeout(dupTimer);
+            timers.delete(dup.id);
+          }
+        }
+        const evicted = withoutDup.slice(0, Math.max(0, withoutDup.length - 3));
         for (const item of evicted) {
           const oldTimer = timers.get(item.id);
           if (oldTimer !== undefined) {
@@ -48,7 +64,7 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
             timers.delete(item.id);
           }
         }
-        return [...prev.slice(-3), { ...payload, id }];
+        return [...withoutDup.slice(-3), { ...payload, id }];
       });
       const timer = setTimeout(() => {
         timers.delete(id);
@@ -76,11 +92,11 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          role="status"
-          aria-live="polite"
+          role={toast.type === 'error' ? 'alert' : 'status'}
+          aria-live={toast.type === 'error' ? 'assertive' : 'polite'}
           data-testid="browser-toast-item"
           data-toast-type={toast.type}
-          className={`pointer-events-auto w-full max-w-full min-w-0 rounded border px-3 py-2 shadow-lg flex items-start gap-2 ${TYPE_STYLES[toast.type]}`}
+          className={`pointer-events-auto w-full max-w-full min-w-0 overflow-hidden rounded border px-3 py-2 shadow-lg flex items-start gap-2 ${TYPE_STYLES[toast.type]}`}
         >
           <div className="flex-1 min-w-0">
             {toast.title && (

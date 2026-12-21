@@ -1147,10 +1147,12 @@ function createBrowserElectronAPI() {
             if (
               method === 'addTrack' ||
               method === 'createTrack' ||
+              method === 'duplicateTrack' ||
               method === 'removeTrack' ||
               method === 'deleteTrack' ||
               method === 'updateTrack' ||
-              method === 'setTrackMix'
+              method === 'setTrackMix' ||
+              method === 'setTrackRole'
             ) {
               audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
             } else if (targetId) {
@@ -1247,6 +1249,12 @@ function createBrowserElectronAPI() {
             usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
           };
         }
+        if (method === 'generateWithLLMTools') {
+          return {
+            candidates: [],
+            usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0, totalTokenCount: 0 },
+          };
+        }
         if (method === 'postProcessMidi') {
           return Array.isArray(args?.[0]) ? args[0] : [];
         }
@@ -1265,6 +1273,20 @@ function createBrowserElectronAPI() {
         if (method === 'getSamplePackInfo') return null;
         if (method === 'isSamplePackCurrent') return true;
         if (method === 'settings.getAll') return {};
+        if (
+          method === 'getSamples' ||
+          method === 'getTrackPlugins' ||
+          method === 'getAvailableInstruments' ||
+          method === 'getAvailableFx' ||
+          method === 'rescanAvailableFx' ||
+          method === 'getTrackExternalFx' ||
+          method === 'getTrackLevels' ||
+          method === 'getPresetCategories' ||
+          method === 'getPluginPresets' ||
+          method === 'getAudioInputDevices'
+        ) {
+          return [];
+        }
         if (method && /list|getAll|roots|Tracks$/i.test(method)) return [];
         return null;
       },

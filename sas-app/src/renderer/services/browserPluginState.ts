@@ -481,6 +481,57 @@ export class BrowserPluginStateStore {
       }
       case 'isAnySoloActive':
         return { handled: true, result: this.isAnySoloActive(activeSceneId) };
+      case 'setTrackRole': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        const role = typeof args[1] === 'string' ? args[1] : null;
+        return { handled: true, result: this.updateTrack(pluginId, trackId, { role }, activeSceneId) };
+      }
+      case 'duplicateTrack': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        const orig = this.getTrackInfo(pluginId, trackId, activeSceneId);
+        return {
+          handled: true,
+          result: this.addTrack(
+            pluginId,
+            {
+              name: orig ? `${orig.name} Copy` : 'Track Copy',
+              role: orig?.role ?? null,
+              contentType: orig?.contentType ?? 'midi',
+              volume: orig?.volume ?? 0.8,
+              pan: orig?.pan ?? 0,
+              sceneId: orig?.sceneId ?? this.sceneKey(activeSceneId),
+            },
+            activeSceneId,
+          ),
+        };
+      }
+      case 'adoptSceneTracks':
+        return { handled: true, result: this.getSceneTracks(pluginId, activeSceneId) };
+      case 'listSceneFamilyTracks':
+        return { handled: true, result: [] };
+      case 'readMidiNotes':
+      case 'readImportableTrackMidi': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        const saved = this.get(pluginId, `track:${trackId}:midi`, activeSceneId) as { notes?: unknown } | null;
+        const notes = Array.isArray(saved?.notes) ? saved.notes : [];
+        return { handled: true, result: { notes } };
+      }
+      case 'clearMidi': {
+        const trackId = typeof args[0] === 'string' ? args[0] : '';
+        return { handled: true, result: this.delete(pluginId, `track:${trackId}:midi`, activeSceneId) };
+      }
+      case 'shufflePreset':
+        return { handled: true, result: { presetName: 'Init Saw', presetCategory: 'synth' } };
+      case 'classifyPresetCategory':
+        return { handled: true, result: 'synth' };
+      case 'scanInstrumentLibrary': {
+        const root = typeof args[0] === 'string' ? args[0] : '';
+        return { handled: true, result: { instruments: [], scannedAt: new Date().toISOString(), root } };
+      }
+      case 'setTrackInstrument':
+      case 'setTrackInstrumentSampler':
+      case 'auditionNote':
+        return { handled: true, result: { success: true } };
       case 'save': {
         const key = typeof args[0] === 'string' ? args[0] : 'default';
         return { handled: true, result: this.save(pluginId, key, args[1], activeSceneId) };

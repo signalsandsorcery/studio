@@ -90,4 +90,42 @@ describe('BrowserToastHost', () => {
     expect(screen.getByText('Toast 5')).toBeTruthy();
     expect(jest.getTimerCount()).toBe(4);
   });
+
+  it('deduplicates rapid identical toasts, ignores empty toasts, and uses role="alert" for errors', () => {
+    render(<BrowserToastHost autoDismissMs={4000} />);
+
+    act(() => {
+      // Empty toast ignored
+      window.dispatchEvent(
+        new CustomEvent('sas:plugin-toast', {
+          detail: { pluginId: '@signalsandsorcery/loops', type: 'info', title: '', message: '' },
+        }),
+      );
+      // Distinct info toast
+      window.dispatchEvent(
+        new CustomEvent('sas:plugin-toast', {
+          detail: { pluginId: '@signalsandsorcery/loops', type: 'info', title: 'Saved', message: 'Project saved' },
+        }),
+      );
+      // 3 rapid identical error toasts -> deduped to 1 alert
+      for (let i = 0; i < 3; i++) {
+        window.dispatchEvent(
+          new CustomEvent('sas:plugin-toast', {
+            detail: { pluginId: '@signalsandsorcery/loops', type: 'error', title: 'Export Failed', message: 'Network error' },
+          }),
+        );
+      }
+    });
+
+    expect(screen.getAllByTestId('browser-toast-item')).toHaveLength(2);
+    expect(jest.getTimerCount()).toBe(2);
+
+    const statusEl = screen.getByRole('status');
+    expect(statusEl.getAttribute('aria-live')).toBe('polite');
+
+    const alertEl = screen.getByRole('alert');
+    expect(alertEl.getAttribute('aria-live')).toBe('assertive');
+    expect(alertEl.className).toContain('overflow-hidden');
+    expect(alertEl.className).toContain('max-w-full');
+  });
 });

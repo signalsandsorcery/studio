@@ -45,8 +45,8 @@ export interface MasterFxAudioNodeGroup {
   nodes: Array<{ disconnect(): void }>;
 }
 
-function clamp(v: number, min: number, max: number): number {
-  if (!Number.isFinite(v)) return min;
+function clamp(v: number, min: number, max: number, fallback = min): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
   return Math.min(max, Math.max(min, v));
 }
 
@@ -63,19 +63,19 @@ function buildFxGroup(
   if (item.id === 'web-eq-3band') {
     const low = ctx.createBiquadFilter();
     low.type = 'lowshelf';
-    low.frequency.value = 120;
-    low.gain.value = clamp(item.params.lowGainDb ?? 0, -24, 24);
+    low.frequency.value = clamp(item.params.lowFreqHz ?? 120, 20, 20000, 120);
+    low.gain.value = clamp(item.params.lowGainDb ?? 0, -24, 24, 0);
 
     const mid = ctx.createBiquadFilter();
     mid.type = 'peaking';
-    mid.frequency.value = 1000;
-    mid.Q.value = 1.0;
-    mid.gain.value = clamp(item.params.midGainDb ?? 0, -24, 24);
+    mid.frequency.value = clamp(item.params.midFreqHz ?? 1000, 20, 20000, 1000);
+    mid.Q.value = clamp(item.params.midQ ?? 1.0, 0.1, 20, 1.0);
+    mid.gain.value = clamp(item.params.midGainDb ?? 0, -24, 24, 0);
 
     const high = ctx.createBiquadFilter();
     high.type = 'highshelf';
-    high.frequency.value = 6000;
-    high.gain.value = clamp(item.params.highGainDb ?? 0, -24, 24);
+    high.frequency.value = clamp(item.params.highFreqHz ?? 6000, 20, 20000, 6000);
+    high.gain.value = clamp(item.params.highGainDb ?? 0, -24, 24, 0);
 
     low.connect(mid);
     mid.connect(high);
@@ -84,21 +84,21 @@ function buildFxGroup(
 
   if (item.id === 'web-compressor') {
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = clamp(item.params.thresholdDb ?? -18, -100, 0);
-    comp.knee.value = 12;
-    comp.ratio.value = clamp(item.params.ratio ?? 4, 1, 20);
-    comp.attack.value = clamp((item.params.attackMs ?? 10) / 1000, 0, 1);
-    comp.release.value = clamp((item.params.releaseMs ?? 120) / 1000, 0.01, 1);
+    comp.threshold.value = clamp(item.params.thresholdDb ?? -18, -100, 0, -18);
+    comp.knee.value = clamp(item.params.kneeDb ?? 12, 0, 40, 12);
+    comp.ratio.value = clamp(item.params.ratio ?? 4, 1, 20, 4);
+    comp.attack.value = clamp((item.params.attackMs ?? 10) / 1000, 0, 1, 0.01);
+    comp.release.value = clamp((item.params.releaseMs ?? 120) / 1000, 0.01, 1, 0.12);
     return { id: item.id, input: comp, output: comp, nodes: [comp] };
   }
 
   if (item.id === 'web-limiter') {
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = clamp(item.params.ceilingDb ?? -1, -24, 0);
+    limiter.threshold.value = clamp(item.params.ceilingDb ?? -1, -24, 0, -1);
     limiter.knee.value = 0;
     limiter.ratio.value = 20;
     limiter.attack.value = 0.001;
-    limiter.release.value = clamp((item.params.releaseMs ?? 60) / 1000, 0.01, 1);
+    limiter.release.value = clamp((item.params.releaseMs ?? 60) / 1000, 0.01, 1, 0.06);
     return { id: item.id, input: limiter, output: limiter, nodes: [limiter] };
   }
 

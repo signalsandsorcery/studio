@@ -74,10 +74,58 @@ test.describe('Web Studio functional smoke @smoke @mobile', () => {
     const toast = page.getByRole('status').filter({ hasText: 'Smoke Toast' });
     await expect(toast).toBeVisible();
 
+    // Electron-only window controls (minimize/maximize/close) hidden in browser mode
+    await expect(page.locator('button svg path[d="M3 10h14v1H3z"]')).toHaveCount(0);
+    await expect(page.locator('button svg rect[width="14"][height="14"]')).toHaveCount(0);
+
+    // Desktop-only Settings sections hidden in browser mode
+    const settingsBtn = page.getByRole('button', { name: /settings/i }).first();
+    if (await settingsBtn.isVisible().catch(() => false)) {
+      await settingsBtn.click();
+      await expect(page.getByText('General Settings')).toBeVisible();
+      await expect(page.getByText('Developer Tools — sas CLI')).toHaveCount(0);
+      await expect(page.getByText('Diagnostics', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('Audio In / Out')).toHaveCount(0);
+      await expect(page.getByText('File Locations')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+
     await errors.assertClean();
   });
 
-  test('mobile 390x844: zero horizontal overflow and contract prompt + Send button visible', async ({ page }) => {
+  test('desktop 1280x800: offline contract prompt persists C minor / 140 BPM across reload', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const errors = await attachErrorCollectors(page);
+
+    await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+
+    const promptInput = page
+      .locator(
+        '[data-testid="contract-prompt-input"], [data-testid="contract-description-input"], input[placeholder*="Describe your scene" i], textarea[placeholder*="Describe your scene" i]',
+      )
+      .first();
+    await expect(promptInput).toBeVisible();
+    await promptInput.fill('dark dubstep 140 bpm');
+
+    const submitBtn = page
+      .locator('[data-testid="contract-prompt-submit"], [data-testid="contract-description-submit"]')
+      .first();
+    await expect(submitBtn).toBeVisible();
+    await submitBtn.click();
+
+    await expect(page.locator('body')).toContainText(/140\s*BPM/i);
+    await expect(page.locator('body')).toContainText(/C\s*minor/i);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+    await expect(page.locator('body')).toContainText(/140\s*BPM/i);
+    await expect(page.locator('body')).toContainText(/C\s*minor/i);
+
+    await errors.assertClean();
+  });
+
+  test('mobile 390x844: zero horizontal overflow, Connected badge inside viewport, and contract prompt + Send button visible', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const errors = await attachErrorCollectors(page);
 
@@ -89,6 +137,20 @@ test.describe('Web Studio functional smoke @smoke @mobile', () => {
       innerWidth: window.innerWidth,
     }));
     expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth);
+
+    // Electron-only window controls hidden on mobile browser mode too
+    await expect(page.locator('button svg path[d="M3 10h14v1H3z"]')).toHaveCount(0);
+    await expect(page.locator('button svg rect[width="14"][height="14"]')).toHaveCount(0);
+
+    // Connected badge must fit within the 390px mobile viewport
+    const connectedBadge = page.getByText(/^Connected$/).first();
+    await expect(connectedBadge).toBeVisible();
+    const badgeBox = await connectedBadge.boundingBox();
+    expect(badgeBox).not.toBeNull();
+    if (badgeBox) {
+      expect(badgeBox.x).toBeGreaterThanOrEqual(0);
+      expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(390);
+    }
 
     const promptInput = page
       .locator('[data-testid="contract-prompt-input"], [data-testid="contract-description-input"]')
