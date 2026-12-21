@@ -75,30 +75,41 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
   const allConnected = bridgeConnected && surgeStatus.loadable && audioToolStatus.status === 'installed' && audioEngineStatus.status === 'running';
   const hasError = hasRequiredError;
 
+  const fullStatusText = allConnected
+    ? 'All Systems Connected'
+    : hasError
+      ? 'Connection Error'
+      : 'Connecting...';
+  const compactStatusText = allConnected
+    ? 'Connected'
+    : hasError
+      ? 'Error'
+      : 'Connecting...';
+
   return (
     <div className="relative" ref={containerRef}>
       {/* Compact status indicator */}
       <button
         onClick={() => setShowDetails(!showDetails)}
-        className={`flex items-center space-x-2 px-3 py-1 rounded-sm text-xs font-mono ${
+        aria-label={fullStatusText}
+        className={`flex items-center space-x-1.5 sm:space-x-2 px-2 sm:px-3 py-1 rounded-sm text-xs font-mono whitespace-nowrap ${
           isFlashing ? 'bg-sas-danger text-sas-bg animate-pulse' :
           allConnected ? 'bg-sas-panel-alt border border-sas-accent/50 text-sas-accent' :
           hasError ? 'bg-sas-panel-alt border border-sas-danger/50 text-sas-danger' :
           'bg-sas-panel-alt border border-yellow-500/50 text-yellow-500'
         } hover:opacity-80 transition-all duration-200`}
       >
-        <div className={`w-2 h-2 rounded-full ${
+        <div className={`w-2 h-2 rounded-full shrink-0 ${
           allConnected ? getStatusColor('connected') :
           hasError ? getStatusColor('error') :
           getStatusColor('connecting')
         }`} />
         <span className="font-medium">
-          {allConnected ? 'All Systems Connected' :
-           hasError ? 'Connection Error' :
-           'Connecting...'}
+          <span className="sm:hidden">{compactStatusText}</span>
+          <span className="hidden sm:inline">{fullStatusText}</span>
         </span>
         <svg
-          className={`w-4 h-4 transition-transform ${showDetails ? 'rotate-180' : ''}`}
+          className={`w-4 h-4 shrink-0 transition-transform ${showDetails ? 'rotate-180' : ''}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -109,7 +120,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
 
       {/* Detailed status panel */}
       {showDetails && (
-        <div className="absolute top-full mt-2 right-0 w-80 bg-sas-panel rounded-sm shadow-lg border border-sas-border z-50 font-mono">
+        <div className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-1rem)] bg-sas-panel rounded-sm shadow-lg border border-sas-border z-50 font-mono">
           <div className="p-4">
             <h3 className="font-semibold text-sas-text text-xs uppercase tracking-wider mb-3">Connection Status</h3>
             

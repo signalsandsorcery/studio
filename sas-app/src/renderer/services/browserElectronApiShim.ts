@@ -164,7 +164,13 @@ function createBrowserDeck() {
       return audio.stop();
     },
     stopAll: async () => audio.stop(),
-    setActiveScene: async (sceneId: string) => {
+    setActiveScene: async (deckIdOrSceneId: string, contentId?: string) => {
+      // Canonical preload signature: setActiveScene(deckId, contentId, contentType?, trigger?)
+      const hasDeckArg = typeof contentId === 'string' && contentId.length > 0;
+      const sceneId = hasDeckArg ? contentId : deckIdOrSceneId;
+      if (hasDeckArg && typeof deckIdOrSceneId === 'string') {
+        phaseController.setActiveDeckId(deckIdOrSceneId);
+      }
       activeSceneId = sceneId;
       const pid = readActiveProjectId() || 'browser-default';
       const seeded = ensureDefaultBrowserScene(pid, audio.getState().bpm);
@@ -884,12 +890,38 @@ function createBrowserElectronAPI() {
           body: JSON.stringify({ patch: { bpm } }),
         }).catch(() => ({ success: true, localOnly: true, bpm }));
       },
-      saveSceneGenre: async (projectId: string, sceneId: string, genre: string) =>
-        persistSceneGenre(projectId || readActiveProjectId() || 'browser-default', sceneId, genre),
-      saveSceneContractPrompt: async (projectId: string, sceneId: string, prompt: string) =>
-        persistSceneContractPrompt(projectId || readActiveProjectId() || 'browser-default', sceneId, prompt),
-      saveSceneExtractionAudit: async (projectId: string, sceneId: string, audit: Record<string, unknown>) =>
-        persistSceneExtractionAudit(projectId || readActiveProjectId() || 'browser-default', sceneId, audit ?? {}),
+      saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => {
+        // Canonical preload signature: saveSceneGenre(sceneId, genre).
+        const isLegacy3 = maybeGenre !== undefined;
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const sid = isLegacy3 ? (genreOrSceneId ?? '') : sceneIdOrProjectId;
+        const genre = (isLegacy3 ? maybeGenre : genreOrSceneId) ?? '';
+        return persistSceneGenre(pid, sid, genre);
+      },
+      saveSceneContractPrompt: async (
+        sceneIdOrProjectId: string,
+        promptOrSceneId: string | null,
+        maybePrompt?: string,
+      ) => {
+        // Canonical preload signature: saveSceneContractPrompt(sceneId, prompt).
+        const isLegacy3 = maybePrompt !== undefined;
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const sid = isLegacy3 ? (promptOrSceneId ?? '') : sceneIdOrProjectId;
+        const prompt = (isLegacy3 ? maybePrompt : promptOrSceneId) ?? '';
+        return persistSceneContractPrompt(pid, sid, prompt);
+      },
+      saveSceneExtractionAudit: async (
+        sceneIdOrProjectId: string,
+        auditOrSceneId: Record<string, unknown> | string,
+        maybeAudit?: Record<string, unknown>,
+      ) => {
+        // Canonical preload signature: saveSceneExtractionAudit(sceneId, audit).
+        const isLegacy3 = typeof auditOrSceneId === 'string';
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const sid = isLegacy3 ? auditOrSceneId : sceneIdOrProjectId;
+        const audit = isLegacy3 ? maybeAudit : auditOrSceneId;
+        return persistSceneExtractionAudit(pid, sid, (audit as Record<string, unknown>) ?? {});
+      },
       createScene: async (name?: string, color?: string) => {
         const pid = readActiveProjectId() || 'browser-default';
         if (!readActiveProjectId()) writeActiveProjectId(pid);
@@ -927,8 +959,20 @@ function createBrowserElectronAPI() {
               : undefined,
         };
       },
-      freezeScene: async (projectId: string, sceneId: string, frozen = true) =>
-        persistFreezeScene(projectId || readActiveProjectId() || 'browser-default', sceneId, frozen),
+      freezeScene: async (
+        sceneIdOrProjectId: string,
+        unfreezeOrSceneId?: boolean | string,
+        maybeFrozenOrOpId?: boolean | string,
+      ) => {
+        // Canonical preload signature: freezeScene(sceneId, unfreeze?, operationId?).
+        const isLegacy3 = typeof unfreezeOrSceneId === 'string';
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const sid = isLegacy3 ? unfreezeOrSceneId : sceneIdOrProjectId;
+        const frozen = isLegacy3
+          ? (typeof maybeFrozenOrOpId === 'boolean' ? maybeFrozenOrOpId : true)
+          : unfreezeOrSceneId !== true;
+        return persistFreezeScene(pid, sid, frozen);
+      },
       beginFreezeOperation: async () => ({ success: true }),
       endFreezeOperation: async () => ({ success: true }),
       getSceneFreezeStates: async (projectId?: string) => {
@@ -942,8 +986,20 @@ function createBrowserElectronAPI() {
         return { states };
       },
       anchorMixPlan: async () => ({ success: true, plan: null }),
-      anchorMixApply: async (projectId: string, sceneId: string, plan: Record<string, unknown>) =>
-        persistAnchorMixApply(projectId || readActiveProjectId() || 'browser-default', sceneId, plan ?? {}),
+      anchorMixApply: async (
+        paramsOrProjectId: Record<string, unknown> | string,
+        sceneId?: string,
+        plan?: Record<string, unknown>,
+      ) => {
+        // Canonical preload signature: anchorMixApply({ targetPeakDb, anchorTrackId? }).
+        if (typeof paramsOrProjectId === 'object' && paramsOrProjectId !== null) {
+          const pid = readActiveProjectId() || 'browser-default';
+          const sid = loadBrowserProjectState(pid).activeSceneId || 'scene-1';
+          return persistAnchorMixApply(pid, sid, paramsOrProjectId);
+        }
+        const pid = paramsOrProjectId || readActiveProjectId() || 'browser-default';
+        return persistAnchorMixApply(pid, sceneId || 'scene-1', plan ?? {});
+      },
       ...fallbacks.projectBindingExtensions,
     },
     pack: {

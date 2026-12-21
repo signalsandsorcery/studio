@@ -72,5 +72,16 @@ describe('ConnectionStatus in browser shim mode', () => {
       expect(screen.getByText('All Systems Connected')).toBeTruthy();
     });
     expect(screen.queryByText('Connecting...')).toBeNull();
+
+    const btn = screen.getByRole('button', { name: 'All Systems Connected' });
+    expect(btn.className).toContain('whitespace-nowrap');
+    expect(btn.className).toContain('px-2');
+    expect(btn.className).toContain('sm:px-3');
+
+    const compactLabel = screen.getByText('Connected');
+    expect(compactLabel.className).toContain('sm:hidden');
+    const desktopLabel = screen.getByText('All Systems Connected');
+    expect(desktopLabel.className).toContain('hidden');
+    expect(desktopLabel.className).toContain('sm:inline');
   });
 });
