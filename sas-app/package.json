@@ -64,6 +64,7 @@
     "lint": "eslint . --ext .ts,.tsx",
     "pretypecheck": "npm run build:contract",
     "typecheck": "tsc --noEmit",
+    "typecheck:browser": "tsc -p tsconfig.browser.json --noEmit",
     "rebuild:jest": "npm rebuild better-sqlite3",
     "rebuild:electron": "node ./scripts/rebuild-electron.js",
     "postinstall": "electron-builder install-app-deps && node scripts/postinstall-platform-deps.js",

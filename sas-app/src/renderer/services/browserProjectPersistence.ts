@@ -365,11 +365,17 @@ export function performBrowserSaveProjectAs(opts: SaveProjectAsOptions): {
   if (zip.blobUrl) {
     try {
       if (doc) {
-        const a = doc.createElement('a');
+        const a = doc.createElement('a') as {
+          href: string;
+          download: string;
+          rel: string;
+          click: () => void;
+          remove: () => void;
+        };
         a.href = zip.blobUrl;
         a.download = zip.fileName;
         a.rel = 'noopener';
-        doc.body.appendChild(a);
+        (doc.body as { appendChild: (el: unknown) => void }).appendChild(a);
         a.click();
         a.remove();
       }

@@ -107,9 +107,10 @@ export class BrowserMCPClient {
   }
 
   async listTools(_hint?: string): Promise<any[]> {
+    const electronAPI = (window as unknown as { electronAPI?: { tools?: { list: () => Promise<any> }; mcp?: { getTools: () => Promise<any> } } }).electronAPI;
     // Prefer new tools:list channel
-    if (window.electronAPI?.tools) {
-      const result = await window.electronAPI.tools.list();
+    if (electronAPI?.tools) {
+      const result = await electronAPI.tools.list();
       if (result?.success && result?.tools) {
         return result.tools;
       }
@@ -117,8 +118,8 @@ export class BrowserMCPClient {
     }
 
     // Fallback to legacy mcp:getTools
-    if (window.electronAPI?.mcp) {
-      const result = await window.electronAPI.mcp.getTools();
+    if (electronAPI?.mcp) {
+      const result = await electronAPI.mcp.getTools();
       if (result?.success && result?.tools) {
         return result.tools;
       }
@@ -132,16 +133,17 @@ export class BrowserMCPClient {
 
   async callTool(name: string, args: any, requestId?: string): Promise<any> {
     try {
+      const electronAPI = (window as unknown as { electronAPI?: { tools?: { execute: (n: string, a: any, r?: string) => Promise<any> }; mcp?: { execute: (n: string, a: any, r?: string) => Promise<any> } } }).electronAPI;
       // Prefer new tools:execute channel
-      if (window.electronAPI?.tools) {
-        const result = await window.electronAPI.tools.execute(name, args || {}, requestId);
+      if (electronAPI?.tools) {
+        const result = await electronAPI.tools.execute(name, args || {}, requestId);
         console.log(`Tool ${name} executed via tools:execute (Request ID: ${requestId}):`, result);
         return result;
       }
 
       // Fallback to legacy mcp:execute
-      if (window.electronAPI?.mcp) {
-        const result = await window.electronAPI.mcp.execute(name, args || {}, requestId);
+      if (electronAPI?.mcp) {
+        const result = await electronAPI.mcp.execute(name, args || {}, requestId);
         console.log(`Tool ${name} executed via mcp:execute (Request ID: ${requestId}):`, result);
         return result;
       }
