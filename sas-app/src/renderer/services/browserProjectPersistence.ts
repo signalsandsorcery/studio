@@ -38,6 +38,7 @@ export interface PersistResult {
   state?: BrowserProjectState;
 }
 
+import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 
@@ -475,7 +476,7 @@ export function setProjectBpm(
   storage?: StorageLike,
 ): PersistResult {
   if (!isSafeProjectId(projectId)) return { success: false, error: 'invalid projectId' };
-  const clamped = Number.isFinite(bpm) ? Math.min(300, Math.max(20, bpm)) : 120;
+  const clamped = clampEngineBpm(bpm);
   const state = loadProjectState(projectId, storage);
   state.bpm = clamped;
   return saveProjectState(state, storage);

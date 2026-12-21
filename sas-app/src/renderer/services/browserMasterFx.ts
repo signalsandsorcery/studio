@@ -18,7 +18,9 @@ export interface AvailableMasterFx {
 }
 
 export interface LoadedMasterFx {
+  index: number;
   id: string;
+  pluginId: string;
   name: string;
   category: 'eq' | 'dynamics' | 'reverb';
   webAudioNode: 'BiquadFilterNode' | 'DynamicsCompressorNode' | 'ConvolverNode';
@@ -33,8 +35,15 @@ export interface MasterFxSnapshot {
 
 export interface MasterFxOpResult {
   success: boolean;
+  index?: number;
   error?: string;
   fx?: LoadedMasterFx[];
+}
+
+export interface MasterFxApplyPersistedResult extends MasterFxOpResult {
+  available: boolean;
+  restored: number;
+  missing: string[];
 }
 
 export const WEB_AUDIO_MASTER_FX: readonly AvailableMasterFx[] = [
@@ -94,9 +103,11 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
   return null;
 }
 
-function cloneFx(item: LoadedMasterFx): LoadedMasterFx {
+function cloneFx(item: LoadedMasterFx, indexOverride?: number): LoadedMasterFx {
   return {
     ...item,
+    index: indexOverride ?? item.index,
+    pluginId: item.pluginId || item.id,
     params: { ...item.params },
   };
 }
@@ -108,8 +119,24 @@ function findAvailable(id: string): AvailableMasterFx | undefined {
 export function serializeMasterFxState(fx: readonly LoadedMasterFx[]): MasterFxSnapshot {
   return {
     version: 1,
-    fx: fx.map(cloneFx),
+    fx: fx.map((item, idx) => cloneFx(item, idx)),
   };
+}
+
+function collectMissingMasterFxIds(raw: unknown): string[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const obj = raw as { fx?: unknown };
+  if (!Array.isArray(obj.fx)) return [];
+  const missing: string[] = [];
+  for (const entry of obj.fx) {
+    if (!entry || typeof entry !== 'object') continue;
+    const rec = entry as Partial<LoadedMasterFx>;
+    const rawId = typeof rec.pluginId === 'string' ? rec.pluginId : rec.id;
+    if (typeof rawId === 'string' && !findAvailable(rawId)) {
+      missing.push(rawId);
+    }
+  }
+  return missing;
 }
 
 export function hydrateMasterFxState(raw: unknown): LoadedMasterFx[] {
@@ -121,10 +148,11 @@ export function hydrateMasterFxState(raw: unknown): LoadedMasterFx[] {
   for (const entry of obj.fx) {
     if (!entry || typeof entry !== 'object') continue;
     const rec = entry as Partial<LoadedMasterFx>;
-    if (typeof rec.id !== 'string' || seen.has(rec.id)) continue;
-    const spec = findAvailable(rec.id);
+    const rawId = typeof rec.id === 'string' ? rec.id : rec.pluginId;
+    if (typeof rawId !== 'string' || seen.has(rawId)) continue;
+    const spec = findAvailable(rawId);
     if (!spec) continue;
-    seen.add(rec.id);
+    seen.add(rawId);
     const params: Record<string, number> = { ...spec.defaultParams };
     if (rec.params && typeof rec.params === 'object') {
       for (const [k, v] of Object.entries(rec.params)) {
@@ -138,7 +166,9 @@ export function hydrateMasterFxState(raw: unknown): LoadedMasterFx[] {
       }
     }
     out.push({
+      index: out.length,
       id: spec.id,
+      pluginId: spec.pluginId,
       name: spec.name,
       category: spec.category,
       webAudioNode: spec.webAudioNode,
@@ -216,9 +246,18 @@ export class BrowserMasterFxStore {
     }
   }
 
+  private snapshot(): LoadedMasterFx[] {
+    return this.chain.map((item, idx) => cloneFx(item, idx));
+  }
+
+  private reindex(): void {
+    this.chain = this.snapshot();
+  }
+
   private notify(): void {
+    this.reindex();
     this.syncAudioChain();
-    const snap = this.chain.map(cloneFx);
+    const snap = this.snapshot();
     for (const cb of this.listeners) {
       cb(snap);
     }
@@ -241,14 +280,22 @@ export class BrowserMasterFxStore {
   }
 
   listFx(): { available: boolean; fx: LoadedMasterFx[] } {
-    return { available: true, fx: this.chain.map(cloneFx) };
+    return { available: true, fx: this.snapshot() };
   }
 
-  getStatus(): { active: boolean; available: boolean; fx: LoadedMasterFx[] } {
+  getStatus(): {
+    active: boolean;
+    available: boolean;
+    fxCount: number;
+    latencySamples: number;
+    fx: LoadedMasterFx[];
+  } {
     return {
       active: this.chain.some((item) => item.enabled),
       available: true,
-      fx: this.chain.map(cloneFx),
+      fxCount: this.chain.length,
+      latencySamples: 0,
+      fx: this.snapshot(),
     };
   }
 
@@ -263,27 +310,31 @@ export class BrowserMasterFxStore {
     if (index !== undefined && (!Number.isInteger(index) || index < 0 || index > this.chain.length)) {
       return { success: false, error: `Insert index out of range: ${index}` };
     }
+    const insertedIndex = index === undefined ? this.chain.length : index;
     const nextItem: LoadedMasterFx = {
+      index: insertedIndex,
       id: spec.id,
+      pluginId: spec.pluginId,
       name: spec.name,
       category: spec.category,
       webAudioNode: spec.webAudioNode,
       enabled: true,
       params: { ...spec.defaultParams },
     };
-    const prev = this.chain.map(cloneFx);
+    const prev = this.snapshot();
     if (index === undefined) {
       this.chain.push(nextItem);
     } else {
       this.chain.splice(index, 0, nextItem);
     }
+    this.reindex();
     const saved = this.persist();
     if (!saved.ok) {
       this.chain = prev;
       return { success: false, error: saved.error };
     }
     this.notify();
-    return { success: true, fx: this.chain.map(cloneFx) };
+    return { success: true, index: insertedIndex, fx: this.snapshot() };
   }
 
   moveFx(from: number | string, toIndex: number): MasterFxOpResult {
@@ -295,18 +346,19 @@ export class BrowserMasterFxStore {
       return { success: false, error: `Target index out of range: ${toIndex}` };
     }
     if (fromIndex === toIndex) {
-      return { success: true, fx: this.chain.map(cloneFx) };
+      return { success: true, fx: this.snapshot() };
     }
-    const prev = this.chain.map(cloneFx);
+    const prev = this.snapshot();
     const [moved] = this.chain.splice(fromIndex, 1);
     this.chain.splice(toIndex, 0, moved);
+    this.reindex();
     const saved = this.persist();
     if (!saved.ok) {
       this.chain = prev;
       return { success: false, error: saved.error };
     }
     this.notify();
-    return { success: true, fx: this.chain.map(cloneFx) };
+    return { success: true, fx: this.snapshot() };
   }
 
   removeFx(idOrIndex: string | number): MasterFxOpResult {
@@ -314,15 +366,16 @@ export class BrowserMasterFxStore {
     if (idx < 0) {
       return { success: false, error: `Master FX not found: ${String(idOrIndex)}` };
     }
-    const prev = this.chain.map(cloneFx);
+    const prev = this.snapshot();
     this.chain.splice(idx, 1);
+    this.reindex();
     const saved = this.persist();
     if (!saved.ok) {
       this.chain = prev;
       return { success: false, error: saved.error };
     }
     this.notify();
-    return { success: true, fx: this.chain.map(cloneFx) };
+    return { success: true, fx: this.snapshot() };
   }
 
   setFxEnabled(idOrIndex: string | number, enabled: boolean): MasterFxOpResult {
@@ -330,31 +383,57 @@ export class BrowserMasterFxStore {
     if (idx < 0) {
       return { success: false, error: `Master FX not found: ${String(idOrIndex)}` };
     }
-    const prev = this.chain.map(cloneFx);
+    const prev = this.snapshot();
     this.chain[idx] = { ...this.chain[idx], enabled: Boolean(enabled) };
+    this.reindex();
     const saved = this.persist();
     if (!saved.ok) {
       this.chain = prev;
       return { success: false, error: saved.error };
     }
     this.notify();
-    return { success: true, fx: this.chain.map(cloneFx) };
+    return { success: true, fx: this.snapshot() };
   }
 
   captureState(): MasterFxSnapshot {
     return serializeMasterFxState(this.chain);
   }
 
-  applyPersisted(snapshot: unknown): MasterFxOpResult {
-    const prev = this.chain.map(cloneFx);
+  applyPersisted(snapshot?: unknown): MasterFxApplyPersistedResult {
+    if (snapshot === undefined) {
+      this.loadFromStorage();
+      this.reindex();
+      this.syncAudioChain();
+      return {
+        success: true,
+        available: true,
+        restored: this.chain.length,
+        missing: [],
+        fx: this.snapshot(),
+      };
+    }
+    const prev = this.snapshot();
+    const missing = collectMissingMasterFxIds(snapshot);
     this.chain = hydrateMasterFxState(snapshot);
     const saved = this.persist();
     if (!saved.ok) {
       this.chain = prev;
-      return { success: false, error: saved.error };
+      return {
+        success: false,
+        available: true,
+        restored: 0,
+        missing,
+        error: saved.error,
+      };
     }
     this.notify();
-    return { success: true, fx: this.chain.map(cloneFx) };
+    return {
+      success: true,
+      available: true,
+      restored: this.chain.length,
+      missing,
+      fx: this.snapshot(),
+    };
   }
 
   onChanged(cb: (fx: LoadedMasterFx[]) => void): () => void {

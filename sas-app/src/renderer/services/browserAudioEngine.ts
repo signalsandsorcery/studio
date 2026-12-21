@@ -6,6 +6,7 @@
 import type { BrowserMasterFxStore } from './browserMasterFx';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
 import { scheduleChordPad } from './browserChordPadSynth';
+import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 
 export interface TrackControlState {
   volume: number;
@@ -545,7 +546,7 @@ export class BrowserAudioEngine {
     const ctx = this.ctx;
     if (!this.playing || !ctx || !this.masterGain) return;
     const now = Number.isFinite(ctx.currentTime) && ctx.currentTime >= 0 ? ctx.currentTime : 0;
-    const safeBpm = Number.isFinite(this.bpm) && this.bpm >= 20 ? Math.min(300, this.bpm) : 120;
+    const safeBpm = safeEngineBpm(this.bpm);
     const lookaheadSec = 0.1;
     const stepSec = 60 / safeBpm / 4; // 16th note
     const totalSteps = Math.max(4, this.beatsPerBar * 4);
@@ -576,7 +577,7 @@ export class BrowserAudioEngine {
     if (step === 0 && this.tracks.size > 0 && this.chordProgression.length > 0 && !this.muted) {
       const barIndex = Math.max(0, Math.floor(this.positionBeats / Math.max(1, this.beatsPerBar)));
       const chordSymbol = this.chordProgression[barIndex % this.chordProgression.length];
-      const safeBpm = Number.isFinite(this.bpm) && this.bpm >= 20 ? Math.min(300, this.bpm) : 120;
+      const safeBpm = safeEngineBpm(this.bpm);
       const barDurationSec = Math.max(0.2, (60 / safeBpm) * Math.max(1, this.beatsPerBar));
       scheduleChordPad({
         ctx: this.ctx,

@@ -3,6 +3,7 @@
 // validates schema/bounds safely (no prototype-pollution keys), and restores
 // project scenes + plugin tracks into browser storage.
 
+import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import {
   saveProjectState,
@@ -248,7 +249,7 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
     typeof parsedProject.name === 'string' && parsedProject.name.trim()
       ? parsedProject.name.trim()
       : 'Imported Studio Project';
-  const bpm = clamp(typeof parsedProject.bpm === 'number' ? parsedProject.bpm : 120, 20, 300, 120);
+  const bpm = clampEngineBpm(parsedProject.bpm);
   const beatsPerBar = Math.round(
     clamp(typeof parsedProject.beatsPerBar === 'number' ? parsedProject.beatsPerBar : 4, 1, 32, 4),
   );

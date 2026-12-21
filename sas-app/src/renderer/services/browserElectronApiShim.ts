@@ -1765,7 +1765,11 @@ function createBrowserElectronAPI() {
       rescanAvailableFx: async () => masterFx.listAvailableFx(),
       setFxEnabled: async (idOrIndex: string | number, enabled: boolean) =>
         masterFx.setFxEnabled(idOrIndex, enabled),
-      showFxEditor: async () => ({ success: false, unsupported: true }),
+      showFxEditor: async () => ({
+        success: false,
+        unsupported: true,
+        error: 'Native FX plugin editor is only available in the desktop app.',
+      }),
       onChanged: (cb: (fx: unknown) => void) => masterFx.onChanged(cb),
     },
     mcp: {
