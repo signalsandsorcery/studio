@@ -48,8 +48,27 @@ export type ParseSasplayResult =
   | { ok: true; project: ParsedSasplayProject }
   | { ok: false; error: string };
 
+function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i += 1) {
+    crc ^= data[i];
+    for (let j = 0; j < 8; j += 1) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function isSafeEntryName(name: string): boolean {
+  if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0')) return false;
+  if (name.endsWith(' ') || name.endsWith('.')) return false;
+  return !name.split('/').some((seg) => seg === '..' || seg === '');
+}
+
 function isSafeKey(key: unknown): key is string {
-  return typeof key === 'string' && key.trim().length > 0 && !UNSAFE_KEYS.has(key);
+  if (typeof key !== 'string') return false;
+  const trimmed = key.trim();
+  return trimmed.length > 0 && !UNSAFE_KEYS.has(trimmed);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -151,10 +170,15 @@ function readStoreEntries(bytes: Uint8Array): { ok: true; entries: Map<string, s
     if (count > MAX_ENTRIES) {
       return { ok: false, error: 'Archive contains too many entries' };
     }
+    const flags = view.getUint16(offset + 6, true);
+    if ((flags & 0x08) !== 0) {
+      return { ok: false, error: 'Unsupported ZIP data descriptor (GPBF bit 3)' };
+    }
     const method = view.getUint16(offset + 8, true);
     if (method !== 0) {
       return { ok: false, error: `Unsupported ZIP compression method (${method}); expected STORE (0)` };
     }
+    const expectedCrc = view.getUint32(offset + 14, true);
     const compSize = view.getUint32(offset + 18, true);
     const uncompSize = view.getUint32(offset + 22, true);
     if (compSize !== uncompSize) {
@@ -169,7 +193,17 @@ function readStoreEntries(bytes: Uint8Array): { ok: true; entries: Map<string, s
       return { ok: false, error: 'Truncated ZIP entry payload' };
     }
     const name = dec.decode(bytes.subarray(nameStart, nameStart + nameLen));
-    entries.set(name, dec.decode(bytes.subarray(dataStart, dataEnd)));
+    if (!isSafeEntryName(name)) {
+      return { ok: false, error: `Unsafe ZIP entry name: ${name}` };
+    }
+    if (entries.has(name)) {
+      return { ok: false, error: `Duplicate ZIP entry name: ${name}` };
+    }
+    const payload = bytes.subarray(dataStart, dataEnd);
+    if (crc32(payload) !== expectedCrc) {
+      return { ok: false, error: `CRC32 mismatch for entry: ${name}` };
+    }
+    entries.set(name, dec.decode(payload));
     offset = dataEnd;
   }
 

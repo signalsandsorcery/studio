@@ -45,6 +45,33 @@ function noteAt(root: number, offset: number): string {
   return CHROMATIC[(root + offset + 12) % 12];
 }
 
+/**
+ * Normalizes shorthand chord symbols (e.g. "Cm", "G7", "Bbm", "F") into
+ * canonical `root:quality` format ("C:min", "G:7", "Bb:min", "F:maj") expected
+ * by `scene-chord.ts`.
+ */
+export function toCanonicalChordSymbol(symbol: string): string {
+  const trimmed = typeof symbol === 'string' ? symbol.trim() : '';
+  if (!trimmed) return 'C:maj';
+  const match = trimmed.match(/^([A-Ga-g])([#b]?)(?::)?(.*)$/);
+  if (!match) return trimmed;
+
+  const rawRoot = `${match[1].toUpperCase()}${match[2] ? match[2].toLowerCase() : ''}`;
+  const qualRaw = match[3].trim();
+  if (!qualRaw) return `${rawRoot}:maj`;
+
+  const q = qualRaw.toLowerCase();
+  if (q === 'm' || q === 'min') return `${rawRoot}:min`;
+  if (q === 'm7' || q === 'min7') return `${rawRoot}:min7`;
+  if (q === 'maj') return `${rawRoot}:maj`;
+  if (q === 'maj7') return `${rawRoot}:maj7`;
+  if (q === '7' || q === 'dom7') return `${rawRoot}:7`;
+  if (q === 'dim' || q === 'dim7' || q === 'aug' || q === 'sus2' || q === 'sus4') {
+    return `${rawRoot}:${q}`;
+  }
+  return `${rawRoot}:${qualRaw}`;
+}
+
 function buildOfflineProgression(
   tonic: string,
   mode: 'minor' | 'major',
@@ -54,8 +81,18 @@ function buildOfflineProgression(
   const root = NOTE_TO_SEMITONE[tonic.toLowerCase()] ?? 0;
   const cycle =
     mode === 'minor'
-      ? [`${noteAt(root, 0)}m`, noteAt(root, 8), noteAt(root, 3), noteAt(root, 10)]
-      : [noteAt(root, 0), noteAt(root, 7), `${noteAt(root, 9)}m`, noteAt(root, 5)];
+      ? [
+          `${noteAt(root, 0)}:min`,
+          `${noteAt(root, 8)}:maj`,
+          `${noteAt(root, 3)}:maj`,
+          `${noteAt(root, 10)}:maj`,
+        ]
+      : [
+          `${noteAt(root, 0)}:maj`,
+          `${noteAt(root, 7)}:maj`,
+          `${noteAt(root, 9)}:min`,
+          `${noteAt(root, 5)}:maj`,
+        ];
   const beatsMatch = timeSignature.match(/^(\d+)\//);
   const beatsPerBar = beatsMatch ? Math.max(1, Math.min(16, Number(beatsMatch[1]))) : 4;
   const out: string[] = [];

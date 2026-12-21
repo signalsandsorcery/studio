@@ -79,10 +79,20 @@ export class BrowserAudioEngine {
 
   private tracks = new Map<string, TrackControlState>();
   private chordProgression: string[] = [];
-  private activeSources = new Set<ActiveAudioSource>();
+  private activeSources = new Map<ActiveAudioSource, ActiveAudioSource[]>();
   private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
 
   public ensureContext(): AudioContext | null {
+    if (this.ctx && this.ctx.state === 'closed') {
+      this.ctx = null;
+      this.voiceBus = null;
+      this.masterPan = null;
+      this.masterGain = null;
+      this.masterOutTap = null;
+      this.analyserL = null;
+      this.analyserR = null;
+      this.noiseBuffer = null;
+    }
     if (!this.ctx) {
       let created: AudioContext | null = null;
       if (this.createAudioContext) {
@@ -201,7 +211,7 @@ export class BrowserAudioEngine {
   public async resume(): Promise<AudioContextState | 'unsupported'> {
     const ctx = this.ensureContext();
     if (!ctx) return 'unsupported';
-    if (ctx.state === 'suspended') {
+    if (ctx.state === 'suspended' || (ctx.state as string) === 'interrupted') {
       try {
         await ctx.resume();
       } catch {
@@ -268,6 +278,10 @@ export class BrowserAudioEngine {
       this.syncTracks(this.pluginStateStore.listAllTracks());
     }
     if (this.playing) return { success: true, state: ctx.state };
+    if (this.timerId !== null) {
+      clearInterval(this.timerId);
+      this.timerId = null;
+    }
     this.playing = true;
     this.nextStepTime = ctx.currentTime + 0.02;
     this.scheduler();
@@ -298,19 +312,31 @@ export class BrowserAudioEngine {
   }
 
   private stopActiveSources(): void {
-    for (const src of this.activeSources) {
+    for (const [src, extras] of this.activeSources.entries()) {
+      src.onended = null;
       try {
         src.stop?.(0);
       } catch {
         // Ignore already-stopped nodes.
       }
+      this.disconnectNodes(src, extras);
+    }
+    this.activeSources.clear();
+  }
+
+  private disconnectNodes(src: ActiveAudioSource, extras: ActiveAudioSource[]): void {
+    try {
+      src.disconnect?.();
+    } catch {
+      // Ignore disconnect errors.
+    }
+    for (const node of extras) {
       try {
-        src.disconnect?.();
+        node.disconnect?.();
       } catch {
         // Ignore disconnect errors.
       }
     }
-    this.activeSources.clear();
   }
 
   public seek(beats: number): { success: boolean; positionBeats: number } {
@@ -461,21 +487,23 @@ export class BrowserAudioEngine {
     gainNode: GainNode,
     out: AudioNode,
     pan: number,
-  ): void {
+  ): ActiveAudioSource[] {
     if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
       panner.pan.value = Math.min(1, Math.max(-1, pan));
       gainNode.connect(panner);
       panner.connect(out);
-    } else {
-      gainNode.connect(out);
+      return [panner as unknown as ActiveAudioSource];
     }
+    gainNode.connect(out);
+    return [];
   }
 
-  private trackSource(src: ActiveAudioSource): void {
-    this.activeSources.add(src);
+  private trackSource(src: ActiveAudioSource, extras: ActiveAudioSource[] = []): void {
+    this.activeSources.set(src, extras);
     src.onended = () => {
       this.activeSources.delete(src);
+      this.disconnectNodes(src, extras);
     };
   }
 
@@ -532,8 +560,11 @@ export class BrowserAudioEngine {
     gain.gain.setValueAtTime(Math.max(0.001, 0.9 * mix.volume), when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.18);
     osc.connect(gain);
-    this.connectVoiceOut(ctx, gain, out, mix.pan);
-    this.trackSource(osc as unknown as ActiveAudioSource);
+    const outNodes = this.connectVoiceOut(ctx, gain, out, mix.pan);
+    this.trackSource(osc as unknown as ActiveAudioSource, [
+      gain as unknown as ActiveAudioSource,
+      ...outNodes,
+    ]);
     osc.start(when);
     osc.stop(when + 0.2);
   }
@@ -554,8 +585,12 @@ export class BrowserAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
     src.connect(filter);
     filter.connect(gain);
-    this.connectVoiceOut(ctx, gain, out, mix.pan);
-    this.trackSource(src as unknown as ActiveAudioSource);
+    const outNodes = this.connectVoiceOut(ctx, gain, out, mix.pan);
+    this.trackSource(src as unknown as ActiveAudioSource, [
+      filter as unknown as ActiveAudioSource,
+      gain as unknown as ActiveAudioSource,
+      ...outNodes,
+    ]);
     src.start(when);
     src.stop(when + 0.14);
   }
@@ -576,8 +611,12 @@ export class BrowserAudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
     src.connect(filter);
     filter.connect(gain);
-    this.connectVoiceOut(ctx, gain, out, mix.pan);
-    this.trackSource(src as unknown as ActiveAudioSource);
+    const outNodes = this.connectVoiceOut(ctx, gain, out, mix.pan);
+    this.trackSource(src as unknown as ActiveAudioSource, [
+      filter as unknown as ActiveAudioSource,
+      gain as unknown as ActiveAudioSource,
+      ...outNodes,
+    ]);
     src.start(when);
     src.stop(when + 0.05);
   }

@@ -3,22 +3,51 @@ import { loadProjectState } from '../browserProjectPersistence';
 import { buildSasplayZip } from '../browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from '../browserSasplayImport';
 
-function buildSingleEntryZip(name: string, payload: string, method = 0): Uint8Array {
+function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i += 1) {
+    crc ^= data[i];
+    for (let j = 0; j < 8; j += 1) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZipEntries(entries: Array<{ name: string; payload: string; method?: number; flags?: number; crcOverride?: number }>): Uint8Array {
   const enc = new TextEncoder();
-  const nameBytes = enc.encode(name);
-  const data = enc.encode(payload);
-  const buf = new Uint8Array(30 + nameBytes.length + data.length + 22);
-  const view = new DataView(buf.buffer);
-  view.setUint32(0, 0x04034b50, true);
-  view.setUint16(4, 20, true);
-  view.setUint16(8, method, true);
-  view.setUint32(18, data.length, true);
-  view.setUint32(22, data.length, true);
-  view.setUint16(26, nameBytes.length, true);
-  buf.set(nameBytes, 30);
-  buf.set(data, 30 + nameBytes.length);
-  view.setUint32(30 + nameBytes.length + data.length, 0x06054b50, true);
-  return buf;
+  const locals: Uint8Array[] = [];
+  for (const e of entries) {
+    const nameBytes = enc.encode(e.name);
+    const data = enc.encode(e.payload);
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, e.flags ?? 0, true);
+    lv.setUint16(8, e.method ?? 0, true);
+    lv.setUint32(14, e.crcOverride ?? crc32(data), true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    locals.push(local);
+  }
+  const totalLocal = locals.reduce((sum, l) => sum + l.length, 0);
+  const out = new Uint8Array(totalLocal + 22);
+  let pos = 0;
+  for (const l of locals) {
+    out.set(l, pos);
+    pos += l.length;
+  }
+  const ev = new DataView(out.buffer);
+  ev.setUint32(pos, 0x06054b50, true);
+  return out;
+}
+
+function buildSingleEntryZip(name: string, payload: string, method = 0): Uint8Array {
+  return buildZipEntries([{ name, payload, method }]);
 }
 
 describe('browserSasplayImport round-trip & safety validation', () => {
@@ -145,5 +174,64 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     expect(parsed.project.tracks).toHaveLength(1);
     expect(parsed.project.tracks[0]).toMatchObject({ id: 'trk-ok', volume: 2, pan: -1 });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('rejects whitespace-padded unsafe keys in isSafeKey (trim-before-check)', () => {
+    const payload = JSON.stringify({
+      id: '  __proto__  ',
+      name: 'TrimmedGuard',
+      activeSceneId: ' constructor ',
+      scenes: [
+        { id: ' __proto__ ', name: 'Bad1' },
+        { id: '\tprototype\n', name: 'Bad2' },
+        { id: 'scene-ok', name: 'Good' },
+      ],
+      tracks: [
+        { id: ' __proto__ ', pluginId: 'drums', name: 'BadTrack' },
+        { id: 'trk-1', pluginId: ' constructor ', name: 'BadPlugin' },
+        { id: 'trk-ok', pluginId: 'drums', sceneId: 'scene-ok', name: 'GoodTrack' },
+      ],
+    });
+    const parsed = parseSasplayZip(buildSingleEntryZip('project.json', payload));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.project.projectId).not.toBe('__proto__');
+    expect(parsed.project.activeSceneId).toBe('scene-ok');
+    expect(parsed.project.scenes.map((s) => s.id)).toEqual(['scene-ok']);
+    expect(parsed.project.tracks.map((t) => t.id)).toEqual(['trk-ok']);
+  });
+
+  it('rejects unsafe ZIP entry names and duplicate entry names', () => {
+    for (const badName of ['../evil.json', 'dir\\project.json', 'bad\0.json', 'project.json ', 'project.json.']) {
+      const res = parseSasplayZip(buildSingleEntryZip(badName, '{}'));
+      expect(res.ok).toBe(false);
+    }
+
+    const dup = buildZipEntries([
+      { name: 'project.json', payload: '{"id":"a"}' },
+      { name: 'project.json', payload: '{"id":"b"}' },
+    ]);
+    const dupRes = parseSasplayZip(dup);
+    expect(dupRes.ok).toBe(false);
+    if (!dupRes.ok) {
+      expect(dupRes.error).toMatch(/duplicate/i);
+    }
+  });
+
+  it('rejects GPBF bit 3 (data descriptor) and CRC32 mismatch', () => {
+    const bit3 = buildZipEntries([{ name: 'project.json', payload: '{}', flags: 0x08 }]);
+    const bit3Res = parseSasplayZip(bit3);
+    expect(bit3Res.ok).toBe(false);
+    if (!bit3Res.ok) {
+      expect(bit3Res.error).toMatch(/data descriptor/i);
+    }
+
+    const badCrc = buildZipEntries([{ name: 'project.json', payload: '{}', crcOverride: 0xdeadbeef }]);
+    const crcRes = parseSasplayZip(badCrc);
+    expect(crcRes.ok).toBe(false);
+    if (!crcRes.ok) {
+      expect(crcRes.error).toMatch(/crc32/i);
+    }
   });
 });

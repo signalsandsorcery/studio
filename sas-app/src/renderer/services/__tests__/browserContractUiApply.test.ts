@@ -149,7 +149,7 @@ describe('browser UI apply path after offlineFallback contractPrompt.generate()'
     expect(reloaded.project.scenes[0].contractPrompt).toBe('dark dubstep 140 bpm');
     expect(reloaded.project.scenes[0].chordProgression.key).toEqual({ tonic: 'C', mode: 'minor' });
     expect(reloaded.project.scenes[0].chordProgression.chords).toHaveLength(16);
-    expect(reloaded.project.scenes[0].chordProgression.chords[0]).toMatch(/^Cm/i);
+    expect(reloaded.project.scenes[0].chordProgression.chords[0]).toBe('C:min');
 
     const st = await api.engineState.getState();
     expect(st.transport.bpm).toBe(140);
