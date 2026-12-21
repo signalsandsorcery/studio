@@ -1,0 +1,149 @@
+import { BrowserPluginStateStore } from '../browserPluginState';
+import { loadProjectState } from '../browserProjectPersistence';
+import { buildSasplayZip } from '../browserSasplayExport';
+import { parseSasplayZip, restoreSasplayProject } from '../browserSasplayImport';
+
+function buildSingleEntryZip(name: string, payload: string, method = 0): Uint8Array {
+  const enc = new TextEncoder();
+  const nameBytes = enc.encode(name);
+  const data = enc.encode(payload);
+  const buf = new Uint8Array(30 + nameBytes.length + data.length + 22);
+  const view = new DataView(buf.buffer);
+  view.setUint32(0, 0x04034b50, true);
+  view.setUint16(4, 20, true);
+  view.setUint16(8, method, true);
+  view.setUint32(18, data.length, true);
+  view.setUint32(22, data.length, true);
+  view.setUint16(26, nameBytes.length, true);
+  buf.set(nameBytes, 30);
+  buf.set(data, 30 + nameBytes.length);
+  view.setUint32(30 + nameBytes.length + data.length, 0x06054b50, true);
+  return buf;
+}
+
+describe('browserSasplayImport round-trip & safety validation', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('round-trips buildSasplayZip -> parseSasplayZip -> restoreSasplayProject identically', () => {
+    const zip = buildSasplayZip({
+      projectId: 'proj-rt-1',
+      projectName: 'Echo Chamber',
+      bpm: 132,
+      beatsPerBar: 3,
+      activeSceneId: 'scene-1',
+      scenes: [
+        {
+          id: 'scene-1',
+          name: 'Verse',
+          genre: 'ambient',
+          bars: 8,
+          timeSignature: '3/4',
+          contractPrompt: 'warm tape pad',
+        },
+      ],
+      tracks: [
+        {
+          id: 'trk-pad',
+          pluginId: 'synth',
+          sceneId: 'scene-1',
+          name: 'Pad',
+          role: 'pad',
+          contentType: 'midi',
+          volume: 0.75,
+          pan: -0.25,
+          muted: false,
+          soloed: true,
+        },
+        {
+          id: 'trk-kick',
+          pluginId: 'drums',
+          sceneId: 'scene-1',
+          name: 'Kick',
+          role: 'kick',
+          contentType: 'sample',
+          volume: 0.9,
+          pan: 0,
+          muted: true,
+          soloed: false,
+        },
+      ],
+    });
+
+    const parsed = parseSasplayZip(zip.bytes);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.project.projectId).toBe('proj-rt-1');
+    expect(parsed.project.projectName).toBe('Echo Chamber');
+    expect(parsed.project.bpm).toBe(132);
+    expect(parsed.project.beatsPerBar).toBe(3);
+    expect(parsed.project.activeSceneId).toBe('scene-1');
+    expect(parsed.project.scenes).toHaveLength(1);
+    expect(parsed.project.scenes[0]).toMatchObject({
+      id: 'scene-1',
+      genre: 'ambient',
+      bars: 8,
+      timeSignature: '3/4',
+      contractPrompt: 'warm tape pad',
+    });
+    expect(parsed.project.tracks).toHaveLength(2);
+    expect(parsed.project.tracks.map((t) => t.id)).toEqual(['trk-pad', 'trk-kick']);
+
+    const pluginStore = new BrowserPluginStateStore();
+    const restored = restoreSasplayProject(parsed.project, { storage: localStorage, pluginStore });
+    expect(restored).toEqual({ success: true, scenesRestored: 1, tracksRestored: 2 });
+
+    const persisted = loadProjectState('proj-rt-1', localStorage);
+    expect(persisted.bpm).toBe(132);
+    expect(persisted.beatsPerBar).toBe(3);
+    expect(persisted.activeSceneId).toBe('scene-1');
+    expect(persisted.scenes['scene-1'].timeSignature).toBe('3/4');
+    expect(pluginStore.listSceneTracks('scene-1')).toHaveLength(2);
+  });
+
+  it('rejects empty, corrupt, truncated, non-STORE, and missing-project archives cleanly', () => {
+    expect(parseSasplayZip(new Uint8Array(0)).ok).toBe(false);
+    expect(parseSasplayZip(new Uint8Array(32).fill(0xaa)).ok).toBe(false);
+    expect(parseSasplayZip(buildSingleEntryZip('manifest.json', '{}')).ok).toBe(false);
+    expect(parseSasplayZip(buildSingleEntryZip('project.json', '{}', 8)).ok).toBe(false);
+    expect(parseSasplayZip(buildSingleEntryZip('project.json', 'not-json')).ok).toBe(false);
+    expect(parseSasplayZip(buildSingleEntryZip('project.json', '[]')).ok).toBe(false);
+
+    const truncated = buildSingleEntryZip('project.json', '{"id":"x"}').subarray(0, 35);
+    expect(parseSasplayZip(truncated).ok).toBe(false);
+  });
+
+  it('strips prototype-pollution keys and clamps out-of-range numeric fields', () => {
+    const payload = JSON.stringify({
+      id: 'proj-safe',
+      name: 'Safe',
+      bpm: 999,
+      beatsPerBar: 0,
+      activeSceneId: '__proto__',
+      scenes: [
+        { id: '__proto__', name: 'Evil' },
+        { id: 'constructor', name: 'Evil2' },
+        { id: 'scene-ok', bars: 200, timeSignature: 'bad-meter' },
+      ],
+      tracks: [
+        { id: 'prototype', pluginId: 'drums', name: 'BadTrack' },
+        { id: 'trk-ok', pluginId: 'drums', sceneId: 'scene-ok', volume: 9, pan: -5 },
+      ],
+    });
+    const parsed = parseSasplayZip(buildSingleEntryZip('project.json', payload));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.project.bpm).toBe(300);
+    expect(parsed.project.beatsPerBar).toBe(1);
+    expect(parsed.project.activeSceneId).toBe('scene-ok');
+    expect(parsed.project.scenes.map((s) => s.id)).toEqual(['scene-ok']);
+    expect(parsed.project.scenes[0].bars).toBe(64);
+    expect(parsed.project.scenes[0].timeSignature).toBeUndefined();
+    expect(parsed.project.tracks).toHaveLength(1);
+    expect(parsed.project.tracks[0]).toMatchObject({ id: 'trk-ok', volume: 2, pan: -1 });
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+});

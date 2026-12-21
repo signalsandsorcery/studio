@@ -11,7 +11,14 @@ export interface TrackControlState {
   pan: number;
   muted: boolean;
   solo: boolean;
+  role?: string;
 }
+
+type ActiveAudioSource = {
+  stop?: (when?: number) => void;
+  disconnect?: () => void;
+  onended?: (() => void) | null;
+};
 
 export interface StereoLevels {
   left: number;
@@ -51,6 +58,7 @@ export class BrowserAudioEngine {
   private lastPeakR = 0;
 
   private tracks = new Map<string, TrackControlState>();
+  private activeSources = new Set<ActiveAudioSource>();
   private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
 
   public ensureContext(): AudioContext | null {
@@ -229,6 +237,7 @@ export class BrowserAudioEngine {
       clearInterval(this.timerId);
       this.timerId = null;
     }
+    this.stopActiveSources();
     this.emitState();
     return { success: true };
   }
@@ -243,10 +252,27 @@ export class BrowserAudioEngine {
     return { success: true };
   }
 
+  private stopActiveSources(): void {
+    for (const src of this.activeSources) {
+      try {
+        src.stop?.(0);
+      } catch {
+        // Ignore already-stopped nodes.
+      }
+      try {
+        src.disconnect?.();
+      } catch {
+        // Ignore disconnect errors.
+      }
+    }
+    this.activeSources.clear();
+  }
+
   public seek(beats: number): { success: boolean; positionBeats: number } {
     if (Number.isFinite(beats) && beats >= 0) {
       this.positionBeats = beats;
-      this.currentStep = Math.floor(beats * 4) % 16;
+      const totalSteps = Math.max(4, this.beatsPerBar * 4);
+      this.currentStep = Math.floor(beats * 4) % totalSteps;
     }
     this.emitState();
     return { success: true, positionBeats: this.positionBeats };
@@ -326,23 +352,82 @@ export class BrowserAudioEngine {
     return { success: true };
   }
 
+  public setTrackRole(trackId: string, role: string): { success: boolean } {
+    const t = this.getOrCreateTrack(trackId);
+    t.role = role;
+    return { success: true };
+  }
+
+  public removeTrack(trackId: string): { success: boolean } {
+    this.tracks.delete(trackId);
+    return { success: true };
+  }
+
+  private matchesVoiceRole(role: string | undefined, voice: 'kick' | 'snare' | 'hat'): boolean {
+    if (!role) return false;
+    const r = role.toLowerCase();
+    if (voice === 'kick') return r.includes('kick');
+    if (voice === 'snare') return r.includes('snare') || r.includes('clap');
+    return r.includes('hat') || r.includes('cymbal');
+  }
+
+  private resolveVoiceMix(voice: 'kick' | 'snare' | 'hat'): { audible: boolean; volume: number; pan: number } {
+    if (this.muted) return { audible: false, volume: 0, pan: 0 };
+    if (this.tracks.size === 0) return { audible: true, volume: 1, pan: 0 };
+
+    const allTracks = Array.from(this.tracks.values());
+    const anySolo = allTracks.some((t) => t.solo);
+    const roleMatches = allTracks.filter((t) => this.matchesVoiceRole(t.role, voice));
+    const pool = roleMatches.length > 0 ? roleMatches : allTracks;
+    const active = pool.filter((t) => !t.muted && (!anySolo || t.solo));
+    if (active.length === 0) return { audible: false, volume: 0, pan: 0 };
+
+    const volume = active.reduce((acc, t) => acc + t.volume, 0) / active.length;
+    const pan = active.reduce((acc, t) => acc + t.pan, 0) / active.length;
+    return { audible: volume > 0, volume, pan };
+  }
+
+  private connectVoiceOut(
+    ctx: AudioContext,
+    gainNode: GainNode,
+    out: AudioNode,
+    pan: number,
+  ): void {
+    if (pan !== 0 && typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.min(1, Math.max(-1, pan));
+      gainNode.connect(panner);
+      panner.connect(out);
+    } else {
+      gainNode.connect(out);
+    }
+  }
+
+  private trackSource(src: ActiveAudioSource): void {
+    this.activeSources.add(src);
+    src.onended = () => {
+      this.activeSources.delete(src);
+    };
+  }
+
   private scheduler(): void {
     const ctx = this.ctx;
     if (!this.playing || !ctx || !this.masterGain) return;
     const lookaheadSec = 0.1;
     const stepSec = 60 / this.bpm / 4; // 16th note
+    const totalSteps = Math.max(4, this.beatsPerBar * 4);
     while (this.nextStepTime < ctx.currentTime + lookaheadSec) {
       this.triggerStep(this.currentStep, this.nextStepTime);
       this.nextStepTime += stepSec;
-      this.currentStep = (this.currentStep + 1) % 16;
+      this.currentStep = (this.currentStep + 1) % totalSteps;
       this.positionBeats += 0.25;
     }
   }
 
   private triggerStep(step: number, when: number): void {
-    // Default synthesized 4/4 groove: kick (0,4,8,12), snare (4,12), hat (every 2 steps)
+    // Synthesized groove synced to beatsPerBar: kick on beats, snare on backbeats, hat on 8th notes
     if (step % 4 === 0) this.triggerKick(when);
-    if (step === 4 || step === 12) this.triggerSnare(when);
+    if (step % 8 === 4) this.triggerSnare(when);
     if (step % 2 === 0) this.triggerHat(when);
   }
 
@@ -350,15 +435,18 @@ export class BrowserAudioEngine {
     const ctx = this.ctx;
     const out = this.voiceBus ?? this.masterGain;
     if (!ctx || !out) return;
+    const mix = this.resolveVoiceMix('kick');
+    if (!mix.audible) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(140, when);
     osc.frequency.exponentialRampToValueAtTime(42, when + 0.12);
-    gain.gain.setValueAtTime(0.9, when);
+    gain.gain.setValueAtTime(Math.max(0.001, 0.9 * mix.volume), when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.18);
     osc.connect(gain);
-    gain.connect(out);
+    this.connectVoiceOut(ctx, gain, out, mix.pan);
+    this.trackSource(osc as unknown as ActiveAudioSource);
     osc.start(when);
     osc.stop(when + 0.2);
   }
@@ -367,17 +455,20 @@ export class BrowserAudioEngine {
     const ctx = this.ctx;
     const out = this.voiceBus ?? this.masterGain;
     if (!ctx || !out || !this.noiseBuffer) return;
+    const mix = this.resolveVoiceMix('snare');
+    if (!mix.audible) return;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(1800, when);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.45, when);
+    gain.gain.setValueAtTime(Math.max(0.001, 0.45 * mix.volume), when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.12);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(out);
+    this.connectVoiceOut(ctx, gain, out, mix.pan);
+    this.trackSource(src as unknown as ActiveAudioSource);
     src.start(when);
     src.stop(when + 0.14);
   }
@@ -386,17 +477,20 @@ export class BrowserAudioEngine {
     const ctx = this.ctx;
     const out = this.voiceBus ?? this.masterGain;
     if (!ctx || !out || !this.noiseBuffer) return;
+    const mix = this.resolveVoiceMix('hat');
+    if (!mix.audible) return;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
     filter.frequency.setValueAtTime(7500, when);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.18, when);
+    gain.gain.setValueAtTime(Math.max(0.001, 0.18 * mix.volume), when);
     gain.gain.exponentialRampToValueAtTime(0.001, when + 0.045);
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(out);
+    this.connectVoiceOut(ctx, gain, out, mix.pan);
+    this.trackSource(src as unknown as ActiveAudioSource);
     src.start(when);
     src.stop(when + 0.05);
   }
