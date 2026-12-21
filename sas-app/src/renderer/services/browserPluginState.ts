@@ -165,6 +165,37 @@ export class BrowserPluginStateStore {
     return { success: true, removed };
   }
 
+  removeSceneTracks(activeSceneId: string): { success: boolean; removedCount: number; removedIds: string[] } {
+    const sceneId = this.sceneKey(activeSceneId);
+    const removedIds: string[] = [];
+    this.tracks = this.tracks.filter((t) => {
+      if (t.sceneId === sceneId) {
+        removedIds.push(t.id);
+        return false;
+      }
+      return true;
+    });
+    const kvMarker = `::${sceneId}::`;
+    let kvRemoved = false;
+    for (const k of Array.from(this.kv.keys())) {
+      if (k.includes(kvMarker)) {
+        this.kv.delete(k);
+        kvRemoved = true;
+      }
+    }
+    if (removedIds.length > 0 || kvRemoved) {
+      this.persist();
+      for (const trackId of removedIds) {
+        try {
+          this.onTrackRemoved?.(trackId);
+        } catch {
+          // Never fail scene cleanup if audio listener throws
+        }
+      }
+    }
+    return { success: true, removedCount: removedIds.length, removedIds };
+  }
+
   listAllTracks(): BrowserPluginTrack[] {
     return this.tracks.map((t) => ({ ...t }));
   }

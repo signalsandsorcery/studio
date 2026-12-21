@@ -875,6 +875,9 @@ function createBrowserElectronAPI() {
         const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'browser-default';
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
         const res = persistDeleteScene(pid, sid);
+        if (res.success) {
+          getBrowserPluginStateStore().removeSceneTracks(sid);
+        }
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
       },
       duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string, newSceneId?: string) => {
@@ -1161,8 +1164,31 @@ function createBrowserElectronAPI() {
       getStatus: async () => ({ installed: false }),
     },
     contractPrompt: {
-      generate: (params: BrowserContractPromptParams) =>
-        generateContractPromptViaGateway(params, callGatewayJson),
+      generate: async (params: BrowserContractPromptParams) => {
+        const result = await generateContractPromptViaGateway(
+          { ...params, allowOfflineFallback: true },
+          callGatewayJson,
+        );
+        if ((result as { offlineFallback?: boolean }).offlineFallback === true) {
+          try {
+            if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+              window.dispatchEvent(
+                new CustomEvent('sas:plugin-toast', {
+                  detail: {
+                    pluginId: 'studio',
+                    type: 'info',
+                    title: 'Offline preview',
+                    message: 'Offline preview — sign in for AI generation',
+                  },
+                }),
+              );
+            }
+          } catch {
+            // Ignore event dispatch errors in headless/non-DOM environments
+          }
+        }
+        return result;
+      },
     },
     engine: {
       start: async () => audioEngine.resume(),

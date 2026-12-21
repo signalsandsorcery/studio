@@ -5,6 +5,7 @@
 
 import type { BrowserMasterFxStore } from './browserMasterFx';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
+import { scheduleChordPad } from './browserChordPadSynth';
 
 export interface TrackControlState {
   volume: number;
@@ -73,6 +74,7 @@ export class BrowserAudioEngine {
   private lastPeakR = 0;
 
   private tracks = new Map<string, TrackControlState>();
+  private chordProgression: string[] = [];
   private activeSources = new Set<ActiveAudioSource>();
   private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
 
@@ -332,6 +334,13 @@ export class BrowserAudioEngine {
     return { success: true };
   }
 
+  public setChordProgression(chords: string[]): { success: boolean; count: number } {
+    this.chordProgression = Array.isArray(chords)
+      ? chords.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+      : [];
+    return { success: true, count: this.chordProgression.length };
+  }
+
   public setMuted(muted: boolean): { success: boolean; muted: boolean } {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
@@ -473,6 +482,19 @@ export class BrowserAudioEngine {
     if (step % 4 === 0) this.triggerKick(when);
     if (step % 8 === 4) this.triggerSnare(when);
     if (step % 2 === 0) this.triggerHat(when);
+    if (step === 0 && this.chordProgression.length > 0 && !this.muted) {
+      const barIndex = Math.floor(this.positionBeats / Math.max(1, this.beatsPerBar));
+      const chordSymbol = this.chordProgression[barIndex % this.chordProgression.length];
+      const barDurationSec = Math.max(0.2, (60 / this.bpm) * Math.max(1, this.beatsPerBar));
+      scheduleChordPad({
+        ctx: this.ctx,
+        out: this.voiceBus ?? this.masterGain,
+        chordSymbol,
+        when,
+        durationSec: barDurationSec,
+        trackSource: (src) => this.trackSource(src),
+      });
+    }
   }
 
   private triggerKick(when: number): void {

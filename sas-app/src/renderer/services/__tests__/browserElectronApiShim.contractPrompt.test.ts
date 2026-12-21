@@ -97,7 +97,8 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
   it('verifies browserElectronApiShim wires contractPrompt.generate & saveProjectAs', () => {
     const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
     const src = fs.readFileSync(shimPath, 'utf8');
-    expect(src).toContain('generateContractPromptViaGateway(params, callGatewayJson)');
+    expect(src).toContain('generateContractPromptViaGateway(');
+    expect(src).toContain('allowOfflineFallback: true');
     expect(src).toContain('performBrowserSaveProjectAs({');
   });
 
