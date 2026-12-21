@@ -58,13 +58,17 @@ function noteAt(root: number, offset: number): string {
   return CHROMATIC[(root + offset + 12) % 12];
 }
 
+function normalizeAccidentals(input: string): string {
+  return input.replace(/\u266F/g, '#').replace(/\u266D/g, 'b');
+}
+
 /**
  * Normalizes shorthand chord symbols (e.g. "Cm", "G7", "Bbm", "F") into
  * canonical `root:quality` format ("C:min", "G:7", "Bb:min", "F:maj") expected
  * by `scene-chord.ts`.
  */
 export function toCanonicalChordSymbol(symbol: string): string {
-  const trimmed = typeof symbol === 'string' ? symbol.trim() : '';
+  const trimmed = typeof symbol === 'string' ? normalizeAccidentals(symbol.trim()) : '';
   if (!trimmed) return 'C:maj';
   const match = trimmed.match(/^([A-Ga-g])([#b]?)(?::)?(.*)$/);
   if (!match) return trimmed;
@@ -150,7 +154,7 @@ export function parseContractPromptOffline(
   prompt: string,
   opts?: Pick<BrowserContractPromptParams, 'bars' | 'barsAuthority' | 'timeSignature' | 'meterAuthority'>,
 ) {
-  const cleanPrompt = prompt.trim();
+  const cleanPrompt = normalizeAccidentals(prompt.trim());
   const effectiveBars = parseEffectiveBars(cleanPrompt, opts?.bars, opts?.barsAuthority);
   const effectiveTimeSignature = parseEffectiveMeter(cleanPrompt, opts?.timeSignature, opts?.meterAuthority);
 

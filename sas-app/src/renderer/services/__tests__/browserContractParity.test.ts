@@ -11,7 +11,15 @@ import {
   validateKey,
   validateStyle,
 } from '../../../music-engine/services/contract-prompt-service';
-import { generateContractPromptViaGateway } from '../browserContractPrompt';
+import {
+  expandChordsToBeats,
+  parseContractJsonObject,
+} from '../../../music-engine/services/contract-prompt-pure';
+import {
+  generateContractPromptViaGateway,
+  parseContractPromptOffline,
+  toCanonicalChordSymbol,
+} from '../browserContractPrompt';
 
 describe('Web <-> Electron contract prompt parity', () => {
   it('produces identical bpm, key, style, and genre for the same LLM JSON payload', async () => {
@@ -93,5 +101,42 @@ describe('Web <-> Electron contract prompt parity', () => {
     expect(res.success).toBe(true);
     expect(res.parameters?.bpm).toBe(140);
     expect(res.chords).toHaveLength(16);
+  });
+
+  it('guards genreToStyle against prototype keys (constructor, toString, __proto__)', () => {
+    for (const key of ['constructor', 'toString', '__proto__', 'valueOf']) {
+      expect(genreToStyle(key)).toBeNull();
+    }
+  });
+
+  it('caps expandChordsToBeats against non-finite and oversized bars/beatsPerBar', () => {
+    expect(expandChordsToBeats(['C:maj'], Number.NaN, 4)).toHaveLength(16);
+    expect(expandChordsToBeats(['C:maj'], Number.POSITIVE_INFINITY, 4)).toHaveLength(16);
+    expect(expandChordsToBeats(['C:maj'], 9999, 4)).toHaveLength(64 * 4);
+    expect(expandChordsToBeats(['C:maj'], 4, Number.NaN)).toHaveLength(16);
+    expect(expandChordsToBeats(['C:maj'], 4, 999)).toHaveLength(4 * 16);
+  });
+
+  it('extracts the first balanced JSON object even with trailing prose braces or escaped quotes', () => {
+    const text = 'Here it is: {"bpm":128,"style":"house","note":"a}b\\"c"} (extra: {ignored})';
+    expect(parseContractJsonObject(text)).toEqual({
+      bpm: 128,
+      style: 'house',
+      note: 'a}b"c',
+    });
+    expect(parseContractJsonObject('unclosed {"bpm":128')).toBeNull();
+  });
+
+  it('normalizes Unicode sharp/flat accidentals (♯/♭) in chords and prompts', () => {
+    expect(toCanonicalChordSymbol('F♯m7')).toBe('F#:min7');
+    expect(toCanonicalChordSymbol('B♭maj7')).toBe('Bb:maj7');
+    expect(parseContractPromptOffline('pad in B♭ minor').parameters.key).toEqual({
+      tonic: 'Bb',
+      mode: 'minor',
+    });
+    expect(parseContractPromptOffline('lead in F♯ major').parameters.key).toEqual({
+      tonic: 'F#',
+      mode: 'major',
+    });
   });
 });

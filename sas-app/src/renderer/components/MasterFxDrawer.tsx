@@ -204,11 +204,11 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
               data-testid={`master-fx-pick-${candidate.pluginId}`}
               onClick={() => onAddFx(candidate.pluginId)}
               className="flex flex-col items-start px-2 py-1.5 rounded-sm border text-left transition-colors border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent"
-              title={`${candidate.name} by ${candidate.manufacturer} (${candidate.type.toUpperCase()})`}
+              title={`${candidate.name} by ${candidate.manufacturer ?? ''} (${(candidate.type ?? 'fx').toUpperCase()})`}
             >
               <span className="text-xs font-medium truncate w-full">{candidate.name}</span>
               <span className="text-[9px] text-sas-muted/50 truncate w-full">
-                {candidate.manufacturer || candidate.type.toUpperCase()}
+                {candidate.manufacturer || (candidate.type ?? 'fx').toUpperCase()}
               </span>
             </button>
           ))}

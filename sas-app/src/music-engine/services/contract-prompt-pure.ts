@@ -143,12 +143,49 @@ export function genreToStyle(genre: string | null | undefined): ContractStyle | 
   if (CONTRACT_VALID_STYLES.includes(lower as ContractStyle)) {
     return lower as ContractStyle;
   }
-  if (GENRE_TO_STYLE_MAP[lower]) {
+  if (Object.prototype.hasOwnProperty.call(GENRE_TO_STYLE_MAP, lower)) {
     return GENRE_TO_STYLE_MAP[lower];
   }
   for (const [keyword, style] of Object.entries(GENRE_TO_STYLE_MAP)) {
     if (lower.includes(keyword)) {
       return style;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extract the first balanced JSON object substring, respecting quoted strings
+ * and backslash escapes so trailing prose braces (e.g. `{"bpm":120} {note}`)
+ * never corrupt parsing.
+ */
+function extractFirstBalancedJsonObject(input: string): string | null {
+  const start = input.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < input.length; i += 1) {
+    const ch = input[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        return input.slice(start, i + 1);
+      }
     }
   }
   return null;
@@ -163,10 +200,10 @@ export function parseContractJsonObject(responseText: string): Record<string, un
   const trimmed = responseText.trim();
   if (!trimmed) return null;
   const unfenced = trimmed.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-  const jsonMatch = unfenced.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) return null;
+  const candidate = extractFirstBalancedJsonObject(unfenced);
+  if (!candidate) return null;
   try {
-    const parsed: unknown = JSON.parse(jsonMatch[0]);
+    const parsed: unknown = JSON.parse(candidate);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;
@@ -174,6 +211,8 @@ export function parseContractJsonObject(responseText: string): Record<string, un
     return null;
   }
 }
+
+const MAX_CONTRACT_BARS = 64;
 
 /**
  * Expand a chord array cleanly to `bars * beatsPerBar` slots so every bar is
@@ -186,8 +225,12 @@ export function expandChordsToBeats(
   bars: number,
   beatsPerBar: number,
 ): string[] {
-  const safeBars = Math.max(1, Math.round(bars));
-  const safeBeats = Math.max(1, Math.min(16, Math.round(beatsPerBar)));
+  const safeBars = Number.isFinite(bars)
+    ? Math.max(1, Math.min(MAX_CONTRACT_BARS, Math.round(bars)))
+    : 4;
+  const safeBeats = Number.isFinite(beatsPerBar)
+    ? Math.max(1, Math.min(16, Math.round(beatsPerBar)))
+    : 4;
   const totalBeats = safeBars * safeBeats;
   if (rawChords.length === 0) return [];
   if (rawChords.length === totalBeats) return [...rawChords];
