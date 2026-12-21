@@ -110,12 +110,14 @@ describe('BrowserAudioEngine live pluginHost track sync', () => {
     expect(bufferNodes.length).toBe(0);
     engine.stop();
 
-    // Delete both tracks -> falls back to default 3-voice groove on play()
+    // Delete both tracks -> stays silent on play() (no phantom groove with 0 tracks)
     store.invoke(pluginId, 'deleteTrack', [kick], sceneId);
     store.invoke(pluginId, 'deleteTrack', [hat], sceneId);
+    const oscBeforeEmpty = oscNodes.length;
+    const bufBeforeEmpty = bufferNodes.length;
     await engine.play();
-    expect(oscNodes.length).toBeGreaterThan(oscBeforeMute);
-    expect(bufferNodes.length).toBeGreaterThanOrEqual(1);
+    expect(oscNodes.length).toBe(oscBeforeEmpty);
+    expect(bufferNodes.length).toBe(bufBeforeEmpty);
     engine.stop();
   });
 

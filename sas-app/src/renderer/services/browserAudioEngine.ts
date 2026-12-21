@@ -493,7 +493,8 @@ export class BrowserAudioEngine {
 
   private resolveVoiceMix(voice: 'kick' | 'snare' | 'hat'): { audible: boolean; volume: number; pan: number } {
     if (this.muted) return { audible: false, volume: 0, pan: 0 };
-    if (this.tracks.size === 0) return { audible: true, volume: 1, pan: 0 };
+    // Never play phantom audio when the user has not added/generated any tracks.
+    if (this.tracks.size === 0) return { audible: false, volume: 0, pan: 0 };
 
     const allTracks = Array.from(this.tracks.values());
     const anySolo = allTracks.some((t) => t.solo);
@@ -572,7 +573,7 @@ export class BrowserAudioEngine {
     if (step % 4 === 0) this.triggerKick(when);
     if (step % 8 === 4) this.triggerSnare(when);
     if (step % 2 === 0) this.triggerHat(when);
-    if (step === 0 && this.chordProgression.length > 0 && !this.muted) {
+    if (step === 0 && this.tracks.size > 0 && this.chordProgression.length > 0 && !this.muted) {
       const barIndex = Math.max(0, Math.floor(this.positionBeats / Math.max(1, this.beatsPerBar)));
       const chordSymbol = this.chordProgression[barIndex % this.chordProgression.length];
       const safeBpm = Number.isFinite(this.bpm) && this.bpm >= 20 ? Math.min(300, this.bpm) : 120;

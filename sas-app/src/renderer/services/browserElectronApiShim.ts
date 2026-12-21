@@ -1177,6 +1177,89 @@ function createBrowserElectronAPI() {
             getCachedPackIds: () => getBrowserSamplePackCache().listMemoryPackIds(),
           });
         }
+        if (method === 'getMusicalContext') {
+          const pid = readActiveProjectId() ?? 'browser-default';
+          const st = loadBrowserProjectState(pid);
+          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+          const sc = st.scenes[sid];
+          const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
+          const timeSignature = typeof sc?.timeSignature === 'string' && /^\d+\/\d+$/.test(sc.timeSignature)
+            ? sc.timeSignature
+            : '4/4';
+          const bpm = audioEngine.getState().bpm || 120;
+          const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
+          const chords = Array.isArray(sc?.chords) ? sc.chords : [];
+          return {
+            bpm,
+            bars,
+            timeSignature,
+            key,
+            chords,
+            chordProgression: chords,
+            genre: typeof sc?.genre === 'string' ? sc.genre : '',
+            sceneId: sid,
+            sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
+          };
+        }
+        if (method === 'getGenerationContext') {
+          const pid = readActiveProjectId() ?? 'browser-default';
+          const st = loadBrowserProjectState(pid);
+          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+          return { sceneId: sid, concurrentTracks: [] };
+        }
+        if (method === 'isLLMAvailable') {
+          return true;
+        }
+        if (method === 'generateWithLLM') {
+          const req = (args?.[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, unknown>;
+          const userText = typeof req.user === 'string' ? req.user.toLowerCase() : '';
+          const pid = readActiveProjectId() ?? 'browser-default';
+          const st = loadBrowserProjectState(pid);
+          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+          const sc = st.scenes[sid];
+          const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
+          const ts = typeof sc?.timeSignature === 'string' && /^\d+\/\d+$/.test(sc.timeSignature) ? sc.timeSignature : '4/4';
+          const beatsPerBar = Math.max(1, parseInt(ts.split('/')[0] || '4', 10) || 4);
+          const totalBeats = bars * beatsPerBar;
+          const role = userText.includes('snare') || userText.includes('clap')
+            ? 'snare'
+            : userText.includes('hat') || userText.includes('hi-hat') || userText.includes('cymbal')
+              ? 'hat'
+              : 'kick';
+          const notes: Array<{ pitch: number; startBeat: number; durationBeats: number; velocity: number }> = [];
+          for (let beat = 0; beat < totalBeats; beat += 1) {
+            if (role === 'kick') {
+              if (beat % beatsPerBar === 0 || (beatsPerBar >= 4 && beat % beatsPerBar === 2)) {
+                notes.push({ pitch: 60, startBeat: beat, durationBeats: 0.25, velocity: 112 });
+              }
+            } else if (role === 'snare') {
+              if (beat % beatsPerBar === 1 || (beatsPerBar >= 4 && beat % beatsPerBar === 3)) {
+                notes.push({ pitch: 60, startBeat: beat, durationBeats: 0.25, velocity: 104 });
+              }
+            } else {
+              notes.push({ pitch: 60, startBeat: beat, durationBeats: 0.125, velocity: 84 });
+              notes.push({ pitch: 60, startBeat: beat + 0.5, durationBeats: 0.125, velocity: 68 });
+            }
+          }
+          return {
+            content: JSON.stringify({ role, notes }),
+            model: 'browser-offline-pattern',
+            usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+          };
+        }
+        if (method === 'postProcessMidi') {
+          return Array.isArray(args?.[0]) ? args[0] : [];
+        }
+        if (method === 'writeMidiClip') {
+          const trackId = typeof args?.[0] === 'string' ? args[0] : '';
+          const clipData = args?.[1] && typeof args[1] === 'object' ? (args[1] as Record<string, unknown>) : null;
+          if (pluginId && trackId && clipData) {
+            const sid = activeSceneId || loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId || 'scene-1';
+            getBrowserPluginStateStore().invoke(pluginId, 'setSceneData', [sid, `track:${trackId}:midi`, clipData], sid);
+          }
+          const notes = Array.isArray(clipData?.notes) ? clipData.notes : [];
+          return { success: true, trackId, noteCount: notes.length };
+        }
         if (method === 'getSamplePackRoot') return 'opfs://browser-packs';
         if (method === 'getSamplePackInstalledVersion') return 'browser-web-1.0.0';
         if (method === 'getSamplePackInfo') return null;
