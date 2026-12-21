@@ -1,0 +1,69 @@
+/**
+ * Dual-target Web Lab deck-control spec (equivalent to errantry deck-control.spec.ts).
+ * Verifies Play/Stop/Tempo/Mute/Stereo Pan + Web Audio AudioContext running state.
+ */
+import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+
+test('deck-control: Play/Stop/Tempo/Mute/Pan and AudioContext running @web', async ({ page }) => {
+  const result = await page.evaluate(async () => {
+    const audio = (window as unknown as {
+      __SAS_BROWSER_AUDIO__?: {
+        setMuted: (m: boolean) => unknown;
+        setTempo: (bpm: number) => unknown;
+        setMasterPan: (pan: number) => unknown;
+        getMasterPan: () => number;
+        getState: () => { contextState: string; playing: boolean; bpm: number; muted: boolean };
+      };
+    }).__SAS_BROWSER_AUDIO__;
+    const api = (window as unknown as {
+      electronAPI: {
+        engine: { play: () => Promise<{ success?: boolean }>; stop: () => Promise<{ success?: boolean }> };
+        masterMonitor: { getLevels: () => Promise<{ left: number; right: number }> };
+      };
+    }).electronAPI;
+    if (!audio) return { supported: false };
+
+    audio.setMuted(false);
+    audio.setTempo(128);
+    audio.setMasterPan(-1);
+    const playRes = await api.engine.play();
+    let maxRms = 0;
+    for (let i = 0; i < 12; i += 1) {
+      await new Promise((r) => setTimeout(r, 50));
+      const lv = await api.masterMonitor.getLevels();
+      maxRms = Math.max(maxRms, lv.left || 0, lv.right || 0);
+    }
+    const whilePlaying = audio.getState();
+    const panAfterSet = audio.getMasterPan();
+
+    audio.setMuted(true);
+    await new Promise((r) => setTimeout(r, 120));
+    const mutedLv = await api.masterMonitor.getLevels();
+
+    await api.engine.stop();
+    await new Promise((r) => setTimeout(r, 120));
+    const afterStop = audio.getState();
+    audio.setMasterPan(0);
+
+    return {
+      supported: true,
+      playOk: Boolean(playRes?.success),
+      contextState: whilePlaying.contextState,
+      playing: whilePlaying.playing,
+      bpm: whilePlaying.bpm,
+      panAfterSet,
+      maxRms,
+      mutedRms: Math.max(mutedLv.left || 0, mutedLv.right || 0),
+      playingAfterStop: afterStop.playing,
+    };
+  });
+
+  expect(result.supported).toBe(true);
+  expect(result.playOk).toBe(true);
+  expect(result.contextState).toBe('running');
+  expect(result.bpm).toBe(128);
+  expect(result.panAfterSet).toBe(-1);
+  expect(result.maxRms).toBeGreaterThan(0);
+  expect(result.mutedRms).toBe(0);
+  expect(result.playingAfterStop).toBe(false);
+});

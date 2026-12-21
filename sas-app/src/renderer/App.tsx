@@ -176,7 +176,7 @@ function App() {
   // Show loading state while checking setup status
   if (setupComplete === null) {
     return (
-      <div className="h-screen flex items-center justify-center bg-sas-bg">
+      <div className="h-screen h-[100dvh] w-full max-w-full overflow-x-hidden flex items-center justify-center bg-sas-bg">
         <div className="text-center">
           <div className="w-12 h-12 border-4 border-sas-accent border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
           <p className="text-sas-muted">Loading...</p>
@@ -192,9 +192,9 @@ function App() {
         {/* TitleBar must render here too: on Windows/Linux the window is
             frameless, so without it the first-run wizard has no drag region
             or close button. */}
-        <div className="h-screen flex flex-col bg-sas-bg">
+        <div className="h-screen h-[100dvh] w-full max-w-full overflow-x-hidden flex flex-col bg-sas-bg">
           <TitleBar />
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden">
             <SetupWizardPage onComplete={() => setSetupComplete(true)} />
           </div>
         </div>
@@ -212,11 +212,11 @@ function App() {
             <AuthExpiryGuard />
             <ProjectLoadingOverlayWrapper />
             {/* Main app container with retro-futuristic theme */}
-            <div className="h-screen flex flex-col bg-sas-bg scanlines">
+            <div className="h-screen h-[100dvh] w-full max-w-full overflow-x-hidden flex flex-col bg-sas-bg scanlines">
               <TitleBar />
               {/* Main console surface - full width */}
-              <div className="flex-1 overflow-hidden flex">
-                <div className="flex-1 flex flex-col bg-sas-panel border-b border-sas-border overflow-hidden">
+              <div className="flex-1 min-w-0 overflow-hidden flex">
+                <div className="flex-1 min-w-0 flex flex-col bg-sas-panel border-b border-sas-border overflow-hidden">
                   <Routes>
                     <Route
                       path="/workstation"

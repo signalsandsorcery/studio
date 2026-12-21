@@ -8,11 +8,19 @@
 @layer base {
   html {
     @apply bg-sas-bg text-sas-text;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
   }
 
   body {
     @apply font-mono;
     font-feature-settings: 'liga' 1, 'calt' 1;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
   }
 
   /* Custom scrollbar for dark terminal theme */

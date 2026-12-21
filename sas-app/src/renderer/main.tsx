@@ -6,7 +6,10 @@ import App from './App';
 import { store } from './store';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import './styles/index.css';
+import './services/browserElectronApiShim'; // Browser-mode window.electronAPI shim (no-op inside Electron)
+import { initBrowserClerk } from './services/browserClerkLoader';
 import './services/electronApi'; // Import the compatibility layer
+void initBrowserClerk();
 import './plugin-sdk-globals'; // Expose React + SDK components as globals for plugin UMD bundles
 
 console.log('main.tsx loading...');

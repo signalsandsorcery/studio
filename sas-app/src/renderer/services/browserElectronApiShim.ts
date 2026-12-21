@@ -1,0 +1,842 @@
+import { getBrowserAudioEngine } from './browserAudioEngine';
+import { initBrowserClerk } from './browserClerkLoader';
+import { getBrowserSamplePackCache } from './browserSamplePackCache';
+import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
+import { buildSasplayZip } from './browserSasplayExport';
+import { buildSasseedContainer } from './sasseedContainer';
+
+// Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
+// Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
+// pack, and gateway wire to Clerk (when present) and same-origin /v1/studio/* endpoints.
+
+type Unsub = () => void;
+const noopUnsub: Unsub = () => {};
+
+const STORE_PREFIX = 'sas-';
+const LEGACY_STORE_PREFIX = 'reaper-chat-';
+
+function getGatewayBase(): string {
+  const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_GATEWAY_URL;
+  if (!envUrl || envUrl === 'same-origin') return '';
+  return envUrl.replace(/\/+$/, '');
+}
+
+async function getAuthHeader(): Promise<Record<string, string>> {
+  try {
+    await initBrowserClerk();
+    const win = window as unknown as { __SAS_CLERK_GET_TOKEN__?: () => Promise<string | null> };
+    if (typeof win.__SAS_CLERK_GET_TOKEN__ === 'function') {
+      const token = await win.__SAS_CLERK_GET_TOKEN__();
+      if (token) return { Authorization: `Bearer ${token}` };
+    }
+    const stored = localStorage.getItem(`${STORE_PREFIX}auth_token`);
+    if (stored) return { Authorization: `Bearer ${JSON.parse(stored)}` };
+  } catch {
+    // Ignore storage/token errors in unauthenticated preview mode
+  }
+  return {};
+}
+
+async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const auth = await getAuthHeader();
+  const res = await fetch(`${getGatewayBase()}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...auth,
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      const win = window as unknown as { __SAS_ON_AUTH_REQUIRED__?: (status: number) => void };
+      if (typeof win.__SAS_ON_AUTH_REQUIRED__ === 'function') {
+        try {
+          win.__SAS_ON_AUTH_REQUIRED__(res.status);
+        } catch {
+          // ignore listener error
+        }
+      }
+    }
+    throw new Error(`Studio API ${res.status} on ${path}`);
+  }
+  return (await res.json()) as T;
+}
+
+function createBrowserStore() {
+  return {
+    get: async (key: string) => {
+      try {
+        if (key === 'setupComplete') return true;
+        let value = localStorage.getItem(`${STORE_PREFIX}${key}`);
+        if (value === null) {
+          value = localStorage.getItem(`${LEGACY_STORE_PREFIX}${key}`);
+          if (value !== null) {
+            localStorage.setItem(`${STORE_PREFIX}${key}`, value);
+            localStorage.removeItem(`${LEGACY_STORE_PREFIX}${key}`);
+          }
+        }
+        return value ? JSON.parse(value) : null;
+      } catch {
+        return null;
+      }
+    },
+    set: async (key: string, value: unknown) => {
+      try {
+        localStorage.setItem(`${STORE_PREFIX}${key}`, JSON.stringify(value));
+      } catch {
+        // Ignore quota errors in browser preview
+      }
+    },
+    delete: async (key: string) => {
+      try {
+        localStorage.removeItem(`${STORE_PREFIX}${key}`);
+        localStorage.removeItem(`${LEGACY_STORE_PREFIX}${key}`);
+      } catch {
+        // Ignore storage errors
+      }
+    },
+  };
+}
+
+function createBrowserDeck() {
+  const audio = getBrowserAudioEngine();
+  let activeSceneId: string | null = null;
+  const phaseListeners = new Set<(p: unknown) => void>();
+  return {
+    getBpmLockStatus: async () => ({ locked: false, bpm: audio.getState().bpm }),
+    getPhase: async () => {
+      const st = audio.getState();
+      return { playing: st.playing, beat: st.positionBeats, bar: Math.floor(st.positionBeats / st.beatsPerBar) + 1, bpm: st.bpm, sceneId: activeSceneId };
+    },
+    list: async () => ({ decks: [] }),
+    mute: async () => audio.setMuted(true),
+    unmute: async () => audio.setMuted(false),
+    onLoopBoundary: () => noopUnsub,
+    onPhaseUpdate: (cb: (p: unknown) => void): Unsub => {
+      phaseListeners.add(cb);
+      return () => phaseListeners.delete(cb);
+    },
+    play: async () => audio.play(),
+    stop: async () => audio.stop(),
+    stopAll: async () => audio.stop(),
+    setActiveScene: async (sceneId: string) => {
+      activeSceneId = sceneId;
+      return { success: true, sceneId };
+    },
+    setBPM: async (_deckId: string, nextBpm: number) => audio.setTempo(nextBpm),
+    setGlobalBPM: async (nextBpm: number) => audio.setTempo(nextBpm),
+    setLoopBars: async () => ({ success: true }),
+    setOutputDevice: async () => ({ success: true }),
+  };
+}
+
+const BROWSER_PROJECTS_KEY = `${STORE_PREFIX}browser-projects`;
+const BROWSER_ACTIVE_PROJECT_KEY = `${STORE_PREFIX}browser-active-project`;
+
+interface BrowserProjectRecord {
+  id: string;
+  name: string;
+  kind: 'core';
+  updatedAt: string;
+  fileName?: string;
+}
+
+function readLocalProjects(): BrowserProjectRecord[] {
+  try {
+    const raw = localStorage.getItem(BROWSER_PROJECTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalProjects(projects: BrowserProjectRecord[]): void {
+  try {
+    localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(projects));
+  } catch {
+    // Ignore storage quota errors in browser preview
+  }
+}
+
+function readActiveProjectId(): string | null {
+  try {
+    return localStorage.getItem(BROWSER_ACTIVE_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeActiveProjectId(id: string | null): void {
+  try {
+    if (id === null) localStorage.removeItem(BROWSER_ACTIVE_PROJECT_KEY);
+    else localStorage.setItem(BROWSER_ACTIVE_PROJECT_KEY, id);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function pickLocalProjectFile(): Promise<{ canceled: boolean; fileName?: string; content?: string }> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.sasproj,.saspack,.json';
+    input.style.display = 'none';
+    let settled = false;
+    const done = (res: { canceled: boolean; fileName?: string; content?: string }) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      resolve(res);
+    };
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (!file) {
+        done({ canceled: true });
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => done({ canceled: false, fileName: file.name, content: String(reader.result ?? '') });
+      reader.onerror = () => done({ canceled: true });
+      reader.readAsText(file);
+    });
+    input.addEventListener('cancel', () => done({ canceled: true }));
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+async function callGatewayJson(
+  path: string,
+  body?: Record<string, unknown>,
+  method: 'GET' | 'POST' = body ? 'POST' : 'GET',
+): Promise<{
+  success: boolean;
+  data?: unknown;
+  error?: string;
+  status?: number;
+  errorCategory?: 'no_token' | 'auth' | 'quota' | 'network';
+}> {
+  const hdr = await getAuthHeader();
+  if (!hdr.Authorization) {
+    return {
+      success: false,
+      error: 'Please sign in to use Signals & Sorcery AI features.',
+      status: 401,
+      errorCategory: 'no_token',
+    };
+  }
+  try {
+    const res = await fetch(`${getGatewayBase()}${path}`, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...hdr,
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    if (res.status === 429) {
+      return {
+        success: false,
+        error: 'Daily usage limit reached. Please wait for reset or upgrade your plan.',
+        status: 429,
+        errorCategory: 'quota',
+      };
+    }
+    if (res.status === 401 || res.status === 403) {
+      const win = window as unknown as { __SAS_ON_AUTH_REQUIRED__?: (status: number) => void };
+      if (typeof win.__SAS_ON_AUTH_REQUIRED__ === 'function') {
+        try {
+          win.__SAS_ON_AUTH_REQUIRED__(res.status);
+        } catch {
+          // ignore
+        }
+      }
+      return {
+        success: false,
+        error: 'Your session expired. Please sign in again.',
+        status: res.status,
+        errorCategory: 'auth',
+      };
+    }
+    if (!res.ok) {
+      return {
+        success: false,
+        error: `Gateway request failed (${res.status}).`,
+        status: res.status,
+        errorCategory: 'network',
+      };
+    }
+    const data = await res.json();
+    return { success: true, data };
+  } catch {
+    return {
+      success: false,
+      error: 'Unable to reach gateway service.',
+      errorCategory: 'network',
+    };
+  }
+}
+
+function createBrowserElectronAPI() {
+  const store = createBrowserStore();
+  const deck = createBrowserDeck();
+  const audioEngine = getBrowserAudioEngine();
+
+  return {
+    __isBrowserShim: true,
+    capabilities: {
+      isWeb: true,
+      supportsNativeVst: false,
+      supportsNativeSurge: false,
+      supportsLocalFs: false,
+      supportsWebAudio: true,
+      supportsOpfs: typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function',
+    },
+    store,
+    deck,
+    auth: {
+      hasToken: async () => {
+        const hdr = await getAuthHeader();
+        return { success: true, hasToken: Boolean(hdr.Authorization) };
+      },
+      isTokenExpired: async () => false,
+      clerkLogin: async () => {
+        const win = window as unknown as { __SAS_CLERK_OPEN_SIGN_IN__?: () => void };
+        if (typeof win.__SAS_CLERK_OPEN_SIGN_IN__ === 'function') {
+          win.__SAS_CLERK_OPEN_SIGN_IN__();
+          return { success: true };
+        }
+        const returnUrl = encodeURIComponent(window.location.href);
+        window.open(`${getGatewayBase()}/sign-in?redirect_url=${returnUrl}`, '_blank', 'noopener,noreferrer');
+        return { success: false, pending: true };
+      },
+      clerkCancelLogin: async () => ({ success: true }),
+      clerkLogout: async () => {
+        const win = window as unknown as { __SAS_CLERK_LOGOUT__?: () => Promise<void> };
+        if (typeof win.__SAS_CLERK_LOGOUT__ === 'function') {
+          await win.__SAS_CLERK_LOGOUT__();
+        }
+        try {
+          localStorage.removeItem(`${STORE_PREFIX}auth_token`);
+        } catch {
+          // ignore
+        }
+        return { success: true };
+      },
+      copyPendingAuthUrl: async () => ({ success: false }),
+    },
+    invoke: async () => ({ success: false, unsupported: true }),
+    gateway: {
+      getUser: async () => {
+        const hdr = await getAuthHeader();
+        if (!hdr.Authorization) {
+          return { success: false, error: 'unauthenticated', errorCategory: 'no_token' };
+        }
+        try {
+          const data = await studioFetch('/v1/me');
+          return { success: true, data };
+        } catch (err) {
+          return {
+            success: false,
+            error: err instanceof Error ? err.message : 'auth_failed',
+            errorCategory: 'auth',
+          };
+        }
+      },
+      getUsage: async () => {
+        const hdr = await getAuthHeader();
+        if (!hdr.Authorization) {
+          return { success: false, error: 'unauthenticated', errorCategory: 'no_token' };
+        }
+        try {
+          const data = await studioFetch('/v1/me/usage');
+          return { success: true, data };
+        } catch (err) {
+          return {
+            success: false,
+            error: err instanceof Error ? err.message : 'auth_failed',
+            errorCategory: 'auth',
+          };
+        }
+      },
+      onAuthExpired: () => noopUnsub,
+      onTokenLimitExceeded: () => noopUnsub,
+      chatCompletion: async (payload: Record<string, unknown>) =>
+        callGatewayJson('/v1/openai/chat/completions', payload, 'POST'),
+      geminiChatCompletion: async (payload: Record<string, unknown>) =>
+        callGatewayJson('/v1/gemini/chat/completions', payload, 'POST'),
+      embedText: async (payload: Record<string, unknown>) =>
+        callGatewayJson('/v1/embed/text', payload, 'POST'),
+      generateLyria: async (payload: Record<string, unknown>) =>
+        callGatewayJson('/v1/lyria/generate', payload, 'POST'),
+    },
+    binding: {
+      getState: async () => {
+        const projects = readLocalProjects();
+        const activeId = readActiveProjectId();
+        const active = activeId ? projects.find((p) => p.id === activeId) ?? null : null;
+        return {
+          success: true,
+          state: active ? 'BOUND_CONNECTED' : 'UNBOUND',
+          boundProject: active
+            ? {
+                projectId: active.id,
+                projectName: active.name,
+                path: '',
+                documentId: active.id,
+                kind: 'core' as const,
+                readOnly: false,
+                banner: null,
+              }
+            : null,
+          projects,
+          error: null,
+        };
+      },
+      listProjects: async () => {
+        const hdr = await getAuthHeader();
+        if (hdr.Authorization) {
+          try {
+            const remote = await studioFetch<{ projects?: BrowserProjectRecord[] }>('/v1/studio/projects');
+            if (Array.isArray(remote?.projects)) {
+              return { success: true, projects: remote.projects };
+            }
+          } catch {
+            // Fall through to local preview projects
+          }
+        }
+        return { success: true, projects: readLocalProjects() };
+      },
+      newProject: async (payload?: Record<string, unknown>) => {
+        const name = typeof payload?.name === 'string' && payload.name.trim() ? payload.name.trim() : 'Untitled Studio Project';
+        const hdr = await getAuthHeader();
+        if (hdr.Authorization) {
+          try {
+            const created = await studioFetch<{ id?: string; projectId?: string; name?: string }>('/v1/studio/projects', {
+              method: 'POST',
+              body: JSON.stringify({ name, ...(payload ?? {}) }),
+            });
+            const id = created?.projectId ?? created?.id ?? `web-${Date.now()}`;
+            const rec: BrowserProjectRecord = { id, name: created?.name ?? name, kind: 'core', updatedAt: new Date().toISOString() };
+            writeLocalProjects([rec, ...readLocalProjects().filter((p) => p.id !== id)]);
+            writeActiveProjectId(id);
+            return { success: true, kind: 'core', projectId: id, projectName: rec.name };
+          } catch {
+            // Fall through to local preview creation
+          }
+        }
+        const id = `browser-${Date.now()}`;
+        const rec: BrowserProjectRecord = { id, name, kind: 'core', updatedAt: new Date().toISOString() };
+        writeLocalProjects([rec, ...readLocalProjects()]);
+        writeActiveProjectId(id);
+        return { success: true, kind: 'core', projectId: id, projectName: rec.name };
+      },
+      openProject: async (id: string) => {
+        const hdr = await getAuthHeader();
+        if (hdr.Authorization) {
+          try {
+            await studioFetch(`/v1/studio/projects/${encodeURIComponent(id)}`);
+            writeActiveProjectId(id);
+            return { success: true, kind: 'core', projectId: id };
+          } catch {
+            // Fall through to local lookup
+          }
+        }
+        const found = readLocalProjects().find((p) => p.id === id);
+        if (!found) return { success: false, error: 'Project not found' };
+        writeActiveProjectId(found.id);
+        return { success: true, kind: 'core', projectId: found.id, projectName: found.name };
+      },
+      openProjectFile: async () => {
+        const picked = await pickLocalProjectFile();
+        if (picked.canceled) {
+          return { success: false, canceled: true, error: 'Open cancelled' };
+        }
+        let parsedName = (picked.fileName ?? 'Imported Project').replace(/\.(sasproj|saspack|json)$/i, '');
+        if (picked.content && picked.fileName?.toLowerCase().endsWith('.json')) {
+          try {
+            const parsed = JSON.parse(picked.content) as { name?: unknown };
+            if (typeof parsed?.name === 'string' && parsed.name.trim()) parsedName = parsed.name.trim();
+          } catch {
+            // Read-only fallback: keep filename-derived title without crashing
+          }
+        }
+        const id = `import-${Date.now()}`;
+        const rec: BrowserProjectRecord = {
+          id,
+          name: parsedName,
+          kind: 'core',
+          fileName: picked.fileName,
+          updatedAt: new Date().toISOString(),
+        };
+        writeLocalProjects([rec, ...readLocalProjects()]);
+        writeActiveProjectId(id);
+        return { success: true, kind: 'core', projectId: id, projectName: rec.name };
+      },
+      saveProject: async () => ({ success: true }),
+      saveProjectAs: async () => ({ success: false, canceled: true }),
+      removeProject: async (projectId?: string) => {
+        if (projectId) {
+          writeLocalProjects(readLocalProjects().filter((p) => p.id !== projectId));
+          if (readActiveProjectId() === projectId) writeActiveProjectId(null);
+        }
+        return { success: true };
+      },
+      launchProject: async () => ({ success: true }),
+      emptyCoreProjectTrash: async () => ({ success: true }),
+      exportProjectToAbleton: async () => ({ success: false, unsupported: true }),
+      exportSceneToAbleton: async () => ({ success: false, unsupported: true }),
+      restartCorePluginHost: async () => ({ success: true }),
+      onLibraryChanged: () => noopUnsub,
+    },
+    projectBinding: {
+      getCurrentProject: async () => null,
+      saveTempo: async (projectId: string, bpm: number) =>
+        studioFetch(`/v1/studio/projects/${encodeURIComponent(projectId)}/commit`, {
+          method: 'POST',
+          body: JSON.stringify({ patch: { bpm } }),
+        }).catch(() => ({ success: true, localOnly: true })),
+      saveSceneGenre: async () => ({ success: true }),
+      saveSceneContractPrompt: async () => ({ success: true }),
+      saveSceneExtractionAudit: async () => ({ success: true }),
+      deleteScene: async () => ({ success: true }),
+      duplicateScene: async () => ({ success: true }),
+      freezeScene: async () => ({ success: true }),
+      beginFreezeOperation: async () => ({ success: true }),
+      endFreezeOperation: async () => ({ success: true }),
+      getSceneFreezeStates: async () => ({ states: {} }),
+      anchorMixPlan: async () => ({ success: true, plan: null }),
+      anchorMixApply: async () => ({ success: true }),
+    },
+    pack: {
+      getAvailable: async () => {
+        const hdr = await getAuthHeader();
+        const packs = await getBrowserSamplePackCache().listAvailable(
+          (p) => studioFetch(p),
+          Boolean(hdr.Authorization),
+        );
+        return { packs };
+      },
+      getInstalledInfo: async () => ({ installed: [], version: null }),
+      onProgress: () => noopUnsub,
+      startDownload: async () => ({ success: false, unsupported: true }),
+    },
+    connection: {
+      status: async () => ({ mcp: 'connected', api: 'connected', engine: 'connected' }),
+      onStatusChange: (cb?: (status: unknown) => void) => {
+        if (typeof cb === 'function') {
+          setTimeout(() => cb({ mcp: 'connected', api: 'connected', engine: 'connected' }), 0);
+        }
+        return noopUnsub;
+      },
+      onError: () => noopUnsub,
+      reconnect: async () => {
+        await audioEngine.resume();
+      },
+    },
+    setup: {
+      checkSurgeXt: async () => ({ installed: true, loadable: true }),
+      checkAudioEngine: async () => ({ installed: true, running: true }),
+      checkAudioTool: async () => ({ installed: true }),
+      checkPresets: async () => ({ installed: true, status: 'ready' }),
+      installBundledDeps: async () => ({ success: true }),
+      reinstallAudioTool: async () => ({ success: true }),
+      restartAudioEngine: async () => ({ success: true }),
+      startAudioEngine: async () => ({ success: true }),
+      onPresetsStatusChanged: () => noopUnsub,
+      linuxSurgeSetup: undefined,
+    },
+    audioDevice: {
+      list: async () => ({
+        devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
+      }),
+      listInputs: async () => ({ devices: [] }),
+      getCurrentInput: async () => ({ deviceId: null }),
+      getInputGain: async () => ({ gain: 1 }),
+      getInputLevel: async () => ({ level: 0, peak: 0, clipping: false }),
+      getRecordingLatencyOffset: async () => ({ offsetMs: 0 }),
+      setBufferSize: async () => ({ success: true }),
+      setInput: async () => ({ success: true }),
+      setInputGain: async () => ({ success: true }),
+      setRecordingLatencyOffset: async () => ({ success: true }),
+      autoSetInputGain: async () => ({ success: true, gain: 1 }),
+      clearInputClipIndicator: async () => ({ success: true }),
+      startInputMonitoring: async () => ({ success: true }),
+      stopInputMonitoring: async () => ({ success: true }),
+      onInputDeviceChanged: () => noopUnsub,
+    },
+    audioRouting: {
+      getConfig: async () => ({ mode: 'stereo', inputId: null, outputId: 'browser-default' }),
+      getDeviceCapabilities: async () => ({ inputs: [], outputs: [], sampleRates: [48000] }),
+      applyConfig: async () => ({ success: true }),
+      useSystemDefault: async () => ({ success: true }),
+      probeMicLatency: async () => ({ latencyMs: 0 }),
+    },
+    audioTexture: {
+      getStoragePath: async () => ({ path: '', success: true }),
+    },
+    audio: {
+      getStoragePath: async () => ({ path: '', success: true }),
+      exportScene: async () => ({ success: false, unsupported: true }),
+    },
+    audioTrack: {
+      loadToEngine: async () => ({ success: true, tracksLoaded: 0 }),
+    },
+    surge: {
+      checkStatus: async () => ({ installed: true, loadable: true }),
+      checkInstall: async () => ({
+        installed: false,
+        supported: false,
+        message: 'Native Surge XT plugins are available in the desktop app.',
+      }),
+      install: async () => ({
+        success: false,
+        unsupported: true,
+        error: 'Native Surge XT installation is only available in the desktop app.',
+      }),
+      onInstallProgress: () => noopUnsub,
+      onStatusUpdate: () => noopUnsub,
+    },
+    pluginHost: {
+      invoke: async (_pluginId?: string, method?: string) => {
+        if (method === 'getUserSampleRoots' || method === 'listAudioFiles') return [];
+        if (
+          method === 'getSamplePackRoot' ||
+          method === 'getSamplePackInstalledVersion' ||
+          method === 'getSamplePackInfo'
+        ) {
+          return null;
+        }
+        if (method === 'isSamplePackCurrent') return false;
+        if (method === 'settings.getAll') return {};
+        if (method && /list|getAll|roots/i.test(method)) return [];
+        return null;
+      },
+      subscribe: () => noopUnsub,
+    },
+    pluginManager: {
+      list: async () => [],
+      install: async () => ({ success: false, unsupported: true }),
+      remove: async () => ({ success: false, unsupported: true }),
+      reorder: async () => ({ success: true }),
+      setEnabled: async () => ({ success: true }),
+      refresh: async () => [],
+      scan: async () => ({
+        success: false,
+        unsupported: true,
+        plugins: [],
+        message: 'Native VST3/AU plugin scanning is available in the desktop app.',
+      }),
+      openFolder: async () => ({ success: false, unsupported: true }),
+      relaunchApp: async () => ({ success: false, unsupported: true }),
+    },
+    logging: {
+      enable: async () => ({ enabled: false }),
+      disable: async () => ({ enabled: false }),
+      isEnabled: async () => ({ enabled: false }),
+      getPath: async () => ({ path: '' }),
+      openFolder: async () => ({ success: false }),
+      tag: async () => {},
+    },
+    shell: {
+      openExternal: async (url: string) => {
+        if (/^https?:\/\//i.test(url)) {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        }
+        return { success: true };
+      },
+    },
+    window: {
+      minimize: () => {},
+      maximize: () => {},
+      close: () => {},
+    },
+    appPaths: {
+      getPaths: async () => ({}),
+      reveal: async () => ({ success: false }),
+      clearAbletonExports: async () => ({ success: true }),
+    },
+    cli: {
+      getStatus: async () => ({ installed: false }),
+    },
+    contractPrompt: {
+      generate: async () => ({ prompt: '' }),
+    },
+    engine: {
+      start: async () => audioEngine.resume(),
+      stop: async () => audioEngine.stop(),
+      play: async () => audioEngine.play(),
+      pause: async () => audioEngine.pause(),
+      seek: async (beats: number) => audioEngine.seek(beats),
+      setTempo: async (bpm: number) => audioEngine.setTempo(bpm),
+      getHealthMetrics: async () => ({
+        ok: true,
+        cpu: 0,
+        xruns: 0,
+        audioContextState: audioEngine.getState().contextState,
+      }),
+      onAllDecksStopped: () => noopUnsub,
+      onAudioDevicesChanged: () => noopUnsub,
+      onDeckStateChanged: () => noopUnsub,
+      onGraphReady: () => noopUnsub,
+      onPlaybackStalled: () => noopUnsub,
+      onProjectLoaded: () => noopUnsub,
+      onSystemDefaultDeviceChanged: () => noopUnsub,
+      onTrackStateChanged: () => noopUnsub,
+      onTransportStateChanged: () => noopUnsub,
+    },
+    engineState: {
+      getState: async () => {
+        const st = audioEngine.getState();
+        return {
+          ready: true,
+          project: null,
+          scenes: [],
+          activeSceneId: null,
+          tracks: [],
+          decks: [],
+          transport: { playing: st.playing, bpm: st.bpm, positionBeats: st.positionBeats },
+        };
+      },
+      refreshState: async () => ({ success: true }),
+      onStateChanged: (cb?: (st: unknown) => void) =>
+        typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
+      onDeckStateChanged: () => noopUnsub,
+      onProjectLoaded: () => noopUnsub,
+      onProjectLoadingState: () => noopUnsub,
+      onTrackStateChanged: () => noopUnsub,
+    },
+    events: {
+      onDomainEvent: () => noopUnsub,
+    },
+    loopProject: {
+      updateSceneDisplayName: async () => ({ success: true }),
+    },
+    masterMonitor: {
+      applyPersisted: async () => ({ success: true }),
+      captureState: async () => ({ fx: [] }),
+      getLevels: async () => audioEngine.getLevels(),
+      getStatus: async () => ({ active: false, available: false, fx: [] }),
+      listAvailableFx: async () => ({ available: false, fx: [] }),
+      listFx: async () => ({ available: false, fx: [] }),
+      loadFx: async () => ({ success: false, unsupported: true }),
+      moveFx: async () => ({ success: true }),
+      removeFx: async () => ({ success: true }),
+      rescanAvailableFx: async () => ({ fx: [] }),
+      setFxEnabled: async () => ({ success: true }),
+      showFxEditor: async () => ({ success: false }),
+      onChanged: () => noopUnsub,
+    },
+    mcp: {
+      initialize: async () => ({ success: true }),
+      getStatus: async () => ({ connected: true }),
+      callTool: async () => ({ success: true }),
+      execute: async () => ({ success: true }),
+      getTools: async () => ({ tools: [] }),
+      start: async () => {},
+      stop: async () => {},
+      setProvider: async (provider: string) => ({ success: true, provider }),
+      onStatusChange: () => noopUnsub,
+      onError: () => noopUnsub,
+    },
+    samplePack: {
+      cancelDownload: async () => ({ success: true }),
+      checkInstallation: async () => ({ installed: true }),
+      getAvailablePacks: async () => ({ success: true, packs: [] }),
+      getPackInstallInfo: async () => ({ installed: false }),
+      isPackInstalled: async () => ({ installed: false }),
+      onProgress: () => noopUnsub,
+      startDownload: async () => ({ success: false, unsupported: true, error: 'Sample pack downloads are available in the desktop app.' }),
+    },
+    scanner: {
+      onScanComplete: () => noopUnsub,
+      onStructureValid: () => noopUnsub,
+      onStructureViolation: () => noopUnsub,
+    },
+    scene: {
+      setBars: async () => ({ success: true }),
+      setTimeSignature: async () => ({ success: true }),
+    },
+    toast: {
+      show: async () => ({ success: true }),
+      onShow: () => noopUnsub,
+    },
+    tools: {
+      execute: async () => ({ success: true }),
+      list: async () => ({ tools: [] }),
+    },
+    trackControl: {
+      setMute: async (trackId: string, muted: boolean) => audioEngine.setTrackMute(trackId, muted),
+      setPan: async (trackId: string, pan: number) => audioEngine.setTrackPan(trackId, pan),
+      setSolo: async (trackId: string, solo: boolean) => audioEngine.setTrackSolo(trackId, solo),
+      setVolume: async (trackId: string, volume: number) => audioEngine.setTrackVolume(trackId, volume),
+    },
+    versionUpdate: {
+      onUpdateAvailable: () => noopUnsub,
+    },
+    onMCPStatus: () => noopUnsub,
+    onMCPTracking: () => noopUnsub,
+    removeAllListeners: () => {},
+  };
+}
+
+if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unknown }).electronAPI) {
+  (window as unknown as { electronAPI: unknown }).electronAPI = createBrowserElectronAPI();
+  const packCache = getBrowserSamplePackCache();
+  (window as unknown as { __SAS_PHASE3__?: unknown }).__SAS_PHASE3__ = {
+    importAudioBytes: async (fileName: string, byteArray: number[]) =>
+      importAudioBytes(fileName, new Uint8Array(byteArray), {
+        projectId: readActiveProjectId(),
+        gatewayBase: getGatewayBase(),
+        authHeader: await getAuthHeader(),
+      }),
+    getLocalImportedBlobs,
+    buildSasplayZip: (projectName?: string) => {
+      const activeId = readActiveProjectId() ?? 'browser-preview';
+      const active = readLocalProjects().find((p) => p.id === activeId);
+      const st = getBrowserAudioEngine().getState();
+      const zip = buildSasplayZip({
+        projectId: activeId,
+        projectName: projectName ?? active?.name ?? 'Untitled Studio Project',
+        bpm: st.bpm,
+        beatsPerBar: st.beatsPerBar,
+      });
+      return {
+        fileName: zip.fileName,
+        byteLen: zip.bytes.length,
+        magicHex: Array.from(zip.bytes.subarray(0, 4))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join(''),
+        hasBlobUrl: Boolean(zip.blobUrl),
+      };
+    },
+    buildSasseed: (projectName?: string) => {
+      const activeId = readActiveProjectId() ?? 'browser-preview';
+      const active = readLocalProjects().find((p) => p.id === activeId);
+      const st = getBrowserAudioEngine().getState();
+      const seed = buildSasseedContainer({
+        projectId: activeId,
+        projectName: projectName ?? active?.name ?? 'Untitled Studio Seed',
+        bpm: st.bpm,
+        beatsPerBar: st.beatsPerBar,
+      });
+      return {
+        fileName: seed.fileName,
+        byteLen: seed.bytes.length,
+        magicHex: seed.magicHex,
+        ppq: seed.manifest.ppq,
+        verify: seed.verify,
+      };
+    },
+    testPackCacheRoundtrip: async (packId: string, byteArray: number[]) => {
+      const putRes = await packCache.put(packId, new Uint8Array(byteArray));
+      const got = await packCache.get(packId);
+      return { stored: putRes.stored, byteLen: got?.length ?? 0 };
+    },
+  };
+}
+
+export {};
