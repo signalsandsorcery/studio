@@ -26,7 +26,7 @@ export function ProjectLoadingOverlay({ visible }: ProjectLoadingOverlayProps): 
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-sas-bg/90 backdrop-blur-sm flex flex-col items-center justify-center"
+      className="fixed inset-0 z-[60] bg-sas-bg/90 backdrop-blur-sm flex flex-col items-center justify-center p-4 overflow-y-auto"
       data-testid="project-loading-overlay"
     >
       <div className="text-center">

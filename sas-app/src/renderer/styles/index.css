@@ -385,7 +385,7 @@ button:not(:disabled):active {
    ================================= */
 
 .binding-modal-overlay {
-  @apply fixed inset-0 z-50 flex items-center justify-center;
+  @apply fixed inset-0 z-50 flex items-center justify-center p-3 overflow-y-auto;
   background-color: rgba(0, 0, 0, 0.8);
   backdrop-filter: blur(4px);
 }
@@ -394,6 +394,8 @@ button:not(:disabled):active {
   @apply bg-sas-panel border border-sas-border rounded-lg shadow-xl;
   max-width: 420px;
   width: 90%;
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
   position: relative;
   z-index: 1;
   opacity: 1;
@@ -492,7 +494,7 @@ button:not(:disabled):active {
    ========================================== */
 
 .project-selector {
-  @apply p-6 max-w-md mx-auto;
+  @apply p-4 sm:p-6 max-w-md mx-auto;
 }
 
 .project-selector-header {
@@ -561,7 +563,7 @@ button:not(:disabled):active {
 }
 
 .project-selector-row-btn {
-  @apply flex-1 flex items-center gap-3 p-3 rounded bg-sas-panel-alt hover:bg-sas-border text-left transition-colors;
+  @apply flex-1 min-w-0 flex items-center gap-3 p-3 rounded bg-sas-panel-alt hover:bg-sas-border text-left transition-colors;
 }
 
 .project-selector-row-btn:disabled {

@@ -369,8 +369,8 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
       className="p-2 bg-sas-panel-alt rounded-sm border border-sas-border"
     >
       {/* Key and Chords header row */}
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-4">
+      <div className="flex items-center justify-between mb-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0">
           {/* Key section with its own refresh */}
           <div className="flex items-center gap-2">
             <span className="text-sas-muted text-xs uppercase tracking-wide">Key:</span>
@@ -477,15 +477,15 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
 
       {/* Genre input row - below header */}
       {tempo !== undefined && (
-        <div className="flex items-center gap-2 mb-2">
-          <span className="text-sas-muted text-xs uppercase tracking-wide">Genre:</span>
+        <div className="flex items-center gap-2 mb-2 min-w-0">
+          <span className="text-sas-muted text-xs uppercase tracking-wide shrink-0">Genre:</span>
           <input
             type="text"
             value={genre || ''}
             readOnly
             placeholder="Set by contract prompt"
             data-testid="genre-input"
-            className="flex-1 px-1 py-0.5 text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 cursor-default opacity-75"
+            className="flex-1 min-w-0 px-1 py-0.5 text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 cursor-default opacity-75"
           />
         </div>
       )}
@@ -518,12 +518,12 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
           return (
             <div key={barIndex} className="relative">
               <div
-                className="flex gap-0.5"
+                className="flex gap-0.5 min-w-0"
                 data-testid={`chord-bar-${barIndex}`}
                 data-bar-playing={isBarPlaying ? 'true' : undefined}
               >
                 {/* Bar number */}
-                <span className="text-sas-muted text-xs w-4">{barIndex + 1}:</span>
+                <span className="text-sas-muted text-xs w-4 shrink-0">{barIndex + 1}:</span>
 
                 {/* cellsPerBar beat cells — each renders AND edits its own
                     slot's chord (the grid's resolution IS the storage
@@ -531,7 +531,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                     change is cellsPerBar clicks. Multi-group meters mark each
                     accent-group start (after slot 0) with a slightly wider gap
                     (`ml-1` vs the grid's gap-0.5) so e.g. 6/8 reads as 3+3. */}
-                <div className="flex-1 flex gap-0.5">
+                <div className="flex-1 min-w-0 flex gap-0.5">
                   {barChords.map((chord, beatIndex) => {
                     const chordStr = getChordString(chord);
                     const isBeatPickTarget = isPickerOpen && openPickerBeat === beatIndex;
@@ -621,7 +621,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
           via Web Audio, independent of the engine. */}
       <div
         data-testid="chord-preview-row"
-        className="mt-2 flex items-center justify-center gap-2"
+        className="mt-2 flex flex-wrap items-center justify-center gap-2"
       >
         <button
           type="button"

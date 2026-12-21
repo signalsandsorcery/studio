@@ -143,7 +143,7 @@ export function AccordionSection({
         onClick={handleHeaderClick}
         onKeyDown={handleKeyDown}
         className={`
-          flex items-center justify-between px-2
+          flex items-center justify-between gap-2 px-2 min-w-0
           bg-sas-panel-alt border-b border-sas-border
           cursor-pointer select-none
           hover:bg-sas-border/30 transition-colors
@@ -151,25 +151,26 @@ export function AccordionSection({
           ${isExpanded ? 'h-[30px] py-1' : 'h-[22px] py-0'}
         `}
       >
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <ChevronIcon isExpanded={isExpanded} />
           {isLoading && (
             <div
               data-testid={`accordion-loading-${id}`}
-              className="w-2.5 h-2.5 rounded-full border-2 border-sas-accent border-t-transparent animate-spin"
+              className="w-2.5 h-2.5 rounded-full border-2 border-sas-accent border-t-transparent animate-spin shrink-0"
             />
           )}
-          <span className="text-sas-muted text-xs uppercase tracking-wide font-semibold">
+          <span className="text-sas-muted text-xs uppercase tracking-wide font-semibold shrink-0">
             {title}
           </span>
           {subtitle && !isExpanded && (
-            <span data-testid={`accordion-subtitle-${id}`} className="text-sas-muted/50 text-[10px] normal-case tracking-normal font-normal ml-1.5">
+            <span data-testid={`accordion-subtitle-${id}`} className="text-sas-muted/50 text-[10px] normal-case tracking-normal font-normal ml-1.5 truncate min-w-0">
               — {subtitle}
             </span>
           )}
         </div>
         {headerContent && (
           <div
+            className="shrink-0"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
           >

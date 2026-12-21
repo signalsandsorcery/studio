@@ -46,13 +46,13 @@ export const MasterStrip: React.FC<MasterStripProps> = ({
   const fixed = useMemo(() => staticMasterLevels(levels ?? FLOOR_READING), [levels]);
   const source = levelSource ?? fixed;
   return (
-    <div className="ml-auto flex items-center gap-2" data-testid="master-strip">
-      <span className="text-[10px] text-sas-muted/60 uppercase tracking-wider select-none">
+    <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0" data-testid="master-strip">
+      <span className="hidden sm:inline text-[10px] text-sas-muted/60 uppercase tracking-wider select-none">
         Master
       </span>
 
       {/* The meter bars are flex:1, so they need a width-constrained parent. */}
-      <div className="flex flex-col gap-px w-16" data-testid="master-meter">
+      <div className="flex flex-col gap-px w-12 sm:w-16" data-testid="master-meter">
         <MasterLevelMeters source={source} />
       </div>
 
