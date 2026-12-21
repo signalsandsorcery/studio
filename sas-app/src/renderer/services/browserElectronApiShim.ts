@@ -12,6 +12,7 @@ import {
   freezeScene as persistFreezeScene,
   loadProjectState as loadBrowserProjectState,
   performBrowserSaveProjectAs,
+  saveProjectState as saveBrowserProjectState,
   saveSceneContractPrompt as persistSceneContractPrompt,
   saveSceneGenre as persistSceneGenre,
   setSceneBars as persistSceneBars,
@@ -184,6 +185,109 @@ function readActiveProjectId(): string | null {
     return localStorage.getItem(BROWSER_ACTIVE_PROJECT_KEY);
   } catch {
     return null;
+  }
+}
+
+function ensureDefaultBrowserScene(projectId: string, bpm: number) {
+  const pid = projectId || 'default';
+  const existing = loadBrowserProjectState(pid);
+  const sceneKeys = Object.keys(existing.scenes);
+  let state = existing;
+  if (sceneKeys.length === 0) {
+    const defaultId = 'scene-1';
+    state = {
+      ...existing,
+      projectId: pid,
+      bpm: existing.bpm ?? bpm,
+      beatsPerBar: existing.beatsPerBar ?? 4,
+      activeSceneId: defaultId,
+      scenes: {
+        [defaultId]: {
+          id: defaultId,
+          name: 'Scene 1',
+          bars: 4,
+          timeSignature: '4/4',
+          updatedAt: new Date().toISOString(),
+        },
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    saveBrowserProjectState(state);
+  } else if (!state.activeSceneId || !state.scenes[state.activeSceneId]) {
+    state = {
+      ...state,
+      activeSceneId: sceneKeys[0],
+      updatedAt: new Date().toISOString(),
+    };
+    saveBrowserProjectState(state);
+  }
+  const scenes = Object.values(state.scenes).map((sc, idx) => ({
+    id: sc.id,
+    name: sc.name ?? `Scene ${idx + 1}`,
+    position: idx,
+    color: '#3B82F6',
+    bars: sc.bars ?? 4,
+    startBar: 1,
+    timeSignature: sc.timeSignature ?? '4/4',
+    genre: sc.genre ?? null,
+    contractPrompt: sc.contractPrompt ?? null,
+    engineFolderId: null,
+    collapsed: false,
+    frozen: Boolean(sc.frozen),
+    createdAt: sc.updatedAt,
+  }));
+  const activeSceneId = state.activeSceneId ?? scenes[0]?.id ?? 'scene-1';
+  const localRec = readLocalProjects().find((p) => p.id === pid);
+  const project = {
+    id: pid,
+    name: localRec?.name ?? 'Untitled Studio Project',
+    tempo: state.bpm ?? bpm,
+    activeSceneId,
+    scenes,
+    currentLoop: {
+      id: 'default-loop',
+      name: 'Loop 1',
+      bars: scenes.find((s) => s.id === activeSceneId)?.bars ?? 4,
+      startBar: 1,
+      chordProgression: {
+        key: { tonic: 'C', mode: 'minor' as const },
+        chords: ['Cm', 'Cm', 'Cm', 'Cm'],
+        barsPerChord: 1,
+        locked: false,
+        seed: 12345,
+      },
+      tracks: [],
+    },
+  };
+  return { project, scenes, activeSceneId };
+}
+
+function emitNewProjectSceneData(projectId: string, scene: { id: string; name: string; position: number; color: string; bars: number }) {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') {
+    return;
+  }
+  try {
+    window.dispatchEvent(
+      new CustomEvent('newProjectSceneData', {
+        detail: {
+          projectId,
+          activeSceneId: scene.id,
+          scene: {
+            id: scene.id,
+            name: scene.name,
+            position: scene.position,
+            color: scene.color,
+            chord_progression: null,
+            length_bars: scene.bars,
+            start_bar: 1,
+            engine_folder_id: null,
+            collapsed: false,
+          },
+        },
+      }),
+    );
+  } catch {
+    // Ignore event dispatch errors in headless/non-DOM environments
   }
 }
 
@@ -453,6 +557,8 @@ function createBrowserElectronAPI() {
             const rec: BrowserProjectRecord = { id, name: created?.name ?? name, kind: 'core', updatedAt: new Date().toISOString() };
             writeLocalProjects([rec, ...readLocalProjects().filter((p) => p.id !== id)]);
             writeActiveProjectId(id);
+            const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
+            if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
             return { success: true, kind: 'core', projectId: id, projectName: rec.name };
           } catch {
             // Fall through to local preview creation
@@ -462,6 +568,8 @@ function createBrowserElectronAPI() {
         const rec: BrowserProjectRecord = { id, name, kind: 'core', updatedAt: new Date().toISOString() };
         writeLocalProjects([rec, ...readLocalProjects()]);
         writeActiveProjectId(id);
+        const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
+        if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
         return { success: true, kind: 'core', projectId: id, projectName: rec.name };
       },
       openProject: async (id: string) => {
@@ -470,6 +578,8 @@ function createBrowserElectronAPI() {
           try {
             await studioFetch(`/v1/studio/projects/${encodeURIComponent(id)}`);
             writeActiveProjectId(id);
+            const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
+            if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
             return { success: true, kind: 'core', projectId: id };
           } catch {
             // Fall through to local lookup
@@ -478,6 +588,8 @@ function createBrowserElectronAPI() {
         const found = readLocalProjects().find((p) => p.id === id);
         if (!found) return { success: false, error: 'Project not found' };
         writeActiveProjectId(found.id);
+        const seeded = ensureDefaultBrowserScene(found.id, audioEngine.getState().bpm);
+        if (seeded.scenes[0]) emitNewProjectSceneData(found.id, seeded.scenes[0]);
         return { success: true, kind: 'core', projectId: found.id, projectName: found.name };
       },
       openProjectFile: async () => {
@@ -562,7 +674,12 @@ function createBrowserElectronAPI() {
       onLibraryChanged: () => noopUnsub,
     },
     projectBinding: {
-      getCurrentProject: async () => null,
+      getCurrentProject: async () => {
+        const pid = readActiveProjectId();
+        if (!pid) return null;
+        const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
+        return { project };
+      },
       saveTempo: async (projectId: string, bpm: number) =>
         studioFetch(`/v1/studio/projects/${encodeURIComponent(projectId)}/commit`, {
           method: 'POST',
@@ -573,8 +690,10 @@ function createBrowserElectronAPI() {
       saveSceneContractPrompt: async (projectId: string, sceneId: string, prompt: string) =>
         persistSceneContractPrompt(projectId || readActiveProjectId() || 'default', sceneId, prompt),
       saveSceneExtractionAudit: async () => ({ success: true }),
-      deleteScene: async (projectId: string, sceneId: string) =>
-        persistDeleteScene(projectId || readActiveProjectId() || 'default', sceneId),
+      deleteScene: async (projectId: string, sceneId: string) => {
+        const res = persistDeleteScene(projectId || readActiveProjectId() || 'default', sceneId);
+        return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
+      },
       duplicateScene: async (projectId: string, sceneId: string, newSceneId?: string) =>
         persistDuplicateScene(projectId || readActiveProjectId() || 'default', sceneId, newSceneId),
       freezeScene: async (projectId: string, sceneId: string, frozen = true) =>
@@ -793,11 +912,24 @@ function createBrowserElectronAPI() {
     engineState: {
       getState: async () => {
         const st = audioEngine.getState();
+        const pid = readActiveProjectId();
+        if (!pid) {
+          return {
+            ready: true,
+            project: null,
+            scenes: [],
+            activeSceneId: null,
+            tracks: [],
+            decks: [],
+            transport: { playing: st.playing, bpm: st.bpm, positionBeats: st.positionBeats },
+          };
+        }
+        const seeded = ensureDefaultBrowserScene(pid, st.bpm);
         return {
           ready: true,
-          project: null,
-          scenes: [],
-          activeSceneId: null,
+          project: seeded.project,
+          scenes: seeded.scenes,
+          activeSceneId: seeded.activeSceneId,
           tracks: [],
           decks: [],
           transport: { playing: st.playing, bpm: st.bpm, positionBeats: st.positionBeats },
