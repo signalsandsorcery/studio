@@ -63,4 +63,37 @@ describe('PluginAccordionSection Drums pack status badge', () => {
     const badge = await screen.findByTestId('web-sample-pack-status-badge');
     expect(badge.getAttribute('data-pack-id')).toBe('sas-drum-pack');
   });
+
+  it('stays hidden for instrument-generator in Electron mode and renders sas-instrument-pack in browser mode', async () => {
+    delete (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__;
+    const instPlugin = makeMockPlugin('@signalsandsorcery/instrument-generator', 'Instruments');
+    const first = render(
+      <PluginAccordionSection
+        plugin={instPlugin}
+        host={mockHost}
+        isExpanded={true}
+        onToggle={() => {}}
+        activeSceneId="scene-1"
+        isAuthenticated={false}
+        isConnected={true}
+      />,
+    );
+    expect(screen.queryByTestId('web-sample-pack-status-badge')).toBeNull();
+    first.unmount();
+
+    (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {};
+    render(
+      <PluginAccordionSection
+        plugin={instPlugin}
+        host={mockHost}
+        isExpanded={true}
+        onToggle={() => {}}
+        activeSceneId="scene-1"
+        isAuthenticated={false}
+        isConnected={true}
+      />,
+    );
+    const badge = await screen.findByTestId('web-sample-pack-status-badge');
+    expect(badge.getAttribute('data-pack-id')).toBe('sas-instrument-pack');
+  });
 });

@@ -1,8 +1,10 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BrowserSamplePackStatusBadge } from '../BrowserSamplePackStatusBadge';
 import { getBrowserSamplePackCache } from '../../services/browserSamplePackCache';
+import * as browserSamplePlayer from '../../services/browserSamplePlayer';
+import * as browserAudioEngine from '../../services/browserAudioEngine';
 
 describe('BrowserSamplePackStatusBadge', () => {
   const origBrowserAudio = (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__;
@@ -75,5 +77,68 @@ describe('BrowserSamplePackStatusBadge', () => {
       expect(badge.textContent).toBe('Memory (5 B)');
       expect(badge.getAttribute('data-pack-location')).toBe('memory');
     });
+  });
+
+  it('loads a local audio file via BYOS button, shows Loaded feedback, and refreshes badge', async () => {
+    (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {};
+    const mockCtx = { decodeAudioData: jest.fn() } as unknown as AudioContext;
+    jest.spyOn(browserAudioEngine, 'getBrowserAudioEngine').mockReturnValue({
+      ensureContext: () => mockCtx,
+    } as unknown as browserAudioEngine.BrowserAudioEngine);
+    const loadSpy = jest
+      .spyOn(browserSamplePlayer, 'loadLocalSampleIntoEngine')
+      .mockImplementation(async (key, _file) => {
+        await getBrowserSamplePackCache().put(key, new Uint8Array([1, 2, 3, 4]));
+        return {
+          ok: true,
+          key,
+          buffer: {} as AudioBuffer,
+          byteSize: 4,
+          stored: 'memory',
+        };
+      });
+
+    render(<BrowserSamplePackStatusBadge packId="sas-drum-pack" />);
+    const input = await screen.findByTestId('web-local-sample-input');
+    const file = new File([new Uint8Array([1, 2, 3, 4])], 'kick.wav', { type: 'audio/wav' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    const feedback = await screen.findByTestId('web-load-sample-feedback');
+    expect(loadSpy).toHaveBeenCalledWith('local-custom-drum', file, mockCtx);
+    expect(feedback.textContent).toBe('Loaded kick.wav');
+    expect(feedback.getAttribute('data-feedback-kind')).toBe('ok');
+
+    const badge = screen.getByTestId('web-sample-pack-status-badge');
+    await waitFor(() => {
+      expect(badge.getAttribute('data-pack-id')).toBe('local-custom-drum');
+      expect(badge.textContent).toBe('Memory (4 B)');
+    });
+    loadSpy.mockRestore();
+    jest.restoreAllMocks();
+  });
+
+  it('shows inline error label when BYOS sample loading fails', async () => {
+    (window as unknown as { __SAS_BROWSER_AUDIO__?: unknown }).__SAS_BROWSER_AUDIO__ = {};
+    jest.spyOn(browserAudioEngine, 'getBrowserAudioEngine').mockReturnValue({
+      ensureContext: () => null,
+    } as unknown as browserAudioEngine.BrowserAudioEngine);
+    const loadSpy = jest
+      .spyOn(browserSamplePlayer, 'loadLocalSampleIntoEngine')
+      .mockResolvedValueOnce({
+        ok: false,
+        code: 'OVERSIZED',
+        error: 'Sample file exceeds 15 MiB',
+      });
+
+    render(<BrowserSamplePackStatusBadge packId="sas-drum-pack" />);
+    const input = await screen.findByTestId('web-local-sample-input');
+    const file = new File([new Uint8Array([1])], 'huge.wav', { type: 'audio/wav' });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    const feedback = await screen.findByTestId('web-load-sample-feedback');
+    expect(feedback.textContent).toBe('Sample file exceeds 15 MiB');
+    expect(feedback.getAttribute('data-feedback-kind')).toBe('error');
+    loadSpy.mockRestore();
+    jest.restoreAllMocks();
   });
 });

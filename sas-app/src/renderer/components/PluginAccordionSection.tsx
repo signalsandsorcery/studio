@@ -352,9 +352,18 @@ export function PluginAccordionSection({
         activeSceneId={activeSceneId}
         isExpanded={isExpanded}
       />
-      {plugin.id === '@signalsandsorcery/drum-generator' && isExpanded && (
-        <BrowserSamplePackStatusBadge packId="sas-drum-pack" className="mx-2 mb-2" />
-      )}
+      {isExpanded &&
+        (plugin.id === '@signalsandsorcery/drum-generator' ||
+          plugin.id === '@signalsandsorcery/instrument-generator') && (
+          <BrowserSamplePackStatusBadge
+            packId={
+              plugin.id === '@signalsandsorcery/drum-generator'
+                ? 'sas-drum-pack'
+                : 'sas-instrument-pack'
+            }
+            className="mx-2 mb-2"
+          />
+        )}
       {footer}
     </AccordionSection>
   );
