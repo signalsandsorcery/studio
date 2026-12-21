@@ -8,6 +8,7 @@ import {
   validateWebSamplePackManifest,
   type WebSamplePackManifest,
 } from '../../shared/audio/webSamplePackManifest';
+import { toErrorMessage } from '../../shared/utils/error-message';
 
 export interface StarterPackDescriptor {
   id: string;
@@ -325,7 +326,7 @@ export async function fetchAndCacheSamplePack(
     return {
       ok: false,
       code: 'NETWORK_ERROR',
-      error: err instanceof Error ? err.message : String(err),
+      error: toErrorMessage(err),
     };
   }
 
@@ -352,7 +353,7 @@ export async function fetchAndCacheSamplePack(
     return {
       ok: false,
       code: 'NETWORK_ERROR',
-      error: err instanceof Error ? err.message : String(err),
+      error: toErrorMessage(err),
     };
   }
 

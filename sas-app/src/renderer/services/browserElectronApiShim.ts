@@ -51,6 +51,7 @@ import {
   formatMeter,
   tryParseTimeSignature,
 } from '../../shared/utils/time-signature';
+import { toErrorMessage } from '../../shared/utils/error-message';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -353,7 +354,7 @@ function writeLocalProjects(projects: BrowserProjectRecord[]): { ok: boolean; er
     localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(projects));
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, error: toErrorMessage(err) };
   }
 }
 
@@ -521,7 +522,7 @@ function writeActiveProjectId(id: string | null): { ok: boolean; error?: string 
     else localStorage.setItem(BROWSER_ACTIVE_PROJECT_KEY, id);
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, error: toErrorMessage(err) };
   }
 }
 
@@ -892,7 +893,7 @@ function createBrowserElectronAPI() {
             }
           } catch (err) {
             console.warn('[studio-shim] listProjects failed, using local fallback', {
-              error: err instanceof Error ? err.message : String(err),
+              error: toErrorMessage(err),
             });
           }
         }
@@ -930,7 +931,7 @@ function createBrowserElectronAPI() {
             return { success: true, kind: 'core', projectId: id, projectName: rec.name };
           } catch (err) {
             console.warn('[studio-shim] newProject failed, using local fallback', {
-              error: err instanceof Error ? err.message : String(err),
+              error: toErrorMessage(err),
             });
           }
         }
@@ -960,7 +961,7 @@ function createBrowserElectronAPI() {
           } catch (err) {
             console.warn('[studio-shim] openProject failed, using local lookup', {
               id,
-              error: err instanceof Error ? err.message : String(err),
+              error: toErrorMessage(err),
             });
           }
         }
@@ -1198,7 +1199,7 @@ function createBrowserElectronAPI() {
           .catch((err) => {
             console.warn('[studio-shim] commit tempo failed, keeping local state', {
               projectId: pid,
-              error: err instanceof Error ? err.message : String(err),
+              error: toErrorMessage(err),
             });
             return { success: true, localOnly: true, bpm };
           });

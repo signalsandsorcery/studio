@@ -54,6 +54,7 @@ import { getCoreProjectSample, importIntoCoreProject, isCoreProjectSampleId, pro
 const OWNER_KEY = META_REGISTRY.track.owner;
 import { AUDIO_FILE_EXTENSIONS } from '../../shared/utils/audio-extensions';
 import { isPlainRecord } from '../../shared/utils/safe-object-keys';
+import { toErrorMessage } from '../../shared/utils/error-message';
 
 const SAMPLE_KEY = META_REGISTRY.track.sample;
 /** The legacy sample track's default fader (sample_tracks.volume 0.75, a slider value). */
@@ -65,9 +66,7 @@ const AUDIO_FORMATS: readonly string[] = AUDIO_FILE_EXTENSIONS;
 
 const isRecord = isPlainRecord;
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
+const errText = toErrorMessage;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Seams: the machine's sample library (read only) and the engine's preview player

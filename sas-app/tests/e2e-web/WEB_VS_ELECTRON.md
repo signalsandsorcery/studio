@@ -8,7 +8,7 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 |---|---|---|
 | **Plugins & Synths** | Native VST3 / AU plugins & Surge XT via local host child process | No native VST3 / AU plugins; Web Audio poly-synth (18 curated presets across 6 categories), GM drum synth, chord pad synth, browser metronome (`browserMetronome.ts` + `BrowserMetronomeToggle.tsx`), & browser Master FX chain |
 | **Audio Engine & Devices** | Native Rust audio engine + OS hardware audio device selection / multi-channel routing | Browser Web Audio API (`AudioContext`) with default stereo output |
-| **File Storage & Projects** | Local OS filesystem (`.sasproj` packages, Save / Open OS dialogs, local sample directories) | Browser `localStorage` project state + `.sasplay` ZIP download/upload; `opfs://browser-packs` sample cache + BYOS `Load Sample` / `Clear` (15 MiB cap) |
+| **File Storage & Projects** | Local OS filesystem (`.sasproj` packages, Save / Open OS dialogs, local sample directories) | Browser `localStorage` project state + `.sasplay` ZIP download/upload; `opfs://browser-packs` sample cache + BYOS `Load Sample` / `Clear` (15 MiB cap). Planned split: `Save As` → server-side project clone (pending approval); `Export / Download .sasplay` → local ZIP download |
 | **External Tools & Bridge** | Local `sas` CLI HTTP door, DAW bridge, Ableton export, local app logs / Open Folder | Hidden in browser mode; cloud/gateway calls only (`/v1/gemini/chat/completions`, etc.) |
 | **Window Chrome** | Frameless desktop window controls (`—`, `□`, `×`) and macOS 80px traffic-light padding | Standard browser chrome; desktop window controls & macOS padding hidden |
 | **Settings Sections** | Full desktop settings (Audio In/Out, `sas` CLI, Diagnostics, Troubleshooting, File Locations, App Logs, Open Folder, AI Agent Workflows) | Desktop-only sections hidden; browser-relevant settings shown |
@@ -39,6 +39,7 @@ Both targets share:
 - dB / linear gain conversion & metering floor (`src/shared/utils/db-linear.ts`)
 - MIDI note-number to scientific pitch-name conversion (`src/shared/utils/midi-note-names.ts`)
 - Bar count clamping (`src/shared/utils/bars-clamp.ts`)
+- Prototype-safe object key guards (`src/shared/utils/safe-object-keys.ts`)
 
 ## Test Suite Split
 
