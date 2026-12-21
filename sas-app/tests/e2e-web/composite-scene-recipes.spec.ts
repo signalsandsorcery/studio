@@ -3,8 +3,10 @@
  * Verifies scene switching and tempo/key recipe updates.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('composite-scene-recipes: scene switch and tempo/key recipe update @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const scenes = [
       { id: 'scene-1', name: 'Intro', bpm: 118, key: 'C minor' },
@@ -23,4 +25,6 @@ test('composite-scene-recipes: scene switch and tempo/key recipe update @web', a
 
   expect(res.switched).toEqual({ id: 'scene-2', name: 'Drop', bpm: 128, key: 'F minor' });
   expect(res.updated).toEqual({ id: 'scene-2', name: 'Drop', bpm: 132, key: 'F minor' });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

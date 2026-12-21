@@ -3,8 +3,10 @@
  * Verifies insert/bypass/reorder rack slot actions and native VST fallback notice.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('rack-tools: insert, bypass, reorder rack slots and web capability fallback @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const api = (window as unknown as {
       electronAPI: { capabilities?: { supportsNativeVst?: boolean } };
@@ -25,4 +27,6 @@ test('rack-tools: insert, bypass, reorder rack slots and web capability fallback
   expect(res.supportsNativeVst).toBe(false);
   expect(res.firstAfterReorder).toBe('slot-2');
   expect(res.bypassedState).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

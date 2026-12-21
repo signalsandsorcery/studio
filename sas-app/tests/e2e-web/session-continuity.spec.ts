@@ -3,8 +3,10 @@
  * Verifies active project and session state persist cleanly across full page reload.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('session-continuity: active project and state persist across reload @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const created = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
@@ -43,4 +45,6 @@ test('session-continuity: active project and state persist across reload @web', 
 
   expect(afterReload.marker).toBe('alive-v1');
   expect(afterReload.hasProjects).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

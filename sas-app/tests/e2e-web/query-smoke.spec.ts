@@ -3,8 +3,10 @@
  * Verifies read-only project/scene/track query inspection via web-fixture.ts.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('query-smoke: read-only project, binding, and capability queries @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
@@ -27,4 +29,6 @@ test('query-smoke: read-only project, binding, and capability queries @web', asy
   expect(res.isWeb).toBe(true);
   expect(res.supportsWebAudio).toBe(true);
   expect(res.pluginsReturned).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

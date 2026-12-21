@@ -3,8 +3,10 @@
  * Verifies loading/progress/cancel states and clean error recovery without uncaught exceptions.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('async-job-flow: progress, cancel, and error recovery states @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const states: string[] = ['queued'];
     const controller = new AbortController();
@@ -23,4 +25,6 @@ test('async-job-flow: progress, cancel, and error recovery states @web', async (
 
   expect(res.states).toEqual(['queued', 'running', 'cancelled', 'recovered']);
   expect(res.recovered).toEqual({ ok: false, error: 'transient' });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

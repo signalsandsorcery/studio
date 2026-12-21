@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab inspect spec (equivalent to errantry inspect.spec.ts).
- * Verifies DOM inspection of project/scene/track metadata via web-fixture.ts.
+ * Unified Web & Electron inspect spec (uses shared studio-harness).
+ * Verifies DOM inspection of project/scene/track metadata via studio-harness.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('inspect: project, scene, and track metadata visible in DOM @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
@@ -35,4 +37,6 @@ test('inspect: project, scene, and track metadata visible in DOM @web', async ({
   expect(res.hasBass).toBe(true);
   expect(res.hasSynth).toBe(true);
   expect(res.hasLoops).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

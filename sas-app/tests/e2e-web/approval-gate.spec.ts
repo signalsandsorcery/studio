@@ -3,8 +3,10 @@
  * Verifies confirm/cancel decision flow performs zero unintended mutations on cancel.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('approval-gate: cancel performs zero mutations, confirm applies once @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     let state = { version: 1, title: 'Original' };
     const applyWithApproval = (nextTitle: string, approved: boolean) => {
@@ -24,4 +26,6 @@ test('approval-gate: cancel performs zero mutations, confirm applies once @web',
   expect(res.afterCancel).toEqual({ version: 1, title: 'Original' });
   expect(res.confirmed).toBe(true);
   expect(res.afterConfirm).toEqual({ version: 2, title: 'Approved Change' });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

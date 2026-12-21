@@ -3,8 +3,10 @@
  * Verifies .sasplay and .sasseed ZIP magic header (504b0304), ppq=960, and <50KB seed budget.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('rendering: .sasplay and .sasseed export magic 504b0304, ppq=960, <50KB @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const p3 = (window as unknown as {
       __SAS_PHASE3__?: {
@@ -35,4 +37,6 @@ test('rendering: .sasplay and .sasseed export magic 504b0304, ppq=960, <50KB @we
   expect(res.sasseed?.byteLen).toBeGreaterThan(0);
   expect(res.sasseed?.byteLen).toBeLessThanOrEqual(51200);
   expect(res.sasseed?.verify?.ok).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

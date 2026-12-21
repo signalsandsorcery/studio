@@ -3,8 +3,10 @@
  * End-to-end: new project -> play Web Audio -> verify RMS>0 -> stop -> reload persistence.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('composite-full-loop: create project, play/stop audio, persist across reload @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const run = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
@@ -62,4 +64,6 @@ test('composite-full-loop: create project, play/stop audio, persist across reloa
     }
   });
   expect(persisted).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

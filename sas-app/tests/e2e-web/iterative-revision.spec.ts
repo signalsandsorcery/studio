@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab iterative-revision spec (equivalent to errantry iterative-revision.spec.ts).
+ * Unified Web & Electron iterative-revision spec (uses shared studio-harness).
  * Verifies sequential edits, undo/redo history stack, and reload persistence.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, dismissProjectModal, launchStudio } from './helpers/studio-harness';
 
 test('iterative-revision: sequential edits, undo/redo, and reload persistence @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const stack: Array<{ rev: number; bpm: number }> = [{ rev: 1, bpm: 120 }];
     let cursor = 0;
@@ -29,9 +31,12 @@ test('iterative-revision: sequential edits, undo/redo, and reload persistence @w
   expect(res.afterRedo).toEqual({ rev: 3, bpm: 130 });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await dismissProjectModal(page);
   const reloaded = await page.evaluate(() => {
     const raw = localStorage.getItem('sas-web-revision-test');
     return raw ? JSON.parse(raw) : null;
   });
   expect(reloaded).toEqual({ rev: 3, bpm: 130 });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

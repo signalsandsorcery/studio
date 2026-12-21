@@ -357,23 +357,31 @@ test.describe('Steve Web Studio regressions @smoke @mobile', () => {
     await page.goto(WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('body', { state: 'visible' });
 
-    // 1. Trigger Clerk Sign-In
-    const signInBtn = page.getByRole('button', { name: /sign up \/ sign in/i });
-    await expect(signInBtn).toBeVisible();
-    await signInBtn.click();
+    // 1. Trigger Clerk Sign-In (click signup-gate-modal button if covering top bar)
+    const gate = page.locator('[data-testid="signup-gate-modal"]');
+    if (await gate.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false)) {
+      await gate.getByRole('button').first().click();
+    } else {
+      const signInBtn = page.getByRole('button', { name: /sign up \/ sign in/i });
+      await expect(signInBtn).toBeVisible();
+      await signInBtn.click();
+    }
 
     const emailInput = page.locator('input[name="identifier"], input[type="email"]').first();
     await emailInput.waitFor({ state: 'visible', timeout: 20000 });
     await emailInput.fill(email!);
-    await emailInput.press('Enter');
 
     const passwordInput = page.locator('input[name="password"], input[type="password"]').first();
-    await passwordInput.waitFor({ state: 'visible', timeout: 20000 });
+    if (!(await passwordInput.isVisible().catch(() => false))) {
+      await emailInput.press('Enter');
+      await passwordInput.waitFor({ state: 'visible', timeout: 20000 });
+    }
     await passwordInput.fill(password!);
-    await passwordInput.press('Enter');
+    await page.locator('button:visible', { hasText: /^continue$/i }).first().click();
 
-    // Wait for authenticated green-dot menu trigger to replace Sign up / Sign in
-    const accountMenuBtn = page.locator(`button[title="${email}"]`).first();
+    // Dismiss project selector modal & wait for authenticated Account menu button
+    await dismissProjectModal(page);
+    const accountMenuBtn = page.getByRole('button', { name: /account menu/i });
     await expect(accountMenuBtn).toBeVisible({ timeout: 25000 });
 
     // 2. Submit 8-bar 'minor funk' contract and verify zero '-' empty bars

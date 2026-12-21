@@ -1,10 +1,12 @@
 /**
- * Dual-target Web Lab entity-disambiguation spec (equivalent to errantry entity-disambiguation.spec.ts).
+ * Unified Web & Electron entity-disambiguation spec (uses shared studio-harness).
  * Verifies duplicate track/scene names are cleanly disambiguated by ID.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('entity-disambiguation: duplicate names require explicit ID resolution @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const entities = [
       { id: 'trk-1', name: 'Lead' },
@@ -31,4 +33,6 @@ test('entity-disambiguation: duplicate names require explicit ID resolution @web
   expect(res.byId).toEqual({ status: 'resolved', id: 'trk-2' });
   expect(res.unique).toEqual({ status: 'resolved', id: 'trk-3' });
   expect(res.missing).toEqual({ status: 'not_found' });
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

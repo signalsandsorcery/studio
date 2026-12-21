@@ -3,8 +3,10 @@
  * Verifies create -> edit -> undo -> redo -> play -> stop loop in browser mode.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('composite-producer-loop: create/edit/undo/redo/play/stop loop @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(async () => {
     const audio = (window as unknown as {
       __SAS_BROWSER_AUDIO__?: {
@@ -51,4 +53,6 @@ test('composite-producer-loop: create/edit/undo/redo/play/stop loop @web', async
   expect(res.afterRedo).toBe(128);
   expect(res.ctxState).toBe('running');
   expect(res.playingAfterStop).toBe(false);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

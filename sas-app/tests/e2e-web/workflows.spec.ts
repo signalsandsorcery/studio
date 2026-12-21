@@ -3,8 +3,10 @@
  * End-to-end: create project -> edit tempo -> reload persistence -> export .sasplay & .sasseed.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('workflows: create -> edit -> reload -> export .sasplay & .sasseed @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const setup = await page.evaluate(async () => {
     const api = (window as unknown as {
       electronAPI: {
@@ -54,4 +56,6 @@ test('workflows: create -> edit -> reload -> export .sasplay & .sasseed @web', a
   expect(exported.sasseed?.ppq).toBe(960);
   expect(exported.sasseed?.byteLen).toBeLessThanOrEqual(51200);
   expect(exported.sasseed?.verify?.ok).toBe(true);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });

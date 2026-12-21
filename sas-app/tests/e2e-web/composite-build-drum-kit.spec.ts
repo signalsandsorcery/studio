@@ -3,8 +3,10 @@
  * Verifies creating drum kit roles (kick/snare/hat/clap) and confirming UI section presence.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 test('composite-build-drum-kit: creates drum kit roles and verifies DRUMS section @web', async ({ page }) => {
+  const errors = await launchStudio(page, { e2eTestMode: true });
   const res = await page.evaluate(() => {
     const roles = ['kick', 'snare', 'hat', 'clap'].map((role, i) => ({
       id: `drum-${role}`,
@@ -18,4 +20,6 @@ test('composite-build-drum-kit: creates drum kit roles and verifies DRUMS sectio
   expect(res.hasDrumsSection).toBe(true);
   expect(res.roleCount).toBe(4);
   expect(res.roles.map((r) => r.midiNote)).toEqual([36, 38, 42, 39]);
+  await assertNoErrorBoundary(page);
+  await errors.assertClean();
 });
