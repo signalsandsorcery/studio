@@ -311,6 +311,9 @@ export function deleteScene(
     return { success: false, error: 'invalid sceneId' };
   }
   const state = loadProjectState(projectId, storage);
+  if (state.scenes[sceneId] && Object.keys(state.scenes).length <= 1) {
+    return { success: false, error: 'Cannot delete the last remaining scene' };
+  }
   delete state.scenes[sceneId];
   if (state.activeSceneId === sceneId) {
     const remaining = Object.keys(state.scenes);
@@ -337,10 +340,13 @@ export function duplicateScene(
   if (!isSafeSceneId(copyId)) {
     return { success: false, error: 'invalid sceneId' };
   }
+  const dupName = src?.name ? `${src.name} (Copy)`.slice(0, 80) : undefined;
   state.scenes[copyId] = {
     ...(src ?? { id: sceneId }),
+    ...(src?.key ? { key: { ...src.key } } : {}),
+    ...(Array.isArray(src?.chords) ? { chords: [...src.chords] } : {}),
     id: copyId,
-    name: src?.name ? `${src.name} (Copy)` : undefined,
+    name: dupName,
     updatedAt: new Date().toISOString(),
   };
   state.activeSceneId = copyId;
@@ -395,11 +401,14 @@ export function setSceneName(
   name: string,
   storage?: StorageLike,
 ): PersistResult {
-  const trimmed = typeof name === 'string' ? name.trim() : '';
+  const sanitized =
+    typeof name === 'string'
+      ? name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80)
+      : '';
   return updateScene(
     projectId,
     sceneId,
-    (s) => ({ ...s, name: trimmed || s.name || sceneId }),
+    (s) => ({ ...s, name: sanitized || s.name || sceneId }),
     storage,
     true,
   );

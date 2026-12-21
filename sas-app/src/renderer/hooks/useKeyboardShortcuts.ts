@@ -157,10 +157,14 @@ export function useKeyboardShortcuts() {
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     // Check if user is typing in an input
-    const target = e.target as HTMLElement;
-    const isTyping = target.tagName === 'INPUT' || 
-                    target.tagName === 'TEXTAREA' || 
-                    target.contentEditable === 'true';
+    const target = e.target as HTMLElement | null;
+    const isTyping =
+      !!target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable ||
+        target.contentEditable === 'true');
 
     // Don't trigger shortcuts while typing (except Escape)
     if (isTyping && e.key !== 'Escape') {
@@ -168,7 +172,7 @@ export function useKeyboardShortcuts() {
     }
     // A region with its own shortcuts (the arrangement editor: its Cmd-Z undoes
     // the ARRANGEMENT, not the composition) handles them itself.
-    if (typeof target.closest === 'function' && target.closest('[data-own-shortcuts]')) {
+    if (target && typeof target.closest === 'function' && target.closest('[data-own-shortcuts]')) {
       return;
     }
 

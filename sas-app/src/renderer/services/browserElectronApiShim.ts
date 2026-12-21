@@ -545,9 +545,64 @@ function createBrowserElectronAPI() {
     getActiveProjectId: readActiveProjectId,
   });
 
+  type UndoSnap = ReturnType<typeof loadBrowserProjectState>;
+  type UndoEntry = { label: string; projectId: string; before: UndoSnap; after: UndoSnap };
+  const MAX_BROWSER_UNDO = 50;
+  const undoStack: UndoEntry[] = [];
+  const redoStack: UndoEntry[] = [];
+  const cloneSnap = (s: UndoSnap): UndoSnap => JSON.parse(JSON.stringify(s)) as UndoSnap;
+  const emitUndoChanged = (): void => {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('edit:undo-changed'));
+    }
+  };
+  const recordBrowserUndo = (label: string, pid: string, before: UndoSnap, after: UndoSnap): void => {
+    if (
+      before.bpm === after.bpm &&
+      before.activeSceneId === after.activeSceneId &&
+      JSON.stringify(before.scenes) === JSON.stringify(after.scenes)
+    ) {
+      return;
+    }
+    undoStack.push({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after) });
+    if (undoStack.length > MAX_BROWSER_UNDO) undoStack.shift();
+    redoStack.length = 0;
+    emitUndoChanged();
+  };
+  const applyUndoSnapshot = async (snap: UndoSnap): Promise<void> => {
+    saveBrowserProjectState(cloneSnap(snap));
+    if (typeof snap.bpm === 'number' && Number.isFinite(snap.bpm)) {
+      await audioEngine.setTempo(snap.bpm);
+    }
+    syncActiveSceneChords({
+      audioEngine,
+      scenes: Object.values(snap.scenes),
+      activeSceneId: snap.activeSceneId,
+    });
+    emitUndoChanged();
+  };
+
   return {
     __isBrowserShim: true,
     ...fallbacks.namespaces,
+    undo: {
+      canUndo: async () => undoStack.length > 0,
+      canRedo: async () => redoStack.length > 0,
+      undo: async () => {
+        const entry = undoStack.pop();
+        if (!entry) return { ok: false, success: false, error: 'Nothing to undo' };
+        redoStack.push(entry);
+        await applyUndoSnapshot(entry.before);
+        return { ok: true, success: true, label: entry.label };
+      },
+      redo: async () => {
+        const entry = redoStack.pop();
+        if (!entry) return { ok: false, success: false, error: 'Nothing to redo' };
+        undoStack.push(entry);
+        await applyUndoSnapshot(entry.after);
+        return { ok: true, success: true, label: entry.label };
+      },
+    },
     capabilities: {
       isWeb: true,
       supportsNativeVst: false,
@@ -903,8 +958,12 @@ function createBrowserElectronAPI() {
         if (!Number.isFinite(bpm)) {
           return { success: false, error: 'Invalid tempo value' };
         }
+        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         await audioEngine.setTempo(bpm);
-        persistProjectBpm(pid, bpm);
+        const persistRes = persistProjectBpm(pid, bpm);
+        if (persistRes.success && persistRes.state) {
+          recordBrowserUndo('Change tempo', pid, beforeSnap, persistRes.state);
+        }
         const hdr = await getAuthHeader();
         if (!hdr.Authorization) {
           return { success: true, localOnly: true, bpm };
@@ -920,7 +979,12 @@ function createBrowserElectronAPI() {
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
         const sid = isLegacy3 ? (genreOrSceneId ?? '') : sceneIdOrProjectId;
         const genre = (isLegacy3 ? maybeGenre : genreOrSceneId) ?? '';
-        return persistSceneGenre(pid, sid, genre);
+        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
+        const res = persistSceneGenre(pid, sid, genre);
+        if (res.success && res.state) {
+          recordBrowserUndo('Change genre', pid, beforeSnap, res.state);
+        }
+        return res;
       },
       saveSceneChordProgression: async (params: {
         sceneId?: string;
@@ -935,8 +999,12 @@ function createBrowserElectronAPI() {
         const pid = readActiveProjectId() || 'browser-default';
         const sid =
           params?.sceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
+        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSaveSceneChordProgression(pid, sid, params?.chordProgression ?? {});
         if (res.success) {
+          if (res.state) {
+            recordBrowserUndo('Change chords', pid, beforeSnap, res.state);
+          }
           const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
           syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sid });
         }
@@ -952,7 +1020,12 @@ function createBrowserElectronAPI() {
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
         const sid = isLegacy3 ? (promptOrSceneId ?? '') : sceneIdOrProjectId;
         const prompt = (isLegacy3 ? maybePrompt : promptOrSceneId) ?? '';
-        return persistSceneContractPrompt(pid, sid, prompt);
+        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
+        const res = persistSceneContractPrompt(pid, sid, prompt);
+        if (res.success && res.state) {
+          recordBrowserUndo('Edit contract prompt', pid, beforeSnap, res.state);
+        }
+        return res;
       },
       saveSceneExtractionAudit: async (
         sceneIdOrProjectId: string,
@@ -986,6 +1059,7 @@ function createBrowserElectronAPI() {
         const res = persistDeleteScene(pid, sid);
         if (res.success) {
           getBrowserPluginStateStore().removeSceneTracks(sid);
+          audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
       },
@@ -994,6 +1068,10 @@ function createBrowserElectronAPI() {
         const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'browser-default';
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
         const res = persistDuplicateScene(pid, sid, newSceneId);
+        if (res.success && res.sceneId) {
+          getBrowserPluginStateStore().cloneSceneTracks(sid, res.sceneId);
+          audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+        }
         const dup = res.sceneId ? res.state?.scenes[res.sceneId] : undefined;
         return {
           ...res,
@@ -1586,10 +1664,24 @@ function createBrowserElectronAPI() {
       onStructureViolation: () => noopUnsub,
     },
     scene: {
-      setBars: async (sceneId: string, bars: number) =>
-        persistSceneBars(readActiveProjectId() || 'browser-default', sceneId, bars),
-      setTimeSignature: async (sceneId: string, timeSignature: string) =>
-        persistSceneTimeSignature(readActiveProjectId() || 'browser-default', sceneId, timeSignature),
+      setBars: async (sceneId: string, bars: number) => {
+        const pid = readActiveProjectId() || 'browser-default';
+        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
+        const res = persistSceneBars(pid, sceneId, bars);
+        if (res.success && res.state) {
+          recordBrowserUndo('Change scene bars', pid, beforeSnap, res.state);
+        }
+        return res;
+      },
+      setTimeSignature: async (sceneId: string, timeSignature: string) => {
+        const pid = readActiveProjectId() || 'browser-default';
+        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
+        const res = persistSceneTimeSignature(pid, sceneId, timeSignature);
+        if (res.success && res.state) {
+          recordBrowserUndo('Change time signature', pid, beforeSnap, res.state);
+        }
+        return res;
+      },
     },
     toast: {
       show: async (payload: unknown) => {

@@ -196,6 +196,31 @@ export class BrowserPluginStateStore {
     return { success: true, removedCount: removedIds.length, removedIds };
   }
 
+  cloneSceneTracks(fromSceneId: string, toSceneId: string): BrowserPluginTrack[] {
+    const srcKey = this.sceneKey(fromSceneId);
+    const dstKey = this.sceneKey(toSceneId);
+    if (!srcKey || !dstKey || srcKey === dstKey) return [];
+    const sourceTracks = this.tracks.filter((t) => t.sceneId === srcKey);
+    if (sourceTracks.length === 0) return [];
+    const now = new Date().toISOString();
+    const cloned: BrowserPluginTrack[] = sourceTracks.map((t) => {
+      const id = `trk-${Date.now()}-${this.seq++}`;
+      const copy: BrowserPluginTrack = {
+        ...t,
+        id,
+        dbId: id,
+        sceneId: dstKey,
+        createdAt: now,
+        updatedAt: now,
+        ...(t.meta ? { meta: { ...t.meta } } : {}),
+      };
+      this.tracks.push(copy);
+      return { ...copy };
+    });
+    this.persist();
+    return cloned;
+  }
+
   listAllTracks(): BrowserPluginTrack[] {
     return this.tracks.map((t) => ({ ...t }));
   }

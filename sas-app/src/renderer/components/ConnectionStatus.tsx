@@ -48,10 +48,16 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
       }
     };
 
+    const handleCloseModals = () => {
+      setShowDetails(false);
+    };
+
     if (showDetails) {
       document.addEventListener('mousedown', handleClickOutside);
+      window.addEventListener('closeModals', handleCloseModals);
       return () => {
         document.removeEventListener('mousedown', handleClickOutside);
+        window.removeEventListener('closeModals', handleCloseModals);
       };
     }
   }, [showDetails]);

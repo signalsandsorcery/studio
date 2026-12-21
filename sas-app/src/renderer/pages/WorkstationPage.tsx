@@ -124,10 +124,17 @@ const WorkstationPage: React.FC = () => {
       setSettingsInitialSection(detail?.section);
       setShowSettings(true);
     };
+    const handleCloseModals = (): void => {
+      setShowSettings(false);
+      setShowProjectMenu(false);
+      setShowProjectSelector(false);
+    };
     window.addEventListener('openSettings', handleOpenSettings);
+    window.addEventListener('closeModals', handleCloseModals);
 
     return () => {
       window.removeEventListener('openSettings', handleOpenSettings);
+      window.removeEventListener('closeModals', handleCloseModals);
     };
   }, []);
 
