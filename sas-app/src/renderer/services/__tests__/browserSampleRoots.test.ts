@@ -99,4 +99,41 @@ describe('browserSampleRoots', () => {
       `${BROWSER_IMPORTS_ROOT}/clap.wav`,
     ]);
   });
+
+  it('ignores parent directory names when matching role or extracting extension on Windows/POSIX paths', () => {
+    const deps = {
+      getImportedBlobs: () => [
+        makeBlob('C:\\drums.v1\\piano_lead', 'w1'),
+        makeBlob('C:\\kits\\snare\\room_hit.WAV', 'w2'),
+        makeBlob('drums.v1/bass_sub.flac', 'w3'),
+      ],
+      getCachedPackIds: () => [],
+    };
+
+    expect(listBrowserAudioFiles(undefined, { role: 'drums' }, deps)).toEqual([]);
+    expect(listBrowserAudioFiles(undefined, { extension: 'v1' }, deps)).toEqual([]);
+    expect(listBrowserAudioFiles(undefined, { extension: 'wav' }, deps)).toEqual([
+      `${BROWSER_IMPORTS_ROOT}/C%3A/kits/snare/room_hit.WAV`,
+    ]);
+    expect(listBrowserAudioFiles(undefined, { role: 'room' }, deps)).toEqual([
+      `${BROWSER_IMPORTS_ROOT}/C%3A/kits/snare/room_hit.WAV`,
+    ]);
+  });
+
+  it('encodes spaces/special chars in URIs and enforces strict root prefix boundaries', () => {
+    const deps = {
+      getImportedBlobs: () => [makeBlob('My Kit/kick #1 (dry).wav', 's1')],
+      getCachedPackIds: () => ['starter pack #1'],
+    };
+
+    expect(listBrowserAudioFiles(undefined, undefined, deps)).toEqual([
+      `${BROWSER_IMPORTS_ROOT}/My%20Kit/kick%20%231%20(dry).wav`,
+      `${BROWSER_PACKS_ROOT}/starter%20pack%20%231.bin`,
+    ]);
+    expect(listBrowserAudioFiles(`${BROWSER_IMPORTS_ROOT}2`, undefined, deps)).toEqual([]);
+    expect(listBrowserAudioFiles(`${BROWSER_PACKS_ROOT}-old`, undefined, deps)).toEqual([]);
+    expect(listBrowserAudioFiles(`${BROWSER_IMPORTS_ROOT}/`, undefined, deps)).toEqual([
+      `${BROWSER_IMPORTS_ROOT}/My%20Kit/kick%20%231%20(dry).wav`,
+    ]);
+  });
 });

@@ -147,4 +147,66 @@ describe('BrowserMasterFxAudioChain', () => {
     expect(compressors[0].attack.value).toBe(0.001);
     expect(compressors[0].release.value).toBeCloseTo(0.05);
   });
+
+  it('disconnects prior source routing before reconnecting and on dispose() (no dry-path leak)', () => {
+    const { ctx, biquads, compressors } = makeMockCtx();
+    const chain = new BrowserMasterFxAudioChain(ctx);
+    const events: string[] = [];
+    const src = {
+      connect: jest.fn((target: unknown) => {
+        events.push(target === dest ? 'connect:dest' : 'connect:fx');
+      }),
+      disconnect: jest.fn(() => {
+        events.push('disconnect');
+      }),
+    };
+    const dest = { id: 'dest' };
+
+    // 1) Empty chain connects dry path source -> dest
+    chain.applyChain([], src, dest);
+    expect(events).toEqual(['disconnect', 'connect:dest']);
+
+    // 2) Rebuild with EQ disconnects dry path BEFORE connecting wet EQ
+    events.length = 0;
+    chain.applyChain(
+      [
+        {
+          id: 'web-eq-3band',
+          name: 'Web Audio 3-Band EQ',
+          category: 'eq',
+          webAudioNode: 'BiquadFilterNode',
+          enabled: true,
+          params: { lowGainDb: 0, midGainDb: 0, highGainDb: 0 },
+        },
+      ],
+      src,
+      dest,
+    );
+    expect(events).toEqual(['disconnect', 'connect:fx']);
+    expect(biquads).toHaveLength(3);
+
+    // 3) Switching to a new source disconnects the prior source via dispose()
+    const newSrc = { connect: jest.fn(), disconnect: jest.fn() };
+    chain.applyChain(
+      [
+        {
+          id: 'web-limiter',
+          name: 'Web Audio Brickwall Limiter',
+          category: 'dynamics',
+          webAudioNode: 'DynamicsCompressorNode',
+          enabled: true,
+          params: { ceilingDb: -1, releaseMs: 60 },
+        },
+      ],
+      newSrc,
+      dest,
+    );
+    expect(src.disconnect).toHaveBeenCalledTimes(3); // initial + rebuild + dispose on source swap
+    expect(compressors).toHaveLength(1);
+    expect(newSrc.connect).toHaveBeenCalledWith(compressors[0]);
+
+    // 4) Explicit dispose() disconnects the active external source
+    chain.dispose();
+    expect(newSrc.disconnect).toHaveBeenCalledTimes(2);
+  });
 });

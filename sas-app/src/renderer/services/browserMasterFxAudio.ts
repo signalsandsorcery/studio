@@ -115,6 +115,7 @@ function buildFxGroup(
 export class BrowserMasterFxAudioChain {
   private readonly ctx: WebAudioContextLike | null;
   private groups: MasterFxAudioNodeGroup[] = [];
+  private connectedSource: { connect(dest: unknown): unknown; disconnect?: () => void } | null = null;
 
   constructor(ctx?: WebAudioContextLike | null) {
     if (ctx !== undefined) {
@@ -140,6 +141,7 @@ export class BrowserMasterFxAudioChain {
     source?: { connect(dest: unknown): unknown; disconnect?: () => void },
     destination?: unknown,
   ): { applied: boolean; nodeCount: number } {
+    const prevSource = this.connectedSource;
     this.dispose();
     if (!this.ctx) {
       return { applied: false, nodeCount: 0 };
@@ -152,7 +154,7 @@ export class BrowserMasterFxAudioChain {
     }
     this.groups = built;
 
-    if (source && typeof source.disconnect === 'function') {
+    if (source && source !== prevSource && typeof source.disconnect === 'function') {
       try {
         source.disconnect();
       } catch {
@@ -163,12 +165,14 @@ export class BrowserMasterFxAudioChain {
     if (built.length === 0) {
       if (source && destination !== undefined) {
         source.connect(destination);
+        this.connectedSource = source;
       }
       return { applied: true, nodeCount: 0 };
     }
 
     if (source) {
       source.connect(built[0].input);
+      this.connectedSource = source;
     }
     for (let i = 0; i < built.length - 1; i += 1) {
       built[i].output.connect(built[i + 1].input);
@@ -182,6 +186,15 @@ export class BrowserMasterFxAudioChain {
   }
 
   dispose(): void {
+    if (this.connectedSource && typeof this.connectedSource.disconnect === 'function') {
+      try {
+        this.connectedSource.disconnect();
+      } catch {
+        // Ignore disconnect errors on already-detached external sources.
+      }
+    }
+    this.connectedSource = null;
+
     for (const group of this.groups) {
       for (const node of group.nodes) {
         try {

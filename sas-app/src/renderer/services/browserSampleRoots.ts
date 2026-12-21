@@ -46,14 +46,33 @@ function collectAllowedExtensions(opts: Record<string, unknown> | null): Set<str
   return collected.length > 0 ? new Set(collected) : null;
 }
 
+function basenameOf(filePath: string): string {
+  const slashIdx = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+  return slashIdx >= 0 ? filePath.slice(slashIdx + 1) : filePath;
+}
+
 function extractExtension(fileName: string): string {
-  const idx = fileName.lastIndexOf('.');
-  return idx >= 0 ? fileName.slice(idx).toLowerCase() : '';
+  const base = basenameOf(fileName);
+  const idx = base.lastIndexOf('.');
+  return idx >= 0 ? base.slice(idx).toLowerCase() : '';
 }
 
 function matchesRole(fileName: string, role: string): boolean {
-  const base = fileName.toLowerCase();
+  const base = basenameOf(fileName).toLowerCase();
   return base.includes(role);
+}
+
+function encodeUriPath(rawPath: string): string {
+  return rawPath
+    .split(/[\\/]+/)
+    .filter((seg) => seg.length > 0)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+function matchesRootPrefix(rootPath: string, expectedRoot: string): boolean {
+  const normalized = rootPath.replace(/\/+$/, '');
+  return normalized === expectedRoot || normalized.startsWith(`${expectedRoot}/`);
 }
 
 function safeImportedBlobs(deps?: BrowserSampleRootsDeps): ImportedBlobResult[] {
@@ -115,8 +134,8 @@ export function listBrowserAudioFiles(
   const packId = opts ? normalizeString(opts.packId) : null;
   const allowedExts = collectAllowedExtensions(opts);
 
-  const includeImports = !rootPath || rootPath.startsWith(BROWSER_IMPORTS_ROOT);
-  const includePacks = !rootPath || rootPath.startsWith(BROWSER_PACKS_ROOT);
+  const includeImports = !rootPath || matchesRootPrefix(rootPath, BROWSER_IMPORTS_ROOT);
+  const includePacks = !rootPath || matchesRootPrefix(rootPath, BROWSER_PACKS_ROOT);
 
   const results: string[] = [];
 
@@ -126,7 +145,7 @@ export function listBrowserAudioFiles(
       const name = blob.fileName.trim();
       if (role && !matchesRole(name, role)) continue;
       if (allowedExts && !allowedExts.has(extractExtension(name))) continue;
-      results.push(`${BROWSER_IMPORTS_ROOT}/${name}`);
+      results.push(`${BROWSER_IMPORTS_ROOT}/${encodeUriPath(name)}`);
     }
   }
 
@@ -135,7 +154,7 @@ export function listBrowserAudioFiles(
       if (packId && id.toLowerCase() !== packId) continue;
       const entryName = `${id}.bin`;
       if (allowedExts && !allowedExts.has(extractExtension(entryName))) continue;
-      results.push(`${BROWSER_PACKS_ROOT}/${entryName}`);
+      results.push(`${BROWSER_PACKS_ROOT}/${encodeURIComponent(id)}.bin`);
     }
   }
 

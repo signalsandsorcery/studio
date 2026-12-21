@@ -687,8 +687,8 @@ function createBrowserElectronAPI() {
     },
     projectBinding: {
       getCurrentProject: async () => {
-        const pid = readActiveProjectId();
-        if (!pid) return null;
+        const pid = readActiveProjectId() || 'browser-default';
+        if (!readActiveProjectId()) writeActiveProjectId(pid);
         const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
         return { project };
       },
@@ -994,18 +994,8 @@ function createBrowserElectronAPI() {
     engineState: {
       getState: async () => {
         const st = audioEngine.getState();
-        const pid = readActiveProjectId();
-        if (!pid) {
-          return {
-            ready: true,
-            project: null,
-            scenes: [],
-            activeSceneId: null,
-            tracks: [],
-            decks: [],
-            transport: { playing: st.playing, bpm: st.bpm, positionBeats: st.positionBeats },
-          };
-        }
+        const pid = readActiveProjectId() || 'browser-default';
+        if (!readActiveProjectId()) writeActiveProjectId(pid);
         const seeded = ensureDefaultBrowserScene(pid, st.bpm);
         return {
           ready: true,
