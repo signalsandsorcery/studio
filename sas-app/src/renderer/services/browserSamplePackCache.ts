@@ -152,6 +152,43 @@ export class BrowserSamplePackCache {
     return Array.from(new Set([...this.knownPackIds, ...this.memory.keys()]));
   }
 
+  public async getStatus(packId: string): Promise<WebSamplePackStatus> {
+    if (!isSafeSamplePackId(packId)) {
+      return { cached: false, location: 'none' };
+    }
+    if (await this.hasOpfs()) {
+      try {
+        const root = await navigator.storage.getDirectory();
+        const dir = await root.getDirectoryHandle('sas-packs', { create: false });
+        const fh = await dir.getFileHandle(`${packId}.bin`, { create: false });
+        const file = await fh.getFile();
+        this.knownPackIds.add(packId);
+        return { cached: true, location: 'opfs', byteSize: file.size };
+      } catch {
+        // Fall through
+      }
+    }
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(CACHE_NAME);
+        const res = await cache.match(`/studio/__packs/${encodeURIComponent(packId)}`);
+        if (res) {
+          const buf = await res.arrayBuffer();
+          this.knownPackIds.add(packId);
+          return { cached: true, location: 'cache', byteSize: buf.byteLength };
+        }
+      } catch {
+        // Fall through
+      }
+    }
+    const mem = this.memory.get(packId);
+    if (mem) {
+      this.knownPackIds.add(packId);
+      return { cached: true, location: 'memory', byteSize: mem.byteLength };
+    }
+    return { cached: false, location: 'none' };
+  }
+
   public async listAvailable(
     fetcher: (path: string) => Promise<{ packs?: StarterPackDescriptor[] }>,
     hasAuth: boolean,
@@ -170,6 +207,32 @@ let singleton: BrowserSamplePackCache | null = null;
 export function getBrowserSamplePackCache(): BrowserSamplePackCache {
   if (!singleton) singleton = new BrowserSamplePackCache();
   return singleton;
+}
+
+export interface WebSamplePackStatus {
+  cached: boolean;
+  location: 'opfs' | 'cache' | 'memory' | 'none';
+  byteSize?: number;
+}
+
+export async function getWebSamplePackStatus(
+  packId: string,
+  cache?: BrowserSamplePackCache,
+): Promise<WebSamplePackStatus> {
+  return (cache ?? getBrowserSamplePackCache()).getStatus(packId);
+}
+
+export function formatSamplePackSize(bytes: unknown): string {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) {
+    return '0 B';
+  }
+  if (bytes < 1024) {
+    return `${Math.round(bytes)} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export async function fetchAndCacheSamplePack(

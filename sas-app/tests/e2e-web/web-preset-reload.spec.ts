@@ -1,26 +1,51 @@
 /**
- * Regression E2E spec: Bassline preset selection ('bass-sub-sine') persists across page reload.
+ * Regression E2E spec: Synth, Bassline, and Pad preset selections persist across page reload.
  */
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import type { Page } from '@playwright/test';
 import {
   assertNoErrorBoundary,
   launchStudio,
   mockGeminiContract,
 } from './helpers/studio-harness';
 
-async function expandBassAccordion(page: import('@playwright/test').Page) {
-  const bassSection = page.getByTestId('accordion-section-bass');
-  await expect(bassSection).toBeVisible();
-  const headerBtn = bassSection
+interface PanelPresetCase {
+  sectionTestId: string;
+  addBtnRegex: RegExp;
+  presetId: string;
+}
+
+const PANEL_CASES: readonly PanelPresetCase[] = [
+  {
+    sectionTestId: 'accordion-section-synths',
+    addBtnRegex: /^add (track|synth)$/i,
+    presetId: 'lead-bright-square',
+  },
+  {
+    sectionTestId: 'accordion-section-bass',
+    addBtnRegex: /^add (track|bassline)$/i,
+    presetId: 'bass-sub-sine',
+  },
+  {
+    sectionTestId: 'accordion-section-pads',
+    addBtnRegex: /^add (track|pad)$/i,
+    presetId: 'pad-shimmer-air',
+  },
+];
+
+async function expandAccordion(page: Page, sectionTestId: string) {
+  const section = page.getByTestId(sectionTestId);
+  await expect(section).toBeVisible();
+  const headerBtn = section
     .locator('[role="button"][aria-expanded], button[aria-expanded]')
     .first();
   if ((await headerBtn.getAttribute('aria-expanded')) === 'false') {
     await headerBtn.click();
   }
-  return bassSection;
+  return section;
 }
 
-test('web-preset-reload: Bassline preset "bass-sub-sine" persists across reload @web', async ({ page }) => {
+test('web-preset-reload: Synth, Bassline, and Pad presets persist across reload @web', async ({ page }) => {
   await mockGeminiContract(page, {
     genre: 'funk',
     bpm: 108,
@@ -38,27 +63,29 @@ test('web-preset-reload: Bassline preset "bass-sub-sine" persists across reload 
     await contractInput.press('Enter');
   }
 
-  const bassSection = await expandBassAccordion(page);
-  const addBassBtn = bassSection
-    .getByRole('button', { name: /^add (track|bassline)$/i })
-    .first();
-  await expect(addBassBtn).toBeVisible();
-  await addBassBtn.click();
+  for (const c of PANEL_CASES) {
+    const section = await expandAccordion(page, c.sectionTestId);
+    const addBtn = section.getByRole('button', { name: c.addBtnRegex }).first();
+    await expect(addBtn).toBeVisible();
+    await addBtn.click();
 
-  const presetSelect = page.locator('select:has(option[value="bass-sub-sine"])').first();
-  await expect(presetSelect).toBeVisible();
-  await presetSelect.selectOption('bass-sub-sine');
-  await expect(presetSelect).toHaveValue('bass-sub-sine');
+    const presetSelect = section.locator(`select:has(option[value="${c.presetId}"])`).first();
+    await expect(presetSelect).toBeVisible();
+    await presetSelect.selectOption(c.presetId);
+    await expect(presetSelect).toHaveValue(c.presetId);
+  }
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('body', { state: 'visible' });
 
-  await expandBassAccordion(page);
-  const presetSelectAfterReload = page
-    .locator('select:has(option[value="bass-sub-sine"])')
-    .first();
-  await expect(presetSelectAfterReload).toBeVisible();
-  await expect(presetSelectAfterReload).toHaveValue('bass-sub-sine');
+  for (const c of PANEL_CASES) {
+    const section = await expandAccordion(page, c.sectionTestId);
+    const presetSelectAfterReload = section
+      .locator(`select:has(option[value="${c.presetId}"])`)
+      .first();
+    await expect(presetSelectAfterReload).toBeVisible();
+    await expect(presetSelectAfterReload).toHaveValue(c.presetId);
+  }
 
   await assertNoErrorBoundary(page);
   await errors.assertClean();

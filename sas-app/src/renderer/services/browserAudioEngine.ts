@@ -7,6 +7,7 @@ import type { BrowserMasterFxStore } from './browserMasterFx';
 import type { WebAudioContextLike } from './browserMasterFxAudio';
 import { scheduleChordPad, parseChordSymbolToMidi } from './browserChordPadSynth';
 import { playWebSynthChord, playWebSynthNote } from './browserPolySynth';
+import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
   getWebSynthPresetById,
   resolveDefaultWebSynthPreset,
@@ -121,6 +122,7 @@ export class BrowserAudioEngine {
   private masterOutTap: GainNode | null = null;
   private masterFxStore: BrowserMasterFxStore | null = null;
   private pluginStateStore: PluginTrackSource | null = null;
+  private sampleBufferResolver: ((key: string) => AudioBuffer | null) | null = null;
   private readonly createAudioContext?: () => AudioContext | null;
 
   constructor(createAudioContext?: () => AudioContext | null) {
@@ -323,6 +325,30 @@ export class BrowserAudioEngine {
     if (store) {
       this.syncTracks(store.listAllTracks());
     }
+  }
+
+  public attachSampleBufferResolver(resolver: ((key: string) => AudioBuffer | null) | null): void {
+    this.sampleBufferResolver = resolver;
+  }
+
+  private resolveSampleBuffer(keys: Array<string | undefined>): AudioBuffer | null {
+    const lookup = this.sampleBufferResolver ?? ((k: string) => getBrowserSampleBufferCache().get(k));
+    for (const key of keys) {
+      if (!key) continue;
+      const buf = lookup(key);
+      if (buf) return buf;
+    }
+    return null;
+  }
+
+  private drumPitchRoleKey(pitch: number): string | undefined {
+    if (pitch === 35 || pitch === 36) return 'kick';
+    if (pitch === 37 || pitch === 38 || pitch === 39 || pitch === 40) return 'snare';
+    if (pitch === 42 || pitch === 44 || pitch === 46) return 'hat';
+    if (pitch === 41 || pitch === 43 || pitch === 45 || pitch === 47 || pitch === 48 || pitch === 50) {
+      return 'tom';
+    }
+    return undefined;
   }
 
   public syncTracks(tracks: PluginTrackSnapshot[]): void {
@@ -657,13 +683,14 @@ export class BrowserAudioEngine {
 
     // 0. Schedule stored drum MIDI hits (GM map) when any drum track has a stored clip;
     //    only fall back to the default groove when drum tracks exist WITHOUT stored clips.
-    const allTracks = Array.from(this.tracks.values());
+    const allTrackEntries = Array.from(this.tracks.entries());
+    const allTracks = allTrackEntries.map(([, t]) => t);
     const anySolo = allTracks.some((t) => t.solo);
     const hasAnyDrumClip = allTracks.some(
       (t) => this.isDrumTrack(t) && (t.midiNotes?.length ?? 0) > 0,
     );
     if (hasAnyDrumClip) {
-      for (const tr of allTracks) {
+      for (const [trackId, tr] of allTrackEntries) {
         if (!this.isDrumTrack(tr) || !tr.midiNotes || tr.midiNotes.length === 0) continue;
         if (tr.muted || (anySolo && !tr.solo)) continue;
         let maxEndBeat = barBeats;
@@ -679,11 +706,27 @@ export class BrowserAudioEngine {
             const offsetSec = (n.startBeat - beatInLoop) * beatSec;
             const vol = Math.min(2, Math.max(0, tr.volume * n.velocity));
             if (vol > 0) {
-              this.triggerDrumMidiNote(n.pitch, when + offsetSec, {
-                audible: true,
-                volume: vol,
-                pan: tr.pan,
-              });
+              const roleKey = this.drumPitchRoleKey(n.pitch);
+              const sampleBuf = this.resolveSampleBuffer([
+                `${trackId}:${n.pitch}`,
+                trackId,
+                roleKey,
+              ]);
+              if (sampleBuf) {
+                playSample(this.ctx, this.voiceBus ?? this.masterGain, sampleBuf, {
+                  velocity: n.velocity,
+                  gainScale: tr.volume,
+                  pan: tr.pan,
+                  when: when + offsetSec,
+                  trackSource: (src, extras) => this.trackSource(src, extras),
+                });
+              } else {
+                this.triggerDrumMidiNote(n.pitch, when + offsetSec, {
+                  audible: true,
+                  volume: vol,
+                  pan: tr.pan,
+                });
+              }
             }
           }
         }
@@ -698,7 +741,7 @@ export class BrowserAudioEngine {
     const synthPresetTracks = this.resolveAudibleSynthTracks();
     const chordFallbackTracks = synthPresetTracks.filter((tr) => !tr.midiNotes || tr.midiNotes.length === 0);
 
-    // 1. Schedule actual stored MIDI clip notes (pitch, velocity, startBeat, durationBeats)
+    // 1. Schedule actual stored MIDI clip notes (cached AudioBuffer sample if present, else Web Poly Synth)
     for (const tr of synthPresetTracks) {
       if (!tr.midiNotes || tr.midiNotes.length === 0) continue;
       let maxEndBeat = barBeats;
@@ -713,17 +756,35 @@ export class BrowserAudioEngine {
         if (n.startBeat >= beatInLoop && n.startBeat < stepEndBeat) {
           const offsetSec = (n.startBeat - beatInLoop) * beatSec;
           const durationSec = Math.max(0.05, n.durationBeats * beatSec);
-          playWebSynthNote({
-            ctx: this.ctx,
-            out: this.voiceBus ?? this.masterGain,
-            preset: tr.preset,
-            midiNote: n.pitch,
-            velocity: n.velocity,
-            when: when + offsetSec,
-            durationSec,
-            gainScale: Math.min(1, tr.volume),
-            trackSource: (src, extras) => this.trackSource(src, extras, true),
-          });
+          const sampleBuf = this.resolveSampleBuffer([
+            `${tr.id}:${n.pitch}`,
+            tr.id,
+            tr.role,
+          ]);
+          if (sampleBuf) {
+            const playbackRate = Math.pow(2, (n.pitch - 60) / 12);
+            playSample(this.ctx, this.voiceBus ?? this.masterGain, sampleBuf, {
+              velocity: n.velocity,
+              playbackRate,
+              gainScale: Math.min(1, tr.volume),
+              pan: tr.pan,
+              when: when + offsetSec,
+              durationSec,
+              trackSource: (src, extras) => this.trackSource(src, extras, true),
+            });
+          } else {
+            playWebSynthNote({
+              ctx: this.ctx,
+              out: this.voiceBus ?? this.masterGain,
+              preset: tr.preset,
+              midiNote: n.pitch,
+              velocity: n.velocity,
+              when: when + offsetSec,
+              durationSec,
+              gainScale: Math.min(1, tr.volume),
+              trackSource: (src, extras) => this.trackSource(src, extras, true),
+            });
+          }
         }
       }
     }
@@ -856,13 +917,23 @@ export class BrowserAudioEngine {
   }
 
   private resolveAudibleSynthTracks(): Array<{
+    id: string;
+    role?: string;
+    pan: number;
     preset: WebSynthPreset;
     volume: number;
     midiNotes?: NormalizedMidiNote[];
   }> {
     const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
-    const out: Array<{ preset: WebSynthPreset; volume: number; midiNotes?: NormalizedMidiNote[] }> = [];
-    for (const tr of this.tracks.values()) {
+    const out: Array<{
+      id: string;
+      role?: string;
+      pan: number;
+      preset: WebSynthPreset;
+      volume: number;
+      midiNotes?: NormalizedMidiNote[];
+    }> = [];
+    for (const [id, tr] of this.tracks.entries()) {
       if (this.isDrumTrack(tr)) {
         continue;
       }
@@ -872,6 +943,9 @@ export class BrowserAudioEngine {
       if (tr.muted || (anySolo && !tr.solo)) continue;
       const preset = getWebSynthPresetById(tr.presetId) ?? resolveDefaultWebSynthPreset(tr.pluginId, tr.role);
       out.push({
+        id,
+        ...(tr.role ? { role: tr.role } : {}),
+        pan: tr.pan,
         preset,
         volume: Number.isFinite(tr.volume) ? Math.max(0, Math.min(1.5, tr.volume)) : 0.8,
         ...(tr.midiNotes && tr.midiNotes.length > 0 ? { midiNotes: tr.midiNotes } : {}),
