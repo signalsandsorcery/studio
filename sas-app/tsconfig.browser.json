@@ -4,7 +4,8 @@
     "noEmit": true,
     "skipLibCheck": true,
     "module": "ESNext",
-    "moduleResolution": "bundler"
+    "moduleResolution": "bundler",
+    "customConditions": ["source"]
   },
   "include": [
     "src/renderer/services/browser*.ts"

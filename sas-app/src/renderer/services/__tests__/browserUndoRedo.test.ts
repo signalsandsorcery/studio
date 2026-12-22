@@ -24,12 +24,13 @@ interface ShimApi {
   };
 }
 
-function loadFreshShim(): ShimApi {
+function loadFreshShim(preload?: object): ShimApi {
   localStorage.clear();
   const win = window as unknown as Record<string, unknown>;
   delete win.electronAPI;
   delete win.__SAS_PHASE3__;
   delete win.__SAS_CLERK_GET_TOKEN__;
+  if (preload) win.electronAPI = preload;
 
   const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
   const rawSource = fs
@@ -62,6 +63,24 @@ function loadFreshShim(): ShimApi {
 }
 
 describe('browserElectronApiShim Undo/Redo stack', () => {
+  it('leaves the Electron preload in charge without installing Web storage or playback hooks', () => {
+    const preload = Object.freeze({ undo: Object.freeze({ canUndo: jest.fn() }) });
+    const listen = jest.spyOn(window, 'addEventListener');
+    const write = jest.spyOn(Storage.prototype, 'setItem');
+    try {
+      jest.isolateModules(() => {
+        expect(loadFreshShim(preload)).toBe(preload);
+      });
+      expect(window).not.toHaveProperty('__SAS_PHASE3__');
+      expect(write).not.toHaveBeenCalled();
+      expect(listen).not.toHaveBeenCalled();
+    } finally {
+      listen.mockRestore();
+      write.mockRestore();
+      delete (window as unknown as Record<string, unknown>).electronAPI;
+    }
+  });
+
   it('supports undo/redo across tempo, bars, and contract prompt edits with edit:undo-changed events', async () => {
     const api = loadFreshShim();
     let changedEvents = 0;

@@ -96,7 +96,7 @@ export interface PluginTrackSource {
   get?(pluginId: string, key: string, sceneId?: string | null): unknown;
 }
 
-function normalizeMidiNotes(raw: unknown): NormalizedMidiNote[] {
+export function normalizeMidiNotes(raw: unknown): NormalizedMidiNote[] {
   const arr = Array.isArray(raw)
     ? raw
     : raw && typeof raw === 'object' && Array.isArray((raw as { notes?: unknown[] }).notes)
@@ -128,6 +128,10 @@ function normalizeMidiNotes(raw: unknown): NormalizedMidiNote[] {
 }
 
 export class BrowserAudioEngine {
+  public arrangementOutput(): AudioNode | null {
+    return this.voiceBus;
+  }
+
   private ctx: AudioContext | null = null;
   private voiceBus: GainNode | null = null;
   private masterPan: StereoPannerNode | null = null;
@@ -465,28 +469,34 @@ export class BrowserAudioEngine {
     }
     this.samplers.prune(this.ctx, this.tracks);
     this.syncRevision++;
-    if (this.playing && this.ctx) {
-      if (usesGrimoire()) this.refreshTransport();
-      else if (this.scenePending) {
-        this.nextStepTime = this.ctx.currentTime + 0.02;
-        this.scenePending = false;
-      }
-    }
+    if (this.playing && this.ctx) this.refreshTransport();
   }
 
   private refreshTransport() {
     const revision = ++this.syncRevision;
-    if (!this.playing || !this.ctx || !usesGrimoire()) return;
+    if (!this.playing || !this.ctx || (!usesGrimoire() && !this.currentScene)) return;
     void this.arm(this.ctx, revision).catch(() => {
       if (revision === this.syncRevision) this.stop();
     });
   }
 
   private async arm(ctx: AudioContext, revision: number) {
+    // In the development build without Grimoire, the same WAV player starts
+    // on the first preview step. Skip its live MIDI in triggerStep below.
+    if (!usesGrimoire()) {
+      const stems = await this.samplers.frozen.prepare(ctx, this.tracks, this.bpm, this.currentScene?.());
+      if (revision !== this.syncRevision) return;
+      if (!this.playing || this.scenePending) this.nextStepTime = ctx.currentTime + 0.02;
+      this.samplers.frozen.launch(ctx, stems, this.tracks,
+        id => this.trackOutput(id, this.voiceBus ?? this.masterGain),
+        Math.round(this.nextStepTime * ctx.sampleRate), this.positionBeats, this.bpm);
+      this.scenePending = false;
+      return;
+    }
     const launch = await this.samplers.prepare(ctx, this.tracks, id => {
       const bus = this.voiceBus ?? this.masterGain;
       return id ? this.trackOutput(id, bus) : bus;
-    }, this.bpm, this.beatsPerBar, this.clickStep, this.metronomeEnabled, () => this.stop());
+    }, this.bpm, this.beatsPerBar, this.clickStep, this.metronomeEnabled, () => this.stop(), this.currentScene?.());
     if (revision !== this.syncRevision || !launch) return;
     // Only control changes cross the main thread. Align the common activation
     // to a future worklet block. Rust places the notes within each block.
@@ -517,7 +527,7 @@ export class BrowserAudioEngine {
     if (version !== this.transportVersion) return { success: false, state: 'cancelled' };
     if (this.pluginStateStore) this.syncTracks(this.pluginStateStore.listAllTracks());
     if (this.playing) return { success: true, state: ctx.state };
-    if (usesGrimoire()) {
+    if (usesGrimoire() || this.currentScene) {
       try {
         while (version === this.transportVersion) {
           const revision = ++this.syncRevision;
@@ -541,7 +551,7 @@ export class BrowserAudioEngine {
       // UI telemetry only. Throttling or suspending this timer cannot change audio.
       this.timerId = setInterval(() => this.emitState(), 50);
     } else {
-      this.nextStepTime = ctx.currentTime + 0.02;
+      if (!this.currentScene) this.nextStepTime = ctx.currentTime + 0.02;
       this.scheduler();
       this.timerId = setInterval(() => this.scheduler(), 25);
     }
@@ -614,6 +624,7 @@ export class BrowserAudioEngine {
       const totalSteps = Math.max(4, this.beatsPerBar * 4);
       this.currentStep = Math.floor(beats * 4) % totalSteps;
       if (this.playing && this.ctx) {
+        if (!usesGrimoire() && this.currentScene) this.scenePending = true;
         this.nextStepTime = Math.max(0, this.ctx.currentTime) + 0.01;
         this.refreshTransport();
       }
@@ -896,6 +907,7 @@ export class BrowserAudioEngine {
     const allTracks = allTrackEntries.map(([, t]) => t);
     const anySolo = allTracks.some((t) => t.solo);
     for (const [trackId, tr] of allTrackEntries) {
+      if (this.samplers.frozen.has(trackId)) continue;
       if (!this.isDrumTrack(tr) || !tr.midiNotes || tr.midiNotes.length === 0) continue;
       if (tr.muted || (anySolo && !tr.solo)) continue;
       let maxEndBeat = barBeats;
@@ -946,6 +958,7 @@ export class BrowserAudioEngine {
     // 1. Schedule actual stored MIDI clip notes (cached AudioBuffer sample if present, else Web Poly Synth).
     //    Tracks with no generated MIDI clip remain silent (no phantom chord pad / groove).
     for (const tr of synthPresetTracks) {
+      if (this.samplers.frozen.has(tr.id)) continue;
       if (!tr.midiNotes || tr.midiNotes.length === 0) continue;
       let maxEndBeat = barBeats;
       for (const n of tr.midiNotes) {

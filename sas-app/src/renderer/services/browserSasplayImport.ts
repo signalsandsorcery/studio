@@ -3,10 +3,12 @@
 // validates schema/bounds safely (no prototype-pollution keys), and restores
 // project scenes + plugin tracks into browser storage.
 
+import { validateDoc, type ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import { crc32 } from '../../shared/utils/crc32';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
-import type { BrowserPluginStateStore } from './browserPluginState';
+import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
+import { readSasplayMidi, type SasplayMidiClip } from './browserSasplayMidi';
 import {
   saveProjectState,
   type BrowserProjectState,
@@ -32,6 +34,7 @@ export interface SasplayImportedTrack {
   muted: boolean;
   soloed: boolean;
   meta?: Record<string, unknown>;
+  midiClip?: SasplayMidiClip;
 }
 
 export interface ParsedSasplayProject {
@@ -46,6 +49,7 @@ export interface ParsedSasplayProject {
   scenes: BrowserSceneRecord[];
   tracks: SasplayImportedTrack[];
   drumPattern: number[];
+  arrangement?: ArrangementDoc;
 }
 
 export type ParseSasplayResult =
@@ -66,6 +70,10 @@ function isSafeKey(key: unknown): key is string {
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isProjectArrangement(value: unknown, projectId: string): value is ArrangementDoc {
+  return isPlainObject(value) && value.projectId === projectId && validateDoc(value).length === 0;
 }
 
 function clamp(val: number, min: number, max: number, fallback: number): number {
@@ -254,18 +262,37 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
     }
   }
 
-  const activeSceneId =
-    isSafeKey(parsedProject.activeSceneId)
-      ? parsedProject.activeSceneId.trim()
-      : scenes[0]?.id ?? null;
+  const sceneIds = new Set(scenes.map(scene => scene.id));
+  const requested = isSafeKey(parsedProject.activeSceneId) ? parsedProject.activeSceneId.trim() : null;
+  const activeSceneId = requested && sceneIds.has(requested) ? requested : scenes[0]?.id ?? null;
 
   const fallbackSceneId = activeSceneId ?? 'scene-1';
   const tracks: SasplayImportedTrack[] = [];
+  const trackIds = new Set<string>();
   if (Array.isArray(parsedProject.tracks)) {
     for (const rawTrack of parsedProject.tracks) {
       const clean = sanitizeTrack(rawTrack, fallbackSceneId);
-      if (clean) tracks.push(clean);
+      if (isPlainObject(rawTrack) && rawTrack.midiClip !== undefined) {
+        // A clip belongs to exactly one track. Reject ambiguous composite keys
+        // and damaged notes before replacing any part of the active document.
+        if (!clean || !isSafeKey(rawTrack.sceneId) || !sceneIds.has(clean.sceneId) ||
+            [clean.pluginId, clean.sceneId, clean.id].some(id => id.includes('::'))) {
+          return { ok: false, error: 'Invalid MIDI track identity' };
+        }
+        const midiClip = readSasplayMidi(rawTrack.midiClip);
+        if (!midiClip) return { ok: false, error: 'Invalid MIDI clip' };
+        clean.midiClip = midiClip;
+      }
+      if (!clean) continue;
+      if (trackIds.has(clean.id)) return { ok: false, error: 'Duplicate track ID' };
+      trackIds.add(clean.id);
+      tracks.push(clean);
     }
+  }
+
+  const { arrangement } = parsedProject;
+  if (arrangement != null && !isProjectArrangement(arrangement, projectId)) {
+    return { ok: false, error: 'Invalid arrangement for this project' };
   }
 
   const drumPattern = Array.isArray(parsedProject.drumPattern)
@@ -290,6 +317,7 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
       scenes,
       tracks,
       drumPattern,
+      ...(arrangement ? { arrangement } : {}),
     },
   };
 }
@@ -313,39 +341,40 @@ export function restoreSasplayProject(
     beatsPerBar: project.beatsPerBar,
     activeSceneId: project.activeSceneId,
     scenes: scenesMap,
+    ...(project.arrangement ? { arrangement: project.arrangement } : {}),
     updatedAt: new Date().toISOString(),
   };
+
+  // Stage all rows and clips as one replacement. Appending individual tracks
+  // leaks the previous project's notes when scene or track IDs coincide.
+  const store = opts.pluginStore;
+  const previous = store?.snapshot();
+  if (store) {
+    const tracks: BrowserPluginTrack[] = [];
+    const kv: Record<string, unknown> = Object.create(null);
+    for (const { midiClip, ...track } of project.tracks) {
+      tracks.push({
+        ...track, dbId: track.id, altGroupId: null, altGroupOrder: null,
+        createdAt: state.updatedAt, updatedAt: state.updatedAt,
+      });
+      if (midiClip) kv[store.kvKey(track.pluginId, track.sceneId, `track:${track.id}:midi`)] = midiClip;
+    }
+    const applied = store.replaceSnapshot({ tracks, kv });
+    if (!applied.success) {
+      return { success: false, error: applied.error, scenesRestored: 0, tracksRestored: 0 };
+    }
+  }
   const saved = saveProjectState(state, opts.storage);
   if (!saved.success) {
-    return { success: false, error: saved.error, scenesRestored: 0, tracksRestored: 0 };
-  }
-
-  let tracksRestored = 0;
-  if (opts.pluginStore) {
-    for (const t of project.tracks) {
-      opts.pluginStore.addTrack(
-        t.pluginId,
-        {
-          id: t.id,
-          sceneId: t.sceneId,
-          name: t.name,
-          role: t.role,
-          contentType: t.contentType,
-          volume: t.volume,
-          pan: t.pan,
-          muted: t.muted,
-          soloed: t.soloed,
-          ...(t.meta ? { meta: t.meta } : {}),
-        },
-        t.sceneId,
-      );
-      tracksRestored += 1;
+    if (store && previous && !store.replaceSnapshot(previous).success) {
+      return { success: false, error: 'Import failed and could not restore tracks', scenesRestored: 0, tracksRestored: 0 };
     }
+    return { success: false, error: saved.error, scenesRestored: 0, tracksRestored: 0 };
   }
 
   return {
     success: true,
     scenesRestored: project.scenes.length,
-    tracksRestored,
+    tracksRestored: store ? project.tracks.length : 0,
   };
 }

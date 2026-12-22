@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+import { describe, it, expect, beforeEach } from '@jest/globals';
 import {
   createSceneInBrowser,
   deleteScene,
@@ -83,7 +83,10 @@ describe('Browser mode Scene CRUD edge cases', () => {
 
     const state = loadProjectState('browser-default', storage);
     expect(state.scenes[dupId]?.key).toEqual({ tonic: 'C', mode: 'minor' });
-    expect(state.scenes[dupId]?.chords).toEqual(['C:min', 'Ab:maj', 'Eb:maj', 'Bb:maj']);
+    // Preserve the source's one chord per bar and verify every beat in the normalized copy.
+    const bars = ['C:min', 'Ab:maj', 'Eb:maj', 'Bb:maj'];
+    expect(state.scenes[sid]?.chords).toEqual(bars);
+    expect(state.scenes[dupId]?.chords).toEqual(bars.flatMap(chord => [chord, chord, chord, chord]));
     // Non-aliased arrays/objects
     expect(state.scenes[dupId]?.chords).not.toBe(state.scenes[sid]?.chords);
     expect(state.scenes[dupId]?.key).not.toBe(state.scenes[sid]?.key);

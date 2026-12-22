@@ -47,8 +47,6 @@ test('Invalid freeze targets leave the active scene and MIDI unchanged @web', as
 });
 
 test.describe('Electron freeze parity @web', () => {
-  test.skip(process.env.STUDIO_PARITY !== '1', 'Run with STUDIO_PARITY=1 to require rendered stems and Electron batch semantics');
-
   test('Freezing a missing scene refuses without creating or selecting it', async ({ page }) => {
     const { errors } = await openFreezeProject(page);
     const before = await freezeSnapshot(page);
@@ -108,6 +106,196 @@ test.describe('Electron freeze parity @web', () => {
     }
     await reopenProject(page, source.projectId);
     expect(await read()).toEqual(stems);
+    await errors.assertClean();
+  });
+
+  test('Mixer edits preserve the dry stem and a MIDI edit releases only that track', async ({ page }) => {
+    const { source, errors } = await openFreezeProject(page);
+    const [first, other] = source.tracks;
+    expect((await freezeScene(page, source.sceneId)).success).toBe(true);
+    const original = await inspectStem(page, first);
+    const answer = await inspectStem(page, other);
+    const edit = async (method: string, data: unknown) => page.evaluate(async ({ first, method, data }) => {
+      const host = (window as typeof window & { electronAPI: { pluginHost: {
+        invoke(plugin: string, method: string, args: unknown[], scene: string): Promise<unknown>;
+      } } }).electronAPI.pluginHost;
+      await host.invoke(first.pluginId, method, [first.id, data], first.sceneId);
+    }, { first, method, data });
+    await edit('setTrackVolume', 0.25);
+    expect(await inspectStem(page, first)).toEqual(original);
+    await edit('writeMidiClip', { notes: [{ ...first.notes[0], pitch: 67, startBeat: 2 }] });
+    expect(await trackFreezeState(page, first)).toMatchObject({ frozen: false });
+    expect((await freezeSnapshot(page)).states[source.sceneId]).toEqual({ frozen: 1, freezable: 2 });
+    expect(await inspectStem(page, other)).toEqual(answer);
+    expect(await trackFreezeState(page, first, 'freezeTrack')).toMatchObject({ frozen: true });
+    const revised = await inspectStem(page, first);
+    expect(revised.freezeId).not.toBe(original.freezeId);
+    expect(revised.digest).not.toEqual(original.digest);
+    expect(Math.abs(revised.onset - 120 / source.tempo)).toBeLessThan(0.05);
+    await errors.assertClean();
+  });
+
+  test('Reopened frozen tracks play the WAVs instead of creating more synth voices', async ({ page }) => {
+    const { source, errors } = await openFreezeProject(page);
+    expect((await freezeScene(page, source.sceneId)).success).toBe(true);
+    await reopenProject(page, source.projectId);
+    await page.evaluate(() => {
+      const probe = { voices: 0, starts: [] as number[] };
+      Object.assign(window, { freezeProbe: probe });
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>): void {
+        if (this.buffer && this.loop) probe.starts.push(this.buffer.duration);
+        start.apply(this, args);
+      };
+      const oscillator = AudioContext.prototype.createOscillator;
+      AudioContext.prototype.createOscillator = function (): OscillatorNode {
+        probe.voices++;
+        return oscillator.call(this);
+      };
+      if (typeof AudioWorkletNode === 'undefined') return;
+      window.AudioWorkletNode = new Proxy(AudioWorkletNode, {
+        construct(target, args) {
+          if (args[1] === 'grimoire-sampler' && args[2]?.processorOptions?.synth?.id === 'lead-bright-square') {
+            probe.voices++;
+          }
+          return Reflect.construct(target, args);
+        },
+      });
+    });
+    await expectPlayback(page);
+    const probe = await page.evaluate(() => (window as typeof window & {
+      freezeProbe: { voices: number; starts: number[] };
+    }).freezeProbe);
+    expect(probe.voices).toBe(0);
+    expect(probe.starts).toHaveLength(2);
+    for (const duration of probe.starts) expect(duration).toBeCloseTo(16 * 60 / source.tempo, 3);
+    await errors.assertClean();
+  });
+
+  test('A refused stem write keeps MIDI playable and allows a clean retry', async ({ page }) => {
+    const { source, errors } = await openFreezeProject(page);
+    const before = await freezeSnapshot(page);
+    await page.evaluate(() => {
+      // Deny only this isolated origin's WAV writes, leaving project storage alone.
+      const refused = () => new DOMException('Stem quota exhausted', 'QuotaExceededError');
+      if (typeof FileSystemFileHandle !== 'undefined') {
+        const write = FileSystemFileHandle.prototype.createWritable;
+        FileSystemFileHandle.prototype.createWritable = async function (options) {
+          if (this.name.endsWith('.wav')) throw refused();
+          return write.call(this, options);
+        };
+      }
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+        if (this.transaction.db.name === 'sas-stems-v1') throw refused();
+        return put.apply(this, args);
+      };
+    });
+    const result = await freezeScene(page, source.sceneId);
+    expect(result.success).toBe(false);
+    expect(result.failed).toHaveLength(2);
+    for (const failure of result.failed ?? []) expect(failure).toContain('Stem quota exhausted');
+    expect(result.done).toEqual([]);
+    expect(await freezeSnapshot(page)).toEqual(before);
+    await expectPlayback(page);
+    await reopenProject(page, source.projectId);
+    expect((await freezeScene(page, source.sceneId)).done?.sort()).toEqual(source.tracks.map(t => t.name).sort());
+    await inspectStem(page, source.tracks[0]);
+    await errors.assertClean();
+  });
+
+  test('Without OPFS only committed stems survive reload and unfreezing releases the WAV URL', async ({ page }) => {
+    const { source, errors } = await openFreezeProject(page);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.storage, 'getDirectory', {
+        configurable: true,
+        value: async () => { throw new DOMException('Unavailable', 'NotSupportedError'); },
+      });
+      // A put can succeed before its transaction aborts. Fail just one track.
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+        const request = put.apply(this, args);
+        if (this.transaction.db.name === 'sas-stems-v1') {
+          IDBObjectStore.prototype.put = put;
+          request.addEventListener('success', () => this.transaction.abort());
+        }
+        return request;
+      };
+    });
+    const result = await freezeScene(page, source.sceneId);
+    expect(result.success).toBe(false);
+    expect(result.failed).toHaveLength(1);
+    expect(result.done).toHaveLength(1);
+    const track = source.tracks.find(t => t.name === result.done?.[0]);
+    if (!track) throw Error('Missing committed track');
+    const stem = await inspectStem(page, track);
+    const original = await trackFreezeState(page, track);
+    expect(original?.wavPath).toMatch(/^blob:/);
+    await reopenProject(page, source.projectId);
+    expect((await freezeSnapshot(page)).states[source.sceneId]).toEqual({ frozen: 1, freezable: 2 });
+    expect(await inspectStem(page, track)).toEqual(stem);
+    const restored = await trackFreezeState(page, track);
+    expect(restored?.wavPath).toMatch(/^blob:/);
+    expect(restored?.wavPath).not.toBe(original?.wavPath);
+    await page.evaluate(() => {
+      const revoked: string[] = [];
+      Object.assign(window, { revoked });
+      const revoke = URL.revokeObjectURL;
+      URL.revokeObjectURL = url => { revoked.push(url); revoke.call(URL, url); };
+    });
+    expect((await freezeScene(page, source.sceneId, true)).done).toEqual([track.name]);
+    expect(await page.evaluate(() => (window as typeof window & { revoked: string[] }).revoked))
+      .toContain(restored?.wavPath);
+    await errors.assertClean();
+  });
+
+  test('Changing the MIDI pitch moves a flute sample but leaves a drum one-shot unchanged', async ({ page }) => {
+    test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the bundled sample library');
+    const { source, errors } = await openFreezeProject(page);
+    const [kick, flute] = await page.evaluate(async sceneId => {
+      type Folder = { categoryId: string; subdir: string; manifest: { zones: { sample: string }[] } };
+      const host = (window as typeof window & { electronAPI: { pluginHost: {
+        invoke<T>(plugin: string, method: string, args: unknown[], scene: string): Promise<T>;
+      } } }).electronAPI.pluginHost;
+      const root = 'opfs://browser-packs';
+      const instrument = '@signalsandsorcery/instrument-generator';
+      const drums = '@signalsandsorcery/drum-generator';
+      const kit = await host.invoke<string[]>(drums, 'listAudioFiles', [root], sceneId);
+      const library = await host.invoke<{ folders: Folder[] }>(instrument, 'scanInstrumentLibrary', [root], sceneId);
+      const kickPath = kit.find(name => name.includes('/kick/'));
+      const folder = library.folders.find(item => item.categoryId === 'flute');
+      if (!kickPath || !folder) throw Error('Missing sample pack');
+      const add = async (pluginId: string, role: string) => {
+        const { id } = await host.invoke<{ id: string }>(pluginId, 'createTrack', [{ name: role, role }], sceneId);
+        return { id, name: role, pluginId, sceneId };
+      };
+      const drum = await add(drums, 'kick');
+      const wind = await add(instrument, 'flute');
+      const samplePath = [root, folder.categoryId, folder.subdir, folder.manifest.zones[0].sample].join('/');
+      await host.invoke(drums, 'setTrackDrumKit', [drum.id, { samplePath: kickPath }], sceneId);
+      await host.invoke(instrument, 'setTrackInstrumentSampler', [wind.id, { zones: [{ samplePath }] }], sceneId);
+      return [drum, wind];
+    }, source.sceneId);
+    const assigned = await freezeSnapshot(page);
+    for (const track of [kick, flute]) {
+      expect(assigned.tracks.find(t => t.id === track.id)?.preset).toMatch(/^grimoire:/);
+      const render = async (pitch: number) => {
+        await page.evaluate(async ({ track, pitch }) => {
+          const host = (window as typeof window & { electronAPI: { pluginHost: {
+            invoke(plugin: string, method: string, args: unknown[], scene: string): Promise<unknown>;
+          } } }).electronAPI.pluginHost;
+          const notes = [{ pitch, velocity: 104, startBeat: 0, durationBeats: 1 }];
+          await host.invoke(track.pluginId, 'writeMidiClip', [track.id, { notes }], track.sceneId);
+        }, { track, pitch });
+        expect(await trackFreezeState(page, track, 'freezeTrack')).toMatchObject({ frozen: true });
+        return inspectStem(page, track);
+      };
+      const low = await render(60);
+      const high = await render(67);
+      expect(high.freezeId).not.toEqual(low.freezeId);
+      if (track === kick) expect(high.digest).toEqual(low.digest);
+      else expect(high.digest).not.toEqual(low.digest);
+    }
     await errors.assertClean();
   });
 });

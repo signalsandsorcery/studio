@@ -2,7 +2,8 @@ import { fetchWebSamplePackIndex, type WebSamplePackManifest, type SamplePackSli
 import { fetchAndCacheSamplePack } from './browserSamplePackCache';
 import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine';
 
-import { grimoireModule, usesGrimoire } from './browserGrimoireControl';
+import { grimoireModule, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
+import { BrowserFreezePlayback } from './browserFreezePlayback';
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
 
 const base = '/studio/sampler/';
@@ -131,13 +132,27 @@ function close(v: Voice) {
   v.node.port.close();
 }
 
-async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset): Promise<Voice> {
-  const [module, bytes] = await Promise.all([load(ctx), sound ? bytesFor(sound.pack) : undefined]);
+async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset) {
+  const bytes = sound ? await bytesFor(sound.pack) : undefined;
   const zones = sound && bytes ? sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
     ({ low, high, root, bytes: bytes.slice(offsetBytes, offsetBytes + lengthBytes).buffer })) : [];
+  return { synth, drums: sound?.pack.category === 'drums', zones };
+}
+
+// Offline rendering uses exactly the live preset resolver and sample slices.
+export async function offlineVoice(track: TrackControlState): ReturnType<typeof voiceOptions> {
+  const id = voiceId(track);
+  const preset = getWebSynthPresetById(id);
+  const sound = id ? sounds.get(id) : undefined;
+  if (!sound && !preset) throw Error('Web voice unavailable');
+  return voiceOptions(sound, preset ?? undefined);
+}
+
+async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset): Promise<Voice> {
+  const [module, options] = await Promise.all([load(ctx), voiceOptions(sound, synth)]);
   const node = new AudioWorkletNode(ctx, 'grimoire-sampler', {
     numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
-    processorOptions: { module, synth, drums: sound?.pack.category === 'drums', zones },
+    processorOptions: { module, ...options },
   });
   const voice = { node, gain: ctx.createGain(), pan: ctx.createStereoPanner() };
   node.connect(voice.gain).connect(voice.pan);
@@ -175,10 +190,12 @@ export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
 
 export class BrowserSamplers {
   private slots = new Map<SlotKey, Slot>();
+  readonly frozen = new BrowserFreezePlayback();
   private revision = 0;
 
   reset() {
     this.revision++;
+    this.frozen.reset();
     for (const slot of this.slots.values()) {
       slot.cancel?.();
       slot.signature = undefined;
@@ -187,6 +204,7 @@ export class BrowserSamplers {
   }
 
   prune(ctx: AudioContext | null, tracks: Map<string, TrackControlState>) {
+    this.frozen.prune(ctx, tracks);
     for (const [key, slot] of this.slots) {
       const track = key === clickId ? undefined : tracks.get(key);
       if (slot.ctx !== ctx || (key !== clickId && (!track || voiceId(track) !== slot.id))) {
@@ -228,9 +246,11 @@ export class BrowserSamplers {
   // frame, so loading a sample or compiling a dense clip cannot delay its peers.
   async prepare(ctx: AudioContext, tracks: Map<string, TrackControlState>,
     output: (id?: string) => AudioNode | null, bpm: number, barBeats: number,
-    clickStep: number, metronome: boolean, onError: () => void) {
+    clickStep: number, metronome: boolean, onError: () => void, scene?: SceneSnapshot) {
     if (!usesGrimoire()) return;
     const revision = ++this.revision;
+    const stems = await this.frozen.prepare(ctx, tracks, bpm, scene);
+    if (revision !== this.revision) return;
     const ready: {slot: Slot; signature: string}[] = [];
     const stage = async (key: SlotKey, id: string | undefined, plan: Plan) => {
       if (!id) throw Error('Track voice unavailable');
@@ -271,6 +291,7 @@ export class BrowserSamplers {
     };
     const jobs = [];
     for (const [key, track] of tracks) {
+      if (stems.has(key)) continue;
       if (!track.midiNotes?.length) {
         const slot = this.slots.get(key);
         if (slot) {
@@ -298,9 +319,17 @@ export class BrowserSamplers {
     }
     await Promise.all(jobs);
     if (revision !== this.revision) return;
+    for (const key of stems.keys()) {
+      const live = this.slots.get(key);
+      if (!live) continue;
+      this.slots.delete(key);
+      live.cancel?.();
+      if (live.voice) close(live.voice);
+    }
     this.mix(tracks);
     return (frame: number, beat: number, tempoOnly: boolean) => {
       if (revision !== this.revision) return;
+      this.frozen.launch(ctx, stems, tracks, output, frame, beat, bpm);
       for (const {slot, signature} of ready) {
         slot.signature = signature;
         slot.voice?.node.port.postMessage({type:'launch', revision, frame, beat, tempoOnly});
@@ -309,6 +338,7 @@ export class BrowserSamplers {
   }
 
   mix(tracks: Map<string, TrackControlState>) {
+    this.frozen.mix(tracks);
     if (!this.slots.size) return;
     const solo = Array.from(tracks.values()).some(t => t.solo);
     for (const [key, slot] of this.slots) {

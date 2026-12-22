@@ -1,0 +1,176 @@
+import {
+  lowerLiteral, planGeometry, type GeometryRun, type SceneCatalog,
+} from '@signalsandsorcery/arranger-contract';
+import type { ArrangementLevelsEvent } from '../../shared/types/arrangement-editor.types';
+import { dbToLinear, linearToDbFloored } from '../../shared/utils/db-linear';
+import type { BrowserAudioEngine } from './browserAudioEngine';
+import { renderTrackStem, stemInputs } from './browserFreezeRender';
+import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
+import type { BrowserProjectState } from './browserProjectPersistence';
+
+interface Layer {
+  track: BrowserPluginTrack;
+  runs: GeometryRun[];
+  buffer: AudioBuffer;
+}
+
+interface ActiveLayer {
+  level: GainNode;
+  volume: number;
+  tap: AnalyserNode;
+  meterKey: string;
+}
+
+export interface ArrangementPlayback {
+  position(): number;
+  levels(): ArrangementLevelsEvent;
+  mix(silent: ReadonlySet<string>): void;
+  stop(): void;
+}
+
+// Schedule each span once using the contract's absolute frame positions. The
+// browser loops a dry Grimoire render between those edges, even with a busy UI.
+function scheduleRun(
+  ctx: AudioContext, buffer: AudioBuffer, row: AudioNode, run: GeometryRun,
+  originFrame: number, fromFrame: number, sources: AudioScheduledSourceNode[],
+): void {
+  const { startFrame, endFrame, sourceOffsetFrames, loopFrames } = run;
+  if (startFrame === undefined || endFrame === undefined || sourceOffsetFrames === undefined ||
+      !loopFrames || buffer.length !== loopFrames) throw Error('Invalid arrangement stem timing.');
+  const begin = Math.max(startFrame, fromFrame);
+  if (begin >= endFrame) return;
+  const time = (frame: number): number => (originFrame + frame) / ctx.sampleRate;
+  const source = ctx.createBufferSource();
+  const amp = ctx.createGain();
+  source.buffer = buffer;
+  source.loop = true;
+  const gain = dbToLinear(run.gainDb) * (run.crescendo ?? 1);
+  amp.gain.value = gain;
+  // Retain the interpolated gain when seeking into an in-progress fade.
+  let previous: { frame: number; gain: number } | undefined;
+  for (const point of run.envelope ?? []) {
+    const frame = point.frame;
+    if (frame === undefined) continue;
+    if (frame > begin && previous && previous.frame <= begin) {
+      const ratio = (begin - previous.frame) / (frame - previous.frame);
+      amp.gain.setValueAtTime(gain * (previous.gain + ratio * (point.gain - previous.gain)), time(begin));
+    }
+    if (frame > begin) amp.gain.linearRampToValueAtTime(gain * point.gain, time(frame));
+    else amp.gain.value = gain * point.gain;
+    previous = { frame, gain: point.gain };
+  }
+  source.connect(amp).connect(row);
+  const offset = (sourceOffsetFrames + begin - startFrame) % loopFrames;
+  source.start(time(begin), offset / ctx.sampleRate);
+  sources.push(source);
+  source.stop(time(endFrame));
+}
+
+function tap(ctx: AudioContext): AnalyserNode {
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+  return analyser;
+}
+
+export async function playArrangement(
+  engine: BrowserAudioEngine, project: BrowserProjectState, catalog: SceneCatalog, bpm: number,
+  fromSeconds: number, signal: AbortSignal, ended: () => void,
+): Promise<ArrangementPlayback> {
+  if (!project.arrangement) throw Error('Start an arrangement first.');
+  const lowered = lowerLiteral(project.arrangement, catalog);
+  const ctx = engine.ensureContext();
+  if (!ctx || await engine.resume() !== 'running') throw Error('Audio is unavailable. Try Play again.');
+  signal.throwIfAborted();
+  const out = engine.arrangementOutput();
+  if (!out) throw Error('Master output unavailable.');
+  const sampleRate = ctx.sampleRate;
+  const geometry = planGeometry(lowered, catalog, { bpm, sampleRate });
+  const total = geometry.totalFrames;
+  if (!total) throw Error('Add a section to play the arrangement.');
+  if (geometry.renderedOnly.length) throw Error('This arrangement needs desktop treatment rendering.');
+  const store = getBrowserPluginStateStore();
+  const byId = new Map(store.listAllTracks().map(t => [t.id, t]));
+  const layers: Layer[] = [];
+  for (const layer of geometry.layers) {
+    const track = layer.trackId && byId.get(layer.trackId);
+    if (!track || track.sceneId !== layer.sceneId) throw Error('An arrangement track has changed.');
+    if (track.contentType !== 'midi') throw Error('This arrangement needs desktop audio track rendering.');
+    if (!stemInputs(track).midiNotes?.length) continue;
+    const buffer = await renderTrackStem(track, project.scenes[track.sceneId], bpm, sampleRate);
+    signal.throwIfAborted();
+    layers.push({ track, runs: layer.runs, buffer });
+  }
+  if (!layers.length) throw Error('Add notes to an arranged layer before playing.');
+
+  const bus = ctx.createGain();
+  const splitter = ctx.createChannelSplitter(2);
+  const left = tap(ctx), right = tap(ctx);
+  bus.connect(splitter);
+  splitter.connect(left, 0);
+  splitter.connect(right, 1);
+  const rows = new Map<string, ActiveLayer>();
+  const sources: AudioScheduledSourceNode[] = [];
+  const mix = (silent: ReadonlySet<string>): void => {
+    for (const [id, row] of rows) row.level.gain.value = silent.has(id) ? 0 : row.volume;
+  };
+  const stop = (): void => {
+    for (const source of sources) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    sources.length = 0;
+    bus.disconnect();
+    splitter.disconnect();
+    rows.clear();
+  };
+
+  const requested = Math.round(fromSeconds * sampleRate);
+  const from = requested >= total ? 0 : requested;
+  const origin = Math.ceil((ctx.currentTime + 0.05) * sampleRate) - from;
+  try {
+    for (const { track, runs, buffer } of layers) {
+      const level = ctx.createGain();
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = track.pan;
+      const meter = tap(ctx);
+      level.connect(pan).connect(meter).connect(bus);
+      rows.set(track.id, { level, volume: track.volume, tap: meter, meterKey: `${track.sceneId}|${track.id}` });
+      for (const run of runs) scheduleRun(ctx, buffer, level, run, origin, from, sources);
+    }
+    mix(new Set(lowered.silentStems));
+    // An audio-clock completion event includes trailing silence and never
+    // drives note timing or retriggers a layer.
+    const end = ctx.createConstantSource();
+    end.offset.value = 0;
+    end.connect(bus);
+    end.onended = ended;
+    end.start((origin + from) / sampleRate);
+    sources.push(end);
+    end.stop((origin + total) / sampleRate);
+    if (ctx.currentTime * sampleRate > origin + from) throw Error('Arrangement preparation ran late. Try Play again.');
+    bus.connect(out);
+  } catch (error) {
+    stop();
+    throw error;
+  }
+
+  const position = (): number =>
+    Math.max(from, Math.min(total, Math.round(ctx.currentTime * sampleRate) - origin)) / sampleRate;
+  const samples = new Float32Array(left.fftSize);
+  const peak = (node: AnalyserNode): number => {
+    node.getFloatTimeDomainData(samples);
+    let amplitude = 0;
+    for (const value of samples) amplitude = Math.max(amplitude, Math.abs(value));
+    return linearToDbFloored(amplitude);
+  };
+  const levels = (): ArrangementLevelsEvent => {
+    const tracks: ArrangementLevelsEvent['tracks'] = {};
+    for (const { tap: meter, meterKey } of rows.values()) {
+      const peakDb = peak(meter);
+      tracks[meterKey] = { peakDb, clipped: peakDb >= 0 };
+    }
+    return { master: { leftDb: peak(left), rightDb: peak(right) }, tracks, buses: {}, positionSeconds: position() };
+  };
+  return { position, levels, mix, stop };
+}

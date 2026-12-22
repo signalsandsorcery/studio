@@ -2,20 +2,24 @@
 
 Use a fresh test profile and synthetic projects. Run from `sas-app` against a local Studio build with a guest configuration and no account credentials. The workflow uses the default Web build. To reproduce production audio behavior stage the sampler-enabled build described in [the Web test guide](../e2e-web/WEB_VS_ELECTRON.md) and set `WEB_STUDIO_SAMPLER=1`.
 
-## Two test runs
+## Regression runs
 
-The regression run covers behavior we can already rely on. The strict run enables every authoring case, including unfinished Web features. A missing capability, empty reply or wrong readback fails that run. Keep the assertion when moving a passing case into the regression run.
+All four authoring suites run by default. A missing capability, empty reply or wrong readback fails the run. Run these in Chromium for a quick check or add Firefox and WebKit for cross-browser coverage. The drum and pitched-sample comparison also needs the sampler build and its packs.
 
 ```sh
+# Start the local guest server in a separate terminal after building the browser bundle.
+STUDIO_E2E_GUEST=1 node_modules/.bin/vite preview --config vite.browser.config.mts --host 127.0.0.1 --port 12865 --strictPort
+
+# Run the checks in another terminal.
 export WEB_LAB_URL=http://127.0.0.1:12865/studio/
 unset WEB_LAB_CLERK_TEST_TOKEN SAS_E2E_EMAIL SAS_E2E_PASSWORD PLAYWRIGHT_CHANNEL
 node_modules/.bin/playwright test -c playwright.web.config.ts --reporter=list \
   project-files edit-history-flow arranger-flow stem-freeze
-STUDIO_PARITY=1 node_modules/.bin/playwright test -c playwright.web.config.ts --browser=all --reporter=list \
+node_modules/.bin/playwright test -c playwright.web.config.ts --browser=all --reporter=list \
   project-files edit-history-flow arranger-flow stem-freeze
 ```
 
-The second command requires Playwright Chromium, Firefox and WebKit. For one local Chrome run use `PLAYWRIGHT_CHANNEL=chrome STUDIO_PARITY=1` and omit `--browser=all`. In the **Web Studio E2E** workflow choose **authoring_parity** for the manual cross-browser run. The normal build runs the regression subset in Chromium. A mobile viewport measures layout and interaction only.
+The second command requires Playwright Chromium, Firefox and WebKit. For one local Chrome run use `PLAYWRIGHT_CHANNEL=chrome` and omit `--browser=all`. In the **Web Studio E2E** workflow choose **authoring_parity** for the manual cross-browser run. The normal build runs the authoring suites in Chromium. A mobile viewport measures layout and interaction only.
 
 ## Where to put behavior
 

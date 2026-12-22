@@ -1,0 +1,342 @@
+/** Web adapter for the local pane's arrangement IPC contract. */
+import {
+  applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, seedDoc, validateDoc,
+  type ArrangementClipboard, type ArrangementDoc, type Op, type SceneCatalog,
+} from '@signalsandsorcery/arranger-contract';
+import type {
+  ArrangementClipboardChangedEvent, ArrangementDocChangedEvent, ArrangementEditResult,
+  ArrangementEngineStateEvent, ArrangementIpcReply, ArrangementLevelsEvent, ArrangementModeChangedEvent,
+  ArrangementPlaybackEventPayload, ArrangementPlayheadSample, ArrangementUndoState, ArrangementViewState,
+} from '../../shared/types/arrangement-editor.types';
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
+import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
+import { toErrorMessage } from '../../shared/utils/error-message';
+import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
+import { playArrangement, type ArrangementPlayback } from './browserArrangementPlayback';
+import type { BrowserAudioEngine } from './browserAudioEngine';
+import { getBrowserPluginStateStore } from './browserPluginState';
+import { loadProjectState, saveProjectState, type BrowserProjectState } from './browserProjectPersistence';
+
+type Reply<T> = ArrangementIpcReply<T>;
+type Failure = Extract<Reply<never>, { ok: false }>;
+type Entry = { before: ArrangementDoc; after: ArrangementDoc; label: string };
+interface Events {
+  'arrangement:mode-changed': ArrangementModeChangedEvent;
+  'arrangement:doc-changed': ArrangementDocChangedEvent;
+  'arrangement:clipboard-changed': ArrangementClipboardChangedEvent;
+  'arrangement:playback-event': ArrangementPlaybackEventPayload;
+  'engine:arrangementLevels': ArrangementLevelsEvent;
+  'engine:arrangementStateChanged': ArrangementEngineStateEvent;
+  'engine:arrangementEnded': Record<string, unknown>;
+  'engine:playbackOwnerChanged': Record<string, unknown>;
+}
+
+function fail(error: string, errorCode?: string): Failure {
+  return { ok: false, error, errorCode };
+}
+
+function ok<T>(data: T): Reply<T> {
+  return { ok: true, data };
+}
+
+function cancelled(): Failure {
+  // Match the native Play result. A Stop, edit, or switch won the race, so
+  // this should be a notice in the pane rather than a failed audio engine.
+  const message = 'Arrangement playback was cancelled before it started.';
+  return { ...fail(message, 'PLAY_CANCELLED'), userMessage: message };
+}
+
+function unavailable(feature: string) {
+  return async (): Promise<Failure & { success: false; unsupported: true }> =>
+    ({ ...fail(`${feature} is only available in the desktop app.`, 'UNSUPPORTED'), success: false, unsupported: true });
+}
+
+function catalogOf(project: BrowserProjectState): SceneCatalog {
+  const store = getBrowserPluginStateStore();
+  const scenes = Object.values(project.scenes).map((scene, index) => {
+    const meter = tryParseTimeSignature(scene.timeSignature);
+    return {
+      id: asSceneId(scene.id), name: scene.name || `Scene ${index + 1}`,
+      loopBars: clampSceneBars(scene.bars), meter: meter ? formatMeter(meter) : DEFAULT_TIME_SIGNATURE,
+    };
+  });
+  const tracks = scenes.flatMap(scene => store.listSceneTracks(scene.id).map(track => ({
+    id: asTrackId(track.id), homeSceneId: scene.id, name: track.name, panelId: track.pluginId, role: track.role,
+    altGroupId: track.altGroupId, altOrder: track.altGroupOrder,
+  })));
+  return { scenes, tracks };
+}
+
+export function copyArrangement(doc: ArrangementDoc, projectId: string): ArrangementDoc {
+  return { ...doc, projectId, id: asArrangementId(crypto.randomUUID()) };
+}
+
+class BrowserArrangement {
+  private readonly events = new EventTarget();
+  private readonly past: Entry[] = [];
+  private readonly future: Entry[] = [];
+  private clipboard: ArrangementClipboard | null = null;
+  private projectId: string | undefined;
+  private arrangeMode = false;
+  private player: ArrangementPlayback | null = null;
+  private pending?: AbortController;
+  private seconds = 0;
+  private streaming = false;
+  private meterTimer?: ReturnType<typeof setInterval>;
+
+  constructor(private readonly activeProject: () => string, private readonly engine: BrowserAudioEngine) {}
+
+  on<T>(channel: string, callback: (payload: T) => void): () => void {
+    const handle = (event: Event): void => {
+      if (event instanceof CustomEvent) callback(event.detail);
+    };
+    this.events.addEventListener(channel, handle);
+    return () => this.events.removeEventListener(channel, handle);
+  }
+
+  private emit<K extends keyof Events>(channel: K, detail: Events[K]): void {
+    this.events.dispatchEvent(new CustomEvent(channel, { detail }));
+  }
+
+  reset(): void {
+    this.halt(true);
+    this.projectId = undefined;
+    this.past.length = this.future.length = 0;
+    this.clipboard = null;
+    if (this.arrangeMode) this.mode(false);
+  }
+
+  private read(expected?: string): Reply<BrowserProjectState> {
+    const id = this.activeProject();
+    if (expected && expected !== id) return fail('The project is still switching.', 'PROJECT_MISMATCH');
+    if (id !== this.projectId) {
+      this.reset();
+      this.projectId = id;
+    }
+    const state = loadProjectState(id);
+    if (state.arrangement && (state.arrangement.projectId !== id || validateDoc(state.arrangement).length)) {
+      return fail('The saved arrangement is invalid for this project.', 'INVALID_ARRANGEMENT');
+    }
+    return ok(state);
+  }
+
+  private history(): ArrangementUndoState {
+    return {
+      canUndo: !!this.past.length, canRedo: !!this.future.length,
+      undoLabel: this.past.at(-1)?.label ?? null, redoLabel: this.future.at(-1)?.label ?? null,
+    };
+  }
+
+  async getView(expected?: string): Promise<Reply<ArrangementViewState>> {
+    const read = this.read(expected);
+    if (!read.ok) return read;
+    const state = read.data;
+    const doc = state.arrangement ?? null;
+    const engine = this.engine.getState();
+    return ok({
+      projectId: state.projectId, catalog: catalogOf(state), doc,
+      arrangements: doc ? [{
+        id: doc.id, name: doc.name, instanceCount: Object.keys(doc.instances).length, updatedAt: state.updatedAt,
+      }] : [],
+      selectedId: doc?.id ?? null, undo: this.history(), newLayers: [], buildProgress: null,
+      // The Web renderer prepares transient stems on Play. No desktop stem cache exists.
+      stems: {}, stemCounts: { total: 0, stale: 0, rendering: 0, busy: false, upToDate: false },
+      arrangeMode: this.arrangeMode, built: !!doc, playing: !!this.player,
+      owner: this.player ? 'arrangement' : engine.playing ? 'composition' : null,
+      positionSeconds: this.position(), bpm: safeEngineBpm(state.bpm, engine.bpm),
+      loopInstanceId: null, rowMuteLive: true,
+    });
+  }
+
+  private mode(arrangeMode: boolean): void {
+    this.arrangeMode = arrangeMode;
+    this.emit('arrangement:mode-changed', { arrangeMode, projectId: arrangeMode ? this.activeProject() : null });
+  }
+
+  async enterMode(expected?: string): Promise<Reply<ArrangementViewState>> {
+    const read = this.read(expected);
+    if (!read.ok) return read;
+    const state = read.data;
+    const projectId = state.projectId;
+    let doc = state.arrangement;
+    if (!doc) {
+      if (!Object.keys(state.scenes).length) return fail('Create a scene before starting an arrangement.');
+      try {
+        doc = seedDoc(catalogOf(state), null, { projectId, arrangementId: asArrangementId(crypto.randomUUID()) });
+      } catch (error) {
+        return fail(toErrorMessage(error));
+      }
+      const saved = saveProjectState({ ...state, arrangement: doc });
+      if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
+    }
+    this.engine.stop();
+    this.mode(true);
+    this.emit('arrangement:playback-event', { type: 'built', projectId, arrangementId: doc.id, planId: doc.id });
+    return this.getView(projectId);
+  }
+
+  async leaveMode(): Promise<Reply<ArrangementViewState>> {
+    this.halt(false);
+    this.mode(false);
+    return this.getView();
+  }
+
+  // A batch is one history entry. Nothing advances or reaches the pane until
+  // the whole document is durably accepted by the project store.
+  private edit(id: string, kind: 'edit' | 'undo' | 'redo', ops: Op[] = [], label = ''): Reply<ArrangementEditResult> {
+    const read = this.read();
+    if (!read.ok) return read;
+    const state = read.data;
+    const current = state.arrangement;
+    if (!current || current.id !== id) return fail('This project has no such arrangement.', 'NO_ARRANGEMENT');
+    const catalog = catalogOf(state);
+    let doc: ArrangementDoc;
+    let dropped: ArrangementEditResult['dropped'] = [];
+    if (kind === 'edit') {
+      if (!Array.isArray(ops) || ops.some(op => !op || op.op === 'create_arrangement' || op.op === 'delete_arrangement')) {
+        return fail('Invalid arrangement edit.');
+      }
+      const result = applyOps(current, ops, { catalog });
+      dropped = result.dropped.map(d => ({ op: d.op.op, reason: d.reason, detail: d.detail }));
+      if (!result.doc || !result.applied.length) return ok({ ok: false, doc: current, undo: this.history(), dropped });
+      doc = result.doc;
+    } else {
+      const entry = (kind === 'undo' ? this.past : this.future).at(-1);
+      if (!entry) return ok({ ok: false, doc: current, undo: this.history(), dropped });
+      const expected = kind === 'undo' ? entry.after : entry.before;
+      if (JSON.stringify(expected) !== JSON.stringify(current)) return fail('The arrangement changed. Reload before editing.');
+      doc = kind === 'undo' ? entry.before : entry.after;
+      label = entry.label;
+    }
+    const saved = saveProjectState({ ...state, arrangement: doc });
+    if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
+    if (kind === 'edit') {
+      this.past.push({ before: current, after: structuredClone(doc), label });
+      if (this.past.length > 50) this.past.shift();
+      this.future.length = 0;
+    } else if (kind === 'undo') this.future.push(this.past.pop()!);
+    else this.past.push(this.future.pop()!);
+
+    if (this.player && kind === 'edit' && ops.every(op => op.op === 'set_track_mute' || op.op === 'set_track_solo')) {
+      this.player.mix(new Set(lowerLiteral(doc, catalog).silentStems));
+    } else this.halt(false);
+    const undo = this.history();
+    this.emit('arrangement:doc-changed', {
+      projectId: state.projectId, arrangementId: id, source: kind, doc: structuredClone(doc), undo,
+    });
+    return ok({ ok: true, doc: structuredClone(doc), undo, dropped, label });
+  }
+
+  async applyOps(id: string, ops: Op[], label: string): Promise<Reply<ArrangementEditResult>> {
+    return this.edit(id, 'edit', ops, label);
+  }
+
+  async undo(id: string): Promise<Reply<ArrangementEditResult>> { return this.edit(id, 'undo'); }
+  async redo(id: string): Promise<Reply<ArrangementEditResult>> { return this.edit(id, 'redo'); }
+
+  private position(): number { return this.player?.position() ?? this.seconds; }
+  async getPosition(): Promise<Reply<ArrangementPlayheadSample>> {
+    return ok({ playing: !!this.player, positionSeconds: this.position() });
+  }
+
+  async play(fromSeconds?: number): Promise<Reply<true>> {
+    const read = this.read();
+    if (!read.ok) return read;
+    const state = read.data;
+    if (!state.arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+    const from = fromSeconds ?? this.position();
+    if (!Number.isFinite(from) || from < 0) return fail('Invalid arrangement position.');
+    this.halt(false);
+    this.engine.stop();
+    const request = this.pending = new AbortController();
+    try {
+      const bpm = safeEngineBpm(state.bpm, this.engine.getState().bpm);
+      const player = await playArrangement(this.engine, state, catalogOf(state), bpm, from, request.signal, () => {
+        if (this.player !== player) return;
+        this.halt(true);
+        this.emit('engine:arrangementEnded', {});
+      });
+      if (request.signal.aborted || this.activeProject() !== state.projectId) {
+        player.stop();
+        return cancelled();
+      }
+      this.player = player;
+      this.mode(true);
+      this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });
+      this.emit('engine:arrangementStateChanged', { property: 'playing', value: true });
+      this.updateMeters();
+      return ok(true);
+    } catch (error) {
+      return request.signal.aborted ? cancelled() : fail(toErrorMessage(error));
+    } finally {
+      if (this.pending === request) this.pending = undefined;
+    }
+  }
+
+  private halt(rewind: boolean): void {
+    this.pending?.abort();
+    this.pending = undefined;
+    this.seconds = rewind ? 0 : this.position();
+    if (!this.player) return;
+    this.player.stop();
+    this.player = null;
+    this.updateMeters();
+    this.emit('engine:arrangementStateChanged', { property: 'playing', value: false });
+    this.emit('engine:playbackOwnerChanged', { owner: null });
+  }
+
+  async stop(rewind = false): Promise<Reply<true>> {
+    this.halt(rewind);
+    return ok(true);
+  }
+
+  async seek(seconds: number): Promise<Reply<true>> {
+    if (!Number.isFinite(seconds) || seconds < 0) return fail('Invalid arrangement position.');
+    const state = this.read();
+    if (!state.ok) return state;
+    if (!state.data.arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+    if (this.player || this.pending) return this.play(seconds);
+    this.seconds = seconds;
+    return ok(true);
+  }
+
+  private updateMeters(): void {
+    clearInterval(this.meterTimer);
+    // UI telemetry only. The audio graph runs independently of this poll.
+    if (this.player && this.streaming) this.meterTimer = setInterval((): void => {
+      if (this.player) this.emit('engine:arrangementLevels', this.player.levels());
+    }, 60);
+  }
+
+  async setLevelStreaming(enabled: boolean): Promise<Reply<true>> {
+    this.streaming = enabled;
+    this.updateMeters();
+    return ok(true);
+  }
+
+  async clipboardGet(): Promise<Reply<ArrangementClipboard | null>> { return ok(structuredClone(this.clipboard)); }
+  async clipboardSet(clipboard: ArrangementClipboard | null): Promise<Reply<true>> {
+    this.clipboard = structuredClone(clipboard);
+    this.emit('arrangement:clipboard-changed', { projectId: this.activeProject(), source: 'editor', clipboard });
+    return ok(true);
+  }
+
+  undoRemote = unavailable('Undoing a remote edit');
+  renderStale = unavailable('Preparing stems separately from playback');
+  getPeaks = unavailable('The arrangement waveform');
+  setLoop = unavailable('Looping an arrangement section');
+  setLoopRange = unavailable('Setting a loop on the arrangement ruler');
+  acknowledgeNewLayer = unavailable('Reviewing new layers');
+  normalizeKickLevels = unavailable('Normalizing kick levels');
+  assignTakes = unavailable('Assigning takes');
+  setSceneGain = unavailable('Adjusting scene gain');
+  setSceneGainsBypassed = unavailable('Bypassing scene gain');
+  exportContext = unavailable('Arrangement export');
+  export = unavailable('Arrangement export');
+  exportCancel = unavailable('Arrangement export');
+  chooseExportFolder = unavailable('Arrangement export');
+}
+
+export function createBrowserArrangement(activeProject: () => string, engine: BrowserAudioEngine): BrowserArrangement {
+  return new BrowserArrangement(activeProject, engine);
+}

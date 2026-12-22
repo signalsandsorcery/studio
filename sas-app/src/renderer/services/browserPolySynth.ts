@@ -24,7 +24,7 @@ function clampFinite(value: number, min: number, max: number, fallback: number):
 }
 
 export function playWebSynthNote(opts: {
-  ctx: AudioContext | null;
+  ctx: BaseAudioContext | null;
   out: AudioNode | null;
   preset: WebSynthPreset;
   midiNote: number;

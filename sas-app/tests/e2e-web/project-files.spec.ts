@@ -2,8 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { fromBuffer, type Entry } from 'yauzl';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { buildSasplayZip } from '../../src/renderer/services/browserSasplayExport';
 import { launchStudio } from './helpers/studio-harness';
 import { projectCommand, expectProjectTitle } from '../flows/project-menu';
+import { arrangementView } from '../flows/arranger-flow';
 
 const plugin = '@signalsandsorcery/synth-generator';
 const notes = [
@@ -24,6 +26,7 @@ type Binding = {
 };
 type Host = { electronAPI: {
   binding: Binding;
+  arrangement: { enterMode(id: string): Promise<{ ok: boolean }> };
   pluginHost: { invoke(id: string, method: string, args: unknown[]): Promise<unknown> };
   projectBinding: { createScene(name: string): Promise<{ success: boolean; sceneId: string }> };
   engineState: { getState(): Promise<{ scenes: { id: string; name: string }[] }> };
@@ -172,6 +175,100 @@ test('a damaged archive cannot replace the active project or erase its MIDI', as
   await errors.assertClean();
 });
 
+const trialId = 'browser-import-trial';
+function trialArchive(track: string, pitch?: number): Buffer {
+  const zip = buildSasplayZip({
+    projectId: trialId, projectName: 'Trial', bpm: 96, activeSceneId: 'scene-1', scenes: [{ id: 'scene-1' }],
+    tracks: [{
+      id: track, pluginId: plugin, sceneId: 'scene-1', name: 'Replacement',
+      ...(pitch !== undefined ? { midiClip: { notes: [{ ...notes[0], pitch }] } } : {}),
+    }],
+  });
+  if (zip.blobUrl) URL.revokeObjectURL(zip.blobUrl);
+  return Buffer.from(zip.bytes);
+}
+
+test('a legacy archive with matching track IDs does not inherit MIDI from the active project', async ({ page }) => {
+  const { id, errors } = await start(page);
+  const track = await createClip(page);
+  expect(await importFile(page, trialArchive(track))).toMatchObject({ success: true });
+  await expectProjectTitle(page, 'Trial');
+  expect(await invoke(page, 'getTrackInfo', track)).toMatchObject({ name: 'Replacement' });
+  expect(await invoke(page, 'readMidiNotes', track)).toEqual({ notes: [] });
+  await page.reload();
+  await expectProjectTitle(page, 'Trial');
+  expect(await invoke(page, 'readMidiNotes', track)).toEqual({ notes: [] });
+  expect(await page.evaluate(projectId =>
+    (window as unknown as Host).electronAPI.binding.openProject(projectId), id)).toMatchObject({ success: true });
+  await expectProjectTitle(page, original);
+  expect(await invoke(page, 'readMidiNotes', track)).toEqual({ notes });
+  await errors.assertClean();
+});
+
+test('refused MIDI or storage writes preserve the original track and notes across reload', async ({ page }) => {
+  const { errors } = await start(page);
+  const track = await createClip(page);
+  const before = await binding(page);
+  // Valid ZIP, malformed MIDI. The colliding track and scene IDs must never
+  // let a refused import change the existing clip.
+  expect(await importFile(page, trialArchive(track, 128))).toMatchObject({ success: false, error: expect.stringMatching(/MIDI/) });
+  expect(await binding(page)).toEqual(before);
+  expect(await invoke(page, 'readMidiNotes', track)).toEqual({ notes });
+
+  await page.evaluate(id => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (this: Storage, key: string, value: string): void {
+      if (key.endsWith('sas_browser_project_state::' + id)) throw new DOMException('Disk full', 'QuotaExceededError');
+      write.call(this, key, value);
+    };
+  }, trialId);
+  expect(await importFile(page, trialArchive(track, 48))).toMatchObject({ success: false });
+  expect(await binding(page)).toEqual(before);
+  expect(await invoke(page, 'readMidiNotes', track)).toEqual({ notes });
+  await page.reload();
+  await expectProjectTitle(page, original);
+  expect(await invoke(page, 'getTrackInfo', track)).toMatchObject({ name: 'Opening melody' });
+  expect(await invoke(page, 'readMidiNotes', track)).toEqual({ notes });
+  await errors.assertClean();
+});
+
+test('Save As exports exact MIDI timing and an independent Arranger document that survive a clean reload', async ({ page, browser }) => {
+  const { id, errors } = await start(page);
+  const track = await createClip(page);
+  const midiClip = {
+    startTime: 0, endTime: 4, tempo: 120,
+    notes: [{ ...notes[0], channel: 2, slide: true }, notes[1]],
+  };
+  await invoke(page, 'writeMidiClip', track, midiClip);
+  const entered = await page.evaluate(projectId =>
+    (window as unknown as Host).electronAPI.arrangement.enterMode(projectId), id);
+  expect(entered.ok).toBe(true);
+  const source = (await arrangementView(page, id)).doc;
+  if (!source) throw Error('Expected an arrangement in the original project');
+  const bytes = await downloadCopy(page);
+  const copyId = (await binding(page)).boundProject.projectId;
+  const copy = (await arrangementView(page, copyId)).doc;
+  expect(copy).toMatchObject({ projectId: copyId, instances: source.instances, variants: source.variants });
+  expect(copy?.id).not.toBe(source.id);
+  const archive = await documents(bytes);
+  expect(archive['project.json']).toMatchObject({
+    tracks: [expect.objectContaining({ id: track, pluginId: plugin, midiClip })],
+    arrangement: copy,
+  });
+  const fresh = await browser.newContext({ serviceWorkers: 'block' });
+  try {
+    const other = await fresh.newPage();
+    const imported = await launchStudio(other, { e2eTestMode: true });
+    expect((await importFile(other, bytes)).success).toBe(true);
+    await other.reload();
+    await expectProjectTitle(other, renamed);
+    expect((await arrangementView(other, copyId)).doc).toEqual(copy);
+    expect(await invoke(other, 'getSceneData', 'scene-1', `track:${track}:midi`)).toEqual(midiClip);
+    await imported.assertClean();
+  } finally { await fresh.close(); }
+  await errors.assertClean();
+});
+
 test('narrow screen Save As preserves a duplicate display name without replacing its source', async ({ page }) => {
   const { errors, id } = await start(page);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -200,8 +297,6 @@ test('ordinary Save keeps a named clip and its notes across a full page reload',
 
 for (const target of ['archive', 'title', 'MIDI'] as const) {
   test('open a renamed download in a clean profile · ' + target, async ({ page, browser }) => {
-    test.skip(target !== 'archive' && process.env.STUDIO_PARITY !== '1',
-      'Check immediate header refresh and note recovery in the parity run');
     const { errors } = await start(page);
     const track = await createClip(page);
     const bytes = await downloadCopy(page);
@@ -232,6 +327,7 @@ for (const target of ['archive', 'title', 'MIDI'] as const) {
         await other.reload();
         await expectProjectTitle(other, renamed);
         expect(await invoke(other, 'getTrackInfo', track)).toMatchObject({ name: 'Opening melody' });
+        expect(await invoke(other, 'readMidiNotes', track)).toEqual({ notes });
       }
       await importedErrors.assertClean();
     } finally { await fresh.close(); }

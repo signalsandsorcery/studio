@@ -2,6 +2,9 @@
 // Emits a valid uncompressed (STORE, method 0) ZIP containing manifest.json + project.json.
 
 import { crc32 } from '../../shared/utils/crc32';
+import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
+import { readSasplayMidi } from './browserSasplayMidi';
 
 export interface SasplayExportInput {
   projectId: string;
@@ -14,6 +17,18 @@ export interface SasplayExportInput {
   activeSceneId?: string | null;
   scenes?: readonly Record<string, unknown>[];
   tracks?: readonly Record<string, unknown>[];
+  arrangement?: ArrangementDoc | null;
+}
+
+export function exportSasplayTrack(
+  track: BrowserPluginTrack,
+  store: BrowserPluginStateStore,
+): Record<string, unknown> {
+  const saved = store.get(track.pluginId, `track:${track.id}:midi`, track.sceneId);
+  if (saved == null) return { ...track };
+  const midiClip = readSasplayMidi(saved);
+  if (!midiClip) throw new Error(`Invalid MIDI in track ${track.name}`);
+  return { ...track, midiClip };
 }
 
 function writeU16(view: DataView, offset: number, val: number): void {
@@ -142,6 +157,7 @@ export function buildSasplayZip(input: SasplayExportInput): {
     activeSceneId: input.activeSceneId ?? null,
     scenes: input.scenes ?? [],
     tracks: input.tracks ?? [],
+    ...(input.arrangement ? { arrangement: { ...input.arrangement, projectId: input.projectId } } : {}),
     drumPattern: [...(input.drumPattern ?? [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])],
   };
   const bytes = buildStoreZip([

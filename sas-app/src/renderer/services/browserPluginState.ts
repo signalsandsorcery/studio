@@ -31,10 +31,34 @@ export interface BrowserPluginTrack {
   meta?: Record<string, unknown>;
 }
 
-interface PersistedPluginState {
+export interface PluginSnapshot {
   tracks: BrowserPluginTrack[];
   kv: Record<string, unknown>;
+}
+
+export interface RemovedTrack {
+  track: BrowserPluginTrack;
+  index: number;
+  entries: [string, unknown][];
+}
+
+interface PersistedPluginState extends PluginSnapshot {
+  projectId?: string;
   settings?: Record<string, Record<string, unknown>>;
+}
+
+const ACTIVE_PROJECT = browserStorageKey('sas-browser-active-project');
+const activeId = (): string => localStorage.getItem(ACTIVE_PROJECT) || 'browser-default';
+export const pluginSnapshotKey = (id: string): string => STORAGE_KEY + '::' + id;
+
+function readSnapshot(id: string): PluginSnapshot {
+  const value = localStorage.getItem(pluginSnapshotKey(id));
+  if (!value) return { tracks: [], kv: {} };
+  const parsed: PluginSnapshot = JSON.parse(value);
+  if (!Array.isArray(parsed?.tracks) || !parsed.kv || typeof parsed.kv !== 'object' || Array.isArray(parsed.kv)) {
+    throw new Error('Invalid saved project tracks');
+  }
+  return parsed;
 }
 
 export interface BrowserMetricEntry {
@@ -62,6 +86,9 @@ function readStorage(): PersistedPluginState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { tracks: [], kv: {}, settings: {} };
     const parsed = JSON.parse(raw) as Partial<PersistedPluginState>;
+    if (parsed.projectId && parsed.projectId !== activeId()) {
+      return { ...readSnapshot(activeId()), settings: parsed.settings };
+    }
     return {
       tracks: Array.isArray(parsed.tracks) ? parsed.tracks : [],
       kv: parsed.kv && typeof parsed.kv === 'object' ? parsed.kv : {},
@@ -73,12 +100,8 @@ function readStorage(): PersistedPluginState {
 }
 
 function writeStorage(state: PersistedPluginState): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore quota / private-browsing storage errors
-  }
+  if (typeof localStorage === 'undefined') return;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, projectId: activeId() }));
 }
 
 export class BrowserPluginStateStore {
@@ -97,20 +120,78 @@ export class BrowserPluginStateStore {
   }
 
   constructor() {
-    const initial = readStorage();
-    this.tracks = initial.tracks;
-    for (const [k, v] of Object.entries(initial.kv)) {
-      this.kv.set(k, v);
+    this.reload();
+  }
+
+  private reload(): void {
+    const saved = readStorage();
+    this.tracks = saved.tracks;
+    this.kv = new Map(Object.entries(saved.kv));
+    this.settings = saved.settings ?? {};
+  }
+
+  snapshot(): PluginSnapshot {
+    return JSON.parse(JSON.stringify({ tracks: this.tracks, kv: Object.fromEntries(this.kv) }));
+  }
+
+  replaceSnapshot(snapshot: PluginSnapshot): { success: boolean; error?: string } {
+    try {
+      writeStorage({ ...snapshot, settings: this.settings });
+    } catch (err) {
+      return { success: false, error: String(err) };
     }
-    this.settings = initial.settings ?? {};
+    this.tracks = snapshot.tracks;
+    this.kv = new Map(Object.entries(snapshot.kv));
+    this.progressByPlugin.clear();
+    this.statusByPlugin.clear();
+    return { success: true };
+  }
+
+  // The existing account-scoped key remains the active document for older hosts.
+  // Archive it under its own project ID before changing the active pointer.
+  checkpoint(projectId: string): void {
+    if (activeId() !== projectId) throw new Error('Project changed during save');
+    localStorage.setItem(pluginSnapshotKey(projectId), JSON.stringify(this.snapshot()));
+  }
+
+  openSnapshot(projectId: string): { success: boolean; error?: string } {
+    return this.replaceSnapshot(readSnapshot(projectId));
+  }
+
+  // A synchronous compensation boundary for multi-key browser storage operations.
+  // Restore the original bytes, including absent entries, before notifying the UI.
+  transition<T extends { success: boolean; error?: string }>(
+    keys: string[], apply: () => T,
+  ): T | { success: false; error: string } {
+    const original = new Map<string, string | null>();
+    try {
+      for (const key of [STORAGE_KEY, ACTIVE_PROJECT, ...keys]) original.set(key, localStorage.getItem(key));
+      const result = apply();
+      if (!result.success) throw new Error(result.error ?? 'Project switch failed');
+      return result;
+    } catch (err) {
+      let recoveryFailed = false;
+      for (const [key, value] of Array.from(original).reverse()) {
+        try {
+          if (localStorage.getItem(key) === value) continue;
+          if (value === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, value);
+        } catch {
+          recoveryFailed = true;
+        }
+      }
+      this.reload();
+      return { success: false, error: recoveryFailed ? 'Project storage recovery failed' : String(err) };
+    }
   }
 
   private persist(): void {
-    writeStorage({
-      tracks: this.tracks,
-      kv: Object.fromEntries(this.kv.entries()),
-      settings: this.settings,
-    });
+    try {
+      writeStorage({ tracks: this.tracks, kv: Object.fromEntries(this.kv), settings: this.settings });
+    } catch (err) {
+      this.reload();
+      throw err;
+    }
   }
 
   /** Clear all project tracks and scene-scoped plugin KV data (e.g. on New Project). */
@@ -132,7 +213,7 @@ export class BrowserPluginStateStore {
     return typeof activeSceneId === 'string' && activeSceneId.trim() ? activeSceneId.trim() : 'default';
   }
 
-  private kvKey(pluginId: string, sceneId: string, key: string): string {
+  kvKey(pluginId: string, sceneId: string, key: string): string {
     return `${pluginId}::${sceneId}::${key}`;
   }
 
@@ -170,6 +251,24 @@ export class BrowserPluginStateStore {
     this.tracks.push(track);
     this.persist();
     return { ...track };
+  }
+
+  captureTrack(pluginId: string, trackId: string, scene?: string | null): RemovedTrack | null {
+    const index = this.tracks.findIndex(t =>
+      t.id === trackId && t.pluginId === pluginId && (!scene || t.sceneId === scene));
+    if (index === -1) return null;
+    const track = this.tracks[index];
+    const prefix = this.kvKey(pluginId, track.sceneId, 'track:' + trackId + ':');
+    const entries = Array.from(this.kv).filter(([key]) => key.startsWith(prefix));
+    return JSON.parse(JSON.stringify({ track, index, entries }));
+  }
+
+  restoreTrack(removed: RemovedTrack): boolean {
+    if (this.tracks.some(t => t.id === removed.track.id)) return false;
+    const next = this.snapshot();
+    next.tracks.splice(removed.index, 0, removed.track);
+    for (const [k, v] of removed.entries) next.kv[k] = v;
+    return this.replaceSnapshot(next).success;
   }
 
   removeTrack(pluginId: string, trackId: string, activeSceneId?: string | null): { success: boolean; removed: boolean } {

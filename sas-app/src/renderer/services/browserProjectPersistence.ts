@@ -1,4 +1,5 @@
 import { browserStorageKey } from './browserClerkLoader';
+import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 // localStorage-backed persistence for browser-mode projectBinding & scene state.
 
 export interface StorageLike {
@@ -25,6 +26,7 @@ export interface BrowserSceneRecord {
 
 export interface BrowserProjectState {
   projectId: string;
+  arrangement?: ArrangementDoc;
   bpm?: number;
   beatsPerBar?: number;
   activeSceneId: string | null;
@@ -47,6 +49,7 @@ import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { sanitizeDisplayName } from '../../shared/utils/sanitize-text';
 
 const STATE_PREFIX = browserStorageKey('sas_browser_project_state::');
+export const projectStateKey = (id: string): string => STATE_PREFIX + id;
 const UNSAFE_SCENE_KEYS = UNSAFE_OBJECT_KEYS;
 const DEFAULT_SCENE_CHORDS = ['C:maj', 'A:min', 'F:maj', 'G:maj'] as const;
 
@@ -158,6 +161,7 @@ export function loadProjectState(
           : undefined,
       activeSceneId,
       scenes,
+      ...(parsed.arrangement?.projectId === projectId ? { arrangement: parsed.arrangement } : {}),
       updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
     };
   } catch {

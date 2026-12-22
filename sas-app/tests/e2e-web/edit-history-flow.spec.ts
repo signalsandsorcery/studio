@@ -18,9 +18,12 @@ async function workstation(page: Page) {
     binding: {
       newProject(options: { name: string }): Promise<{ success: boolean; projectId: string }>;
       openProject(id: string): Edit;
+      removeProject(id: string): Edit;
     };
     projectBinding: {
       getCurrentProject(): Promise<{ success: boolean; project: Project }>;
+      createScene(name: string): Promise<{ success: boolean; sceneId: string }>;
+      switchActiveScene(id: string): Promise<boolean>;
       saveTempo(bpm: number): Edit;
     };
     pluginHost: { invoke<T>(plugin: string, method: string, args: unknown[]): Promise<T> };
@@ -56,6 +59,16 @@ async function workstation(page: Page) {
     },
     async open(id: string) {
       expect(await host.evaluate((api, id) => api.binding.openProject(id), id)).toMatchObject({ success: true });
+    },
+    tryOpen: (id: string) => host.evaluate((api, id) => api.binding.openProject(id), id),
+    removeProject: (id: string) => host.evaluate((api, id) => api.binding.removeProject(id), id),
+    race: (first: string, second: string) => host.evaluate(async (api, [a, b]) =>
+      Promise.all([api.binding.openProject(a), api.binding.openProject(b)]), [first, second]),
+    async secondScene() {
+      const scene = await host.evaluate(api => api.projectBinding.createScene('Answer'));
+      expect(scene.success).toBe(true);
+      expect(await host.evaluate((api, id) => api.projectBinding.switchActiveScene(id), scene.sceneId)).toBe(true);
+      return scene.sceneId;
     },
     async add(name: string) {
       const track = await host.evaluate((api, { plugin, name }) =>
@@ -126,7 +139,106 @@ test('scene edits undo and branch without losing renamed tracks, then start a cl
 });
 
 test.describe('Electron edit history parity', () => {
-  test.skip(process.env.STUDIO_PARITY !== '1', 'Web lacks track history and project-scoped undo stacks');
+  test('choosing the active project again preserves its latest MIDI and undo history @web', async ({ page }) => {
+    const app = await workstation(page);
+    const a = await app.create('In progress');
+    const track = await app.add('Latest take');
+    const notes = [{ pitch: 42, startBeat: 0.25, durationBeats: 0.5, velocity: 90 }];
+    await app.write(track.id, notes);
+    await app.bars(a.scene, 8);
+    await app.open(a.id);
+    expect(await app.read()).toEqual({ ...a, bars: 8, tracks: [track] });
+    expect(await app.notes(track.id)).toEqual(notes);
+    expect(await app.step('undo')).toBe(true);
+    expect(await app.read()).toEqual({ ...a, tracks: [track] });
+  });
+
+  test('track undo restores the clip in place without rolling back a later sibling edit @web', async ({ page }) => {
+    const app = await workstation(page);
+    const a = await app.create('Overdub');
+    const first = await app.add('First');
+    const second = await app.add('Second');
+    const notes = [{ pitch: 36, startBeat: 0.75, durationBeats: 0.125, velocity: 104 }];
+    await app.write(first.id, notes);
+    await app.remove(first.id);
+    await app.write(second.id, [{ ...notes[0], pitch: 42 }]);
+    expect(await app.step('undo')).toBe(true);
+    expect(await app.read()).toEqual({ ...a, tracks: [first, second] });
+    expect(await app.notes(first.id)).toEqual(notes);
+    expect(await app.notes(second.id)).toEqual([{ ...notes[0], pitch: 42 }]);
+    expect(await app.step('redo')).toBe(true);
+    expect(await app.notes(first.id)).toEqual([]);
+    expect(await app.notes(second.id)).toEqual([{ ...notes[0], pitch: 42 }]);
+  });
+
+  test('reopen immediately announces the saved second scene and reads its own notes @web', async ({ page }) => {
+    const app = await workstation(page);
+    const first = await app.create('First song');
+    await app.add('Verse');
+    const saved = await app.secondScene();
+    const track = await app.add('Chorus');
+    const notes = [{ pitch: 38, startBeat: 1, durationBeats: 0.5, velocity: 81 }];
+    await app.write(track.id, notes);
+    await app.create('Another song');
+    const event = await page.evaluateHandle(() => {
+      const ids: string[] = [];
+      window.addEventListener('newProjectSceneData', e => ids.push((e as CustomEvent).detail.activeSceneId));
+      return ids;
+    });
+    await app.open(first.id);
+    expect(await event.jsonValue()).toEqual([saved]);
+    expect(await app.read()).toMatchObject({ id: first.id, scene: saved, tracks: [track] });
+    expect(await app.notes(track.id)).toEqual(notes);
+    await page.reload();
+    await page.waitForFunction(() => 'electronAPI' in window);
+    const restored = await workstation(page);
+    expect(await restored.read()).toMatchObject({ id: first.id, scene: saved, tracks: [track] });
+    expect(await restored.notes(track.id)).toEqual(notes);
+  });
+
+  test('the most recent open wins and deleting it restores the other project, not its tracks @web', async ({ page }) => {
+    const app = await workstation(page);
+    const a = await app.create('Song A');
+    const kick = await app.add('Kick');
+    const b = await app.create('Song B');
+    const hat = await app.add('Hat');
+    expect(await app.race(b.id, a.id)).toMatchObject([{ success: false }, { success: true }]);
+    expect(await app.read()).toEqual({ ...a, tracks: [kick] });
+    expect((await app.removeProject(a.id)).success).toBe(true);
+    expect(await app.read()).toEqual({ ...b, tracks: [hat] });
+    expect((await app.tryOpen(a.id)).success).toBe(false);
+    expect(await app.read()).toEqual({ ...b, tracks: [hat] });
+  });
+
+  test('a refused track-store write keeps the current project, history and MIDI available for retry @web', async ({ page }) => {
+    const app = await workstation(page);
+    const a = await app.create('Destination');
+    const original = await app.add('Original');
+    const b = await app.create('Source');
+    const track = await app.add('Live take');
+    const notes = [{ pitch: 42, startBeat: 0, durationBeats: 0.5, velocity: 101 }];
+    await app.write(track.id, notes);
+    await app.bars(b.scene, 8);
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value): void {
+        if (key.endsWith('sas-web-plugin-state-v1')) {
+          Storage.prototype.setItem = write;
+          throw new DOMException('Synthetic write failure', 'QuotaExceededError');
+        }
+        write.call(this, key, value);
+      };
+    });
+    expect((await app.tryOpen(a.id)).success).toBe(false);
+    expect(await app.read()).toEqual({ ...b, tracks: [track], bars: 8 });
+    expect(await app.notes(track.id)).toEqual(notes);
+    expect(await app.step('undo')).toBe(true);
+    await app.open(a.id);
+    expect(await app.read()).toEqual({ ...a, tracks: [original] });
+    await app.open(b.id);
+    expect(await app.read()).toEqual({ ...b, tracks: [track] });
+    expect(await app.notes(track.id)).toEqual(notes);
+  });
 
   test('reopening a project restores its own scene, track and MIDI clip @web', async ({ page }) => {
     const app = await workstation(page);

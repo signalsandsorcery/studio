@@ -9,6 +9,23 @@ const __dirname = dirname(__filename);
 export default defineConfig({
   plugins: [react(), {
     name: 'studio-browser-entry',
+    configurePreviewServer(server) {
+      if (process.env.STUDIO_E2E_GUEST !== '1') return;
+      // Vite preview has no gateway. Provide its guest bootstrap response
+      // here so the browser fixture can still fail on every HTTP error.
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== 'GET') return next();
+        // Chromium also asks the origin for an icon outside /studio/.
+        if (req.url === '/favicon.ico') {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        if (req.url !== '/s/_/config.json') return next();
+        res.setHeader('Content-Type', 'application/json');
+        res.end('{}');
+      });
+    },
     transformIndexHtml: {
       order: 'pre',
       handler: html => html.replace('/src/renderer/main.tsx', '/src/renderer/browserMain.ts'),

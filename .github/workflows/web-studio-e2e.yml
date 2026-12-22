@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       authoring_parity:
-        description: Run strict authoring requirements in Chromium, Firefox and WebKit
+        description: Also run the authoring suites in Firefox and WebKit
         type: boolean
         default: false
   push:
@@ -59,7 +59,7 @@ jobs:
           SAS_E2E_EMAIL: ${{ secrets.SAS_E2E_EMAIL }}
           SAS_E2E_PASSWORD: ${{ secrets.SAS_E2E_PASSWORD }}
         run: |
-          npx vite preview --config vite.browser.config.mts --host 127.0.0.1 --port 12865 --strictPort &
+          STUDIO_E2E_GUEST=1 npx vite preview --config vite.browser.config.mts --host 127.0.0.1 --port 12865 --strictPort &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           READY=0
@@ -79,7 +79,6 @@ jobs:
             BROWSER=chromium
             if [ "$AUTHORING_PARITY" = true ]; then
               BROWSER=all
-              export STUDIO_PARITY=1
             fi
             npx playwright test -c playwright.web.config.ts --browser="$BROWSER" --reporter=list \
               tests/e2e-web/project-files.spec.ts \
