@@ -21,6 +21,8 @@ export interface BrowserSceneRecord {
   timeSignature?: string;
   frozen?: boolean;
   anchorMix?: Record<string, unknown>;
+  /** Each panel's mix bus in this scene, by panel id. A panel without one has a neutral bus. */
+  panelBuses?: Record<string, BrowserPanelBus>;
   updatedAt: string;
 }
 
@@ -43,6 +45,7 @@ export interface PersistResult {
   chordProgressionCleared?: boolean;
 }
 
+import { toPanelBus, type BrowserPanelBus } from './browserMixer';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -476,6 +479,23 @@ export function setSceneTimeSignature(
         ? { chords: normalizeSceneChords(s.chords, s.bars ?? 4, nextTs) }
         : {}),
     }),
+    storage,
+  );
+}
+
+/** One panel's bus in one scene: the values given change, the others stay. */
+export function setPanelBus(
+  projectId: string,
+  sceneId: string,
+  pluginId: string,
+  change: Partial<BrowserPanelBus>,
+  storage?: StorageLike,
+): PersistResult {
+  if (!pluginId || UNSAFE_OBJECT_KEYS.has(pluginId)) return { success: false, error: 'invalid pluginId' };
+  return updateScene(
+    projectId,
+    sceneId,
+    (s) => ({ ...s, panelBuses: { ...s.panelBuses, [pluginId]: toPanelBus({ ...s.panelBuses?.[pluginId], ...change }) } }),
     storage,
   );
 }

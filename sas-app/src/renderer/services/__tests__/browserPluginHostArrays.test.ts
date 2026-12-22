@@ -85,23 +85,14 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
     }
   });
 
-  it('returns disengaged SDK-shaped PanelBus defaults (never null) to avoid usePanelBus retry warnings', async () => {
+  it('answers a neutral bus for a panel with no tracks, and refuses the bus controls Web does not have', async () => {
     const api = loadFreshShim();
-    const state = await api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'getPanelBusState', [
-      'scene-1',
-    ]);
+    const drums = '@signalsandsorcery/drum-generator';
+    const state = await api.pluginHost.invoke(drums, 'getPanelBusState', ['scene-1']);
     expect(state).toEqual({ engaged: false, volume: 0, muted: false, soloed: false, fx: [] });
-
-    const sidechain = await api.pluginHost.invoke(
-      '@signalsandsorcery/drum-generator',
-      'getPanelBusSidechain',
-      ['scene-1'],
-    );
-    expect(sidechain).toMatchObject({ engaged: false, amount: 0, presetId: 'classic', source: 'kicks' });
-
-    const motion = await api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'getPanelBusMotion', [
-      'scene-1',
-    ]);
-    expect(motion).toMatchObject({ engaged: false, amount: 0, target: 'filter', mode: 'lfo', patternQn: [] });
+    // Never an answer that looks like a working control.
+    for (const method of ['getPanelBusSidechain', 'setPanelBusSidechain', 'getPanelBusMotion', 'setPanelBusMotion', 'loadPanelBusFx']) {
+      expect(await api.pluginHost.invoke(drums, method, ['scene-1'])).toMatchObject({ success: false, unsupported: true });
+    }
   });
 });

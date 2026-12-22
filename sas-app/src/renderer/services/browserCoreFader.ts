@@ -84,6 +84,11 @@ function rampTo(param: AudioParam, target: number, now: number, ramp: number): v
   param.linearRampToValueAtTime(target, now + ramp);
 }
 
+/** Move one gain as the Core's fader moves: a straight ramp from the value playing now. */
+export function rampGain(ctx: BaseAudioContext, param: AudioParam, target: number): void {
+  rampTo(param, Math.fround(target), ctx.currentTime, faderRampSeconds(ctx.sampleRate));
+}
+
 function stepTo(param: AudioParam, target: number, now: number): void {
   param.cancelScheduledValues(now);
   param.setValueAtTime(target, now);

@@ -27,6 +27,11 @@ export class BrowserFreezePlayback {
     return this.playing.has(id);
   }
 
+  /** The stem's post-fader, pre-mute point, for its meter. */
+  tapOf(id: string): AudioNode | undefined {
+    return this.playing.get(id)?.fader.tap;
+  }
+
   prune(ctx: AudioContext | null, tracks: Tracks): void {
     for (const [id, stem] of this.playing) {
       if (stem.source.context !== ctx || !tracks.has(id)) this.stop(id, stem);

@@ -8,6 +8,7 @@
  * without having direct access to the engine or any Electron main-process APIs.
  */
 
+import { isBrowserShimActive } from './browserModeAuth';
 import type {
   PluginHost,
   CreateTrackOptions,
@@ -249,6 +250,13 @@ export class RendererPluginHost implements PluginHost {
   constructor(pluginId: string) {
     this.pluginId = pluginId;
     this._settings = new RendererSettingsStore(pluginId);
+    // Web has no bus ducking or motion yet and no pushed bus meter: without these methods a panel shows no such
+    // control, and polls the meter instead.
+    if (typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI)) {
+      for (const missing of ['getPanelBusSidechain', 'getPanelBusMotion', 'onPanelBusLevels']) {
+        Object.defineProperty(this, missing, { value: undefined });
+      }
+    }
   }
 
   /** Update the cached active scene ID (called by PluginAccordionSection when props change) */

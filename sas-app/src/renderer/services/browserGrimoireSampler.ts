@@ -221,6 +221,10 @@ export class BrowserSamplers {
   failedVoices(): readonly FailedVoice[] { return this.failed; }
 
   private slots = new Map<SlotKey, Slot>();
+  /** A track's post-fader, pre-mute point, for its meter: its stem's while frozen, else its voice's. */
+  tapOf(id: string): AudioNode | undefined {
+    return this.frozen.tapOf(id) ?? this.slots.get(id)?.voice?.fader.tap;
+  }
   readonly frozen = new BrowserFreezePlayback();
   private revision = 0;
 

@@ -204,14 +204,14 @@ describe('BrowserAudioEngine mobile/Safari unlock & node lifecycle', () => {
 
     await engine.play();
 
-    // Baseline gains: voiceBus, masterGain, masterOutTap (3) + per-voice gains
+    // Baseline gains: voiceBus, masterGain, masterOutTap, the panel's bus and the track's input (5) + per-voice gains
     expect(mock.createdOscs.length).toBeGreaterThanOrEqual(1);
     expect(mock.createdBuffers.length).toBeGreaterThanOrEqual(1);
     expect(mock.createdPanners.length).toBeGreaterThanOrEqual(1);
 
     // Natural onended on first oscillator disconnects its osc, gain, and panner
     const osc0 = mock.createdOscs[0];
-    const gainForOsc0 = mock.createdGains[3]; // after 3 bus/master gains
+    const gainForOsc0 = mock.createdGains[5]; // after the 5 baseline gains
     const pannerForOsc0 = mock.createdPanners[1]; // after masterPan
     osc0.onended?.();
     expect(osc0.disconnect).toHaveBeenCalledTimes(1);

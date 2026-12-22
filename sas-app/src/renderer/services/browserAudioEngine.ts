@@ -20,6 +20,7 @@ import {
   type RenderAnchor, type SceneSnapshot,
 } from './browserGrimoireControl';
 import { BrowserSamplers, type FailedVoice } from './browserGrimoireSampler';
+import { BrowserMixer, withBus } from './browserMixer';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
   getWebSynthPresetById,
@@ -56,6 +57,9 @@ export interface NormalizedMidiNote {
 export interface TrackControlState {
   volume: number;
   pan: number;
+  /** The track's own buttons. `muted` and `solo` are what the mix uses: these with the panel bus's added. */
+  ownMuted?: boolean;
+  ownSolo?: boolean;
   muted: boolean;
   solo: boolean;
   role?: string;
@@ -200,6 +204,7 @@ export class BrowserAudioEngine {
 
   private tracks = new Map<string, TrackControlState>();
   private samplers = new BrowserSamplers();
+  private mixer = new BrowserMixer();
   private transportVersion = 0;
   private chordProgression: string[] = [];
   private activeSources = new Map<ActiveAudioSource, ActiveAudioSource[]>();
@@ -275,6 +280,7 @@ export class BrowserAudioEngine {
         this.masterOutTap.connect(this.ctx.destination);
       }
 
+      this.mixer.attach(this.ctx, this.voiceBus);
       this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
     }
     return this.ctx;
@@ -512,6 +518,7 @@ export class BrowserAudioEngine {
         this.stop();
         tracks = [];
       }
+      this.mixer.setBuses(snapshot.activeSceneId ? snapshot.scenes[snapshot.activeSceneId]?.panelBuses : undefined);
     }
     this.tracks.clear();
     for (const t of tracks) {
@@ -528,17 +535,46 @@ export class BrowserAudioEngine {
       this.tracks.set(t.id, {
         volume: typeof t.volume === 'number' && Number.isFinite(t.volume) ? Math.min(2, Math.max(0, t.volume)) : 0.8,
         pan: typeof t.pan === 'number' && Number.isFinite(t.pan) ? Math.min(1, Math.max(-1, t.pan)) : 0,
-        muted: Boolean(t.muted),
-        solo: Boolean(t.soloed ?? t.solo),
+        muted: false,
+        solo: false,
+        ownMuted: Boolean(t.muted),
+        ownSolo: Boolean(t.soloed ?? t.solo),
         ...(typeof t.role === 'string' && t.role ? { role: t.role } : {}),
         ...(typeof t.pluginId === 'string' && t.pluginId ? { pluginId: t.pluginId } : {}),
         ...(t.meta && typeof t.meta.presetId === 'string' && t.meta.presetId ? { presetId: t.meta.presetId } : {}),
         ...(midiNotes.length > 0 ? { midiNotes, loopBeats } : {}),
       });
     }
+    this.applyBuses();
+    this.mixer.prune(this.tracks);
     this.samplers.prune(this.ctx, this.tracks);
     this.syncRevision++;
     if (this.playing && this.ctx) this.refreshTransport();
+  }
+
+  private applyBuses(): void {
+    for (const t of this.tracks.values()) {
+      const own = { pluginId: t.pluginId, ownMuted: t.ownMuted === true, ownSolo: t.ownSolo === true };
+      Object.assign(t, withBus(own, this.mixer.busState(t.pluginId)));
+    }
+  }
+
+  /** The active scene's panel buses, heard at once: no clip restarts. */
+  public setPanelBuses(buses: Record<string, unknown> | undefined): void {
+    this.mixer.setBuses(buses);
+    this.applyBuses();
+    this.samplers.mix(this.tracks);
+  }
+
+  /** One panel's track levels, for the strip meters. */
+  public getTrackLevels(pluginId: string): Array<{ trackId: string; peakDb: number; clipped: boolean }> {
+    return Array.from(this.tracks)
+      .filter(([, t]) => t.pluginId === pluginId)
+      .map(([id]) => this.mixer.trackLevel(id, this.samplers.tapOf(id)));
+  }
+
+  public getPanelBusLevels(pluginId: string): { leftDb: number; rightDb: number; clipped: boolean } {
+    return this.mixer.busLevels(pluginId);
   }
 
   private refreshTransport() {
@@ -861,14 +897,16 @@ export class BrowserAudioEngine {
 
   public setTrackMute(trackId: string, muted: boolean): { success: boolean } {
     const t = this.getOrCreateTrack(trackId);
-    t.muted = Boolean(muted);
+    t.ownMuted = Boolean(muted);
+    this.applyBuses();
     this.samplers.mix(this.tracks);
     return { success: true };
   }
 
   public setTrackSolo(trackId: string, solo: boolean): { success: boolean } {
     const t = this.getOrCreateTrack(trackId);
-    t.solo = Boolean(solo);
+    t.ownSolo = Boolean(solo);
+    this.applyBuses();
     this.samplers.mix(this.tracks);
     return { success: true };
   }
@@ -971,11 +1009,12 @@ export class BrowserAudioEngine {
 
   // Browser playback tests can meter individual voices before the master sum.
   // No analyser or extra audio node is created during normal playback.
-  private trackOutput(id: string, bus: GainNode | null): AudioNode | null {
+  private trackOutput(id: string, master: GainNode | null): AudioNode | null {
+    const bus = (master && this.mixer.trackInput(id, this.tracks.get(id)?.pluginId)) ?? master;
     if (!bus || typeof window === 'undefined') return bus;
     const probe = window as unknown as {
       __E2E_TEST_MODE__?: boolean;
-      __SAS_TEST_TRACK_METER__?: (id: string, bus: GainNode) => AudioNode;
+      __SAS_TEST_TRACK_METER__?: (id: string, bus: AudioNode) => AudioNode;
     };
     return probe.__E2E_TEST_MODE__ ? probe.__SAS_TEST_TRACK_METER__?.(id, bus) ?? bus : bus;
   }

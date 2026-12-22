@@ -49,6 +49,7 @@ import {
   saveSceneContractPrompt as persistSceneContractPrompt,
   saveSceneExtractionAudit as persistSceneExtractionAudit,
   saveSceneGenre as persistSceneGenre,
+  setPanelBus as persistPanelBus,
   setProjectBpm as persistProjectBpm,
   setSceneBars as persistSceneBars,
   setSceneName as persistSceneName,
@@ -61,6 +62,7 @@ import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserFreeze } from './browserFreeze';
+import { NEUTRAL_BUS, toPanelBus, type BrowserPanelBus } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
   DEFAULT_TIME_SIGNATURE,
@@ -70,7 +72,7 @@ import {
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
 import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
-import { unsupportedOnWeb } from './unsupportedOnWeb';
+import { unsupportedOnWeb, unsupportedOnWebResult } from './unsupportedOnWeb';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -791,6 +793,23 @@ function succeeded(result: unknown): boolean {
   return answer.success !== false && answer.ok !== false;
 }
 
+/** The panel bus calls Web answers. A panel's bus is its part of the scene: a level, a mute, a solo and a meter. */
+const BUS_CALLS: ReadonlySet<string> = new Set([
+  'getPanelBusState', 'getPanelBusLevels', 'setPanelBusVolume', 'setPanelBusMute', 'setPanelBusSolo', 'disengagePanelBus',
+]);
+/** The ones it does not have yet. They say so: a control that answers and does nothing is worse than none. */
+const UNSUPPORTED_BUS_CALLS: Readonly<Record<string, string>> = {
+  loadPanelBusFx: 'Bus effects', removePanelBusFx: 'Bus effects', setPanelBusFxEnabled: 'Bus effects',
+  movePanelBusFx: 'Bus effects', showPanelBusFxEditor: 'Bus effects',
+  getPanelBusSidechain: 'Bus ducking', setPanelBusSidechain: 'Bus ducking',
+  getPanelBusMotion: 'Bus motion', setPanelBusMotion: 'Bus motion',
+};
+/** One pull of a bus fader sends many values. Values closer together than this are one Undo step, as on Desktop. */
+const BUS_DRAG_MS = 1000;
+const BUS_LABELS: Readonly<Record<string, string>> = {
+  setPanelBusVolume: 'Change panel volume', setPanelBusMute: 'Mute panel', setPanelBusSolo: 'Solo panel',
+};
+
 /** A desktop-only tool, refused with the one Web refusal (./unsupportedOnWeb). */
 const unsupportedDesktopTool = unsupportedOnWeb('This desktop tool');
 
@@ -980,6 +999,50 @@ function createBrowserElectronAPI() {
     }
     if (sameSnap(before, after)) return;
     pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after), ...(named ? { step: named } : {}) });
+  };
+  let busDrag: { key: string; at: number; entry: UndoEntry } | null = null;
+  /** One panel bus call on Web. The bus is saved in its scene, so Save, a scene copy and Undo carry it. */
+  const panelBusCall = async (
+    pluginId: string, method: string, args: unknown[], activeSceneId: string | null,
+  ): Promise<unknown> => {
+    const sceneId = typeof args[0] === 'string' && args[0] ? args[0] : activeSceneId ?? '';
+    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
+    if (method === 'getPanelBusLevels') {
+      return loadBrowserProjectState(currentId()).activeSceneId === sceneId ? audioEngine.getPanelBusLevels(pluginId) : null;
+    }
+    if (method === 'getPanelBusState') {
+      const bus = toPanelBus(scene?.panelBuses?.[pluginId]);
+      const engaged = scene?.panelBuses?.[pluginId] !== undefined || plugins.listSceneTracks(sceneId).some((t) => t.pluginId === pluginId);
+      return { engaged, volume: bus.volumeDb, muted: bus.muted, soloed: bus.soloed, fx: [] };
+    }
+    let change: Partial<BrowserPanelBus>;
+    if (method === 'setPanelBusVolume') {
+      if (typeof args[1] !== 'number' || !Number.isFinite(args[1])) return { success: false, error: 'invalid volume' };
+      change = { volumeDb: args[1] };
+    } else if (method === 'disengagePanelBus') change = NEUTRAL_BUS;
+    else if (typeof args[1] !== 'boolean') return { success: false, error: 'invalid value' };
+    else change = method === 'setPanelBusMute' ? { muted: args[1] } : { soloed: args[1] };
+    return edit('scenes', () => {
+      const pid = currentId();
+      const before = cloneSnap(loadBrowserProjectState(pid));
+      const res = persistPanelBus(pid, sceneId, pluginId, change);
+      if (!res.success || !res.state) return res;
+      const key = JSON.stringify([pid, sceneId, pluginId]);
+      const last = undoStack.at(-1);
+      const dragging = method === 'setPanelBusVolume' && busDrag !== null && busDrag.key === key
+        && busDrag.entry === last && Date.now() - busDrag.at < BUS_DRAG_MS;
+      if (dragging && last && 'after' in last) {
+        last.after = cloneSnap(res.state);
+        redoStack.length = 0;
+        emitUndoChanged();
+      } else {
+        recordBrowserUndo(BUS_LABELS[method] ?? 'Reset panel bus', pid, before, res.state);
+      }
+      const entry = undoStack.at(-1);
+      busDrag = method === 'setPanelBusVolume' && entry ? { key, at: Date.now(), entry } : null;
+      if (res.state.activeSceneId === sceneId) audioEngine.setPanelBuses(res.state.scenes[sceneId]?.panelBuses);
+      return { success: true };
+    });
   };
   /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
   const setSceneLength = (sceneId: string, bars: number, undoStep?: string) => edit('scenes', () => {
@@ -2086,39 +2149,11 @@ function createBrowserElectronAPI() {
         if (method === 'getSamplePackInstalledVersion') return 'browser-web-1.0.0';
         if (method === 'getSamplePackInfo') return null;
         if (method === 'isSamplePackCurrent') return true;
-        if (method === 'getPanelBusState') {
-          return { engaged: false, volume: 0, muted: false, soloed: false, fx: [] };
+        if (method && pluginId && BUS_CALLS.has(method)) {
+          return panelBusCall(pluginId, method, args ?? [], activeSceneId ?? null);
         }
-        if (method === 'getPanelBusSidechain') {
-          return {
-            engaged: false,
-            amount: 0,
-            presetId: 'classic',
-            source: 'kicks',
-            length: 'preset',
-            kickTrackCount: 0,
-            kickOnsetCount: 0,
-          };
-        }
-        if (method === 'getPanelBusMotion') {
-          return {
-            engaged: false,
-            amount: 0,
-            target: 'filter',
-            mode: 'lfo',
-            filter: 'lp',
-            shape: 'sine',
-            rateQn: 1,
-            patternQn: [],
-            phase01: 0,
-            baseHz: 2000,
-            depthOct: 2,
-            resonance01: 0,
-            sweepFromHz: 200,
-            sweepToHz: 8000,
-            sweepCurve: 'exp',
-          };
-        }
+        if (method && UNSUPPORTED_BUS_CALLS[method]) return unsupportedOnWebResult(UNSUPPORTED_BUS_CALLS[method]);
+        if (method === 'getTrackLevels') return pluginId ? audioEngine.getTrackLevels(pluginId) : [];
         if (method === 'settings.getAll') return {};
         if (method === 'getPresetCategories') {
           return getWebSynthPresetCategories();
@@ -2166,7 +2201,6 @@ function createBrowserElectronAPI() {
           method === 'getAvailableFx' ||
           method === 'rescanAvailableFx' ||
           method === 'getTrackExternalFx' ||
-          method === 'getTrackLevels' ||
           method === 'getAudioInputDevices'
         ) {
           return [];
