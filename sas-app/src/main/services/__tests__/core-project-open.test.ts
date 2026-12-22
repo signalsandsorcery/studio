@@ -333,9 +333,27 @@ describe('openCoreProject: the order (core mode)', () => {
   });
 });
 
+describe('the extension in any ASCII case is a project (ruled 2026-12-22)', () => {
+  it.each(['X.SASPROJECT', 'X.SasProject'])('%s opens under the name it has: nothing is renamed, nothing appended', async (file) => {
+    const [picked, real] = pkg(file, 'u-x', 'X');
+    h = harness([
+      stop,
+      { method: 'project.open', params: { path: picked }, reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-x', 'X') },
+    ]);
+    const r = await openCoreProject({ kind: 'core', path: picked });
+    expect(r).toMatchObject({ success: true, kind: 'core', projectId: `core:${real}`, projectPath: real });
+    expect(path.basename(real)).toBe(file);
+    expect(getCurrentCoreProject()).toMatchObject({ path: real, uuid: 'u-x', name: 'X' });
+    expect(fs.readdirSync(path.dirname(picked)).filter((n) => n.startsWith('X.'))).toEqual([file]);
+    expect(h.engine.remaining()).toBe(0);
+  });
+});
+
 describe('B2: nothing closes until the checks pass', () => {
   it.each([
-    ['upper-case extension', 'Song.SASPROJECT', 'NOT_A_PACKAGE'],
+    ['another extension', 'Song.sasprojec', 'NOT_A_PACKAGE'],
+    ['the extension alone', '.SASPROJECT', 'NOT_A_PACKAGE'],
     ['missing folder', 'Gone.sasproject', 'PROJECT_NOT_FOUND'],
     ['folder with no manifest', 'Empty.sasproject', 'NOT_A_PACKAGE'],
   ])('%s: refused, nothing closed, nothing sent', async (_label, name, code) => {

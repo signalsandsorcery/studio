@@ -47,9 +47,24 @@ describe('resolveSaveAsTarget', () => {
     // The dialog asked about "/m/Song" (a plain file there); the project "/m/Song.sasproject" is another thing.
     const d = deps(['/m/Song', '/m/Song.sasproject'], false);
     expect(await resolveSaveAsTarget('/m/Song', d)).toEqual({ ok: false, cancelled: true });
-    // An extension in other letters is not the package extension: the app appends, so that name is not the final one.
-    const upper = deps(['/m/Song.SASPROJECT']);
-    expect(await resolveSaveAsTarget('/m/Song.SASPROJECT', upper)).toEqual({ ok: true, target: '/m/Song.SASPROJECT.sasproject', replace: false });
+    // A name that only looks like the extension is not it: the app appends, so that name is not the final one.
+    const near = deps(['/m/Song.sasprojec']);
+    expect(await resolveSaveAsTarget('/m/Song.sasprojec', near)).toEqual({ ok: true, target: '/m/Song.sasprojec.sasproject', replace: false });
+  });
+
+  it.each(['X.SASPROJECT', 'X.SasProject'])('the extension in any ASCII case is the extension: %s is never appended to and never renamed', async (file) => {
+    const full = `/m/${file}`;
+    // Save As onto a free name: the name as picked.
+    const free = deps([]);
+    expect(await resolveSaveAsTarget(full, free)).toEqual({ ok: true, target: full, replace: false });
+    // Replace: the OS dialog confirmed this exact name, so nobody is asked again and the target is that folder.
+    const there = deps([full]);
+    expect(await resolveSaveAsTarget(full, there)).toEqual({ ok: true, target: full, replace: true });
+    expect(there.asked).toEqual([]);
+    // The lower-case spelling beside it is another name: what is at one says nothing about the other.
+    const other = deps([`/m/X.sasproject`]);
+    expect(await resolveSaveAsTarget(full, other)).toEqual({ ok: true, target: full, replace: false });
+    expect(other.asked).toEqual([]);
   });
 
   it('awkward names are judged as written: spaces, dots, both Unicode normal forms', async () => {

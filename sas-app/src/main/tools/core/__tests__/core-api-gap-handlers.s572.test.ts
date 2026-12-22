@@ -230,6 +230,15 @@ describe('#233 item 10: save warnings reach API and MCP callers unchanged (D-499
       expect((plain.changes as Record<string, unknown>).replaced).toBeUndefined();
     }
     expect(mockSaveAs.mock.calls).toEqual([[target], [target]]);
+    // The extension in any ASCII case is the extension: nothing is appended, with or without replace.
+    for (const file of ['Song.SASPROJECT', 'Song.SasProject']) {
+      const cased = path.resolve('/m', file);
+      mockSaveAs.mockReset();
+      mockSaveAs.mockResolvedValue({ success: true, projectId: 'core:' + cased, filePath: cased, replaced: true });
+      expect(await run('project_save_as', { outputPath: cased })).toMatchObject({ success: true, changes: { filePath: cased } });
+      expect(await run('project_save_as', { outputPath: cased, replace: true })).toMatchObject({ success: true, changes: { filePath: cased, replaced: true } });
+      expect(mockSaveAs.mock.calls).toEqual([[cased], [cased, { replace: true }]]);
+    }
     // The command line's spelling (`-p replace=true`): the registry reads the text "true" as the boolean.
     mockSaveAs.mockReset();
     mockSaveAs.mockResolvedValue({ success: true, projectId: 'core:' + target, filePath: target });

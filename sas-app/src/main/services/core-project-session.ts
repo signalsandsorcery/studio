@@ -4,7 +4,7 @@
  * list.
  *
  * The open (doc 12 §2.2 "Open", core column), as reworked after mgmt's red team (B1, B2):
- *   1. CHECK FIRST, close nothing yet: the target package (case-exact `.sasproject`, not in a cloud-synced folder,
+ *   1. CHECK FIRST, close nothing yet: the target package (`.sasproject` in any ASCII case, not in a cloud-synced folder,
  *      a folder holding a readable manifest; for New, a free name).
  *   2. transport stop → close the outgoing core project (`project.close`, which always commits) → the same
  *      project-switch cleanup a legacy switch ran (`cleanupForProjectSwitch`: the arrangement released, editors
@@ -42,6 +42,7 @@ import * as path from 'path';
 import {
   coreProjectId,
   isSasprojectPath,
+  sasprojectFolderName,
   SASPROJECT_EXTENSION,
   type ProjectRef,
 } from '../../shared/types/project-ref';
@@ -632,7 +633,7 @@ export function cloudSyncedReason(packagePath: string, home: string): string | n
   return null;
 }
 
-/** The target of an open: a case-exact `.sasproject` folder with a readable manifest, not cloud-synced. */
+/** The target of an open: a `.sasproject` folder (the extension in any ASCII case) with a readable manifest, not cloud-synced. */
 export function preflightOpenTarget(packagePath: string, home: string): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   const cloud = cloudSyncedReason(packagePath, home);
@@ -2176,7 +2177,7 @@ function sharedNames(rows: readonly Pick<LibraryProjectRow, 'name'>[]): Readonly
  */
 export function listedCoreName(row: Pick<LibraryProjectRow, 'name' | 'path'>, shared: ReadonlySet<string>): string {
   if (!shared.has(row.name)) return row.name;
-  const folder = path.basename(row.path, `.${SASPROJECT_EXTENSION}`);
+  const folder = sasprojectFolderName(row.path);
   return folder === row.name ? row.name : `${row.name} (${folder})`;
 }
 
