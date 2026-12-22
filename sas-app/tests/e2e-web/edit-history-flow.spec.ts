@@ -7,8 +7,11 @@ import {
 // (../e2e-electron/edit-history.spec.ts). Only host-specific setup belongs here.
 
 test.beforeEach(async ({ page }) => {
-  // The sign-up window opens over the page after a while. Keep it away, as in ../e2e-web/scene-copy.spec.ts.
-  await page.addInitScript(() => { (window as unknown as { __E2E_TEST_MODE__: boolean }).__E2E_TEST_MODE__ = true; });
+  // The sign-up window opens over the page after a while and would take every click. Keep it away on the page
+  // that is already loaded (the page reads the mark each time it draws) and on any later load.
+  const mark = (): void => { (window as unknown as { __E2E_TEST_MODE__: boolean }).__E2E_TEST_MODE__ = true; };
+  await page.addInitScript(mark);
+  await page.evaluate(mark);
 });
 
 test('scene edits undo and branch without losing renamed tracks, then start a clean project @web', async ({ page }) => {

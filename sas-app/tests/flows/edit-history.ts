@@ -245,6 +245,59 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
     expect(await app.read()).toEqual({ ...a, tracks: [track] });
   },
 
+  // The musician's own controls, not the page API: the two buttons in the top bar must follow the history
+  // whichever door made the edit. A button that stays grey after an edit hides a step that exists.
+  'the Undo and Redo buttons follow the history: grey in a new project, lit by one edit, one click per step': async page => {
+    const app = await workstation(page);
+    const a = await app.create('Buttons');
+    const undo = page.locator('button[aria-label^="Undo ("]');
+    const redo = page.locator('button[aria-label^="Redo ("]');
+    await expect(undo, 'a new project has nothing to undo').toBeDisabled();
+    await expect(redo, 'a new project has nothing to redo').toBeDisabled();
+    await app.tempo(142);
+    await expect(undo, 'one edit lights Undo without a click anywhere else').toBeEnabled();
+    await expect(redo).toBeDisabled();
+    await undo.click();
+    await expect.poll(async () => (await app.read()).bpm, { message: 'the click undoes the tempo' }).toBe(a.bpm);
+    await expect(undo, 'the only step is undone').toBeDisabled();
+    await expect(redo, 'the undone step can be redone').toBeEnabled();
+    await redo.click();
+    await expect.poll(async () => (await app.read()).bpm, { message: 'the click redoes the tempo' }).toBe(142);
+    await expect(undo).toBeEnabled();
+    await expect(redo).toBeDisabled();
+  },
+
+  // One step per edit, as in any DAW (D-1013): a new track, its name and its notes are three steps, not one.
+  'adding a track, naming it and writing its notes are one undo step each, and redo replays them in order': async page => {
+    const app = await workstation(page);
+    const a = await app.create('Steps');
+    const lead = await app.add('Lead');
+    await app.rename(lead.id, 'Hook');
+    const notes = [{ pitch: 36, startBeat: 0, durationBeats: 1, velocity: 90 }];
+    await app.write(lead.id, notes);
+    const named = { ...a, tracks: [{ id: lead.id, name: 'Hook' }] };
+    expect(await app.read()).toEqual(named);
+    expect(await app.notes(lead.id)).toEqual(notes);
+    // Newest first: the notes, then the name, then the track itself.
+    expect(await app.step('undo')).toBe(true);
+    expect(await app.read()).toEqual(named);
+    expect(await app.notes(lead.id)).toEqual([]);
+    expect(await app.step('undo')).toBe(true);
+    expect(await app.read()).toEqual({ ...a, tracks: [lead] });
+    expect(await app.step('undo')).toBe(true);
+    expect(await app.read()).toEqual(a);
+    expect(await app.history()).toEqual({ undo: false, redo: true });
+    // Redo replays the three edits in the order they were made; the track comes back as itself.
+    expect(await app.step('redo')).toBe(true);
+    expect(await app.read()).toEqual({ ...a, tracks: [lead] });
+    expect(await app.step('redo')).toBe(true);
+    expect(await app.read()).toEqual(named);
+    expect(await app.notes(lead.id)).toEqual([]);
+    expect(await app.step('redo')).toBe(true);
+    expect(await app.notes(lead.id)).toEqual(notes);
+    expect(await app.history()).toEqual({ undo: true, redo: false });
+  },
+
   // Undo is linear, as in any DAW and as Desktop has it (D-1013): each edit is one step, newest first. Web used
   // to record only the delete, so one Undo brought the track back and left a later note write standing.
   'undo steps back one edit at a time: the later note write, then the deleted track returns in place with its notes': async page => {
