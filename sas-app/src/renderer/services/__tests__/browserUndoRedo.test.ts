@@ -189,12 +189,24 @@ describe('browserElectronApiShim Undo/Redo stack', () => {
     expect(await notes(added.id)).toBe(1);
   });
 
-  it('records no step for a rename that changes nothing', async () => {
-    const api = loadFreshShim();
-    const synth = '@signalsandsorcery/synth-generator';
-    const added = (await api.pluginHost.invoke(synth, 'addTrack', [{ name: 'Pad' }])) as { id: string };
-    await api.pluginHost.invoke(synth, 'setTrackName', [added.id, 'Pad']);
-    expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Add track' });
-    expect(await api.undo.canUndo()).toBe(false);
+  it('records no step for a rename that changes nothing, whenever it is written', async () => {
+    // Every write stamps the track with the time, so the clock must not decide whether an edit changed anything.
+    // Only Date is faked: the shim's own timers keep running.
+    jest.useFakeTimers({
+      now: new Date('2026-01-01T00:00:00.000Z'),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate',
+        'nextTick', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+    });
+    try {
+      const api = loadFreshShim();
+      const synth = '@signalsandsorcery/synth-generator';
+      const added = (await api.pluginHost.invoke(synth, 'addTrack', [{ name: 'Pad' }])) as { id: string };
+      jest.setSystemTime(new Date('2026-01-01T00:00:05.000Z'));
+      await api.pluginHost.invoke(synth, 'setTrackName', [added.id, 'Pad']);
+      expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Add track' });
+      expect(await api.undo.canUndo()).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

@@ -875,10 +875,15 @@ function createBrowserElectronAPI() {
    * Record one track edit as one step, like Desktop: adding a track, renaming one, writing its notes. `before` is the
    * capture taken before the edit (null for an add); nothing is recorded when the edit changed nothing.
    */
+  /** Two captures of one track hold the same state. Every write stamps `updatedAt`, so the stamp alone is no change. */
+  const sameTrackState = (a: RemovedTrack, b: RemovedTrack): boolean => {
+    const unstamped = (t: RemovedTrack): string => JSON.stringify({ ...t, track: { ...t.track, updatedAt: '' } });
+    return unstamped(a) === unstamped(b);
+  };
   const recordTrackStep = (label: string, pluginId: string, sceneId: string, id: string, before: RemovedTrack | null): void => {
     const after = plugins.captureTrack(pluginId, id, sceneId);
     if (!after && !before) return;
-    if (before && after && JSON.stringify(before) === JSON.stringify(after)) return;
+    if (before && after && sameTrackState(before, after)) return;
     pushUndo({ label, projectId: currentId(), track: { pluginId, sceneId, id, before, after } });
   };
   const hasEntry = (stack: UndoEntry[]): boolean => stack.at(-1)?.projectId === currentId();
