@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 
 type Scene = {
   id: string; length_bars: number; genre?: string | null; contract_prompt?: string | null;
-  chord_progression?: { key?: { tonic: string; mode: string } };
+  chord_progression?: { key?: { tonic: string; mode: string }; chords?: unknown[] } | null;
 };
 type Project = { id: string; tempo: number; active_scene_id: string; scenes: Scene[] };
 export type Studio = { electronAPI: {

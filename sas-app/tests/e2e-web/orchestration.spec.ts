@@ -1,5 +1,6 @@
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
-import { exerciseOrchestration } from '../flows/orchestration';
+import type { Page } from '@playwright/test';
+import { exerciseOrchestration, exerciseRefusedContract, type ContractHost } from '../flows/orchestration';
 import { openNewProject } from './helpers/page-host';
 
 type Web = { electronAPI: { projectBinding: {
@@ -7,6 +8,23 @@ type Web = { electronAPI: { projectBinding: {
   switchActiveScene(id: string): Promise<boolean>;
   saveTempo(bpm: number): Promise<{ success: boolean }>;
 } } };
+
+/** Web's seams are the page API's own calls. */
+const contractSeams = (page: Page): ContractHost => ({
+  stubContractGenerator: async reply => {
+    await page.evaluate(reply => {
+      const asked: unknown[] = [];
+      const seam = window as unknown as { contractAsked: unknown[]; electronAPI: { contractPrompt: { generate: unknown } } };
+      seam.contractAsked = asked;
+      seam.electronAPI.contractPrompt.generate = async (params: { sceneId?: string }) => { asked.push(params?.sceneId); return reply; };
+    }, reply);
+    return () => page.evaluate(() => (window as unknown as { contractAsked: unknown[] }).contractAsked);
+  },
+  refuseContractPrompt: error => page.evaluate(error => {
+    (window as unknown as { electronAPI: { projectBinding: { saveSceneContractPrompt: unknown } } })
+      .electronAPI.projectBinding.saveSceneContractPrompt = async () => ({ success: false, error });
+  }, error),
+});
 
 test('orchestration: a scene and a tempo set through the page API are shown, unannounced; Add Scene adds one @web', async ({ page }) => {
   await openNewProject(page, 'Scenes');
@@ -23,6 +41,12 @@ test('orchestration: a scene and a tempo set through the page API are shown, una
       expect(await page.evaluate(bpm => (window as unknown as Web).electronAPI.projectBinding.saveTempo(bpm), bpm))
         .toMatchObject({ success: true });
     },
+    ...contractSeams(page),
     announces: false,
   });
+});
+
+test('orchestration: a contract whose prompt the store refuses leaves the scene as it was, and says so once @web', async ({ page }) => {
+  await openNewProject(page, 'Refused contract');
+  await exerciseRefusedContract(page, contractSeams(page));
 });
