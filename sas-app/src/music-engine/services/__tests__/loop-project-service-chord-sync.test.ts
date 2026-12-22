@@ -95,6 +95,38 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
       if (boundary === 'save') expect(tracker).not.toHaveBeenCalled();
     });
 
+    it('keeps a save the store took when the same project is re-read meanwhile', async () => {
+      const { project, scene, save, update } = fixture();
+      let answer!: (v: unknown) => void;
+      save.mockReturnValue(new Promise(r => { answer = r; }));
+      const pending = service.updateChordProgression(['F:maj'], undefined, scene.id);
+      await Promise.resolve();
+      // What a re-read does 500 ms after any edit: the same project, new scene objects with the same ids.
+      const reread = { ...scene, chordProgression: { ...scene.chordProgression } };
+      project.scenes = [reread];
+      answer({ success: true });
+      await pending;
+      expect(reread.chordProgression.chords).toEqual(['F:maj']);
+      expect(update).toHaveBeenCalled();
+    });
+
+    it('still stops a late save when the scene is gone or another project took the place', async () => {
+      for (const change of ['removed', 'other project'] as const) {
+        const { project, scene, save, update } = fixture();
+        let answer!: (v: unknown) => void;
+        save.mockReturnValue(new Promise(r => { answer = r; }));
+        const pending = service.updateChordProgression(['F:maj'], undefined, scene.id);
+        await Promise.resolve();
+        const other = { ...scene, chordProgression: { ...scene.chordProgression, chords: ['A:min'] } };
+        if (change === 'removed') project.scenes = [{ ...other, id: 'another-scene' }];
+        else { project.id = 'another-project'; project.scenes = [other]; }
+        answer({ success: true });
+        await expect(pending).rejects.toThrow(/superseded/i);
+        expect(project.scenes[0].chordProgression.chords).toEqual(['A:min']);
+        expect(update).not.toHaveBeenCalled();
+      }
+    });
+
     it('does not fall back to a different scene when the explicit target was removed', async () => {
       const { project, save, auto } = fixture();
       const before = JSON.stringify(project);

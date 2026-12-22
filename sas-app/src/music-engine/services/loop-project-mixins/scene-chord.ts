@@ -10,8 +10,8 @@ import type { LoopProjectServiceCore } from '../loop-project-service';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GConstructor<T = object> = new (...args: any[]) => T;
 
-// Requests on separate workstations must not supersede each other.
-const pendingChordWrite = new WeakMap<Scene, object>();
+// Requests on separate workstations must not supersede each other: one table per service, by scene id.
+const pendingChordWrite = new WeakMap<object, Map<string, object>>();
 const pendingSceneSelection = new WeakMap<object, object>();
 export class SceneSelectionSupersededError extends Error {}
 
@@ -438,19 +438,28 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
       return;
     }
     const owner = this.currentProject;
+    const projectId = owner.id;
+    const sceneKey = sceneToUpdate.id;
     const operation = {};
     const opening = this.observedOpening;
-    const assertCurrent = (): void => {
-      if (this.observedOpening !== opening || this.currentProject !== owner || !owner.scenes.includes(sceneToUpdate) ||
-          pendingChordWrite.get(sceneToUpdate) !== operation || !ownsRequest()) {
+    const writes = pendingChordWrite.get(this) ?? new Map<string, object>();
+    pendingChordWrite.set(this, writes);
+    // A re-read of the same project (500 ms after any edit) builds new scene objects, so the scene is found again
+    // by its id. Only another opening, another project, a removed scene, a newer write for this scene or a lost
+    // selection supersedes this write: a re-read does not, or a save the store has taken would be thrown away.
+    const assertCurrent = (): Scene => {
+      const scene = owner.id === projectId ? owner.scenes.find(candidate => candidate.id === sceneKey) : undefined;
+      if (this.observedOpening !== opening || this.currentProject !== owner || !scene ||
+          writes.get(sceneKey) !== operation || !ownsRequest()) {
         throw new SceneSelectionSupersededError('Chord change superseded by another edit or opening.');
       }
+      return scene;
     };
     if (typeof window === 'undefined' || !window.electronAPI?.projectBinding?.saveSceneChordProgression) {
       throw new Error('Chord persistence is unavailable.');
     }
     if (!ownsRequest()) throw new SceneSelectionSupersededError('Chord change superseded.');
-    pendingChordWrite.set(sceneToUpdate, operation);
+    writes.set(sceneKey, operation);
     const next = {
       ...sceneToUpdate.chordProgression,
       chords: [...(chords ?? sceneToUpdate.chordProgression.chords)],
@@ -470,9 +479,9 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
         }),
       },
     });
-    assertCurrent();
+    const written = assertCurrent();
     if (saved?.success !== true) throw new Error(saved?.error || 'Chord change was not accepted.');
-    sceneToUpdate.chordProgression = next;
+    written.chordProgression = next;
 
     // Update project-level progression for backwards compatibility:
     // - Do NOT update if this is a deck-specific update (explicit sceneId passed)
@@ -490,8 +499,8 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
     }
 
     // Track and log chord progression change
-    const newChords = sceneToUpdate?.chordProgression.chords || chords || [];
-    const newKey = sceneToUpdate?.chordProgression.key || key || oldKey;
+    const newChords = written.chordProgression.chords || chords || [];
+    const newKey = written.chordProgression.key || key || oldKey;
     const chordChangeData = {
       oldProgression: oldChords.filter((c: string, i: number, arr: string[]) => i === 0 || c !== arr[i - 1]),
       newProgression: newChords.filter((c: string, i: number, arr: string[]) => i === 0 || c !== arr[i - 1]),
