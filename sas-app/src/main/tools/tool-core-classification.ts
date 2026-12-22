@@ -543,7 +543,7 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   // state (never the project's), which the core hosts through its plugin host in C++'s masterMonitor.* shapes; the tools
   // persist it to the app's electron-store as on the legacy engine.
   ...each(['master_monitor_inspect', 'master_monitor_set_fx'], ENGINE_SESSION),
-  // #683 item 13: the click is the engine's run state (this computer's preference, never the project's)
+  // The click is the engine's run state (this computer's preference, never the project's)
   ...each(['metronome_get', 'metronome_set'], ENGINE_SESSION),
   // S-533: the engine core's plugin host (its own state, served by the core; services/core-plugin-host.ts)
   ...each(['plugin_host_status', 'plugin_host_restart'], ENGINE_SESSION),

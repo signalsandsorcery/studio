@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { exerciseMetronome, type MetronomeHost } from '../flows/metronome';
 
 /*
- * The metronome's switch on Desktop (#683 item 13). The steps and assertions are the shared flow
+ * The metronome's switch on Desktop. The steps and assertions are the shared flow
  * (tests/flows/metronome.ts); this file is Desktop's adapter: the door is the agent tools `metronome_get` and
  * `metronome_set` through the renderer's real IPC, the same tools the button calls.
  *
