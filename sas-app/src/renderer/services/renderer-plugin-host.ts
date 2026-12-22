@@ -11,6 +11,7 @@
 import { isBrowserShimActive } from './browserModeAuth';
 import { asReadMidiResult } from './read-midi-result';
 import { hostSliderStep } from './slider-press';
+import { UNSUPPORTED_ON_WEB } from './unsupportedOnWeb';
 import type {
   PluginHost,
   CreateTrackOptions,
@@ -210,6 +211,8 @@ let anySoloShared: (() => Promise<boolean>) | null = null;
  * a failing panel or a retry loop must not stack them on top of the panel's own message.
  */
 const PLATFORM_TOAST_THROTTLE_MS = 30_000;
+/** A dragged fader calls many times: one message per drag, and a later press says it again. */
+const UNSUPPORTED_TOAST_THROTTLE_MS = 5_000;
 const platformToastShownAt = new Map<string, number>();
 
 /** Test seam: forget when each platform toast last showed. */
@@ -303,10 +306,18 @@ export class RendererPluginHost implements PluginHost {
   private handlePlatformError(error: unknown): void {
     if (!error || typeof error !== 'object') return;
 
-    const err = error as { code?: string; message?: string };
+    const err = error as { code?: string; message?: string; details?: { tellMusician?: unknown } };
     const code = err.code;
     const message = err.message || 'An error occurred';
 
+    if (code === UNSUPPORTED_ON_WEB) {
+      if (err.details?.tellMusician !== true) return;
+      const now = Date.now();
+      if (now - (platformToastShownAt.get(message) ?? -Infinity) < UNSUPPORTED_TOAST_THROTTLE_MS) return;
+      platformToastShownAt.set(message, now);
+      this.showToast('warning', 'Not in Web Studio', message);
+      return;
+    }
     if (code !== 'LLM_BUDGET_EXCEEDED' && code !== 'NOT_AUTHENTICATED' && code !== 'LLM_UNAVAILABLE') return;
     const now = Date.now();
     const shownAt = platformToastShownAt.get(code);
