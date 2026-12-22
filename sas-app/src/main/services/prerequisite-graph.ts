@@ -506,8 +506,8 @@ export function materializeStep(id: PrereqId, state: CurrentState): Prerequisite
           status: 'optional',
           description: 'A transition exists between two scenes',
           observed: 'transition list not collected',
-          cli: 'sas run list_transitions',
-          mcp: { tool: 'list_transitions', args: {} },
+          cli: 'sas run scene_get_all',
+          mcp: { tool: 'scene_get_all', args: {} },
         };
       }
       const selector = state.selectedTransitionId;
@@ -523,15 +523,15 @@ export function materializeStep(id: PrereqId, state: CurrentState): Prerequisite
               description: `Transition '${selector}'`,
               observed: `${match.fromName ?? match.fromSceneId} → ${match.toName ?? match.toSceneId}`,
               cli: '# already exists',
-              mcp: { tool: 'list_transitions', args: {} },
+              mcp: { tool: 'scene_get_all', args: {} },
             }
           : {
               id,
               status: 'missing',
               description: `Transition '${selector}'`,
               observed: `'${selector}' did not resolve`,
-              cli: 'sas run create_transition -p fromSceneId=<a> -p toSceneId=<b>',
-              mcp: { tool: 'create_transition', args: {} },
+              cli: 'sas run create_transition_scene -p fromScene=<a> -p toScene=<b>',
+              mcp: { tool: 'create_transition_scene', args: { fromScene: '<a>', toScene: '<b>' } },
             };
       }
       return list.length > 0
@@ -540,16 +540,16 @@ export function materializeStep(id: PrereqId, state: CurrentState): Prerequisite
             status: 'satisfied',
             description: 'A transition exists',
             observed: `${list.length} transition(s)`,
-            cli: 'sas run list_transitions',
-            mcp: { tool: 'list_transitions', args: {} },
+            cli: 'sas run scene_get_all',
+            mcp: { tool: 'scene_get_all', args: {} },
           }
         : {
             id,
             status: 'missing',
             description: 'A transition between two scenes',
             observed: 'no transitions in project',
-            cli: 'sas run create_transition -p fromSceneId=<a> -p toSceneId=<b>',
-            mcp: { tool: 'create_transition', args: {} },
+            cli: 'sas run create_transition_scene -p fromScene=<a> -p toScene=<b>',
+            mcp: { tool: 'create_transition_scene', args: { fromScene: '<a>', toScene: '<b>' } },
           };
     }
 
@@ -570,8 +570,8 @@ export function materializeStep(id: PrereqId, state: CurrentState): Prerequisite
             status: 'missing',
             description: 'No transition render in progress',
             observed: 'a transition render is currently running',
-            cli: 'sas jobs list --status running',
-            mcp: { tool: 'jobs_list', args: { status: 'running' } },
+            cli: 'sas run list_jobs -p status=running',
+            mcp: { tool: 'list_jobs', args: { status: 'running' } },
           }
         : {
             id,
@@ -813,8 +813,8 @@ export function materializeStep(id: PrereqId, state: CurrentState): Prerequisite
           status: 'optional',
           description: 'Sample library indexed',
           observed: 'index state not collected',
-          cli: 'sas sample sync',
-          mcp: { tool: 'sample_sync', args: {} },
+          cli: 'sas run library_sync',
+          mcp: { tool: 'library_sync', args: {} },
         };
       }
       return s === 'indexed'

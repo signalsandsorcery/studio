@@ -40,7 +40,7 @@ const KNOWN_TOOLS = new Set([
   'dsl_generate_midi',
   'dsl_track_delete',
   'scene_delete',
-  'create_transition',
+  'create_transition_scene',
   'set_scene_fx',
 ]);
 
@@ -213,7 +213,7 @@ describe('validatePlan — step-level checks', () => {
     expect(err).toBeDefined();
     expect(err!.message).toContain('sceneID');
     expect(err!.message).toContain('sceneId');
-    expect(err!.suggestedFix).toEqual({ tool: 'sas_help', args: { action: 'scene_create' } });
+    expect(err!.suggestedFix).toEqual({ tool: 'tool_search', args: { query: 'scene_create' } });
   });
 
   it('does NOT flag unknown_output_key when the referenced tool has no outputSchema', async () => {

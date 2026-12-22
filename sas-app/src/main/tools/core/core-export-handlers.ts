@@ -142,7 +142,7 @@ const exportAudio: Handler = async (params) => {
       reason: 'export_audio with no sceneName falls back to the active scene, but none is set.',
       fix: 'Either pass sceneName explicitly, or activate one of the project scenes first.',
       cli: 'sas scene list',
-      mcp: { tool: 'list_scenes', args: {} },
+      mcp: { tool: 'scene_get_all', args: {} },
     }),
   }));
   if (!s.ok) return s.fail;

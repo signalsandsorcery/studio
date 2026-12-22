@@ -47,7 +47,7 @@ const GOAL_RULES: readonly GoalRule[] = [
   // Transitions are their own thing — match before the per-instrument rules.
   {
     keywords: [/transition/i, /\bsegue\b/i, /crossfade/i],
-    tool: 'create_transition',
+    tool: 'create_transition_scene',
   },
   // Composing a whole scene
   {
