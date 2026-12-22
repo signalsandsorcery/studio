@@ -6,11 +6,13 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-jest.mock('../rust-release-contract', () => {
-  const { assertStagePath, regular } = jest.requireActual<Record<string, unknown>>('../rust-release-contract');
-  return { assertReleaseResources: jest.fn(), assertStagePath, regular };
-});
-jest.mock('../stage-stem-splitter-models', () => ({ assertDarwinStemModelStage: jest.fn() }));
+const mockContract = { assertReleaseResources: jest.fn() };
+const mockStems = { assertDarwinStemModelStage: jest.fn() };
+let mockPrivateFiles = true;
+jest.mock('../private-release-step', () => ({
+  privateReleaseStep: (name: string): unknown =>
+    !mockPrivateFiles ? null : name === 'rust-release-contract' ? mockContract : name === 'stage-stem-splitter-models' ? mockStems : null,
+}));
 jest.mock('../release-native-signing', () => ({ signNativeResources: jest.fn(), verifyPackaged: jest.fn() }));
 jest.mock('../fix-python-framework', () => ({ __esModule: true, default: jest.fn(async (): Promise<void> => undefined) }));
 jest.mock('../stage-linux-payload', () => ({
@@ -33,10 +35,8 @@ const beforePack = require('../release-before-pack') as Hook;
 const afterPack = require('../release-after-pack') as Hook;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const afterSign = require('../release-after-sign') as Hook;
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const contract = require('../rust-release-contract') as Mocked;
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const stems = require('../stage-stem-splitter-models') as Mocked;
+const contract = mockContract;
+const stems = mockStems;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const signing = require('../release-native-signing') as Mocked;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -49,7 +49,10 @@ const ARCH = { x64: 1, arm64: 3 };
 const linuxBuild = (productName: string): Record<string, unknown> => ({ electronPlatformName: 'linux', packager: { appInfo: { productName } } });
 
 describe('the pack hooks dispatch on the platform', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPrivateFiles = true;
+  });
 
   it('before-pack, Linux: the base-commit gate and the Linux stage, never the macOS stage', async () => {
     await beforePack(linuxBuild('signals-and-sorcery'));
@@ -111,6 +114,33 @@ describe('the pack hooks dispatch on the platform', () => {
     expect(signing.signNativeResources).toHaveBeenCalledWith(expect.any(String), '/out/mac-arm64/Signals & Sorcery.app/Contents/Resources');
     expect(linux.assertLinuxStage).not.toHaveBeenCalled();
     await expect(afterPack({ electronPlatformName: 'freebsd', arch: ARCH.x64, appOutDir: '/out' })).rejects.toThrow('macOS arm64');
+  });
+
+  it('macOS from the public source: one line says what was skipped, the notices are still checked, nothing is signed', async () => {
+    mockPrivateFiles = false;
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const fs = jest.requireActual('fs') as typeof import('fs');
+    const p = jest.requireActual('path') as typeof import('path');
+    const out = fs.mkdtempSync(p.join((jest.requireActual('os') as typeof import('os')).tmpdir(), 'mac-pack-'));
+    const context = { electronPlatformName: 'darwin', arch: ARCH.arm64, appOutDir: out };
+    const notices = p.join(out, 'Signals & Sorcery.app/Contents/Resources/notices');
+    try {
+      await beforePack(context);
+      const lines = log.mock.calls.map((c) => String(c[0]));
+      expect(lines[0]).toMatch(/skipped the release checks, the stem models and signing/);
+      const staged = fs.existsSync(p.resolve(__dirname, '../../resources/sas-core'));
+      expect(lines.some((l) => l.includes('the audio engine (resources/sas-core)'))).toBe(!staged);
+      await expect(afterPack(context)).rejects.toMatchObject({ code: 'ENOENT' });
+      fs.mkdirSync(notices, { recursive: true });
+      for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) fs.copyFileSync(p.resolve(__dirname, '../../..', name), p.join(notices, name));
+      await afterPack(context);
+      await afterSign(context);
+      expect(signing.signNativeResources).not.toHaveBeenCalled();
+      expect(signing.verifyPackaged).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+      fs.rmSync(out, { recursive: true, force: true });
+    }
   });
 
   it('before-pack, Windows: the base-commit gate and the Windows stage, never the macOS stage', async () => {

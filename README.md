@@ -48,6 +48,8 @@ node ./node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/plugins/sd
 
 These suites use synthetic fixtures to exercise preset recall across freeze, thaw and reopen, and to check stem model setup in the app and CLI. Run the focused suites for any other changes. [App contributor guide](sas-app/CONTRIBUTING.md)
 
+To package an unsigned macOS app from this source on Apple silicon, build first, then run `npx electron-builder --mac --arm64 --dir -c.mac.identity=null` in `sas-app`. The audio engine, ffmpeg, the synth presets and the stem splitter are not in this source; the packager names each one that is missing. An app packaged without the engine cannot start: it says so and closes.
+
 Installer builds, release and docs version checks, site publication and sample pack regeneration use their producer workspaces and exact inputs. Use the focused command above for a source checkout. The broad `npm test` suite and native Core integration require their producer inputs and fixtures.
 
 On Windows, native add-on builds need Python and the **Desktop development with C++** workload in Visual Studio or Visual Studio Build Tools. In PowerShell 7, use `npm.cmd` for the npm commands if PowerShell blocks the `npm.ps1` script. On Windows, keep the dependency install scripts enabled so Electron can rebuild native add-ons as needed. Use `npm run build` and `npm run test:source` for the compile and focused tests. This contributor checkout omits `dist:win` and `verify-resources`. The Windows producer workspace supplies those commands and the staged native payload they require.

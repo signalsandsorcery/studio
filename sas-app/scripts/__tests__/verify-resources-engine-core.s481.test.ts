@@ -161,24 +161,10 @@ describe('verify-resources: the engine core (S-481)', () => {
     expect(coreBinaryBuild(path.join(tmp, 'missing'))).toBeNull();
   });
 
-  describe('N1: the DMG gate is the Rust release contract (the old engine-core-ship-gate.js is deleted, P2)', () => {
-    it('the ship-gate script is gone; checkEngineCore still refuses a staged core without the word', () => {
-      expect(fs.existsSync(path.join(__dirname, '..', 'engine-core-ship-gate.js'))).toBe(false);
+  describe('a staged core', () => {
+    it('checkEngineCore refuses a staged core without the word', () => {
       fs.mkdirSync(path.join(tmp, 'sas-core', arch), { recursive: true });
       expect(checkEngineCore(false, tmp, {}).some((r) => r.status === 'FAIL' && r.message.includes('would ship'))).toBe(true);
-    });
-
-    it('the Rust release path replaces the legacy opt-in with readiness and integrity', () => {
-      const release = fs.readFileSync(path.join(__dirname, '..', 'release.js'), 'utf-8');
-      const body = release.slice(release.indexOf('async buildDMG()'));
-      const gateAt = body.indexOf('contract.assertReleaseResources(');
-      expect(gateAt).toBeGreaterThan(0);
-      expect(gateAt).toBeLessThan(body.indexOf("npm run dist:mac:dmg"));
-      expect(body.slice(gateAt, body.indexOf("npm run build:deps"))).toContain("contract.assertReleaseResources(APP_ROOT)");
-      expect(release).not.toContain("SAS_SHIP_ENGINE_CORE");
-      const dmg = fs.readFileSync(path.join(__dirname, '..', 'build-dmg-alt.sh'), 'utf-8');
-      expect(dmg.indexOf('node scripts/rust-release-contract.js || exit 1')).toBeGreaterThan(0);
-      expect(dmg.indexOf('node scripts/rust-release-contract.js')).toBeLessThan(dmg.indexOf('npx electron-builder'));
     });
 
     it('resources/sas-core/ is gitignored', () => {

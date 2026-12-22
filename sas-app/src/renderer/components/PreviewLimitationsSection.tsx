@@ -3,19 +3,40 @@
  * from the one list the release notes and the `app_preview_limitations` tool read
  * (src/shared/preview/preview-limitations.ts). Low-key on purpose: a collapsed Settings section.
  */
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   inAppPreviewLimitations,
   PREVIEW_PLATFORM,
   PROVENANCE_DISCLOSURE,
+  STEM_SEPARATION_NOT_INCLUDED,
   type PreviewLimitation,
 } from '../../shared/preview/preview-limitations';
 import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
+type Item = Omit<PreviewLimitation, 'decision'>;
+
+/** What only this copy of the app lacks: the tool knows, because it can look at the files. */
+function useMissingFromThisCopy(): Item[] {
+  const [items, setItems] = useState<Item[]>([]);
+  useEffect(() => {
+    let shown = true;
+    void window.electronAPI?.tools
+      ?.execute('app_preview_limitations', {})
+      .then((reply) => {
+        const listed: Array<{ id?: string }> = reply?.result?.changes?.items ?? [];
+        if (shown && listed.some((item) => item.id === STEM_SEPARATION_NOT_INCLUDED.id)) setItems([STEM_SEPARATION_NOT_INCLUDED]);
+      })
+      .catch(() => undefined); // the fixed list below still shows
+    return () => { shown = false; };
+  }, []);
+  return items;
+}
+
 export function PreviewLimitationsSection(): React.ReactElement {
+  const missing = useMissingFromThisCopy();
   const items = inAppPreviewLimitations();
-  const notYet = items.filter((item: PreviewLimitation): boolean => item.kind === 'not-yet');
+  const notYet: Item[] = [...items.filter((item: PreviewLimitation): boolean => item.kind === 'not-yet'), ...missing];
   const removed = items.filter((item: PreviewLimitation): boolean => item.kind === 'removed');
   return (
     <div className="space-y-3" data-testid="preview-limitations">
@@ -23,7 +44,7 @@ export function PreviewLimitationsSection(): React.ReactElement {
         Version <span data-testid="preview-version">{packageJson.version}</span> is a preview of {APP_DISPLAY_NAME} on its own new audio engine. These are not in it yet:
       </p>
       <ul className="space-y-2">
-        {notYet.map((item: PreviewLimitation) => (
+        {notYet.map((item: Item) => (
           <li key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
             <span className="font-semibold text-gray-100">{item.title}.</span> {item.text}
           </li>

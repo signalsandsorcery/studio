@@ -21,7 +21,8 @@ INPUTS: none.
 OUTPUTS: success → { changes: { version, platform, licence, provenance, releaseNotesFile, items: [{ id, kind ('not-yet' | 'removed' | 'known-issue'), title, text, inApp, tools, routedRefusals?, hostMethods? }] } }. A refusal that names changes.previewLimitation = <id> is the item with that id.`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
-    const report = previewLimitationsReport(packageAbout());
+    const { StemSplitterInstallerService } = await import('../services/stem-splitter-installer');
+    const report = previewLimitationsReport(packageAbout(), { stemSplitter: StemSplitterInstallerService.isIncluded() });
     const notYet = report.items.filter((item) => item.kind === 'not-yet').map((item) => item.title.toLowerCase());
     return {
       success: true,

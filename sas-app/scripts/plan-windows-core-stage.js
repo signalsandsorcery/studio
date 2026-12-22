@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { regular, sha256 } = require('./rust-release-contract');
+const { regular, sha256 } = require('./stage-files');
 
 const target = 'x86_64-pc-windows-msvc';
 const layout = { wireRevision: '4.0', childPageBytes: 16384, frameHeaderBytes: 24 };

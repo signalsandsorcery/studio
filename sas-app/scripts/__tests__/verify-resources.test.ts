@@ -498,19 +498,12 @@ describe('resource preflight platform selection', () => {
     }
   });
 
-  it('still applies the existing strict release validation on macOS', () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const contract = require('../rust-release-contract') as { assertReleaseResources: (root: string) => void };
-    const verify = jest.spyOn(contract, 'assertReleaseResources').mockImplementation(() => {
-      throw new Error('macOS readiness refused');
-    });
-    try {
-      expect(checkRustReleaseContract('darwin', 'arm64')).toEqual([{ status: 'FAIL', message: 'macOS readiness refused' }]);
-      expect(verify).toHaveBeenCalledTimes(1);
-    } finally {
-      verify.mockRestore();
-    }
+  it('on macOS a checkout without the release checks says that they were skipped, and does not fail', () => {
+    const [result] = checkRustReleaseContract('darwin', 'arm64');
+    expect(result.status).toBe('WARN');
+    expect(result.message).toMatch(/not part of the public source/);
   });
+
 });
 
 // ---------------------------------------------------------------------------

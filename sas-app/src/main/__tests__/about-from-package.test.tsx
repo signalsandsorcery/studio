@@ -17,6 +17,8 @@ import { PREVIEW_RELEASE_NOTES_FILE, renderPreviewReleaseNotes } from '../../sha
 
 const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8')) as { version: string; license: string };
 
+jest.mock('../services/stem-splitter-installer', () => ({ StemSplitterInstallerService: { isIncluded: (): boolean => true } }));
+
 describe('the app\u2019s word on its own version and licence', () => {
   it('is package.json\u2019s, in Settings and in the headless answer', async () => {
     expect(pkg.version).toMatch(/^\d+\.\d+\.\d+/);

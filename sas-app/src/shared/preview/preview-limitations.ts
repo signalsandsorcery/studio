@@ -288,6 +288,16 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
 ];
 
 /** The items the app shows (the release notes show all of them). */
+/** Added to the list only when this copy of the app has no stem splitter: a build from the public source has none. */
+export const STEM_SEPARATION_NOT_INCLUDED: Omit<PreviewLimitation, 'decision'> = {
+  id: 'stem-separation-not-included',
+  kind: 'not-yet',
+  title: 'Stem separation',
+  text: 'This copy of the app was built without the stem splitter, so it cannot split audio into stems. The downloads on signalsandsorcery.com include it.',
+  inApp: true,
+  tools: [],
+};
+
 export function inAppPreviewLimitations(): PreviewLimitation[] {
   return PREVIEW_LIMITATIONS.filter((item: PreviewLimitation): boolean => item.inApp);
 }
@@ -373,13 +383,16 @@ export interface PreviewLimitationsReport {
 }
 
 /** The headless answer. `about` is the package's own word on its version and licence (main: packageAbout()). */
-export function previewLimitationsReport(about: PackageAbout): PreviewLimitationsReport {
+export function previewLimitationsReport(about: PackageAbout, has: { stemSplitter: boolean } = { stemSplitter: true }): PreviewLimitationsReport {
   return {
     version: about.version,
     platform: PREVIEW_PLATFORM,
     licence: about.licence,
     provenance: PROVENANCE_DISCLOSURE,
     releaseNotesFile: PREVIEW_RELEASE_NOTES_FILE,
-    items: PREVIEW_LIMITATIONS.map(({ decision: _decision, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item })),
+    items: [
+      ...PREVIEW_LIMITATIONS.map(({ decision: _decision, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item })),
+      ...(has.stemSplitter ? [] : [{ ...STEM_SEPARATION_NOT_INCLUDED }]),
+    ],
   };
 }
