@@ -1,116 +1,51 @@
 /**
- * Unified Web Studio E2E spec: browser metronome toggle & localStorage reload persistence.
+ * The metronome's switch on Web. The steps and assertions are the shared flow (tests/flows/metronome.ts); this file
+ * is Web's adapter: the door is the page's audio API, the preference lives in the browser.
  */
-import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import {
-  assertMobileBounds,
-  assertNoErrorBoundary,
-  launchStudio,
-} from './helpers/studio-harness';
+import type { Page } from '@playwright/test';
+import { test } from '../e2e-electron/fixtures/web-fixture';
+import { exerciseMetronome, type MetronomeHost } from '../flows/metronome';
+import { assertMobileBounds, assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
 
 interface BrowserAudioMetronomeApi {
   isMetronomeEnabled?: () => boolean;
   setMetronomeEnabled?: (enabled: boolean) => { success: boolean; enabled: boolean };
-  toggleMetronome?: () => { success: boolean; enabled: boolean; persisted: boolean };
 }
+type Web = { __SAS_BROWSER_AUDIO__?: BrowserAudioMetronomeApi };
 
-test('web-metronome: default false, toggle persists across reload, and resets cleanly @web', async ({ page }) => {
-  const errors = await launchStudio(page, { e2eTestMode: true });
+/** The app installs its audio object after its own asynchronous start, later than `domcontentloaded`. */
+const audioReady = (page: Page) => page.waitForFunction(() => Boolean((window as unknown as Web).__SAS_BROWSER_AUDIO__?.isMetronomeEnabled));
 
-  const beforeReload = await page.evaluate(() => {
-    const audio = (window as unknown as { __SAS_BROWSER_AUDIO__?: BrowserAudioMetronomeApi })
-      .__SAS_BROWSER_AUDIO__;
-    if (!audio) return { supported: false };
-
-    const hasApi =
-      typeof audio.isMetronomeEnabled === 'function' &&
-      typeof audio.setMetronomeEnabled === 'function' &&
-      typeof audio.toggleMetronome === 'function';
-    if (!hasApi) return { supported: true, hasApi: false };
-
-    const initial = audio.isMetronomeEnabled!();
-    const toggled = audio.toggleMetronome!();
-    const afterToggle = audio.isMetronomeEnabled!();
-
-    return {
-      supported: true,
-      hasApi: true,
-      initial,
-      toggled,
-      afterToggle,
-    };
-  });
-
-  expect(beforeReload.supported).toBe(true);
-  expect(beforeReload.hasApi).toBe(true);
-  expect(beforeReload.initial).toBe(false);
-  expect(beforeReload.toggled).toEqual({ success: true, enabled: true, persisted: true });
-  expect(beforeReload.afterToggle).toBe(true);
-
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('body', { state: 'visible' });
-  // The app installs its audio object after its own asynchronous start, later than `domcontentloaded`.
-  await page.waitForFunction(() => Boolean(
-    (window as unknown as { __SAS_BROWSER_AUDIO__?: BrowserAudioMetronomeApi }).__SAS_BROWSER_AUDIO__?.isMetronomeEnabled,
-  ));
-
-  const afterReload = await page.evaluate(() => {
-    const audio = (window as unknown as { __SAS_BROWSER_AUDIO__?: BrowserAudioMetronomeApi })
-      .__SAS_BROWSER_AUDIO__;
-    if (!audio?.isMetronomeEnabled || !audio?.setMetronomeEnabled) {
-      return { ok: false };
-    }
-    const persistedEnabled = audio.isMetronomeEnabled();
-    const resetRes = audio.setMetronomeEnabled(false);
-    const afterReset = audio.isMetronomeEnabled();
-    return { ok: true, persistedEnabled, resetRes, afterReset };
-  });
-
-  expect(afterReload.ok).toBe(true);
-  expect(afterReload.persistedEnabled).toBe(true);
-  expect(afterReload.resetRes).toEqual({ success: true, enabled: false });
-  expect(afterReload.afterReset).toBe(false);
-
-  await assertNoErrorBoundary(page);
-  await errors.assertClean();
+const host = (page: Page): MetronomeHost => ({
+  toggle: () => page.getByTestId('web-metronome-toggle'),
+  supported: () => page.evaluate(() => {
+    const audio = (window as unknown as Web).__SAS_BROWSER_AUDIO__;
+    return typeof audio?.isMetronomeEnabled === 'function' && typeof audio?.setMetronomeEnabled === 'function';
+  }),
+  enabled: () => page.evaluate(() => (window as unknown as Web).__SAS_BROWSER_AUDIO__?.isMetronomeEnabled?.() === true),
+  set: async enabled => {
+    const reply = await page.evaluate(enabled => (window as unknown as Web).__SAS_BROWSER_AUDIO__?.setMetronomeEnabled?.(enabled), enabled);
+    return { ok: reply?.success === true && reply.enabled === enabled };
+  },
+  reload: async () => {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('body', { state: 'visible' });
+    await audioReady(page);
+  },
+  // Web's button reads the switch when it is drawn; a switch through the page API shows after a reload.
+  buttonFollowsDoor: false,
+  sizes: [{ width: 1440, height: 900 }, { width: 390, height: 844 }],
 });
 
-test('web-metronome-ui: web-metronome-toggle toggles aria-pressed, persists reload, and fits 1440x900 & 390x844 @web @mobile', async ({ page }) => {
+test('web-metronome: off by default, switched by the page API and by the button, kept across a reload, inside the window at 1440x900 and 390x844 @web @mobile', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const errors = await launchStudio(page, { e2eTestMode: true });
+  await audioReady(page);
 
-  const toggleBtn = page.getByTestId('web-metronome-toggle');
-  await expect(toggleBtn).toBeVisible();
-  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+  await exerciseMetronome(page, host(page));
 
-  const desktopBox = await toggleBtn.boundingBox();
-  expect(desktopBox).not.toBeNull();
-  expect(desktopBox!.x).toBeGreaterThanOrEqual(0);
-  expect(desktopBox!.x + desktopBox!.width).toBeLessThanOrEqual(1440);
-  await assertMobileBounds(page, { maxWidth: 1440 });
-
-  await toggleBtn.click();
-  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true');
-
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('body', { state: 'visible' });
-
-  const toggleAfterReload = page.getByTestId('web-metronome-toggle');
-  await expect(toggleAfterReload).toBeVisible();
-  await expect(toggleAfterReload).toHaveAttribute('aria-pressed', 'true');
-
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(toggleAfterReload).toBeVisible();
-
-  const mobileBox = await toggleAfterReload.boundingBox();
-  expect(mobileBox).not.toBeNull();
-  expect(mobileBox!.x).toBeGreaterThanOrEqual(0);
-  expect(mobileBox!.x + mobileBox!.width).toBeLessThanOrEqual(390);
+  // The flow ends at the small size: no button of the page is cut off there.
   await assertMobileBounds(page, { maxWidth: 390 });
-
-  await toggleAfterReload.click();
-  await expect(toggleAfterReload).toHaveAttribute('aria-pressed', 'false');
-
   await assertNoErrorBoundary(page);
   await errors.assertClean();
 });
