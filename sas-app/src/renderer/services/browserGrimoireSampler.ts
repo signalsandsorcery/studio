@@ -5,6 +5,7 @@ import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine
 import { grimoireModule, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
 import { BrowserFreezePlayback } from './browserFreezePlayback';
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
+import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 
 const base = '/studio/sampler/';
 const prefix = 'grimoire:';
@@ -84,7 +85,7 @@ function bytesFor(pack: WebSamplePackManifest) {
   return promise;
 }
 
-type Voice = { node: AudioWorkletNode; gain: GainNode; pan: StereoPannerNode };
+type Voice = { node: AudioWorkletNode; fader: CoreFader; mixed?: boolean };
 const clickId = Symbol('metronome');
 type SlotKey = string | typeof clickId;
 type Plan = {
@@ -127,8 +128,7 @@ const clickPatch: WebSynthPreset = {
 function close(v: Voice) {
   v.node.port.postMessage({ type: 'dispose' });
   v.node.disconnect();
-  v.gain.disconnect();
-  v.pan.disconnect();
+  disconnectCoreFader(v.fader);
   v.node.port.close();
 }
 
@@ -154,8 +154,8 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
     numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
     processorOptions: { module, ...options },
   });
-  const voice = { node, gain: ctx.createGain(), pan: ctx.createStereoPanner() };
-  node.connect(voice.gain).connect(voice.pan);
+  const voice: Voice = { node, fader: createCoreFader(ctx) };
+  node.connect(voice.fader.input);
   try {
     await new Promise<void>((resolve,reject) => {
       const timeout = setTimeout(() => reject(Error('Sampler startup timed out')), 5000);
@@ -179,7 +179,7 @@ export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
   const patch = getWebSynthPresetById(presetId) ?? resolveDefaultWebSynthPreset('synth');
   await ctx.resume();
   const voice = await createVoice(ctx, undefined, patch);
-  voice.pan.connect(ctx.destination);
+  voice.fader.output.connect(ctx.destination);
   const frame = Math.ceil((ctx.currentTime + 0.03) * ctx.sampleRate);
   voice.node.port.postMessage({type:'notes', notes:[{
     id:1, key:patch.category === 'bass' ? 40 : 64, velocity:0.8, frame,
@@ -266,8 +266,8 @@ export class BrowserSamplers {
     if (this.slots.get(key) !== slot || !slot.voice) return;
     const out = bus();
     if (out !== slot.output) {
-      if (slot.output) slot.voice.pan.disconnect();
-      if (out) slot.voice.pan.connect(out);
+      if (slot.output) slot.voice.fader.output.disconnect();
+      if (out) slot.voice.fader.output.connect(out);
       slot.output = out;
     }
     return slot;
@@ -394,8 +394,9 @@ export class BrowserSamplers {
       const t = tracks.get(key);
       const silent = !t || t.muted || (solo && !t.solo);
       // Muting gates output. It must never rewind or discard a running clip.
-      slot.voice.gain.gain.value = silent ? 0 : t.volume;
-      slot.voice.pan.pan.value = t?.pan ?? 0;
+      // The Core fader rule (browserCoreFader): balance pan, 50 ms ramps, mute and solo as a step.
+      setCoreFader(slot.ctx, slot.voice.fader, t?.volume ?? 0, t?.pan, !silent, !slot.voice.mixed);
+      slot.voice.mixed = true;
     }
   }
 }

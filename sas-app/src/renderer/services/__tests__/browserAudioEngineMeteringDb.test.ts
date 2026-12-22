@@ -1,6 +1,7 @@
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
 import { BrowserAudioEngine } from '../browserAudioEngine';
 import { dbToLinear, linearToDbFloored } from '../../../shared/utils/db-linear';
+import { coefficients, CoreBallistics } from '../browserCoreMeter';
 
 function createMeterMockCtx(sampleValueRef: { left: number; right: number }) {
   const ctx = {
@@ -107,11 +108,19 @@ describe('BrowserAudioEngine metering dB output (shared db-linear.ts)', () => {
 
   it('reports ~0 dB at unity (1.0) and ~-6.02 dB at half amplitude (0.5)', async () => {
     const samples = { left: 1.0, right: 0.5 };
-    const engine = new BrowserAudioEngine(() => createMeterMockCtx(samples));
+    const ref: { ctx?: { currentTime: number } } = {};
+    const engine = new BrowserAudioEngine(() => {
+      const c = createMeterMockCtx(samples);
+      ref.ctx = c as unknown as { currentTime: number };
+      return c;
+    });
     engines.push(engine);
 
     engine.syncTracks([]);
     await engine.play();
+    engine.getLevels();
+    // Core's RMS is smoothed over 300 ms: after 6 s of steady signal it has settled (e^-20).
+    ref.ctx!.currentTime += 6;
     const levels = engine.getLevels();
 
     expect(levels.active).toBe(true);
@@ -121,4 +130,30 @@ describe('BrowserAudioEngine metering dB output (shared db-linear.ts)', () => {
     expect(levels.rightDb).toBeCloseTo(-6.02, 1);
     expect(dbToLinear(levels.rightDb)).toBeCloseTo(0.5, 4);
   });
+
+  it('moves like the Core meter, by audio time, not by how often the UI reads (#682 item 04)', async () => {
+    const samples = { left: 1.0, right: 1.0 };
+    const ref: { ctx?: { currentTime: number } } = {};
+    const engine = new BrowserAudioEngine(() => {
+      const c = createMeterMockCtx(samples);
+      ref.ctx = c as unknown as { currentTime: number };
+      return c;
+    });
+    engines.push(engine);
+    engine.syncTracks([]);
+    await engine.play();
+    expect(engine.getLevels().peakLeft).toBe(1);
+    samples.left = 0;
+    samples.right = 0;
+    // 0.5 s later the peak has fallen 10 dB at 20 dB/s, read once or ten times.
+    for (let i = 0; i < 10; i++) {
+      ref.ctx!.currentTime += 0.05;
+      engine.getLevels();
+    }
+    expect(linearToDbFloored(engine.getLevels().peakLeft, -96)).toBeCloseTo(-10, 3);
+    // The RMS of a first read is one 256-frame block smoothed over 300 ms, as Core's first block would be.
+    const m = new CoreBallistics(1);
+    expect(m.process([1], [1], coefficients(48000, 256)).rms[0]).toBeCloseTo(Math.sqrt(1 - Math.exp(-256 / 14400)), 6);
+  });
 });
+

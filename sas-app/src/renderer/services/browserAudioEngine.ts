@@ -29,6 +29,7 @@ import {
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampMidiPitch, normalizeMidiVelocityUnit } from '../../shared/utils/midi-clamp';
 import { linearToDbFloored } from '../../shared/utils/db-linear';
+import { CoreBallistics, coefficients } from './browserCoreMeter';
 import { isTempoInRange } from '../../shared/constants/tempo-range';
 
 export interface BrowserMidiNoteInput {
@@ -183,7 +184,8 @@ export class BrowserAudioEngine {
   private playing = false;
   private muted = false;
   private metronomeEnabled = readMetronomePreference();
-  private masterVolume = 0.85;
+  // Core's master is 0 dB (#682 item 05). The limiter after it is a separate question.
+  private masterVolume = 1;
   private masterPanValue = 0;
   private bpm = 120;
   private beatsPerBar = 4;
@@ -193,6 +195,9 @@ export class BrowserAudioEngine {
   private timerId: ReturnType<typeof setInterval> | null = null;
   private lastPeakL = 0;
   private lastPeakR = 0;
+  // Core's meter motion (cantrips ballistics), advanced by audio-clock time between reads.
+  private readonly meter = new CoreBallistics(2);
+  private lastMeterTime: number | null = null;
 
   private tracks = new Map<string, TrackControlState>();
   private samplers = new BrowserSamplers();
@@ -683,6 +688,8 @@ export class BrowserAudioEngine {
     this.currentStep = 0;
     this.lastPeakL = 0;
     this.lastPeakR = 0;
+    this.meter.reset();
+    this.lastMeterTime = null;
     this.emitState();
     return { success: true };
   }
@@ -788,6 +795,8 @@ export class BrowserAudioEngine {
     if (muted) {
       this.lastPeakL = 0;
       this.lastPeakR = 0;
+      this.meter.reset();
+      this.lastMeterTime = null;
     }
     return { success: true, muted: this.muted };
   }
@@ -1337,10 +1346,19 @@ export class BrowserAudioEngine {
       if (aL > peakL) peakL = aL;
       if (aR > peakR) peakR = aR;
     }
-    const rmsL = Math.sqrt(sumL / this.bufL.length);
-    const rmsR = Math.sqrt(sumR / this.bufR.length);
-    this.lastPeakL = Math.max(peakL, this.lastPeakL * 0.9);
-    this.lastPeakR = Math.max(peakR, this.lastPeakR * 0.9);
+    // The block is the audio time since the last read (the analyser window on the first read), so the motion
+    // follows the audio clock, not the UI's polling rate.
+    const now = this.ctx?.currentTime ?? 0;
+    const rate = this.ctx?.sampleRate ?? 48000;
+    const frames = this.lastMeterTime == null
+      ? this.bufL.length
+      : Math.max(0, Math.round((now - this.lastMeterTime) * rate));
+    this.lastMeterTime = now;
+    const reading = this.meter.process(
+      [peakL, peakR], [sumL / this.bufL.length, sumR / this.bufR.length], coefficients(rate, frames),
+    );
+    const [rmsL, rmsR] = reading.rms;
+    [this.lastPeakL, this.lastPeakR] = reading.peak;
     const leftDb = rmsL > 1e-5 ? linearToDbFloored(rmsL, -96) : -96;
     const rightDb = rmsR > 1e-5 ? linearToDbFloored(rmsR, -96) : -96;
     return {

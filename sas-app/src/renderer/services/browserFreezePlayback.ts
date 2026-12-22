@@ -1,9 +1,10 @@
 import type { TrackControlState } from './browserAudioEngine';
 import { readStem, stemFile, stemKey, stemSignature } from './browserFreezeStorage';
 import type { SceneSnapshot } from './browserGrimoireControl';
+import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 
 type PreparedStem = { freezeId: string; buffer: AudioBuffer };
-type PlayingStem = PreparedStem & { source: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode };
+type PlayingStem = PreparedStem & { source: AudioBufferSourceNode; fader: CoreFader; ctx: BaseAudioContext; mixed?: boolean };
 type Tracks = Map<string, TrackControlState>;
 
 // Frozen tracks replace their live voices. Start the whole dry buffer on the
@@ -14,8 +15,7 @@ export class BrowserFreezePlayback {
   private stop(id: string, stem: PlayingStem): void {
     stem.source.stop();
     stem.source.disconnect();
-    stem.gain.disconnect();
-    stem.pan.disconnect();
+    disconnectCoreFader(stem.fader);
     this.playing.delete(id);
   }
 
@@ -74,14 +74,14 @@ export class BrowserFreezePlayback {
     for (const [id, stem] of stems) {
       if (this.playing.has(id)) continue;
       const source = ctx.createBufferSource();
-      const gain = ctx.createGain();
-      const pan = ctx.createStereoPanner();
+      const fader = createCoreFader(ctx);
       source.buffer = stem.buffer;
       source.loop = true;
       const bus = output(id);
       if (!bus) throw Error('Missing frozen track output');
-      source.connect(gain).connect(pan).connect(bus);
-      this.playing.set(id, { ...stem, source, gain, pan });
+      source.connect(fader.input);
+      fader.output.connect(bus);
+      this.playing.set(id, { ...stem, source, fader, ctx });
       source.start(frame / ctx.sampleRate, (beat * 60 / bpm) % stem.buffer.duration);
     }
     this.mix(tracks);
@@ -90,10 +90,11 @@ export class BrowserFreezePlayback {
   mix(tracks: Tracks): void {
     if (!this.playing.size) return;
     const solo = Array.from(tracks.values()).some(t => t.solo);
-    for (const [id, { gain, pan }] of this.playing) {
+    for (const [id, stem] of this.playing) {
       const t = tracks.get(id);
-      gain.gain.value = !t || t.muted || (solo && !t.solo) ? 0 : t.volume;
-      pan.pan.value = t?.pan ?? 0;
+      const heard = !!t && !t.muted && !(solo && !t.solo);
+      setCoreFader(stem.ctx, stem.fader, t?.volume ?? 0, t?.pan, heard, !stem.mixed);
+      stem.mixed = true;
     }
   }
 }
