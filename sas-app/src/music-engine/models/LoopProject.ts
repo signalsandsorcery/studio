@@ -389,8 +389,11 @@ export function createScene(
   // threads the meter through generateIntelligentKeyAndChords (default
   // 4 bars, default style), the random path takes slotsPerBar directly.
   // Identical output for 4/4 either way.
-  const { key, chords } = previousScenes && previousScenes.length > 0
-    ? generateIntelligentKeyAndChords(previousScenes, 4, 'pop', effectiveTimeSignature)
+  // A scene an agent made has no key until it is described: only scenes with a key guide the choice. (Reading the
+  // key of every previous scene threw on such a scene, and Add Scene then did nothing.)
+  const keyed = (previousScenes ?? []).filter(scene => scene.chordProgression?.key);
+  const { key, chords } = keyed.length > 0
+    ? generateIntelligentKeyAndChords(keyed, 4, 'pop', effectiveTimeSignature)
     : generateRandomKeyAndChords(slotsPerBar);
 
   // Scene colors (cycling through a palette)
