@@ -345,6 +345,10 @@ describe('deck A and the transport tools', () => {
 
   it("play_scene plays on deck A; deck='main' (Deck B) is refused (D-674)", async () => {
     expect(await run('play_scene', { sceneName: 'Verse' })).toMatchObject({ success: true, action: 'play_scene', changes: { playing: true, sceneId: IDS.verse, deck: 'preview' } });
+    // sceneId names the scene too (`sas scene play --scene-id`), and an unknown one never falls back to the active scene.
+    expect(await run('play_scene', { sceneId: 'Chorus' })).toMatchObject({ success: true, changes: { playing: true, sceneId: IDS.chorus } });
+    expect(await run('play_scene', { sceneId: IDS.chorus, sceneName: 'Verse' })).toMatchObject({ success: true, changes: { sceneId: IDS.chorus } });
+    expect(await run('play_scene', { sceneId: 'Nowhere' })).toMatchObject({ success: false, action: 'play_scene' });
     const main = await run('play_scene', { sceneName: 'Chorus', deck: 'main' });
     expect(main).toMatchObject({ success: false, action: 'play_scene', error: 'DECK_B_RETIRED' });
     expect(fake.playingB).toBe(false);
