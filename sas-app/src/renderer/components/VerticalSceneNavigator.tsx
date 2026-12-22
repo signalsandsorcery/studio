@@ -31,8 +31,12 @@ const TRANSITION_COLOR = '#9333EA';
  */
 function sceneLabelById(scenes: Scene[], id: string | null | undefined): string {
   if (!id) return '?';
-  const s = scenes.find((x) => x.id === id);
-  return s?.displayName || s?.name || '?';
+  return sceneLabel(scenes.find((x) => x.id === id));
+}
+
+/** What a person calls the scene. On a core project `scene.name` is its id. */
+function sceneLabel(scene: Scene | undefined): string {
+  return scene?.displayName || scene?.name || '?';
 }
 
 /**
@@ -185,7 +189,7 @@ function CurrentPlayingSceneBox({
             </span>
             {/* Key + Bars + BPM */}
             <span className="text-xs text-sas-muted truncate">
-              {/* S-485: a core scene may hold no key (null): show nothing rather than a blank key */}{scene.chordProgression.key ? `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode} • ` : ''}{scene.bars || 4} bars{projectTempo != null && (<>{' • '}{projectTempo} BPM</>)}{showExtractedBpm && (<span className="italic opacity-60">{' '}({extractedBpm} BPM)</span>)}
+              {/* S-485: a core scene may hold no key (null, or {} from the workstation's copy): show nothing rather than a blank key */}{scene.chordProgression.key?.tonic ? `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode} • ` : ''}{scene.bars || 4} bars{projectTempo != null && (<>{' • '}{projectTempo} BPM</>)}{showExtractedBpm && (<span className="italic opacity-60">{' '}({extractedBpm} BPM)</span>)}
             </span>
           </div>
         </div>
@@ -480,14 +484,14 @@ export function VerticalSceneNavigator({
               onKeyDown={(e) => handleKeyDown(e, scene.id)}
               title={
                 isLoadingTracks
-                  ? `${scene.name} (tracks loading after playback stops)`
+                  ? `${sceneLabel(scene)} (tracks loading after playback stops)`
                   : isQueued
-                    ? `${scene.name} (queued: starts at bar 1 when the playing scene finishes its loop)`
+                    ? `${sceneLabel(scene)} (queued: starts at bar 1 when the playing scene finishes its loop)`
                   : isActive
-                    ? `${scene.name} (active)`
+                    ? `${sceneLabel(scene)} (active)`
                     : isPending && isPlaying
-                      ? `${scene.name} (switching at next bar...)`
-                      : scene.name
+                      ? `${sceneLabel(scene)} (switching at next bar...)`
+                      : sceneLabel(scene)
               }
             >
               <div className="scene-picker-item-content">
@@ -593,7 +597,7 @@ export function VerticalSceneNavigator({
                     </span>
                   ) : (
                     <span className="text-xs text-sas-muted truncate">
-                      {/* S-485: a core scene may hold no key (null): show nothing rather than a blank key */}{scene.chordProgression.key ? `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode} • ` : ''}{scene.bars || 4} bars{projectTempo != null && (<>{' • '}{projectTempo} BPM</>)}{projectTempo != null && isExtractedBpmDifferent(scene.extractedBpm, projectTempo) && (<span className="italic opacity-60">{' '}({parseExtractedBpm(scene.extractedBpm)} BPM)</span>)}
+                      {/* S-485: a core scene may hold no key (null, or {} from the workstation's copy): show nothing rather than a blank key */}{scene.chordProgression.key?.tonic ? `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode} • ` : ''}{scene.bars || 4} bars{projectTempo != null && (<>{' • '}{projectTempo} BPM</>)}{projectTempo != null && isExtractedBpmDifferent(scene.extractedBpm, projectTempo) && (<span className="italic opacity-60">{' '}({parseExtractedBpm(scene.extractedBpm)} BPM)</span>)}
                     </span>
                   )}
                 </div>
@@ -630,7 +634,7 @@ export function VerticalSceneNavigator({
                   // S-157: one rule (freeze-toggle.ts) — n<m freezes the rest, m/m unfreezes all, a
                   // stuck freeze pass offers the unfreeze; while a batch runs a click does nothing.
                   const busy = freezingSceneId === scene.id;
-                  const view = freezeToggleView(agg, scene.id, `"${scene.name}"`, { here: busy, elsewhere: freezingSceneId != null && !busy });
+                  const view = freezeToggleView(agg, scene.id, `"${sceneLabel(scene)}"`, { here: busy, elsewhere: freezingSceneId != null && !busy });
                   const allFrozen = view.intent === 'unfreeze';
                   return (
                     <button
@@ -694,7 +698,7 @@ export function VerticalSceneNavigator({
                         e.stopPropagation();
                         onExportSceneAudio(scene.id);
                       }}
-                      title={busy ? 'Exporting…' : `Export "${scene.name}" as WAV`}
+                      title={busy ? 'Exporting…' : `Export "${sceneLabel(scene)}" as WAV`}
                     >
                       {busy ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -717,7 +721,7 @@ export function VerticalSceneNavigator({
                       e.stopPropagation();
                       onExportSceneToAbleton(scene.id);
                     }}
-                    title={`Export "${scene.name}" to Ableton`}
+                    title={`Export "${sceneLabel(scene)}" to Ableton`}
                   >
                     <Boxes className="w-4 h-4" />
                   </button>
@@ -736,7 +740,7 @@ export function VerticalSceneNavigator({
                       e.stopPropagation();
                       void duplicate(scene);
                     }}
-                    title={`Duplicate ${scene.name}`}
+                    title={`Duplicate ${sceneLabel(scene)}`}
                   >
                     <svg
                       className="w-4 h-4"
@@ -765,9 +769,9 @@ export function VerticalSceneNavigator({
                     "
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleDeleteClick(scene.id, scene.name);
+                      handleDeleteClick(scene.id, sceneLabel(scene));
                     }}
-                    title={`Delete ${scene.name}`}
+                    title={`Delete ${sceneLabel(scene)}`}
                   >
                     <svg
                       className="w-4 h-4"
