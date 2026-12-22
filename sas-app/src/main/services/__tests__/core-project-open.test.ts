@@ -123,8 +123,9 @@ class TranscriptEngine implements CoreProjectEngine {
   coreProjectSave(): Promise<BridgeResult<unknown>> {
     return this.answer('project.save', {});
   }
-  coreProjectSaveAs(p: string): Promise<BridgeResult<unknown>> {
-    return this.answer('project.saveAs', { path: p });
+  coreProjectSaveAs(p: string, replace?: boolean): Promise<BridgeResult<unknown>> {
+    // As the engine sends it: `replace` on the wire only when true.
+    return this.answer('project.saveAs', replace ? { path: p, replace: true } : { path: p });
   }
   coreProjectClose(): Promise<BridgeResult<unknown>> {
     return this.answer('project.close', {});
@@ -332,9 +333,27 @@ describe('openCoreProject: the order (core mode)', () => {
   });
 });
 
+describe('the extension in any ASCII case is a project (ruled 2026-12-22)', () => {
+  it.each(['X.SASPROJECT', 'X.SasProject'])('%s opens under the name it has: nothing is renamed, nothing appended', async (file) => {
+    const [picked, real] = pkg(file, 'u-x', 'X');
+    h = harness([
+      stop,
+      { method: 'project.open', params: { path: picked }, reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-x', 'X') },
+    ]);
+    const r = await openCoreProject({ kind: 'core', path: picked });
+    expect(r).toMatchObject({ success: true, kind: 'core', projectId: `core:${real}`, projectPath: real });
+    expect(path.basename(real)).toBe(file);
+    expect(getCurrentCoreProject()).toMatchObject({ path: real, uuid: 'u-x', name: 'X' });
+    expect(fs.readdirSync(path.dirname(picked)).filter((n) => n.startsWith('X.'))).toEqual([file]);
+    expect(h.engine.remaining()).toBe(0);
+  });
+});
+
 describe('B2: nothing closes until the checks pass', () => {
   it.each([
-    ['upper-case extension', 'Song.SASPROJECT', 'NOT_A_PACKAGE'],
+    ['another extension', 'Song.sasprojec', 'NOT_A_PACKAGE'],
+    ['the extension alone', '.SASPROJECT', 'NOT_A_PACKAGE'],
     ['missing folder', 'Gone.sasproject', 'PROJECT_NOT_FOUND'],
     ['folder with no manifest', 'Empty.sasproject', 'NOT_A_PACKAGE'],
   ])('%s: refused, nothing closed, nothing sent', async (_label, name, code) => {
@@ -652,6 +671,61 @@ describe('new, save, save as, close', () => {
     const r = await copying;
     expect(r).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED', filePath: dst });
     expect(h.calls.filter((c) => c === `switched:core:${dst}`)).toEqual([]);
+  });
+
+  it('save as with replace: the flag reaches the core only when asked, and the copy takes the name', async () => {
+    const [picked, real] = pkg('Src.sasproject', 'u-src', 'Src');
+    const [, taken] = pkg('Taken.sasproject', 'u-old', 'Old one');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-src', 'Src') },
+      // Without the word the core is sent the path alone (exact params), and answers that a project is there.
+      { method: 'project.saveAs', params: { path: taken }, reply: fail('SAVE_AS_EXISTS') },
+      {
+        method: 'project.saveAs',
+        params: { path: taken, replace: true },
+        reply: () => {
+          writePackage(taken, 'u-copy', 'Src');
+          return Promise.resolve(ok({ success: true, path: taken, projectId: 'u-copy', committed: { generation: 1, lastSeq: 4 }, fallback: false, replaced: true }));
+        },
+      },
+      { method: 'project.snapshot', reply: snapshotReply('u-copy', 'Src') },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    h.library.refreshFromPackage(taken); // the project at the name is in the library, as one the user had opened
+    expect(h.library.get(taken)?.uuid).toBe('u-old');
+    const plain = await saveCoreProjectAs(taken);
+    expect(plain).toMatchObject({ success: false, errorCode: 'SAVE_AS_EXISTS', error: 'A project with that name already exists there.' });
+    expect(plain.replaced).toBeUndefined();
+    const r = await saveCoreProjectAs(taken, { replace: true });
+    expect(r).toMatchObject({ success: true, filePath: taken, replaced: true });
+    expect(getCurrentCoreProject()).toMatchObject({ path: taken, uuid: 'u-copy' });
+    // The library holds the name once, as the copy: the replaced project's row is not left beside it.
+    const rows = h.library.list().filter((row) => row.path === taken);
+    expect(rows.map((row) => row.uuid)).toEqual(['u-copy']);
+  });
+
+  it.each([
+    ['SAVE_AS_TARGET_OPEN', { path: 'x', why: 'the target is open (another process holds its lock)' }, /^That project is open in another window or app, so it was not replaced\. Close it there first, or choose another name\.$/],
+    ['SAVE_AS_REPLACE_UNSUPPORTED', { path: 'x', why: 'this volume has no atomic swap: choose another name' }, /^A project can't be replaced safely on this disk or system yet, so nothing was changed\. Choose another name\.$/],
+    ['PROJECT_FILESYSTEM', { path: 'x', fstype: 'msdos' }, /^This disk \(msdos\) can't hold a project you work on, so nothing was saved there\./],
+    ['SAVE_AS_NOT_OPENED', { path: 'x', why: 'open failed', replaced: false, restored: true }, /^The copy could not be opened, so the project that was there was put back as it was\./],
+  ])('save as with replace refused (%s): worded, and the open project stays the open one', async (errorCode, details, words) => {
+    const [picked, real] = pkg('Src.sasproject', 'u-src', 'Src');
+    const [, taken] = pkg('Taken.sasproject', 'u-old', 'Old one');
+    h = harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-src', 'Src') },
+      { method: 'project.saveAs', params: { path: taken, replace: true }, reply: { ok: false, errorCode, error: `${errorCode} from the core`, details } },
+    ]);
+    await openCoreProject({ kind: 'core', path: picked });
+    const r = await saveCoreProjectAs(taken, { replace: true });
+    expect(r).toMatchObject({ success: false, errorCode });
+    expect(r.error).toMatch(words);
+    expect(r.replaced).toBeUndefined();
+    expect(getCurrentCoreProject()).toMatchObject({ path: real, uuid: 'u-src' });
   });
 
   it('save as maps SAVE_AS_EXISTS and refuses a non-.sasproject target', async () => {

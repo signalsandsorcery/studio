@@ -139,6 +139,8 @@ export interface CoreSaveAsReply {
   identity?: CoreIdentity | null;
   /** #233 item 10: present only when the core sent any. */
   warnings?: CoreSaveWarning[];
+  /** C-7 amendment 3: true when the copy took the name of an existing project (present only then). */
+  replaced?: true;
 }
 
 /** #233 item 10 follow-up: `project.export {dest}`'s answer. */
@@ -156,7 +158,8 @@ export interface CoreProjectClient {
   open(packagePath: string): Promise<CoreCallResult<CoreOpenReply>>;
   create(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<CoreCallResult<CoreOpenReply>>;
   save(): Promise<CoreCallResult<CoreSaveReply>>;
-  saveAs(packagePath: string): Promise<CoreCallResult<CoreSaveAsReply>>;
+  /** `replace`: replace an existing project at that path (sent to the core only when true). */
+  saveAs(packagePath: string, replace?: boolean): Promise<CoreCallResult<CoreSaveAsReply>>;
   /** #233 item 10 follow-up: `project.export {dest}` (optional: a lifecycle-only fake has none). */
   exportPackage?(dest: string): Promise<CoreCallResult<CoreExportReply>>;
   /** S-614: `data` is the close's outcome (undefined from a fake or a core that says nothing). */
@@ -356,6 +359,7 @@ export function parseSaveAsReply(r: BridgeResult<unknown>): CoreCallResult<CoreS
       committed,
       fallback: d.fallback === true,
       ...(d.identity !== undefined ? { identity: parseCoreIdentity(d.identity) } : {}),
+      ...(d.replaced === true ? { replaced: true as const } : {}),
       ...saveWarningsOf(d),
     },
   };
@@ -415,7 +419,7 @@ export interface CoreProjectEngine {
   coreProjectOpen(packagePath: string): Promise<BridgeResult<unknown>>;
   coreProjectNew(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<BridgeResult<unknown>>;
   coreProjectSave(): Promise<BridgeResult<unknown>>;
-  coreProjectSaveAs(packagePath: string): Promise<BridgeResult<unknown>>;
+  coreProjectSaveAs(packagePath: string, replace?: boolean): Promise<BridgeResult<unknown>>;
   /** #233 item 10 follow-up (optional so a lifecycle-only fake still implements the interface). */
   coreProjectExport?(dest: string): Promise<BridgeResult<unknown>>;
   coreProjectClose(timeoutMs?: number): Promise<BridgeResult<unknown>>;
@@ -453,8 +457,10 @@ export function makeCoreProjectClient(
       assertCoreMutationContinuation();
       return reply;
     },
-    async saveAs(packagePath: string): Promise<CoreCallResult<CoreSaveAsReply>> {
-      return parseSaveAsReply(await (await getEngine()).coreProjectSaveAs(packagePath));
+    async saveAs(packagePath: string, replace = false): Promise<CoreCallResult<CoreSaveAsReply>> {
+      const engine = await getEngine();
+      // Without `replace` the call is the old one, argument for argument.
+      return parseSaveAsReply(replace ? await engine.coreProjectSaveAs(packagePath, true) : await engine.coreProjectSaveAs(packagePath));
     },
     async exportPackage(dest: string): Promise<CoreCallResult<CoreExportReply>> {
       const engine = await getEngine();

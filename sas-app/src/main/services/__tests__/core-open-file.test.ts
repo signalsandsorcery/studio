@@ -11,8 +11,12 @@ describe('core open-file router', () => {
   it('ignores anything that is not a project (a .sas / .sasproj is handled so its D-672 refusal is told)', () => {
     expect(requestOpenFile('/Users/x/notes.txt')).toBe(false);
     expect(requestOpenFile('/Users/x/.sasproject')).toBe(false);
-    // Case-exact, as the core's is_package (red team N1).
-    expect(requestOpenFile('/Users/x/Song.SASPROJECT')).toBe(false);
+    expect(requestOpenFile('/Users/x/Song.sasprojec')).toBe(false);
+  });
+
+  it('takes the extension in any ASCII case, as the core does (ruled 2026-12-22)', () => {
+    expect(requestOpenFile('/Users/x/Song.SASPROJECT')).toBe(true);
+    expect(requestOpenFile('/Users/x/Song.SasProject')).toBe(true);
   });
 
   it('queues during launch (newest wins), then runs once ready, and directly afterwards', async () => {

@@ -52,6 +52,34 @@ describe('sameBoundProject', () => {
   });
 });
 
+describe('a project switch this window did not ask for', () => {
+  it('re-reads the binding at once on project:switched (a headless Save As), and stops listening on unmount', async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const api = (global.window as unknown as { electronAPI: Record<string, unknown> }).electronAPI;
+    api.events = {
+      onDomainEvent: (type: string, cb: () => void) => {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type)!.add(cb);
+        return () => { listeners.get(type)!.delete(cb); };
+      },
+    };
+    try {
+      mockGetState.mockReset();
+      mockGetState.mockResolvedValue(stateWith('Work'));
+      const view = render(<BindingProvider><Consumer /></BindingProvider>);
+      await waitFor(() => expect(binding.boundProject?.projectName).toBe('Work'));
+      mockGetState.mockResolvedValue(stateWith('Night Train'));
+      expect(listeners.get('project:switched')?.size).toBe(1);
+      await act(async () => { for (const cb of listeners.get('project:switched')!) cb(); });
+      await waitFor(() => expect(screen.getByTestId('name').textContent).toBe('Night Train'));
+      view.unmount();
+      expect(listeners.get('project:switched')?.size).toBe(0);
+    } finally {
+      delete api.events;
+    }
+  });
+});
+
 describe('the 30 s health refresh', () => {
   beforeEach(() => {
     jest.useFakeTimers();

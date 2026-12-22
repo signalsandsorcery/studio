@@ -91,14 +91,18 @@ export const project_save_as: ToolDefinition = {
   },
   description: `Save the bound project to an EXPLICIT .sas path, bind the document to that path, and rename the project to the file's basename (standard document-app Save As). May overwrite an existing file — requires user approval.
 
-INPUTS: outputPath (string, required; supports ~; '.sas' appended when missing).
-OUTPUTS: success → { changes: { filePath, projectName, warnings } }.`,
+INPUTS: outputPath (string, required; supports ~; '.sas' appended when missing). replace (boolean, optional): true replaces the project that already exists at outputPath; without it an existing project is kept and the call fails with SAVE_AS_EXISTS.
+OUTPUTS: success → { changes: { filePath, projectName, warnings, replaced? } }.`,
   inputSchema: {
     type: 'object',
     properties: {
       outputPath: {
         type: 'string',
         description: 'Destination .sas path (supports ~). Parent directory must exist.',
+      },
+      replace: {
+        type: 'boolean',
+        description: 'true: replace the project that already exists at outputPath (it is deleted once the copy is open there). Without it an existing project is never touched and the call fails with SAVE_AS_EXISTS.',
       },
     },
     required: ['outputPath'],

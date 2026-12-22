@@ -314,7 +314,9 @@ const WorkstationPage: React.FC = () => {
         // the "Current Project" header immediately rather than waiting for a poll.
         await refreshState();
         if (!relevant()) return;
-        (window as ToastApi).toast?.success('Project Saved', `Saved to ${result.filePath}`);
+        (window as ToastApi).toast?.success('Project Saved', result.replaced
+          ? `Saved to ${result.filePath}, replacing the project that was there`
+          : `Saved to ${result.filePath}`);
         // S-289: the document is saved, but S&S's own working copy wasn't — say so, and what it means.
         if (result.engineSaveWarning) (window as ToastApi).toast?.warning('Working copy not updated', result.engineSaveWarning);
       } else if (result.error && result.error !== 'Save cancelled') {

@@ -157,14 +157,25 @@ const projectSaveAs: Handler = async (params) => {
   const target = path.resolve(isSasprojectPath(expanded) ? expanded : `${expanded}.${SASPROJECT_EXTENSION}`);
   const unsafe = await unsafeSaveAsTarget(target);
   if (unsafe) return fail(action, unsafe, 'fs_path_invalid', 'Pick a folder of your own, outside the app\'s data and outside any legacy project.');
+  // C-7 amendment 3: `replace: true` is the caller's own word that the project at outputPath may be replaced. Only the
+  // boolean counts (the registry reads the command line's text "true" as it; "yes", a number or an object is refused).
+  if (params.replace !== undefined && typeof params.replace !== 'boolean') {
+    return fail(action, "'replace' must be true or false", 'invalid_replace', 'Pass replace=true to replace the project at outputPath, or leave it out.');
+  }
+  const replace = params.replace === true;
   const { saveCoreProjectAs } = await import('../../services/core-project-session');
-  const r = await saveCoreProjectAs(target);
-  if (!r.success) return fail(action, r.error ?? 'Save As failed', r.errorCode ?? 'save_as_failed', 'Pick another path, or fix what the message names.', r.errorCode === 'ENGINE_BUSY');
+  const r = replace ? await saveCoreProjectAs(target, { replace: true }) : await saveCoreProjectAs(target);
+  if (!r.success) {
+    const hint = r.errorCode === 'SAVE_AS_EXISTS' && !replace
+      ? 'Pick another path, or pass replace=true to replace the project that is there.'
+      : 'Pick another path, or fix what the message names.';
+    return fail(action, r.error ?? 'Save As failed', r.errorCode ?? 'save_as_failed', hint, r.errorCode === 'ENGINE_BUSY');
+  }
   return {
     success: true,
     action,
-    message: withSaveWarnings(`Saved a copy at ${r.filePath ?? target}; it is the open project now.`, r.warnings),
-    changes: { filePath: r.filePath ?? target, projectId: r.projectId, warnings: r.warnings ?? [] },
+    message: withSaveWarnings(`${r.replaced ? 'Replaced the project' : 'Saved a copy'} at ${r.filePath ?? target}; it is the open project now.`, r.warnings),
+    changes: { filePath: r.filePath ?? target, projectId: r.projectId, ...(r.replaced ? { replaced: true } : {}), warnings: r.warnings ?? [] },
     events: [makeDomainEvent('project:saved', { projectId: r.projectId ?? '', dirtyStateHandled: true })],
   };
 };

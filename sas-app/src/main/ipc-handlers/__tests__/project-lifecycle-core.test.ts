@@ -442,6 +442,69 @@ describe('core projects', () => {
     expect(session.saveCoreProjectAs).not.toHaveBeenCalled();
   });
 
+  describe('saveAs onto an existing project (replace only when the user confirmed that exact final path)', () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'save-as-replace-'));
+      fs.mkdirSync(path.join(dir, 'Song.sasproject'));
+      setCurrentCoreProject(core);
+      (dialog.showSaveDialog as jest.Mock).mockReset();
+      (dialog.showMessageBox as jest.Mock).mockReset();
+      (session.saveCoreProjectAs as jest.Mock).mockClear();
+      (session.saveCoreProjectAs as jest.Mock).mockImplementation(async (p: unknown, opts?: unknown) => ({ success: true, filePath: p, ...((opts as { replace?: boolean } | undefined)?.replace ? { replaced: true } : {}) }));
+    });
+    afterEach(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const pick = (name: string): void => {
+      (dialog.showSaveDialog as jest.Mock).mockResolvedValue({ canceled: false, filePath: path.join(dir, name) } as never);
+    };
+
+    it('the picker asks Linux to confirm an existing name', async () => {
+      pick('New.sasproject');
+      await call('project:saveAs', core.id);
+      expect((dialog.showSaveDialog as jest.Mock).mock.calls[0][1]).toMatchObject({ properties: ['showOverwriteConfirmation'] });
+    });
+
+    it('a new name: a plain Save As, no question, no replace', async () => {
+      pick('New.sasproject');
+      expect(await call('project:saveAs', core.id)).toEqual({ success: true, filePath: path.join(dir, 'New.sasproject'), documentPath: path.join(dir, 'New.sasproject') });
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'New.sasproject')]]);
+      expect(dialog.showMessageBox).not.toHaveBeenCalled();
+    });
+
+    it('the exact name the OS dialog returned exists: its question was the yes, so replace is passed', async () => {
+      pick('Song.sasproject');
+      expect(await call('project:saveAs', core.id)).toEqual({ success: true, filePath: path.join(dir, 'Song.sasproject'), documentPath: path.join(dir, 'Song.sasproject'), replaced: true });
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true }]]);
+      expect(dialog.showMessageBox).not.toHaveBeenCalled();
+    });
+
+    it('the extension gap, answered Replace: the app asks about the longer name, then replace is passed', async () => {
+      pick('Song');
+      (dialog.showMessageBox as jest.Mock).mockResolvedValue({ response: 0 } as never);
+      expect(await call('project:saveAs', core.id)).toMatchObject({ success: true, replaced: true });
+      const [, question] = (dialog.showMessageBox as jest.Mock).mock.calls[0] as [unknown, Record<string, unknown>];
+      expect(question).toMatchObject({ message: '“Song.sasproject” already exists. Do you want to replace it?', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1 });
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true }]]);
+    });
+
+    it('the extension gap, answered Cancel: nothing is copied and the guard is never taken', async () => {
+      pick('Song');
+      (dialog.showMessageBox as jest.Mock).mockResolvedValue({ response: 1 } as never);
+      expect(await call('project:saveAs', core.id)).toMatchObject({ success: false, cancelled: true });
+      expect(dialog.showMessageBox).toHaveBeenCalledTimes(1);
+      expect(session.saveCoreProjectAs).not.toHaveBeenCalled();
+      expect(getProjectTransitionInProgress()).toBeNull();
+    });
+
+    it('a refused replace reaches the user in the session\'s words', async () => {
+      pick('Song.sasproject');
+      (session.saveCoreProjectAs as jest.Mock).mockImplementationOnce(async () => ({ success: false, errorCode: 'SAVE_AS_REPLACE_UNSUPPORTED', error: "A project can't be replaced safely on this disk or system yet, so nothing was changed. Choose another name." }));
+      expect(await call('project:saveAs', core.id)).toMatchObject({ success: false, error: "A project can't be replaced safely on this disk or system yet, so nothing was changed. Choose another name." });
+    });
+  });
+
   it('S-572 saveAs: a refusal known before the dialog is answered in words and no dialog is shown', async () => {
     setCurrentCoreProject(core);
     (dialog.showSaveDialog as jest.Mock).mockClear();
