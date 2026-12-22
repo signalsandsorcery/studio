@@ -38,6 +38,15 @@ public build scripts; the app runs the unmodified binary as a separate process.
 | `htdemucs_ft` and `htdemucs` model weights (GGML conversions) | Stem separation requires separately supplied weights. This source snapshot omits the four fine-tuned conversions. | [Demucs source code](https://github.com/facebookresearch/demucs) is MIT-licensed. The [upstream maintainer states](https://github.com/facebookresearch/demucs/issues/327#issuecomment-1134828611) that the pre-trained weights fall outside that license and are provided for scientific purposes only. GGML conversion leaves those upstream terms in place. |
 | Surge XT preset files | This source snapshot omits the preset data. | Preset data targeting the GPL-3.0 [Surge XT](https://surge-synthesizer.github.io) synthesizer; Surge XT itself is **not** bundled — users install it separately. **Before publicly releasing a package with presets, record each preset’s provenance (factory content vs in-house) and attribute it accordingly.** |
 
+## Fonts
+
+Unmodified upstream files, each licence beside them in [sas-app/public/fonts](sas-app/public/fonts/) and shipped with the app.
+
+| Font | License | Source |
+|---|---|---|
+| JetBrains Mono 2.304 (Regular, Medium, SemiBold, Bold) | [OFL-1.1](sas-app/public/fonts/JetBrainsMono-OFL.txt) | [Release v2.304](https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304) |
+| Rye | [OFL-1.1](sas-app/public/fonts/Rye-OFL.txt) | [google/fonts at 7737b0a](https://github.com/google/fonts/tree/7737b0a05203cca0d5fbbfe6c2d2ade937b73f75/ofl/rye) |
+
 ## JavaScript / Python dependencies
 
 npm and pip dependencies are declared in each subproject's

@@ -48,8 +48,6 @@ export const test = base.extend<WebFixtures>({
       viewport: { width: 1440, height: 900 },
       serviceWorkers: 'block',
     });
-    // No test may depend on an outside host. Firefox reports a font download that a reload cuts off as a page error.
-    await context.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
 
     // Optional authenticated cloud run token (never hardcoded, never logged)
     const testToken = process.env.WEB_LAB_CLERK_TEST_TOKEN?.trim();
