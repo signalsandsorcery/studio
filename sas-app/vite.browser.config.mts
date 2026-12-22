@@ -10,6 +10,17 @@ export default defineConfig({
   plugins: [react(), {
     name: 'studio-browser-entry',
     configurePreviewServer(server) {
+      // The gateway serves the app at its base with or without the last slash,
+      // and does not redirect. Vite preview answers 404 without it, so a test
+      // of the address without the slash could never pass here.
+      const bare = (process.env.STUDIO_BASE || '/studio/').replace(/\/$/, '');
+      server.middlewares.use((req, _res, next) => {
+        const url = req.url ?? '';
+        if (req.method === 'GET' && bare && (url === bare || url.startsWith(`${bare}?`))) {
+          req.url = `${bare}/${url.slice(bare.length)}`;
+        }
+        next();
+      });
       if (process.env.STUDIO_E2E_GUEST !== '1') return;
       // Vite preview has no gateway. Provide its guest bootstrap response
       // here so the browser fixture can still fail on every HTTP error.
