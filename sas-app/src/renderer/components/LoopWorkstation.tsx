@@ -100,6 +100,7 @@ import { useCommandTarget } from '../commands/registry';
 import { useSceneLevels, useSceneMeters } from './scene-level/useSceneLevels';
 import { contractFillMode } from './contract-fill-mode';
 import { UnownedTracksSection } from './UnownedTracksSection';
+import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 
 /**
  * Props for LoopWorkstation component
@@ -2732,6 +2733,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           title: 'Sent to Ableton',
           message: `${clips} clip${clips === 1 ? '' : 's'} ready. In Ableton: right-click a scene → Import S&S scene.`,
         });
+      } else if (isUnsupportedOnWeb(result)) {
+        showToast({ type: 'info', title: 'Ableton export is in the desktop app', message: result.error });
       } else {
         showToast({ type: 'error', title: 'Ableton export failed', message: result.error || 'Unknown error' });
       }
@@ -2760,6 +2763,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (result.success && result.filePath) {
         const filename = result.filePath.split(/[\\/]/).pop() || result.filePath;
         showToast({ type: 'success', title: 'Audio exported', message: filename });
+      } else if (isUnsupportedOnWeb(result)) {
+        showToast({ type: 'info', title: 'WAV export is in the desktop app', message: result.error });
       } else {
         showToast({ type: 'error', title: 'Export failed', message: result.error || 'Unknown error' });
       }

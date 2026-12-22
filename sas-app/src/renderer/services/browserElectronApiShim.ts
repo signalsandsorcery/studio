@@ -64,6 +64,7 @@ import {
 } from '../../shared/utils/time-signature';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
+import { unsupportedOnWeb } from './unsupportedOnWeb';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -746,9 +747,8 @@ const pluginEdits = new Set([
   'setTrackInstrumentSampler', 'save', 'delete', 'setSceneData', 'deleteSceneData', 'settings.set',
 ]);
 
-const unsupportedDesktopTool = async () => ({
-  success: false, unsupported: true, error: 'Desktop tools are unavailable in Web Studio.',
-});
+/** A desktop-only tool, refused with the one Web refusal (./unsupportedOnWeb). */
+const unsupportedDesktopTool = unsupportedOnWeb('This desktop tool');
 
 function createBrowserElectronAPI() {
   const store = createBrowserStore();
@@ -1019,7 +1019,7 @@ function createBrowserElectronAPI() {
       copyPendingAuthUrl: async () => ({ success: false }),
       ...fallbacks.authExtensions,
     },
-    invoke: async () => ({ success: false, unsupported: true }),
+    invoke: unsupportedOnWeb('Desktop IPC'),
     gateway: {
       getUser: async () => {
         const hdr = await getAuthHeader();
@@ -1317,8 +1317,8 @@ function createBrowserElectronAPI() {
       }),
       launchProject: unsupportedDesktopTool,
       emptyCoreProjectTrash: unsupportedDesktopTool,
-      exportProjectToAbleton: async () => ({ success: false, unsupported: true }),
-      exportSceneToAbleton: async () => ({ success: false, unsupported: true }),
+      exportProjectToAbleton: unsupportedOnWeb('Ableton project export'),
+      exportSceneToAbleton: unsupportedOnWeb('Ableton scene export'),
       restartCorePluginHost: unsupportedDesktopTool,
       onLibraryChanged: () => noopUnsub,
     },
@@ -1563,7 +1563,7 @@ function createBrowserElectronAPI() {
       },
       getInstalledInfo: async () => ({ installed: ['browser-web'], version: 'browser-web-1.0.0' }),
       onProgress: () => noopUnsub,
-      startDownload: async () => ({ success: false, unsupported: true }),
+      startDownload: unsupportedOnWeb('Sample pack downloads'),
     },
     connection: {
       status: async () => getBrowserConnectionStatus(),
@@ -1618,7 +1618,7 @@ function createBrowserElectronAPI() {
     },
     audio: {
       getStoragePath: async () => ({ path: '', success: true }),
-      exportScene: async () => ({ success: false, unsupported: true }),
+      exportScene: unsupportedOnWeb('WAV export'),
     },
     audioTrack: {
       loadToEngine: async () => ({ success: true, tracksLoaded: 0 }),
@@ -1933,8 +1933,8 @@ function createBrowserElectronAPI() {
           const enabled = readEnabled();
           return readOrder().map((id) => ({ id, enabled: enabled[id] !== false }));
         },
-        install: async () => ({ success: false, unsupported: true }),
-        remove: async () => ({ success: false, unsupported: true }),
+        install: unsupportedOnWeb('Installing panel plugins'),
+        remove: unsupportedOnWeb('Removing panel plugins'),
         reorder: async (ids: string[]) => {
           if (Array.isArray(ids)) {
             try {
@@ -1967,8 +1967,8 @@ function createBrowserElectronAPI() {
           plugins: [],
           message: 'Native VST3/AU plugin scanning is available in the desktop app.',
         }),
-        openFolder: async () => ({ success: false, unsupported: true }),
-        relaunchApp: async () => ({ success: false, unsupported: true }),
+        openFolder: unsupportedOnWeb('Opening the plugins folder'),
+        relaunchApp: unsupportedOnWeb('Relaunching the app'),
       };
     })(),
     logging: {
@@ -2161,7 +2161,7 @@ function createBrowserElectronAPI() {
         return (await getBrowserSamplePackCache().get(packId)) !== null;
       },
       onProgress: () => noopUnsub,
-      startDownload: async () => ({ success: false, unsupported: true, error: 'Sample pack downloads are available in the desktop app.' }),
+      startDownload: unsupportedOnWeb('Sample pack downloads'),
     },
     scanner: {
       onScanComplete: () => noopUnsub,

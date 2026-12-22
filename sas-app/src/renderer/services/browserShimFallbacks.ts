@@ -1,6 +1,7 @@
 // Modular browser-mode fallback namespaces & event hooks for window.electronAPI.
 // Extracted from browserElectronApiShim.ts to avoid clashing with parallel feature
 // modules (e.g. browserPluginState.ts, browserProjectPersistence.ts).
+import { unsupportedOnWeb, unsupportedOnWebResult } from './unsupportedOnWeb';
 
 export type FallbackUnsub = () => void;
 const noopUnsub: FallbackUnsub = () => {};
@@ -60,10 +61,10 @@ export function createArrangementFallback(transport?: {
       const seconds = (st.positionBeats * 60) / Math.max(1, st.bpm);
       return { success: true, seconds, beats: st.positionBeats, playing: st.playing };
     },
-    applyOps: async () => ({ success: false, unsupported: true }),
-    undo: async () => ({ success: false, unsupported: true }),
-    undoRemote: async () => ({ success: false, unsupported: true }),
-    redo: async () => ({ success: false, unsupported: true }),
+    applyOps: unsupportedOnWeb('Arrangement edits'),
+    undo: unsupportedOnWeb('Arrangement undo'),
+    undoRemote: unsupportedOnWeb('Arrangement undo'),
+    redo: unsupportedOnWeb('Arrangement redo'),
     enterMode: async () => {
       activeMode = 'arrangement';
       emit('mode', { mode: activeMode });
@@ -107,8 +108,8 @@ export function createArrangementFallback(transport?: {
     },
     acknowledgeNewLayer: async () => ({ success: true }),
     renderStale: async () => ({ success: true, stale: false }),
-    normalizeKickLevels: async () => ({ success: false, unsupported: true }),
-    assignTakes: async () => ({ success: false, unsupported: true }),
+    normalizeKickLevels: unsupportedOnWeb('Kick level normalizing'),
+    assignTakes: unsupportedOnWeb('Assigning takes'),
     setSceneGain: async (sceneId = 'scene-1', gainDb = 0) => {
       if (sceneId && Number.isFinite(gainDb)) {
         sceneGains[sceneId] = gainDb;
@@ -173,8 +174,8 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
         syncBulkTracks: async () => ({ success: true }),
       },
       undo: {
-        undo: async () => ({ ok: false, success: false, unsupported: true }),
-        redo: async () => ({ ok: false, success: false, unsupported: true }),
+        undo: async () => ({ ok: false, ...unsupportedOnWebResult('Undo') }),
+        redo: async () => ({ ok: false, ...unsupportedOnWebResult('Redo') }),
         canUndo: async () => false,
         canRedo: async () => false,
       },
@@ -187,7 +188,7 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
       },
       reconcile: {
         scan: async () => ({ success: true, ghostTracks: [], missingTracks: [] }),
-        surface: async () => ({ success: false, unsupported: true }),
+        surface: unsupportedOnWeb('Surfacing reconcile results'),
         getAutoHeal: async () => autoHeal,
         setAutoHeal: async (enabled: boolean) => {
           autoHeal = Boolean(enabled);
