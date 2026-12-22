@@ -20,7 +20,6 @@ test.describe('CLI ↔ UI parity · track-operations', () => {
       solo: async (id, on) => { expect(done(await cli.execute('dsl_track_solo', { trackId: id, solo: on })).changes?.soloed).toBe(on); },
       remove: async id => { done(await cli.execute('dsl_track_delete', { trackId: id })); },
       // The agent's events reach the page by themselves.
-      shows: async () => {},
     });
   });
 });

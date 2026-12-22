@@ -21,7 +21,6 @@ const host = async (page: Page, name: string): Promise<TransportHost> => {
     play: () => playButton.click(),
     stop: async () => { if (await playButton.getAttribute('title') === 'Stop') await playButton.click(); },
     playing: () => page.evaluate(async () => (await (window as unknown as Web).electronAPI.deck.getPhase()).playing),
-    shows: async () => {},
   };
 };
 

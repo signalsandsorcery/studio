@@ -22,6 +22,7 @@ export async function workstation(page: Page) {
       newProject(options: { name: string }): Promise<{ success: boolean; projectId: string; projectName: string }>;
       openProject(id: string): Edit;
       removeProject(id: string): Edit;
+      listProjects(): Promise<{ success: boolean; projects: { id: string }[] }>;
     };
     projectBinding: {
       getCurrentProject(): Promise<{ success: boolean; project: Project }>;
@@ -83,6 +84,12 @@ export async function workstation(page: Page) {
     },
     tryOpen: (id: string) => host.evaluate((api, id) => api.binding.openProject(id), id),
     removeProject: (id: string) => host.evaluate((api, id) => api.binding.removeProject(id), id),
+    /** The ids in the project list. */
+    async listed() {
+      const { success, projects } = await host.evaluate(api => api.binding.listProjects());
+      expect(success).toBe(true);
+      return projects.map(({ id }) => id);
+    },
     race: (first: string, second: string) => host.evaluate(async (api, [a, b]) =>
       Promise.all([api.binding.openProject(a), api.binding.openProject(b)]), [first, second]),
     async secondScene() {
@@ -295,7 +302,7 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
     expect(await restored.notes(track.id)).toEqual(notes);
   },
 
-  'two opens at once: exactly one opens and it is the one shown; deleting it restores the other project, not its tracks': async page => {
+  'two opens at once: exactly one opens and it is the one shown': async page => {
     const app = await workstation(page);
     const a = await app.create('Song A');
     const kick = await app.add('Kick');
@@ -305,14 +312,7 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
     // for both: exactly one succeeds, and the project shown is that one, whole, with its own tracks.
     const results = await app.race(b.id, a.id);
     expect(results.filter(result => result.success)).toHaveLength(1);
-    const [won, lost] = results[0].success
-      ? [{ ...b, tracks: [hat] }, { ...a, tracks: [kick] }]
-      : [{ ...a, tracks: [kick] }, { ...b, tracks: [hat] }];
-    expect(await app.read()).toEqual(won);
-    expect((await app.removeProject(won.id)).success).toBe(true);
-    expect(await app.read()).toEqual(lost);
-    expect((await app.tryOpen(won.id)).success).toBe(false);
-    expect(await app.read()).toEqual(lost);
+    expect(await app.read()).toEqual(results[0].success ? { ...b, tracks: [hat] } : { ...a, tracks: [kick] });
   },
 
   'reopening a project restores its own scene, track and MIDI clip': async page => {
@@ -424,4 +424,42 @@ export async function refusedOpenKeepsCurrentProject(page: Page, failNextTrackSt
   await app.open(b.id);
   expect(await app.read()).toEqual({ ...b, tracks: [track] });
   expect(await app.notes(track.id)).toEqual(notes);
+}
+
+/**
+ * Removing the open project is a different operation on each host, by ruling (Mac A, 2026-12-22).
+ * - `from-list` (Desktop): the project leaves the list and nothing else changes. It stays open with its tracks, its
+ *   package stays on disk, and opening it again lists it again.
+ * - `deletes` (Web): the project is deleted. The other project is shown with its own tracks, never the deleted one's,
+ *   and the deleted project cannot be opened.
+ */
+export type ProjectRemoval =
+  | { removal: 'from-list'; onDisk(id: string): Promise<boolean> | boolean }
+  | { removal: 'deletes' };
+
+export async function removingTheOpenProject(page: Page, host: ProjectRemoval) {
+  const app = await workstation(page);
+  const a = await app.create('Song A');
+  const kick = await app.add('Kick');
+  const b = await app.create('Song B');
+  const hat = await app.add('Hat');
+  const open = { ...b, tracks: [hat] };
+  const other = { ...a, tracks: [kick] };
+  expect(await app.read()).toEqual(open);
+  expect(await app.listed(), 'both projects are listed').toEqual(expect.arrayContaining([a.id, b.id]));
+
+  expect((await app.removeProject(b.id)).success).toBe(true);
+  expect(await app.listed(), 'the list no longer has the removed project').not.toContain(b.id);
+  expect(await app.listed(), 'the other project is still listed').toContain(a.id);
+  if (host.removal === 'from-list') {
+    expect(await app.read(), 'the removed project is still the open one, with its own tracks').toEqual(open);
+    expect(await host.onDisk(b.id), 'its package is still on disk').toBe(true);
+    await app.open(b.id);
+    expect(await app.listed(), 'opening it again lists it again').toContain(b.id);
+    expect(await app.read(), 'and it is whole').toEqual(open);
+  } else {
+    expect(await app.read(), 'the other project is shown with its own tracks').toEqual(other);
+    expect((await app.tryOpen(b.id)).success, 'the deleted project cannot be opened').toBe(false);
+    expect(await app.read(), 'and the other project is still shown').toEqual(other);
+  }
 }

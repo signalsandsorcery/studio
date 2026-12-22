@@ -22,7 +22,6 @@ const host = (cli: CliHttpHelper, page: Page): TransportHost => ({
   stop: async () => { done(await cli.execute('dsl_stop')); },
   playing: () => page.evaluate(async () => (await window.electronAPI.deck.getState('loop-a')).data?.state?.isPlaying === true),
   // The agent's events reach the page by themselves.
-  shows: async () => {},
 });
 
 test.describe('CLI ↔ UI parity · transport-controls', () => {

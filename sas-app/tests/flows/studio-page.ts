@@ -2,8 +2,8 @@ import type { Page } from '@playwright/test';
 
 // What both hosts' pages have in common, for the flows that started as the agent parity specs.
 // A flow makes its edits through a small host adapter and reads the result here: Desktop's adapter calls
-// the agent tools and the page follows by itself; Web has no tool door, so its adapter calls the page's own
-// API and the page shows the edit after a reload.
+// the agent tools; Web has no tool door, so its adapter calls the page's own API. On both hosts the page follows
+// by itself: a flow asserts that with `loadedOnce`, which fails when the page was loaded again on the way.
 
 type Scene = {
   id: string; length_bars: number; genre?: string | null; contract_prompt?: string | null;
@@ -45,3 +45,17 @@ export const rows = (page: Page) => page.getByTestId('sdk-track-row-wrapper').ev
   muted: row.querySelector('[data-testid="sdk-mute-button"]')?.getAttribute('title') === 'Unmute track',
   soloed: row.querySelector('[data-testid="sdk-solo-button"]')?.getAttribute('title') === 'Unsolo track',
 })));
+
+/**
+ * Marks the document that is loaded now. The returned check fails when the page was loaded again since, so a flow
+ * that passes it has seen its edits shown without a reload.
+ */
+export async function loadedOnce(page: Page): Promise<() => Promise<void>> {
+  type Marked = { sasFlowLoadedOnce?: true };
+  await page.evaluate(() => { (window as unknown as Marked).sasFlowLoadedOnce = true; });
+  return async () => {
+    if (!await page.evaluate(() => (window as unknown as Marked).sasFlowLoadedOnce === true)) {
+      throw new Error('shown without a reload: the page was loaded again during the flow');
+    }
+  };
+}
