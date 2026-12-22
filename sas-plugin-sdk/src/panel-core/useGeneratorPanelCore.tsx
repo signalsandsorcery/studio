@@ -33,6 +33,7 @@ import { parseCrossfadePairs, type CrossfadePairMeta } from '../crossfade-meta';
 import { parseFades, splitFadeEntries, type FadeEntry } from '../fade-meta';
 import type { DrawerTab } from '../components/TrackDrawer';
 import { type GeneratorTrackState, newTrackState, carryTrackViewState } from './track-state';
+import { usePromptDrafts } from './prompt-drafts';
 import { generationBlockedBy, trackDataKey } from './panel-helpers';
 import { runLinkedBroadcast, LINKED_APPLY_VERDICT_TIMEOUT_MS, type GroupBroadcastProgress } from './linked-broadcast';
 import { runGenerationTurn } from './generation-progress';
@@ -285,6 +286,7 @@ export function useGeneratorPanelCore({
     EMPTY_PLACEHOLDERS,
   );
   const saveTimeoutRefs = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const promptDrafts = usePromptDrafts(host, activeSceneId);
   // Tracks whose piano-roll notes have already been loaded (or seeded from a
   // fresh generation). Guards the Edit tab against re-fetching on every open
   // and against clobbering unsaved edits.
@@ -364,6 +366,7 @@ export function useGeneratorPanelCore({
 
       // Only show "Loading tracks..." when there are no tracks yet.
       if (!incremental) setIsLoadingTracks(true);
+      const promptShown = promptDrafts.beginLoad();
       try {
         await host.adoptSceneTracks();
         if (isStale()) return;
@@ -415,11 +418,6 @@ export function useGeneratorPanelCore({
             host.setSceneData(sceneAtStart, promptKey, prompt).catch(() => {});
           }
 
-          // Detect hasMidi from role presence as a fallback
-          if (!hasMidi && handle.role) {
-            hasMidi = true;
-          }
-
           // Detect missing instrument plugins (only for custom instruments)
           let instrumentMissing = false;
           if (handle.instrumentPluginId) {
@@ -447,6 +445,7 @@ export function useGeneratorPanelCore({
         // Carry forward the in-memory piano-roll edit buffer AND the drawer's
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.
+        for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
         setTracks((prev) => carryTrackViewState(prev, trackStates));
         // Restore persisted history so it survives reopen.
         for (const ts of trackStates) {
@@ -482,7 +481,7 @@ export function useGeneratorPanelCore({
         }
       }
     },
-    [host, activeSceneId, soundHistory, adapter, logTag, tracksChanged],
+    [host, activeSceneId, soundHistory, adapter, logTag, tracksChanged, promptDrafts],
   );
 
   useEffect(() => {
@@ -970,6 +969,7 @@ export function useGeneratorPanelCore({
         await host.deleteTrack(trackId);
         // Clean up prompt from scene data (stable DB UUID key)
         const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
+        promptDrafts.forget(dbId);
         if (activeSceneId) {
           await host.deleteSceneData(activeSceneId, trackDataKey(dbId, 'prompt'));
         }
@@ -979,7 +979,7 @@ export function useGeneratorPanelCore({
         host.showToast('error', 'Failed to delete track', msg);
       }
     },
-    [host, activeSceneId],
+    [host, activeSceneId, promptDrafts],
   );
 
   // --- Update prompt (debounced save) -----------------------------------
@@ -987,18 +987,9 @@ export function useGeneratorPanelCore({
     (trackId: string, prompt: string): void => {
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, prompt } : t)));
 
-      // Debounced save to scene data (stable DB UUID key)
-      const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      if (saveTimeoutRefs.current[trackId]) {
-        clearTimeout(saveTimeoutRefs.current[trackId]);
-      }
-      saveTimeoutRefs.current[trackId] = setTimeout(() => {
-        if (activeSceneId) {
-          host.setSceneData(activeSceneId, trackDataKey(dbId, 'prompt'), prompt).catch(() => {});
-        }
-      }, 500);
+      if (activeSceneId) promptDrafts.type(activeSceneId, engineToDbIdRef.current.get(trackId) ?? trackId, prompt);
     },
-    [host, activeSceneId],
+    [activeSceneId, promptDrafts],
   );
 
   // --- Generic group resolution ------------------------------------------

@@ -85,7 +85,7 @@ test('new Web project plays every generated MIDI track alone and in all combinat
         await section.getByTestId(plugin + '-voice-count').selectOption({index: 0});
       }
       const generate = section.getByRole('button', {name:/^(create|generate)$/i}).first();
-      await createTrackPart(page, input, generate, description);
+      await createTrackPart(input, generate, description);
       await expect.poll(async () => {
         const rows = (await readTracks()).filter(t => t.plugin === '@signalsandsorcery/' + plugin + '-generator');
         const status = calls.slice(before).find(n => n >= 400);

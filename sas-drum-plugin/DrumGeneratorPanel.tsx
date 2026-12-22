@@ -20,7 +20,7 @@ import type {
   BulkAddPlaceholderTrack,
   InstrumentDescriptor,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, PanelMasterStrip, usePanelBus, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, PanelMasterStrip, usePanelBus, usePromptDrafts, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildDrumSystemPrompt } from './src/drum-system-prompt';
 import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // Phase 0.8: role taxonomy is FS-discovered via kitResolver.getDiscoveredRoles()
@@ -232,6 +232,7 @@ export function DrumGeneratorPanel({
   const [isComposing, , setIsComposingForScene] = useSceneState(activeSceneId, false);
   const [placeholders, , setPlaceholdersForScene] = useSceneState<BulkAddPlaceholderTrack[]>(activeSceneId, EMPTY_PLACEHOLDERS);
   const saveTimeoutRefs = useRef<Record<string, NodeJS.Timeout>>({});
+  const promptDrafts = usePromptDrafts(host, activeSceneId);
   // Tracks whose Edit-tab MIDI has been fetched (or seeded by a generation),
   // so re-opening the tab doesn't re-fetch and clobber unsaved edits. A ref,
   // not state — toggling it must never trigger a re-render.
@@ -474,6 +475,7 @@ export function DrumGeneratorPanel({
     const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
 
     if (!incremental) setIsLoadingTracks(true);
+    const promptShown = promptDrafts.beginLoad();
     try {
       await host.adoptSceneTracks();
       if (isStale()) return;
@@ -523,10 +525,6 @@ export function DrumGeneratorPanel({
         // subRole scene data no longer read in Phase 0.8 — folder name IS the role.
         // Old subRole rows in scene data are left in place harmlessly; they'll be
         // garbage-collected when the track is deleted (deleteTrack drops the row).
-
-        if (!hasMidi && handle.role) {
-          hasMidi = true;
-        }
 
         let instrumentMissing = false;
         if (handle.instrumentPluginId) {
@@ -644,6 +642,7 @@ export function DrumGeneratorPanel({
       // matched by stable DB UUID. A reload is a data refresh, not a UI reset —
       // an agent mutation fired while the Edit-tab piano roll was open must
       // not slam every drawer shut.
+      for (const ts of grooveStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
       setTracks(prev => {
         const prevByDbId = new Map(prev.map(p => [p.handle.dbId, p]));
         return grooveStates.map(ts => {
@@ -727,7 +726,7 @@ export function DrumGeneratorPanel({
         setIsLoadingTracks(false);
       }
     }
-  }, [host, activeSceneId, soundHistory, panelBus.notifyTracksChanged, drumRearm]);
+  }, [host, activeSceneId, soundHistory, panelBus.notifyTracksChanged, drumRearm, promptDrafts]);
 
   useEffect(() => {
     loadTracks();
@@ -1490,6 +1489,7 @@ export function DrumGeneratorPanel({
       const wasTom = tomDepthForRole(roleByEngineIdRef.current.get(trackId)) !== null;
       await host.deleteTrack(trackId);
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
+      promptDrafts.forget(dbId);
       if (activeSceneId) {
         await host.deleteSceneData(activeSceneId, `track:${dbId}:prompt`);
         // Drop any legacy subRole row left over from pre-Phase 0.8 tracks.
@@ -1508,7 +1508,7 @@ export function DrumGeneratorPanel({
       const msg = error instanceof Error ? error.message : 'Unknown error';
       host.showToast('error', 'Failed to delete track', msg);
     }
-  }, [host, activeSceneId, runHatInterplay, runTomInterplay]);
+  }, [host, activeSceneId, runHatInterplay, runTomInterplay, promptDrafts]);
 
   // --- Drum fills: generate / regenerate / delete -----------------------
   // Take-it-or-leave-it: a fill is kept, regenerated whole (optional
@@ -1756,16 +1756,8 @@ export function DrumGeneratorPanel({
     setTracks(prev => prev.map(t =>
       t.handle.id === trackId ? { ...t, prompt } : t
     ));
-    const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-    if (saveTimeoutRefs.current[trackId]) {
-      clearTimeout(saveTimeoutRefs.current[trackId]);
-    }
-    saveTimeoutRefs.current[trackId] = setTimeout(() => {
-      if (activeSceneId) {
-        host.setSceneData(activeSceneId, `track:${dbId}:prompt`, prompt).catch(() => {});
-      }
-    }, 500);
-  }, [host, activeSceneId]);
+    if (activeSceneId) promptDrafts.type(activeSceneId, engineToDbIdRef.current.get(trackId) ?? trackId, prompt);
+  }, [activeSceneId, promptDrafts]);
 
   // --- Generate drum-pattern MIDI ---------------------------------------
   const handleGenerate = useCallback(async (trackId: string): Promise<void> => {

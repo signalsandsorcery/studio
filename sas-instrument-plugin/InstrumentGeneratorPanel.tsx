@@ -32,7 +32,7 @@ import type {
   MidiClipData,
   PluginMidiNote,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, PanelMasterStrip, usePanelBus, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, PanelMasterStrip, usePanelBus, usePromptDrafts, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
 import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 import { parseLLMInstrumentResponse } from './src/parse-llm-response';
@@ -189,6 +189,7 @@ export function InstrumentGeneratorPanel({
   const engineToDbIdRef = useRef<Map<string, string>>(new Map());
   // Per-track debounce handles for prompt saves.
   const saveTimeoutRefs = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const promptDrafts = usePromptDrafts(host, activeSceneId);
   // Tracks whose Edit-tab MIDI has been fetched (or seeded by a generation),
   // so re-opening the tab doesn't re-fetch and clobber unsaved edits. A ref,
   // not state — toggling it must never trigger a re-render.
@@ -390,6 +391,7 @@ export function InstrumentGeneratorPanel({
     // Reset sound-history on a full reload so history resets per scene/reopen.
     soundHistory.reset();
     const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
+    const promptShown = promptDrafts.beginLoad();
     try {
       // adoptSceneTracks() rehydrates the host's ownership set (ownedTrackIds)
       // from tracks.plugin_id. Without it, generate/delete (which assertOwned)
@@ -426,8 +428,8 @@ export function InstrumentGeneratorPanel({
         // Restore runtime state + MIDI presence from the engine/DB. hasMidi
         // gates the shuffle/copy/instrument buttons in TrackRow — without it a
         // reloaded (already-generated) track renders with its controls greyed
-        // out and looks "inactive". Self-heal from role for rows the DB hasn't
-        // flagged with MIDI yet. Mirrors DrumGeneratorPanel.loadTracks.
+        // out and looks "inactive". Both hosts answer from the track's notes: a role
+        // alone is no MIDI. Mirrors DrumGeneratorPanel.loadTracks.
         let muted = false;
         let solo = false;
         let volume = 0.75;
@@ -443,7 +445,6 @@ export function InstrumentGeneratorPanel({
         } catch {
           // Non-fatal — keep defaults.
         }
-        if (!hasMidi && handle.role) hasMidi = true;
 
         trackStates.push({
           handle,
@@ -482,6 +483,7 @@ export function InstrumentGeneratorPanel({
       // view state (open / tab) rides along: a reload is a data refresh, not a
       // UI reset — an agent mutation fired while the Edit-tab piano roll was
       // open must not slam every drawer shut.
+      for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
       setTracks(prev => {
         const prevByDbId = new Map(prev.map(p => [p.handle.dbId, p]));
         return trackStates.map(ts => {
@@ -548,7 +550,7 @@ export function InstrumentGeneratorPanel({
     } catch (err) {
       console.error('[InstrumentGeneratorPanel] Failed to load tracks:', err);
     }
-  }, [host, activeSceneId, packStatus, userPackCount, soundHistory, panelBus.notifyTracksChanged]);
+  }, [host, activeSceneId, packStatus, userPackCount, soundHistory, panelBus.notifyTracksChanged, promptDrafts]);
 
   useEffect(() => {
     void loadTracks();
@@ -1139,20 +1141,14 @@ export function InstrumentGeneratorPanel({
 
   const handlePromptChange = useCallback((trackId: string, prompt: string): void => {
     updateTrack(trackId, { prompt });
-    // Persist debounced to scene_data so the prompt survives reload. Keyed by
-    // the stable DB id, per the drum panel's pattern.
-    if (!activeSceneId) return;
-    const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-    if (saveTimeoutRefs.current[trackId]) clearTimeout(saveTimeoutRefs.current[trackId]);
-    saveTimeoutRefs.current[trackId] = setTimeout(() => {
-      host.setSceneData(activeSceneId, `track:${dbId}:prompt`, prompt).catch(() => {});
-    }, 500);
-  }, [updateTrack, host, activeSceneId]);
+    if (activeSceneId) promptDrafts.type(activeSceneId, engineToDbIdRef.current.get(trackId) ?? trackId, prompt);
+  }, [updateTrack, activeSceneId, promptDrafts]);
 
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
     try {
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       await host.deleteTrack(trackId);
+      promptDrafts.forget(dbId);
       if (activeSceneId) {
         // Clean up persisted prompt/category for the deleted track.
         await host.deleteSceneData(activeSceneId, `track:${dbId}:prompt`).catch(() => {});
@@ -1163,7 +1159,7 @@ export function InstrumentGeneratorPanel({
       const msg = err instanceof Error ? err.message : 'Unknown error';
       host.showToast('error', 'Failed to delete track', msg);
     }
-  }, [host, activeSceneId]);
+  }, [host, activeSceneId, promptDrafts]);
 
   // --- Crossfade group controls -----------------------------------------
   // Mute/solo act on BOTH layers together (this panel keeps muted/solo as flat

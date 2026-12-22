@@ -50,7 +50,7 @@ for (const { panel, plugin, prompt } of PANELS) {
     const section = await open(page, panel);
     await section.getByRole('button', { name: /^add\b/i }).first().click();
     const create = section.getByRole('button', { name: /^(create|generate)$/i }).first();
-    await createTrackPart(page, section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first(), create, prompt);
+    await createTrackPart(section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first(), create, prompt);
     await everyPressChangesTheSound(page, panel, plugin, 'after Create');
 
     const { id } = await project(page);
