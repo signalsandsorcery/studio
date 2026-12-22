@@ -212,9 +212,17 @@ describe('the skills on a core project, through the panel door', () => {
   });
 
   it('an ambiguous selector answers the resolver\'s clarification from the document (no door write)', async () => {
-    const r = await run(tool(DRUM, 'shuffle_drum_sample'), { track: 'Synth Lead' });
+    // 'Lead' is in two names ('Synth Lead', 'Synth Lead 2') and is neither's exact name.
+    const r = await run(tool(DRUM, 'shuffle_drum_sample'), { track: 'Lead' });
     expect(r).toMatchObject({ success: false, remediation: { category: 'clarification_needed' } });
     expect(methods()).toEqual([]);
+  });
+
+  it('an exact track name is not ambiguous, though a longer name starts with it', async () => {
+    // The order is id, exact name, then everything else: 'Synth Lead' names one track, not 'Synth Lead 2' as well.
+    const r = await run(tool(DRUM, 'shuffle_drum_sample'), { track: 'Synth Lead' });
+    expect(r).toMatchObject({ success: true });
+    expect(mockDoor.calls.find((c) => c.method === 'setTrackDrumKit')?.args[0]).toBe(IDS.lead);
   });
 
   it('a role read from the document with no kit folder answers the refusal, no door write (no DB)', async () => {
