@@ -487,6 +487,20 @@ export class BrowserPluginStateStore {
     return { ...next };
   }
 
+  /** Set the preset a track plays, or take it off (undefined: the panel's default). False when the track is gone. */
+  setTrackPreset(trackId: string, sceneId: string, presetId: string | undefined): boolean {
+    const at = this.tracks.findIndex((t) => t.id === trackId && t.sceneId === sceneId);
+    if (at === -1) return false;
+    const { presetId: _old, ...meta } = this.tracks[at].meta ?? {};
+    this.tracks[at] = {
+      ...this.tracks[at],
+      meta: presetId === undefined ? meta : { ...meta, presetId },
+      updatedAt: new Date().toISOString(),
+    };
+    this.persist();
+    return true;
+  }
+
   setTrackMix(
     pluginId: string,
     trackId: string,

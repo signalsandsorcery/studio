@@ -63,6 +63,7 @@ import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserFreeze } from './browserFreeze';
+import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
@@ -958,6 +959,7 @@ function createBrowserElectronAPI() {
     | { before: UndoSnap; after: UndoSnap }
     | { removed: RemovedTrack }
     | { track: TrackStep }
+    | { sound: SoundStep }
   );
   const MAX_BROWSER_UNDO = 50;
   const undoStack: UndoEntry[] = [];
@@ -1104,6 +1106,16 @@ function createBrowserElectronAPI() {
     if (before && after && sameTrackState(before, after)) return;
     pushUndo({ label, projectId: currentId(), track: { pluginId, sceneId, id, before, after } });
   };
+  const trackSound = new BrowserTrackSound({
+    store: plugins,
+    write: apply => session.write(apply),
+    record: step => pushUndo({ label: 'Change sound', projectId: currentId(), sound: step }),
+    changed: (method, step) => {
+      notifyTracks(step.pluginId, step.sceneId);
+      changes.documentChanged(currentId(), ['tracks']);
+      changes.toolExecuted(`pluginHost.${method}`, undefined);
+    },
+  });
   const hasEntry = (stack: UndoEntry[]): boolean => stack.at(-1)?.projectId === currentId();
   const stepHistory = (direction: 'undo' | 'redo') => {
     const [from, to] = direction === 'undo' ? [undoStack, redoStack] : [redoStack, undoStack];
@@ -1121,6 +1133,11 @@ function createBrowserElectronAPI() {
         audioEngine.syncTracks(plugins.listAllTracks());
         // Notes changed under any frozen render: the same signal a note write sends.
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+      } else if ('sound' in entry) {
+        // Only the preset: the panel's own data on the track, such as its sound history, stays as it is.
+        const { pluginId, sceneId, trackId, before, after } = entry.sound;
+        if (!plugins.setTrackPreset(trackId, sceneId, direction === 'undo' ? before : after)) throw new Error('Missing track');
+        notifyTracks(pluginId, sceneId);
       } else if ('removed' in entry) {
         const { pluginId, sceneId, id } = entry.removed.track;
         if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
@@ -1998,6 +2015,7 @@ function createBrowserElectronAPI() {
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
+          if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const renameLabel = trackRenameLabel(method, args);
@@ -2240,7 +2258,6 @@ function createBrowserElectronAPI() {
         }
         if (
           method === 'getSamples' ||
-          method === 'getTrackPlugins' ||
           method === 'getAvailableFx' ||
           method === 'rescanAvailableFx' ||
           method === 'getTrackExternalFx' ||

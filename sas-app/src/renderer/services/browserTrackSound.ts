@@ -1,0 +1,183 @@
+/**
+ * A track's sound on Web, in the panel host's terms: `getTrackPlugins`, `getPluginState` / `setPluginState`, their raw
+ * twins, and `getTrackSound`. The panel's sound history and linked sounds are built on these.
+ *
+ * Web has one built-in synth, so a track's instrument is that synth and its whole state is the preset it plays. The
+ * state is opaque to the panels: base64, written and read only here. The raw and the wrapped form are the same bytes.
+ * The refusals are Desktop's (main/services/core-plugin-hosting.ts and core-host-methods.ts).
+ */
+
+import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
+import { PluginError, type InstrumentZone, type PluginSynthInfo, type TrackSoundSnapshot } from '../../shared/types/plugin-sdk.types';
+import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
+
+/** The instrument's id: the one `getAvailableInstruments` lists. */
+export const WEB_SYNTH_ID = 'web-synth';
+const STATE_FORMAT = 'sas-web-synth';
+
+/** Which kind of sound a panel's tracks have, as on Desktop (main/tools/lib/track-sound-context.ts). */
+const SOUND_FAMILY: Readonly<Record<string, 'synth' | 'drum' | 'instrument'>> = {
+  '@signalsandsorcery/synth-generator': 'synth',
+  '@signalsandsorcery/bass-generator': 'synth',
+  '@signalsandsorcery/ensemble-generator': 'synth',
+  '@signalsandsorcery/arp-generator': 'synth',
+  '@signalsandsorcery/pad-generator': 'synth',
+  '@signalsandsorcery/drum-generator': 'drum',
+  '@signalsandsorcery/instrument-generator': 'instrument',
+};
+export const soundFamily = (pluginId: string): 'synth' | 'drum' | 'instrument' | null =>
+  Object.prototype.hasOwnProperty.call(SOUND_FAMILY, pluginId) ? SOUND_FAMILY[pluginId] : null;
+
+/** The preset a synth track plays: the one saved on it, else the panel's default. */
+function presetOf(track: BrowserPluginTrack): WebSynthPreset {
+  const saved = typeof track.meta?.presetId === 'string' ? track.meta.presetId : null;
+  return getWebSynthPresetById(saved) ?? resolveDefaultWebSynthPreset(track.pluginId, track.role);
+}
+
+export function encodePresetState(presetId: string): string {
+  return btoa(JSON.stringify({ format: STATE_FORMAT, version: 1, presetId }));
+}
+
+/** The preset a state names, or null for a state this synth cannot read (another plugin's, or damaged). */
+export function decodePresetState(state: string): WebSynthPreset | null {
+  try {
+    const read = JSON.parse(atob(state)) as { format?: unknown; version?: unknown; presetId?: unknown } | null;
+    if (read?.format !== STATE_FORMAT || read.version !== 1 || typeof read.presetId !== 'string') return null;
+    return getWebSynthPresetById(read.presetId);
+  } catch {
+    return null;
+  }
+}
+
+/** One change of a track's preset, as the edit history holds it (undefined: the panel's default). */
+export interface SoundStep {
+  pluginId: string;
+  sceneId: string;
+  trackId: string;
+  before: string | undefined;
+  after: string | undefined;
+}
+
+interface TrackSoundHost {
+  store: BrowserPluginStateStore;
+  write<T>(apply: () => T): Promise<T>;
+  record(step: SoundStep): void;
+  changed(method: string, step: SoundStep): void;
+}
+
+const METHODS = new Set([
+  'getTrackPlugins', 'getPluginState', 'getRawPluginState', 'setPluginState', 'setRawPluginState', 'getTrackSound',
+]);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The zones of a saved instrument. One malformed zone drops the whole sound. */
+function zonesOf(value: unknown): InstrumentZone[] {
+  if (!Array.isArray(value)) return [];
+  const zones: InstrumentZone[] = [];
+  for (const z of value as unknown[]) {
+    if (!isRecord(z) || typeof z.samplePath !== 'string' || typeof z.rootKey !== 'number'
+      || typeof z.minKey !== 'number' || typeof z.maxKey !== 'number') return [];
+    zones.push({ samplePath: z.samplePath, rootKey: z.rootKey, minKey: z.minKey, maxKey: z.maxKey, openEnded: z.openEnded === true });
+  }
+  return zones;
+}
+
+export class BrowserTrackSound {
+  constructor(private readonly host: TrackSoundHost) {}
+
+  handles(method: string): boolean { return METHODS.has(method); }
+
+  async invoke(pluginId: string, method: string, args: readonly unknown[]): Promise<unknown> {
+    switch (method) {
+      case 'getTrackPlugins': return this.plugins(args[0]);
+      case 'getTrackSound': return this.sound(pluginId, args[0]);
+      case 'getPluginState':
+      case 'getRawPluginState': return encodePresetState(presetOf(this.synthTrack(pluginId, args[0], args[1])).id);
+      default: return this.setState(pluginId, method, args);
+    }
+  }
+
+  private track(trackId: unknown): BrowserPluginTrack | undefined {
+    return this.host.store.listAllTracks().find(t => t.id === trackId);
+  }
+
+  /** Any panel's track may be read. */
+  private plugins(trackId: unknown): PluginSynthInfo[] {
+    const track = this.track(trackId);
+    if (!track) {
+      const id = typeof trackId === 'string' ? trackId : '';
+      throw new PluginError('TRACK_NOT_FOUND', `Track not found: ${id}`, { trackId: id });
+    }
+    // Drums and sampled instruments keep their sound as sample paths: there is no plug-in state to list for them.
+    if (soundFamily(track.pluginId) !== 'synth') return [];
+    return [{ index: 0, name: 'Web Poly Synth', type: 'Internal', enabled: true, role: 'instrument', instrumentId: WEB_SYNTH_ID }];
+  }
+
+  /** The panel's own synth track, with the one plug-in it has. */
+  private synthTrack(pluginId: string, trackId: unknown, pluginIndex: unknown): BrowserPluginTrack {
+    const track = this.track(trackId);
+    if (!track || track.pluginId !== pluginId) {
+      const id = typeof trackId === 'string' ? trackId : '';
+      throw new PluginError('NOT_OWNED', `Plugin "${pluginId}" does not own track "${id}"`, { pluginId, trackId: id, reason: 'NOT_OWNED' });
+    }
+    if (typeof pluginIndex !== 'number' || !Number.isInteger(pluginIndex) || pluginIndex < 0) {
+      throw new PluginError('VALIDATION_ERROR', 'pluginIndex must be a chain index');
+    }
+    if (pluginIndex !== 0 || soundFamily(pluginId) !== 'synth') {
+      throw new PluginError('ENGINE_ERROR', 'Failed to use the plugin state: no plugin at that index', { trackId: track.id, pluginIndex });
+    }
+    return track;
+  }
+
+  private async setState(pluginId: string, method: string, [trackId, pluginIndex, state]: readonly unknown[]): Promise<void> {
+    this.synthTrack(pluginId, trackId, pluginIndex);
+    if (typeof state !== 'string' || state.length === 0) {
+      throw new PluginError('VALIDATION_ERROR', 'state must be a non-empty base64 string');
+    }
+    const preset = decodePresetState(state);
+    if (!preset) {
+      throw new PluginError('ENGINE_ERROR', 'Failed to set plugin state: the Web synth could not read this state', { trackId, pluginIndex });
+    }
+    const step = await this.host.write((): SoundStep | null => {
+      const track = this.synthTrack(pluginId, trackId, pluginIndex);
+      // The sound that is already playing is no edit.
+      if (presetOf(track).id === preset.id) return null;
+      const before = typeof track.meta?.presetId === 'string' ? track.meta.presetId : undefined;
+      const made: SoundStep = { pluginId, sceneId: track.sceneId, trackId: track.id, before, after: preset.id };
+      this.host.store.setTrackPreset(track.id, track.sceneId, preset.id);
+      this.host.record(made);
+      return made;
+    });
+    if (step) this.host.changed(method, step);
+  }
+
+  /** A track's sound, in the terms of the panel that asks. The track is named by its dbId and may be in any scene. */
+  private sound(pluginId: string, dbId: unknown): TrackSoundSnapshot | null {
+    const family = soundFamily(pluginId);
+    const track = this.host.store.listAllTracks().find(t => (t.dbId ?? t.id) === dbId);
+    if (!family || !track) return null;
+    if (family === 'synth') {
+      if (soundFamily(track.pluginId) !== 'synth') return null;
+      const preset = presetOf(track);
+      return { kind: 'preset', state: encodePresetState(preset.id), label: preset.name, stateType: 'raw', instrumentId: WEB_SYNTH_ID };
+    }
+    const saved = (key: string): unknown => this.host.store.get(pluginId, `track:${String(dbId)}:${key}`, track.sceneId);
+    if (family === 'drum') {
+      const path = saved('samplePath') ?? (track.pluginId === pluginId ? track.meta?.samplePath : null);
+      return typeof path === 'string' && path ? { kind: 'sample', samplePath: path, label: path.split(/[\\/]/).pop() || 'sample' } : null;
+    }
+    const history = saved('soundHistory');
+    const entries = isRecord(history) && Array.isArray(history.entries) ? (history.entries as unknown[]) : [];
+    const cursor = isRecord(history) && typeof history.cursor === 'number' ? history.cursor : -1;
+    const entry = entries[cursor] ?? entries.at(-1);
+    const descriptor = isRecord(entry) && isRecord(entry.descriptor) ? entry.descriptor : null;
+    const zones = zonesOf(descriptor?.zones);
+    if (!isRecord(entry) || !descriptor || zones.length === 0) return null;
+    const label = typeof entry.label === 'string' ? entry.label : undefined;
+    const displayName = typeof descriptor.displayName === 'string' ? descriptor.displayName : (label ?? 'instrument');
+    return {
+      kind: 'instrument', displayName, zones, label: label ?? displayName,
+      instrumentId: typeof descriptor.instrumentId === 'string' ? descriptor.instrumentId : null,
+    };
+  }
+}
