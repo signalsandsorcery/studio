@@ -333,7 +333,7 @@ const WorkstationPage: React.FC = () => {
         : await window.electronAPI.binding.saveProjectAs(projectId, bindingRevision);
       const relevant = () => showsBinding(projectId, bindingRevision) ||
         (result.success && result.projectId && result.bindingRevision && showsBinding(result.projectId, result.bindingRevision));
-      if (!relevant() || result.cancelled || (!result.success && result.error === 'Save As cancelled')) return;
+      if (!relevant() || result.cancelled) return;
       if (result.success) {
         // Save As renames the project to match the file — pull the new name into
         // the "Current Project" header immediately rather than waiting for a poll.
