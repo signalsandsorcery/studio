@@ -143,6 +143,22 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
       expect(scene.genre).toBe('house');
     });
 
+    it('another opening observed during the save supersedes it, although the project and scene objects are the same', async () => {
+      const { scene, initial, save, update, auto } = fixture();
+      let answer!: (v: unknown) => void;
+      save.mockReturnValue(new Promise(r => { answer = r; }));
+      const pending = service.updateChordProgression(['F:maj'], undefined, scene.id);
+      await Promise.resolve();
+      // What a reopen of the same path is to the service: the opening it observes changes; the re-read that follows
+      // fills the same project object.
+      (service as any).observedOpening = 'the-next-opening';
+      answer({ success: true });
+      await expect(pending).rejects.toThrow(/superseded/i);
+      expect(JSON.stringify(scene.chordProgression)).toBe(initial);
+      expect(update).not.toHaveBeenCalled();
+      expect(auto).not.toHaveBeenCalled();
+    });
+
     it('still stops a late save when the scene is gone or another project took the place', async () => {
       for (const change of ['removed', 'other project'] as const) {
         const { project, scene, save, update } = fixture();
