@@ -11,8 +11,9 @@ export const DISPOSABLE_MARKER = '.sas-e2e-data';
 /** The folder the fixture always used before the path became configurable; earlier runs left it without a marker. */
 export const LEGACY_DATA_DIR = '/tmp/sas-e2e-test-data';
 
+/** Reads the code off the error itself: an fs error can come from another realm, where `instanceof Error` is false. */
 function isMissing(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT';
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
 }
 
 /** Empty `dir` for a new run and mark it, or throw without touching it when it is not the fixture's own folder. */
