@@ -45,6 +45,13 @@ export const PREVIEW_RELEASE_NOTES_FILE = `RELEASE-NOTES-${PREVIEW_NOTES_VERSION
 /** The platform line. */
 export const PREVIEW_PLATFORM = 'macOS 13 or later, Apple silicon';
 
+/** What this build needs, by the system it runs on (as the System requirements page says). The notes name macOS only. */
+export function previewRequirement(platform: string): string {
+  if (platform === 'win32') return 'Windows 10 or 11, 64-bit';
+  if (platform === 'linux') return 'Ubuntu 22.04 or newer, or another Linux with glibc 2.34 or newer, 64-bit x86';
+  return PREVIEW_PLATFORM;
+}
+
 /**
  * D-717 / D-719 (Steve: "Plain + honest (Recommended)"): the provenance disclosure, word for word. The release
  * contract (scripts/rust-release-contract.js) accepts a `pending-disclosed` provenance receipt only when the release
@@ -60,6 +67,10 @@ export const RECORDING_PREVIEW_MESSAGE =
 /** D-878, D-872: what the recording surfaces say on Windows until its input backend lands (#556). */
 export const RECORDING_WINDOWS_MESSAGE =
   'Recording on Windows is coming in a later build. Recording works on macOS and Linux.';
+
+/** The same two answers, as the recording panel's one-line subtitle. */
+export const RECORDING_PREVIEW_SUBTITLE = 'coming in the next update';
+export const RECORDING_WINDOWS_SUBTITLE = 'coming in a later build';
 
 /** D-878: what the recording controls that are still off say while recording itself is on. */
 export const RECORDING_EXTRAS_MESSAGE =
@@ -306,7 +317,7 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
 ];
 
 /** An item's words as the running app says them: `now` where it has them, else the notes' own. */
-export function previewLimitationWords(item: PreviewLimitation): { title: string; text: string } {
+export function previewLimitationWords(item: Pick<PreviewLimitation, 'title' | 'text' | 'now'>): { title: string; text: string } {
   return item.now ?? { title: item.title, text: item.text };
 }
 
@@ -408,11 +419,18 @@ export interface PreviewLimitationsReport {
   items: PreviewLimitationReportItem[];
 }
 
-/** The headless answer. `about` is the package's own word on its version and licence (main: packageAbout()). */
-export function previewLimitationsReport(about: PackageAbout, has: { stemSplitter: boolean } = { stemSplitter: true }): PreviewLimitationsReport {
+/**
+ * The headless answer. `about` is the package's own word on its version and licence (main: packageAbout()), and
+ * `platform` the system it runs on (main: process.platform).
+ */
+export function previewLimitationsReport(
+  about: PackageAbout,
+  has: { stemSplitter: boolean },
+  platform: string,
+): PreviewLimitationsReport {
   return {
     version: about.version,
-    platform: PREVIEW_PLATFORM,
+    platform: previewRequirement(platform),
     licence: about.licence,
     provenance: PROVENANCE_DISCLOSURE,
     releaseNotesFile: PREVIEW_RELEASE_NOTES_FILE,

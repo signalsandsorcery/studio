@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react';
 import {
   inAppPreviewLimitations,
   previewLimitationWords,
-  PREVIEW_PLATFORM,
+  previewRequirement,
   PROVENANCE_DISCLOSURE,
   STEM_SEPARATION_NOT_INCLUDED,
   type PreviewLimitation,
@@ -37,6 +37,8 @@ function useMissingFromThisCopy(): Item[] {
 export function PreviewLimitationsSection(): React.ReactElement {
   const missing = useMissingFromThisCopy();
   const items = inAppPreviewLimitations();
+  // The system this app runs on. The Web app names none: a browser tab has no system to require.
+  const platform = window.electronAPI?.setup?.platform;
   const notYet: Item[] = [...items.filter((item: PreviewLimitation): boolean => item.kind === 'not-yet'), ...missing];
   const removed = items.filter((item: PreviewLimitation): boolean => item.kind === 'removed');
   return (
@@ -62,7 +64,9 @@ export function PreviewLimitationsSection(): React.ReactElement {
         </div>
       )}
       <div className="pt-2 border-t border-gray-700 space-y-1">
-        <p className="text-xs text-gray-400">Requires {PREVIEW_PLATFORM}.</p>
+        {platform !== undefined && (
+          <p className="text-xs text-gray-400" data-testid="preview-requirement">Requires {previewRequirement(platform)}.</p>
+        )}
         <p className="text-xs text-gray-400" data-testid="preview-provenance">{PROVENANCE_DISCLOSURE}</p>
       </div>
     </div>

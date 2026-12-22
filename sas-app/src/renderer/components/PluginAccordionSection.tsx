@@ -10,7 +10,7 @@
 
 import React, { Component, useState, useEffect, useCallback, type ErrorInfo, type ReactNode, type ComponentType } from 'react';
 import { AccordionSection } from './AccordionSection';
-import { RecordingPreviewNotice } from './RecordingPreviewNotice';
+import { recordingOffSubtitle, RecordingPreviewNotice } from './RecordingPreviewNotice';
 import { BrowserWebSynthPresetPicker } from './BrowserWebSynthPresetPicker';
 import { BrowserSamplePackStatusBadge } from './BrowserSamplePackStatusBadge';
 import type {
@@ -294,7 +294,7 @@ export function PluginAccordionSection({
         isLoading={false}
         testId={testId}
         backgroundStyle={backgroundStyle}
-        subtitle="coming in the next update"
+        subtitle={recordingOffSubtitle()}
       >
         <RecordingPreviewNotice />
       </AccordionSection>

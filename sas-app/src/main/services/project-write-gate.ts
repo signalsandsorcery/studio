@@ -282,7 +282,7 @@ export const CORE_AUDIO_SETTINGS_REFUSAL_WORDS: Readonly<Record<string, string>>
   'audioRouting:applyConfig':
     'Changing the output setup here is not available in this preview yet: it plays on outputs 1-2 of the current output device.',
   'audioRouting:useSystemDefault':
-    'Following the system default device is not available in this preview yet; choose the output device here.',
+    'This switch is not available in this preview yet. To follow the system default, choose System default in the output device list.',
 };
 
 /** The refusal a gated IPC channel answers on a core project, or null when it may run. */

@@ -5,7 +5,7 @@ const mockIncluded = jest.fn(() => true);
 jest.mock('../../services/stem-splitter-installer', () => ({ StemSplitterInstallerService: { isIncluded: () => mockIncluded() } }));
 
 import { app_preview_limitations } from '../preview-release-tools';
-import { PREVIEW_LIMITATIONS, inAppPreviewLimitations, previewLimitationWords } from '../../../shared/preview/preview-limitations';
+import { PREVIEW_LIMITATIONS, inAppPreviewLimitations, previewLimitationWords, previewRequirement } from '../../../shared/preview/preview-limitations';
 
 const ids = async (): Promise<string[]> => ((await app_preview_limitations.handler({})).changes?.items as Array<{ id: string }>).map((i) => i.id);
 
@@ -15,6 +15,10 @@ describe('app_preview_limitations', () => {
     mockIncluded.mockReturnValue(false);
     expect(await ids()).toContain('stem-separation-not-included');
     expect((await app_preview_limitations.handler({})).message).toContain('stem separation');
+  });
+
+  it('names the system it runs on', async () => {
+    expect((await app_preview_limitations.handler({})).changes?.platform).toBe(previewRequirement(process.platform));
   });
 
   it("answers in the app's words now, without decision ids or tool codes", async () => {

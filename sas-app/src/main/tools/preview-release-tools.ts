@@ -22,7 +22,7 @@ OUTPUTS: success → { changes: { version, platform, licence, provenance, releas
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     const { StemSplitterInstallerService } = await import('../services/stem-splitter-installer');
-    const report = previewLimitationsReport(packageAbout(), { stemSplitter: StemSplitterInstallerService.isIncluded() });
+    const report = previewLimitationsReport(packageAbout(), { stemSplitter: StemSplitterInstallerService.isIncluded() }, process.platform);
     const notYet = report.items.filter((item) => item.kind === 'not-yet').map((item) => item.title.toLowerCase());
     return {
       success: true,
