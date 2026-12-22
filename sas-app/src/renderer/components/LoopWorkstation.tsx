@@ -394,6 +394,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // Transition-as-scene (Migration 073): Create Transition modal visibility.
   const [isTransitionModalOpen, setIsTransitionModalOpen] = useState(false);
   const sceneEditOwner = useRef<object>({});
+  /** The scene the Add Scene control is making active right now (its switch opens the Contract section). */
+  const addedSceneId = useRef<string | null>(null);
   React.useLayoutEffect(() => {
     setIsTransitionModalOpen(false);
     return () => { sceneEditOwner.current = {}; };
@@ -2459,25 +2461,20 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         await service.reloadTracks();
         if (sceneEditOwner.current !== owner) return;
 
-        // Immediately select the newly created scene on this deck so it is active & editable
-        if (createdScene?.id && deckId) {
-          if (isBrowserShimActive(window.electronAPI)) {
-            // Web (#683 3f): createScene activates nothing, as on Desktop, so this control makes the second call,
-            // the way a click on the scene does. Only while the deck is stopped: while it plays, Add Scene must
-            // not change what is heard, so the scene is added and the musician selects it when they want it.
-            if (deckContext.getDeck(deckId)?.isPlaying) return;
-            await revealSceneSwitchRef.current?.(createdScene.id);
-            if (sceneEditOwner.current !== owner) return;
-          } else {
-            deckContext.setDeckScene(deckId, createdScene.id);
-          }
-        }
+        // While the deck plays, making the new scene active would switch what is heard: it is listed and nothing
+        // else changes. (The Contract section stays as it is too: its input belongs to the active scene.)
+        if (!createdScene?.id || (deckId ? deckContextRef.current.getDeck(deckId)?.isPlaying : isPlaying)) return;
 
-        // Auto-open the Contract accordion so the user knows to describe
-        // their scene before adding tracks — contract is required.
-        // Use setExpanded (not toggle) to ensure it opens, then focus after animation.
-        setExpanded('chords' as AccordionSectionId, true);
-        setTimeout(() => { if (sceneEditOwner.current === owner) contractInputRef.current?.focus(); }, 400);
+        // Stopped: the new scene becomes the active one the way a click on it does. Setting only the deck's scene
+        // did not last: the project's active scene stayed, the deck followed it back, and the Contract input
+        // then wrote to the previous scene. The switch opens the Contract section when it has finished (a
+        // scene without a contract), so the section never opens onto a scene the switch did not reach.
+        addedSceneId.current = createdScene.id;
+        try {
+          await handleSceneSwitch(createdScene.id);
+        } finally {
+          addedSceneId.current = null;
+        }
       } catch (error) {
         console.error('[LoopWorkstation] Failed to create scene:', error);
       }
@@ -2710,10 +2707,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         }
         // Auto-open Contract panel if the newly selected scene has no contract yet.
         // This guides the user to describe a mood before adding tracks.
+        // (A scene Add Scene has just made is not in this render's project yet, and has no contract.)
         const switchedScene = project?.scenes?.find(s => s.id === sceneId);
-        if (switchedScene) {
-          const cp = switchedScene.chordProgression;
-          const sceneHasContract = !!(switchedScene.genre || switchedScene.contractPrompt) && !!(cp?.chords?.length);
+        if (switchedScene || addedSceneId.current === sceneId) {
+          const cp = switchedScene?.chordProgression;
+          const sceneHasContract = !!(switchedScene?.genre || switchedScene?.contractPrompt) && !!(cp?.chords?.length);
           if (!sceneHasContract) {
             setExpanded('chords' as AccordionSectionId, true);
             setTimeout(() => contractInputRef.current?.focus(), 400);

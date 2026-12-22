@@ -19,7 +19,7 @@ interface ShimApi {
     subscribe(pluginId: string, eventName: string, cb: (...args: unknown[]) => void): () => void;
   };
   projectBinding: {
-    getCurrentProject(): Promise<{ success: boolean; project: { id: string; active_scene_id: string } }>;
+    getCurrentProject(): Promise<{ success: boolean; project: { id: string; active_scene_id: string; tempo: number } }>;
     saveTempo(bpm: number): Promise<Answer>;
     createScene(name?: string): Promise<Answer>;
     deleteScene(sceneId: string): Promise<Answer>;
@@ -161,7 +161,10 @@ describe('Web shim change events (#683 3f)', () => {
   });
 
   it('an undo that moved sends core:document-changed and mutations:tool-executed', async () => {
-    expect(await api.projectBinding.saveTempo(128)).toMatchObject({ success: true });
+    // A new project starts at the tempo the audio engine was left at, and the engine outlives a shim load in
+    // Jest: saving that same tempo again would be no edit and leave nothing to undo.
+    const { tempo } = (await api.projectBinding.getCurrentProject()).project;
+    expect(await api.projectBinding.saveTempo(tempo === 128 ? 96 : 128)).toMatchObject({ success: true });
     listen();
     expect(await api.undo.undo()).toMatchObject({ ok: true });
     expect(scopes()).toEqual([['history']]);
