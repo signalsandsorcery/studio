@@ -37,13 +37,16 @@ interface TransportShimApi {
       };
     }>;
     onSceneQueueChanged: (cb: (data: unknown) => void) => () => void;
+    onPhaseUpdate: (cb: (data: unknown) => void) => () => void;
     setActiveScene: (deckId: string, contentId: string, contentType?: 'scene') => Promise<{
       success: boolean;
       sceneId: string;
     }>;
     setLoopBars: (deckIdOrBars: string | number, maybeBars?: number) => Promise<{ success: boolean; bars: number }>;
   };
+  scene: { setBars: (sceneId: string, bars: number) => Promise<{ success: boolean }> };
   engine: {
+    seek: (beats: number) => Promise<{ success: boolean }>;
     onPerformanceDeckStateChanged: (cb: (data: unknown) => void) => () => void;
     onTransportStateChanged: (cb: (data: unknown) => void) => () => void;
   };
@@ -118,6 +121,18 @@ describe('browserElectronApiShim transport / deck / engine IPC parity', () => {
       }),
     );
     expect(typeof res.lockStatus?.sceneCount).toBe('number');
+  });
+
+  it('the playhead loops over the active scene\'s length without any deck write from a view', async () => {
+    const api = loadFreshShim();
+    const active = (await api.deck.getState('loop-a')).deck.activeSceneId as string;
+    expect(active).toBeTruthy();
+    const seen: Array<{ currentBar: number; phase: number }> = [];
+    const off = api.deck.onPhaseUpdate((snap) => seen.push(snap as { currentBar: number; phase: number }));
+    expect(await api.scene.setBars(active, 8)).toMatchObject({ success: true });
+    await api.engine.seek(20);
+    off();
+    expect(seen[seen.length - 1]).toMatchObject({ currentBar: 6, phase: 20 / 32 });
   });
 
   it('tracks activeSceneId and loopBars across deck.getState, getSceneQueue, and addTrack', async () => {

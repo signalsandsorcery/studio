@@ -136,6 +136,25 @@ describe('browserDeckPhase (periodic deck.onPhaseUpdate + Play/Stop sync)', () =
     expect(events.length).toBe(countBeforeUnsub);
   });
 
+  it('reads the loop length from its source as each update is made, with no setLoopBars call', () => {
+    const engine = new BrowserAudioEngine(() => createMockCtx() as unknown as AudioContext);
+    const controller = createBrowserDeckPhaseController(engine);
+    let bars: number | null = 8;
+    controller.readLoopBarsFrom(() => bars);
+    const events: Array<{ phase: number; currentBar: number }> = [];
+    controller.onPhaseUpdate((snap) => events.push(snap));
+
+    engine.seek(20);
+    expect(events[events.length - 1]).toMatchObject({ phase: 20 / 32, currentBar: 6 });
+    bars = 2;
+    engine.seek(5);
+    expect(events[events.length - 1]).toMatchObject({ phase: 5 / 8, currentBar: 2 });
+    // No length from the project: the last pushed one (4 by default) is used.
+    bars = null;
+    engine.seek(20);
+    expect(events[events.length - 1]).toMatchObject({ phase: 4 / 16, currentBar: 2 });
+  });
+
   it('wires createBrowserDeckPhaseController into browserElectronApiShim.ts', () => {
     const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
     const src = fs.readFileSync(shimPath, 'utf8');

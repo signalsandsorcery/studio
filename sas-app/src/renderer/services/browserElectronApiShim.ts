@@ -270,6 +270,11 @@ function createBrowserDeck(
   const audio = getBrowserAudioEngine();
   const read = () => loadBrowserProjectState(session.id());
   const phaseController = createBrowserDeckPhaseController(audio);
+  // The playhead loops over the project's active scene, whoever made it active (a click, an agent, an opened project).
+  phaseController.readLoopBarsFrom(() => {
+    const { activeSceneId, scenes } = read();
+    return activeSceneId ? scenes[activeSceneId]?.bars : null;
+  });
   return {
     addTrack: async (trackId: string, deckId: string) => ({ success: true, trackId, deckId }),
     getBpmLockStatus: async () => {
