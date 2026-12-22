@@ -38,6 +38,10 @@ import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars'
 import { SceneMeterSelect } from './SceneMeterSelect';
 import { runTimeSignatureChange } from './loop-workstation/time-signature-change';
 import { getSceneBarsButtonState, type SceneBarOption } from './loop-workstation/scene-bars-button';
+import {
+  CONTRACT_INPUT_UNSEEN, contractInputRestore, type ContractInputSeen,
+} from './loop-workstation/contract-input-restore';
+import { getTransitionButtonState, hostSupportsTransitions } from './loop-workstation/transition-button';
 import { resolveEffectiveAuth } from '../services/browserModeAuth';
 import { useAccordionState, AccordionSectionId } from '../hooks/useAccordionState';
 import { consumeExpandSection } from '../orchestration/expand-section-buffer';
@@ -1219,20 +1223,17 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const activeContractView = project?.scenes.find((s: Scene) => s.id === effectiveSceneId)?.coreContract;
   const contractUnavailable = !!activeContractView && !['ready', 'absent'].includes(activeContractView.status);
   const coreContractIdentity = activeContractView ? JSON.stringify([activeContractView.session, activeContractView.ref, activeContractView.status, activeContractView.prompt]) : null;
-  const prevCoreContractIdentity = useRef<string | null>(null);
-  const prevSceneIdForContractRef = useRef<string | null>(null);
+  // A scene without a Core contract view (Web) has only its stored description: when that changes, for example
+  // through the page API, the input shows it. Typing stores nothing, so typing survives every refresh.
+  const storedContractPrompt = project?.scenes.find((s: Scene) => s.id === effectiveSceneId)?.contractPrompt ?? '';
+  const contractInputSeenRef = useRef<ContractInputSeen>(CONTRACT_INPUT_UNSEEN);
   useEffect(() => {
-    if (effectiveSceneId !== prevSceneIdForContractRef.current || (coreContractIdentity !== null && coreContractIdentity !== prevCoreContractIdentity.current)) {
-      prevCoreContractIdentity.current = coreContractIdentity;
-      prevSceneIdForContractRef.current = effectiveSceneId ?? null;
-      if (effectiveSceneId && project?.scenes) {
-        const scene = project.scenes.find((s: Scene): boolean => s.id === effectiveSceneId);
-        setContractDescription(scene?.contractPrompt ?? '');
-      } else {
-        setContractDescription('');
-      }
-    }
-  }, [effectiveSceneId, project?.scenes, coreContractIdentity]);
+    const step = contractInputRestore(
+      contractInputSeenRef.current, effectiveSceneId ?? null, coreContractIdentity, storedContractPrompt,
+    );
+    contractInputSeenRef.current = step.seen;
+    if (step.restore) setContractDescription(effectiveSceneId ? storedContractPrompt : '');
+  }, [effectiveSceneId, storedContractPrompt, coreContractIdentity]);
 
   // Check if sample library is empty on mount
   useEffect(() => {
@@ -4189,20 +4190,21 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                       );
                     })}
                   </div>
-                  {/* Create Transition — enabled with 2+ scenes (Migration 073) */}
+                  {/* Create Transition — enabled with 2+ scenes (Migration 073), on a host that can make one */}
                   {(() => {
-                    const canCreateTransition = (project?.scenes?.length ?? 0) >= 2;
+                    const transitionButton = getTransitionButtonState({
+                      sceneCount: project?.scenes?.length ?? 0,
+                      hostSupports: hostSupportsTransitions(window.electronAPI),
+                    });
+                    const canCreateTransition = transitionButton.enabled;
                     return (
                       <button
                         type="button"
                         onClick={() => setIsTransitionModalOpen(true)}
                         disabled={!canCreateTransition}
                         data-testid="create-transition-btn"
-                        title={
-                          canCreateTransition
-                            ? 'Create a transition between two scenes'
-                            : 'Add at least 2 scenes to create a transition'
-                        }
+                        data-unsupported={transitionButton.unsupported ? 'true' : undefined}
+                        title={transitionButton.title}
                         className={`ml-auto px-2 py-1 text-xs font-medium rounded-sm border transition-colors ${
                           canCreateTransition
                             ? 'bg-sas-panel border-sas-border text-sas-text hover:border-sas-accent'

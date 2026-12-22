@@ -1,6 +1,7 @@
 import { test } from '../e2e-electron/fixtures/web-fixture';
 import {
-  editHistoryFlows, refusedOpenKeepsCurrentProject, removingTheOpenProject, sceneEditsUndoAndBranch,
+  editHistoryFlows, refusedOpenKeepsCurrentProject, removingTheOpenProject, savedDescriptionShowsInTheInput,
+  sceneEditsUndoAndBranch,
 } from '../flows/edit-history';
 
 // The assertions live in ../flows/edit-history.ts and also run in Electron
@@ -16,6 +17,12 @@ test.beforeEach(async ({ page }) => {
 
 test('scene edits undo and branch without losing renamed tracks, then start a clean project @web', async ({ page }) => {
   await sceneEditsUndoAndBranch(page);
+});
+
+// Web only for now: Desktop carries a saved description to the input through its Core contract view. The flow is
+// host-neutral, so the Electron spec can run it once someone has seen it pass there.
+test('a description saved through the page API shows in the Contract input without a scene switch @web', async ({ page }) => {
+  await savedDescriptionShowsInTheInput(page);
 });
 
 test.describe('Electron edit history parity', () => {

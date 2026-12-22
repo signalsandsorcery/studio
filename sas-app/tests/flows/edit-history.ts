@@ -458,6 +458,41 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
 
 // The host decides how its next track-store write is made to fail. The assertions
 // are the same: a refused open keeps the current project, its history and its notes.
+/**
+ * A description saved through the page API shows in the Contract input at once: no scene switch and no reload.
+ * What the musician is typing is theirs: another edit of the project leaves it, and only a newly saved
+ * description replaces it.
+ */
+export async function savedDescriptionShowsInTheInput(page: Page) {
+  const app = await workstation(page);
+  // A new project: no tracks, so the description is free to change, and nothing described yet.
+  const { scene } = await app.create('Described');
+  const description = page.getByTestId('contract-description-input');
+  // The page has followed to the new project: the input does not keep the description of the project before.
+  await expect(description).toHaveValue('');
+  await expect(description).toBeEnabled();
+  const save = (prompt: string) => page.evaluate(({ id, prompt }) => (window as unknown as Contract).electronAPI
+    .projectBinding.saveSceneContractPrompt(id, prompt), { id: scene, prompt });
+
+  expect(await save('dark minor groove')).toMatchObject({ success: true });
+  await expect(description).toHaveValue('dark minor groove');
+
+  await description.fill('dark minor groove, slower');
+  // Another edit through the API. Once the page shows it, the project has been read again.
+  await app.tempo(133);
+  await expect(page.getByTestId('bpm-display').first()).toHaveAttribute('data-bpm', '133');
+  await expect(description).toHaveValue('dark minor groove, slower');
+
+  expect(await save('bright major')).toMatchObject({ success: true });
+  await expect(description).toHaveValue('bright major');
+  // The same description saved again changes nothing, so a correction typed since then stays.
+  await description.fill('bright major, faster');
+  expect(await save('bright major')).toMatchObject({ success: true });
+  await app.tempo(134);
+  await expect(page.getByTestId('bpm-display').first()).toHaveAttribute('data-bpm', '134');
+  await expect(description).toHaveValue('bright major, faster');
+}
+
 export async function refusedOpenKeepsCurrentProject(page: Page, failNextTrackStoreWrite: (page: Page) => Promise<void>) {
   const app = await workstation(page);
   const a = await app.create('Destination');

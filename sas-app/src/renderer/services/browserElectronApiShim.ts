@@ -1099,6 +1099,10 @@ function createBrowserElectronAPI() {
     }
     emitUndoChanged();
     emitProjectSwitched(id, seeded.project.name);
+    // The panels list their tracks for a scene id, and the first scene of every Web project has the same id. So a
+    // panel cannot see by itself that the project under it changed: tell it, as after any edit that changes which
+    // tracks a scene has. Without this the last project's tracks stay on screen until a reload.
+    changes.toolExecuted('project_switch', { success: true, projectId: id });
   };
 
   function adoptProject(
@@ -1154,6 +1158,8 @@ function createBrowserElectronAPI() {
       supportsNativeSurge: false,
       supportsLocalFs: false,
       supportsWebAudio: true,
+      // The page shows "+ Transition" disabled with the reason, instead of offering what cannot work here.
+      supportsTransitions: false,
       supportsOpfs: typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function',
     },
     store,
