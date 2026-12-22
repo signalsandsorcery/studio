@@ -1572,12 +1572,14 @@ function createBrowserElectronAPI() {
           locked?: boolean;
           seed?: number;
         };
+        genre?: string | null;
       }) => edit('scenes', () => {
         const pid = currentId();
         const sid =
           params?.sceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
-        const res = persistSaveSceneChordProgression(pid, sid, params?.chordProgression ?? {});
+        // With a genre (a contract description's write) the genre is in the same save: one undo step.
+        const res = persistSaveSceneChordProgression(pid, sid, params?.chordProgression ?? {}, undefined, params?.genre);
         if (res.success) {
           if (res.state) {
             recordBrowserUndo('Change chords', pid, beforeSnap, res.state);

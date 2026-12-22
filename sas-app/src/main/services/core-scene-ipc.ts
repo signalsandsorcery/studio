@@ -19,6 +19,7 @@ import { findCoreScene, coreScenes, type CoreDocument, type CoreScene } from './
 import { chordIntents, coreChordsFromLegacy, type LegacyProgression } from './core-chords';
 import { metaPatchIntent, metaPatchIsNoop } from './core-meta';
 import { submitCoreIntents } from './core-write-context';
+import type { CoreIntent } from './core-intents';
 import type { OperationResult } from '../../shared/types/tool-registry.types';
 import { bpmLockMessage, type BpmLockStatus } from '../../music-engine/services/bpm-locking-service';
 import { ALLOWED_TIME_SIGNATURES, isAllowedTimeSignature, tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -40,8 +41,12 @@ function sceneFor(doc: CoreDocument, sceneId: string | undefined): CoreScene | n
   return all.find((s) => s.scene.id === active)?.scene ?? all[0]?.scene ?? null;
 }
 
-/** `project-binding:save-scene-chord-progression` on a core project. */
-export async function coreSaveSceneChordProgression(params: { sceneId?: string; chordProgression: LegacyProgression }): Promise<CoreSceneIpcResult> {
+/**
+ * `project-binding:save-scene-chord-progression` on a core project. With `genre` (the contract description's write,
+ * #683 row 76) the genre goes in the SAME batch as the key and chords: one undo step, all or nothing, so a scene is
+ * never left with a description's key and without its genre.
+ */
+export async function coreSaveSceneChordProgression(params: { sceneId?: string; chordProgression: LegacyProgression; genre?: string | null }): Promise<CoreSceneIpcResult> {
   const held = activeCoreDocument();
   if (!held) return { success: false, errorCode: 'project_not_loaded', error: 'The project document is not loaded yet.' };
   const scene = sceneFor(held.doc, params.sceneId);
@@ -52,7 +57,12 @@ export async function coreSaveSceneChordProgression(params: { sceneId?: string; 
     scene
   );
   if (!conv.ok) return { success: false, errorCode: 'INVALID_PARAMS', error: `${conv.error} (${conv.pointer})`, sceneId: scene.id };
-  const intents = chordIntents(scene.id, scene, { chords: conv.chords, key: conv.key });
+  const intents: CoreIntent[] = [...chordIntents(scene.id, scene, { chords: conv.chords, key: conv.key })];
+  if (params.genre !== undefined) {
+    const m = metaPatchIntent({ kind: 'scene', id: scene.id }, { 'app.genre': params.genre === '' ? null : params.genre });
+    if (!m.ok) return { success: false, errorCode: 'INVALID_PARAMS', error: m.error, sceneId: scene.id };
+    if (!metaPatchIsNoop(scene.meta, m.patch)) intents.push(m.intent);
+  }
   if (intents.length === 0) return { success: true, sceneId: scene.id, unchanged: true, ...(conv.dropped.length ? { dropped: conv.dropped } : {}) };
   const r = await submitCoreIntents(intents);
   if (!r.ok) return { success: false, errorCode: r.errorCode, error: r.error, sceneId: scene.id };

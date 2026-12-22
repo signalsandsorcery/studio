@@ -364,8 +364,12 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
    * @param chords - New chord symbols
    * @param key - New key
    * @param sceneId - Optional scene ID to update (for deck-specific updates). If not provided, updates active scene.
+   * @param contract - A contract description's genre, written in the SAME save as the key and chords (one undo step,
+   *   all or nothing), so the scene never holds a description's key without its genre.
    */
-  async updateChordProgression(chords?: ChordSymbol[], key?: Key, sceneId?: string, ownsRequest: () => boolean = () => true): Promise<void> {
+  async updateChordProgression(
+    chords?: ChordSymbol[], key?: Key, sceneId?: string, ownsRequest: () => boolean = () => true, contract?: { genre: string | null },
+  ): Promise<void> {
     console.log('[LoopProjectService] updateChordProgression called', {
       hasChords: !!chords,
       hasKey: !!key,
@@ -478,10 +482,12 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
           return { root: root || chord, quality: quality || 'maj', position };
         }),
       },
+      ...(contract ? { genre: contract.genre } : {}),
     });
     const written = assertCurrent();
     if (saved?.success !== true) throw new Error(saved?.error || 'Chord change was not accepted.');
     written.chordProgression = next;
+    if (contract) written.genre = contract.genre;
 
     // Update project-level progression for backwards compatibility:
     // - Do NOT update if this is a deck-specific update (explicit sceneId passed)

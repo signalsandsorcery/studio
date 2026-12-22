@@ -42,6 +42,7 @@ interface ShimApi {
         key: { tonic: string; mode: string };
         chords: Array<{ root: string; quality: string; position: number }>;
       };
+      genre?: string | null;
     }) => Promise<{ success: boolean; sceneId?: string }>;
     saveSceneGenre: (sceneId: string, genre: string | null) => Promise<{ success: boolean }>;
     saveSceneContractPrompt: (sceneId: string, prompt: string | null) => Promise<{ success: boolean }>;
@@ -137,9 +138,11 @@ describe('browser UI apply path after offlineFallback contractPrompt.generate()'
         key: generated.parameters!.key,
         chords: formattedChords,
       },
+      // #683 row 76: the genre goes in the same save as the key and chords (one undo step).
+      genre: generated.parameters!.genre,
     });
     expect(chordSave.success).toBe(true);
-    await api.projectBinding.saveSceneGenre('scene-1', generated.parameters!.genre);
+    expect((await api.projectBinding.getCurrentProject()).project.scenes[0].genre).toBe('dubstep');
     await api.projectBinding.saveSceneContractPrompt('scene-1', 'dark dubstep 140 bpm');
 
     // Re-read from both projectBinding and engineState (what VerticalSceneNavigator displays).
