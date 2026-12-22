@@ -47,6 +47,7 @@ import {
 } from './group-meta';
 import { altGroupsFromTracks, type AltTrackMeta } from './alt-tracks';
 import { createTracksChangedChannel } from './tracks-changed';
+import { EditBufferClock, editBuffersToRefresh, sameEditBuffer } from './edit-buffer';
 import { findRevealTrackId } from './reveal';
 import type {
   GeneratorPanelAdapter,
@@ -288,6 +289,8 @@ export function useGeneratorPanelCore({
   // fresh generation). Guards the Edit tab against re-fetching on every open
   // and against clobbering unsaved edits.
   const editLoadStartedRef = useRef<Set<string>>(new Set());
+  // Which of those buffers hold an edit the document does not have yet (edit-buffer.ts).
+  const editClockRef = useRef(new EditBufferClock());
   const [availableInstruments, setAvailableInstruments] = useState<InstrumentDescriptor[]>([]);
   const [instrumentsLoading, setInstrumentsLoading] = useState(false);
   /** Maps engine track ID → stable DB UUID for plugin_data key construction */
@@ -1597,6 +1600,10 @@ export function useGeneratorPanelCore({
   // --- Piano-roll edit: load + save ---------------------------------------
   const loadEditNotes = useCallback(
     async (trackId: string): Promise<void> => {
+      const clock = editClockRef.current;
+      // The buffer holds an edit the document does not have yet: the document is behind it, not ahead.
+      if (clock.ahead(trackId)) return;
+      const began = clock.at(trackId);
       try {
         const mc = await host.getMusicalContext();
         let notes: PluginMidiNote[] = [];
@@ -1604,24 +1611,40 @@ export function useGeneratorPanelCore({
           const result = await host.readMidiNotes(trackId);
           notes = result.clips[0]?.notes ?? [];
         }
+        // The musician edited while this read was on its way: their notes are the newer ones.
+        if (clock.at(trackId) !== began) return;
+        const beatsPerBar = panelQuarterNotesPerBar(mc);
         setTracks((prev) =>
-          prev.map((t) =>
-            t.handle.id === trackId
-              ? {
-                  ...t,
-                  editNotes: notes,
-                  editBars: mc.bars,
-                  editBpm: mc.bpm,
-                  editBeatsPerBar: panelQuarterNotesPerBar(mc),
-                }
-              : t,
-          ),
+          prev.map((t) => {
+            if (t.handle.id !== trackId) return t;
+            // An unchanged read leaves the row as it is (no new array under an open editor).
+            if (t.editBars === mc.bars && t.editBpm === mc.bpm && t.editBeatsPerBar === beatsPerBar && sameEditBuffer(t.editNotes, notes)) return t;
+            return { ...t, editNotes: notes, editBars: mc.bars, editBpm: mc.bpm, editBeatsPerBar: beatsPerBar };
+          }),
         );
       } catch (err: unknown) {
+        // A track that is gone has no buffer to keep.
+        if (!tracksRef.current.some((t) => t.handle.id === trackId)) {
+          editLoadStartedRef.current.delete(trackId);
+          return;
+        }
         console.warn(`[${logTag}] Failed to load MIDI for editing:`, err);
       }
     },
     [host, logTag],
+  );
+
+  // A reload of the tracks is a data refresh: an agent's tool, an undo, another window. The notes of every track
+  // whose piano roll was loaded are read again, so the editor never shows, and the musician never saves over the
+  // track, notes that are no longer the track's (edit-buffer.ts has the rule and its one exception).
+  useEffect(
+    () =>
+      tracksChanged.subscribe(() => {
+        for (const trackId of editBuffersToRefresh(editLoadStartedRef.current, editClockRef.current)) {
+          void loadEditNotes(trackId);
+        }
+      }),
+    [tracksChanged, loadEditNotes],
   );
 
   // SAVE: optimistic local update, then debounced (300 ms) persist. Empty
@@ -1630,6 +1653,7 @@ export function useGeneratorPanelCore({
   const handleNotesChange = useCallback(
     (trackId: string, notes: PluginMidiNote[]): void => {
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, editNotes: notes } : t)));
+      const edit = editClockRef.current.edited(trackId);
       const key = `edit:${trackId}`;
       if (saveTimeoutRefs.current[key]) {
         clearTimeout(saveTimeoutRefs.current[key]);
@@ -1651,6 +1675,9 @@ export function useGeneratorPanelCore({
           } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             host.showToast('error', 'Failed to save edit', msg);
+          } finally {
+            // Stored or refused, the buffer is no longer ahead of the document (unless a newer edit began).
+            editClockRef.current.saved(trackId, edit);
           }
         })();
       }, 300);
