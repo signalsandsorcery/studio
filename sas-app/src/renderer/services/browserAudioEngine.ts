@@ -165,7 +165,6 @@ export class BrowserAudioEngine {
   private voiceBus: GainNode | null = null;
   private masterPan: StereoPannerNode | null = null;
   private masterGain: GainNode | null = null;
-  private masterLimiter: DynamicsCompressorNode | null = null;
   private masterOutTap: GainNode | null = null;
   private masterFxStore: BrowserMasterFxStore | null = null;
   private pluginStateStore: PluginTrackSource | null = null;
@@ -213,7 +212,6 @@ export class BrowserAudioEngine {
       this.voiceBus = null;
       this.masterPan = null;
       this.masterGain = null;
-      this.masterLimiter = null;
       this.masterOutTap = null;
       this.analyserL = null;
       this.analyserR = null;
@@ -241,17 +239,9 @@ export class BrowserAudioEngine {
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
 
-      this.masterLimiter =
-        typeof this.ctx.createDynamicsCompressor === 'function'
-          ? this.ctx.createDynamicsCompressor()
-          : null;
-      if (this.masterLimiter) {
-        this.masterLimiter.threshold.value = -3;
-        this.masterLimiter.knee.value = 6;
-        this.masterLimiter.ratio.value = 12;
-        this.masterLimiter.attack.value = 0.003;
-        this.masterLimiter.release.value = 0.12;
-      }
+      // No master limiter (#682, Mac A's ruling 2026-12-22): Core has none, and the DynamicsCompressorNode added
+      // +0.68 dB makeup gain at every level without stopping clipping. Loudness protection, if wanted, is a Core
+      // master insert both hosts run, so it is in the export too.
 
       const splitter = this.ctx.createChannelSplitter(2);
       this.analyserL = this.ctx.createAnalyser();
@@ -267,10 +257,7 @@ export class BrowserAudioEngine {
       } else {
         this.voiceBus.connect(this.masterGain);
       }
-      const masterPostNode = this.masterLimiter ?? this.masterGain;
-      if (this.masterLimiter) {
-        this.masterGain.connect(this.masterLimiter);
-      }
+      const masterPostNode = this.masterGain;
       masterPostNode.connect(splitter);
       splitter.connect(this.analyserL, 0);
       splitter.connect(this.analyserR, 1);
@@ -337,7 +324,6 @@ export class BrowserAudioEngine {
     this.voiceBus = null;
     this.masterPan = null;
     this.masterGain = null;
-    this.masterLimiter = null;
     this.masterOutTap = null;
     this.analyserL = null;
     this.analyserR = null;
