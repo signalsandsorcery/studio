@@ -365,10 +365,14 @@ export function duplicateScene(
   }
   const state = loadProjectState(projectId, storage);
   const src = state.scenes[sceneId];
-  const copyId = newSceneId && newSceneId.length > 0 ? newSceneId : `${sceneId}-copy-${Date.now()}`;
-  if (!isSafeSceneId(copyId)) {
+  if (!src || src.id !== sceneId) return { success: false, error: 'Scene not found' };
+  const base = newSceneId && newSceneId.length > 0 ? newSceneId : `${sceneId}-copy-${Date.now()}`;
+  if (!isSafeSceneId(base)) {
     return { success: false, error: 'invalid sceneId' };
   }
+  if (newSceneId && Object.hasOwn(state.scenes, base)) return { success: false, error: 'Scene already exists' };
+  let copyId = base;
+  for (let n = 2; Object.hasOwn(state.scenes, copyId); n++) copyId = `${base}-${n}`;
   const dupName = src?.name ? `${src.name} (Copy)`.slice(0, 80) : undefined;
   const bars = src?.bars ?? 4;
   const timeSignature = src?.timeSignature ?? '4/4';

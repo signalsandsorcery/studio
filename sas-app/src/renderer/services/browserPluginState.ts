@@ -347,10 +347,20 @@ export class BrowserPluginStateStore {
         ...(t.meta ? { meta: { ...t.meta } } : {}),
       };
       this.tracks.push(copy);
+      this.copyTrackValues(t.pluginId, srcKey, t.id, dstKey, id);
       return { ...copy };
     });
     this.persist();
     return cloned;
+  }
+
+  /** Copies everything stored under one track (its notes, sound and settings) to another track. */
+  private copyTrackValues(pluginId: string, fromScene: string, fromId: string, toScene: string, toId: string): boolean {
+    const from = this.kvKey(pluginId, fromScene, `track:${fromId}:`);
+    const to = this.kvKey(pluginId, toScene, `track:${toId}:`);
+    const values = Array.from(this.kv.entries()).filter(([key]) => key.startsWith(from));
+    for (const [key, value] of values) this.kv.set(to + key.slice(from.length), value === undefined ? value : JSON.parse(JSON.stringify(value)));
+    return values.length > 0;
   }
 
   listAllTracks(): BrowserPluginTrack[] {
@@ -720,24 +730,7 @@ export class BrowserPluginStateStore {
           },
           activeSceneId,
         );
-        const srcPrefix = `${pluginId}::${orig.sceneId}::track:${trackId}:`;
-        let copiedKv = false;
-        for (const [k, v] of Array.from(this.kv.entries())) {
-          if (k.startsWith(srcPrefix)) {
-            const suffix = k.slice(srcPrefix.length);
-            const dstKey = this.kvKey(pluginId, copy.sceneId, `track:${copy.id}:${suffix}`);
-            this.kv.set(
-              dstKey,
-              typeof structuredClone === 'function'
-                ? structuredClone(v)
-                : v === undefined
-                  ? undefined
-                  : JSON.parse(JSON.stringify(v)),
-            );
-            copiedKv = true;
-          }
-        }
-        if (copiedKv) this.persist();
+        if (this.copyTrackValues(pluginId, orig.sceneId, trackId, copy.sceneId, copy.id)) this.persist();
         return { handled: true, result: copy };
       }
       case 'adoptSceneTracks':

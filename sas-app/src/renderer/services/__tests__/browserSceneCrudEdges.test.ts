@@ -91,4 +91,28 @@ describe('Browser mode Scene CRUD edge cases', () => {
     expect(state.scenes[dupId]?.chords).not.toBe(state.scenes[sid]?.chords);
     expect(state.scenes[dupId]?.key).not.toBe(state.scenes[sid]?.key);
   });
+
+  it('copies every value stored under a track, for that track only, without sharing it', () => {
+    const drums = '@signalsandsorcery/drum-generator';
+    const sid = createSceneInBrowser('browser-default', 'Drop', '#3B82F6', storage).sceneId!;
+    const kick = pluginStore.addTrack(drums, { name: 'Kick' }, sid);
+    const hat = pluginStore.addTrack(drums, { name: 'Hat' }, sid);
+    const notes = { notes: [{ pitch: 36, startBeat: 0, durationBeats: 0.25, velocity: 100 }] };
+    pluginStore.save(drums, `track:${kick.id}:midi`, notes, sid);
+    pluginStore.save(drums, `track:${kick.id}:prompt`, 'four on the floor', sid);
+    pluginStore.save(drums, `track:${kick.id}0:midi`, { notes: [] }, sid);
+
+    const dupId = duplicateScene('browser-default', sid, undefined, storage).sceneId!;
+    const [kickCopy, hatCopy] = pluginStore.cloneSceneTracks(sid, dupId);
+    const copied = pluginStore.get(drums, `track:${kickCopy.id}:midi`, dupId);
+    expect(copied).toEqual(notes);
+    expect(copied).not.toBe(pluginStore.get(drums, `track:${kick.id}:midi`, sid));
+    expect(pluginStore.get(drums, `track:${kickCopy.id}:prompt`, dupId)).toBe('four on the floor');
+    expect(pluginStore.get(drums, `track:${hatCopy.id}:midi`, dupId)).toBeFalsy();
+    expect(pluginStore.get(drums, `track:${kick.id}:midi`, sid)).toEqual(notes);
+    expect(hatCopy.id).not.toBe(hat.id);
+    expect(Object.keys(pluginStore.snapshot().kv).filter(key => key.includes(`::${dupId}::`)).sort()).toEqual([
+      `${drums}::${dupId}::track:${kickCopy.id}:midi`, `${drums}::${dupId}::track:${kickCopy.id}:prompt`,
+    ]);
+  });
 });

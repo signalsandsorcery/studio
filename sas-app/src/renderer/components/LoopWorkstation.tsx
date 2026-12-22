@@ -2942,6 +2942,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
     if (serviceRef.current) {
       const owner = sceneEditOwner.current;
+      duplicatingScene.current = true;
       try {
         const service = serviceRef.current as any;
         const result = await window.electronAPI.projectBinding.duplicateScene(sceneId);

@@ -2046,8 +2046,9 @@ function createBrowserElectronAPI() {
       setMasterMute: async (muted: boolean) => audioEngine.setMuted(muted),
       getHealthMetrics: async () => ({
         ok: true,
-        cpu: 0,
-        xruns: 0,
+        // Not measured in the browser: null, never a clean zero.
+        cpu: null,
+        xruns: null,
         audioContextState: audioEngine.getState().contextState,
       }),
       onAllDecksStopped: () => noopUnsub,
