@@ -29,7 +29,7 @@ import { coreScenes, findCoreScene, findCoreTrack, type CoreDocument, type CoreS
 import { coreTrackOwner } from '../../services/core-host-methods';
 import { chordIntents, coreChordsFromLegacy, legacyFromCore } from '../../services/core-chords';
 import { metaPatchIntent, metaPatchIsNoop } from '../../services/core-meta';
-import { submitCoreIntents } from '../../services/core-write-context';
+import { stepCore, submitCoreIntents } from '../../services/core-write-context';
 import type { CoreIntent, CoreWriteFailure } from '../../services/core-intents';
 import { coreFailureResult } from '../lib/core-tool-result';
 import { findSceneBySelector, findTrackBySelector } from '../lib/prerequisites';
@@ -246,10 +246,20 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
     if (!r.ok) return coreFailureResult(action, r as CoreWriteFailure, 'scene');
     seq = r.data.seq;
   }
-  // The prompt text itself has no home on a core project yet (core-scene-ipc.ts `coreNotStored`), as on the button.
+  // The description itself, stored on the scene in the undo step of the batch (both carry the call's own group), as
+  // the page stores it: a scene an agent described and one described in the page are the same scene afterwards. A
+  // composite (`options.check`) stores it itself. Whole or not at all, as on the page: a refused store takes the
+  // batch back.
   if (!options.check) {
-    const { coreNotStored } = await import('../../services/core-scene-ipc');
-    coreNotStored('The contract prompt text', cur.id);
+    const { writeCoreSceneContract } = await import('../../services/core-scene-contract-service');
+    const stored = await writeCoreSceneContract(cur.id, prompt);
+    if (!stored.success) {
+      const back = seq !== undefined ? await stepCore(true) : undefined;
+      const left = back && !back.ok
+        ? ` The rest of the contract could not be taken back (${back.error}): undo once to remove it.`
+        : ' Nothing was written.';
+      return fail(action, `The description could not be stored on scene '${cur.name}': ${stored.error ?? 'the store gave no reason'}.${left}`, 'contract_prompt_not_stored', 'Retry; a description is at most 1 MiB of text.', true);
+    }
   }
   options.check?.();
 
