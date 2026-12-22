@@ -173,6 +173,10 @@ describe('tempo (project.setTempo)', () => {
     expect(fast.message).toBe('Tempo must be between 20 and 300 BPM (got 400)');
     expect((await run('dsl_set_tempo', { bpm: 1000 })).message).toBe('Tempo must be between 20 and 300 BPM (got 1000)');
     expect((await run('dsl_set_tempo', { bpm: 19.9 })).message).toBe('Tempo must be between 20 and 300 BPM (got 19.9)');
+    // deck_set_bpm sets the same tempo: the same one range (it was 40-220).
+    const deck = await run('deck_set_bpm', { deck: 'loop-a', bpm: 301 });
+    expect(deck).toEqual(expect.objectContaining({ success: false, errorDetails: expect.objectContaining({ code: 'TEMPO_OUT_OF_RANGE', bpm: 301 }) }));
+    expect(deck.remediation?.reason).toBe('Tempo must be between 20 and 300 BPM (got 301)');
     expect(fake.submits().length).toBe(1);
     expect((await run('dsl_get_tempo_info')).changes).toEqual(expect.objectContaining({ bpm: 92, timeSignature: '4/4' }));
   });

@@ -14,6 +14,7 @@ import { mkRemediation } from '../../services/next-steps-engine';
 import { playRefusalRemediation } from '../lib/play-takeover-remediation';
 import { ALLOWED_SCENE_BARS } from '../../../music-engine/services/transition-bars';
 import { deckBRetiredResult } from '../lib/deck-b-retired';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange, tempoRangeDetails, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -127,10 +128,6 @@ function toolDeckOf(action: string, params: Record<string, unknown>): { ok: true
   return deckIdOf(action, params.deck ?? params.deckId);
 }
 
-/** deck_set_bpm's range (tools/deck-operations.ts). */
-const DECK_BPM_MIN = 40;
-const DECK_BPM_MAX = 220;
-
 /**
  * S-600 (D-475, tool = button): `deck_set_loop_bars` on a core project runs what `deck:setLoopBars` runs there
  * (coreDeckSetLoopBars): the loop is the active scene's length, so its own length is a no-op and another one is the
@@ -179,9 +176,10 @@ const deckSetBpm: Handler = async (params) => {
   const id = toolDeckOf(action, params);
   if (!id.ok) return id.fail;
   const bpm = Number(params.bpm);
-  if (!Number.isFinite(bpm) || bpm < DECK_BPM_MIN || bpm > DECK_BPM_MAX) {
-    const reason = `BPM must be between ${DECK_BPM_MIN} and ${DECK_BPM_MAX} (got ${String(params.bpm)}).`;
-    return { success: false, action, message: 'BPM out of range', error: 'Invalid BPM', remediation: mkRemediation('validation_failed', { reason, fix: `Pick a BPM between ${DECK_BPM_MIN} and ${DECK_BPM_MAX}.`, retryable: false }) };
+  // The project's one range (shared/constants/tempo-range.ts): deck_set_bpm sets the project tempo.
+  if (!isTempoInRange(bpm)) {
+    const reason = tempoRangeMessage(params.bpm);
+    return { success: false, action, message: 'BPM out of range', error: 'Invalid BPM', errorDetails: tempoRangeDetails(params.bpm), remediation: mkRemediation('validation_failed', { reason, fix: `Pick a BPM from ${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM}.`, retryable: false }) };
   }
   const { coreDeckSetBPM } = await import('../../services/core-deck-play');
   const r = await coreDeckSetBPM({ deckId: id.deckId, bpm });
