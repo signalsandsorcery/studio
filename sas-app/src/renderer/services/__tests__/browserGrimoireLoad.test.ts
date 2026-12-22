@@ -9,7 +9,7 @@ const origCompile = WebAssembly.compileStreaming;
 function loadControl(): Control {
   let mod: Control | undefined;
   jest.isolateModules(() => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    // eslint-disable-next-line @typescript-eslint/no-var-requires -- a fresh module copy needs require inside isolateModules
     mod = require('../browserGrimoireControl') as Control;
   });
   return mod as Control;
