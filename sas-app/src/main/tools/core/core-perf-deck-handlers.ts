@@ -26,6 +26,7 @@ import { freezePlayGate } from '../lib/freeze-play-gate';
 import { playRefusalRemediation } from '../lib/play-takeover-remediation';
 import { CORE_SHARED_HANDLER_TOOLS } from '../lib/core-shared-route';
 import { deckBRetiredResult, refuseDeckB } from '../lib/deck-b-retired';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange, tempoRangeDetails, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 
 export type CorePerfDeckToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -112,12 +113,12 @@ const deckSetGlobalBpm: CorePerfDeckToolHandler = async (params) => {
   const renderGate = await requireTransitionNotRendering(action);
   if (!renderGate.ok) return renderGate.errorResult;
   const bpm = Number(params.bpm);
-  if (!Number.isFinite(bpm) || bpm < 20 || bpm > 960) {
+  if (!isTempoInRange(bpm)) {
     const remediation = mkRemediation('validation_failed', {
-      reason: `BPM must be between 20 and 960 (got ${String(params.bpm)}).`,
-      fix: 'Pick a BPM between 20 and 960. Typical music sits in 60–180 BPM.',
+      reason: tempoRangeMessage(params.bpm),
+      fix: `Pick a BPM from ${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM}. Typical music sits in 60–180 BPM.`,
     });
-    return { success: false, action, message: 'BPM out of range', error: 'Invalid BPM', remediation, suggestion: remediationToSuggestion(remediation) };
+    return { success: false, action, message: 'BPM out of range', error: 'Invalid BPM', errorDetails: tempoRangeDetails(params.bpm), remediation, suggestion: remediationToSuggestion(remediation) };
   }
   const { coreDeckSetBPM } = await import('../../services/core-deck-play');
   const r = await coreDeckSetBPM({ deckId: 'loop-a', bpm });

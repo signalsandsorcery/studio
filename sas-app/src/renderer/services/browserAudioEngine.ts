@@ -29,6 +29,7 @@ import {
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampMidiPitch, normalizeMidiVelocityUnit } from '../../shared/utils/midi-clamp';
 import { linearToDbFloored } from '../../shared/utils/db-linear';
+import { isTempoInRange } from '../../shared/constants/tempo-range';
 
 export interface BrowserMidiNoteInput {
   pitch?: number;
@@ -631,7 +632,7 @@ export class BrowserAudioEngine {
   }
 
   public setTempo(nextBpm: number): { success: boolean; bpm: number } {
-    if (Number.isFinite(nextBpm) && nextBpm >= 20 && nextBpm <= 300) {
+    if (isTempoInRange(nextBpm)) {
       const changed = this.bpm !== nextBpm;
       this.bpm = nextBpm;
       if (changed) this.refreshTransport();

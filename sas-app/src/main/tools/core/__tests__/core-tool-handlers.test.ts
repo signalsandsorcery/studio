@@ -169,9 +169,10 @@ describe('tempo (project.setTempo)', () => {
     expect(r.changes).toEqual(expect.objectContaining({ old_tempo: 120, new_tempo: 92 }));
     expect(r.action).toBe('transport_set_tempo');
     const fast = await run('dsl_set_tempo', { bpm: 400 });
-    expect(fast).toEqual(expect.objectContaining({ success: false, error: 'BPM out of range' }));
-    expect(fast.message).toMatch(/new engine play at 20–300 BPM/);
-    expect((await run('dsl_set_tempo', { bpm: 1000 })).message).toMatch(/between 20 and 960/);
+    expect(fast).toEqual(expect.objectContaining({ success: false, error: 'BPM out of range', errorDetails: expect.objectContaining({ code: 'TEMPO_OUT_OF_RANGE', pointer: '/bpm', bpm: 400 }) }));
+    expect(fast.message).toBe('Tempo must be between 20 and 300 BPM (got 400)');
+    expect((await run('dsl_set_tempo', { bpm: 1000 })).message).toBe('Tempo must be between 20 and 300 BPM (got 1000)');
+    expect((await run('dsl_set_tempo', { bpm: 19.9 })).message).toBe('Tempo must be between 20 and 300 BPM (got 19.9)');
     expect(fake.submits().length).toBe(1);
     expect((await run('dsl_get_tempo_info')).changes).toEqual(expect.objectContaining({ bpm: 92, timeSignature: '4/4' }));
   });

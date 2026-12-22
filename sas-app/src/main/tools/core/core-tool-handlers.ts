@@ -81,6 +81,7 @@ import { CORE_MIDI_TRANSFORM_TOOL_HANDLERS } from './core-midi-transform';
 import { CORE_RENDER_TOOL_HANDLERS } from './core-render-handlers';
 import { CORE_GOAL_TOOL_HANDLERS } from './core-goal-handlers';
 import { coreTrackRole } from '../../services/core-meta';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange, tempoRangeDetails, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 
 export type CoreToolHandler = (params: Record<string, unknown>, metadata?: CorePlanningMetadata) => Promise<OperationResult>;
 
@@ -94,10 +95,6 @@ const DEFAULT_SCENE_BARS = 4;
 const DEFAULT_VELOCITY = 96;
 const WRITE_NOTE_CAP = 4000;
 const READ_NOTE_PAYLOAD_CAP = 2000;
-/** The legacy tempo range (tools/transport-controls.ts) and the core's (`crates/model/src/types.rs` TEMPO_MIN/MAX). */
-const LEGACY_TEMPO_MIN = 20;
-const LEGACY_TEMPO_MAX = 960;
-const CORE_TEMPO_MAX = 300;
 
 function notLoaded(action: string): OperationResult {
   return {
@@ -654,25 +651,17 @@ const trackReorder: CoreToolHandler = async (params) => {
 const setTempo: CoreToolHandler = async (params) => {
   const action = 'transport_set_tempo'; // the legacy tool's action name, kept
   const bpm = Number(params.bpm);
-  // The legacy range and message first (tools/transport-controls.ts), then the core's narrower one (red team S8).
-  if (!Number.isFinite(bpm) || bpm < LEGACY_TEMPO_MIN || bpm > LEGACY_TEMPO_MAX) {
+  // One range, one message (shared/constants/tempo-range.ts; the core refuses the same as TEMPO_OUT_OF_RANGE).
+  if (!isTempoInRange(bpm)) {
     return {
       success: false,
       action,
-      message: `BPM must be between ${LEGACY_TEMPO_MIN} and ${LEGACY_TEMPO_MAX} (got ${String(params.bpm)})`,
+      message: tempoRangeMessage(params.bpm),
       error: 'BPM out of range',
-      suggestion: `Choose a BPM between ${LEGACY_TEMPO_MIN} and ${LEGACY_TEMPO_MAX}. Typical music sits in 60–180 BPM.`,
-    };
-  }
-  if (bpm > CORE_TEMPO_MAX) {
-    return {
-      success: false,
-      action,
-      message: `Projects made with the new engine play at ${LEGACY_TEMPO_MIN}–${CORE_TEMPO_MAX} BPM (got ${bpm})`,
-      error: 'BPM out of range',
+      errorDetails: tempoRangeDetails(params.bpm),
       remediation: mkRemediation('unsupported_value', {
-        reason: `The new engine's tempo range is ${LEGACY_TEMPO_MIN}–${CORE_TEMPO_MAX} BPM.`,
-        fix: `Choose a BPM up to ${CORE_TEMPO_MAX} (for a faster feel, halve it and write double-time parts).`,
+        reason: `A project's tempo is ${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM} BPM.`,
+        fix: `Choose a BPM from ${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM} (for a faster feel, halve it and write double-time parts).`,
         retryable: false,
       }),
     };

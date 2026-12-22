@@ -37,14 +37,12 @@ import {
 } from '../../services/core-app-data';
 import { _internals as musicalContextParsers } from '../musical-context-tools';
 import { findSceneBySelector } from '../lib/prerequisites';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange, tempoRangeDetails, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 
 export type CoreAppDataToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
 const NOT_LOADED = 'The project document is not loaded yet.';
 /** The legacy tempo range (tools/transport-controls.ts) and the core's (`crates/model/src/types.rs`). */
-const LEGACY_TEMPO_MIN = 20;
-const LEGACY_TEMPO_MAX = 960;
-const CORE_TEMPO_MAX = 300;
 /** The legacy journal cap (tools/notes-tools.ts); the core's is 1 MiB, larger. */
 export const NOTES_MAX_BODY_BYTES = 1_000_000;
 /** How long a journal write waits for the core to say it is durable (an autosave is about 2 s). */
@@ -283,16 +281,14 @@ export async function setCoreMusicalContextForScene(params: Record<string, unkno
       suggestion: 'Pass bpm=<n>, chords="..." with key="...", or genre="..." (or any combination).',
     };
   }
-  if (bpm !== undefined && (!Number.isFinite(bpm) || bpm < LEGACY_TEMPO_MIN || bpm > LEGACY_TEMPO_MAX)) {
-    return { success: false, action, message: `BPM ${String(params.bpm)} is out of range`, error: 'BPM out of range', suggestion: 'Choose a BPM between 20 and 960. Typical music sits in 60–180 BPM.' };
-  }
-  if (bpm !== undefined && bpm > CORE_TEMPO_MAX) {
+  if (bpm !== undefined && !isTempoInRange(bpm)) {
     return {
       success: false,
       action,
-      message: `Projects made with the new engine play at ${LEGACY_TEMPO_MIN}–${CORE_TEMPO_MAX} BPM (got ${bpm})`,
+      message: tempoRangeMessage(params.bpm),
       error: 'BPM out of range',
-      remediation: mkRemediation('unsupported_value', { reason: `The new engine's tempo range is ${LEGACY_TEMPO_MIN}–${CORE_TEMPO_MAX} BPM.`, fix: `Choose a BPM up to ${CORE_TEMPO_MAX}.`, retryable: false }),
+      errorDetails: tempoRangeDetails(params.bpm),
+      remediation: mkRemediation('unsupported_value', { reason: `A project's tempo is ${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM} BPM.`, fix: `Choose a BPM from ${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM}.`, retryable: false }),
     };
   }
   if (chordsStr && !keyStr) {

@@ -34,12 +34,10 @@ import type { CoreIntent, CoreWriteFailure } from '../../services/core-intents';
 import { coreFailureResult } from '../lib/core-tool-result';
 import { findSceneBySelector, findTrackBySelector } from '../lib/prerequisites';
 import { resolvePanel, runBusMotion, runBusSidechain } from '../bus-tools';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange } from '../../../shared/constants/tempo-range';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
-/** The core's tempo range (core-tool-handlers.ts `CORE_TEMPO_MAX`; `crates/model` TEMPO_MIN/MAX). */
-const CORE_TEMPO_MIN = 20;
-const CORE_TEMPO_MAX = 300;
 
 function fail(action: string, message: string, error: string, fix: string, retryable = false): OperationResult {
   return { success: false, action, message, error, remediation: mkRemediation('validation_failed', { reason: message, fix, retryable }) };
@@ -203,8 +201,8 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
     tempoNote = `BPM locked at ${tempo} (the project has ${lock.sceneCount} scenes${lock.transitionCount > 0 ? ' and transitions' : ''}; the contract suggested ${suggested})`;
   } else if (suggested === tempo) {
     tempoNote = `tempo ${tempo} BPM (unchanged)`;
-  } else if (!Number.isFinite(suggested) || suggested < CORE_TEMPO_MIN || suggested > CORE_TEMPO_MAX) {
-    tempoNote = `tempo kept at ${tempo} BPM (the suggested ${suggested} is outside the new engine's ${CORE_TEMPO_MIN}–${CORE_TEMPO_MAX})`;
+  } else if (!isTempoInRange(suggested)) {
+    tempoNote = `tempo kept at ${tempo} BPM (the suggested ${suggested} is outside ${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM})`;
   } else {
     intents.push({ command: 'project.setTempo', params: { bpm: suggested } });
     tempoNote = `tempo ${tempo} → ${suggested} BPM`;

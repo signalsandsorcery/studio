@@ -63,6 +63,7 @@ import {
   tryParseTimeSignature,
 } from '../../shared/utils/time-signature';
 import { toErrorMessage } from '../../shared/utils/error-message';
+import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -871,7 +872,7 @@ function createBrowserElectronAPI() {
   function saveLocalTempo(pid: string, bpm: number) {
     return commit(() => {
       if (pid !== currentId()) return superseded;
-      if (!Number.isFinite(bpm) || bpm < 20 || bpm > 300) return { success: false, error: 'Invalid tempo' };
+      if (!isTempoInRange(bpm)) return { success: false, error: tempoRangeMessage(bpm) };
       const before = cloneSnap(loadBrowserProjectState(pid));
       const result = persistProjectBpm(pid, bpm);
       if (result.success && result.state) {
