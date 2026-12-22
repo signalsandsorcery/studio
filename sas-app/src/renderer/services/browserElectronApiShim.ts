@@ -764,6 +764,19 @@ const trackListEdits = new Set([
   'setTrackInstrumentSampler', 'clearMidi',
 ]);
 
+/**
+ * The page API takes no id from the caller when it creates a track, as on Desktop: the store mints the id and the
+ * reply carries it. Returns the call's arguments without `id` and `dbId`.
+ */
+function withoutCallerIds(args: unknown[]): unknown[] {
+  const [options, ...rest] = args;
+  if (typeof options !== 'object' || options === null) return args;
+  const kept: Record<string, unknown> = { ...(options as Record<string, unknown>) };
+  delete kept.id;
+  delete kept.dbId;
+  return [kept, ...rest];
+}
+
 /** False for a refusal (`false`, `{ success: false }`, `{ ok: false }`): a refused edit changed nothing and sends nothing. */
 function succeeded(result: unknown): boolean {
   if (result === false) return false;
@@ -1634,13 +1647,14 @@ function createBrowserElectronAPI() {
         if (!res.success) return { ...res, newActiveSceneId: null };
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
       }),
-      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string, newSceneId?: string) => edit('scenes', () => {
+      // No third argument: the page API takes no id for the copy, as on Desktop. The store mints it.
+      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => edit('scenes', () => {
         const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
         const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
         if (pid !== currentId()) return superseded;
         const res = plugins.transition([projectStateKey(pid)], () => {
-          const copy = persistDuplicateScene(pid, sid, newSceneId);
+          const copy = persistDuplicateScene(pid, sid);
           if (copy.success && copy.sceneId) plugins.cloneSceneTracks(sid, copy.sceneId);
           return copy;
         });
@@ -1814,7 +1828,8 @@ function createBrowserElectronAPI() {
           const renameLabel = trackRenameLabel(method, args);
           const renaming = renameLabel && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
-          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
+          const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
+          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
           if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
             pushUndo({ label: 'Delete track', projectId: currentId(), removed: removal });

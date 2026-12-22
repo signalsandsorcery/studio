@@ -47,7 +47,7 @@ import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-sign
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { sanitizeDisplayName } from '../../shared/utils/sanitize-text';
-import { uniqueBrowserId } from './browserIds';
+import { newBrowserEntityId } from './browserIds';
 
 const STATE_PREFIX = browserStorageKey('sas_browser_project_state::');
 export const projectStateKey = (id: string): string => STATE_PREFIX + id;
@@ -303,7 +303,8 @@ export function createSceneInBrowser(
   }
   const state = loadProjectState(projectId, storage);
   const existingCount = Object.keys(state.scenes).length;
-  const sceneId = uniqueBrowserId(`scene-${Date.now()}-${existingCount + 1}`);
+  let sceneId = newBrowserEntityId();
+  while (Object.hasOwn(state.scenes, sceneId)) sceneId = newBrowserEntityId();
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
@@ -369,13 +370,15 @@ export function duplicateScene(
   const state = loadProjectState(projectId, storage);
   const src = state.scenes[sceneId];
   if (!src || src.id !== sceneId) return { success: false, error: 'Scene not found' };
-  const base = newSceneId && newSceneId.length > 0 ? newSceneId : uniqueBrowserId(`${sceneId}-copy-${Date.now()}`);
+  // A copy gets its own id from the one generator, never one made from its source's id. `newSceneId` is for
+  // stores that restore a known id (tests, a project file): the page API passes none.
+  const base = newSceneId && newSceneId.length > 0 ? newSceneId : newBrowserEntityId();
   if (!isSafeSceneId(base)) {
     return { success: false, error: 'invalid sceneId' };
   }
   if (newSceneId && Object.hasOwn(state.scenes, base)) return { success: false, error: 'Scene already exists' };
   let copyId = base;
-  for (let n = 2; Object.hasOwn(state.scenes, copyId); n++) copyId = `${base}-${n}`;
+  while (Object.hasOwn(state.scenes, copyId)) copyId = newBrowserEntityId();
   const dupName = src?.name ? `${src.name} (Copy)`.slice(0, 80) : undefined;
   const bars = src?.bars ?? 4;
   const timeSignature = src?.timeSignature ?? '4/4';

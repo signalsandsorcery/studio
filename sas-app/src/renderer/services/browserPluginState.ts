@@ -9,7 +9,7 @@ import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
  */
 
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
-import { uniqueBrowserId } from './browserIds';
+import { newBrowserEntityId } from './browserIds';
 
 const STORAGE_KEY = browserStorageKey('sas-web-plugin-state-v1');
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
@@ -112,7 +112,6 @@ export class BrowserPluginStateStore {
   private progressByPlugin = new Map<string, { progress: number; message?: string }>();
   private statusByPlugin = new Map<string, string>();
   private metricLog: BrowserMetricEntry[] = [];
-  private seq = 1;
   private onTrackRemoved?: (trackId: string) => void;
 
   /** Register a cleanup hook invoked when a track is deleted (e.g. AudioEngine track teardown). */
@@ -229,7 +228,8 @@ export class BrowserPluginStateStore {
     const now = new Date().toISOString();
     const contentType =
       opts.contentType === 'sample' || opts.contentType === 'audio' ? opts.contentType : 'midi';
-    const trackId = typeof opts.id === 'string' && opts.id.trim() ? opts.id.trim() : uniqueBrowserId(`trk-${Date.now()}-${this.seq++}`);
+    // `opts.id` is for restoring a known track (tests, a project file): the page API passes none.
+    const trackId = typeof opts.id === 'string' && opts.id.trim() ? opts.id.trim() : newBrowserEntityId();
     const dbId = typeof opts.dbId === 'string' && opts.dbId.trim() ? opts.dbId.trim() : trackId;
     const track: BrowserPluginTrack = {
       id: trackId,
@@ -354,7 +354,7 @@ export class BrowserPluginStateStore {
     if (sourceTracks.length === 0) return [];
     const now = new Date().toISOString();
     const cloned: BrowserPluginTrack[] = sourceTracks.map((t) => {
-      const id = uniqueBrowserId(`trk-${Date.now()}-${this.seq++}`);
+      const id = newBrowserEntityId();
       const copy: BrowserPluginTrack = {
         ...t,
         id,
