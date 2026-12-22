@@ -28,6 +28,7 @@ import { useMasterMonitor } from '../hooks/useMasterMonitor';
 import { useConnection } from '../contexts/ConnectionContext';
 import { useAppSelector } from '../store/hooks';
 import type { AudioTrack } from '../../shared/types/audio-track.types';
+import { isCoreProjectId } from '../../shared/types/project-ref';
 import { createKeyedSingleFlight } from '../../shared/utils/keyed-single-flight';
 import { chordSlotToString, collapseSlotRuns } from '../../shared/utils/chord-grid';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -1870,7 +1871,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           // Detect project switch: if project ID changed, use the new project's tempo
           // If same project, preserve tempo from React state (to avoid losing user edits)
           const isProjectSwitch = freshOpening || (prev?.id && projectCopy.id && prev.id !== projectCopy.id);
-          const preservedTempo = isProjectSwitch ? projectCopy.tempo : (prev?.tempo ?? projectCopy.tempo);
+          // A core project's document holds the tempo, so an agent's change, Undo and Redo reach the display.
+          const preservedTempo = isProjectSwitch || isCoreProjectId(projectCopy.id) ? projectCopy.tempo : (prev?.tempo ?? projectCopy.tempo);
 
           // Preserve genre and contractPrompt from scenes if set in React state
           const scenesWithPreservedGenre = projectCopy.scenes?.map(scene => {
