@@ -74,7 +74,7 @@ export class FakeCore implements CoreIntentEngine {
   /** When true, project.snapshot fails (the store cannot catch up). */
   snapshotFails = false;
   private log: LogEntry[] = [];
-  private redo: LogEntry[] = [];
+  private redo: Array<LogEntry & { steps?: number[] }> = [];
   private listener: ((name: string, params: Json) => void) | null = null;
   private minted = 0;
 
@@ -340,9 +340,9 @@ export class FakeCore implements CoreIntentEngine {
       this.clips.clear();
       for (const [k, v] of restored.clips) this.clips.set(k, v);
       for (const e of step) e.undone = true;
-      this.redo.push({ ...first, before: after });
-      this.seq++;
       const seqs = step.map((e) => e.seq);
+      this.redo.push({ ...first, before: after, steps: seqs });
+      this.seq++;
       const scope = step.flatMap((e) => e.scope);
       this.publish('intentApplied', { seq: this.seq, actor, command: 'intent.undo', scope });
       return { ok: true, data: { seq: this.seq, scope, undoes: Math.max(...seqs), ...(seqs.length > 1 ? { steps: seqs } : {}) } };
@@ -355,7 +355,8 @@ export class FakeCore implements CoreIntentEngine {
     for (const [k, v] of restored.clips) this.clips.set(k, v);
     this.seq++;
     this.publish('intentApplied', { seq: this.seq, actor, command: 'intent.redo', scope: r.scope });
-    return { ok: true, data: { seq: this.seq, scope: r.scope, redoes: r.seq } };
+    // As the core answers: a step of several entries names every seq it redid.
+    return { ok: true, data: { seq: this.seq, scope: r.scope, redoes: r.seq, ...(r.steps && r.steps.length > 1 ? { steps: r.steps } : {}) } };
   }
 
   async coreIntentLog(params: Json): Promise<BridgeResult<unknown>> {
