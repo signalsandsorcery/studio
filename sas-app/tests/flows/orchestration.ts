@@ -15,11 +15,6 @@ export interface SceneHost {
   stubContractGenerator(reply: object): Promise<() => Promise<unknown[]>>;
   /** Desktop announces an agent's edit with a toast and opens the Scenes section. Web's page API has no announcer. */
   announces: boolean;
-  /**
-   * A recorded difference, not yet ruled: Desktop keeps the active scene when a scene is made (agent tool and page
-   * API alike); Web's page API makes the new scene active.
-   */
-  newSceneBecomesActive: boolean;
 }
 
 const scenes = (page: Page) => page.locator('[data-testid$="-scene"][data-scene-id]');
@@ -47,9 +42,9 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
   } else {
     await expect(toast(page, 'Scene created')).toHaveCount(0);
   }
-  const activeNow = host.newSceneBecomesActive ? verse : first;
-  expect((await project(page)).active_scene_id, 'the document\u2019s active scene').toBe(activeNow);
-  expect(await activeOnScreen(page), 'the page shows the same active scene as the document').toBe(activeNow);
+  // The rule for both hosts (Mac A, 2026-12-22): creating a scene does not change the active scene; the caller activates.
+  expect((await project(page)).active_scene_id, 'a created scene does not become the active scene by itself').toBe(first);
+  expect(await activeOnScreen(page), 'the page still shows the first scene active').toBe(first);
 
   // Making a scene active moves the document and the page together: to the new scene, back, and to it again.
   for (const [id, name] of [[verse, 'the new scene'], [first, 'the first scene'], [verse, 'the new scene again']]) {

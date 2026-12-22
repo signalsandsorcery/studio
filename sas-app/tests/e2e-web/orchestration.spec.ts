@@ -35,6 +35,5 @@ test('orchestration: a scene and a tempo set through the page API are shown, una
       return () => page.evaluate(() => (window as unknown as { contractAsked: unknown[] }).contractAsked);
     },
     announces: false,
-    newSceneBecomesActive: true,
   });
 });

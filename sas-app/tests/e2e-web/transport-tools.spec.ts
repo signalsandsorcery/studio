@@ -1,5 +1,6 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
-import { exerciseTransportTools } from '../flows/transport-tools';
+import { exerciseAddSceneWhilePlaying, exerciseTransportTools, type TransportHost } from '../flows/transport-tools';
 import { openNewProject } from './helpers/page-host';
 
 type Web = { electronAPI: {
@@ -7,10 +8,10 @@ type Web = { electronAPI: {
   deck: { getPhase(): Promise<{ playing: boolean }> };
 } };
 
-test('transport-tools: tempo through the page API, Play and Stop through the button @web', async ({ page }) => {
-  const web = await openNewProject(page, 'Transport');
+const host = async (page: Page, name: string): Promise<TransportHost> => {
+  const web = await openNewProject(page, name);
   const playButton = page.getByTestId('deck-play-button').first();
-  await exerciseTransportTools(page, {
+  return {
     addTrack: async name => { await web.plugin('createTrack', [{ name, role: 'lead' }]); },
     setTempo: async bpm => {
       expect(await page.evaluate(bpm => (window as unknown as Web).electronAPI.projectBinding.saveTempo(bpm), bpm))
@@ -21,5 +22,13 @@ test('transport-tools: tempo through the page API, Play and Stop through the but
     stop: async () => { if (await playButton.getAttribute('title') === 'Stop') await playButton.click(); },
     playing: () => page.evaluate(async () => (await (window as unknown as Web).electronAPI.deck.getPhase()).playing),
     shows: web.reload,
-  });
+  };
+};
+
+test('transport-tools: tempo through the page API, Play and Stop through the button @web', async ({ page }) => {
+  await exerciseTransportTools(page, await host(page, 'Transport'));
+});
+
+test('transport-tools: Add Scene while it plays lists the scene and leaves what is heard @web', async ({ page }) => {
+  await exerciseAddSceneWhilePlaying(page, await host(page, 'Add while playing'));
 });

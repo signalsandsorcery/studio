@@ -31,7 +31,6 @@ test.describe('CLI ↔ UI parity · UIOrchestrator', () => {
         return () => electronApp.evaluate(() => (globalThis as { contractAsked?: unknown[] }).contractAsked ?? []);
       },
       announces: true,
-      newSceneBecomesActive: false,
     });
   });
 });
