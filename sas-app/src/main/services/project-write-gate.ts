@@ -446,6 +446,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'storeSecret',
   'writePluginFile',
   // previews, dialogs, installers, status / progress, editor windows, event subscriptions
+  'asOneUndoStep', // writes nothing itself: the writes through its result pass the gate as they are
   'auditionNote',
   // clearRecordingInputClipIndicator is covered by the recording_clear_input_clip_indicator tool (no longer excluded)
   'confirmAction',

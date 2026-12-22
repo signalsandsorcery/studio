@@ -3,9 +3,10 @@
  *
  * The page's side of "one press of a slider is one Undo step": which values carry the step a press named.
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { isPageUndoStep } from '../../../shared/utils/page-undo-step';
-import { hostSliderStep, sliderStep, watchSliderPresses } from '../slider-press';
+import { RendererPluginHost } from '../renderer-plugin-host';
+import { editStep, hostSliderStep, sliderStep, watchSliderPresses } from '../slider-press';
 
 let stop: () => void;
 const at = (id: string): Element => document.getElementById(id)!;
@@ -71,5 +72,49 @@ describe('the step of a slider press', () => {
     expect(volume('t1')).toBe(step);
     press('b', 2);
     expect(volume('t1')).not.toBe(step);
+  });
+});
+
+describe('the step of an edit written later and through several methods', () => {
+  it('is the press\'s for all its values, and a new one after it or without a press', () => {
+    press('a');
+    const step = editStep('synth');
+    expect(isPageUndoStep(step)).toBe(true);
+    expect(editStep('synth')).toBe(step);
+    press('b');
+    expect(editStep('synth')).not.toBe(step);
+    press('button');
+    const free = editStep('synth');
+    expect(isPageUndoStep(free)).toBe(true);
+    expect(editStep('synth')).not.toBe(free);
+  });
+
+  it('is not the press another write already took', () => {
+    press('a');
+    const taken = volume('t1');
+    expect(editStep('synth')).not.toBe(taken);
+    expect(volume('t1')).toBe(taken);
+  });
+
+  it('goes with every call through the host\'s view, also after the next press, and with no other call', async () => {
+    const invoke = jest.fn(async (..._call: unknown[]) => undefined);
+    (window as unknown as { electronAPI: unknown }).electronAPI = { pluginHost: { invoke } };
+    const host = new RendererPluginHost('synth');
+    host._setActiveSceneId('s1');
+    press('a');
+    const edit = host.asOneUndoStep();
+    const step = editStep('synth');
+    press('b');
+    host._setActiveSceneId('s2');
+    await edit.setTrackVolumeAutomation!('t1', []);
+    await edit.setSceneData('s1', 'track:t1:fade', {});
+    await edit.setTrackVolume('t1', 0.5);
+    await host.setSceneData('s1', 'k', 1);
+    expect(invoke.mock.calls).toEqual([
+      ['synth', 'setTrackVolumeAutomation', ['t1', []], 's2', step],
+      ['synth', 'setSceneData', ['s1', 'track:t1:fade', {}], 's2', step],
+      ['synth', 'setTrackVolume', ['t1', 0.5], 's2', step],
+      ['synth', 'setSceneData', ['s1', 'k', 1], 's2'],
+    ]);
   });
 });
