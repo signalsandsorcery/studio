@@ -60,7 +60,6 @@ export async function exerciseUnsavedPrompt(page: Page, host: PromptHost) {
   expect(await saved(second)).toBeFalsy();
   await shownWithoutReload();
 
-  // Create asks about replacing only while the track holds notes.
   const next = (await project(page)).active_scene_id;
   expect(await page.evaluate(scene => (window as unknown as { electronAPI: { projectBinding: {
     saveSceneContractPrompt(sceneId: string, prompt: string): Promise<{ success: boolean }> } } }).electronAPI.projectBinding
@@ -69,6 +68,13 @@ export async function exerciseUnsavedPrompt(page: Page, host: PromptHost) {
   await page.reload();
   await apiReady(page);
   await expect(prompt(last.id)).toBeVisible({ timeout: 15000 });
+  // The page goes right after the last key.
+  await prompt(last.id).fill('gone in a moment');
+  await page.reload();
+  await apiReady(page);
+  await expect(prompt(last.id), 'the last words are there after a reload').toHaveValue('gone in a moment', { timeout: 15000 });
+
+  // Create asks about replacing only while the track holds notes.
   const notes = [{ pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100 }];
   await call(page, 'writeMidiClip', [last.id, { startTime: 0, endTime: 8, tempo: 120, notes }]);
   await page.reload();

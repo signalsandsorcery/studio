@@ -74,7 +74,7 @@ export function createPromptDrafts(
   };
 }
 
-/** One set of drafts for a panel. What still waits is saved when the scene changes and when the app closes the panel. */
+/** One set of drafts for a panel. What still waits is saved when the scene changes, the panel closes or the page goes. */
 export function usePromptDrafts(
   host: { setSceneData(sceneId: string, key: string, value: unknown): Promise<unknown> },
   sceneId: string | null,
@@ -84,5 +84,14 @@ export function usePromptDrafts(
     [host],
   );
   useEffect(() => () => drafts.flush(), [drafts, sceneId]);
+  useEffect(() => {
+    const flush = (): void => drafts.flush();
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flush);
+    };
+  }, [drafts]);
   return drafts;
 }

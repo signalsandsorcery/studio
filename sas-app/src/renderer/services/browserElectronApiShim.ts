@@ -25,6 +25,7 @@ import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
+import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
@@ -925,6 +926,12 @@ function createBrowserElectronAPI() {
     });
   };
   const plugins = getBrowserPluginStateStore();
+  // What a closed page noted is put back before any panel reads. A refusal leaves the notes for the next load.
+  const lateWrites = hasLateWrites()
+    ? session.write(() => restoreLateWrites(currentId(),
+      late => plugins.get(late.pluginId, late.key, late.sceneId),
+      late => { plugins.save(late.pluginId, late.key, late.value, late.sceneId); })).catch(() => undefined)
+    : null;
   const arrangement = createBrowserArrangement(session, audioEngine);
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
@@ -2126,6 +2133,13 @@ function createBrowserElectronAPI() {
             activeSceneId ||
             loadBrowserProjectState(currentId()).activeSceneId ||
             activeSceneId;
+          // Scene data saved as the page goes (the last words typed in a prompt) is noted at once: the lock may come too late.
+          let noted: (() => void) | null = null;
+          if (method === 'setSceneData' && pageIsLeaving() && typeof args?.[1] === 'string') {
+            const sceneId = typeof args[0] === 'string' ? args[0] : activeSceneId ?? null;
+            noted = noteLateWrite({ projectId: currentId(), pluginId, sceneId, key: args[1], before: plugins.get(pluginId, args[1], sceneId), value: args[2] });
+          }
+          if (lateWrites) await lateWrites;
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
@@ -2145,6 +2159,7 @@ function createBrowserElectronAPI() {
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
+          noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
           if (missing) return missing;
           if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
