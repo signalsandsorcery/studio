@@ -44,6 +44,7 @@ jest.mock('../../../services/async-job-helper', () => ({
 import { ToolRegistry } from '../../../services/tool-registry';
 import { IntentLog } from '../../../services/intent-log';
 import { peekCoreDocumentStore } from '../../../services/core-document-runtime';
+import { submitCoreIntents } from '../../../services/core-write-context';
 import { CORE_ROUTED_TOOLS } from '../../tool-core-classification';
 import type { OperationResult, ToolDefinition } from '../../../../shared/types/tool-registry.types';
 import { FakeCoreS6, installFakeCoreS6, uninstallFakeCoreS6 } from '../../../services/__tests__/fixtures/core-s6-fake-core';
@@ -157,8 +158,66 @@ describe('scene_generate_contract', () => {
     expect(sent[0]!.params.intents!.map((i) => i.command)).toEqual(['project.setTempo', 'scene.setKey', 'scene.setChords', 'meta.patch']);
   });
 
-  it('Contract Locked: a scene with tracks is refused before any generation; a failed generation writes nothing', async () => {
-    fake = installFakeCoreS6(new FakeCoreS6());
+  /** Verse with its tracks; `chords` and `genre`: what of a contract it has. */
+  const verseWith = (chords: boolean, genre: string | null): void => {
+    const f = new FakeCoreS6();
+    const decks = f.project.decks as Array<{ scenes: Array<{ id: string; chords: { segments: unknown[] }; meta: Record<string, unknown> }> }>;
+    const verse = decks[0]!.scenes.find((s) => s.id === IDS.verse)!;
+    if (chords) expect(verse.chords.segments.length).toBeGreaterThan(0);
+    else verse.chords = { ...verse.chords, segments: [] };
+    if (genre) verse.meta['app.genre'] = genre;
+    else delete verse.meta['app.genre'];
+    // One scene, so that only the tracks can hold the tempo.
+    for (const d of decks) d.scenes = d.scenes.filter((x) => x.id === IDS.verse);
+    fake = installFakeCoreS6(f);
+  };
+  const sentCommands = (from: number): string[] => (submits().slice(from) as Array<{ command: string; params: { intents?: Array<{ command: string }> } }>)
+    .flatMap((s) => s.params.intents?.map((i) => i.command) ?? [s.command]);
+  const inPlace = { effectiveBars: 4, effectiveTimeSignature: '4/4', chords: Array.from({ length: 16 }, () => 'C:maj') };
+
+  it.each(['Funky', null])('a scene with tracks, genre %s and no chords gets key, chords and genre; its length, meter and tempo stay', async (genre) => {
+    verseWith(false, genre);
+    mockGenerate.mockResolvedValueOnce(contract(inPlace));
+    const [before, was, tempo] = [submits().length, scene(IDS.verse)!, doc()!.project.tempo];
+    const r = await run('scene_generate_contract', { prompt: 'funky breaks' });
+    expect(r).toMatchObject({ success: true, changes: { key: 'E', mode: 'minor', genre: 'Funky Breaks', bpm: tempo } });
+    expect(sentCommands(before)).toEqual(['scene.setKey', 'scene.setChords', 'meta.patch']);
+    const now = scene(IDS.verse)!;
+    expect(now.chords.segments.length).toBeGreaterThan(0);
+    expect([now.lengthBars, now.meter, now.tracks.length]).toEqual([was.lengthBars, was.meter, was.tracks.length]);
+  });
+
+  it('a scene with tracks and chords but no description gets the genre alone', async () => {
+    verseWith(true, null);
+    mockGenerate.mockResolvedValueOnce(contract(inPlace));
+    const [before, was] = [submits().length, scene(IDS.verse)!];
+    const r = await run('scene_generate_contract', { prompt: 'funky breaks' });
+    expect(r).toMatchObject({ success: true, changes: { chords: null, chordsKept: true, key: was.key?.tonic ?? null } });
+    expect(sentCommands(before)).toEqual(['meta.patch']);
+    expect(scene(IDS.verse)).toMatchObject({ chords: was.chords, key: was.key, meta: { 'app.genre': 'Funky Breaks' } });
+  });
+
+  it('under tracks, a description that asks for another length or meter writes nothing', async () => {
+    verseWith(false, null);
+    mockGenerate.mockResolvedValueOnce(contract());
+    const before = submits().length;
+    expect(await run('scene_generate_contract', { prompt: '8 bars in 3/4' })).toMatchObject({ success: false, error: 'contract_locked' });
+    expect(submits().length).toBe(before);
+  });
+
+  it('chords that arrive while the contract is generated are not overwritten', async () => {
+    verseWith(false, null);
+    mockGenerate.mockImplementationOnce(async () => {
+      expect(await submitCoreIntents([{ command: 'scene.setChords', params: { sceneId: IDS.verse, chords: { segments: [{ start: 0, end: 15360, root: 'D', quality: 'min' }], locked: false, seed: null } } }]))
+        .toMatchObject({ ok: true });
+      return contract(inPlace);
+    });
+    expect(await run('scene_generate_contract', { prompt: 'x' })).toMatchObject({ success: false, error: 'contract_locked' });
+    expect(scene(IDS.verse)!.chords.segments).toHaveLength(1);
+  });
+
+  it('Contract Locked: a scene with tracks and a contract is refused before any generation; a failed generation writes nothing', async () => {
+    verseWith(true, 'Funky');
     const before = submits().length;
     expect(await run('scene_generate_contract', { prompt: 'x' })).toMatchObject({ success: false, error: 'contract_locked' });
     expect(mockGenerate).not.toHaveBeenCalled();

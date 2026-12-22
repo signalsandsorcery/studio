@@ -29,10 +29,10 @@ export const scene_generate_contract: ToolDefinition = {
   },
   description: `Generate a scene's musical contract (key, chords, tempo, genre) from a description, exactly as typing it into the scene's Contract box does (projects made with the new engine only).
 
-WHEN TO USE: "give this scene a funky breaks contract", "describe the verse as dreamy lo-fi". The scene must have no tracks yet (the panel's "Contract Locked" rule).
+WHEN TO USE: "give this scene a funky breaks contract", "describe the verse as dreamy lo-fi". On a scene with no tracks everything is written. With tracks, only what is missing is: key, chords and genre when the scene has no chords (after a length change cleared them, say), the genre alone when it has chords but no description; its bars, meter and tempo stay. A scene with tracks, chords and a description is refused (the panel's "Contract Locked" rule).
 WHEN NOT TO USE: To set the key or chords yourself, use set_musical_context. To make a NEW scene with a contract on a legacy-engine project, use compose_contract.
 INPUTS: prompt (required): the description; it may name a bar count ("8 bars") or a meter ("in 3/4"), which the scene then takes. sceneId (optional): the scene (name or id); default the active scene.
-OUTPUTS: success → { changes: { sceneId, key, mode, chords, bars, timeSignature, bpm, suggestedBpm, bpmLocked, genre, usedDefaults } }. The tempo follows the contract only while the project has one scene (the BPM lock); one undo step reverts the whole contract.`,
+OUTPUTS: success → { changes: { sceneId, key, mode, chords, bars, timeSignature, bpm, suggestedBpm, bpmLocked, genre, usedDefaults } }; chords is null and chordsKept true when the scene kept its own. The tempo follows the contract only while the project has one scene (the BPM lock); one undo step reverts the whole contract.`,
   inputSchema: {
     type: 'object',
     properties: {

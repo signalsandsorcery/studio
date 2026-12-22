@@ -1,7 +1,6 @@
 /**
- * #585: whether the composer's contract description may write a contract for the active scene, and how much of it.
- * The same rule as the core's set_musical_context (core-app-data-handlers.ts `contractFillRefusal`), so the UI and the
- * tools agree (D-499):
+ * Whether a contract may be written for a scene, and how much of it: one rule for the composer's description field,
+ * set_musical_context and scene_generate_contract.
  *
  * - `'free'`: the scene has no tracks: the contract is written as it always was (bars, meter, tempo, chords, genre).
  * - `'locked'`: the scene has tracks and a contract (a genre or a contract prompt, and chords): nothing may change.

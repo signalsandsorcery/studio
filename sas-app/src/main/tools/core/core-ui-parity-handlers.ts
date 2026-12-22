@@ -33,6 +33,7 @@ import { submitCoreIntents } from '../../services/core-write-context';
 import type { CoreIntent, CoreWriteFailure } from '../../services/core-intents';
 import { coreFailureResult } from '../lib/core-tool-result';
 import { findSceneBySelector, findTrackBySelector } from '../lib/prerequisites';
+import { coreContractFillMode } from './core-app-data-handlers';
 import { resolvePanel, runBusMotion, runBusSidechain } from '../bus-tools';
 import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange } from '../../../shared/constants/tempo-range';
 
@@ -142,9 +143,10 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   if ('fail' in d) return d.fail;
   const scene = findCoreScene(d.doc.project, sceneId)?.scene;
   if (!scene) return { success: false, action, message: `Scene not found: ${sceneId}`, error: 'scene_not_found', remediation: mkRemediation('scene_not_found') };
-  // The renderer's guard ("Contract Locked"): the contract changes only on a scene with no tracks.
-  if (scene.tracks.length > 0) {
-    return fail(action, `Contract Locked: scene '${scene.name}' has ${scene.tracks.length} track(s); delete all tracks in this scene to change the contract`, 'contract_locked', 'Use a scene with no tracks, or delete its tracks first.');
+  // The panel's rule: under tracks only what the scene lacks is written, and a whole contract is locked.
+  const mode = coreContractFillMode(scene);
+  if (mode === 'locked') {
+    return fail(action, `Contract Locked: scene '${scene.name}' has a contract and ${scene.tracks.length} track(s); delete all tracks in this scene to change the contract`, 'contract_locked', 'Use a scene with no tracks, or delete its tracks first.');
   }
 
   // contract-prompt:generate (barsAuthority / meterAuthority 'prompt', the renderer's call), the scene's meter and the
@@ -176,13 +178,16 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   if ('fail' in now) return now.fail;
   const cur = findCoreScene(now.doc.project, scene.id)?.scene;
   if (!cur) return { success: false, action, message: `Scene '${scene.name}' was removed while the contract was generated; nothing was written.`, error: 'scene_not_found', remediation: mkRemediation('scene_not_found') };
-  if (cur.tracks.length > 0) {
-    return fail(action, `Contract Locked: a track landed in scene '${cur.name}' while the contract was generated; nothing was written`, 'contract_locked', 'Delete the scene\'s tracks first, or use an empty scene.');
+  if (coreContractFillMode(cur) !== mode) {
+    return fail(action, `Contract Locked: the tracks, chords or genre of scene '${cur.name}' changed while the contract was generated; nothing was written`, 'contract_locked', 'Look at the scene again, then retry if it still lacks a contract.');
   }
   const bars = gen.effectiveBars ?? cur.lengthBars;
   const meter = parseMeter(gen.effectiveTimeSignature ?? meterText(cur)) ?? cur.meter;
   const lengthChanged = bars !== cur.lengthBars;
   const meterChanged = meter.num !== cur.meter.num || meter.den !== cur.meter.den;
+  if (mode !== 'free' && (lengthChanged || meterChanged)) {
+    return fail(action, `Contract Locked: the description asks for ${bars} bars in ${meter.num}/${meter.den}; the tracks of scene '${cur.name}' keep it at ${cur.lengthBars} bars in ${meterText(cur)}. Nothing was changed.`, 'contract_locked', 'Leave the bars and meter out of the prompt, or change the length first (scene_set_bars).');
+  }
   const intents: CoreIntent[] = [];
   // bars, then the meter, BEFORE the chords (the core clears a scene's chords on either change, as scene:setBars and
   // scene:setTimeSignature clear the legacy progression row)
@@ -197,7 +202,9 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   const suggested = options.requestedBpm ?? parameters.bpm;
   let tempoNote: string;
   let tempo = now.doc.project.tempo;
-  if (lock?.isLocked) {
+  if (mode !== 'free') {
+    tempoNote = `tempo kept at ${tempo} BPM (the scene has tracks; the contract suggested ${suggested})`;
+  } else if (lock?.isLocked) {
     tempoNote = `BPM locked at ${tempo} (the project has ${lock.sceneCount} scenes${lock.transitionCount > 0 ? ' and transitions' : ''}; the contract suggested ${suggested})`;
   } else if (suggested === tempo) {
     tempoNote = `tempo ${tempo} BPM (unchanged)`;
@@ -217,7 +224,9 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   );
   if (!conv.ok) return fail(action, `The generated chords do not fit the scene: ${conv.error} (${conv.pointer})`, 'generation_failed', 'Retry the generation.', true);
   const base = lengthChanged || meterChanged ? { chords: { ...cur.chords, segments: [] }, key: cur.key } : { chords: cur.chords, key: cur.key };
-  intents.push(...chordIntents(cur.id, base, { chords: conv.chords, key: conv.key }));
+  // Chords the tracks may follow stay, and so does their key.
+  const keepChords = mode === 'genreOnly';
+  if (!keepChords) intents.push(...chordIntents(cur.id, base, { chords: conv.chords, key: conv.key }));
 
   // The genre (only when the extraction named one, as the renderer saves it) and the extraction audit, one meta patch.
   const set: Record<string, unknown> = {};
@@ -244,32 +253,35 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   }
   options.check?.();
 
-  const keyText = conv.key ? `${conv.key.tonic} ${conv.key.mode}` : 'no key';
+  const key = keepChords ? cur.key : conv.key;
+  const keyText = key ? `${key.tonic} ${key.mode}` : 'no key';
+  const chordText = keepChords ? 'its own key and chords kept' : `${gen.chords.length} chord slot(s)`;
   const events: DomainEvent[] = [];
   if (lengthChanged) events.push(makeDomainEvent('scene:bars-changed', { sceneId: cur.id, bars }));
   if (meterChanged) events.push(makeDomainEvent('scene:time-signature-changed', { sceneId: cur.id, timeSignature: `${meter.num}/${meter.den}` }));
   if (tempo !== now.doc.project.tempo) events.push(makeDomainEvent('bpm:changed', { bpm: tempo }));
-  events.push(makeDomainEvent('scene:musical-context-changed', { sceneId: cur.id, ...(conv.key ? { key: `${conv.key.tonic} ${conv.key.mode}` } : {}), ...(typeof set['app.genre'] === 'string' ? { genre: set['app.genre'] } : {}) }));
+  events.push(makeDomainEvent('scene:musical-context-changed', { sceneId: cur.id, ...(key ? { key: `${key.tonic} ${key.mode}` } : {}), ...(typeof set['app.genre'] === 'string' ? { genre: set['app.genre'] } : {}) }));
   return {
     success: true,
     action,
-    message: `Contract for '${cur.name}': ${keyText}, ${gen.chords.length} chord slot(s), ${bars} bars of ${meter.num}/${meter.den}, ${tempoNote}${gen.usedDefaults ? ' (the prompt could not be read: random defaults were used)' : ''}`,
+    message: `Contract for '${cur.name}': ${keyText}, ${chordText}, ${bars} bars of ${meter.num}/${meter.den}, ${tempoNote}${gen.usedDefaults ? ' (the prompt could not be read: random defaults were used)' : ''}`,
     changes: {
       sceneId: cur.id,
       sceneName: cur.name,
       prompt,
       ...(options.requestedBpm !== undefined ? { requestedBpm: options.requestedBpm, llmSuggestedBpm: parameters.bpm } : {}),
       usedDefaults: gen.usedDefaults === true,
-      key: conv.key?.tonic ?? null,
-      mode: conv.key?.mode ?? null,
-      chords: gen.chords,
+      key: key?.tonic ?? null,
+      mode: key?.mode ?? null,
+      chords: keepChords ? null : gen.chords,
+      ...(keepChords ? { chordsKept: true } : {}),
       bars,
       timeSignature: `${meter.num}/${meter.den}`,
       bpm: tempo,
       suggestedBpm: suggested,
       bpmLocked: lock?.isLocked === true,
       genre: parameters.genre ?? null,
-      ...(conv.dropped.length > 0 ? { dropped: conv.dropped } : {}),
+      ...(!keepChords && conv.dropped.length > 0 ? { dropped: conv.dropped } : {}),
       ...(seq !== undefined ? { coreSeq: seq } : {}),
     },
     events,

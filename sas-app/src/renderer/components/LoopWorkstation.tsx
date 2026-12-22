@@ -99,7 +99,7 @@ import { confirmFreezeOverRecordedClips } from '../utils/store-recording-ui';
 import { composeReveal } from '../services/compose-reveal';
 import { useCommandTarget } from '../commands/registry';
 import { useSceneLevels, useSceneMeters } from './scene-level/useSceneLevels';
-import { contractFillMode } from './contract-fill-mode';
+import { contractFillMode } from '../../shared/utils/contract-fill-mode';
 import { CHORDS_CLEARED } from '../orchestration/handlers/scene-handlers';
 import { UnownedTracksSection } from './UnownedTracksSection';
 import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
