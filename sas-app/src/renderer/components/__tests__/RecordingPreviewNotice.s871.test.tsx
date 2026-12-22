@@ -9,6 +9,7 @@ import { describe, it, expect, jest, afterEach } from '@jest/globals';
 import type { GeneratorPlugin, PluginHost, PluginUIProps } from '../../../shared/types/plugin-sdk.types';
 import {
   PREVIEW_LIMITATIONS,
+  previewLimitationWords,
   PREVIEW_SETTINGS_SECTION,
   RECORDING_PREVIEW_MESSAGE,
   RECORDING_WINDOWS_MESSAGE,
@@ -113,9 +114,14 @@ describe('Settings: what the preview does not do yet', () => {
   it('lists every in-app item, not the release-notes-only ones, plus the provenance note', () => {
     render(<PreviewLimitationsSection />);
     for (const item of PREVIEW_LIMITATIONS) {
-      if (item.inApp) expect(screen.getByTestId(`preview-limitation-${item.id}`).textContent).toContain(item.text);
+      if (item.inApp) expect(screen.getByTestId(`preview-limitation-${item.id}`).textContent).toContain(previewLimitationWords(item).text);
       else expect(screen.queryByTestId(`preview-limitation-${item.id}`)).toBeNull();
     }
+    // S-1131: recording is on (D-878) and the output picker offers System default (D-825), so neither is listed as off
+    const shown = screen.getByTestId('preview-limitations').textContent;
+    expect(shown).toContain('Recording works on macOS and Linux');
+    expect(shown).not.toContain('This preview cannot record audio');
+    expect(shown).not.toContain('following the system default device');
     // S-903 MED-2 (D-719): Steve's wording, word for word
     expect(screen.getByTestId('preview-provenance').textContent).toBe(
       "Some built-in audio processing (mixer levels, fades, the sampler, the compressor) is adapted from Tracktion Engine's GPL-3.0 code, so this release is licensed GPL-3.0. Tracktion and JUCE are no longer bundled or linked. We are rewriting those parts from scratch."

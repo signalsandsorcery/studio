@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   inAppPreviewLimitations,
+  previewLimitationWords,
   PREVIEW_PLATFORM,
   PROVENANCE_DISCLOSURE,
   STEM_SEPARATION_NOT_INCLUDED,
@@ -46,7 +47,7 @@ export function PreviewLimitationsSection(): React.ReactElement {
       <ul className="space-y-2">
         {notYet.map((item: Item) => (
           <li key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
-            <span className="font-semibold text-gray-100">{item.title}.</span> {item.text}
+            <span className="font-semibold text-gray-100">{previewLimitationWords(item).title}.</span> {previewLimitationWords(item).text}
           </li>
         ))}
       </ul>
@@ -55,7 +56,7 @@ export function PreviewLimitationsSection(): React.ReactElement {
           <p className="text-xs text-gray-400">Removed</p>
           {removed.map((item: PreviewLimitation) => (
             <p key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
-              {item.text}
+              {previewLimitationWords(item).text}
             </p>
           ))}
         </div>

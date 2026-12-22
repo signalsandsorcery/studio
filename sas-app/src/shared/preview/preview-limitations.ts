@@ -106,6 +106,12 @@ export interface PreviewLimitation {
   title: string;
   /** What is off, and what works instead. Plain words, no developer codes. */
   text: string;
+  /**
+   * What the app says now, where it has moved on since the notes of PREVIEW_NOTES_VERSION were published. `title` and
+   * `text` stay as those notes print them; every surface of the running app shows these words instead. When the next
+   * version's notes are written, move them into `title` and `text`.
+   */
+  now?: { title: string; text: string };
   /** The decision that set it. */
   decision: string;
   /** false: release notes only (a dependency advisory says nothing to someone making music). */
@@ -130,6 +136,12 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
       'Recording is coming in the next update. This preview cannot record audio or use the microphone: the Recorder ' +
       'panel, auto-set input gain, latency calibration, choosing an input device, input gain, input monitoring and ' +
       'the input level meter are off.',
+    now: {
+      title: 'Some recording features',
+      text:
+        'Recording works on macOS and Linux, and is coming to Windows in a later build. Input gain, auto-set input ' +
+        'gain and latency calibration are not available yet.',
+    },
     decision: 'D-714',
     inApp: true,
     tools: [
@@ -220,6 +232,12 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     text:
       'Everything plays on outputs 1-2 of one output device. Other output pairs, more than one device at once, ' +
       'following the system default device and changing the buffer size are not available yet.',
+    now: {
+      title: 'Output routing',
+      text:
+        'Everything plays on outputs 1-2 of one output device. Other output pairs, more than one device at once and ' +
+        'changing the buffer size are not available yet.',
+    },
     decision: 'D-673',
     inApp: true,
     tools: ['audio_get_routing_config', 'audio_set_buffer_size', 'audio_apply_routing_config', 'audio_use_system_default_device'],
@@ -287,7 +305,11 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
   },
 ];
 
-/** The items the app shows (the release notes show all of them). */
+/** An item's words as the running app says them: `now` where it has them, else the notes' own. */
+export function previewLimitationWords(item: PreviewLimitation): { title: string; text: string } {
+  return item.now ?? { title: item.title, text: item.text };
+}
+
 /** Added to the list only when this copy of the app has no stem splitter: a build from the public source has none. */
 export const STEM_SEPARATION_NOT_INCLUDED: Omit<PreviewLimitation, 'decision'> = {
   id: 'stem-separation-not-included',
@@ -298,6 +320,7 @@ export const STEM_SEPARATION_NOT_INCLUDED: Omit<PreviewLimitation, 'decision'> =
   tools: [],
 };
 
+/** The items the app shows (the release notes show all of them). */
 export function inAppPreviewLimitations(): PreviewLimitation[] {
   return PREVIEW_LIMITATIONS.filter((item: PreviewLimitation): boolean => item.inApp);
 }
@@ -369,8 +392,11 @@ export function renderPreviewReleaseNotes(): string {
   return lines.join('\n');
 }
 
-/** An item as the headless answer gives it: no decision id (agents may repeat the answer to a person). */
-export type PreviewLimitationReportItem = Omit<PreviewLimitation, 'decision'>;
+/**
+ * An item as the headless answer gives it: the words the app shows (previewLimitationWords), and no decision id
+ * (agents may repeat the answer to a person).
+ */
+export type PreviewLimitationReportItem = Omit<PreviewLimitation, 'decision' | 'now'>;
 
 /** The headless answer (`app_preview_limitations`). */
 export interface PreviewLimitationsReport {
@@ -391,7 +417,7 @@ export function previewLimitationsReport(about: PackageAbout, has: { stemSplitte
     provenance: PROVENANCE_DISCLOSURE,
     releaseNotesFile: PREVIEW_RELEASE_NOTES_FILE,
     items: [
-      ...PREVIEW_LIMITATIONS.map(({ decision: _decision, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item })),
+      ...PREVIEW_LIMITATIONS.map(({ decision: _decision, now, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item, ...now })),
       ...(has.stemSplitter ? [] : [{ ...STEM_SEPARATION_NOT_INCLUDED }]),
     ],
   };
