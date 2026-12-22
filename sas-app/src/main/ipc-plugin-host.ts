@@ -16,7 +16,7 @@ import { PluginError } from '../shared/types/plugin-sdk.types';
 import { pluginHostIntentHandler } from './services/user-intent';
 import { HOST_METHOD_TOOL_MAP } from './tools/plugin-host-coverage-ledger';
 import { isCoreProjectOpen, isCoreProjectOpening } from './services/core-project-state';
-import { coreGestureGroup, coreQuietMeterAnswer, dispatchCoreHostMethod, projectChangedError, type CoreHostCall } from './services/core-host-methods';
+import { coreGestureGroup, type CoreFaderKind, coreQuietMeterAnswer, dispatchCoreHostMethod, projectChangedError, type CoreHostCall } from './services/core-host-methods';
 import { coalesceFaderTick, endFaderDrag } from './services/core-fader-coalescer';
 import { getCurrentExecuteContext } from './services/execute-context';
 import { classifyHostMethodForCore } from './services/plugin-host-core-classification';
@@ -40,10 +40,28 @@ function coreMeterWhileOpening(method: string): unknown {
 }
 
 /** S-497 r2 (red team S7): the fader methods whose ticks are coalesced on a core project, and their gesture kind. */
-const CORE_FADER_METHODS: ReadonlyMap<string, 'vol' | 'pan'> = new Map([
+const CORE_FADER_METHODS: ReadonlyMap<string, CoreFaderKind> = new Map<string, CoreFaderKind>([
   ['setTrackVolume', 'vol'],
   ['setTrackPan', 'pan'],
+  // The panel bus: its first argument is the scene. Without this a drag of these left one Undo step per tick.
+  ['setPanelBusVolume', 'bus'],
+  ['setPanelBusSidechain', 'duck'],
+  ['setPanelBusMotion', 'motion'],
 ]);
+
+/**
+ * What names one slider beyond its method and first argument, or null when the call is no slider tick. A Duck tick is
+ * its amount for one preset, source and length, so choosing another preset is its own step; a Motion tick changes the
+ * amount and nothing else.
+ */
+function sliderOf(method: string, args: unknown[]): string | null {
+  if (method === 'setPanelBusSidechain') return JSON.stringify(args.slice(2));
+  if (method === 'setPanelBusMotion') {
+    const update = args[1];
+    return typeof update === 'object' && update !== null && Object.keys(update).join() === 'amount' ? '' : null;
+  }
+  return '';
+}
 
 /** S-390: the PluginHost methods the coverage ledger classifies as mutating — a panel calling one is a user mutation. */
 const MUTATING_HOST_METHODS: ReadonlySet<string> = new Set(
@@ -435,7 +453,9 @@ function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: stri
  */
 function coreFaderKey(pluginId: string, method: string, args: unknown[]): string | null {
   if (!isCoreProjectOpen() || !CORE_FADER_METHODS.has(method) || typeof args[0] !== 'string') return null;
-  return `${pluginId}\u0000${method}\u0000${args[0]}`;
+  const slider = sliderOf(method, args);
+  if (slider === null) return null;
+  return `${pluginId}\u0000${method}\u0000${args[0]}${slider === '' ? '' : `\u0000${slider}`}`;
 }
 
 function coalescedFaderTick(pluginId: string, method: string, args: unknown[], activeSceneId: string | null | undefined, kindAtStart: string): Promise<unknown> | null {

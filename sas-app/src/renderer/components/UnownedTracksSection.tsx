@@ -23,6 +23,8 @@ import type { UnownedReason, UnownedTrack, UnownedTrackList } from '../../shared
 /** What the section needs from the app (window.electronAPI by default; tests inject a fake). */
 export interface UnownedTracksApi {
   execute: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+  /** One tick of a track's volume slider (`track:setVolume`): one drag is one Undo step there, not one per tick. */
+  setVolume?: (trackId: string, volume: number) => Promise<unknown>;
   /** Subscribe to domain events; returns the unsubscribe. */
   onDomainEvent?: (cb: (event: { type: string }) => void) => () => void;
 }
@@ -90,12 +92,18 @@ function defaultApi(): UnownedTracksApi | null {
   const e = (window as unknown as {
     electronAPI?: {
       tools?: { execute?: (method: string, params?: Record<string, unknown>) => Promise<unknown> };
+      trackControl?: { setVolume?: (params: { trackId: string; volume: number }) => Promise<unknown> };
       events?: { onDomainEvent?: (cb: (event: { type: string }) => void) => () => void };
     };
   }).electronAPI;
   const execute = e?.tools?.execute;
   if (typeof execute !== 'function') return null;
-  return { execute: (m: string, p: Record<string, unknown>): Promise<unknown> => execute(m, p), onDomainEvent: e?.events?.onDomainEvent };
+  const slider = e?.trackControl?.setVolume;
+  return {
+    execute: (m: string, p: Record<string, unknown>): Promise<unknown> => execute(m, p),
+    ...(typeof slider === 'function' ? { setVolume: (trackId: string, volume: number): Promise<unknown> => slider({ trackId, volume }) } : {}),
+    onDomainEvent: e?.events?.onDomainEvent,
+  };
 }
 
 const REFRESH_DEBOUNCE_MS = 250;
@@ -182,7 +190,9 @@ export function UnownedTracksSection({
         return;
       }
       try {
-        await bridge.current?.execute(method, { trackId: row.trackId, ...params });
+        const b = bridge.current;
+        if (method === 'dsl_track_volume' && b?.setVolume) await b.setVolume(row.trackId, params.volume as number);
+        else await b?.execute(method, { trackId: row.trackId, ...params });
       } finally {
         await refresh();
       }

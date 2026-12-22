@@ -73,6 +73,8 @@ export interface CoreHostingCall {
   pluginId: string;
   activeSceneId: string | null;
   projectRef: string;
+  /** A slider drag's gesture token (core-host-methods.ts `CoreHostCall.gesture`): the write joins the drag's step. */
+  gesture?: string;
   /** The panel's track limit per scene (the host's `maxTracks`). */
   maxTracks?: number;
   /** The panel's content type (the host's `generatorType`: `midi`, `sample`, …). */
@@ -595,7 +597,7 @@ async function hostingWrite<R>(call: CoreHostingCall, method: string, args: read
   const exec = getCurrentExecuteContext();
   const user = getCurrentUserIntent();
   const actor = exec?.actor ?? corePanelActorOf(call.pluginId);
-  const ctx = coreWriteContextFor(actor, exec?.intentId ?? user?.intentId ?? randomUUID());
+  const ctx = coreWriteContextFor(actor, exec?.intentId ?? user?.intentId ?? randomUUID(), call.gesture);
   if (exec !== undefined || user !== undefined) return runInCoreWrite(ctx, fn);
   const { IntentLog } = await import('./intent-log');
   const log = IntentLog.getInstance();
