@@ -1,6 +1,22 @@
 /**
- * IPC-level duplicate prevention for MCP execute calls
- * Prevents the same tool from being called multiple times in quick succession
+ * The renderer's tool calls (`tools:execute`, `mcp:execute`): a second identical call that arrives while the first is
+ * STILL RUNNING joins it and gets its answer (a double click, two panes asking at once). That is all this does.
+ *
+ * Nothing that has finished is ever answered again: the entry goes when its promise settles, in success or failure,
+ * so a call made after an answer is a new request and runs. (Until 2026-12-22 a finished answer was replayed for five
+ * seconds. Tempo 127, then 120, then 127 again left the document at 120 and reported success; a read answered a value
+ * the document no longer held.)
+ *
+ * A running call is joined only by a caller that would get the same result by running:
+ *   - a write joins an identical running write only while no OTHER write has started since it did (127 still
+ *     running, 120 sent, 127 sent again: the last 127 is a new request and must be the one that lands);
+ *   - a read joins an identical running read only while no write has started since it did (a read after a write
+ *     answers what the write left);
+ *   - the three creates keyed by name alone join for as long as the first is running, whatever else has started: two
+ *     concurrent creates of one name make one track, scene or folder. A create after the first has finished runs.
+ * Reads that depend on the open document without naming it are never joined at all (`isDocumentRead`).
+ *
+ * A caller that wants a finished answer again asks for it: the registry's explicit `idempotencyKey`.
  */
 
 // These reads depend on the active document, which is absent from their IPC
@@ -10,145 +26,67 @@ function isDocumentRead(method: string): boolean {
     || method === 'sas_history_list' || method === 'sas_inspect_history' || method === 'midi_read_notes';
 }
 
-interface PendingRequest {
-  method: string;
-  params: string; // JSON stringified for comparison
-  timestamp: number;
-  promise: Promise<any>;
+/** Creates whose identity is their name: concurrent calls with one name are one request, whatever else they carry. */
+const CREATES_BY_NAME: ReadonlySet<string> = new Set(['dsl_track_create', 'scene_create', 'dsl_folder_create']);
+
+export interface ToolCallKind {
+  /** The registry declares the tool read-only. Absent or false: a write (the safe reading of an unknown tool). */
+  readOnly?: boolean;
+}
+
+interface RunningCall {
+  promise: Promise<unknown>;
+  /** The count of writes started when this call started (its own start included, for a write). */
+  writesAtStart: number;
+}
+
+function nameOf(params: unknown): string | null {
+  if (typeof params !== 'object' || params === null || !('name' in params)) return null;
+  const name = params.name;
+  return typeof name === 'string' && name !== '' ? name : null;
 }
 
 export class IPCDuplicatePrevention {
-  private pendingRequests: Map<string, PendingRequest> = new Map();
-  private readonly DEDUP_WINDOW_MS = 5000; // 5 second window to handle UI delays
-  
-  /**
-   * Generate a key for request deduplication
-   * For track creation and scene creation, use only the name parameter to detect duplicates
-   */
-  private generateKey(method: string, params: any): string {
-    // Special handling for track creation - only consider the name
-    if (method === 'dsl_track_create' && params?.name) {
-      return `${method}:name=${params.name}`;
-    }
+  private readonly running = new Map<string, RunningCall>();
+  /** Writes started through this guard, ever: what "another write since" is measured against. */
+  private writesStarted = 0;
 
-    // Special handling for scene creation - only consider the name/folderName
-    // Prevents duplicate folders from concurrent scene_create calls
-    if (method === 'scene_create' && params?.name) {
-      return `${method}:name=${params.name}`;
-    }
-
-    // Special handling for folder creation
-    if (method === 'dsl_folder_create' && params?.name) {
-      return `${method}:name=${params.name}`;
-    }
-
-    // For other methods, use full params
-    const normalizedParams = JSON.stringify(params || {});
-    return `${method}:${normalizedParams}`;
+  private createName(method: string, params: unknown): string | null {
+    return CREATES_BY_NAME.has(method) ? nameOf(params) : null;
   }
-  
-  /**
-   * Check if this is a duplicate request and return existing promise if so
-   */
-  getDuplicatePromise(method: string, params: any): Promise<any> | null {
+
+  private keyOf(method: string, params: unknown): string {
+    const name = this.createName(method, params);
+    return name === null ? `${method}:${JSON.stringify(params ?? {})}` : `${method}:name=${name}`;
+  }
+
+  /** The running identical call this one may join, or null: the caller runs its own and reports it to `trackRequest`. */
+  getDuplicatePromise(method: string, params: unknown): Promise<unknown> | null {
     if (isDocumentRead(method)) return null;
-    // Skip duplicate prevention for non-deterministic operations
-    const nonDeterministicOps = [
-      'rack_apply_random_fx',  // Shuffle FX should always execute
-      'dsl_shuffle_preset',    // Shuffle preset should always execute
-      'dsl_generate_drums',    // Generation operations should always execute
-      // #585 (the composer's "Other tracks" section): a state read it re-issues after every change (a replayed answer
-      // shows stale M/S), and the absolute mix setters it sends (idempotent, so running a repeat is harmless, while
-      // replaying one swallows a quick M on, off, on). Deletes stay deduplicated.
-      'track_list_unowned',
-      'dsl_track_mute',
-      'dsl_track_solo',
-      'dsl_track_volume',
-    ];
-
-    if (nonDeterministicOps.includes(method)) {
-      return null; // Always execute, never cache
-    }
-
-    const key = this.generateKey(method, params);
-    const existing = this.pendingRequests.get(key);
-
-    if (!existing) {
-      return null;
-    }
-
-    const age = Date.now() - existing.timestamp;
-
-    // If request is within dedup window, return the existing promise
-    if (age < this.DEDUP_WINDOW_MS) {
-      console.warn(`[IPCDuplicatePrevention] Duplicate request detected: ${method} (${age}ms since last call)`);
-      return existing.promise;
-    }
-
-    // Old request, remove it
-    this.pendingRequests.delete(key);
-    return null;
+    const existing = this.running.get(this.keyOf(method, params));
+    if (!existing) return null;
+    if (this.createName(method, params) !== null) return existing.promise;
+    // A write counted itself at its start; a read did not. Either way: no write has started since.
+    return existing.writesAtStart === this.writesStarted ? existing.promise : null;
   }
-  
-  /**
-   * Track a new request
-   */
-  trackRequest(method: string, params: any, promise: Promise<any>): void {
+
+  /** A call that runs: joinable until its promise settles, then gone. */
+  trackRequest(method: string, params: unknown, promise: Promise<unknown>, kind: ToolCallKind = {}): void {
     if (isDocumentRead(method)) return;
-    const key = this.generateKey(method, params);
-    
-    const entry = {
-      method,
-      params: JSON.stringify(params || {}),
-      timestamp: Date.now(),
-      promise
+    if (kind.readOnly !== true) this.writesStarted += 1;
+    const key = this.keyOf(method, params);
+    const entry: RunningCall = { promise, writesAtStart: this.writesStarted };
+    this.running.set(key, entry);
+    // A newer call may hold the key by the time this one settles.
+    const settled = (): void => {
+      if (this.running.get(key) === entry) this.running.delete(key);
     };
-    this.pendingRequests.set(key, entry);
-
-    // A newer invocation may reuse the key before this timer fires.
-    const scheduleCleanup = (): void => {
-      setTimeout(() => {
-        if (this.pendingRequests.get(key) === entry) this.pendingRequests.delete(key);
-      }, this.DEDUP_WINDOW_MS);
-    };
-    void promise.then(scheduleCleanup, scheduleCleanup);
-
-    // Also clean up old requests periodically
-    this.cleanup();
+    void promise.then(settled, settled);
   }
-  
-  /**
-   * Clean up old pending requests
-   */
-  private cleanup(): void {
-    const now = Date.now();
-    const toDelete: string[] = [];
-    
-    for (const [key, request] of this.pendingRequests) {
-      if (now - request.timestamp > this.DEDUP_WINDOW_MS * 2) {
-        toDelete.push(key);
-      }
-    }
-    
-    toDelete.forEach(key => this.pendingRequests.delete(key));
-  }
-  
-  /**
-   * Get statistics
-   */
-  getStats(): { pending: number; oldestTimestamp: number | null } {
-    let oldestTimestamp: number | null = null;
-    
-    for (const request of this.pendingRequests.values()) {
-      if (!oldestTimestamp || request.timestamp < oldestTimestamp) {
-        oldestTimestamp = request.timestamp;
-      }
-    }
-    
-    return {
-      pending: this.pendingRequests.size,
-      oldestTimestamp
-    };
+
+  /** How many calls are running under the guard. */
+  getStats(): { pending: number } {
+    return { pending: this.running.size };
   }
 }
 

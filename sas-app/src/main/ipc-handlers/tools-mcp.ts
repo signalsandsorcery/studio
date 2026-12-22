@@ -2,7 +2,7 @@ import { CORE_PLANNING_READ_TOOLS } from '../tools/tool-core-classification';
 import { currentBindingRevision, getCurrentCoreProject } from '../services/core-project-state';
 import { captureCoreOperationGuard, composeCoreOperationGuards, currentCoreOperationGuard, runInCoreOperationGuard } from '../services/core-operation-guard';
 import type { ToolExecutionPolicy } from '../services/tool-registry';
-/** The IPC's unkeyed 5s dedupe is inappropriate for these core reads. Registry owns explicit-key retries. */
+/** These core reads take no part in the IPC's join of running calls. Registry owns explicit-key retries. */
 async function executeCorePlanningRead(method: string, params: Record<string, unknown>): Promise<unknown> {
   const guard = composeCoreOperationGuards(currentCoreOperationGuard(), captureCoreOperationGuard('The original IPC read project was closed or reopened.'));
   try {
@@ -85,13 +85,14 @@ export function registerToolsMcpHandlers(): void {
     try {
       const reqId = requestId || `ipc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
-      // Import duplicate prevention
+      // An identical call that is still running is joined; nothing finished is answered again
+      // (ipc-duplicate-prevention.ts).
       const { ipcDuplicatePrevention } = await import('../ipc-duplicate-prevention');
-
-      // Check for duplicate request
+      const { ToolRegistry: Registry } = await import('../services/tool-registry');
+      const kind = { readOnly: Registry.getInstance().isReadOnly(method) };
       const existingPromise = ipcDuplicatePrevention.getDuplicatePromise(method, params);
       if (existingPromise) {
-        console.warn(`[IPC DUPLICATE] Request ID: ${reqId} - Returning existing promise for duplicate request: ${method}`);
+        console.warn(`[IPC DUPLICATE] Request ID: ${reqId} - Joining the identical call still running: ${method}`);
         return existingPromise;
       }
 
@@ -139,7 +140,7 @@ export function registerToolsMcpHandlers(): void {
         return { success: true, result };
       })();
 
-      ipcDuplicatePrevention.trackRequest(method, params, executionPromise);
+      ipcDuplicatePrevention.trackRequest(method, params, executionPromise, kind);
 
       return executionPromise;
     } catch (error) {
@@ -212,9 +213,10 @@ export function registerToolsMcpHandlers(): void {
       const reqId = requestId || `ipc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
       const { ipcDuplicatePrevention } = await import('../ipc-duplicate-prevention');
 
+      const kind = { readOnly: registry.isReadOnly(method) };
       const existingPromise = ipcDuplicatePrevention.getDuplicatePromise(method, params);
       if (existingPromise) {
-        console.warn(`[IPC DUPLICATE] Request ID: ${reqId} - Returning existing promise for: ${method}`);
+        console.warn(`[IPC DUPLICATE] Request ID: ${reqId} - Joining the identical call still running: ${method}`);
         return existingPromise;
       }
 
@@ -229,7 +231,7 @@ export function registerToolsMcpHandlers(): void {
         return { success: true, result };
       })();
 
-      ipcDuplicatePrevention.trackRequest(method, params, executionPromise);
+      ipcDuplicatePrevention.trackRequest(method, params, executionPromise, kind);
       return executionPromise;
     } catch (error) {
       console.error(`[IPC] mcp:execute error: ${method}`, error);
