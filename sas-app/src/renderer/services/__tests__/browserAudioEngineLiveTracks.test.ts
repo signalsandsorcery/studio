@@ -140,7 +140,7 @@ describe('BrowserAudioEngine live pluginHost track sync', () => {
     store.invoke(pluginId, 'createTrack', [{ name: 'Kick', role: 'kicks' }], sceneId);
     const engine = new BrowserAudioEngine(() => null);
     engine.attachPluginStateStore(store);
-    expect(await engine.play()).toEqual({ success: false, state: 'unsupported' });
+    expect(await engine.play()).toEqual({ success: false, state: 'unsupported', error: 'This browser cannot play audio (no Web Audio support).' });
   });
 
   it('wires attachPluginStateStore and syncTracks into browserElectronApiShim.ts', () => {

@@ -754,6 +754,9 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
         if (!uiDeckId) return; // D-674: no renderer state for Deck B
         const setter = getDeckSetter(uiDeckId);
         setter(prev => ({ ...prev, isPlaying: false }));
+        // The playback stopped without the musician asking: say why (Electron's watchdog sends a code, Web sends words).
+        const words = data.reason === 'engine_stopped' ? 'The audio engine stopped playing.' : data.reason;
+        if (words && window.toast) window.toast.error('Playback stopped', words, 5000);
       });
       cleanups.push(cleanup);
     }

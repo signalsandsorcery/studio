@@ -131,6 +131,30 @@ export function normalizeMidiNotes(raw: unknown): NormalizedMidiNote[] {
   return out;
 }
 
+/** What Play answers: on a failure the state and, unless the musician cancelled it, the words to show. */
+export interface PlayResult {
+  success: boolean;
+  state: string;
+  error?: string;
+}
+
+function errorWords(error: unknown): string {
+  const text = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return text.trim() || 'the audio engine failed';
+}
+
+/** A failed Play, with words for every state but `cancelled` (a newer Play or Stop superseded it: nothing to show). */
+export function playFailure(state: 'unsupported' | 'engine-unavailable' | 'transport-unavailable', cause?: unknown): PlayResult {
+  switch (state) {
+    case 'unsupported':
+      return { success: false, state, error: 'This browser cannot play audio (no Web Audio support).' };
+    case 'engine-unavailable':
+      return { success: false, state, error: `The audio engine did not load (${errorWords(cause)}). Check the connection and press Play again.` };
+    case 'transport-unavailable':
+      return { success: false, state, error: `The scene could not start: ${errorWords(cause)}.` };
+  }
+}
+
 export class BrowserAudioEngine {
   public arrangementOutput(): AudioNode | null {
     return this.voiceBus;
@@ -473,9 +497,30 @@ export class BrowserAudioEngine {
   private refreshTransport() {
     const revision = ++this.syncRevision;
     if (!this.playing || !this.ctx || (!usesGrimoire() && !this.currentScene)) return;
-    void this.arm(this.ctx, revision).catch(() => {
-      if (revision === this.syncRevision) this.stop();
+    void this.arm(this.ctx, revision).catch((error: unknown) => {
+      if (revision !== this.syncRevision) return;
+      // The engine stops itself: say so, so the deck stops showing "playing" and the musician reads why.
+      this.stop();
+      this.notifyStoppedItself(`Playback stopped: ${errorWords(error)}`);
     });
+  }
+
+  private stoppedItselfListeners = new Set<(reason: string) => void>();
+
+  /** The engine stopped on its own (a scene that can no longer be armed), with the words to show. */
+  public onStoppedItself(cb: (reason: string) => void): () => void {
+    this.stoppedItselfListeners.add(cb);
+    return () => this.stoppedItselfListeners.delete(cb);
+  }
+
+  private notifyStoppedItself(reason: string): void {
+    for (const cb of this.stoppedItselfListeners) {
+      try {
+        cb(reason);
+      } catch {
+        // ignore listener errors
+      }
+    }
   }
 
   private async arm(ctx: AudioContext, revision: number) {
@@ -513,14 +558,14 @@ export class BrowserAudioEngine {
     this.scenePending = false;
   }
 
-  public async play(): Promise<{ success: boolean; state: string }> {
+  public async play(): Promise<PlayResult> {
     const version = ++this.transportVersion;
     const ctx = this.ensureContext();
-    if (!ctx) return { success: false, state: 'unsupported' };
+    if (!ctx) return playFailure('unsupported');
     await this.resume();
     if (usesGrimoire() && !grimoireReady()) {
       try { await initGrimoire(); }
-      catch { return { success: false, state: 'engine-unavailable' }; }
+      catch (error: unknown) { return playFailure('engine-unavailable', error); }
     }
     if (version !== this.transportVersion) return { success: false, state: 'cancelled' };
     if (this.pluginStateStore) this.syncTracks(this.pluginStateStore.listAllTracks());
@@ -532,9 +577,9 @@ export class BrowserAudioEngine {
           await this.arm(ctx, revision);
           if (revision === this.syncRevision) break;
         }
-      } catch {
+      } catch (error: unknown) {
         if (version === this.transportVersion) this.stop();
-        return { success: false, state: 'transport-unavailable' };
+        return playFailure('transport-unavailable', error);
       }
     }
     if (version !== this.transportVersion) return { success: false, state: 'cancelled' };

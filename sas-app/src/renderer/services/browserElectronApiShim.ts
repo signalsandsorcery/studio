@@ -2056,7 +2056,10 @@ function createBrowserElectronAPI() {
       onDeckStateChanged: () => noopUnsub,
       onGraphReady: () => noopUnsub,
       onPerformanceDeckStateChanged: () => noopUnsub,
-      onPlaybackStalled: () => noopUnsub,
+      // The Web engine stopping itself (a scene that can no longer be armed) reaches the deck as Electron's stall
+      // does: the deck stops showing "playing" and the reason is shown.
+      onPlaybackStalled: (cb: (data: { deckId: string; reason: string }) => void): Unsub =>
+        audioEngine.onStoppedItself((reason) => cb({ deckId: 'loop-a', reason })),
       onProjectLoaded: onBrowserProjectLoaded,
       onSystemDefaultDeviceChanged: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
