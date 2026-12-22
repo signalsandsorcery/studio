@@ -5,6 +5,7 @@ import {
   type Key,
   type LoopProject,
 } from '../../models/LoopProject';
+import { chordSlotToString } from '../../../shared/utils/chord-grid';
 import type { LoopProjectServiceCore } from '../loop-project-service';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -478,8 +479,11 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
         barsPerChord: next.barsPerChord || 1,
         locked: next.locked || false,
         chords: next.chords.map((chord, position) => {
-          const [root, quality] = typeof chord === 'string' ? chord.split(':') : ['C', 'maj'];
-          return { root: root || chord, quality: quality || 'maj', position };
+          // A slot is a string here when the page made it, and the document's own { root, quality } when the
+          // chords were written from outside the page (an agent's tool) and adopted on a reload. Both are kept as
+          // they are: a slot the page did not touch is never rewritten to another chord.
+          const [root, quality] = chordSlotToString(chord).split(':');
+          return { root: root || 'C', quality: quality ?? 'maj', position };
         }),
       },
       ...(contract?.genre !== undefined ? { genre: contract.genre } : {}),

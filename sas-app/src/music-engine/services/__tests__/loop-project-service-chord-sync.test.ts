@@ -212,6 +212,19 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
   });
 
   describe('updateChordProgression - Synchronization', () => {
+    it('saves the chords it was not asked to change as they are, also when the document handed them over as objects', async () => {
+      const scene = service.getProject()!.scenes[0];
+      const save = jest.fn().mockResolvedValue({ success: true });
+      Object.assign(window.electronAPI.projectBinding, { saveSceneChordProgression: save });
+      // As adopted on a reload after an agent wrote 'Em - G': the document's slots, in the tool's spelling.
+      const adopted = [{ root: 'E', quality: 'm', position: 0 }, { root: 'G', quality: '', position: 1 }, { root: 'D', quality: 'maj', position: 2 }];
+      // The musician picks another chord for the last slot only.
+      const edited = [adopted[0], adopted[1], 'A:min'] as unknown as ChordSymbol[];
+      await service.updateChordProgression(edited, undefined, scene.id);
+      const sent = (save.mock.calls[0][0] as { chordProgression: { chords: Array<{ root: string; quality: string }> } }).chordProgression.chords;
+      expect(sent.map(({ root, quality }) => `${root}:${quality || 'maj'}`)).toEqual(['E:m', 'G:maj', 'A:min']);
+    });
+
     test('should update BOTH currentLoop and active scene when updating chords', async () => {
       const project = service.getProject()!;
 
