@@ -270,6 +270,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     message: string;
   } | null>(null);
   const serviceRef = useRef<LoopProjectService | null>(null);
+  // One gesture makes one copy: a second click while a copy is being made is ignored.
+  const duplicatingScene = useRef(false);
   const { boundProject: tempoBinding } = useBinding();
   const coreOpening = tempoBinding?.kind === 'core' ? tempoBinding.bindingRevision ?? null : null;
   React.useLayoutEffect(() => {
@@ -2931,6 +2933,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   };
 
   const handleSceneDuplicate = async (sceneId: string): Promise<void> => {
+    if (duplicatingScene.current) return;
     if (!isAllSystemsConnected) {
       triggerConnectionFlash();
       console.warn('[LoopWorkstation] Cannot duplicate scene - not all systems connected');
@@ -2966,6 +2969,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           'Duplicate Failed',
           error instanceof Error ? error.message : String(error)
         );
+      } finally {
+        duplicatingScene.current = false;
       }
     }
   };
