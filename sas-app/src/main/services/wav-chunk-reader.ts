@@ -9,7 +9,9 @@
  *
  *   smpl — dwMIDIUnityNote (the authoritative root note pro packs embed) + loops
  *   inst — UnshiftedNote (older root-note convention) + key range
- *   acid — ACIDized one-shot flag + rootNote (common in Loopmasters-style packs)
+ *   acid — ACIDized one-shot flag + rootNote (common in Loopmasters-style packs),
+ *          and the loop's beat count, meter and tempo when the writer filled them in
+ *   LIST/INFO/ISFT — the name of the software that wrote the file
  *
  * Pass a Buffer of (at least) the file head — 64 KB is plenty; these chunks sit
  * near the top, before the `data` chunk's audio.
@@ -33,6 +35,17 @@ export interface WavAcidChunk {
   oneShot: boolean;
   /** Root MIDI note (0-127); only meaningful when not a pure one-shot. */
   rootNote: number;
+  /** The loop's length and tempo as its writer stated them; absent when any of the fields is not a usable value. */
+  timing?: WavAcidTiming;
+}
+
+export interface WavAcidTiming {
+  /** Beats in the file, counted in the meter's own beat (the denominator). */
+  beats: number;
+  meterNumerator: number;
+  meterDenominator: number;
+  /** Beats per minute, as the 32-bit float the chunk holds. */
+  tempo: number;
 }
 
 export interface WavChunks {
@@ -40,6 +53,8 @@ export interface WavChunks {
   smpl?: WavSmplChunk;
   inst?: WavInstChunk;
   acid?: WavAcidChunk;
+  /** LIST/INFO/ISFT: the software that wrote the file. */
+  software?: string;
 }
 
 /** Read a 4-char ASCII tag, or '' if out of range. */
@@ -91,6 +106,34 @@ export function readWavChunks(buf: Buffer): WavChunks {
       const flags = buf.readUInt32LE(dataStart + 0);
       const rootNote = buf.readUInt16LE(dataStart + 4);
       out.acid = { oneShot: (flags & 0x01) !== 0, rootNote: rootNote <= 127 ? rootNote : 0 };
+      // The full chunk is 24 bytes: ... beats(4) @12, meter denominator(2) @16, numerator(2) @18, tempo f32 @20.
+      if (avail >= 24) {
+        const timing: WavAcidTiming = {
+          beats: buf.readUInt32LE(dataStart + 12),
+          meterDenominator: buf.readUInt16LE(dataStart + 16),
+          meterNumerator: buf.readUInt16LE(dataStart + 18),
+          tempo: buf.readFloatLE(dataStart + 20),
+        };
+        const wholeNoteParts = [1, 2, 4, 8, 16, 32, 64];
+        if (timing.beats > 0 && timing.meterNumerator > 0 && wholeNoteParts.includes(timing.meterDenominator)
+          && Number.isFinite(timing.tempo) && timing.tempo > 0) {
+          out.acid.timing = timing;
+        }
+      }
+    } else if (id === 'LIST' && avail >= 4 && tagAt(buf, dataStart) === 'INFO') {
+      // INFO is a list of sub-chunks with the same <id><size><data> shape; ISFT is a NUL-terminated string.
+      const end = dataStart + avail;
+      let sub = dataStart + 4;
+      while (sub + 8 <= end) {
+        const subSize = buf.readUInt32LE(sub + 4);
+        const subEnd = Math.min(sub + 8 + subSize, end);
+        if (tagAt(buf, sub) === 'ISFT') {
+          const text = buf.toString('latin1', sub + 8, subEnd);
+          const nul = text.indexOf('\0');
+          out.software = (nul >= 0 ? text.slice(0, nul) : text).trim();
+        }
+        sub += 8 + subSize + (subSize % 2);
+      }
     }
 
     // Advance past data, honoring RIFF even-padding. If `size` was bogus (beyond

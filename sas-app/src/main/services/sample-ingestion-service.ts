@@ -22,6 +22,7 @@ import {
 } from './sample-library-service';
 import { extractAudioFeatures } from './audio-feature-service';
 import { computeSilenceSnap, chopWavToDuration } from './wav-loop-trim';
+import { readSasExportMark } from './sas-export-mark';
 import { parseLabeledBpm } from './loop-bpm-label';
 import { guessCategoryFromPath } from './sample-category';
 import { isPackSourcePath } from '../../shared/utils/sample-origin';
@@ -240,8 +241,11 @@ export class SampleIngestionService {
         // and often an exact half/double-time error. Duration still comes
         // from the analysis.
         const labeledBpm = parseLabeledBpm(filePath);
+        // An S&S export states its own tempo, meter and length, and is taken as written (sas-export-mark.ts).
+        const sasExport = await readSasExportMark(filePath);
         const analysis = await extractAudioFeatures(filePath);
         if (labeledBpm != null) bpm = labeledBpm;
+        if (sasExport?.timing) bpm = sasExport.timing.bpm;
         if (analysis.success && analysis.features) {
           if (bpm == null) bpm = Math.round(analysis.features.bpm);
           durationSeconds = analysis.features.durationSeconds;
@@ -254,6 +258,7 @@ export class SampleIngestionService {
         } else {
           console.warn(`[SampleIngestionService] BPM detection failed for: ${path.basename(filePath)}`, analysis.error);
         }
+        if (sasExport?.timing) durationBars = sasExport.timing.bars;
 
         const category = guessCategoryFromPath(filePath) ?? 'other';
 
@@ -279,8 +284,8 @@ export class SampleIngestionService {
         // user's original (originalPath) is never touched, and we KEEP the
         // source md5 as the row hash so re-importing the same source still
         // dedupes — the trimmed bytes are a derived artifact, not a new
-        // identity.
-        if (bpm != null && durationSeconds != null && durationSeconds > 0) {
+        // identity. An S&S export is never trimmed: its silent last bar is part of the music (#682).
+        if (!sasExport && bpm != null && durationSeconds != null && durationSeconds > 0) {
           const barSec = 4 * (60 / bpm);
           if (durationSeconds >= barSec) {
             try {
@@ -405,9 +410,11 @@ export class SampleIngestionService {
       let bpm: number | undefined = metadata?.bpm;
       // Path tempo label beats MIR (see importFromDirectory); explicit
       // caller metadata beats both.
-      if (bpm === undefined) bpm = parseLabeledBpm(filePath) ?? undefined;
+      // An S&S export states its own tempo, meter and length (sas-export-mark.ts); that beats the label and MIR.
+      const sasTiming = (await readSasExportMark(filePath))?.timing;
+      if (bpm === undefined) bpm = sasTiming?.bpm ?? parseLabeledBpm(filePath) ?? undefined;
       let durationSeconds: number | undefined = metadata?.durationSeconds;
-      let durationBars: number | undefined = metadata?.durationBars;
+      let durationBars: number | undefined = metadata?.durationBars ?? sasTiming?.bars;
       if (bpm === undefined || durationSeconds === undefined) {
         console.log(`[SampleIngestionService] Detecting BPM for: ${path.basename(filePath)}`);
         const analysis = await extractAudioFeatures(filePath);
