@@ -36,9 +36,12 @@ const contracts = async (page: Page) => Object.fromEntries((await project(page))
 }]));
 
 /** The history, through the page API: one step back or forward, and whether there is one. */
-type History = { electronAPI: { undo: Record<'undo' | 'redo', () => Promise<{ ok: boolean }>> } };
-const step = (page: Page, action: 'undo' | 'redo') => page.evaluate(async action =>
-  (await (window as unknown as History).electronAPI.undo[action]()).ok, action);
+type History = { electronAPI: { undo: Record<'undo' | 'redo', () => Promise<{ ok: boolean; label?: string }>> } };
+/** One step through the host's Undo door: whether it moved, and what the host calls the step. */
+const step = (page: Page, action: 'undo' | 'redo') => page.evaluate(async action => {
+  const { ok, label } = await (window as unknown as History).electronAPI.undo[action]();
+  return { ok, label };
+}, action);
 
 /** Everything one description may write: the scenes' contracts with their length and meter, and the project's tempo. */
 const written = async (page: Page) => {
@@ -195,9 +198,9 @@ export async function exerciseContractOneUndo(page: Page, host: ContractHost) {
   });
   expect(after.scenes[id].chords, 'and its chords').not.toEqual(before.scenes[id].chords);
 
-  expect(await step(page, 'undo'), 'one Undo').toBe(true);
+  expect(await step(page, 'undo'), 'one Undo, called by what the musician did').toEqual({ ok: true, label: 'Describe scene' });
   await expect.poll(() => written(page), 'one Undo restores the key, chords, genre, prompt, length, meter and tempo').toEqual(before);
-  expect(await step(page, 'redo'), 'one Redo').toBe(true);
+  expect(await step(page, 'redo'), 'one Redo, called the same').toEqual({ ok: true, label: 'Describe scene' });
   await expect.poll(() => written(page), 'one Redo returns all of it').toEqual(after);
   await expect(toast(page, 'Contract Not Saved')).toHaveCount(0);
 }

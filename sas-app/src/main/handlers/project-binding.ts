@@ -1,5 +1,6 @@
 import { dispatchCoreTempo } from '../services/core-tempo-command';
 import { writeCoreSceneContract } from '../services/core-scene-contract-service';
+import { DESCRIBE_SCENE_STEP } from '../services/core-step-labels';
 import { runInPageUndoStep } from '../services/core-write-context';
 import { ipcMain } from 'electron';
 import { DomainEventBus } from '../services/domain-event-bus';
@@ -489,7 +490,7 @@ export function registerProjectBindingHandlers(): void {
       console.log(`[IPC] Saving contract prompt for scene: ${sceneId}, length: ${prompt?.length ?? 0}`);
       // Trial 1 r4: no home on a core project yet (D27: prompts are entity data); never the music DB.
       if (isCoreProjectOpen()) {
-        return await runInPageUndoStep(undoStep, () => writeCoreSceneContract(sceneId, prompt));
+        return await runInPageUndoStep(undoStep, () => writeCoreSceneContract(sceneId, prompt, { stepName: DESCRIBE_SCENE_STEP }));
       }
       // S-591C #601 (D-872): no core project is open (no legacy project is ever bound, D-672): a typed refusal.
       return noProjectRefusal('The contract prompt');
