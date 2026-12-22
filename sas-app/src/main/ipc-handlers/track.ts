@@ -7,7 +7,7 @@ import { scheduleProjectSave } from '../services/debounced-project-save';
 import type { DeckId } from '../../shared/types/deck.types';
 import { toolBackedIpcHandler, userExecuteOptions } from '../services/user-intent';
 import { isCoreProjectOpen } from '../services/core-project-state';
-import { coreIpcViaTool } from '../services/core-ipc-tool-fork';
+import { coreIpcTrackSlider, coreIpcViaTool } from '../services/core-ipc-tool-fork';
 
 export function registerTrackHandlers(): void {
   // ==========================================
@@ -127,7 +127,7 @@ export function registerTrackHandlers(): void {
   ipcMain.handle('track:setVolume', toolBackedIpcHandler('track:setVolume', async (_, { trackId, volume }: { trackId: string; volume: number }) => {
     try {
       // J17 (S-871): on a core project the fader is dsl_track_volume's core body (one mix.setLevel; no DB)
-      if (isCoreProjectOpen()) return await coreIpcViaTool('dsl_track_volume', { trackId, volume }, userExecuteOptions());
+      if (isCoreProjectOpen()) return await coreIpcTrackSlider('vol', trackId, volume, userExecuteOptions());
       console.log(`[IPC] track:setVolume called - trackId: "${trackId}", volume: ${volume}`);
 
       const resolvedEngineId = await resolveTrackIdToEngineId(trackId);
@@ -167,7 +167,7 @@ export function registerTrackHandlers(): void {
   ipcMain.handle('track:setPan', toolBackedIpcHandler('track:setPan', async (_, { trackId, pan }: { trackId: string; pan: number }) => {
     try {
       // J17 (S-871): on a core project the pan knob is dsl_track_pan's core body (one mix.setPan; no DB)
-      if (isCoreProjectOpen()) return await coreIpcViaTool('dsl_track_pan', { trackId, pan }, userExecuteOptions());
+      if (isCoreProjectOpen()) return await coreIpcTrackSlider('pan', trackId, pan, userExecuteOptions());
       console.log(`[IPC] track:setPan called - trackId: ${trackId}, pan: ${pan}`);
 
       const resolvedEngineId = await resolveTrackIdToEngineId(trackId);

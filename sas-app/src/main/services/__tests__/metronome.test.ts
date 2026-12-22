@@ -3,7 +3,7 @@
  * read through the engine, an engine without one is reported and never faked, and the preference is this computer's.
  */
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
-import { METRONOME_SETTING_KEY, METRONOME_UNSUPPORTED, MetronomeError, _setMetronomeDepsForTests, getMetronome, setMetronome } from '../metronome';
+import { METRONOME_SETTING_KEY, METRONOME_UNSUPPORTED, MetronomeError, _setMetronomeDepsForTests, getMetronome, metronomeFollowsEngine, setMetronome } from '../metronome';
 import { metronome_get, metronome_set, metronomeTools } from '../../tools/metronome-tools';
 import { classifyToolForCore } from '../../tools/tool-core-classification';
 
@@ -57,6 +57,22 @@ describe('the metronome service', () => {
   it('is off by default, on an engine that has a click', async () => {
     expect(await getMetronome()).toEqual({ enabled: false, supported: true });
     expect(engine.calls).toEqual(['get']);
+  });
+
+  it('an engine that restarted clicks again when a project opens, with no read by a page or a tool, and the button is told', async () => {
+    preference = true; // switched on before the restart; the new engine starts with the click off
+    let fire: (e: { eventName: string }) => void = () => undefined;
+    let told = 0;
+    const off = metronomeFollowsEngine((l) => { fire = l; return () => { fire = () => undefined; }; }, () => { told++; });
+    fire({ eventName: 'transportStateChanged' });
+    await new Promise((r) => setImmediate(r));
+    expect(engine.calls).toEqual([]);
+    fire({ eventName: 'projectLoaded' });
+    await new Promise((r) => setImmediate(r));
+    expect(engine.enabled).toBe(true);
+    expect(told).toBe(1);
+    expect(written).toEqual([]);
+    off();
   });
 
   it('a switch is the engine\u2019s: the answer is its state, and the preference is written after it', async () => {

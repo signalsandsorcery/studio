@@ -1,6 +1,6 @@
 /**
- * The metronome's two tools (#683 item 13): `metronome_get` and `metronome_set`. The button in the transport bar calls
- * these same tools (D-499). The click itself is the engine's; see services/metronome.ts.
+ * The metronome's two tools: `metronome_get` and `metronome_set`. The button in the transport bar calls
+ * these same tools (headless first). The click itself is the engine's; see services/metronome.ts.
  */
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
 import { makeDomainEvent } from '../../shared/types/domain-events';
