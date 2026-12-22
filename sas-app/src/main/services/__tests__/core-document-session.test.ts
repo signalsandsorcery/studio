@@ -455,18 +455,20 @@ describe('core actors → provenance and the event actor (N3)', () => {
 
 describe('S-1118 (B2, B3): a refused Save As, and Save As as the way out of a failed write', () => {
   const COPY_UUID = '77777777-7777-4777-8777-777777777777';
+  /** The core's open epoch: 16 hex digits, or the snapshot parser drops it (`core-document.ts` openEpoch). */
+  const EPOCH = '00000000000000e1';
 
   it.each(['SAVE_AS_EXISTS', 'SAVE_AS_FAILED', 'READ_ONLY'])('a Save As refused with %s keeps the document identity', async (errorCode) => {
     install();
-    core.snapshots.push({ ...snapshot({ seq: 3 }), openEpoch: 'epoch-1' });
+    core.snapshots.push({ ...snapshot({ seq: 3 }), openEpoch: EPOCH });
     expect((await openCoreProject({ kind: 'core', path: pkg })).success).toBe(true);
     const store = peekCoreDocumentStore();
-    expect(() => store?.captureCheckpointIdentity(IDS.project, 'epoch-1')).not.toThrow();
+    expect(() => store?.captureCheckpointIdentity(IDS.project, EPOCH)).not.toThrow();
     core.saveAsRefusal = { errorCode, error: `${errorCode} from the core` };
     const r = await saveCoreProjectAs(path.join(scratch, 'Taken.sasproject'));
     expect(r).toMatchObject({ success: false, errorCode });
     // The source is still the open document: its checkpoint identity holds (savingAs had cleared the uuid).
-    expect(() => store?.captureCheckpointIdentity(IDS.project, 'epoch-1')).not.toThrow();
+    expect(() => store?.captureCheckpointIdentity(IDS.project, EPOCH)).not.toThrow();
     expect(getCurrentCoreProject()?.uuid).toBe(IDS.project);
     // Nothing else was read or written for the refusal.
     expect(core.calls.filter((c) => c.startsWith('project.snapshot'))).toEqual(['project.snapshot']);
