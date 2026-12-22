@@ -102,6 +102,7 @@ import { useSceneLevels, useSceneMeters } from './scene-level/useSceneLevels';
 import { contractFillMode } from './contract-fill-mode';
 import { UnownedTracksSection } from './UnownedTracksSection';
 import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
+import { degradedFor, needNotReady, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
 
 /**
  * Props for LoopWorkstation component
@@ -182,19 +183,37 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const {
     isAllSystemsConnected,
     notReady,
+    readiness,
     triggerConnectionFlash,
   } = useConnection();
 
-  // One refusal for every guarded action: flash the status pill and say why (system-readiness.ts).
+  // Each guarded action asks for its own needs (system-readiness.ts): a scene edit needs the project document,
+  // not the synth. A provider without the rule's input answers with the one rule for every action.
+  const blockedFor = (action: ReadinessAction): string | null =>
+    refusalFor(action, { readiness, isAllSystemsConnected, notReady });
+  /** What `action` runs without, in words, or null when nothing it uses is missing. */
+  const missingFor = (action: ReadinessAction): string | null => {
+    if (!readiness) return null;
+    const words = degradedFor(action, readiness).map(need => needNotReady(need, readiness)?.reason).filter(Boolean);
+    return words.length > 0 ? words.join(' ') : null;
+  };
+  // The first engine load waits for the engine and for anything still being set up. It does not wait for a
+  // synth or presets that are missing for good: the project opens and their tracks are silent (D-1013).
+  const loadMissing = readiness ? degradedFor('project.openAndLoad', readiness) : [];
+  const canLoadProject = blockedFor('project.openAndLoad') === null
+    && !loadMissing.some(need => needNotReady(need, readiness)?.waiting);
+  const loadMissingKey = loadMissing.join(',');
+  const loadedWithout = useRef<string>('');
+
+  // One refusal for every guarded action: flash the status pill and say why.
   // A repeated refusal replaces its toast instead of stacking another.
   const notReadyToast = useRef<string | null>(null);
-  const notReadyWords = notReady?.reason ?? 'Not all systems are connected yet. Try again in a moment.';
-  const refuseNotReady = (action: string): void => {
+  const refuseNotReady = (action: string, words: string): void => {
     triggerConnectionFlash();
-    console.warn(`[LoopWorkstation] Cannot ${action}: ${notReadyWords}`);
+    console.warn(`[LoopWorkstation] Cannot ${action}: ${words}`);
     if (!window.toast) return;
     if (notReadyToast.current) window.hideToast?.(notReadyToast.current);
-    notReadyToast.current = window.toast.warning(`Cannot ${action} yet`, notReadyWords, 5000);
+    notReadyToast.current = window.toast.warning(`Cannot ${action} yet`, words, 5000);
   };
 
   // Deck context for dual-deck mode
@@ -1252,6 +1271,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           if (typeof window.electronAPI?.synthTrack?.loadToEngine === 'function') {
             const synthResult = await loadSynthTracksToEngine(sceneId);
             console.log('[LoopWorkstation] Deferred synth tracks loaded:', synthResult);
+            setMissingPlugins(synthResult?.missingPlugins ?? []);
           }
           if (window.electronAPI?.audioTrack?.loadToEngine) {
             const audioResult = await window.electronAPI.audioTrack.loadToEngine(sceneId);
@@ -1501,10 +1521,19 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       initialSceneFixApplied: initialSceneFixAppliedRef.current,
       hasScenes: !!(project?.scenes && project.scenes.length > 0),
       hasService: !!serviceRef.current,
-      isAllSystemsConnected,
+      canLoadProject,
+      loadMissing: loadMissingKey,
       activeSceneId: project?.activeSceneId
     });
 
+    // A load that ran without the synth or its presets runs again when one of them arrives: now, or when
+    // playback stops (the deferred load above).
+    const stillMissing = loadMissingKey.split(',');
+    const arrived = loadedWithout.current.split(',').some(need => need !== '' && !stillMissing.includes(need));
+    if (initialSceneFixAppliedRef.current && arrived && canLoadProject && project?.activeSceneId) {
+      loadedWithout.current = loadMissingKey;
+      setPendingTrackLoadSceneId(project.activeSceneId);
+    }
     // Only run this fix once per project load
     if (initialSceneFixAppliedRef.current) {
       console.log('[LoopWorkstation] Skipping engine load - already applied');
@@ -1518,10 +1547,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       console.log('[LoopWorkstation] Skipping engine load - no service');
       return;
     }
-    if (!isAllSystemsConnected) {
+    if (!canLoadProject) {
       console.log('[LoopWorkstation] Skipping engine load - systems not connected');
       return; // Wait for connection before switching
     }
+    loadedWithout.current = loadMissingKey;
 
     const activeSceneExists = project.activeSceneId && project.scenes.some(s => s.id === project.activeSceneId);
 
@@ -1612,7 +1642,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           });
       }
     }
-  }, [project?.scenes, project?.activeSceneId, isAllSystemsConnected]);
+  }, [project?.scenes, project?.activeSceneId, canLoadProject, loadMissingKey]);
 
   // Initialize deck scenes when project loads (for dual-deck mode)
   // Only runs once per project load, skips if decks already have scenes
@@ -2407,8 +2437,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // Scene Management Handlers (Migration 005)
   const handleSceneCreate = async () => {
     // Check if all systems are connected before creating scene
-    if (!isAllSystemsConnected) {
-      refuseNotReady('add a scene');
+    const blocked = blockedFor('scene.add');
+    if (blocked) {
+      refuseNotReady('add a scene', blocked);
       return;
     }
 
@@ -2449,9 +2480,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     toSceneId: string,
     barLength: number
   ): Promise<void> => {
-    if (!isAllSystemsConnected) {
+    const blocked = blockedFor('transition.createScene');
+    if (blocked) {
       triggerConnectionFlash();
-      throw new Error(notReadyWords);
+      throw new Error(blocked);
     }
     if (!serviceRef.current) {
       throw new Error('Workstation service not ready');
@@ -2493,8 +2525,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
 
     // Check if all systems are connected before switching scene
-    if (!isAllSystemsConnected) {
-      refuseNotReady('switch scenes');
+    const blocked = blockedFor('scene.switch');
+    if (blocked) {
+      refuseNotReady('switch scenes', blocked);
       logSceneSwitch('Cannot switch scene - not all systems connected');
       return;
     }
@@ -2696,8 +2729,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
   const handleSceneDelete = async (sceneId: string) => {
     // Check if all systems are connected before deleting scene
-    if (!isAllSystemsConnected) {
-      refuseNotReady('delete the scene');
+    const blocked = blockedFor('scene.delete');
+    if (blocked) {
+      refuseNotReady('delete the scene', blocked);
       return;
     }
 
@@ -2949,8 +2983,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   };
 
   const handleSceneDuplicate = async (sceneId: string): Promise<void> => {
-    if (!isAllSystemsConnected) {
-      refuseNotReady('duplicate the scene');
+    const blocked = blockedFor('scene.duplicate');
+    if (blocked) {
+      refuseNotReady('duplicate the scene', blocked);
       return;
     }
 
@@ -3035,8 +3070,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
 
     // Check if all systems are connected before toggling playback
-    if (!isAllSystemsConnected) {
-      refuseNotReady('play');
+    const blocked = blockedFor('transport.play');
+    if (blocked) {
+      refuseNotReady('play', blocked);
       return;
     }
 
@@ -3044,6 +3080,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // Only warn when starting playback, not when stopping
     const currentlyPlaying = deckId ? (deckState?.isPlaying ?? false) : isPlaying;
     if (!currentlyPlaying) {
+      // Play runs without the synth or its presets: say how many tracks will be silent, and why.
+      const missing = missingFor('transport.play');
+      const silent = getActiveSceneTracks().length;
+      if (missing && silent > 0) {
+        window.toast?.warning(`${silent} synth track${silent === 1 ? '' : 's'} will be silent`, missing, 5000);
+      }
       const ungeneratedTracks = getActiveSceneTracks().filter(
         track => track.prompt?.trim() && !track.role
       );
@@ -3403,7 +3445,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     let bpmLocked = false;
 
     // Try to update the legacy engine if connected
-    if (isAllSystemsConnected) {
+    if (blockedFor('project.setTempo') === null) {
       try {
         // Update the legacy engine tempo via deck.setGlobalBPM
         // This also saves the project to persist the change to .sas file
