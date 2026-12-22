@@ -108,38 +108,23 @@ function makeMockAudioContext(withCompressor: boolean) {
   };
 }
 
-describe('BrowserAudioEngine master safety DynamicsCompressorNode limiter', () => {
-  it('inserts transparent safety limiter with exact parameters before splitter and masterOutTap', () => {
-    const mock = makeMockAudioContext(true);
+// The master bus has no limiter (#682): Core has none, and the one Web had added 0.68 dB at every level without
+// stopping clipping. These cases keep what the old limiter suite also guarded: the wiring from the master gain to the
+// meter and the output, bounded meter readings, and master controls that ignore values that are not numbers.
+describe('BrowserAudioEngine master bus: wiring and control guards', () => {
+  it.each([
+    ['offers a compressor', true],
+    ['has no compressor', false],
+  ])('wires the master gain straight to the meter and the output when the browser %s', (_name, withCompressor) => {
+    const mock = makeMockAudioContext(withCompressor);
     const engine = new BrowserAudioEngine(() => mock.ctx);
-    const ctx = engine.ensureContext();
-    expect(ctx).toBe(mock.ctx);
-
-    const limiter = mock.getCompressor();
-    expect(limiter).not.toBeNull();
-    expect(limiter!.threshold.value).toBe(-3);
-    expect(limiter!.knee.value).toBe(6);
-    expect(limiter!.ratio.value).toBe(12);
-    expect(limiter!.attack.value).toBe(0.003);
-    expect(limiter!.release.value).toBe(0.12);
-
-    expect(mock.connections).toContainEqual({ from: 'masterGain', to: 'masterLimiter' });
-    expect(mock.connections).toContainEqual({ from: 'masterLimiter', to: 'splitter' });
-    expect(mock.connections).toContainEqual({ from: 'masterLimiter', to: 'masterOutTap' });
-    expect(mock.connections).toContainEqual({ from: 'masterOutTap', to: 'destination' });
-
-    engine.reset();
-  });
-
-  it('gracefully skips limiter when createDynamicsCompressor is absent', () => {
-    const mock = makeMockAudioContext(false);
-    const engine = new BrowserAudioEngine(() => mock.ctx);
-    expect(() => engine.ensureContext()).not.toThrow();
+    expect(engine.ensureContext()).toBe(mock.ctx);
 
     expect(mock.getCompressor()).toBeNull();
     expect(mock.connections).toContainEqual({ from: 'masterGain', to: 'splitter' });
     expect(mock.connections).toContainEqual({ from: 'masterGain', to: 'masterOutTap' });
     expect(mock.connections).toContainEqual({ from: 'masterOutTap', to: 'destination' });
+    expect(mock.connections.filter((c) => c.from === 'masterLimiter' || c.to === 'masterLimiter')).toEqual([]);
 
     engine.reset();
   });
@@ -172,7 +157,7 @@ describe('BrowserAudioEngine master safety DynamicsCompressorNode limiter', () =
     engine.reset();
   });
 
-  it('clamps master volume/pan against NaN/Infinity/out-of-range and reset() cleans up and re-arms limiter', () => {
+  it('clamps master volume/pan against NaN/Infinity/out-of-range, and reset() closes the context and the next one is wired the same', () => {
     const mock = makeMockAudioContext(true);
     const engine = new BrowserAudioEngine(() => mock.ctx);
     engine.ensureContext();
@@ -191,16 +176,15 @@ describe('BrowserAudioEngine master safety DynamicsCompressorNode limiter', () =
     expect(engine.setMasterPan(-4)).toEqual({ success: true, pan: -1 });
     expect(engine.setMasterPan(4)).toEqual({ success: true, pan: 1 });
 
-    // reset() closes context & clears active levels, then re-initializes limiter on next ensureContext()
+    // reset() closes the context and clears the levels; the next context gets the same chain, still without a limiter.
     engine.reset();
     expect((mock.ctx as unknown as { close: jest.Mock }).close).toHaveBeenCalledTimes(1);
     expect(engine.getLevels().active).toBe(false);
 
+    expect(mock.connections.filter((c) => c.to === 'destination')).toHaveLength(1);
     engine.ensureContext();
-    const limiter = mock.getCompressor();
-    expect(limiter!.threshold.value).toBe(-3);
-    expect(limiter!.knee.value).toBe(6);
-    expect(limiter!.ratio.value).toBe(12);
+    expect(mock.getCompressor()).toBeNull();
+    expect(mock.connections.filter((c) => c.to === 'destination')).toHaveLength(2);
     engine.reset();
   });
 });
