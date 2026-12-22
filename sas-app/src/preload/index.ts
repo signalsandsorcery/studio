@@ -1712,7 +1712,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     openProject: (projectId: string) => ipcRenderer.invoke('binding:openProject', projectId),
     removeProject: (projectId: string) => ipcRenderer.invoke('binding:removeProject', projectId),
-    newProject: () => ipcRenderer.invoke('binding:newProject'),
+    newProject: (options?: { name?: string }) => ipcRenderer.invoke('binding:newProject', options),
     importProject: () => ipcRenderer.invoke('project:import') as Promise<{
       success: boolean; projectId?: string; projectName?: string; error?: string; warnings?: string[];
     }>,
@@ -3098,7 +3098,7 @@ export interface ElectronAPI {
     openProject: (projectId: string) => Promise<any>;
     removeProject: (projectId: string) => Promise<any>;
     // S-483: a core (.sasproject) project is created and opened in one step (kind 'core').
-    newProject: () => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
+    newProject: (options?: { name?: string }) => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
     importProject: () => Promise<{
       success: boolean; projectId?: string; projectName?: string; error?: string; warnings?: string[];
     }>;

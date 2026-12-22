@@ -77,7 +77,7 @@ interface BindingAPI {
   listProjects: () => Promise<ListProjectsResult>;
   openProject: (projectId: string) => Promise<OpenProjectResult>;
   removeProject: (projectId: string) => Promise<RemoveProjectResult>;
-  newProject: () => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
+  newProject: (options?: { name?: string }) => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
 }
 
 // Note: Window.electronAPI type is declared in src/preload/index.ts

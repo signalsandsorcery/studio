@@ -143,6 +143,16 @@ describe('the core is the only engine (S-880 P10b: no selector)', () => {
     expect(access.getEngineForTransport).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{ name: '  Night Train ' }, 'Night Train'],
+    [{ name: '   ' }, 'Untitled'],
+    [{ name: 7 }, 'Untitled'],
+    [undefined, 'Untitled'],
+  ])('New names the project as asked: %j', async (options, name) => {
+    await call('binding:newProject', options);
+    expect(session.newCoreProject).toHaveBeenCalledWith({ name }, expect.anything());
+  });
+
   it('explicit New is the same core path without an experimental opt-in', async () => {
     expect(await call('binding:newProject', { engine: 'new' })).toMatchObject({ success: true, kind: 'core' });
     expect(session.newCoreProject).toHaveBeenCalledTimes(1);

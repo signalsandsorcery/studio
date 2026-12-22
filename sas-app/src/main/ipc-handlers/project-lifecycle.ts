@@ -129,8 +129,10 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
   /**
    * Create a new project: a core package in the default folder (the save prompt for the outgoing project first).
    */
-  ipcMain.handle('binding:newProject', userIntentHandler('binding:newProject', () =>
-    runExclusiveProjectTransition('new', 'Untitled', async () => {
+  ipcMain.handle('binding:newProject', userIntentHandler('binding:newProject', (_event, options) => {
+    const asked = (options as { name?: unknown } | undefined)?.name;
+    const name = typeof asked === 'string' && asked.trim() ? asked.trim() : 'Untitled';
+    return runExclusiveProjectTransition('new', name, async () => {
     // S-880 P10b: every New makes a core package in the default folder, created and opened by the core (S-483; the
     // renderer skips bindWithPath and Save As for `kind: 'core'`). The agent twins are create_project and
     // project_create_new_engine (project-tools.ts, S-573 / D-475).
@@ -139,7 +141,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
       return { success: false, cancelled: true, error: 'New project cancelled' };
     }
     const { newCoreProject } = await import('../services/core-project-session');
-    const created = await newCoreProject({ name: 'Untitled' }, { broadcastLoadingState: switchHooks.broadcastLoadingState });
+    const created = await newCoreProject({ name }, { broadcastLoadingState: switchHooks.broadcastLoadingState });
     if (!created.success) return { success: false, error: created.error, errorCode: created.errorCode };
     // S-880 P10b LOW-2: the retired legacy-engine New counted project creation; the core New keeps that count.
     // Lazy-require so analytics' electron-store dep stays out of this handler module's load graph in tests;
@@ -152,10 +154,11 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
     }
     mainWindow?.webContents.send('project:reset');
     DomainEventBus.getInstance().emit(
-      makeDomainEvent('project:created', { projectId: created.projectId ?? '', name: created.projectName ?? 'Untitled' }, userEventOptions())
+      makeDomainEvent('project:created', { projectId: created.projectId ?? '', name: created.projectName ?? name }, userEventOptions())
     );
     return { success: true, kind: 'core', projectId: created.projectId, projectPath: created.projectPath, projectName: created.projectName };
-  })));
+    });
+  }));
 
   /**
    * List all projects that have been bound before
