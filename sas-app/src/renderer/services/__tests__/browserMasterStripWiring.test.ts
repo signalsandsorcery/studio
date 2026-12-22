@@ -125,6 +125,10 @@ describe('MasterStrip -> BrowserAudioEngine & BrowserMasterFxStore wiring', () =
 
     expect(engine.setMuted(false)).toEqual({ success: true, muted: false });
     expect(masterGain.gain.setValueAtTime).toHaveBeenLastCalledWith(0.45, expect.any(Number));
+    expect(engine.getLevels().active).toBe(true);
+    // The meter moves like Core's: the RMS is smoothed over 300 ms of audio time, so a steady signal reads its
+    // level once it has settled, not on the first read.
+    ctx.currentTime += 6;
     const liveLevels = engine.getLevels();
     expect(liveLevels.active).toBe(true);
     expect(liveLevels.leftDb).toBeCloseTo(20 * Math.log10(0.5), 3);

@@ -95,6 +95,7 @@ jest.mock('../../../audio-engine/engine-client', () => ({
 }));
 
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM } from '../../../shared/constants/tempo-range';
 import {
   deck_play,
   deck_stop,
@@ -403,7 +404,14 @@ describe('Deck Tools', () => {
       expect(mockDeckSetBPM).not.toHaveBeenCalled();
     });
 
-    it.each([[39], [221], ['fast']])(
+    // One tempo range for the whole project (shared/constants/tempo-range.ts); the deck no longer has its own 40-220.
+    it.each([[TEMPO_MIN_BPM], [39], [221], [TEMPO_MAX_BPM]])('accepts BPM %p, inside the project range', async (bpm) => {
+      const result = await deck_set_bpm.handler({ deck: 'loop-a', bpm });
+      expect(result.success).toBe(true);
+      expect(mockDeckSetBPM).toHaveBeenCalledWith('loop-a', bpm);
+    });
+
+    it.each([[TEMPO_MIN_BPM - 1], [TEMPO_MAX_BPM + 1], ['fast']])(
       'rejects out-of-range BPM %p with validation_failed',
       async (bpm) => {
         const result = await deck_set_bpm.handler({ deck: 'loop-a', bpm });
