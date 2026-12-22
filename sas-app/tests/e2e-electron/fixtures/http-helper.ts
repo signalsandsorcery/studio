@@ -11,7 +11,7 @@
  * the same UI reactivity the IPC path does.
  */
 
-const DEFAULT_BASE_URL = 'http://localhost:7655';
+const DEFAULT_BASE_URL = `http://localhost:${process.env.SAS_API_PORT ?? '7655'}`;
 
 export interface ApiEnvelope<T = unknown> {
   success: boolean;
