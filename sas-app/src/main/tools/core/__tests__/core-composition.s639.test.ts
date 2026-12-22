@@ -248,6 +248,7 @@ describe('composition failure and existing nullable IPC boundaries', () => {
   it('scene_generate_contract stores the description on the scene, in the undo step of its batch', async () => {
     const verse = (fake.project.decks as Json[]).flatMap(d => d.scenes as Json[]).find(s => s.id === IDS.verse)!;
     verse.tracks = []; verse.buses = []; installFakeCoreS6(fake, { openEpoch: EPOCH });
+    forgetCoreStepNames(); // every case here opens the same synthetic project again, with the same numbers
     registry.register(sceneGenerateContractTool);
     expect(await run('scene_generate_contract', { sceneId: IDS.verse, prompt: 'funky breaks' })).toMatchObject({ success: true, changes: { sceneId: IDS.verse, key: 'E', mode: 'minor', prompt: 'funky breaks' } });
     const writes = fake.submits();
@@ -256,6 +257,8 @@ describe('composition failure and existing nullable IPC boundaries', () => {
     expect(writes[1]).toMatchObject({ params: { target: { kind: 'scene', id: IDS.verse }, key: 'app/scene-contract', undo: true, ifRef: null } });
     await requireCoreSceneContract(IDS.verse);
     expect(coreSceneContractSnapshot(activeCoreDocument()!.doc.project.decks.flatMap(d => d.scenes).find(s => s.id === IDS.verse)!)).toMatchObject({ status: 'ready', prompt: 'funky breaks' });
+    // Undone, the step is called what it is called when the scene is described on the page.
+    expect(await undo()).toMatchObject({ ok: true, label: 'Describe scene' });
   });
   // #683 row 85 (D-1013: one action by the musician, one Undo): the Core joins writes of one `plan:` group into one
   // undo step, so the page's token must reach every write of the real handlers. A write without it is a second step.

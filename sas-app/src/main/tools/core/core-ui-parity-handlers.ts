@@ -252,7 +252,8 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   // batch back.
   if (!options.check) {
     const { writeCoreSceneContract } = await import('../../services/core-scene-contract-service');
-    const stored = await writeCoreSceneContract(cur.id, prompt);
+    const { DESCRIBE_SCENE_STEP } = await import('../../services/core-step-labels');
+    const stored = await writeCoreSceneContract(cur.id, prompt, { stepName: DESCRIBE_SCENE_STEP });
     if (!stored.success) {
       const back = seq !== undefined ? await stepCore(true) : undefined;
       const left = back && !back.ok
