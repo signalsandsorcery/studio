@@ -78,7 +78,10 @@ export const test = base.extend<WebFixtures>({
       diagnostics.pageErrors.push(err.message || String(err));
     });
     page.on('console', (msg) => {
-      if (msg.type() === 'error') {
+      // Firefox logs a font download that a reload cut off as an error; this status is its NS_BINDING_ABORTED. A font
+      // that is missing or broken has another status, and ../../flows/own-fonts.ts loads every face.
+      const cutOff = msg.text().includes('downloadable font: download failed') && msg.text().includes('status=2152398850');
+      if (msg.type() === 'error' && !cutOff) {
         diagnostics.consoleErrors.push(msg.text());
       }
     });

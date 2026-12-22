@@ -31,12 +31,7 @@ test('project-lifecycle: create project binds and persists across reload @web', 
   });
 
   expect(created.ok).toBe(true);
-  await page.waitForTimeout(800);
-
-  const modalClosed = await page.evaluate(
-    () => !(document.body?.innerText || '').includes('Select a project to open or create a new one.'),
-  );
-  expect(modalClosed).toBe(true);
+  await expect(page.locator('body')).not.toContainText('Select a project to open or create a new one.');
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(

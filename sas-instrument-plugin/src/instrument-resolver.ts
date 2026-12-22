@@ -144,6 +144,25 @@ export function pickInstrument(
 }
 
 /**
+ * Shuffle's rule: a sound from the category that is neither playing now (`currentId`) nor in `tried`. When every
+ * other sound was tried the list starts again, and the one playing is still left out. Null when the category has
+ * no other sound. `tried` in the result is the history to keep.
+ */
+export function pickNextInstrument(
+  library: InstrumentLibrary,
+  categoryId: string,
+  tried: ReadonlySet<string>,
+  currentId: string | null,
+): { picked: ResolvedInstrument; tried: Set<string> } | null {
+  const playing = currentId ? [currentId] : [];
+  for (const history of [[...tried], []]) {
+    const picked = pickInstrument(library, categoryId, new Set([...history, ...playing]));
+    if (picked) return { picked, tried: new Set([...history, ...playing, picked.instrumentId]) };
+  }
+  return null;
+}
+
+/**
  * Module-level cache of the loaded library, keyed by categoriesRoot and
  * validated against the pack's `_pack-version.json` version. The instrument
  * library is project-INDEPENDENT (the pack is global) and expensive to scan —

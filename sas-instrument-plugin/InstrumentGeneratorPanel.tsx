@@ -33,7 +33,7 @@ import type {
 } from '@signalsandsorcery/plugin-sdk';
 import { TrackRow, PanelMasterStrip, usePanelBus, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
-import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
+import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 import { parseLLMInstrumentResponse } from './src/parse-llm-response';
 import { SamplePackCTACard, type SamplePackCardInfo } from '@signalsandsorcery/plugin-sdk';
 
@@ -78,11 +78,19 @@ function currentHistoryDescriptor(
   return { displayName: d.displayName, zones: d.zones as ResolvedInstrument['zones'] };
 }
 
+/** The id of the saved history's current instrument: after a reopen it is the only record of what plays. */
+function currentHistoryInstrumentId(saved: unknown): string | null {
+  const h = saved as Partial<TrackSoundHistory> | null | undefined;
+  if (!Array.isArray(h?.entries) || typeof h.cursor !== 'number') return null;
+  const d = h.entries[h.cursor]?.descriptor as { instrumentId?: unknown } | null | undefined;
+  return typeof d?.instrumentId === 'string' ? d.instrumentId : null;
+}
+
 interface InstrumentTrackState {
   handle: PluginTrackHandle;
   prompt: string;
   category: string;
-  /** Currently-loaded instrument id (so shuffle could exclude it later) */
+  /** The instrument playing now; Shuffle never picks it. */
   loadedInstrumentId: string | null;
   loadedInstrumentName: string | null;
   /**
@@ -440,7 +448,7 @@ export function InstrumentGeneratorPanel({
           handle,
           prompt,
           category,
-          loadedInstrumentId: null,
+          loadedInstrumentId: currentHistoryInstrumentId(sceneData[`track:${handle.dbId}:soundHistory`]),
           loadedInstrumentName: null,
           isGenerating: false,
           error: null,
@@ -486,6 +494,9 @@ export function InstrumentGeneratorPanel({
                 editBeatsPerBar: carry.editBeatsPerBar,
                 drawerOpen: carry.drawerOpen,
                 drawerTab: carry.drawerTab,
+                // Which sounds were tried, and which one plays: a reload must not make Shuffle repeat it.
+                shuffleHistory: carry.shuffleHistory,
+                loadedInstrumentId: ts.loadedInstrumentId ?? carry.loadedInstrumentId,
               }
             : ts;
         });
@@ -1376,26 +1387,15 @@ export function InstrumentGeneratorPanel({
       return;
     }
 
-    // Cycle pattern: each shuffle picks from { pool - history }. When the
-    // filtered pool is empty we've cycled through every instrument in the
-    // category — reset history and try again with a fresh deck. Use the
-    // resulting Set to update track state so the next shuffle excludes the
-    // current pick too.
-    const history = track.shuffleHistory;
-    let picked = pickInstrument(library, category, history);
-    let nextHistory: Set<string>;
-    if (!picked) {
-      // Exhausted — wrap the deck and re-pick from full pool
-      nextHistory = new Set<string>();
-      picked = pickInstrument(library, category, nextHistory);
-    } else {
-      nextHistory = new Set(history);
-    }
-    if (!picked) {
-      host.showToast('warning', 'Shuffle skipped', `No instruments available in "${category}"`);
+    const next = pickNextInstrument(library, category, track.shuffleHistory, track.loadedInstrumentId);
+    if (!next) {
+      const only = library.byCategory.get(category)?.length === 1;
+      host.showToast('warning', 'Shuffle skipped', only
+        ? `"${category}" has only one instrument`
+        : `No instruments available in "${category}"`);
       return;
     }
-    nextHistory.add(picked.instrumentId);
+    const { picked, tried: nextHistory } = next;
 
     try {
       await host.setTrackInstrumentSampler(trackId, {

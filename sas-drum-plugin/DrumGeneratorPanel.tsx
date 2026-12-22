@@ -657,6 +657,8 @@ export function DrumGeneratorPanel({
                 drawerOpen: carry.drawerOpen,
                 drawerTab: carry.drawerTab,
                 editorStage: carry.editorStage,
+                // The samples Shuffle already gave: it goes through them all before any repeat.
+                shuffleHistory: carry.shuffleHistory,
               }
             : ts;
         });
@@ -2033,18 +2035,20 @@ export function DrumGeneratorPanel({
       return;
     }
     try {
-      const history = track.shuffleHistory;
+      // The sample playing now is never picked, also when the list starts again.
+      const playing = track.samplePath ? [track.samplePath] : [];
+      const history = new Set([...track.shuffleHistory, ...playing]);
       let picked = await kitResolver.pick(role, history);
       let nextHistory: Set<string>;
       if (!picked) {
-        // Pool exhausted — reset the deck and pick from the full pool
-        nextHistory = new Set<string>();
+        // Every other sample was tried: start the list again
+        nextHistory = new Set<string>(playing);
         picked = await kitResolver.pick(role, nextHistory);
       } else {
         nextHistory = new Set(history);
       }
       if (!picked) {
-        host.showToast('warning', 'Shuffle skipped', 'No samples available for this role');
+        host.showToast('warning', 'Shuffle skipped', 'No other samples available for this role');
         return;
       }
       nextHistory.add(picked);

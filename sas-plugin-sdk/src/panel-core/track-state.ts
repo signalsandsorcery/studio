@@ -96,7 +96,7 @@ export function newTrackState(
 /**
  * Merge a freshly loaded track list with the previous in-memory one, keyed by
  * the stable DB UUID. `loadTracks` rebuilds every row from engine/DB state
- * (`newTrackState` → `editNotes: []`, `drawerOpen: false`), so two kinds of
+ * (`newTrackState` → `editNotes: []`, `drawerOpen: false`), so three kinds of
  * purely in-memory state must ride across the reload for tracks that survive:
  *
  * - the piano-roll edit buffer (`editNotes/editBars/editBpm/editBeatsPerBar`) —
@@ -106,7 +106,9 @@ export function newTrackState(
  * - the drawer's view state (`drawerOpen/drawerTab/editorStage`) — a reload is
  *   a DATA refresh, not a UI reset. Any agent mutation (e.g. an ephemeral
  *   `scene_set_loop_range` from the chat agent) fires `onAfterAgentMutation`
- *   → reload; the user's open piano roll must not slam shut.
+ *   → reload; the user's open piano roll must not slam shut;
+ * - the sounds Shuffle already gave (`shuffleHistory`) — it goes through them all
+ *   before any repeat.
  *
  * Everything else (runtime state, hasMidi, instrument, progress) comes fresh
  * from `next`. Tracks absent from `prev` (new, or a scene switch that emptied
@@ -131,6 +133,7 @@ export function carryTrackViewState(
           drawerOpen: carry.drawerOpen,
           drawerTab: carry.drawerTab,
           editorStage: carry.editorStage,
+          shuffleHistory: carry.shuffleHistory,
         }
       : ts;
   });

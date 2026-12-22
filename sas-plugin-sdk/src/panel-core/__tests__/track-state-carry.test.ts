@@ -49,6 +49,11 @@ describe('carryTrackViewState', () => {
     expect(merged.prompt).toBe('dark pad');
   });
 
+  it('keeps the sounds Shuffle already gave', () => {
+    const [merged] = carryTrackViewState([loaded('a', { shuffleHistory: new Set(['Warm Pad', 'Dark Pad']) })], [loaded('a')]);
+    expect([...merged.shuffleHistory]).toEqual(['Warm Pad', 'Dark Pad']);
+  });
+
   it('takes runtime state, progress and instrument from the fresh row, never the stale one', () => {
     const prev = [
       loaded('a', {

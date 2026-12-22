@@ -1,7 +1,7 @@
 /**
  * Shared Playwright harness for unified Web & Electron Studio E2E specs.
  */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export const DEFAULT_WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
 export const WEB_LAB_URL = DEFAULT_WEB_LAB_URL;
@@ -189,6 +189,38 @@ export async function addTrackAndCreate(
         await createBtn.click();
       }
     }
+  }
+}
+
+/**
+ * The control has stopped moving. For about 0.7 s after a load, and after a track is added, the page still lays itself
+ * out: a press can go down on a button and come up beside it, and then no click happens (seen on Firefox).
+ */
+export async function still(control: Locator): Promise<void> {
+  let last = '';
+  await expect.poll(async () => {
+    const box = JSON.stringify(await control.boundingBox());
+    const same = box === last;
+    last = box;
+    return same;
+  }, { intervals: [700], message: 'The control keeps moving' }).toBe(true);
+}
+
+/**
+ * Type a new track's prompt and press Create, also through the question about replacing MIDI. The panel loads itself again about half a second
+ * after a track is added and drops a prompt that is not saved yet, so type it again when that happens.
+ */
+export async function createTrackPart(page: Page, field: Locator, create: Locator, prompt: string): Promise<void> {
+  await expect(async () => {
+    await field.fill(prompt);
+    await still(create);
+    await expect(field).toHaveValue(prompt, { timeout: 100 });
+    await expect(create).toBeEnabled({ timeout: 100 });
+  }).toPass({ timeout: 15000 });
+  await create.click();
+  const confirm = page.locator('[data-testid*=regenerate-confirm][data-testid$=overlay]').first();
+  if (await confirm.waitFor({ timeout: 700 }).then(() => true).catch(() => false)) {
+    await confirm.getByRole('button', { name: /confirm|replace|continue|yes|ok|create|regenerate/i }).first().click();
   }
 }
 
