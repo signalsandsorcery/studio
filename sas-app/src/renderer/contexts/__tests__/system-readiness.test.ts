@@ -45,6 +45,14 @@ describe('one readiness rule for the status pill and every guarded action', () =
     expect(systemsNotReady({ ...ready, audioTool: { status: 'not_installed' } })).toEqual({ reason: 'The audio tools are not installed.', waiting: false });
   });
 
+  it('a cause that only repeats the sentence is left out; one that adds something is kept', () => {
+    // Seen on Electron: "The audio tools are not installed. Audio tool not installed".
+    expect(systemsNotReady({ ...ready, audioTool: { status: 'not_installed', error: 'Audio tool not installed' } }))
+      .toEqual({ reason: 'The audio tools are not installed.', waiting: false });
+    expect(systemsNotReady({ ...ready, audioTool: { status: 'not_installed', error: 'Expected it in resources/audio-tool/arm64.' } }))
+      .toEqual({ reason: 'The audio tools are not installed. Expected it in resources/audio-tool/arm64.', waiting: false });
+  });
+
   it('the first unmet need wins: engine, then synth, then presets, then audio tools', () => {
     const all: ReadinessInput = {
       synthLoadable: false,

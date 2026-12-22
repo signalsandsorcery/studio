@@ -24,9 +24,17 @@ export interface SystemsNotReady {
   waiting: boolean;
 }
 
+/** The words of a sentence, lower case, without a plural "s": enough to see that one sentence repeats another. */
+function wordsOf(text: string): string[] {
+  return (text.toLowerCase().match(/[a-z0-9_]+/g) ?? []).map((word) => word.replace(/s$/, ''));
+}
+
+/** Add the cause a status carries, unless it only says the same thing again ("Audio tool not installed"). */
 function withDetail(words: string, detail: string | undefined): string {
   const extra = detail?.trim();
-  return extra ? `${words} ${extra}` : words;
+  if (!extra) return words;
+  const said = new Set(wordsOf(words));
+  return wordsOf(extra).every((word) => said.has(word)) ? words : `${words} ${extra}`;
 }
 
 function installNotReady(name: string, state: { status: InstallState; error?: string }): SystemsNotReady | null {
