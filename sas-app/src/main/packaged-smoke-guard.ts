@@ -1,12 +1,10 @@
 /**
- * S855 prerequisite guard. This is NOT an enabled smoke runner: a valid plan still
- * refuses boot until native confinement and default cutover are reviewed.
+ * The packaged smoke's request switch and folder layout, and the refusal for the ordinary entry (index.ts).
+ * The smoke itself starts in main-entry.ts: contract, passed sandbox review, then the smoke runtime.
  * Keep this module free of Electron, storage, logger and engine imports.
  */
-import * as fs from 'fs';
-
 export const PACKAGED_SMOKE_ENV = 'SAS_PACKAGED_SMOKE';
-export const SMOKE_PENDING = 'PACKAGED_SMOKE_CUTOVER_PENDING';
+export const SMOKE_WRONG_ENTRY = 'PACKAGED_SMOKE_WRONG_ENTRY';
 
 export interface SmokeLayout {
   root: string;
@@ -72,33 +70,12 @@ export function smokeLayout(env: NodeJS.ProcessEnv): SmokeLayout | null {
   });
 }
 
-export interface SmokeRootInspector {
-  lstatSync: typeof fs.lstatSync;
-  realpathSync: typeof fs.realpathSync;
-  readdirSync: typeof fs.readdirSync;
-}
-
-/** Only inspect the syntactically confined scratch root. Never follow its symlink. */
-export function inspectFreshSmokeRoot(layout: SmokeLayout, uid: number, io: SmokeRootInspector = fs): void {
-  // Re-check even if a caller constructed a layout by hand.
-  if (!/^\/private\/tmp\/sas-packaged-smoke-[a-f0-9]{32}$/.test(layout.root)) refuse('invalid root');
-  const stat = io.lstatSync(layout.root);
-  if (stat.isSymbolicLink() || !stat.isDirectory() || stat.uid !== uid || (Number(stat.mode) & 0o777) !== 0o700) {
-    refuse('scratch root must be an owned, private, non-symlink directory');
-  }
-  if (io.realpathSync(layout.root) !== layout.root) refuse('scratch root is not canonical');
-  if (io.readdirSync(layout.root).length !== 0) refuse('scratch root must be fresh and empty');
-}
-
 /**
- * No success branch exists yet. No sockets, mkdir, Electron imports or children.
- * A native sandbox/deny policy, port reservations, owned process cleanup and
- * the default Rust cutover are prerequisites to replacing this refusal.
+ * index.ts loads the whole app, so it never runs a smoke: a request that reaches it, well formed or not, is refused
+ * before anything else loads. main-entry.ts, the packaged app's entry, does not come here with a smoke request.
  */
-export function guardPackagedSmokeBoot(env: NodeJS.ProcessEnv = process.env): void {
-  const layout = smokeLayout(env);
-  if (!layout) return;
-  if (process.platform !== 'darwin' || !process.getuid) refuse('Darwin ownership inspection required');
-  inspectFreshSmokeRoot(layout, process.getuid());
-  throw new Error(`${SMOKE_PENDING}: native plugin confinement, isolated startup/reconnect/teardown, and default Rust cutover are not implemented; no app services started`);
+export function refuseSmokeInOrdinaryEntry(env: NodeJS.ProcessEnv = process.env): void {
+  if (smokeRequested(env)) {
+    throw new Error(`${SMOKE_WRONG_ENTRY}: a packaged smoke starts through main-entry; no app services started`);
+  }
 }
