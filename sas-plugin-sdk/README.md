@@ -517,7 +517,7 @@ Helpers: `URL_TEXT_LIMITS`, `clampUrlTextChars`, `googleDocsExportUrl`, `isUrlTe
 | `importSamples(filePaths)` | Import audio files |
 | `createSampleTrack/deleteSampleTrack` | Manage sample tracks |
 | `getPluginSampleTracks()` | List owned sample tracks |
-| `timeStretchSample(sampleId, targetBpm)` | Time-stretch to target BPM |
+| `timeStretchSample(sampleId, targetBpm)` | Retired: always refuses. Use `fitSampleToScene` |
 
 ### Notifications & Progress
 | Method | Description |

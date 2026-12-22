@@ -12,9 +12,7 @@ import { describe, it, expect } from '@jest/globals';
 import {
   buildSceneCreatePlan,
   buildTrackRevisePlan,
-  buildSceneRevisePlan,
   buildTransitionCreatePlan,
-  buildMixBalancePlan,
   buildRenderPreviewPlan,
   buildPlanFromIntent,
   type BuildPlanContext,
@@ -130,18 +128,6 @@ describe('buildTrackRevisePlan', () => {
   });
 });
 
-describe('buildSceneRevisePlan', () => {
-  it('emits a synthetic scene_revise step with scope passed through', () => {
-    const plan = buildSceneRevisePlan(
-      { intent: 'darker', direction: 'darker', scope: 'harmony' },
-      ctx
-    );
-    expect(plan.steps).toHaveLength(1);
-    expect(plan.steps[0].type).toBe('scene_revise');
-    expect(plan.steps[0].inputs.scope).toBe('harmony');
-  });
-});
-
 describe('buildTransitionCreatePlan', () => {
   it('emits create_transition_scene with the inputs that tool takes, 4 bars by default', () => {
     const plan = buildTransitionCreatePlan(
@@ -150,17 +136,6 @@ describe('buildTransitionCreatePlan', () => {
     );
     expect(plan.steps[0].type).toBe('create_transition_scene');
     expect(plan.steps[0].inputs).toEqual({ fromScene: 'a', toScene: 'b', barLength: 4 });
-  });
-});
-
-describe('buildMixBalancePlan', () => {
-  it('emits mix_balance with style passed through', () => {
-    const plan = buildMixBalancePlan(
-      { intent: 'club mix', style: 'club' },
-      ctx
-    );
-    expect(plan.steps[0].type).toBe('mix_balance');
-    expect(plan.steps[0].inputs.style).toBe('club');
   });
 });
 

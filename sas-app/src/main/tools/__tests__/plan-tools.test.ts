@@ -21,9 +21,7 @@ jest.mock('../../services/plan-builder', () => ({
   buildPlanFromIntent: (...args: unknown[]) => mockBuildPlanFromIntent(...args),
   buildSceneCreatePlan: (...args: unknown[]) => mockBuildSceneCreatePlan(...args),
   buildTrackRevisePlan: (...args: unknown[]) => mockBuildTrackRevisePlan(...args),
-  buildSceneRevisePlan: jest.fn<any>(),
   buildTransitionCreatePlan: jest.fn<any>(),
-  buildMixBalancePlan: jest.fn<any>(),
   buildRenderPreviewPlan: jest.fn<any>(),
 }));
 

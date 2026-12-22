@@ -4,10 +4,8 @@ import type { Plan, PlanType } from '../../shared/types/agent-plan';
 import {
   buildPlanFromIntent,
   buildSceneCreatePlan,
-  buildSceneRevisePlan,
   buildTrackRevisePlan,
   buildTransitionCreatePlan,
-  buildMixBalancePlan,
   buildRenderPreviewPlan,
 } from './plan-builder';
 
@@ -58,20 +56,11 @@ export function createPlanArtifact(params: Record<string, unknown>): OperationRe
           ctx
         );
         break;
+      // Nothing can run these two as one step, so no plan is made that could only be refused later.
       case 'scene_revise':
-        if (!params.direction) {
-          return missingFields('sas_create_plan', ['direction']);
-        }
-        plan = buildSceneRevisePlan(
-          {
-            intent,
-            sceneId: params.sceneId as string | undefined,
-            direction: params.direction as string,
-            scope: params.scope as 'all' | 'harmony' | 'rhythm' | undefined,
-          },
-          ctx
-        );
-        break;
+        return unavailablePlan(type, 'Call revise_scene with the scene and the direction; it plans one revision per track.');
+      case 'mix_balance':
+        return unavailablePlan(type, 'Set the levels with dsl_track_volume and dsl_track_pan; there is no automatic mix balance.');
       case 'transition_create':
         if (!params.fromSceneId || !params.toSceneId) {
           return missingFields('sas_create_plan', ['fromSceneId', 'toSceneId']);
@@ -82,16 +71,6 @@ export function createPlanArtifact(params: Record<string, unknown>): OperationRe
             fromSceneId: params.fromSceneId as string,
             toSceneId: params.toSceneId as string,
             bars: params.bars as number | undefined,
-          },
-          ctx
-        );
-        break;
-      case 'mix_balance':
-        plan = buildMixBalancePlan(
-          {
-            intent,
-            sceneId: params.sceneId as string | undefined,
-            style: params.style as string | undefined,
           },
           ctx
         );
@@ -113,7 +92,7 @@ export function createPlanArtifact(params: Record<string, unknown>): OperationRe
           action: 'sas_create_plan',
           message: `Unknown plan type: ${type}`,
           error: `Unknown plan type: ${type}`,
-          suggestion: 'Pass one of: scene_create, scene_revise, track_revise, transition_create, mix_balance, render_preview. Or pass intent as free text.',
+          suggestion: 'Pass one of: scene_create, track_revise, transition_create, render_preview. Or pass intent as free text.',
         };
     }
 
@@ -123,6 +102,16 @@ export function createPlanArtifact(params: Record<string, unknown>): OperationRe
       message: `Created ${type} plan with ${plan.steps.length} step(s)`,
       changes: { plan },
     };
+}
+
+function unavailablePlan(type: PlanType, suggestion: string): OperationResult {
+  return {
+    success: false,
+    action: 'sas_create_plan',
+    message: `A ${type} plan cannot be applied, so none was made. ${suggestion}`,
+    error: 'plan_type_unavailable',
+    suggestion,
+  };
 }
 
 function missingFields(action: string, fields: string[]): OperationResult {

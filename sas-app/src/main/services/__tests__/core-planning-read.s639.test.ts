@@ -36,13 +36,20 @@ afterEach(() => { uninstallFakeCore(); registry.clear(); jest.restoreAllMocks();
 describe('public core read-only planning tools', () => {
   it.each([
     { type: 'scene_create' }, { type: 'track_revise', trackId: IDS.bass, direction: 'sparser' },
-    { type: 'scene_revise', sceneId: IDS.verse, direction: 'darker' },
-    { type: 'transition_create', fromSceneId: IDS.verse, toSceneId: IDS.chorus }, { type: 'mix_balance' }, { type: 'render_preview' },
+    { type: 'transition_create', fromSceneId: IDS.verse, toSceneId: IDS.chorus }, { type: 'render_preview' },
   ])('builds a pure %s artifact with no job, intent, step execution or rollback downgrade', async params => {
     const r = await registry.execute('sas_create_plan', params);
     expect(r.success).toBe(true); expect(r.changes?.jobId).toBeUndefined();
     expect((r.changes!.plan as Plan).type).toBe(params.type); expect((r.changes!.plan as Plan).metadata.plan_schema_version).toBe(1);
     expect(begin).not.toHaveBeenCalled(); expect(fake.calls).toHaveLength(0);
+  });
+  it.each([
+    [{ type: 'scene_revise', sceneId: IDS.verse, direction: 'darker' }, 'revise_scene'],
+    [{ type: 'mix_balance' }, 'dsl_track_volume'],
+  ])('makes no plan for %s, which nothing could apply, and names the tool to use', async (params, tool) => {
+    const r = await registry.execute('sas_create_plan', params);
+    expect(r).toMatchObject({ success: false, error: 'plan_type_unavailable' });
+    expect(r.changes?.plan).toBeUndefined(); expect(r.message).toContain(tool);
   });
   it.each([{ type: 'composite' }, { type: 'track_revise' }, { roles: [3], intent: 'beat' }, { intent: 'revise bass' }, { intent: 'summary' }, { type: [] }])('refuses malformed or misleading builder routing %s', async params => {
     expect((await registry.execute('sas_create_plan', params)).success).toBe(false); expect(begin).not.toHaveBeenCalled();

@@ -67,24 +67,11 @@ export interface TrackReviseInput {
   priorMidiSummary?: string;
 }
 
-export interface SceneReviseInput {
-  intent: string;
-  sceneId?: string;
-  direction: string;
-  scope?: 'all' | 'harmony' | 'rhythm';
-}
-
 export interface TransitionCreateInput {
   intent: string;
   fromSceneId: string;
   toSceneId: string;
   bars?: number;
-}
-
-export interface MixBalanceInput {
-  intent: string;
-  sceneId?: string;
-  style?: string;
 }
 
 export interface RenderPreviewInput {
@@ -214,37 +201,6 @@ export function buildTrackRevisePlan(
   });
 }
 
-/**
- * Build a `scene_revise` plan — intended to be expanded by the
- * executor into per-track `track_revise` steps after reading the scene's
- * current track list. v1 emits a single composite step that the
- * `revise_scene` tool handler unrolls; that keeps this builder pure.
- */
-export function buildSceneRevisePlan(
-  input: SceneReviseInput,
-  ctx: BuildPlanContext
-): Plan {
-  const id = newPlanId('scene_revise');
-  const steps: PlanStep[] = [
-    {
-      id: `${id}.0.scene_revise`,
-      type: 'scene_revise', // synthetic — handled by revise-scene tool
-      inputs: {
-        sceneId: input.sceneId ?? null,
-        direction: input.direction,
-        scope: input.scope ?? 'all',
-      },
-      label: `Revise scene (scope=${input.scope ?? 'all'}): ${truncate(input.direction, 60)}`,
-      status: 'pending',
-    },
-  ];
-  return wrap(id, input.intent, 'scene_revise', steps, ctx, {
-    project_bound: true,
-    scene_active: true,
-    ...(input.sceneId ? { scene_id: input.sceneId } : {}),
-  });
-}
-
 export function buildTransitionCreatePlan(
   input: TransitionCreateInput,
   ctx: BuildPlanContext
@@ -265,29 +221,6 @@ export function buildTransitionCreatePlan(
   ];
   return wrap(id, input.intent, 'transition_create', steps, ctx, {
     project_bound: true,
-  });
-}
-
-export function buildMixBalancePlan(
-  input: MixBalanceInput,
-  ctx: BuildPlanContext
-): Plan {
-  const id = newPlanId('mix_balance');
-  const steps: PlanStep[] = [
-    {
-      id: `${id}.0.mix_balance`,
-      type: 'mix_balance', // synthetic — handled by mix tool (Commit C)
-      inputs: {
-        sceneId: input.sceneId ?? null,
-        style: input.style ?? 'default',
-      },
-      label: `Mix balance (style=${input.style ?? 'default'})`,
-      status: 'pending',
-    },
-  ];
-  return wrap(id, input.intent, 'mix_balance', steps, ctx, {
-    project_bound: true,
-    scene_active: true,
   });
 }
 
