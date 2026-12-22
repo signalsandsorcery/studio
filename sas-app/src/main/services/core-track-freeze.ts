@@ -338,8 +338,11 @@ function tempoOf(doc: CoreDocument, scene: CoreScene, sampleRate: number | null)
   return { bpm: doc.project.tempo, bars: scene.lengthBars, num: scene.meter.num, den: scene.meter.den, sampleRate };
 }
 
-/** `c1-<role>-<chain>-<midi>-<tempo>`. `notes` null: the clip could not be read (its part then never matches). */
-function freezeHashOf(track: CoreTrack, notes: unknown[] | null, tempo: CoreFreezeTempo): string {
+/**
+ * `c1-<role>-<chain>-<midi>-<tempo>`. `notes` null: the clip could not be read (its part then never matches).
+ * Exported for the staleness tests, which write a record as a freeze would.
+ */
+export function freezeHashOf(track: CoreTrack, notes: unknown[] | null, tempo: CoreFreezeTempo): string {
   const parts: Record<HashPart, string> = {
     role: h8(coreTrackRole(track) ?? null),
     chain: h8(track.chain.map(slotSound)),
@@ -423,7 +426,9 @@ export async function coreTrackFreezeState(trackId: string): Promise<TrackFreeze
   if (!rec) return base;
   // S-677: an imported baseline is current until it is re-based (never stale, so never re-rendered for staleness)
   const current = isImportedFreezeBaseline(rec) ? rec.freezeHash : freezeHashOf(track, await trackNotes(track), tempoOf(doc, scene, await knownSampleRate()));
-  const reasons = rec.freezeHash === current ? [] : staleReasonsOf(rec.freezeHash, current);
+  // Part by part, never the whole hash at once: a part made while the clip could not be read matches nothing, not
+  // even itself, so such a record reads stale until it is rendered again from notes that can be read.
+  const reasons = isImportedFreezeBaseline(rec) ? [] : staleReasonsOf(rec.freezeHash, current);
   return { ...base, frozen: true, stale: reasons.length > 0, staleReasons: reasons, frozenAt: rec.frozenAt, freezeId: `core-${rec.wavSha.slice(0, 12)}` };
 }
 
