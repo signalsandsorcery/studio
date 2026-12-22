@@ -127,6 +127,13 @@ export function runInCoreWrite<R>(ctx: CoreWriteContext, fn: () => R): R {
   return storage.run(ctx, fn);
 }
 
+/** The undo step a page named, or undefined when it named none; a token of another shape is refused. */
+export function pageUndoStep(undoStep: unknown): string | undefined {
+  if (undoStep === undefined || undoStep === null) return undefined;
+  if (!isPageUndoStep(undoStep)) throw new Error('The undo step of this save is not one a page may name; nothing was written.');
+  return undoStep;
+}
+
 /**
  * #683 row 85 (D-1013: one action by the musician, one Undo). Run one save of a page action in the undo step the page
  * named (shared/utils/page-undo-step.ts): every write made inside carries the token as its D26 group, so the saves of
@@ -136,11 +143,11 @@ export function runInCoreWrite<R>(ctx: CoreWriteContext, fn: () => R): R {
  * token of another shape is refused before anything is written: it could name an agent run's step.
  */
 export function runInPageUndoStep<R>(undoStep: unknown, fn: () => R): R {
-  if (undoStep === undefined || undoStep === null) return fn();
-  if (!isPageUndoStep(undoStep)) throw new Error('The undo step of this save is not one a page may name; nothing was written.');
+  const step = pageUndoStep(undoStep);
+  if (step === undefined) return fn();
   if (storage.getStore()) return fn();
   const projectRef = getCurrentCoreProject()?.id;
-  return storage.run({ actor: 'app', group: undoStep, ...(projectRef !== undefined ? { projectRef } : {}), seqs: [] }, fn);
+  return storage.run({ actor: 'app', group: step, ...(projectRef !== undefined ? { projectRef } : {}), seqs: [] }, fn);
 }
 
 /** The options a write sends: the context's actor and group (an app-internal write outside any call: `app`). */

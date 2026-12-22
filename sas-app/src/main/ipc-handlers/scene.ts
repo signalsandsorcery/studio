@@ -203,12 +203,12 @@ export function registerSceneHandlers(): void {
     }
   });
 
-  ipcMain.handle('scene:setLevel', toolBackedIpcHandler('scene:setLevel', async (_, sceneId: string, levelDb: number) => {
+  ipcMain.handle('scene:setLevel', toolBackedIpcHandler('scene:setLevel', async (_, sceneId: string, levelDb: number, undoStep?: string) => {
     try {
       // S-729: on a core project a drag tick is coalesced (core-fader-coalescer.ts, one D26 gesture per drag) and each
       // send is the same scene_set_level (one mix.setLevel) as below; the legacy path is unchanged.
       if (isCoreProjectOpen()) {
-        return await coreSceneCardSetLevel(sceneId, levelDb, userExecuteOptions());
+        return await coreSceneCardSetLevel(sceneId, levelDb, userExecuteOptions(), undoStep);
       }
       const { ToolRegistry } = await import('../services/tool-registry');
       const result = await ToolRegistry.getInstance().execute(
