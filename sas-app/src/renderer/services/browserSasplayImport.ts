@@ -3,7 +3,7 @@
 // validates schema/bounds safely (no prototype-pollution keys), and restores
 // project scenes + plugin tracks into browser storage.
 
-import { toPanelBus } from './browserMixer';
+import { toPanelBus, toSceneLevelDb } from './browserMixer';
 import { validateDoc, type ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import { crc32 } from '../../shared/utils/crc32';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
@@ -136,6 +136,7 @@ function sanitizeScene(raw: unknown): BrowserSceneRecord | null {
   if (typeof raw.frozen === 'boolean') out.frozen = raw.frozen;
   if (isPlainObject(raw.extractionAudit)) out.extractionAudit = raw.extractionAudit;
   if (isPlainObject(raw.anchorMix)) out.anchorMix = raw.anchorMix;
+  if (typeof raw.levelDb === 'number') out.levelDb = toSceneLevelDb(raw.levelDb);
   if (isPlainObject(raw.panelBuses)) {
     out.panelBuses = Object.fromEntries(
       Object.entries(raw.panelBuses).filter(([id]) => isSafeKey(id)).map(([id, bus]) => [id, toPanelBus(bus)]),

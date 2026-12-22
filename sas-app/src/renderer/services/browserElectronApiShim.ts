@@ -50,6 +50,7 @@ import {
   saveSceneExtractionAudit as persistSceneExtractionAudit,
   saveSceneGenre as persistSceneGenre,
   setPanelBus as persistPanelBus,
+  setSceneLevel as persistSceneLevel,
   setProjectBpm as persistProjectBpm,
   setSceneBars as persistSceneBars,
   setSceneName as persistSceneName,
@@ -62,7 +63,7 @@ import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserFreeze } from './browserFreeze';
-import { NEUTRAL_BUS, toPanelBus, type BrowserPanelBus } from './browserMixer';
+import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
   DEFAULT_TIME_SIGNATURE,
@@ -804,8 +805,8 @@ const UNSUPPORTED_BUS_CALLS: Readonly<Record<string, string>> = {
   getPanelBusSidechain: 'Bus ducking', setPanelBusSidechain: 'Bus ducking',
   getPanelBusMotion: 'Bus motion', setPanelBusMotion: 'Bus motion',
 };
-/** One pull of a bus fader sends many values. Values closer together than this are one Undo step, as on Desktop. */
-const BUS_DRAG_MS = 1000;
+/** One pull of a fader sends many values. Values closer together than this are one Undo step, as on Desktop. */
+const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
   setPanelBusVolume: 'Change panel volume', setPanelBusMute: 'Mute panel', setPanelBusSolo: 'Solo panel',
 };
@@ -1000,7 +1001,44 @@ function createBrowserElectronAPI() {
     if (sameSnap(before, after)) return;
     pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after), ...(named ? { step: named } : {}) });
   };
-  let busDrag: { key: string; at: number; entry: UndoEntry } | null = null;
+  let drag: { key: string; at: number; entry: UndoEntry } | null = null;
+  /** Record a mixer edit. `dragKey` names a fader: its values closer together than one pull are one Undo step. */
+  const recordMix = (label: string, before: ReturnType<typeof loadBrowserProjectState>, after: ReturnType<typeof loadBrowserProjectState>, dragKey?: string): void => {
+    const last = undoStack.at(-1);
+    const same = dragKey !== undefined && drag !== null && drag.key === dragKey && drag.entry === last
+      && Date.now() - drag.at < FADER_DRAG_MS;
+    if (same && last && 'after' in last) {
+      last.after = cloneSnap(after);
+      redoStack.length = 0;
+      emitUndoChanged();
+    } else recordBrowserUndo(label, after.projectId, before, after);
+    const entry = undoStack.at(-1);
+    drag = dragKey !== undefined && entry ? { key: dragKey, at: Date.now(), entry } : null;
+  };
+  const setSceneLevel = async (sceneId: string, levelDb: number) => {
+    if (typeof levelDb !== 'number' || !Number.isFinite(levelDb)) return { success: false, error: 'invalid level' };
+    return edit('scenes', () => {
+      const pid = currentId();
+      const before = cloneSnap(loadBrowserProjectState(pid));
+      const res = persistSceneLevel(pid, sceneId, levelDb);
+      if (!res.success || !res.state) return { success: false, error: res.error };
+      recordMix('Change scene level', before, res.state, JSON.stringify([pid, sceneId]));
+      const set = toSceneLevelDb(levelDb);
+      if (res.state.activeSceneId === sceneId) audioEngine.setSceneLevel(set);
+      return { success: true, levelDb: set };
+    });
+  };
+  /** The scene cards' meters: only the playing scene has sound, and a frame is sent only when it changed. */
+  const sceneMeters = { listeners: new Set<(push: { levels: Record<string, StereoDb> }) => void>(), wanted: 0, timer: 0, last: '' };
+  const pushSceneMeter = (): void => {
+    const sceneId = loadBrowserProjectState(currentId()).activeSceneId;
+    if (!sceneId) return;
+    const levels = { [sceneId]: audioEngine.getSceneLevel() };
+    const frame = JSON.stringify(levels);
+    if (frame === sceneMeters.last) return;
+    sceneMeters.last = frame;
+    for (const listener of [...sceneMeters.listeners]) listener({ levels });
+  };
   /** One panel bus call on Web. The bus is saved in its scene, so Save, a scene copy and Undo carry it. */
   const panelBusCall = async (
     pluginId: string, method: string, args: unknown[], activeSceneId: string | null,
@@ -1027,19 +1065,8 @@ function createBrowserElectronAPI() {
       const before = cloneSnap(loadBrowserProjectState(pid));
       const res = persistPanelBus(pid, sceneId, pluginId, change);
       if (!res.success || !res.state) return res;
-      const key = JSON.stringify([pid, sceneId, pluginId]);
-      const last = undoStack.at(-1);
-      const dragging = method === 'setPanelBusVolume' && busDrag !== null && busDrag.key === key
-        && busDrag.entry === last && Date.now() - busDrag.at < BUS_DRAG_MS;
-      if (dragging && last && 'after' in last) {
-        last.after = cloneSnap(res.state);
-        redoStack.length = 0;
-        emitUndoChanged();
-      } else {
-        recordBrowserUndo(BUS_LABELS[method] ?? 'Reset panel bus', pid, before, res.state);
-      }
-      const entry = undoStack.at(-1);
-      busDrag = method === 'setPanelBusVolume' && entry ? { key, at: Date.now(), entry } : null;
+      recordMix(BUS_LABELS[method] ?? 'Reset panel bus', before, res.state,
+        method === 'setPanelBusVolume' ? JSON.stringify([pid, sceneId, pluginId]) : undefined);
       if (res.state.activeSceneId === sceneId) audioEngine.setPanelBuses(res.state.scenes[sceneId]?.panelBuses);
       return { success: true };
     });
@@ -1094,6 +1121,7 @@ function createBrowserElectronAPI() {
         notifyTracks(pluginId, sceneId);
       } else {
         const snap = cloneSnap(direction === 'undo' ? entry.before : entry.after);
+        const shown = loadBrowserProjectState(entry.projectId).scenes;
         // The Arranger owns its own history, independent of Compose edits.
         snap.arrangement = loadBrowserProjectState(entry.projectId).arrangement;
         const saved = saveBrowserProjectState(snap);
@@ -1102,6 +1130,10 @@ function createBrowserElectronAPI() {
         const seeded = ensureDefaultBrowserScene(entry.projectId, audioEngine.getState().bpm);
         syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: seeded.activeSceneId });
         audioEngine.syncTracks(plugins.listAllTracks());
+        for (const [id, scene] of Object.entries(snap.scenes)) {
+          const levelDb = scene.levelDb ?? 0;
+          if (levelDb !== (shown[id]?.levelDb ?? 0)) changes.sceneLevelChanged(id, levelDb);
+        }
       }
       from.pop();
       to.push(entry);
@@ -2486,6 +2518,31 @@ function createBrowserElectronAPI() {
       onStructureViolation: () => noopUnsub,
     },
     scene: {
+      getLevels: async () => ({
+        success: true,
+        supported: 'yes' as const,
+        levels: Object.fromEntries(Object.entries(loadBrowserProjectState(currentId()).scenes)
+          .flatMap(([id, scene]) => (scene.levelDb ? [[id, scene.levelDb]] : []))),
+      }),
+      setLevel: setSceneLevel,
+      acquireLevelStream: async () => {
+        sceneMeters.wanted += 1;
+        if (!sceneMeters.timer) sceneMeters.timer = window.setInterval(pushSceneMeter, 66);
+        return { success: true };
+      },
+      releaseLevelStream: async () => {
+        sceneMeters.wanted = Math.max(0, sceneMeters.wanted - 1);
+        if (sceneMeters.wanted === 0) {
+          window.clearInterval(sceneMeters.timer);
+          sceneMeters.timer = 0;
+        }
+        return { success: true };
+      },
+      onLevels: (listener: (push: { levels: Record<string, StereoDb> }) => void) => {
+        sceneMeters.listeners.add(listener);
+        sceneMeters.last = '';
+        return () => { sceneMeters.listeners.delete(listener); };
+      },
       setBars: setSceneLength,
       setTimeSignature: async (sceneId: string, timeSignature: string, undoStep?: string) => edit('scenes', () => {
         const pid = currentId();

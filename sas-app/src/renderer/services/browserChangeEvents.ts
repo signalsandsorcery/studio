@@ -96,6 +96,15 @@ export class BrowserChangeEvents {
       timestamp: Date.now(),
       payload: { projectId, seq: this.seq, fromSeq, scope: [...scope], actor: null, actors: [], reason: 'intent' },
     };
+    this.send(event);
+  }
+
+  /** A scene's level moved other than by its own fader: Undo, Redo. */
+  sceneLevelChanged(sceneId: string, levelDb: number): void {
+    this.send({ type: 'scene:level-changed', timestamp: Date.now(), payload: { sceneId, levelDb } });
+  }
+
+  private send(event: DomainEventMessage): void {
     for (const entry of [...this.domain]) {
       if (entry.filterType && entry.filterType !== event.type) continue;
       deliver('domain event', () => entry.callback(event));

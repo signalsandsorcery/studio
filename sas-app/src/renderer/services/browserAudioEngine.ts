@@ -20,7 +20,7 @@ import {
   type RenderAnchor, type SceneSnapshot,
 } from './browserGrimoireControl';
 import { BrowserSamplers, type FailedVoice } from './browserGrimoireSampler';
-import { BrowserMixer, withBus } from './browserMixer';
+import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
   getWebSynthPresetById,
@@ -518,7 +518,9 @@ export class BrowserAudioEngine {
         this.stop();
         tracks = [];
       }
-      this.mixer.setBuses(snapshot.activeSceneId ? snapshot.scenes[snapshot.activeSceneId]?.panelBuses : undefined);
+      const mixed = snapshot.activeSceneId ? snapshot.scenes[snapshot.activeSceneId] : undefined;
+      this.mixer.setBuses(mixed?.panelBuses);
+      this.mixer.setSceneLevel(mixed?.levelDb);
     }
     this.tracks.clear();
     for (const t of tracks) {
@@ -557,6 +559,8 @@ export class BrowserAudioEngine {
       const own = { pluginId: t.pluginId, ownMuted: t.ownMuted === true, ownSolo: t.ownSolo === true };
       Object.assign(t, withBus(own, this.mixer.busState(t.pluginId)));
     }
+    const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
+    for (const [id, t] of this.tracks) this.mixer.setHeard(id, !t.muted && (!anySolo || t.solo));
   }
 
   /** The active scene's panel buses, heard at once: no clip restarts. */
@@ -566,6 +570,15 @@ export class BrowserAudioEngine {
     this.samplers.mix(this.tracks);
   }
 
+  /** The active scene's level, heard at once. */
+  public setSceneLevel(levelDb: number): void {
+    this.mixer.setSceneLevel(levelDb);
+  }
+
+  public getSceneLevel(): StereoDb {
+    return this.mixer.sceneLevel();
+  }
+
   /** One panel's track levels, for the strip meters. */
   public getTrackLevels(pluginId: string): Array<{ trackId: string; peakDb: number; clipped: boolean }> {
     return Array.from(this.tracks)
@@ -573,7 +586,7 @@ export class BrowserAudioEngine {
       .map(([id]) => this.mixer.trackLevel(id, this.samplers.tapOf(id)));
   }
 
-  public getPanelBusLevels(pluginId: string): { leftDb: number; rightDb: number; clipped: boolean } {
+  public getPanelBusLevels(pluginId: string): StereoDb {
     return this.mixer.busLevels(pluginId);
   }
 

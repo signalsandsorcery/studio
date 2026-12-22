@@ -23,6 +23,8 @@ export interface BrowserSceneRecord {
   anchorMix?: Record<string, unknown>;
   /** Each panel's mix bus in this scene, by panel id. A panel without one has a neutral bus. */
   panelBuses?: Record<string, BrowserPanelBus>;
+  /** The scene's own fader. 0 dB when unset. */
+  levelDb?: number;
   updatedAt: string;
 }
 
@@ -45,7 +47,7 @@ export interface PersistResult {
   chordProgressionCleared?: boolean;
 }
 
-import { toPanelBus, type BrowserPanelBus } from './browserMixer';
+import { toPanelBus, type BrowserPanelBus, toSceneLevelDb } from './browserMixer';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -481,6 +483,10 @@ export function setSceneTimeSignature(
     }),
     storage,
   );
+}
+
+export function setSceneLevel(projectId: string, sceneId: string, levelDb: number, storage?: StorageLike): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, levelDb: toSceneLevelDb(levelDb) }), storage);
 }
 
 /** One panel's bus in one scene: the values given change, the others stay. */

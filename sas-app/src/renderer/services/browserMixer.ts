@@ -30,6 +30,9 @@ export function toPanelBus(raw: unknown): BrowserPanelBus {
   return { volumeDb: Math.min(BUS_MAX_DB, Math.max(BUS_MIN_DB, db)), muted: o.muted === true, soloed: o.soloed === true };
 }
 
+/** A scene's stored level: its own fader over all its panels, with the same range as a bus. 0 dB when unset. */
+export const toSceneLevelDb = (raw: unknown): number => toPanelBus({ volumeDb: raw }).volumeDb;
+
 export type MixInput = { pluginId?: string; ownMuted: boolean; ownSolo: boolean };
 
 /** Whether the scene hears a track, as the engine's own solo and mute flags: the bus's are added to the track's. */
@@ -38,25 +41,33 @@ export function withBus(track: MixInput, bus: BrowserPanelBus | undefined): { mu
 }
 
 type Meter = { source: AudioNode; split: ChannelSplitterNode; left: AnalyserNode; right: AnalyserNode };
+export type StereoDb = { leftDb: number; rightDb: number; clipped: boolean };
 export type Peak = { left: number; right: number };
 
 const toDb = (peak: number): number => (peak > 0 ? Math.max(METER_FLOOR_DB, 20 * Math.log10(peak)) : METER_FLOOR_DB);
 
 export class BrowserMixer {
   private ctx: AudioContext | null = null;
-  private out: AudioNode | null = null;
+  /** The playing scene's fader: every panel bus goes through it. The click and previews do not. */
+  private scene: GainNode | null = null;
+  private sceneDb = 0;
+  private master: AudioNode | null = null;
   private buses = new Map<string, GainNode>();
   private states = new Map<string, BrowserPanelBus>();
   private inputs = new Map<string, { node: GainNode; bus: string }>();
+  private silent = new Set<string>();
   private meters = new Map<string, Meter>();
   private samples = new Float32Array(new ArrayBuffer(BUS_WINDOW * 4));
 
   /** A new audio context or master starts an empty graph. */
   attach(ctx: AudioContext, out: AudioNode): void {
-    if (this.ctx === ctx && this.out === out) return;
+    if (this.ctx === ctx && this.master === out) return;
     this.dispose();
     this.ctx = ctx;
-    this.out = out;
+    this.master = out;
+    this.scene = ctx.createGain();
+    this.scene.gain.value = dbToLinear(this.sceneDb);
+    this.scene.connect(out);
   }
 
   dispose(): void {
@@ -65,7 +76,8 @@ export class BrowserMixer {
     for (const bus of this.buses.values()) bus.disconnect();
     this.inputs.clear();
     this.buses.clear();
-    this.ctx = this.out = null;
+    this.scene?.disconnect();
+    this.ctx = this.scene = this.master = null;
   }
 
   busState(pluginId: string | undefined): BrowserPanelBus | undefined {
@@ -79,13 +91,18 @@ export class BrowserMixer {
     if (this.ctx) for (const [id, bus] of this.buses) rampGain(this.ctx, bus.gain, this.busGain(id));
   }
 
+  setSceneLevel(raw: unknown): void {
+    this.sceneDb = toSceneLevelDb(raw);
+    if (this.ctx && this.scene) rampGain(this.ctx, this.scene.gain, dbToLinear(this.sceneDb));
+  }
+
   private busGain(id: string): number {
     return dbToLinear((this.states.get(id) ?? NEUTRAL_BUS).volumeDb);
   }
 
   /** Where a track's voices connect: one node per track, into its panel's bus. */
   trackInput(id: string, pluginId: string | undefined): AudioNode | null {
-    if (!this.ctx || !this.out) return null;
+    if (!this.ctx || !this.scene) return null;
     const busId = pluginId ?? '';
     const existing = this.inputs.get(id);
     if (existing?.bus === busId) return existing.node;
@@ -94,20 +111,31 @@ export class BrowserMixer {
     if (!bus) {
       bus = this.ctx.createGain();
       bus.gain.value = this.busGain(busId);
-      bus.connect(this.out);
+      bus.connect(this.scene);
       this.buses.set(busId, bus);
     }
     const node = this.ctx.createGain();
     // Two channels always, so a mono voice reads on both sides of the meter.
     node.channelCount = 2;
     node.channelCountMode = 'explicit';
+    node.gain.value = this.silent.has(id) ? 0 : 1;
     node.connect(bus);
     this.inputs.set(id, { node, bus: busId });
     return node;
   }
 
+  /** A mute or a solo is heard at once: notes already sounding are cut too. */
+  setHeard(id: string, heard: boolean): void {
+    if (this.silent.has(id) === !heard) return;
+    if (heard) this.silent.delete(id);
+    else this.silent.add(id);
+    const input = this.inputs.get(id);
+    if (this.ctx && input) rampGain(this.ctx, input.node.gain, heard ? 1 : 0);
+  }
+
   /** Forget the tracks that are gone. */
   prune(ids: { has(id: string): boolean }): void {
+    for (const id of this.silent) if (!ids.has(id)) this.silent.delete(id);
     for (const [id, { node }] of this.inputs) {
       if (ids.has(id)) continue;
       node.disconnect();
@@ -166,10 +194,18 @@ export class BrowserMixer {
     return { trackId: id, peakDb: toDb(peak), clipped: peak > 1 };
   }
 
-  busLevels(pluginId: string): { leftDb: number; rightDb: number; clipped: boolean } {
+  busLevels(pluginId: string): StereoDb {
     const bus = this.buses.get(pluginId);
-    if (!bus) return { leftDb: METER_FLOOR_DB, rightDb: METER_FLOOR_DB, clipped: false };
-    const { left, right } = this.peak(`bus:${pluginId}`, bus, BUS_WINDOW);
+    return this.stereoLevel(`bus:${pluginId}`, bus);
+  }
+
+  sceneLevel(): StereoDb {
+    return this.stereoLevel('scene', this.scene);
+  }
+
+  private stereoLevel(key: string, source: AudioNode | null | undefined): StereoDb {
+    if (!source) return { leftDb: METER_FLOOR_DB, rightDb: METER_FLOOR_DB, clipped: false };
+    const { left, right } = this.peak(key, source, BUS_WINDOW);
     return { leftDb: toDb(left), rightDb: toDb(right), clipped: left > 1 || right > 1 };
   }
 }
