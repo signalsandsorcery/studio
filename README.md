@@ -6,6 +6,8 @@
 
 Signals & Sorcery Studio is a desktop digital audio workstation for arranging, recording, mixing and rendering music. Its desktop panels and command-line tools share the same project and audio services. [Studio download and system requirements](https://signalsandsorcery.com/downloads/)
 
+Studio is part of [Signals & Sorcery](https://signalsandsorcery.com/), a platform for creating and playing interactive music. It is the desktop authoring app: set a key, chords and tempo, generate MIDI and audio parts that fit, then arrange and export the song.
+
 [Compile from source](#compile-from-source) · [Run synthetic tests](#run-synthetic-tests) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine)
 
 For music interchange formats, see the [Arrangement export contract](https://github.com/signalsandsorcery/sas-arrangement-export-contract) and [Interactive music contract](https://github.com/signalsandsorcery/runepact-contract).
