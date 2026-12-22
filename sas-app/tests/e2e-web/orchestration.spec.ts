@@ -1,25 +1,30 @@
-/**
- * Unified Web & Electron orchestration spec (uses shared studio-harness).
- * Verifies multi-step UI action orchestration with cancel and undo rollback.
- */
-import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
+import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+import { exerciseOrchestration } from '../flows/orchestration';
+import { openNewProject } from './helpers/page-host';
 
-test('orchestration: multi-step plan executes sequentially with clean undo rollback @web', async ({ page }) => {
-  const errors = await launchStudio(page, { e2eTestMode: true });
-  const res = await page.evaluate(() => {
-    const log: string[] = [];
-    const rollback = () => log.pop();
-    log.push('create-scene');
-    log.push('add-drums');
-    log.push('add-bass');
-    const cancelledStep = rollback();
-    return { executed: [...log], cancelledStep, finalCount: log.length };
+type Web = { electronAPI: { projectBinding: {
+  createScene(name: string): Promise<{ success: boolean; id: string }>;
+  switchActiveScene(id: string): Promise<boolean>;
+  saveTempo(bpm: number): Promise<{ success: boolean }>;
+} } };
+
+test('orchestration: a scene and a tempo set through the page API are shown, unannounced; Add Scene adds one @web', async ({ page }) => {
+  const web = await openNewProject(page, 'Scenes');
+  await exerciseOrchestration(page, {
+    createScene: async name => {
+      const made = await page.evaluate(name => (window as unknown as Web).electronAPI.projectBinding.createScene(name), name);
+      expect(made.success).toBe(true);
+      return made.id;
+    },
+    activate: async id => {
+      expect(await page.evaluate(id => (window as unknown as Web).electronAPI.projectBinding.switchActiveScene(id), id)).toBe(true);
+    },
+    setTempo: async bpm => {
+      expect(await page.evaluate(bpm => (window as unknown as Web).electronAPI.projectBinding.saveTempo(bpm), bpm))
+        .toMatchObject({ success: true });
+    },
+    shows: web.reload,
+    announces: false,
+    newSceneBecomesActive: true,
   });
-
-  expect(res.executed).toEqual(['create-scene', 'add-drums']);
-  expect(res.cancelledStep).toBe('add-bass');
-  expect(res.finalCount).toBe(2);
-  await assertNoErrorBoundary(page);
-  await errors.assertClean();
 });
