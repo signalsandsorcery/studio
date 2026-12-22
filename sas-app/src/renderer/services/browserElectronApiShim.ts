@@ -878,6 +878,10 @@ function createBrowserElectronAPI() {
     let before: string | null = null;
     return commit(() => {
       id = currentId();
+      // A project is never edited without a stored scene. What the page shows for a project that has none is a
+      // default scene that exists on screen only, and an edit of it would be refused as a scene the project does
+      // not have. It is stored here, under the write fence of a tab that is still current; a read never stores.
+      ensureDefaultBrowserScene(id, audioEngine.getState().bpm, true);
       if (scope !== 'tracks') before = storedProject(id);
       return apply();
     }).then((result) => {
