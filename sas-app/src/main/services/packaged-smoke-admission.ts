@@ -39,16 +39,18 @@ export function syntheticSmokeAdmission(c: SmokeContract, current: () => Synthet
     const text = JSON.stringify(value);
     requireThat(typeof text === 'string' && Buffer.byteLength(text) <= 65536);
   };
+  const emptyScene = (s: unknown): void => {
+    requireThat(record(s)); keys(s, ['id', 'name', 'lengthBars', 'meter', 'levelDb', 'muted', 'buses', 'tracks', 'key', 'chords']);
+    requireThat(typeof s.id === 'string' && /^[a-f0-9-]{36}$/.test(s.id) && ['Scene 1', 'Synthetic Verse'].includes(String(s.name)) && s.lengthBars === 4);
+    requireThat(Array.isArray(s.tracks) && s.tracks.length === 0 && Array.isArray(s.buses) && s.buses.length === 0);
+  };
   const command = (name: unknown, p: unknown): void => {
     requireThat(typeof name === 'string' && record(p)); bounded(p); document();
     switch (name) {
       case 'scene.insert': {
         keys(p, ['deckId', 'index', 'clips', 'scene']);
-        requireThat(p.deckId === 'loop-a' && Number.isSafeInteger(p.index) && Array.isArray(p.clips) && p.clips.length === 0 && record(p.scene));
-        const s = p.scene; keys(s, ['id', 'name', 'lengthBars', 'meter', 'levelDb', 'muted', 'buses', 'tracks', 'key', 'chords']);
-        requireThat(typeof s.id === 'string' && /^[a-f0-9-]{36}$/.test(s.id) && ['Scene 1', 'Synthetic Verse'].includes(String(s.name)) && s.lengthBars === 4);
-        requireThat(Array.isArray(s.tracks) && s.tracks.length === 0 && Array.isArray(s.buses) && s.buses.length === 0);
-        return;
+        requireThat(p.deckId === 'loop-a' && Number.isSafeInteger(p.index) && Array.isArray(p.clips) && p.clips.length === 0);
+        emptyScene(p.scene); return;
       }
       case 'project.setTempo': keys(p, ['bpm']); requireThat(p.bpm === 96); return;
       case 'scene.setKey': keys(p, ['sceneId', 'key']); scene(p.sceneId); requireThat(record(p.key) && p.key.tonic === 'A' && p.key.mode === 'minor'); return;
@@ -85,7 +87,8 @@ export function syntheticSmokeAdmission(c: SmokeContract, current: () => Synthet
       bounded(p);
       if (['system.ping', 'system.version', 'system.methods', 'transport.stop'].includes(method)) { empty(p); return; }
       if (method === 'project.new') {
-        keys(p, ['name', 'path']); requireThat(typeof p.name === 'string' && names.has(p.name) && packages.size < 2);
+        keys(p, ['name', 'path', 'scene']); requireThat(typeof p.name === 'string' && names.has(p.name) && packages.size < 2);
+        if (p.scene !== undefined) emptyScene(p.scene);
         packages.add(packagePath(p.path, true)); return;
       }
       if (method === 'project.open') { keys(p, ['path']); packagePath(p.path); return; }

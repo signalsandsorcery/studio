@@ -31,6 +31,15 @@ test.each(['plugin.scan', 'plugin.load', 'audio.startRecording', 'render.start',
   fs.mkdirSync(project, { mode: 0o700 }); setCurrent();
   expect(() => a.assertRpc(method, {})).toThrow('ADMISSION_REFUSED');
 });
+test('a new project may carry one empty first scene, and nothing else', () => {
+  const { admission: a, project } = context();
+  const name = `Release-${f.contract.nonce.slice(0, 12)}`;
+  const scene = { id: '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b', name: 'Scene 1', lengthBars: 4, meter: { num: 4, den: 4 }, levelDb: 0, muted: false, buses: [], tracks: [] };
+  for (const bad of [{ ...scene, tracks: [{}] }, { ...scene, buses: [{}] }, { ...scene, data: {} }, { ...scene, name: 'Other' }, null, []]) {
+    expect(() => a.assertRpc('project.new', { name, path: project, scene: bad })).toThrow('ADMISSION_REFUSED');
+  }
+  a.assertRpc('project.new', { name, path: project, scene });
+});
 test('refuses unowned scene, package escape, symbolic package and unsupported nested intent', () => {
   const { admission: a, project, setCurrent } = context();
   expect(() => a.assertRpc('project.new', { name: 'Release', path: '/private/tmp/foreign.sasproject' })).toThrow();

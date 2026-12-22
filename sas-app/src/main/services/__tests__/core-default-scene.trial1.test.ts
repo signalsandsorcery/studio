@@ -14,6 +14,7 @@ import {
   DEFAULT_CORE_SCENE_NAME,
   defaultSceneInsert,
   defaultSceneProgression,
+  newProjectScene,
   seedCoreDefaultScene,
   type SeedDefaultSceneDeps,
 } from '../core-default-scene';
@@ -251,4 +252,11 @@ describe('seedCoreDefaultScene', () => {
     });
     expect(await seedCoreDefaultScene(dd)).toEqual({ seeded: false, reason: 'lane broken' });
   });
+});
+
+it('#683: project.new gets the same scene the seed inserts, with its chords', () => {
+  const random = (): number => 0.5;
+  const inserted = defaultSceneInsert(SCENE_ID, { num: 4, den: 4 }, defaultSceneProgression(random)).intent.params.scene;
+  expect(newProjectScene(SCENE_ID, random)).toEqual(inserted);
+  expect(newProjectScene(SCENE_ID, random)).toMatchObject({ id: SCENE_ID, name: 'Scene 1', tracks: [], buses: [], chords: { segments: expect.any(Array) } });
 });
