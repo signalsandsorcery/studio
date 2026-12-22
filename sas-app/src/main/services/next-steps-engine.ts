@@ -557,26 +557,20 @@ const REGISTRY: Partial<Record<string, SuggestFn>> = {
     ];
   },
 
-  sas_apply_plan: (f) => {
-    const apply = f.apply as { checkpoint?: string } | undefined;
-    const steps: NextStep[] = [
-      {
-        description: 'Preview the result',
-        cli: 'sas preview <sceneId>',
-        mcp: { tool: 'sas_render_preview', args: {} },
-        priority: 'primary',
-      },
-    ];
-    if (apply?.checkpoint) {
-      steps.push({
-        description: `Undo this apply (restore '${apply.checkpoint}')`,
-        cli: `sas history undo ${apply.checkpoint}`,
-        mcp: { tool: 'sas_history_undo', args: { name: apply.checkpoint } },
-        priority: 'secondary',
-      });
-    }
-    return steps;
-  },
+  sas_apply_plan: () => [
+    {
+      description: 'Preview the result',
+      cli: 'sas preview <sceneId>',
+      mcp: { tool: 'sas_render_preview', args: {} },
+      priority: 'primary',
+    },
+    {
+      description: 'Undo this apply (the whole plan is one undo step)',
+      cli: 'sas undo',
+      mcp: { tool: 'user_undo', args: {} },
+      priority: 'secondary',
+    },
+  ],
 
   sas_render_preview: (f) => {
     const sceneId = f.sceneId as string | undefined;
@@ -589,24 +583,6 @@ const REGISTRY: Partial<Record<string, SuggestFn>> = {
       },
     ];
   },
-
-  sas_history_checkpoint: () => [
-    {
-      description: 'Apply your next plan with this checkpoint as the rollback point',
-      cli: 'sas apply <plan-file>',
-      mcp: { tool: 'sas_apply_plan', args: {} },
-      priority: 'primary',
-    },
-  ],
-
-  sas_history_undo: () => [
-    {
-      description: 'Inspect the project to see the restored state',
-      cli: 'sas inspect project',
-      mcp: { tool: 'sas_inspect_project', args: {} },
-      priority: 'primary',
-    },
-  ],
 
   sas_inspect_project: () => [
     {

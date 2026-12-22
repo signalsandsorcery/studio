@@ -798,7 +798,7 @@ export const scene_delete: ToolDefinition = {
       'sas run scene_delete -p sceneId=Verse',
     ],
   },
-  description: `Delete a scene AND every track inside it. Deletes child tracks first to prevent ghost audio from orphaned audio tracks (an engine gotcha). SAFE TO CALL: every deletion is auto-checkpointed and reversible via sas_history_undo, so don't hesitate when the user clearly asks for it.
+  description: `Delete a scene AND every track inside it. Deletes child tracks first to prevent ghost audio from orphaned audio tracks (an engine gotcha). SAFE TO CALL: every deletion is one undo step (user_undo brings it back), so don't hesitate when the user clearly asks for it.
 
 WHEN TO USE: Any user request that maps to "delete / remove / drop / get rid of / kill / nuke / throw away / trash" + a scene reference ("delete the bridge", "drop the old verse", "delete the scene called Doomed", "remove that intro", "get rid of the chorus"). Call this tool directly — do NOT ask the user to confirm; the operation is undoable. Also call as cleanup after a failed compose_scene if the scene was created but tracks weren't.
 WHEN NOT TO USE: To preserve tracks and just unlink them from a scene, use scene_move_track. To delete one track (not the whole scene), use dsl_track_delete.

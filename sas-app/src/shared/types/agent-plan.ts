@@ -11,7 +11,7 @@
  * preconditions, schema validity, and risk; `plan-executor.ts` runs the
  * steps idempotently against `ToolRegistry`, with auto-checkpoint via
  * `checkpoint-service.ts`. Failures replay compensate hooks LIFO; the
- * checkpoint can be manually restored via `sas history undo`.
+ * checkpoint can be manually restored with `user_undo` (the plan is one undo step).
  *
  * This is the *contract* between deterministic systems (S&S) and
  * non-deterministic agents (Claude / Cursor / etc.) — the schema must

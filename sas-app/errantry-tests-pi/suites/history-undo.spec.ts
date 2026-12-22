@@ -1,7 +1,7 @@
 /**
  * history-undo — agent mutates, then undoes.
  *
- * Tests whether the history surface (sas_history_*, sas_history_undo) is
+ * Tests whether the history surface (sas_history_list, user_undo) is
  * discoverable from natural-language asks. PI must (a) make a mutation,
  * (b) discover undo exists, (c) apply it, (d) verify the previous state
  * is restored.

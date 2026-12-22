@@ -231,7 +231,7 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     text: 'Named restore points (checkpoints) are not available yet. Undo and Redo keep one history that survives reopening a project.',
     decision: 'D-679',
     inApp: true,
-    tools: ['sas_history_checkpoint', 'sas_history_undo', 'sas_history_prune', 'sas_history_delete'],
+    tools: [],
   },
   {
     id: 'project-file-export',

@@ -704,14 +704,20 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     return [];
   }
 
-  async getRandomPreset(_category: string): Promise<PluginPresetData | null> {
-    // TODO: Wire to Surge XT preset scanning to return actual preset state data
-    return null;
+  async getRandomPreset(category: string): Promise<PluginPresetData | null> {
+    const [{ randomPreset }, { enginePresetService }] = await Promise.all([
+      import('../plugin-preset-lookup'),
+      import('../../../music-engine/services/engine-preset-service'),
+    ]);
+    return randomPreset(enginePresetService, category);
   }
 
-  async getPresetByName(_category: string, _name: string): Promise<PluginPresetData | null> {
-    // TODO: Wire to Surge XT preset scanning to return actual preset state data
-    return null;
+  async getPresetByName(category: string, name: string): Promise<PluginPresetData | null> {
+    const [{ presetByName }, { enginePresetService }] = await Promise.all([
+      import('../plugin-preset-lookup'),
+      import('../../../music-engine/services/engine-preset-service'),
+    ]);
+    return presetByName(enginePresetService, category, name);
   }
 
   async classifyPresetCategory(description: string): Promise<string> {

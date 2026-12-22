@@ -70,9 +70,6 @@ const noNote = (family: CoreUnsupportedFamily, note: string): CoreToolClass => (
 /** P4a (S-871, D-682 "Refuse, point elsewhere"): the music DB is not the truth of a new-engine project. */
 export const CORE_DB_QUERY_NOTE =
   'the music database holds no project truth for projects made with the new engine; read the project with project_document_read, the sas_inspect_* tools or project_intent_log instead';
-/** P4a (S-871, D-679 "Undo only for now"): one undo history, no named checkpoints yet. */
-export const CORE_HISTORY_CHECKPOINT_NOTE =
-  'projects made with the new engine have one undo history: use user_undo / user_redo (sas_history_list shows the steps); named checkpoints are not available yet';
 /** S-871 P12 (D-673): the routing setup tools refused on core projects (the preview list's output-routing item). */
 export const CORE_ROUTING_SETUP_NOTE =
   'this preview plays on outputs 1-2 of one output device; other output pairs, the stored routing setup and the buffer size cannot be changed yet';
@@ -697,18 +694,20 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   // P4a (S-871): sas_history_list / sas_inspect_history are routed (intent.history, CORE_ROUTED_TOOLS); project_delete
   // is lifecycle (D-681: a core project leaves the library list only). The rest refuse with a pointer (D-679, D-682).
   ...each(['db_query', 'db_describe_schema'], noNote('legacy-db', CORE_DB_QUERY_NOTE)),
-  ...each(['sas_history_checkpoint', 'sas_history_undo', 'sas_history_prune', 'sas_history_delete'], noNote('legacy-db', CORE_HISTORY_CHECKPOINT_NOTE)),
   ...each(['sas_reconcile_scan', 'sas_reconcile_surface'], noNote('legacy-db', CORE_RECONCILE_NOTE)),
   // S-871 P4b: project_verify_backup is `machine` (above) and project_dependencies is routed (CORE_ROUTED_TOOLS);
   // #233 item 10 follow-up: project_export is routed too (the core's project.export).
 ];
+
+const CHECKPOINT_TOOLS_RETIRED =
+  'named checkpoints are not available; a project has one undo history: user_undo and user_redo step it, sas_history_list shows it';
 
 /**
  * D-674 (Steve: "performance-stack tools and Deck B are formally retired: remove tools + code with this recorded
  * decision (supersedes D-503 'Deck B: no work')"): the agent tools removed with Deck B (the performance deck) and the
  * performance stack. None is registered and none is classified above; the guard
  * (`src/main/__tests__/tool-core-classification.test.ts`) fails if one comes back. A name here is not a tool: an
- * agent calling it gets the registry's unknown-tool answer. The deck tools that remain refuse `loop-b` with
+ * agent calling it gets TOOL_RETIRED with the reason given here (`retiredToolReason`). The deck tools that remain refuse `loop-b` with
  * `DECK_B_RETIRED` (lib/deck-b-retired.ts). D-686 (Steve: "Retire both (Recommended)") retired the MatterGraph spike's
  * three tools the same way.
  */
@@ -727,11 +726,22 @@ export const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   mattergraph_list_skins: 'D-686: MatterGraph (the dormant modal sound engine spike) is retired; this listed its SoundSkins',
   mattergraph_save_skin: 'D-686: MatterGraph (the dormant modal sound engine spike) is retired; this saved one of its SoundSkins',
   // S-591C (part C): the legacy arranger cloud sync tools, removed with the sync service
-  arrangement_sync_status: 'S-591C: the legacy arranger cloud sync is removed (it failed with LEGACY_DB_RETIRED); Arranger cloud is not available in this preview (D-685), its return on the new engine is sas-app-mgmt #595',
-  arrangement_sync: 'S-591C: the legacy arranger cloud sync is removed (it failed with LEGACY_DB_RETIRED); Arranger cloud is not available in this preview (D-685), its return on the new engine is sas-app-mgmt #595',
-  arrangement_import_proposal: 'S-591C: the legacy arranger cloud sync is removed (it failed with LEGACY_DB_RETIRED); Arranger cloud is not available in this preview (D-685), its return on the new engine is sas-app-mgmt #595',
-  arrangement_share: 'S-591C: the legacy arranger cloud sync is removed (it failed with LEGACY_DB_RETIRED); Arranger cloud is not available in this preview (D-685), its return on the new engine is sas-app-mgmt #595',
+  arrangement_sync_status: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
+  arrangement_sync: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
+  arrangement_import_proposal: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
+  arrangement_share: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
+  // Named checkpoints: a project has one undo history, and named restore points may come later
+  sas_history_checkpoint: CHECKPOINT_TOOLS_RETIRED,
+  sas_history_undo: CHECKPOINT_TOOLS_RETIRED,
+  sas_history_prune: CHECKPOINT_TOOLS_RETIRED,
+  sas_history_delete: CHECKPOINT_TOOLS_RETIRED,
 };
+
+/** Why a tool was retired, in words for an agent: the reason above without its decision number. */
+export function retiredToolReason(name: string): string | undefined {
+  if (!Object.prototype.hasOwnProperty.call(RETIRED_TOOLS, name)) return undefined;
+  return RETIRED_TOOLS[name].replace(/^[A-Z]-\w+: /, '');
+}
 
 /** The ledger (name → class). Built once; a duplicate name throws at load (the guard test loads it). */
 export const TOOL_CORE_CLASSIFICATION: ReadonlyMap<string, CoreToolClass> = ((): Map<string, CoreToolClass> => {
