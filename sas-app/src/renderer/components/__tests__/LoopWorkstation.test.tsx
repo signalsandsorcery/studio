@@ -327,7 +327,7 @@ describe('LoopWorkstation Connection Guards', () => {
         mockTriggerConnectionFlash.mockClear();
 
         fireEvent.click(play);
-        expect(warning.mock.calls.filter(([title]) => title === 'Cannot play yet')).toEqual([]);
+        expect(warning.mock.calls.filter((call: unknown[]) => call[0] === 'Cannot play yet')).toEqual([]);
         expect(mockTriggerConnectionFlash).not.toHaveBeenCalled();
 
         // Play needs the engine: while it is starting the press is refused, with the engine's reason.
