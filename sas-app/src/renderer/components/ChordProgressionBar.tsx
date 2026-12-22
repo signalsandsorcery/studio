@@ -255,10 +255,16 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   }, [previewSegments, getPreviewPlayer, tempo, timeSignature]);
 
   // Stop playback if chords/tempo/meter change mid-preview — the running
-  // schedule would no longer match what the user sees.
+  // schedule would no longer match what the user sees. Compared by what the segments say, not by which array holds
+  // them: a re-read of the project (500 ms after every edit) hands over an equal progression in a new array, and
+  // that must not stop a preview started just after the contract was written.
+  const previewContent = useMemo(
+    (): string => previewSegments.map(({ symbol, startQn, endQn }) => `${symbol}@${startQn}-${endQn}`).join('|'),
+    [previewSegments]
+  );
   useEffect(() => {
     previewPlayerRef.current?.stop();
-  }, [previewSegments, tempo, timeSignature]);
+  }, [previewContent, tempo, timeSignature]);
 
   const isPreviewPlaying = playingBarIndex !== null;
 
