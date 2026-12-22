@@ -57,7 +57,8 @@ export async function exerciseSceneCopy(page: Page) {
   const notes = await pitches(page, before.tracks.map(t => t.id));
   expect(notes.flat().sort()).toEqual([60, 61, 62]);
 
-  await expect(page.getByText('All Systems Connected').first()).toBeVisible();
+  // No wait for the status pill: copying a scene needs no synth or presets, and a host without them
+  // (a test runner with no plugins) never shows "All Systems Connected". The click waits for its button.
   const scenes = page.getByTestId('accordion-header-scenes');
   if (await scenes.getAttribute('aria-expanded') === 'false') await scenes.click();
   await page.getByTitle(/^Duplicate /).filter({ visible: true }).first().dblclick();
