@@ -2060,6 +2060,7 @@ function createBrowserElectronAPI() {
         const res = persistSceneTimeSignature(pid, sceneId, timeSignature);
         if (res.success && res.state) {
           recordBrowserUndo('Change time signature', pid, beforeSnap, res.state);
+          if (res.state.activeSceneId === sceneId) audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
         return res;
       },

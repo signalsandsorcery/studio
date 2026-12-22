@@ -5,6 +5,7 @@ interface Control {
   rpc_input(size: number): number;
   rpc_dispatch(): number;
   rpc_length(): number;
+  transport_position(rate: number, bpm: number, beat: number, elapsed: number): number;
 }
 
 let control: Control | undefined;
@@ -14,7 +15,7 @@ let serial = 0;
 
 export function grimoireModule() {
   return modulePromise ??= WebAssembly.compileStreaming(
-    fetch('/studio/sampler/grimoire_web_sampler.wasm?v=2')
+    fetch('/studio/sampler/grimoire_web_sampler.wasm?v=3')
   ).catch(error => { modulePromise = undefined; throw error; });
 }
 
@@ -26,14 +27,25 @@ export async function initGrimoire() {
   if (control) return;
   const module = await grimoireModule();
   const api = new WebAssembly.Instance(module).exports as unknown as Control;
-  if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length) throw Error('Incompatible Grimoire module');
+  if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length || !api.transport_position) throw Error('Incompatible Grimoire module');
   control = api;
+}
+
+export interface RenderAnchor {
+  frame: number;
+  beat: number;
+  bpm: number;
+}
+
+export function beatAt(anchor: RenderAnchor, rate: number, frame: number) {
+  if (!control) throw Error('Transport unavailable');
+  return control.transport_position(rate, anchor.bpm, anchor.beat, Math.max(0, frame - anchor.frame));
 }
 
 export interface SceneSnapshot {
   projectId: string;
   activeSceneId: string | null;
-  scenes: Record<string, unknown>;
+  scenes: Record<string, { timeSignature?: string; bars?: number }>;
 }
 
 // Only send opaque IDs. No audio, project content or filesystem paths cross the RPC boundary.

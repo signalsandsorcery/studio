@@ -1,5 +1,6 @@
 // Browser-mode Web Audio API engine for S-1108 Phase 2.
-// Provides AudioContext lifecycle, lookahead BPM/time-sig transport clock,
+// The production WASM build schedules complete clips on the audio render clock.
+// The standalone build without Grimoire retains the original Web Audio preview path.
 // synthesized drum one-shot voices (kick/snare/hat), stereo L/R RMS & peak metering,
 // per-track volume/pan/mute/solo controls, and clean master mute/stop silence.
 
@@ -13,7 +14,8 @@ import {
   writeMetronomePreference,
 } from './browserMetronome';
 import { playWebSynthNote } from './browserPolySynth';
-import { grimoireReady, initGrimoire, launchGrimoireScene, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
+import { tryParseTimeSignature } from '../../shared/utils/time-signature';
+import { beatAt, type RenderAnchor, grimoireReady, initGrimoire, launchGrimoireScene, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
 import { BrowserSamplers } from './browserGrimoireSampler';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
@@ -55,6 +57,7 @@ export interface TrackControlState {
   pluginId?: string;
   presetId?: string;
   midiNotes?: NormalizedMidiNote[];
+  loopBeats?: number;
 }
 
 type ActiveAudioSource = {
@@ -325,6 +328,17 @@ export class BrowserAudioEngine {
     return ctx.state;
   }
 
+  private anchor?: RenderAnchor;
+  private previousAnchor?: RenderAnchor;
+  private clickStep = 1;
+
+  private position() {
+    if (!this.anchor || !this.ctx || !this.playing) return this.positionBeats;
+    const frame = Math.round(this.ctx.currentTime * this.ctx.sampleRate);
+    const anchor = frame < this.anchor.frame && this.previousAnchor ? this.previousAnchor : this.anchor;
+    return beatAt(anchor, this.ctx.sampleRate, frame);
+  }
+
   public getState() {
     return {
       ready: true,
@@ -333,7 +347,7 @@ export class BrowserAudioEngine {
       muted: this.muted,
       bpm: this.bpm,
       beatsPerBar: this.beatsPerBar,
-      positionBeats: this.positionBeats,
+      positionBeats: this.position(),
     };
   }
 
@@ -343,7 +357,7 @@ export class BrowserAudioEngine {
   }
 
   private emitState(): void {
-    const snap = { playing: this.playing, bpm: this.bpm, positionBeats: this.positionBeats };
+    const snap = { playing: this.playing, bpm: this.bpm, positionBeats: this.position() };
     for (const cb of this.stateListeners) {
       try {
         cb(snap);
@@ -397,8 +411,15 @@ export class BrowserAudioEngine {
     if (this.currentScene) {
       const snapshot = this.currentScene();
       const key = JSON.stringify([snapshot.projectId, snapshot.activeSceneId]);
+      if (usesGrimoire()) {
+        const scene = snapshot.activeSceneId ? snapshot.scenes[snapshot.activeSceneId] : undefined;
+        const meter = tryParseTimeSignature(scene?.timeSignature);
+        this.beatsPerBar = meter?.quarterNotesPerBar ?? 4;
+        this.clickStep = meter?.qnPerSlot ?? 1;
+      }
       if (key !== this.sceneKey) {
         this.sceneKey = key;
+        this.previousAnchor = this.anchor = undefined;
         this.scenePending = this.playing;
         this.stopActiveSources();
         this.samplers.reset();
@@ -417,11 +438,19 @@ export class BrowserAudioEngine {
     for (const t of tracks) {
       if (!t || typeof t.id !== 'string' || !t.id) continue;
       let midiNotes: NormalizedMidiNote[] = [];
+      let loopBeats = 0;
       if (Array.isArray(t.midiNotes)) {
         midiNotes = normalizeMidiNotes(t.midiNotes);
       } else if (this.pluginStateStore?.get && typeof t.pluginId === 'string' && t.pluginId) {
         const saved = this.pluginStateStore.get(t.pluginId, `track:${t.id}:midi`, t.sceneId);
         midiNotes = normalizeMidiNotes(saved);
+        // SDK clip bounds are in seconds at the original tempo. Preserve
+        // trailing rests when playback tempo changes. Legacy clips omit bounds.
+        const clip = saved as {startTime?: number; endTime?: number; tempo?: number} | null;
+        if (clip?.endTime && clip.tempo) {
+          const span = (clip.endTime - (clip.startTime ?? 0)) * clip.tempo / 60;
+          if (Number.isFinite(span) && span > 0 && midiNotes.every(n => n.startBeat < span)) loopBeats = span;
+        }
       }
       this.tracks.set(t.id, {
         volume: typeof t.volume === 'number' && Number.isFinite(t.volume) ? Math.min(2, Math.max(0, t.volume)) : 0.8,
@@ -431,26 +460,49 @@ export class BrowserAudioEngine {
         ...(typeof t.role === 'string' && t.role ? { role: t.role } : {}),
         ...(typeof t.pluginId === 'string' && t.pluginId ? { pluginId: t.pluginId } : {}),
         ...(t.meta && typeof t.meta.presetId === 'string' && t.meta.presetId ? { presetId: t.meta.presetId } : {}),
-        ...(midiNotes.length > 0 ? { midiNotes } : {}),
+        ...(midiNotes.length > 0 ? { midiNotes, loopBeats } : {}),
       });
     }
     this.samplers.prune(this.ctx, this.tracks);
+    this.syncRevision++;
     if (this.playing && this.ctx) {
-      const version = this.transportVersion;
-      const revision = ++this.syncRevision;
-      void this.syncSamplers(this.ctx).then(() => {
-        if (this.scenePending && revision === this.syncRevision && this.playing && this.ctx) {
-          this.nextStepTime = this.ctx.currentTime + 0.02;
-          this.scenePending = false;
-        }
-      }).catch(() => {
-        if (revision === this.syncRevision && version === this.transportVersion) this.stop();
-      });
+      if (usesGrimoire()) this.refreshTransport();
+      else if (this.scenePending) {
+        this.nextStepTime = this.ctx.currentTime + 0.02;
+        this.scenePending = false;
+      }
     }
   }
 
-  private syncSamplers(ctx: AudioContext) {
-    return this.samplers.sync(ctx, this.tracks, id => this.trackOutput(id, this.voiceBus ?? this.masterGain));
+  private refreshTransport() {
+    const revision = ++this.syncRevision;
+    if (!this.playing || !this.ctx || !usesGrimoire()) return;
+    void this.arm(this.ctx, revision).catch(() => {
+      if (revision === this.syncRevision) this.stop();
+    });
+  }
+
+  private async arm(ctx: AudioContext, revision: number) {
+    const launch = await this.samplers.prepare(ctx, this.tracks, id => {
+      const bus = this.voiceBus ?? this.masterGain;
+      return id ? this.trackOutput(id, bus) : bus;
+    }, this.bpm, this.beatsPerBar, this.clickStep, this.metronomeEnabled, () => this.stop());
+    if (revision !== this.syncRevision || !launch) return;
+    // Only control changes cross the main thread. Align the common activation
+    // to a future worklet block. Rust places the notes within each block.
+    const now = Math.round(ctx.currentTime * ctx.sampleRate);
+    // Rapid tempo edits replace the pending transition at the same boundary.
+    // Until then the playhead still follows the previous tempo.
+    const pending = this.anchor && this.anchor.frame > now ? this.anchor : undefined;
+    const frame = pending?.frame ?? Math.ceil((now + 0.03 * ctx.sampleRate) / 128) * 128;
+    const beat = this.anchor ? beatAt(this.anchor, ctx.sampleRate, frame) : this.positionBeats;
+    const tempoOnly = !!this.anchor && this.anchor.bpm !== this.bpm;
+    launch(frame, beat, tempoOnly);
+    if (!this.anchor || tempoOnly) {
+      if (!pending) this.previousAnchor = this.anchor;
+      this.anchor = {frame, beat, bpm: this.bpm};
+    }
+    this.scenePending = false;
   }
 
   public async play(): Promise<{ success: boolean; state: string }> {
@@ -462,14 +514,20 @@ export class BrowserAudioEngine {
       try { await initGrimoire(); }
       catch { return { success: false, state: 'engine-unavailable' }; }
     }
-    if (this.pluginStateStore) {
-      this.syncTracks(this.pluginStateStore.listAllTracks());
-    }
+    if (version !== this.transportVersion) return { success: false, state: 'cancelled' };
+    if (this.pluginStateStore) this.syncTracks(this.pluginStateStore.listAllTracks());
     if (this.playing) return { success: true, state: ctx.state };
-    try {
-      await this.syncSamplers(ctx);
-    } catch {
-      return { success: false, state: 'sample-unavailable' };
+    if (usesGrimoire()) {
+      try {
+        while (version === this.transportVersion) {
+          const revision = ++this.syncRevision;
+          await this.arm(ctx, revision);
+          if (revision === this.syncRevision) break;
+        }
+      } catch {
+        if (version === this.transportVersion) this.stop();
+        return { success: false, state: 'transport-unavailable' };
+      }
     }
     if (version !== this.transportVersion) return { success: false, state: 'cancelled' };
     if (this.timerId !== null) {
@@ -479,15 +537,23 @@ export class BrowserAudioEngine {
     this.scenePending = false;
     this.playing = true;
     recordDiagnostic('deck_play');
-    this.nextStepTime = ctx.currentTime + 0.02;
-    this.scheduler();
-    this.timerId = setInterval(() => this.scheduler(), 25);
+    if (usesGrimoire()) {
+      // UI telemetry only. Throttling or suspending this timer cannot change audio.
+      this.timerId = setInterval(() => this.emitState(), 50);
+    } else {
+      this.nextStepTime = ctx.currentTime + 0.02;
+      this.scheduler();
+      this.timerId = setInterval(() => this.scheduler(), 25);
+    }
     this.emitState();
     return { success: true, state: ctx.state };
   }
 
   public pause(): { success: boolean } {
     this.transportVersion++;
+    this.syncRevision++;
+    this.positionBeats = this.position();
+    this.previousAnchor = this.anchor = undefined;
     this.samplers.reset();
     this.playing = false;
     if (this.timerId !== null) {
@@ -540,13 +606,16 @@ export class BrowserAudioEngine {
   }
 
   public seek(beats: number): { success: boolean; positionBeats: number } {
-    this.samplers.reset();
     if (Number.isFinite(beats) && beats >= 0) {
+      this.previousAnchor = this.anchor = undefined;
+      this.samplers.reset();
+      this.syncRevision++;
       this.positionBeats = beats;
       const totalSteps = Math.max(4, this.beatsPerBar * 4);
       this.currentStep = Math.floor(beats * 4) % totalSteps;
       if (this.playing && this.ctx) {
         this.nextStepTime = Math.max(0, this.ctx.currentTime) + 0.01;
+        this.refreshTransport();
       }
     }
     this.emitState();
@@ -555,7 +624,9 @@ export class BrowserAudioEngine {
 
   public setTempo(nextBpm: number): { success: boolean; bpm: number } {
     if (Number.isFinite(nextBpm) && nextBpm >= 20 && nextBpm <= 300) {
+      const changed = this.bpm !== nextBpm;
       this.bpm = nextBpm;
+      if (changed) this.refreshTransport();
       this.emitState();
     }
     return { success: true, bpm: this.bpm };
@@ -564,6 +635,8 @@ export class BrowserAudioEngine {
   public setTimeSignature(beatsPerBar: number): { success: boolean } {
     if (Number.isInteger(beatsPerBar) && beatsPerBar >= 1 && beatsPerBar <= 16) {
       this.beatsPerBar = beatsPerBar;
+      this.clickStep = 1;
+      this.refreshTransport();
       const totalSteps = Math.max(4, this.beatsPerBar * 4);
       this.currentStep = ((this.currentStep % totalSteps) + totalSteps) % totalSteps;
     }
@@ -610,12 +683,14 @@ export class BrowserAudioEngine {
   public setMetronomeEnabled(enabled: boolean): { success: boolean; enabled: boolean } {
     this.metronomeEnabled = Boolean(enabled);
     writeMetronomePreference(this.metronomeEnabled);
+    this.refreshTransport();
     return { success: true, enabled: this.metronomeEnabled };
   }
 
   public toggleMetronome(): { success: boolean; enabled: boolean; persisted: boolean } {
     const { enabled, persisted } = toggleMetronomeState(this.metronomeEnabled);
     this.metronomeEnabled = enabled;
+    this.refreshTransport();
     return { success: true, enabled, persisted };
   }
 
@@ -839,7 +914,6 @@ export class BrowserAudioEngine {
             // Electron's single-sample drum panel flattens all hits to middle C.
             // Preserve its MIDI and translate only for the Web drum synth.
             const pitch = n.pitch === 60 ? drumVoicePitch(tr.role) : n.pitch;
-            if (this.samplers.schedule(trackId, n.pitch, n.velocity, when + offsetSec, n.durationBeats * beatSec)) continue;
             const roleKey = this.drumPitchRoleKey(pitch);
             const sampleBuf = this.resolveSampleBuffer([
               `${trackId}:${n.pitch}`,
@@ -885,9 +959,6 @@ export class BrowserAudioEngine {
         if (n.startBeat >= beatInLoop && n.startBeat < stepEndBeat) {
           const offsetSec = (n.startBeat - beatInLoop) * beatSec;
           const durationSec = Math.max(0.05, n.durationBeats * beatSec);
-          if (this.samplers.schedule(tr.id, n.pitch, n.velocity, when + offsetSec, durationSec)) continue;
-          // A retired or loading Rust voice must never turn into an oscillator.
-          if (usesGrimoire() && this.tracks.get(tr.id)?.pluginId === '@signalsandsorcery/synth-generator') continue;
           const sampleBuf = this.resolveSampleBuffer([
             `${tr.id}:${n.pitch}`,
             tr.id,

@@ -1,6 +1,6 @@
 import { fetchWebSamplePackIndex, type WebSamplePackManifest, type SamplePackSlice } from '../../shared/audio/webSamplePackManifest';
 import { fetchAndCacheSamplePack } from './browserSamplePackCache';
-import type { TrackControlState } from './browserAudioEngine';
+import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine';
 
 import { grimoireModule, usesGrimoire } from './browserGrimoireControl';
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
@@ -64,7 +64,7 @@ function load(ctx: AudioContext) {
   if (!promise) {
     promise = Promise.all([
       grimoireModule(),
-      ctx.audioWorklet.addModule(base + 'worklet.js?v=2'),
+      ctx.audioWorklet.addModule(base + 'worklet.js?v=3'),
     ]).then(([module]) => module).catch(error => { modules.delete(ctx); throw error; });
     modules.set(ctx, promise);
   }
@@ -84,6 +84,45 @@ function bytesFor(pack: WebSamplePackManifest) {
 }
 
 type Voice = { node: AudioWorkletNode; gain: GainNode; pan: StereoPannerNode };
+const clickId = Symbol('metronome');
+type SlotKey = string | typeof clickId;
+type Plan = {
+  bpm: number;
+  barBeats: number;
+  loopBeats: number;
+  notes: NormalizedMidiNote[];
+};
+type Slot = {
+  id: string; ctx: AudioContext; ready: Promise<void>; voice?: Voice;
+  signature?: string;
+  output?: AudioNode | null;
+  cancel?: () => void;
+};
+
+function voiceId(t: TrackControlState) {
+  if (t.presetId?.startsWith(prefix)) return t.presetId;
+  if (t.pluginId?.includes('drum') || t.presetId?.startsWith('web-drum-kit')) {
+    // Older single-hit projects store a kit name and a role instead of a pack ID.
+    const role = (t.role ?? 'kick').toLowerCase();
+    const folder = /snare|clap/.test(role) ? 'snare' : /hat|cymbal/.test(role) ? 'hat'
+      : /tom/.test(role) ? 'tom-mid' : role;
+    const byRole = (name: string) => drums.filter(path => path.includes('/' + name + '/'));
+    let matches = byRole(role);
+    if (!matches.length && role !== folder) matches = byRole(folder);
+    // Match the default kick used for unrecognised legacy single-hit roles.
+    if (!matches.length) matches = byRole('kick');
+    const path = matches[t.presetId?.endsWith('-bright') ? 1 : 0] ?? matches[0];
+    return path ? presetForSample(path, 'drums') : undefined;
+  }
+  return (getWebSynthPresetById(t.presetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role)).id;
+}
+
+const clickPatch: WebSynthPreset = {
+  ...resolveDefaultWebSynthPreset('synth'), id: 'transport-click',
+  osc1Type: 'sine', osc2Type: 'sine', osc2Mix: 0, vibratoDepthCents: 0,
+  attack: 0.0003, decay: 0.021, sustain: 0.001, release: 0.003,
+  filterFreqHz: 8000, filterEnvAmountHz: 0, filterQ: 0.7, gain: 1,
+};
 function close(v: Voice) {
   v.node.port.postMessage({ type: 'dispose' });
   v.node.disconnect();
@@ -107,7 +146,11 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
       const timeout = setTimeout(() => reject(Error('Sampler startup timed out')), 5000);
       node.onprocessorerror = () => { clearTimeout(timeout); reject(Error('Sampler unavailable')); };
       node.port.onmessage = e => {
-        if (e.data?.type === 'ready') { clearTimeout(timeout); resolve(); }
+        if (e.data?.type === 'ready') {
+          clearTimeout(timeout);
+          if (e.data.transport === 1) resolve();
+          else reject(Error('Outdated Grimoire worklet'));
+        }
       };
     });
     return voice;
@@ -115,11 +158,6 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
     close(voice);
     throw error;
   }
-}
-
-function synthPatch(t: TrackControlState) {
-  if (!usesGrimoire() || t.pluginId !== '@signalsandsorcery/synth-generator') return;
-  return getWebSynthPresetById(t.presetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role);
 }
 
 export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
@@ -135,84 +173,151 @@ export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
   setTimeout(() => close(voice), (patch.release + 0.8) * 1000);
 }
 
-type Slot = { id: string; ctx: AudioContext; ready: Promise<void>; voice?: Voice };
-
 export class BrowserSamplers {
-  private slots = new Map<string, Slot>();
-  private serial = 0;
+  private slots = new Map<SlotKey, Slot>();
+  private revision = 0;
 
   reset() {
-    for (const slot of this.slots.values()) slot.voice?.node.port.postMessage({type:'reset'});
+    this.revision++;
+    for (const slot of this.slots.values()) {
+      slot.cancel?.();
+      slot.signature = undefined;
+      slot.voice?.node.port.postMessage({type:'reset'});
+    }
   }
 
   prune(ctx: AudioContext | null, tracks: Map<string, TrackControlState>) {
     for (const [key, slot] of this.slots) {
-      if (slot.ctx !== ctx || !tracks.has(key) ||
-          (synthPatch(tracks.get(key)!)?.id ?? tracks.get(key)?.presetId) !== slot.id) {
+      const track = key === clickId ? undefined : tracks.get(key);
+      if (slot.ctx !== ctx || (key !== clickId && (!track || voiceId(track) !== slot.id))) {
         this.slots.delete(key);
+        slot.cancel?.();
         if (slot.voice) close(slot.voice);
       }
     }
   }
 
-  async sync(ctx: AudioContext, tracks: Map<string, TrackControlState>, output: (track: string) => AudioNode | null) {
-    this.prune(ctx, tracks);
-    for (const t of tracks.values()) {
-      if (t.presetId?.startsWith(prefix) && !sounds.has(t.presetId)) throw Error('Web sample pack unavailable');
-    }
-    const pending = [];
-    for (const [key, t] of tracks) {
-      const synth = synthPatch(t);
-      const id = synth?.id ?? t.presetId;
-      if (!id || (!synth && !id.startsWith(prefix))) continue;
+  private async connect(key: SlotKey, id: string, ctx: AudioContext, bus: () => AudioNode | null) {
+    let slot = this.slots.get(key);
+    if (!slot) {
       const sound = sounds.get(id);
-      if (!sound && !synth) continue;
-      let slot = this.slots.get(key);
-      if (!slot) {
-        const next: Slot = { id, ctx, ready: Promise.resolve() };
-        this.slots.set(key, next);
-        next.ready = createVoice(ctx, sound, synth).then(voice => {
-          if (this.slots.get(key) !== next) close(voice);
-          else next.voice = voice;
-        }).catch(error => {
-          if (this.slots.get(key) === next) { this.slots.delete(key); throw error; }
-        });
-        slot = next;
-      }
-      const current = slot;
-      pending.push(current.ready.then(() => {
-        if (this.slots.get(key) !== current || !current.voice) return;
-        const bus = output(key);
-        const {pan} = current.voice;
-        pan.disconnect();
-        if (bus) pan.connect(bus);
-      }));
+      const patch = key === clickId ? clickPatch : getWebSynthPresetById(id);
+      if (!sound && !patch) throw Error('Web voice unavailable');
+      const next: Slot = { id, ctx, ready: Promise.resolve() };
+      this.slots.set(key, next);
+      next.ready = createVoice(ctx, sound, patch ?? undefined).then(voice => {
+        if (this.slots.get(key) !== next) close(voice);
+        else next.voice = voice;
+      }).catch(error => {
+        if (this.slots.get(key) === next) { this.slots.delete(key); throw error; }
+      });
+      slot = next;
     }
-    await Promise.all(pending);
+    await slot.ready;
+    if (this.slots.get(key) !== slot || !slot.voice) return;
+    const out = bus();
+    if (out !== slot.output) {
+      if (slot.output) slot.voice.pan.disconnect();
+      if (out) slot.voice.pan.connect(out);
+      slot.output = out;
+    }
+    return slot;
+  }
+
+  // Prepare whole clips first. All voices then receive one common future audio
+  // frame, so loading a sample or compiling a dense clip cannot delay its peers.
+  async prepare(ctx: AudioContext, tracks: Map<string, TrackControlState>,
+    output: (id?: string) => AudioNode | null, bpm: number, barBeats: number,
+    clickStep: number, metronome: boolean, onError: () => void) {
+    if (!usesGrimoire()) return;
+    const revision = ++this.revision;
+    const ready: {slot: Slot; signature: string}[] = [];
+    const stage = async (key: SlotKey, id: string | undefined, plan: Plan) => {
+      if (!id) throw Error('Track voice unavailable');
+      const slot = await this.connect(key, id, ctx, () => output(key === clickId ? undefined : key));
+      if (!slot?.voice || revision !== this.revision) return;
+      slot.cancel?.();
+      const signature = JSON.stringify(plan);
+      if (slot.signature === signature) return;
+      const node = slot.voice.node;
+      await new Promise<void>((resolve, reject) => {
+        const done = (error?: Error) => {
+          clearTimeout(timeout);
+          slot.cancel = undefined;
+          if (error) reject(error);
+          else resolve();
+        };
+        const timeout = setTimeout(() => done(Error('Clip preparation timed out')), 5000);
+        slot.cancel = () => done();
+        node.onprocessorerror = () => {
+          if (this.slots.get(key) !== slot) return;
+          this.slots.delete(key);
+          if (slot.voice) close(slot.voice);
+          done(Error('Render failure'));
+          onError();
+        };
+        node.port.onmessage = ({data}) => {
+          if (data.type === 'prepared' && data.revision === revision) {
+            done(data.ok ? undefined : Error('Invalid MIDI plan'));
+          } else if (data.type === 'transport-error') {
+            onError();
+          } else if (data.type === 'late') {
+            console.warn('Grimoire received a late transport command', data.frames);
+          }
+        };
+        node.port.postMessage({type:'plan', revision, ...plan});
+      });
+      ready.push({slot, signature});
+    };
+    const jobs = [];
+    for (const [key, track] of tracks) {
+      if (!track.midiNotes?.length) {
+        const slot = this.slots.get(key);
+        if (slot) {
+          slot.cancel?.();
+          slot.signature = undefined;
+          slot.voice?.node.port.postMessage({type:'reset'});
+        }
+        continue;
+      }
+      jobs.push(stage(key, voiceId(track), { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: track.midiNotes }));
+    }
+    if (metronome) {
+      const notes = Array.from({ length: Math.round(barBeats / clickStep) }, (_, i) => ({
+        pitch: i === 0 ? 86 : 79, velocity: i === 0 ? 1 : 0.63, startBeat: i * clickStep,
+        durationBeats: 0.025 * bpm / 60,
+      }));
+      jobs.push(stage(clickId, clickPatch.id, { bpm, barBeats, loopBeats: barBeats, notes }));
+    } else {
+      const click = this.slots.get(clickId);
+      if (click?.voice) {
+        click.cancel?.();
+        click.signature = undefined;
+        click.voice.node.port.postMessage({type:'reset'});
+      }
+    }
+    await Promise.all(jobs);
+    if (revision !== this.revision) return;
     this.mix(tracks);
+    return (frame: number, beat: number, tempoOnly: boolean) => {
+      if (revision !== this.revision) return;
+      for (const {slot, signature} of ready) {
+        slot.signature = signature;
+        slot.voice?.node.port.postMessage({type:'launch', revision, frame, beat, tempoOnly});
+      }
+    };
   }
 
   mix(tracks: Map<string, TrackControlState>) {
     if (!this.slots.size) return;
     const solo = Array.from(tracks.values()).some(t => t.solo);
     for (const [key, slot] of this.slots) {
-      if (!slot.voice) continue;
+      if (!slot.voice || key === clickId) continue;
       const t = tracks.get(key);
       const silent = !t || t.muted || (solo && !t.solo);
+      // Muting gates output. It must never rewind or discard a running clip.
       slot.voice.gain.gain.value = silent ? 0 : t.volume;
       slot.voice.pan.pan.value = t?.pan ?? 0;
-      if (silent) slot.voice.node.port.postMessage({type:'reset'});
     }
-  }
-
-  schedule(track: string, key: number, velocity: number, when: number, duration: number) {
-    const slot = this.slots.get(track);
-    if (!slot) return false;
-    const rate = slot.ctx.sampleRate;
-    const frame = Math.round(when * rate);
-    slot.voice?.node.port.postMessage({type:'notes', notes:[{
-      id: ++this.serial, key, velocity, frame, end: frame + Math.max(1,Math.round(duration * rate)),
-    }]});
-    return true;
   }
 }
