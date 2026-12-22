@@ -1,5 +1,6 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import { BrowserAudioEngine, playFailure } from '../browserAudioEngine';
+import { browserAudioEngineStatusOf } from '../browserConnectionStatus';
 
 /** The smallest context play() needs: it resumes, and the engine reads its clock. */
 function ctx(): AudioContext {
@@ -71,5 +72,60 @@ describe('the Web engine stopping itself reaches the deck', () => {
     expect(engine.getState().playing).toBe(false);
     expect(reasons).toEqual(['Playback stopped: Clip preparation timed out']);
     engine.stop();
+  });
+});
+
+describe('a context suspended or interrupted while a deck plays stops the deck and says why', () => {
+  /** A context whose state the test changes, with the engine's statechange listener kept. */
+  function changingContext(state: string) {
+    const listeners: Array<() => void> = [];
+    const c = ctx() as unknown as { state: string; addEventListener: (type: string, cb: () => void) => void };
+    c.state = state;
+    c.addEventListener = (type, cb) => {
+      if (type === 'statechange') listeners.push(cb);
+    };
+    return { c: c as unknown as AudioContext, become: (next: string) => { c.state = next; listeners.forEach((cb) => cb()); } };
+  }
+
+  function engineOn(c: AudioContext): BrowserAudioEngine {
+    const engine = new BrowserAudioEngine(() => c);
+    engine.bindSceneSnapshot(() => ({}) as never);
+    (engine as unknown as { arm: () => Promise<void> }).arm = async () => undefined;
+    (engine as unknown as { scheduler: () => void }).scheduler = () => undefined;
+    return engine;
+  }
+
+  it.each(['interrupted', 'suspended'])('%s mid-play: stopped, reported, and the status says not running', async (next) => {
+    const { c, become } = changingContext('running');
+    const engine = engineOn(c);
+    const reasons: string[] = [];
+    engine.onStoppedItself((r) => reasons.push(r));
+    expect((await engine.play()).success).toBe(true);
+    become(next);
+    expect(engine.getState().playing).toBe(false);
+    expect(reasons).toHaveLength(1);
+    expect(reasons[0]).toMatch(/^Playback stopped: .*Press Play to resume\.$/);
+    const status = browserAudioEngineStatusOf({
+      webAudio: true, contextState: next, wasmEngine: false, wasmReady: false, stoppedBySuspension: engine.stoppedBySuspension(),
+    });
+    expect(status).toMatchObject({ status: 'stopped', running: false, error: reasons[0] });
+    // A Play that succeeds clears it.
+    become('running');
+    expect((await engine.play()).success).toBe(true);
+    expect(engine.stoppedBySuspension()).toBeNull();
+    engine.stop();
+  });
+
+  it('a context suspended before the first gesture is not a stop: the engine stays running', () => {
+    const { c, become } = changingContext('suspended');
+    const engine = engineOn(c);
+    const reasons: string[] = [];
+    engine.onStoppedItself((r) => reasons.push(r));
+    engine.ensureContext();
+    become('suspended');
+    expect(reasons).toEqual([]);
+    expect(engine.stoppedBySuspension()).toBeNull();
+    expect(browserAudioEngineStatusOf({ webAudio: true, contextState: 'suspended', wasmEngine: false, wasmReady: false }).status)
+      .toBe('running');
   });
 });

@@ -226,6 +226,7 @@ export class BrowserAudioEngine {
       }
       if (!created) return null;
       this.ctx = created;
+      this.watchContextState(created);
       this.voiceBus = this.ctx.createGain();
       this.voiceBus.gain.value = 1;
       this.masterPan = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
@@ -311,6 +312,7 @@ export class BrowserAudioEngine {
 
   public reset(): void {
     this.stop();
+    this.suspendedWhilePlaying = null;
     this.samplers.prune(null, this.tracks);
     this.masterFxStore?.detachAudioContext();
     try {
@@ -374,6 +376,33 @@ export class BrowserAudioEngine {
   /** The AudioContext's state, or null before one is created (or after reset). */
   public contextState(): string | null {
     return this.ctx ? this.ctx.state : null;
+  }
+
+  private suspendedWhilePlaying: string | null = null;
+
+  /**
+   * Why the engine stopped: a context that was running became suspended or interrupted while a deck played (another
+   * app took the audio, a call, a locked screen). Null before that and again after a Play succeeds. A context that is
+   * suspended only because no gesture has come yet is not this: the engine is ready and starts on Play.
+   */
+  public stoppedBySuspension(): string | null {
+    return this.suspendedWhilePlaying;
+  }
+
+  private watchContextState(ctx: AudioContext): void {
+    const onChange = (): void => {
+      if (ctx !== this.ctx || !this.playing) return;
+      const state = ctx.state as string;
+      if (state !== 'suspended' && state !== 'interrupted') return;
+      const reason = state === 'interrupted'
+        ? 'Playback stopped: the system interrupted audio (a call, another app or a locked screen). Press Play to resume.'
+        : 'Playback stopped: the browser suspended audio. Press Play to resume.';
+      this.suspendedWhilePlaying = reason;
+      this.stop();
+      this.notifyStoppedItself(reason);
+    };
+    if (typeof ctx.addEventListener === 'function') ctx.addEventListener('statechange', onChange);
+    else (ctx as { onstatechange: (() => void) | null }).onstatechange = onChange;
   }
 
   public getState() {
@@ -617,6 +646,7 @@ export class BrowserAudioEngine {
     }
     this.scenePending = false;
     this.playing = true;
+    this.suspendedWhilePlaying = null;
     recordDiagnostic('deck_play');
     if (usesGrimoire()) {
       // UI telemetry only. Throttling or suspending this timer cannot change audio.

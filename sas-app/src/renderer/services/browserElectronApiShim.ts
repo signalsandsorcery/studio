@@ -768,6 +768,7 @@ function createBrowserElectronAPI() {
   setBrowserEngineProbe(() => ({
     webAudio: Boolean(window.AudioContext || (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext),
     contextState: audioEngine.contextState(),
+    stoppedBySuspension: audioEngine.stoppedBySuspension(),
     wasmEngine: usesGrimoire(),
     wasmReady: grimoireReady(),
   }));

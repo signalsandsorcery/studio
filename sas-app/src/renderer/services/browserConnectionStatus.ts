@@ -33,6 +33,8 @@ export interface BrowserEngineProbe {
   wasmEngine: boolean;
   /** The Grimoire WASM engine is loaded (meaningful only when `wasmEngine`). */
   wasmReady: boolean;
+  /** Why playback stopped when a running context was suspended or interrupted mid-play; null otherwise. */
+  stoppedBySuspension?: string | null;
 }
 
 const VERSION = 'web-audio-1.0.0';
@@ -46,6 +48,9 @@ export function browserAudioEngineStatusOf(probe: BrowserEngineProbe): BrowserAu
   }
   if (probe.wasmEngine && !probe.wasmReady) {
     return { ...base, running: false, status: 'error', error: 'The audio engine did not load. Check the connection and restart it.' };
+  }
+  if (probe.stoppedBySuspension) {
+    return { ...base, running: false, status: 'stopped', error: probe.stoppedBySuspension };
   }
   if (probe.contextState === 'closed') {
     return { ...base, running: false, status: 'stopped', error: 'The audio engine is stopped. Start it to play.' };
