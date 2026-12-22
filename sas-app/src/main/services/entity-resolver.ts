@@ -225,6 +225,19 @@ export function resolveTrack(
       tokens,
     };
   }
+  // A track's own name, typed as it is (case and outer spaces aside), wins before any of its words is read as a
+  // role, a state or filler. Tracks named "Solo", "Muted", "The", "T", "Track" or "My Track" could not be found:
+  // the tokenizer consumed the whole name. Two tracks with that same name stay ambiguous, between those two.
+  const wanted = trimmed.toLowerCase();
+  const named = wanted ? tracks.filter((t) => (t.name ?? '').trim().toLowerCase() === wanted) : [];
+  if (named.length > 0) {
+    const exact: CandidateScore<TrackCandidate>[] = named.map((candidate) => ({ candidate, score: W_EXACT_NAME, matchedOn: ['exact-name'] }));
+    const result: ResolveResult<TrackCandidate> = named.length === 1
+      ? { status: 'resolved', match: named[0], cleanedSelector: tokens.cleanedName, tokens }
+      : { status: 'ambiguous', candidates: exact, cleanedSelector: tokens.cleanedName, tokens };
+    sampleTelemetry(result, exact, tokens);
+    return result;
+  }
   if (tokens.looksLikeId) {
     return { status: 'not_found', cleanedSelector: tokens.cleanedName, tokens };
   }
