@@ -1,0 +1,44 @@
+import type { Page } from '@playwright/test';
+
+// What both hosts' pages have in common, for the flows that started as the agent parity specs.
+// A flow makes its edits through a small host adapter and reads the result here: Desktop's adapter calls
+// the agent tools and the page follows by itself; Web has no tool door, so its adapter calls the page's own
+// API and the page shows the edit after a reload.
+
+type Scene = { id: string; length_bars: number; chord_progression?: { key?: { tonic: string; mode: string } } };
+type Project = { id: string; tempo: number; active_scene_id: string; scenes: Scene[] };
+export type Studio = { electronAPI: {
+  projectBinding: { getCurrentProject(): Promise<{ success: boolean; project: Project }> };
+  pluginHost: { invoke(plugin: string, method: string, args: unknown[], sceneId?: string): Promise<unknown> };
+} };
+
+export const SYNTH = '@signalsandsorcery/synth-generator';
+
+/** After a load or reload the page's API arrives a moment after the load event (seen on WebKit). */
+export const apiReady = (page: Page) =>
+  page.waitForFunction(() => !!(window as unknown as Partial<Studio>).electronAPI?.projectBinding);
+
+/** The open project as the document has it. */
+export const project = (page: Page) => page.evaluate(async () => {
+  const { success, project } = await (window as unknown as Studio).electronAPI.projectBinding.getCurrentProject();
+  if (!success) throw Error('Expected a bound project');
+  return project;
+});
+
+/** The active scene's tracks of one panel as the document has them, in order. */
+export const tracks = (page: Page, plugin = SYNTH) => page.evaluate(async plugin => {
+  const api = (window as unknown as Studio).electronAPI;
+  const { project } = await api.projectBinding.getCurrentProject();
+  const list = await api.pluginHost.invoke(plugin, 'getPluginTracks', [], project.active_scene_id);
+  return (list as { id: string; name: string }[]).map(({ id, name }) => ({ id, name }));
+}, plugin);
+
+/** The musician's view: one entry per track row, top to bottom, with what its Mute and Solo buttons say. */
+export const rows = (page: Page) => page.getByTestId('sdk-track-row-wrapper').evaluateAll(all => all.map(row => ({
+  id: row.getAttribute('data-track-id'),
+  // The row writes its name in a span that carries the same text as its title.
+  name: [...row.querySelectorAll('[data-testid="sdk-track-content"] span[title]')]
+    .find(span => span.getAttribute('title') === span.textContent)?.textContent ?? '',
+  muted: row.querySelector('[data-testid="sdk-mute-button"]')?.getAttribute('title') === 'Unmute track',
+  soloed: row.querySelector('[data-testid="sdk-solo-button"]')?.getAttribute('title') === 'Unsolo track',
+})));
