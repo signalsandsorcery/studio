@@ -7,10 +7,10 @@ import React from 'react';
 import {
   inAppPreviewLimitations,
   PREVIEW_PLATFORM,
-  PREVIEW_VERSION,
   PROVENANCE_DISCLOSURE,
   type PreviewLimitation,
 } from '../../shared/preview/preview-limitations';
+import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
 export function PreviewLimitationsSection(): React.ReactElement {
@@ -20,7 +20,7 @@ export function PreviewLimitationsSection(): React.ReactElement {
   return (
     <div className="space-y-3" data-testid="preview-limitations">
       <p className="text-xs text-gray-400">
-        Version {PREVIEW_VERSION} is a preview of {APP_DISPLAY_NAME} on its own new audio engine. These are not in it yet:
+        Version <span data-testid="preview-version">{packageJson.version}</span> is a preview of {APP_DISPLAY_NAME} on its own new audio engine. These are not in it yet:
       </p>
       <ul className="space-y-2">
         {notYet.map((item: PreviewLimitation) => (

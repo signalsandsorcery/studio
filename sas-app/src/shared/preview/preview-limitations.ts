@@ -4,7 +4,7 @@
  * Every surface reads it from here:
  * - in the app: Settings > "What this preview does not do yet" and the Recorder's refusal card;
  * - headless: the `app_preview_limitations` tool (HTTP /api/v1/execute, MCP sas_run, the CLIs);
- * - the release notes: `RELEASE-NOTES-<PREVIEW_VERSION>.md` is `renderPreviewReleaseNotes()` byte for byte
+ * - the release notes: `RELEASE-NOTES-<PREVIEW_NOTES_VERSION>.md` is `renderPreviewReleaseNotes()` byte for byte
  *   (guard: src/main/__tests__/preview-limitations.test.ts);
  * - the agent refusals: the recording tools, IPC channels and host methods answer with RECORDING_PREVIEW_MESSAGE.
  *
@@ -18,24 +18,32 @@
  */
 
 /**
- * The preview's version (D-718). package.json is bumped at the code freeze, not here. The release contract checks the
- * two at release time: the provenance receipt binds this version (`releaseVersion`) and the notes' heading must name
- * it (scripts/rust-release-contract.js assertDisclosedProvenance).
+ * What the package says about itself: package.json's `version` and `license`, read where the app runs (main: the
+ * packaged package.json; the page: the same file through the bundler). Everything the app SHOWS about its own
+ * version and licence comes from there and nowhere else; this file holds neither.
  */
-export const PREVIEW_VERSION = '6.0.1';
+export interface PackageAbout {
+  version: string;
+  licence: string;
+}
+
+/**
+ * The version the release notes below were written for. It names the notes file and its heading and nothing the app
+ * shows about itself: the running version is package.json's. The release contract checks the two at release time:
+ * the provenance receipt binds this version (`releaseVersion`) and the notes' heading must name it
+ * (scripts/rust-release-contract.js assertDisclosedProvenance).
+ */
+export const PREVIEW_NOTES_VERSION = '6.0.1';
 
 /**
  * The release notes file, relative to sas-app/. The release publishes it on the docs site (release.js deployDocs:
  * signalsandsorcery.com/release-notes/<version>.html and the raw bytes at /release-notes/RELEASE-NOTES-<version>.md)
  * and checks the published bytes against the sha256 the provenance receipt binds.
  */
-export const PREVIEW_RELEASE_NOTES_FILE = `RELEASE-NOTES-${PREVIEW_VERSION}.md`;
+export const PREVIEW_RELEASE_NOTES_FILE = `RELEASE-NOTES-${PREVIEW_NOTES_VERSION}.md`;
 
 /** The platform line. */
 export const PREVIEW_PLATFORM = 'macOS 13 or later, Apple silicon';
-
-/** The licence the preview ships under (D-717): package.json's `license`, the same string (a guard pins the two). */
-export const PREVIEW_LICENCE = 'GPL-3.0-or-later';
 
 /**
  * D-717 / D-719 (Steve: "Plain + honest (Recommended)"): the provenance disclosure, word for word. The release
@@ -319,16 +327,16 @@ const KIND_HEADINGS: ReadonlyArray<[PreviewLimitationKind, string]> = [
   ['known-issue', 'Known issues'],
 ];
 
-/** The release notes, generated from the lists above. RELEASE-NOTES-<PREVIEW_VERSION>.md must equal this output. */
+/** The release notes, generated from the lists above. RELEASE-NOTES-<PREVIEW_NOTES_VERSION>.md must equal this output. */
 export function renderPreviewReleaseNotes(): string {
   const lines: string[] = [
-    `# Signals & Sorcery Studio ${PREVIEW_VERSION} (preview)`,
+    `# Signals & Sorcery Studio ${PREVIEW_NOTES_VERSION} (preview)`,
     '',
     'Signals & Sorcery Studio runs on its own new audio engine. It is a preview: the list below names what it does ' +
       'not do yet. Porting continues after this release.',
   ];
   if (PREVIEW_WHATS_NEW.length > 0) {
-    lines.push('', `## What's new in ${PREVIEW_VERSION}`, '');
+    lines.push('', `## What's new in ${PREVIEW_NOTES_VERSION}`, '');
     for (const change of PREVIEW_WHATS_NEW) lines.push(`- **${change.title}.** ${change.text}`);
   }
   lines.push(
@@ -364,11 +372,12 @@ export interface PreviewLimitationsReport {
   items: PreviewLimitationReportItem[];
 }
 
-export function previewLimitationsReport(): PreviewLimitationsReport {
+/** The headless answer. `about` is the package's own word on its version and licence (main: packageAbout()). */
+export function previewLimitationsReport(about: PackageAbout): PreviewLimitationsReport {
   return {
-    version: PREVIEW_VERSION,
+    version: about.version,
     platform: PREVIEW_PLATFORM,
-    licence: PREVIEW_LICENCE,
+    licence: about.licence,
     provenance: PROVENANCE_DISCLOSURE,
     releaseNotesFile: PREVIEW_RELEASE_NOTES_FILE,
     items: PREVIEW_LIMITATIONS.map(({ decision: _decision, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item })),

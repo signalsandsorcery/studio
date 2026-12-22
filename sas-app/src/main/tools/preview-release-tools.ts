@@ -5,7 +5,8 @@
  * chat, the CLIs).
  */
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
-import { previewLimitationsReport, PREVIEW_VERSION } from '../../shared/preview/preview-limitations';
+import { previewLimitationsReport } from '../../shared/preview/preview-limitations';
+import { packageAbout } from '../services/package-about';
 
 export const app_preview_limitations: ToolDefinition = {
   name: 'app_preview_limitations',
@@ -20,12 +21,12 @@ INPUTS: none.
 OUTPUTS: success → { changes: { version, platform, licence, provenance, releaseNotesFile, items: [{ id, kind ('not-yet' | 'removed' | 'known-issue'), title, text, inApp, tools, routedRefusals?, hostMethods? }] } }. A refusal that names changes.previewLimitation = <id> is the item with that id.`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
-    const report = previewLimitationsReport();
+    const report = previewLimitationsReport(packageAbout());
     const notYet = report.items.filter((item) => item.kind === 'not-yet').map((item) => item.title.toLowerCase());
     return {
       success: true,
       action: 'app_preview_limitations',
-      message: `The ${PREVIEW_VERSION} preview does not do these yet: ${notYet.join('; ')}.`,
+      message: `The ${report.version} preview does not do these yet: ${notYet.join('; ')}.`,
       changes: { ...report },
     };
   },

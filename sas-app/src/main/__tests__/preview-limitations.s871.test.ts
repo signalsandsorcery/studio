@@ -3,7 +3,7 @@
  *
  * S-871 P12 (D-671, D-714, D-717, D-718): the one preview list (src/shared/preview/preview-limitations.ts) agrees
  * with everything that repeats it:
- *   - RELEASE-NOTES-<PREVIEW_VERSION>.md is renderPreviewReleaseNotes() byte for byte (rewrite: npm run release-notes:write);
+ *   - RELEASE-NOTES-<PREVIEW_NOTES_VERSION>.md is renderPreviewReleaseNotes() byte for byte (rewrite: npm run release-notes:write);
  *   - the release contract's provenance disclosure is the list's text, and the notes carry it;
  *   - every tool the core ledger refuses is named by exactly one item, and every tool an item names is refused;
  *   - S-903 (review HIGH-2): every refusal a ROUTED handler answers (the sample-library writers, per-step plan
@@ -22,7 +22,7 @@ jest.mock('../../music-engine/services/project-binding-service', () => ({ projec
 import {
   PREVIEW_LIMITATIONS,
   PREVIEW_RELEASE_NOTES_FILE,
-  PREVIEW_VERSION,
+  PREVIEW_NOTES_VERSION,
   PROVENANCE_DISCLOSURE,
   RECORDING_PREVIEW_MESSAGE,
   inAppPreviewLimitations,
@@ -35,7 +35,7 @@ import { app_preview_limitations } from '../tools/preview-release-tools';
 import { audio_set_input_gain } from '../tools/audio-routing-tools';
 import { CORE_LIBRARY_WRITE_REFUSED_TOOLS, CORE_SAMPLE_TOOL_HANDLERS } from '../tools/core/core-sample-handlers';
 import { CORE_REFUSED_PLAN_OPTIONS } from '../tools/core/core-planning-read-handlers';
-import { PREVIEW_LICENCE, PREVIEW_ROUTED_REFUSALS, PREVIEW_SETTINGS_SECTION } from '../../shared/preview/preview-limitations';
+import { PREVIEW_ROUTED_REFUSALS, PREVIEW_SETTINGS_SECTION } from '../../shared/preview/preview-limitations';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const contract = require('../../../scripts/rust-release-contract') as {
@@ -47,7 +47,7 @@ const APP_ROOT = path.resolve(__dirname, '../../..');
 
 describe('the preview list (S-871 P12)', () => {
   it('the release notes file is the list, rendered', () => {
-    expect(PREVIEW_RELEASE_NOTES_FILE).toBe(contract.releaseNotesFileName(PREVIEW_VERSION));
+    expect(PREVIEW_RELEASE_NOTES_FILE).toBe(contract.releaseNotesFileName(PREVIEW_NOTES_VERSION));
     const onDisk = fs.readFileSync(path.join(APP_ROOT, PREVIEW_RELEASE_NOTES_FILE), 'utf8');
     // When this fails: npm run release-notes:write (the list is the source; never hand-edit the notes)
     expect(onDisk).toBe(renderPreviewReleaseNotes());
@@ -68,9 +68,7 @@ describe('the preview list (S-871 P12)', () => {
     for (const text of repeated) expect(text).not.toMatch(/MIT release|for the MIT/);
   });
 
-  it('S-903 LOW-4: the licence is package.json\'s string; the Settings title says what the section lists', () => {
-    const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8')) as { license: string };
-    expect(PREVIEW_LICENCE).toBe(pkg.license);
+  it('S-903 LOW-4: the Settings title says what the section lists (the licence shown: about-from-package.test.ts)', () => {
     expect(PREVIEW_SETTINGS_SECTION).toBe('What this preview does not do yet');
     // no developer tool codes in what the app shows
     for (const item of inAppPreviewLimitations()) expect(item.text).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
@@ -167,9 +165,7 @@ describe('the preview list (S-871 P12)', () => {
     const r = await app_preview_limitations.handler({});
     expect(r.success).toBe(true);
     expect(r.changes).toMatchObject({
-      version: '6.0.1',
       platform: 'macOS 13 or later, Apple silicon',
-      licence: 'GPL-3.0-or-later',
       provenance: PROVENANCE_DISCLOSURE,
       releaseNotesFile: 'RELEASE-NOTES-6.0.1.md',
     });
