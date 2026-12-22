@@ -1,8 +1,16 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { createSceneInBrowser, loadProjectState } from '../browserProjectPersistence';
 import { LoopProjectService } from '../../../music-engine/services/loop-project-service';
+import { loadBrowserShim } from './loadBrowserShim';
+
+interface SceneDto { id: string; name: string; displayName: string; display_name: string; position: number }
+interface ProjectDto { id: string; activeSceneId: string; active_scene_id: string; scenes: SceneDto[] }
+interface ShimApi {
+  projectBinding: {
+    getCurrentProject: () => Promise<{ success: boolean; project: ProjectDto }>;
+    createScene: (name?: string, color?: string) => Promise<{ success: boolean; id?: string; name?: string; displayName?: string; display_name?: string }>;
+  };
+}
 
 function createMemoryStorage() {
   const map = new Map<string, string>();
@@ -98,11 +106,35 @@ describe('Browser mode Add Scene UI flow (Scene 2 visibility + selection)', () =
     expect(project!.activeSceneId).toBe(created.id);
   });
 
-  it('wires displayName, display_name, active_scene_id, and browser-default fallback in browserElectronApiShim.ts', () => {
-    const shimSrc = fs.readFileSync(path.resolve(__dirname, '../browserElectronApiShim.ts'), 'utf8');
-    expect(shimSrc).toContain('displayName: sc.name ?? `Scene ${idx + 1}`');
-    expect(shimSrc).toContain('display_name: sc.name ?? `Scene ${idx + 1}`');
-    expect(shimSrc).toContain('active_scene_id: activeSceneId');
-    expect(shimSrc).toContain("const pid = readActiveProjectId() || 'browser-default';");
+  it('the real shim names every scene three ways, marks the active one, and Add Scene makes Scene 2 the active scene', async () => {
+    const api = loadBrowserShim<ShimApi>();
+
+    // No project was ever opened: the shim answers for the default project, with its seeded first scene.
+    const first = (await api.projectBinding.getCurrentProject()).project;
+    expect(first.id).toBe('browser-default');
+    expect(first.scenes).toHaveLength(1);
+    const scene1 = first.scenes[0];
+    expect(scene1.displayName).toBe(scene1.name);
+    expect(scene1.display_name).toBe(scene1.name);
+    expect(first.activeSceneId).toBe(scene1.id);
+    expect(first.active_scene_id).toBe(scene1.id);
+
+    // Add Scene with no name, as the button does.
+    const created = await api.projectBinding.createScene('');
+    expect(created.success).toBe(true);
+    expect(created.id).toBeTruthy();
+    expect(created.name).toBe('Scene 2');
+    expect(created.displayName).toBe('Scene 2');
+    expect(created.display_name).toBe('Scene 2');
+
+    const after = (await api.projectBinding.getCurrentProject()).project;
+    expect(after.scenes.map((s) => [s.name, s.displayName, s.display_name, s.position])).toEqual([
+      [scene1.name, scene1.name, scene1.name, 0],
+      ['Scene 2', 'Scene 2', 'Scene 2', 1],
+    ]);
+    expect(after.activeSceneId).toBe(created.id);
+    expect(after.active_scene_id).toBe(created.id);
+    // The scene is in the default project's stored state, not only in the reply.
+    expect(loadProjectState('browser-default').scenes[created.id as string]?.name).toBe('Scene 2');
   });
 });

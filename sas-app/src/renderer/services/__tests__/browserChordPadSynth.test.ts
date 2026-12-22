@@ -1,10 +1,6 @@
 import { describe, it, expect, jest } from '@jest/globals';
 import { BrowserAudioEngine } from '../browserAudioEngine';
-import {
-  midiToFreq,
-  parseChordSymbolToMidi,
-  scheduleChordPad,
-} from '../browserChordPadSynth';
+import { midiToFreq, parseChordSymbolToMidi } from '../browserChordPadSynth';
 
 function createMockCtx() {
   const oscNodes: Array<{
@@ -96,51 +92,27 @@ describe('browserChordPadSynth', () => {
     expect(midiToFreq(69)).toBeCloseTo(440, 5);
   });
 
-  it('returns 0 cleanly when AudioContext is absent', () => {
-    expect(
-      scheduleChordPad({
-        ctx: null,
-        out: null,
-        chordSymbol: 'C:maj',
-        when: 0,
-        durationSec: 2,
-        trackSource: () => {},
-      }),
-    ).toBe(0);
-  });
-
-  it('schedules chord pad on bar boundaries in BrowserAudioEngine and cleans up on stop()', async () => {
+  it('Play creates no pad voice: a scene with chords and a chords track that has no notes stays silent', async () => {
     const { ctx, oscNodes } = createMockCtx();
     const engine = new BrowserAudioEngine(() => ctx as unknown as AudioContext);
+    const padVoices = (): number => oscNodes.filter((o) => o.type === 'triangle').length;
 
-    // Without chords: only kick sine oscillator is created at step 0
+    // No chords, no tracks.
     await engine.play();
-    expect(oscNodes.filter((o) => o.type === 'triangle').length).toBe(0);
+    expect(padVoices()).toBe(0);
     engine.stop();
 
-    // With chords but 0 tracks: playback stays silent (0 chord pad oscillators)
-    expect(engine.setChordProgression(['C:maj', 'A:min', 'F:maj', 'G:maj'])).toEqual({
-      success: true,
-      count: 4,
-    });
+    // The scene's chords are set, with no tracks.
+    expect(engine.setChordProgression(['C:maj', 'A:min', 'F:maj', 'G:maj'])).toEqual({ success: true, count: 4 });
     await engine.play();
-    expect(oscNodes.filter((o) => o.type === 'triangle').length).toBe(0);
+    expect(padVoices()).toBe(0);
     engine.stop();
 
-    // With chords and at least 1 track: schedules 3 triangle oscillators for C:maj at bar 0
+    // A chords track is there but nothing was written on it. The engine plays what is written and adds no
+    // sound of its own.
     engine.syncTracks([{ id: 'trk-pad-1', role: 'chords', volume: 0.8, pan: 0, muted: false, solo: false }]);
     await engine.play();
-    const padOscs = oscNodes.filter((o) => o.type === 'triangle');
-    expect(padOscs.length).toBe(3);
-    expect(padOscs[0].frequency.setValueAtTime).toHaveBeenCalledWith(midiToFreq(48), expect.any(Number));
-    expect(padOscs[1].frequency.setValueAtTime).toHaveBeenCalledWith(midiToFreq(52), expect.any(Number));
-    expect(padOscs[2].frequency.setValueAtTime).toHaveBeenCalledWith(midiToFreq(55), expect.any(Number));
-
-    // Stop immediately stops & disconnects all pad oscillators
+    expect(padVoices()).toBe(0);
     engine.stop();
-    for (const osc of padOscs) {
-      expect(osc.stop).toHaveBeenCalledWith(0);
-      expect(osc.disconnect).toHaveBeenCalled();
-    }
   });
 });

@@ -1,7 +1,6 @@
 import { describe, it, expect, jest } from '@jest/globals';
-import * as fs from 'fs';
-import * as path from 'path';
 import { BrowserAudioEngine } from '../browserAudioEngine';
+import { loadBrowserShim } from './loadBrowserShim';
 import {
   computeDeckPhaseSnapshot,
   createBrowserDeckPhaseController,
@@ -136,11 +135,47 @@ describe('browserDeckPhase (periodic deck.onPhaseUpdate + Play/Stop sync)', () =
     expect(events.length).toBe(countBeforeUnsub);
   });
 
-  it('wires createBrowserDeckPhaseController into browserElectronApiShim.ts', () => {
-    const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
-    const src = fs.readFileSync(shimPath, 'utf8');
-    expect(src).toContain('createBrowserDeckPhaseController(audio)');
-    expect(src).toContain('phaseController.onPhaseUpdate(cb)');
-    expect(src).toContain('phaseController.setLoopBars(bars)');
+  it('the real shim delivers phase through deck.onPhaseUpdate, and the loop length and deck id follow the deck calls', async () => {
+    interface Phase { deckId: string; phase: number; currentBar: number; currentBeat: number; playing: boolean }
+    interface ShimApi {
+      projectBinding: { getCurrentProject: () => Promise<{ project: { activeSceneId: string } }> };
+      deck: {
+        onPhaseUpdate: (cb: (p: Phase) => void) => () => void;
+        setLoopBars: (deckId: string, bars: number) => Promise<{ success: boolean; bars?: number; error?: string }>;
+        setActiveScene: (deckId: string, sceneId: string) => Promise<{ success: boolean; error?: string }>;
+      };
+      engine: { seek: (beats: number) => Promise<unknown> };
+    }
+    const api = loadBrowserShim<ShimApi>();
+    const sceneId = (await api.projectBinding.getCurrentProject()).project.activeSceneId;
+    const events: Phase[] = [];
+    const unsubscribe = api.deck.onPhaseUpdate((p) => events.push(p));
+    const last = (): Phase => events[events.length - 1];
+
+    // A 4-bar loop to start with: beat 6 is bar 2, beat 3.
+    await api.engine.seek(6);
+    expect(last()).toEqual({ deckId: 'A', phase: 6 / 16, currentBar: 2, currentBeat: 3, playing: false });
+
+    // The deck's loop length changes the phase the listener gets: beat 16 no longer wraps in an 8-bar loop.
+    expect(await api.deck.setLoopBars('loop-a', 8)).toEqual({ success: true, bars: 8 });
+    await api.engine.seek(16);
+    expect(last()).toEqual({ deckId: 'A', phase: 0.5, currentBar: 5, currentBeat: 1, playing: false });
+
+    // A refused length changes nothing.
+    expect((await api.deck.setLoopBars('loop-a', 0)).success).toBe(false);
+    await api.engine.seek(16);
+    expect(last().phase).toBe(0.5);
+
+    // Naming the deck on a deck call names it in the updates.
+    expect(await api.deck.setActiveScene('loop-a', sceneId)).toEqual({ success: true, sceneId });
+    await api.engine.seek(4);
+    expect(last()).toEqual({ deckId: 'loop-a', phase: 4 / 32, currentBar: 2, currentBeat: 1, playing: false });
+
+    // After unsubscribing, nothing more arrives.
+    const count = events.length;
+    unsubscribe();
+    await api.engine.seek(2);
+    expect(events).toHaveLength(count);
+    await api.engine.seek(0);
   });
 });
