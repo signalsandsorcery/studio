@@ -8,6 +8,7 @@ import {
 } from '../../../shared/utils/time-signature';
 import {
   loadProjectState,
+  saveProjectState,
   setSceneTimeSignature,
   type StorageLike,
 } from '../browserProjectPersistence';
@@ -32,6 +33,9 @@ function memoryStorage(): StorageLike {
 describe('Web <-> Electron time-signature parity', () => {
   it('accepts valid meters and rejects invalid denominators/numerators identically in setSceneTimeSignature', () => {
     const store = memoryStorage();
+    // The project has the scene before it is edited: an edit never makes one.
+    const updatedAt = new Date(0).toISOString();
+    saveProjectState({ projectId: 'p-ts', activeSceneId: 's1', updatedAt, scenes: { s1: { id: 's1', updatedAt } } }, store);
     for (const valid of ['3/4', '4/4', '5/4', '6/8', '7/8', '12/8']) {
       expect(tryParseTimeSignature(valid)).not.toBeNull();
       const res = setSceneTimeSignature('p-ts', 's1', ` ${valid} `, store);

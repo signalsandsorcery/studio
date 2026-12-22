@@ -7,6 +7,7 @@ import {
   deleteScene,
   duplicateScene,
   loadProjectState,
+  saveProjectState,
   setSceneName,
 } from '../browserProjectPersistence';
 import { LoopProjectService } from '../../../music-engine/services/loop-project-service';
@@ -108,6 +109,12 @@ describe('Browser mode Duplicate / Delete / Rename Scene end-to-end', () => {
                 : undefined,
           };
         },
+        // As the shim's switchActiveScene: the Duplicate control calls it once the copy is made.
+        switchActiveScene: async (sceneId: string) => {
+          const st = loadProjectState('browser-default', storage);
+          if (!Object.hasOwn(st.scenes, sceneId)) return false;
+          return saveProjectState({ ...st, activeSceneId: sceneId }, storage).success;
+        },
         deleteScene: async (sceneId: string) => {
           const res = deleteScene('browser-default', sceneId, storage);
           return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
@@ -133,6 +140,7 @@ describe('Browser mode Duplicate / Delete / Rename Scene end-to-end', () => {
       electronAPI: {
         projectBinding: {
           duplicateScene: (id: string) => Promise<{ success: boolean; dbScene?: { id: string; displayName: string } }>;
+          switchActiveScene: (id: string) => Promise<boolean>;
           deleteScene: (id: string) => Promise<{ success: boolean; newActiveSceneId: string | null }>;
         };
         loopProject: {
@@ -145,7 +153,7 @@ describe('Browser mode Duplicate / Delete / Rename Scene end-to-end', () => {
     await service.reloadTracks();
     expect(service.getProject()!.scenes).toHaveLength(1);
 
-    // 1. Duplicate Scene 1 -> becomes active Scene 1 (Copy)
+    // 1. Duplicate Scene 1 -> Scene 1 (Copy) is added and Scene 1 stays active: one call, one effect
     const dupRes = await api.projectBinding.duplicateScene(scene1Id);
     expect(dupRes.success).toBe(true);
     expect(dupRes.dbScene?.displayName).toBe('Scene 1 (Copy)');
@@ -153,6 +161,11 @@ describe('Browser mode Duplicate / Delete / Rename Scene end-to-end', () => {
 
     await service.reloadTracks();
     expect(service.getProject()!.scenes).toHaveLength(2);
+    expect(service.getProject()!.activeSceneId).toBe(scene1Id);
+
+    // The Duplicate control then makes the copy active, as a click on it would
+    expect(await api.projectBinding.switchActiveScene(dupId)).toBe(true);
+    await service.reloadTracks();
     expect(service.getProject()!.activeSceneId).toBe(dupId);
 
     // 2. Rename non-active Scene 1 -> preserves activeSceneId (dupId)

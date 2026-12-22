@@ -6,6 +6,7 @@ import {
   deleteScene,
   duplicateScene,
   loadProjectState,
+  saveProjectState,
   setSceneName,
 } from '../browserProjectPersistence';
 import { BrowserPluginStateStore } from '../browserPluginState';
@@ -101,6 +102,12 @@ describe('Browser mode create -> duplicate -> rename -> delete active scene orph
                 : undefined,
           };
         },
+        // As the shim's switchActiveScene: the Duplicate control calls it once the copy is made.
+        switchActiveScene: async (sceneId: string) => {
+          const st = loadProjectState('browser-default', storage);
+          if (!Object.hasOwn(st.scenes, sceneId)) return false;
+          return saveProjectState({ ...st, activeSceneId: sceneId }, storage).success;
+        },
         deleteScene: async (sceneId: string) => {
           const res = deleteScene('browser-default', sceneId, storage);
           if (res.success) {
@@ -130,6 +137,7 @@ describe('Browser mode create -> duplicate -> rename -> delete active scene orph
       electronAPI: {
         projectBinding: {
           duplicateScene: (id: string) => Promise<{ success: boolean; dbScene?: { id: string; displayName: string } }>;
+          switchActiveScene: (id: string) => Promise<boolean>;
           deleteScene: (id: string) => Promise<{ success: boolean; newActiveSceneId: string | null }>;
         };
         loopProject: {
@@ -149,10 +157,11 @@ describe('Browser mode create -> duplicate -> rename -> delete active scene orph
       scene2.id,
     );
 
-    // 2. Duplicate Scene 2 -> becomes active; add 2 tracks + KV to the duplicate
+    // 2. Duplicate Scene 2, then make the copy active as the Duplicate control does; add 2 tracks + KV to it
     const dupRes = await api.projectBinding.duplicateScene(scene2.id);
     expect(dupRes.success).toBe(true);
     const dupId = dupRes.dbScene!.id;
+    expect(await api.projectBinding.switchActiveScene(dupId)).toBe(true);
     const dupTrackA = pluginStore.addTrack('@signalsandsorcery/synth-generator', { name: 'Dup Synth' }, dupId);
     const dupTrackB = pluginStore.addTrack('@signalsandsorcery/bass-generator', { name: 'Dup Bass' }, dupId);
     pluginStore.save('@signalsandsorcery/synth-generator', 'preset', { patch: 'Lead' }, dupId);

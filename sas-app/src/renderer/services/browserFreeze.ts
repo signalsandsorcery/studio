@@ -6,7 +6,7 @@ import {
   discardStem, readStem, hasStem, stemFields, stemKey, stemSignature, wavePath, writeStem, type StemRecord,
 } from './browserFreezeStorage';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
-import { loadProjectState, type BrowserSceneRecord } from './browserProjectPersistence';
+import { loadProjectState, SCENE_NOT_FOUND, type BrowserSceneRecord } from './browserProjectPersistence';
 import type { BrowserProjectSession } from './browserProjectSession';
 
 type FreezeChange = (change: { trackId: string; frozen: boolean }) => void;
@@ -157,8 +157,9 @@ export class BrowserFreeze {
 
   async scene(pid: string, sceneId: string, frozen: boolean): Promise<Batch> {
     try { this.session.assertCurrent(); } catch (error) { return { success: false, error: toErrorMessage(error) }; }
-    if (!sceneId || pid !== this.projectId() || !loadProjectState(pid).scenes[sceneId]) {
-      return { success: false, error: 'Scene not found in the active project' };
+    if (pid !== this.projectId()) return { success: false, error: 'Scene not found in the active project' };
+    if (!sceneId || !Object.hasOwn(loadProjectState(pid).scenes, sceneId)) {
+      return { success: false, error: SCENE_NOT_FOUND };
     }
     if (this.busy) return { success: false, error: 'Freeze already in progress' };
     const members = getBrowserPluginStateStore().listSceneTracks(sceneId);

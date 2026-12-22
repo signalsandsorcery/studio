@@ -19,14 +19,28 @@ interface ShimApi {
     subscribe(pluginId: string, eventName: string, cb: (...args: unknown[]) => void): () => void;
   };
   projectBinding: {
-    getCurrentProject(): Promise<{ success: boolean; project: { id: string; active_scene_id: string; tempo: number } }>;
+    getCurrentProject(): Promise<{
+      success: boolean;
+      project: { id: string; active_scene_id: string; tempo: number; scenes: { id: string }[] };
+    }>;
     saveTempo(bpm: number): Promise<Answer>;
     createScene(name?: string): Promise<Answer>;
+    duplicateScene(sceneId: string): Promise<Answer & { dbScene?: { id: string; displayName: string } }>;
     deleteScene(sceneId: string): Promise<Answer>;
     switchActiveScene(sceneId: string): Promise<boolean>;
     saveSceneContractPrompt(sceneId: string, prompt: string | null): Promise<Answer>;
+    saveSceneGenre(sceneId: string, genre: string | null): Promise<Answer>;
+    saveSceneChordProgression(params: {
+      sceneId?: string; chordProgression?: { key?: { tonic?: string; mode?: string }; chords?: unknown[] };
+    }): Promise<Answer>;
+    saveSceneExtractionAudit(sceneId: string, audit: Record<string, unknown>): Promise<Answer>;
+    freezeScene(sceneId: string, unfreeze?: boolean): Promise<Answer>;
   };
-  scene: { setBars(sceneId: string, bars: number): Promise<Answer> };
+  loopProject: { updateSceneDisplayName(sceneId: string, displayName: string | null): Promise<Answer> };
+  scene: {
+    setBars(sceneId: string, bars: number): Promise<Answer>;
+    setTimeSignature(sceneId: string, timeSignature: string): Promise<Answer>;
+  };
   trackControl: { setMute(trackId: string, muted: boolean): Promise<Answer>; setSolo(trackId: string, solo: boolean): Promise<Answer> };
   undo: { undo(): Promise<{ ok: boolean }> };
 }
@@ -158,6 +172,73 @@ describe('Web shim change events (#683 3f)', () => {
     await api.pluginHost.invoke(SYNTH, 'setTrackMute', [id, true]);
     expect(trackStates).toHaveLength(1);
     expect(other).toEqual([]);
+  });
+
+  // #683 row 82. Every page call that edits a scene by its id, in the order of the page API.
+  const sceneEdits: [string, (sceneId: string) => Promise<Answer>][] = [
+    ['projectBinding.saveSceneGenre', id => api.projectBinding.saveSceneGenre(id, 'house')],
+    ['projectBinding.saveSceneContractPrompt', id => api.projectBinding.saveSceneContractPrompt(id, 'warm lofi')],
+    ['projectBinding.saveSceneChordProgression', id => api.projectBinding.saveSceneChordProgression({
+      sceneId: id, chordProgression: { key: { tonic: 'A', mode: 'minor' }, chords: ['A:min', 'F:maj'] },
+    })],
+    ['projectBinding.saveSceneExtractionAudit', id => api.projectBinding.saveSceneExtractionAudit(id, { tempo: 140 })],
+    ['scene.setBars', id => api.scene.setBars(id, 8)],
+    ['scene.setTimeSignature', id => api.scene.setTimeSignature(id, '3/4')],
+    ['loopProject.updateSceneDisplayName', id => api.loopProject.updateSceneDisplayName(id, 'Chorus')],
+  ];
+
+  it.each(sceneEdits)('%s on a scene that is not active leaves the active scene alone', async (_name, call) => {
+    const made = await api.projectBinding.createScene('Verse');
+    expect((await api.projectBinding.getCurrentProject()).project.active_scene_id).toBe(firstScene);
+    listen();
+    expect(await call(made.id as string)).toMatchObject({ success: true });
+    expect((await api.projectBinding.getCurrentProject()).project.active_scene_id).toBe(firstScene);
+    // The scene changed; which scene is active did not, and nothing says it did.
+    expect(scopes()).toEqual([['scenes']]);
+  });
+
+  it.each([
+    ...sceneEdits,
+    ['projectBinding.freezeScene', (id: string) => api.projectBinding.freezeScene(id)],
+    ['projectBinding.deleteScene', (id: string) => api.projectBinding.deleteScene(id)],
+    ['projectBinding.duplicateScene', (id: string) => api.projectBinding.duplicateScene(id)],
+  ] as [string, (sceneId: string) => Promise<Answer>][])(
+    '%s refuses a scene the project does not have: scene_not_found, nothing made, nothing sent', async (_name, call) => {
+      await api.projectBinding.createScene('Verse');
+      const before = (await api.projectBinding.getCurrentProject()).project;
+      listen();
+      expect(await call('no-such-scene')).toMatchObject({ success: false, error: 'scene_not_found' });
+      const after = (await api.projectBinding.getCurrentProject()).project;
+      expect(after.scenes.map(scene => scene.id)).toEqual(before.scenes.map(scene => scene.id));
+      expect(after.active_scene_id).toBe(before.active_scene_id);
+      expect(documents).toEqual([]);
+      expect(tools).toEqual([]);
+    });
+
+  it('duplicateScene adds the copy and leaves the active scene alone: one call, one effect', async () => {
+    const copied = await api.projectBinding.duplicateScene(firstScene);
+    expect(copied).toMatchObject({ success: true, dbScene: { id: expect.any(String) } });
+    const copy = copied.dbScene?.id as string;
+    expect(copy).not.toBe(firstScene);
+    const { project } = await api.projectBinding.getCurrentProject();
+    expect(project.active_scene_id).toBe(firstScene);
+    // The scene list changed; the active scene did not, so nothing says it did.
+    expect(scopes()).toEqual([['scenes']]);
+
+    // A copy of a scene that is not the active one leaves the active scene alone too.
+    listen();
+    const second = await api.projectBinding.duplicateScene(copy);
+    expect(second).toMatchObject({ success: true });
+    expect((await api.projectBinding.getCurrentProject()).project.active_scene_id).toBe(firstScene);
+    expect(scopes()).toEqual([['scenes']]);
+  });
+
+  it('the Duplicate control: the copy call, then the call that makes the copy active', async () => {
+    const copied = await api.projectBinding.duplicateScene(firstScene);
+    const copy = copied.dbScene?.id as string;
+    expect(await api.projectBinding.switchActiveScene(copy)).toBe(true);
+    expect((await api.projectBinding.getCurrentProject()).project.active_scene_id).toBe(copy);
+    expect(scopes()).toEqual([['scenes'], ['activeScene']]);
   });
 
   it('an undo that moved sends core:document-changed and mutations:tool-executed', async () => {

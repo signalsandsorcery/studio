@@ -212,12 +212,19 @@ export function saveProjectState(
   }
 }
 
+/** What every scene call answers for a scene the project does not have, as on Desktop. Nothing is written. */
+export const SCENE_NOT_FOUND = 'scene_not_found';
+
+/**
+ * One edit of one scene that the project has. An edit never changes which scene is active: only
+ * `switchActiveScene` does, and the calls that add a scene to a project that has none. A scene the project
+ * does not have is refused and no record is made for it (#683 row 82).
+ */
 function updateScene(
   projectId: string,
   sceneId: string,
   mutate: (scene: BrowserSceneRecord, state: BrowserProjectState) => BrowserSceneRecord,
   storage?: StorageLike,
-  preserveActiveScene = false,
 ): PersistResult {
   if (!isSafeProjectId(projectId)) {
     return { success: false, error: 'invalid projectId' };
@@ -225,13 +232,13 @@ function updateScene(
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
+  if (!resolveStorage(storage)) return { success: false, error: 'localStorage unavailable' };
   const state = loadProjectState(projectId, storage);
-  const existing = state.scenes[sceneId] ?? { id: sceneId, updatedAt: new Date().toISOString() };
-  const updated = mutate(existing, state);
-  state.scenes[sceneId] = { ...updated, id: sceneId, updatedAt: new Date().toISOString() };
-  if (!preserveActiveScene || !state.activeSceneId || !state.scenes[state.activeSceneId]) {
-    state.activeSceneId = sceneId;
+  if (!Object.hasOwn(state.scenes, sceneId)) {
+    return { success: false, error: SCENE_NOT_FOUND };
   }
+  const updated = mutate(state.scenes[sceneId], state);
+  state.scenes[sceneId] = { ...updated, id: sceneId, updatedAt: new Date().toISOString() };
   const res = saveProjectState(state, storage);
   return res.success ? { ...res, sceneId } : res;
 }
@@ -348,8 +355,12 @@ export function deleteScene(
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
+  if (!resolveStorage(storage)) return { success: false, error: 'localStorage unavailable' };
   const state = loadProjectState(projectId, storage);
-  if (state.scenes[sceneId] && Object.keys(state.scenes).length <= 1) {
+  if (!Object.hasOwn(state.scenes, sceneId)) {
+    return { success: false, error: SCENE_NOT_FOUND };
+  }
+  if (Object.keys(state.scenes).length <= 1) {
     return { success: false, error: 'Cannot delete the last remaining scene' };
   }
   delete state.scenes[sceneId];
@@ -374,7 +385,7 @@ export function duplicateScene(
   }
   const state = loadProjectState(projectId, storage);
   const src = state.scenes[sceneId];
-  if (!src || src.id !== sceneId) return { success: false, error: 'Scene not found' };
+  if (!src || src.id !== sceneId) return { success: false, error: SCENE_NOT_FOUND };
   // A copy gets its own id from the one generator, never one made from its source's id. `newSceneId` is for
   // stores that restore a known id (tests, a project file): the page API passes none.
   const base = newSceneId && newSceneId.length > 0 ? newSceneId : newBrowserEntityId();
@@ -395,7 +406,9 @@ export function duplicateScene(
     name: dupName,
     updatedAt: new Date().toISOString(),
   };
-  state.activeSceneId = copyId;
+  // One call, one effect, as on Desktop: the copy is added and the active scene stays; the Duplicate control
+  // activates the copy with a second call (#683). Only a project with no active scene takes the copy.
+  if (!state.activeSceneId || !Object.hasOwn(state.scenes, state.activeSceneId)) state.activeSceneId = copyId;
   const res = saveProjectState(state, storage);
   return res.success ? { ...res, sceneId: copyId } : res;
 }
@@ -479,7 +492,6 @@ export function setSceneName(
     sceneId,
     (s) => ({ ...s, name: sanitized || s.name || sceneId }),
     storage,
-    true,
   );
 }
 

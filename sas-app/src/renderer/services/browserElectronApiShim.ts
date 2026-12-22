@@ -43,6 +43,7 @@ import {
   loadProjectState as loadBrowserProjectState,
   performBrowserSaveProjectAs,
   saveProjectState as saveBrowserProjectState,
+  SCENE_NOT_FOUND,
   saveSceneChordProgression as persistSaveSceneChordProgression,
   saveSceneContractPrompt as persistSceneContractPrompt,
   saveSceneExtractionAudit as persistSceneExtractionAudit,
@@ -67,6 +68,7 @@ import {
 } from '../../shared/utils/time-signature';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
+import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
 import { unsupportedOnWeb } from './unsupportedOnWeb';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
@@ -345,7 +347,7 @@ function createBrowserDeck(
         phaseController.setActiveDeckId(deckIdOrSceneId);
       }
       const next = read();
-      if (!next.scenes[sceneId]) return { success: false, error: 'Scene not found' };
+      if (!Object.hasOwn(next.scenes, sceneId)) return { success: false, error: SCENE_NOT_FOUND };
       // DeckContext sends a trailing, debounced projection. Replaying it as
       // an edit can revert a newer project selection and stop the Arranger.
       if (next.activeSceneId !== sceneId) {
@@ -435,6 +437,11 @@ function readActiveProjectId(): string | null {
   }
 }
 
+/**
+ * The project as the page reads it, with a first scene if it has none. `bpm` is the tempo of a project that has
+ * none stored. A caller that opens or creates a project passes `DEFAULT_ENGINE_BPM`, so a new project starts at
+ * 120 as on Desktop, whatever was playing before; a caller that reads the open project passes the engine's tempo.
+ */
 function ensureDefaultBrowserScene(projectId: string, bpm: number, initialize = false) {
   const pid = projectId || 'default';
   const existing = loadBrowserProjectState(pid);
@@ -902,7 +909,7 @@ function createBrowserElectronAPI() {
   audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(currentId()));
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
   const initialPid = currentId();
-  const initialSeeded = ensureDefaultBrowserScene(initialPid, audioEngine.getState().bpm, true);
+  const initialSeeded = ensureDefaultBrowserScene(initialPid, DEFAULT_ENGINE_BPM, true);
   audioEngine.setTempo(initialSeeded.project.tempo);
   syncActiveSceneChords({
     audioEngine,
@@ -1082,7 +1089,7 @@ function createBrowserElectronAPI() {
     undoStack.length = redoStack.length = 0;
     arrangement.reset();
     audioEngine.stop();
-    const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm, true);
+    const seeded = ensureDefaultBrowserScene(id, DEFAULT_ENGINE_BPM, true);
     audioEngine.setTempo(seeded.project.tempo);
     audioEngine.syncTracks(plugins.listAllTracks());
     const scene = seeded.scenes.find(s => s.id === seeded.activeSceneId) ?? seeded.scenes[0];
@@ -1112,7 +1119,8 @@ function createBrowserElectronAPI() {
         if (!pointer.ok) return { success: false, error: pointer.error };
         const tracks = imported ? imported() : plugins.openSnapshot(id);
         if (!tracks.success) return tracks;
-        ensureDefaultBrowserScene(id, audioEngine.getState().bpm, true);
+        // Not the engine's tempo: that is still the tempo of the project being left.
+        ensureDefaultBrowserScene(id, DEFAULT_ENGINE_BPM, true);
         if (!localStorage.getItem(projectStateKey(id))) return { success: false, error: 'Could not store project' };
         return tracks;
       },
@@ -1584,8 +1592,9 @@ function createBrowserElectronAPI() {
           if (res.state) {
             recordBrowserUndo('Change chords', pid, beforeSnap, res.state);
           }
+          // The engine plays the active scene's chords. The scene just edited may be another one.
           const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
-          syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sid });
+          syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: seeded.activeSceneId });
         }
         return res;
       }),
