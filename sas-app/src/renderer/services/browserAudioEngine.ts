@@ -371,6 +371,11 @@ export class BrowserAudioEngine {
     return beatAt(anchor, this.ctx.sampleRate, frame);
   }
 
+  /** The AudioContext's state, or null before one is created (or after reset). */
+  public contextState(): string | null {
+    return this.ctx ? this.ctx.state : null;
+  }
+
   public getState() {
     return {
       ready: true,

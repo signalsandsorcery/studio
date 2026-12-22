@@ -35,7 +35,8 @@ describe('browserConnectionStatus & pack status type guards', () => {
     expect(isBrowserConnectionStatus({ bridge: 'bogus', mcp: 'connected', api: 'connected', engine: 'connected', mode: 'web-audio' })).toBe(false);
 
     expect(isBrowserAudioEngineStatus(getBrowserAudioEngineStatus())).toBe(true);
-    expect(isBrowserAudioEngineStatus({ installed: true, running: true, status: 'stopped', version: '1' })).toBe(false);
+    expect(isBrowserAudioEngineStatus({ installed: true, running: false, status: 'stopped', version: '1' })).toBe(true);
+    expect(isBrowserAudioEngineStatus({ installed: true, running: true, status: 'bogus', version: '1' })).toBe(false);
   });
 
   it('validates WebSamplePackStatus shapes cleanly', () => {

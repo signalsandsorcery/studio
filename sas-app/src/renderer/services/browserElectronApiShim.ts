@@ -11,7 +11,7 @@ import {
 } from '../../shared/audio/webSynthPresets';
 import { auditionWebSynthPreset } from './browserPolySynth';
 import { createBrowserDeckPhaseController } from './browserDeckPhase';
-import { usesGrimoire } from './browserGrimoireControl';
+import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireControl';
 import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
@@ -27,6 +27,7 @@ import {
   getBrowserAudioEngineStatus,
   getBrowserConnectionStatus,
   getBrowserSurgeStatus,
+  setBrowserEngineProbe,
   subscribeBrowserConnectionStatus,
   subscribeBrowserSurgeStatus,
 } from './browserConnectionStatus';
@@ -753,6 +754,32 @@ const unsupportedDesktopTool = unsupportedOnWeb('This desktop tool');
 function createBrowserElectronAPI() {
   const store = createBrowserStore();
   const audioEngine = getBrowserAudioEngine();
+  // The engine status reads this engine each time (browserConnectionStatus), never a constant.
+  setBrowserEngineProbe(() => ({
+    webAudio: Boolean(window.AudioContext || (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext),
+    contextState: audioEngine.contextState(),
+    wasmEngine: usesGrimoire(),
+    wasmReady: grimoireReady(),
+  }));
+  /**
+   * Start the Web engine: a context, resumed if a gesture allows, and the WASM engine loaded when this build uses it.
+   * `restart` first closes the old context. The reply is the status read afterwards: success only when it runs.
+   */
+  const startWebEngine = async (restart: boolean) => {
+    if (restart) audioEngine.reset();
+    await audioEngine.resume();
+    let cause: string | undefined;
+    if (usesGrimoire() && !grimoireReady()) {
+      try {
+        await initGrimoire();
+      } catch (error: unknown) {
+        cause = toErrorMessage(error);
+      }
+    }
+    const status = getBrowserAudioEngineStatus();
+    const error = status.error && cause ? `${status.error} (${cause})` : status.error;
+    return { ...status, ...(error ? { error } : {}), success: status.status === 'running' };
+  };
   const session = new BrowserProjectSession();
   const currentId = session.id;
   const refuse = (error: unknown) => ({ success: false as const, error: toErrorMessage(error) });
@@ -1581,8 +1608,8 @@ function createBrowserElectronAPI() {
       checkPresets: async () => ({ installed: true, status: 'ready' }),
       installBundledDeps: unsupportedDesktopTool,
       reinstallAudioTool: unsupportedDesktopTool,
-      restartAudioEngine: async () => ({ success: true, ...getBrowserAudioEngineStatus() }),
-      startAudioEngine: async () => ({ success: true, ...getBrowserAudioEngineStatus() }),
+      restartAudioEngine: async () => startWebEngine(true),
+      startAudioEngine: async () => startWebEngine(false),
       onPresetsStatusChanged: () => noopUnsub,
       linuxSurgeSetup: undefined,
       ...fallbacks.setupExtensions,
