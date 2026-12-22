@@ -154,6 +154,8 @@ export class CoreDocumentStore {
   private doc: CoreDocument | null = null;
   private projectId: string | null = null;
   private projectUuid: string | null = null;
+  /** The uuid `savingAs` set aside, with the store epoch it belongs to (restored by `saveAsRefused`). */
+  private savingAsPrior: { epoch: number; uuid: string } | null = null;
   /** Bumped by every open, clear or move: an older read cannot update the new owner. */
   private epoch = 0;
   // A client can reuse this store across opens, including older cores without wire epochs.
@@ -314,6 +316,7 @@ export class CoreDocumentStore {
     this.playbackSession = {};
     this.projectId = projectId;
     this.projectUuid = null;
+    this.savingAsPrior = null;
     this.dropClips();
     this.note('resync', [], null);
     if (raw === undefined) {
@@ -336,7 +339,22 @@ export class CoreDocumentStore {
    * foreign document (round 3 N-5).
    */
   savingAs(): void {
-    if (this.doc) this.projectUuid = null;
+    if (!this.doc) return;
+    this.savingAsPrior = this.projectUuid !== null ? { epoch: this.epoch, uuid: this.projectUuid } : null;
+    this.projectUuid = null;
+  }
+
+  /**
+   * Save As was refused or failed: no copy exists, so the document is still the one `savingAs` set aside. Its uuid
+   * comes back and the foreign-document check is armed again. Nothing changes when the store moved on meanwhile (a
+   * close or open bumped the epoch, or a read adopted a document and so set the uuid itself).
+   */
+  saveAsRefused(): void {
+    const prior = this.savingAsPrior;
+    this.savingAsPrior = null;
+    if (!prior || !this.doc || prior.epoch !== this.epoch || this.projectUuid !== null) return;
+    if (this.doc.project.id !== prior.uuid) return;
+    this.projectUuid = prior.uuid;
   }
 
   /** Forget the document (close). Any read in flight is discarded when it lands; waiters are rejected. */

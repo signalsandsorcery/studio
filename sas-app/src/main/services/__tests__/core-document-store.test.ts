@@ -574,6 +574,27 @@ describe('CoreDocumentStore: refresh from events', () => {
     expect(h.requests).toEqual([]);
   });
 
+  it('S-1118: a refused Save As re-arms the foreign-document check (savingAs then saveAsRefused)', async () => {
+    h.open(3);
+    h.store.savingAs();
+    h.store.saveAsRefused();
+    await h.event('sceneActivated', { sceneId: IDS.chorus });
+    await h.reply('project.snapshot', snapshot({ seq: 3, project: { ...songProject(), id: '77777777-7777-4777-8777-777777777777' } }));
+    expect(h.warnings.some((w) => w.includes('now holds project'))).toBe(true);
+  });
+
+  it('S-1118: saveAsRefused leaves a uuid a read adopted meanwhile alone', async () => {
+    h.open(3);
+    await h.event('sceneActivated', { sceneId: IDS.chorus });
+    h.store.savingAs();
+    const copy = { ...songProject(), id: '77777777-7777-4777-8777-777777777777' };
+    await h.reply('project.snapshot', snapshot({ seq: 3, project: copy }));
+    h.store.saveAsRefused();
+    await h.event('sceneActivated', { sceneId: IDS.verse });
+    await h.reply('project.snapshot', snapshot({ seq: 3, project: copy }));
+    expect(h.warnings.some((w) => w.includes('now holds project'))).toBe(false);
+  });
+
   it('Save As without a snapshot re-reads', async () => {
     h.open(3);
     h.store.movedTo('core:/tmp/Copy.sasproject');

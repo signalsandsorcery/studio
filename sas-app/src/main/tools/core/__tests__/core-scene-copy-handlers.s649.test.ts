@@ -25,7 +25,8 @@ jest.mock('../../../../music-engine/services/project-binding-service', () => ({
 
 import { ToolRegistry } from '../../../services/tool-registry';
 import { IntentLog } from '../../../services/intent-log';
-import { activeCoreDocument } from '../../../services/core-document-runtime';
+import { activeCoreDocument, peekCoreDocumentStore } from '../../../services/core-document-runtime';
+import { stepCore, submitCoreIntents } from '../../../services/core-write-context';
 import { findCoreScene, findCoreTrack } from '../../../services/core-document';
 import { CORE_ROUTED_TOOLS, classifyToolForCore } from '../../tool-core-classification';
 import { CORE_TOOL_HANDLERS } from '../core-tool-handlers';
@@ -135,6 +136,36 @@ describe('scene_duplicate', () => {
     const r = await run('scene_duplicate', { sceneId: IDS.chorus });
     expect(r.success).toBe(false);
     expect(loopA()).toHaveLength(before);
+  });
+});
+
+describe('S-1118 (B1): a refused duplicate leaves history and the document alone', () => {
+  const tempo = async (bpm: number): Promise<void> => {
+    expect((await submitCoreIntents([{ command: 'project.setTempo', params: { bpm } }])).ok).toBe(true);
+  };
+
+  it.each([
+    ['SEQ_CONFLICT', 'the document moved on'],
+    ['COPY_TIMEOUT', 'the copy did not finish in time'],
+  ])('%s: nothing is read or changed, and the next undo undoes the edit before it', async (errorCode, error) => {
+    await tempo(90);
+    const before = JSON.stringify(doc());
+    const resync = jest.spyOn(peekCoreDocumentStore()!, 'resync');
+    fake.failNextFacade = { method: 'scene.duplicate', errorCode, error };
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(doc())).toBe(before);
+    expect(resync).not.toHaveBeenCalled();
+    expect((await stepCore(true)).ok).toBe(true);
+    expect(doc().project.tempo).toBe(120);
+  });
+
+  it('a duplicate whose reply was lost (UNCERTAIN) re-reads the document once', async () => {
+    const resync = jest.spyOn(peekCoreDocumentStore()!, 'resync');
+    fake.failNextFacade = { method: 'scene.duplicate', error: "socket hang up ('scene.duplicate' may already have been applied)" };
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(false);
+    expect(resync).toHaveBeenCalledTimes(1);
   });
 });
 

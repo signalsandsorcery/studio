@@ -39,7 +39,7 @@ import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runti
 import { coreTracks, findCoreTrack, type CoreAudioClip, type CoreDocument, type CoreScene, type CoreSlot, type CoreTrack } from './core-document';
 import { getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpen } from './core-project-state';
 import { coreWriteFailure, readOnlyRefusal, type CoreIntent, type CoreWriteResult } from './core-intents';
-import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, runInCoreWrite, submitCoreIntents } from './core-write-context';
+import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, resyncIfUncertain, runInCoreWrite, submitCoreIntents } from './core-write-context';
 import { inCoreWriteLane } from './core-intent-inflight';
 import { getCurrentExecuteContext, getCurrentUserIntent } from './execute-context';
 import { coreTrackRole, metaPatchIntent, metaValueBytes, META_VALUE_MAX_BYTES } from './core-meta';
@@ -480,13 +480,13 @@ async function swapCall(method: 'track.freezeSwap' | 'track.unfreezeSwap', param
     return { ok: true, data: isRecord(res.data) ? res.data : {} };
   });
   if (r.ok && r.data.success === false) return { ok: false, errorCode: 'REFUSED', error: typeof r.data.error === 'string' ? r.data.error : `${method} was refused`, retryable: false };
-  const maybe = !r.ok && (r.errorCode === 'RPC_TIMEOUT' || r.errorCode === 'UNCERTAIN');
-  if (r.ok || maybe) {
-    const caught = r.ok ? await awaitCoreSeq(before + 1) : false;
-    if (!caught) {
-      const store = peekCoreDocumentStore();
-      if (store?.getDocument()) await store.resync().catch((): undefined => undefined);
-    }
+  if (!r.ok) {
+    await resyncIfUncertain(r);
+    return r;
+  }
+  if (!(await awaitCoreSeq(before + 1))) {
+    const store = peekCoreDocumentStore();
+    if (store?.getDocument()) await store.resync().catch((): undefined => undefined);
   }
   return r;
 }

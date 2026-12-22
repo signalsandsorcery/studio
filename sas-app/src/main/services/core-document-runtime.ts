@@ -201,6 +201,7 @@ export function coreDocumentHooksFor(client: CoreProjectClient): {
   onEvent(eventName: string, params: Record<string, unknown>): void;
   movedTo(projectId: string, raw?: unknown): void;
   savingAs(): void;
+  saveAsRefused(): void;
   observeSnapshotHeads(listener: (head: CoreSnapshotHead) => void): () => void;
 } {
   return {
@@ -213,6 +214,7 @@ export function coreDocumentHooksFor(client: CoreProjectClient): {
     onEvent: (eventName: string, params: Record<string, unknown>): void => store?.handleEvent(eventName, params),
     movedTo: (projectId: string, raw?: unknown): void => store?.movedTo(projectId, raw),
     savingAs: (): void => store?.savingAs(),
+    saveAsRefused: (): void => store?.saveAsRefused(),
     observeSnapshotHeads,
   };
 }

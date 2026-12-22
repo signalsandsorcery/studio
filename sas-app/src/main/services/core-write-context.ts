@@ -192,6 +192,32 @@ export async function awaitCoreSeq(seq: number, boundMs: number = READ_YOUR_WRIT
   }
 }
 
+/** Whether a failed write may still have landed (a timeout or a lost link: the core may have applied it). */
+export function isUncertainWrite(r: { ok: false; errorCode: string }): boolean {
+  return r.errorCode === 'UNCERTAIN' || r.errorCode === 'RPC_TIMEOUT';
+}
+
+/**
+ * S-1118: the one resync after a write whose outcome is unknown. The held document (and with it Undo/Redo and the
+ * next step's target) is re-read before the failure is reported, waiting at most `boundMs`; a definite refusal
+ * applied nothing and reads nothing. Every write path that can answer UNCERTAIN calls this, and nothing else does.
+ */
+export async function resyncIfUncertain(r: { ok: false; errorCode: string }, boundMs: number = READ_YOUR_WRITES_BOUND_MS): Promise<void> {
+  if (!isUncertainWrite(r)) return;
+  const store = peekCoreDocumentStore();
+  if (!store?.getDocument()) return;
+  let cancel: (() => void) | undefined;
+  const bound = new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, boundMs);
+    cancel = (): void => clearTimeout(t);
+  });
+  try {
+    await Promise.race([store.resync().catch((): undefined => undefined), bound]);
+  } finally {
+    cancel?.();
+  }
+}
+
 /** One intent (or a batch of several, as one seq), in the current context; waits (bounded) for the store to show it. */
 export async function submitCoreIntents(
   intents: readonly CoreIntent[],
@@ -220,7 +246,11 @@ export async function submitCoreIntents(
   });
   const r = intents.length === 1 ? await inCoreWriteLane(async () => epochMismatch<CoreSubmitReply>(o.baseEpoch) ?? (await client.submit(intents[0] as CoreIntent, o))) : hasCoreMutationObserver() ? await sendOnce() : await submitIntentBatch(intents, o);
   assertCoreMutationContinuation();
-  if (!r.ok) return r;
+  if (!r.ok) {
+    // Only the document this write was meant for is re-read: after a reopen the store is another owner's.
+    if (current()) await resyncIfUncertain(r);
+    return r;
+  }
   if (!current()) {
     if (!('changed' in r.data) || r.data.changed) note(r.data.seq);
     return { ok: true, data: { ...r.data, caughtUp: false } };
@@ -240,7 +270,11 @@ export async function stepCore(undo: boolean): Promise<CoreWriteResult<CoreStepR
   const o = coreWriteOptions();
   const r = await inCoreWriteLane(() => (undo ? client.undo(o) : client.redo(o)));
   assertCoreMutationContinuation();
-  if (!r.ok) return r;
+  if (!r.ok) {
+    // Only the document this write was meant for is re-read: after a reopen the store is another owner's.
+    if (current()) await resyncIfUncertain(r);
+    return r;
+  }
   if (!current()) {
     if (!('changed' in r.data) || r.data.changed) note(r.data.seq);
     return { ok: true, data: { ...r.data, caughtUp: false } };

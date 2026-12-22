@@ -82,8 +82,14 @@ class FakeCore implements CoreProjectClient {
   save(): Promise<CoreCallResult<{ nothingToSave: boolean }>> {
     return Promise.resolve({ ok: true, data: { nothingToSave: true } });
   }
+  /** S-1118: the next project.saveAs answers this refusal instead (once). */
+  saveAsRefusal: { errorCode: string; error: string } | null = null;
+
   saveAs(p: string): Promise<CoreCallResult<{ path: string; projectId: string; committed: { generation: number; lastSeq: number }; fallback: boolean }>> {
     this.calls.push(`project.saveAs ${p}`);
+    const refusal = this.saveAsRefusal;
+    this.saveAsRefusal = null;
+    if (refusal) return Promise.resolve({ ok: false, ...refusal });
     return Promise.resolve({ ok: true, data: { path: p, projectId: '77777777-7777-4777-8777-777777777777', committed: { generation: 2, lastSeq: 3 }, fallback: false } });
   }
   close(): Promise<CoreCallResult<void>> {
@@ -444,5 +450,45 @@ describe('core actors → provenance and the event actor (N3)', () => {
     expect(eventActorForCoreActor('plugin:@sas/drum')).toMatchObject({ surface: 'plugin' });
     expect(eventActorForCoreActor('app')).toBeNull();
     expect(eventActorForCoreActor(null)).toBeNull();
+  });
+});
+
+describe('S-1118 (B2, B3): a refused Save As, and Save As as the way out of a failed write', () => {
+  const COPY_UUID = '77777777-7777-4777-8777-777777777777';
+
+  it.each(['SAVE_AS_EXISTS', 'SAVE_AS_FAILED', 'READ_ONLY'])('a Save As refused with %s keeps the document identity', async (errorCode) => {
+    install();
+    core.snapshots.push({ ...snapshot({ seq: 3 }), openEpoch: 'epoch-1' });
+    expect((await openCoreProject({ kind: 'core', path: pkg })).success).toBe(true);
+    const store = peekCoreDocumentStore();
+    expect(() => store?.captureCheckpointIdentity(IDS.project, 'epoch-1')).not.toThrow();
+    core.saveAsRefusal = { errorCode, error: `${errorCode} from the core` };
+    const r = await saveCoreProjectAs(path.join(scratch, 'Taken.sasproject'));
+    expect(r).toMatchObject({ success: false, errorCode });
+    // The source is still the open document: its checkpoint identity holds (savingAs had cleared the uuid).
+    expect(() => store?.captureCheckpointIdentity(IDS.project, 'epoch-1')).not.toThrow();
+    expect(getCurrentCoreProject()?.uuid).toBe(IDS.project);
+    // Nothing else was read or written for the refusal.
+    expect(core.calls.filter((c) => c.startsWith('project.snapshot'))).toEqual(['project.snapshot']);
+  });
+
+  it('after writeFailed, Save As copies the in-memory edits, clears read-only and lists the copy', async () => {
+    install();
+    core.snapshots.push(snapshot({ seq: 3 }));
+    expect((await openCoreProject({ kind: 'core', path: pkg })).success).toBe(true);
+    updateCurrentCoreProject({
+      readOnly: true,
+      readOnlyWhy: 'a write failed: disk full',
+      notices: [{ kind: 'writeFailed', why: 'disk full', unsaved: [4, 5] }],
+    });
+    const copy = path.join(scratch, 'Rescue.sasproject');
+    core.snapshots.push(snapshot({ seq: 5, project: { ...songProject(), id: COPY_UUID } }));
+    const r = await saveCoreProjectAs(copy);
+    expect(r.success).toBe(true);
+    expect(core.calls).toContain(`project.saveAs ${path.resolve(copy)}`);
+    const now = getCurrentCoreProject();
+    expect(now).toMatchObject({ readOnly: false, readOnlyWhy: null, uuid: COPY_UUID });
+    expect(now?.notices.some((n) => n.kind === 'writeFailed')).toBe(false);
+    expect(library.get(copy)).not.toBeNull();
   });
 });

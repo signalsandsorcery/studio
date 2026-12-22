@@ -239,6 +239,8 @@ export interface CoreDocumentHooks {
   movedTo(projectId: string, raw?: unknown): void;
   /** Save As is about to run (the copy gets its own uuid: not a foreign document, round 3 N-5). */
   savingAs(): void;
+  /** Save As was refused or failed: the document `savingAs` set aside is still the open one (its uuid returns). */
+  saveAsRefused?(): void;
   /**
    * S-614: hear the head of every snapshot the read model reads (its resync after a reconnect included), so the
    * session restores `refused` without a read of its own. Absent: the session does not restore from the store.
@@ -1942,6 +1944,8 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
   d.document?.savingAs();
   const r = await d.client.saveAs(target);
   if (!r.ok) {
+    // No copy exists: re-arm the store's foreign-document check and checkpoint identity (savingAs cleared them).
+    d.document?.saveAsRefused?.();
     const msg =
       r.errorCode === 'SAVE_AS_EXISTS'
         ? 'A project with that name already exists there.'

@@ -21,7 +21,7 @@ import type { BridgeResult } from '../../../audio-engine/bridge-interface';
 import { mkRemediation } from '../../services/next-steps-engine';
 import { activeCoreDocument, peekCoreDocumentStore } from '../../services/core-document-runtime';
 import { coreScenes, findCoreScene, findCoreTrack, type CoreDocument, type CoreScene } from '../../services/core-document';
-import { awaitCoreSeq, coreWriteOptions, submitCoreIntents } from '../../services/core-write-context';
+import { awaitCoreSeq, coreWriteOptions, resyncIfUncertain, submitCoreIntents } from '../../services/core-write-context';
 import { inCoreWriteLane } from '../../services/core-intent-inflight';
 import { coreWriteFailure, type CoreWriteFailure, type CoreWriteResult } from '../../services/core-intents';
 import { coreFailureResult } from '../lib/core-tool-result';
@@ -92,11 +92,11 @@ async function duplicateCall(params: Record<string, unknown>): Promise<CoreWrite
     if (!res.ok) return coreWriteFailure<Record<string, unknown>>(res);
     return { ok: true, data: isRecord(res.data) ? res.data : {} };
   });
-  const maybe = !r.ok && (r.errorCode === 'RPC_TIMEOUT' || r.errorCode === 'UNCERTAIN');
-  if (r.ok || maybe) {
-    const caught = r.ok ? await awaitCoreSeq(before + 1) : false;
-    if (!caught) await peekCoreDocumentStore()?.resync().catch((): undefined => undefined);
+  if (!r.ok) {
+    await resyncIfUncertain(r);
+    return r;
   }
+  if (!(await awaitCoreSeq(before + 1))) await peekCoreDocumentStore()?.resync().catch((): undefined => undefined);
   return r;
 }
 
