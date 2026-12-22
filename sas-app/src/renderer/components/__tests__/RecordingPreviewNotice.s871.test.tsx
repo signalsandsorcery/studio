@@ -117,7 +117,7 @@ describe('Settings: what the preview does not do yet', () => {
       if (item.inApp) expect(screen.getByTestId(`preview-limitation-${item.id}`).textContent).toContain(previewLimitationWords(item).text);
       else expect(screen.queryByTestId(`preview-limitation-${item.id}`)).toBeNull();
     }
-    // S-1131: recording is on (D-878) and the output picker offers System default (D-825), so neither is listed as off
+    // Recording is on and the output picker offers System default, so neither is listed as off
     const shown = screen.getByTestId('preview-limitations').textContent;
     expect(shown).toContain('Recording works on macOS and Linux');
     expect(shown).not.toContain('This preview cannot record audio');

@@ -140,7 +140,7 @@ describe('recording IPC refuses in words, the code in errorCode', () => {
       expect(r?.error).toBe(r?.message);
       expect(r?.message).not.toMatch(/unsupported_in_core_project|audioDevice:|audioRouting:|new engine/);
     }
-    // the switch is refused, but following the default is not: the refusal names the choice that does it (D-825)
+    // the switch is refused, but following the default is not: the refusal names the choice that does it
     expect(coreIpcRefusal('audioRouting:useSystemDefault')?.message).toContain('choose System default in the output device list');
   });
 
