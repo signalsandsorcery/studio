@@ -2,6 +2,9 @@ import { fetchWebSamplePackIndex, type WebSamplePackManifest, type SamplePackSli
 import { fetchAndCacheSamplePack } from './browserSamplePackCache';
 import type { TrackControlState } from './browserAudioEngine';
 
+import { grimoireModule, usesGrimoire } from './browserGrimoireControl';
+import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
+
 const base = '/studio/sampler/';
 const prefix = 'grimoire:';
 type Zone = SamplePackSlice & { root: number; low: number; high: number };
@@ -60,8 +63,8 @@ function load(ctx: AudioContext) {
   let promise = modules.get(ctx);
   if (!promise) {
     promise = Promise.all([
-      WebAssembly.compileStreaming(fetch(base + 'grimoire_web_sampler.wasm')),
-      ctx.audioWorklet.addModule(base + 'worklet.js'),
+      grimoireModule(),
+      ctx.audioWorklet.addModule(base + 'worklet.js?v=2'),
     ]).then(([module]) => module).catch(error => { modules.delete(ctx); throw error; });
     modules.set(ctx, promise);
   }
@@ -89,13 +92,13 @@ function close(v: Voice) {
   v.node.port.close();
 }
 
-async function createVoice(ctx: AudioContext, sound: Sound): Promise<Voice> {
-  const [module, bytes] = await Promise.all([load(ctx), bytesFor(sound.pack)]);
-  const zones = sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
-    ({ low, high, root, bytes: bytes.slice(offsetBytes, offsetBytes + lengthBytes).buffer }));
+async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset): Promise<Voice> {
+  const [module, bytes] = await Promise.all([load(ctx), sound ? bytesFor(sound.pack) : undefined]);
+  const zones = sound && bytes ? sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
+    ({ low, high, root, bytes: bytes.slice(offsetBytes, offsetBytes + lengthBytes).buffer })) : [];
   const node = new AudioWorkletNode(ctx, 'grimoire-sampler', {
     numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
-    processorOptions: { module, drums: sound.pack.category === 'drums', zones },
+    processorOptions: { module, synth, drums: sound?.pack.category === 'drums', zones },
   });
   const voice = { node, gain: ctx.createGain(), pan: ctx.createStereoPanner() };
   node.connect(voice.gain).connect(voice.pan);
@@ -114,6 +117,24 @@ async function createVoice(ctx: AudioContext, sound: Sound): Promise<Voice> {
   }
 }
 
+function synthPatch(t: TrackControlState) {
+  if (!usesGrimoire() || t.pluginId !== '@signalsandsorcery/synth-generator') return;
+  return getWebSynthPresetById(t.presetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role);
+}
+
+export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
+  const patch = getWebSynthPresetById(presetId) ?? resolveDefaultWebSynthPreset('synth');
+  await ctx.resume();
+  const voice = await createVoice(ctx, undefined, patch);
+  voice.pan.connect(ctx.destination);
+  const frame = Math.ceil((ctx.currentTime + 0.03) * ctx.sampleRate);
+  voice.node.port.postMessage({type:'notes', notes:[{
+    id:1, key:patch.category === 'bass' ? 40 : 64, velocity:0.8, frame,
+    end: frame + Math.round(ctx.sampleRate * 0.6),
+  }]});
+  setTimeout(() => close(voice), (patch.release + 0.8) * 1000);
+}
+
 type Slot = { id: string; ctx: AudioContext; ready: Promise<void>; voice?: Voice };
 
 export class BrowserSamplers {
@@ -126,7 +147,8 @@ export class BrowserSamplers {
 
   prune(ctx: AudioContext | null, tracks: Map<string, TrackControlState>) {
     for (const [key, slot] of this.slots) {
-      if (slot.ctx !== ctx || tracks.get(key)?.presetId !== slot.id) {
+      if (slot.ctx !== ctx || !tracks.has(key) ||
+          (synthPatch(tracks.get(key)!)?.id ?? tracks.get(key)?.presetId) !== slot.id) {
         this.slots.delete(key);
         if (slot.voice) close(slot.voice);
       }
@@ -140,15 +162,16 @@ export class BrowserSamplers {
     }
     const pending = [];
     for (const [key, t] of tracks) {
-      const id = t.presetId;
-      if (!id?.startsWith(prefix)) continue;
+      const synth = synthPatch(t);
+      const id = synth?.id ?? t.presetId;
+      if (!id || (!synth && !id.startsWith(prefix))) continue;
       const sound = sounds.get(id);
-      if (!sound) continue;
+      if (!sound && !synth) continue;
       let slot = this.slots.get(key);
       if (!slot) {
         const next: Slot = { id, ctx, ready: Promise.resolve() };
         this.slots.set(key, next);
-        next.ready = createVoice(ctx, sound).then(voice => {
+        next.ready = createVoice(ctx, sound, synth).then(voice => {
           if (this.slots.get(key) !== next) close(voice);
           else next.voice = voice;
         }).catch(error => {

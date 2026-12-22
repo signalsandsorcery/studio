@@ -11,6 +11,8 @@ import {
 } from '../../shared/audio/webSynthPresets';
 import { auditionWebSynthPreset } from './browserPolySynth';
 import { createBrowserDeckPhaseController } from './browserDeckPhase';
+import { usesGrimoire } from './browserGrimoireControl';
+import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
@@ -695,6 +697,7 @@ function createBrowserElectronAPI() {
   const audioEngine = getBrowserAudioEngine();
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
+  audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(readActiveProjectId() || 'browser-default'));
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
   const initialPid = readActiveProjectId() || 'browser-default';
   const initialSeeded = ensureDefaultBrowserScene(initialPid, audioEngine.getState().bpm);
@@ -738,6 +741,7 @@ function createBrowserElectronAPI() {
   };
   const applyUndoSnapshot = async (snap: UndoSnap): Promise<void> => {
     saveBrowserProjectState(cloneSnap(snap));
+    audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
     if (typeof snap.bpm === 'number' && Number.isFinite(snap.bpm)) {
       await audioEngine.setTempo(snap.bpm);
     }
@@ -1178,7 +1182,8 @@ function createBrowserElectronAPI() {
           return false;
         }
         st.activeSceneId = sceneId;
-        saveBrowserProjectState(st);
+        if (!saveBrowserProjectState(st).success) return false;
+        audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sceneId });
         return true;
       },
@@ -1299,6 +1304,7 @@ function createBrowserElectronAPI() {
         const pid = readActiveProjectId() || 'browser-default';
         if (!readActiveProjectId()) writeActiveProjectId(pid);
         const res = persistCreateScene(pid, name, color);
+        if (res.success) audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         const created = res.sceneId ? res.state?.scenes[res.sceneId] : undefined;
         const finalName = created?.name ?? (name || 'Scene');
         return {
@@ -1729,7 +1735,7 @@ function createBrowserElectronAPI() {
             category: p.category,
             description: p.description,
             pluginId: 'web-synth',
-            format: 'web-audio',
+            format: usesGrimoire() ? 'wasm' : 'web-audio',
           }));
         }
         if (method === 'getAvailableInstruments') {
@@ -1741,7 +1747,7 @@ function createBrowserElectronAPI() {
               name: 'Web Poly Synth',
               manufacturer: 'Signals & Sorcery',
               type: 'synth',
-              format: 'web-audio',
+              format: usesGrimoire() ? 'wasm' : 'web-audio',
               defaultPresetId: defaultPreset.id,
               presetCount: getWebSynthPresets().length,
             },
@@ -1751,6 +1757,10 @@ function createBrowserElectronAPI() {
           const presetId = typeof args?.[0] === 'string' ? args[0] : undefined;
           const ctx = audioEngine.ensureContext();
           const out = ctx?.destination ?? null;
+          if (usesGrimoire() && ctx) {
+            await auditionGrimoire(ctx, presetId);
+            return { success: true, presetId: getWebSynthPresetById(presetId)?.id ?? null };
+          }
           const scheduled = auditionWebSynthPreset(ctx, out, presetId);
           return { success: scheduled > 0, presetId: getWebSynthPresetById(presetId)?.id ?? null };
         }

@@ -99,7 +99,7 @@ Every reported bug gets a permanent regression test in the **common base suite**
 
 Build with `VITE_STUDIO_SAMPLER=1 node_modules/.bin/vite build --config vite.browser.config.mts`.
 After Vite finishes, stage Grimoire's `crates/grimoire-web/sampler` worklet.js and
-grimoire_web_sampler.wasm (revision adfcb8a), packs.json and the five WAV bundles
+grimoire_web_sampler.wasm (revision 100a837, Cantrips 9a2ece9), packs.json and the five WAV bundles
 in dist/browser/sampler/ for same-origin delivery at /studio/sampler/. Keep media
 outside Git. The pilot uses the S&S v3 large drum and small instrument packs.
 It includes 66 one-shots across 24 roles and three root zones per flute or piano.
@@ -109,3 +109,22 @@ Run `WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:18767/studio/ node_module
 against an isolated server hosting that build. This tests the plugin API through
 master output, checking all five downloads and rejecting oscillator substitution.
 Use track-combinations separately for the generation UI and mute combinations.
+
+### Scene and synth verification
+
+The same WASM file supplies the Grimoire JSON-RPC control instance and per-track
+audio instances. Web calls `studio.scene.launch` with scene IDs and track ownership.
+Rust returns the active track IDs. The Synth panel supplies its existing patch
+parameters to Cantrips for rendering. Keep the worklet and WASM from the same build.
+
+Run the browser suite on the staged build with `WEB_STUDIO_SAMPLER=1`. Include
+`scene-switching`, `wasm-synth`, `wasm-sampler` and `track-combinations`.
+The first test exercises actual navigator clicks, including playback and restart.
+The second verifies generated MIDI, Shuffle, all presets and preview using PCM
+from the WASM worklet and checks that no Web Audio oscillators replace it.
+
+Only use `WEB_STUDIO_LIVE_ENGINE=1` with the designated disposable E2E account
+and the approved Studio origin. Live tests create projects and the synth test
+uses generation quota. For candidate testing `WEB_STUDIO_LOCAL_BUNDLE=1`
+substitutes local static assets including the worklet. Leave that flag off for
+deployed verification.
