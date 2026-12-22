@@ -47,8 +47,14 @@ export function computeDeckPhaseSnapshot(opts: {
 export function createBrowserDeckPhaseController(audio: BrowserAudioPhaseSource) {
   let activeDeckId = 'A';
   let loopBars = 4;
+  let loopBarsNow: (() => number | null | undefined) | null = null;
   const listeners = new Set<(snapshot: BrowserDeckPhaseSnapshot) => void>();
   let unsubAudio: (() => void) | null = null;
+
+  const liveLoopBars = (): number => {
+    const live = loopBarsNow?.();
+    return typeof live === 'number' && Number.isFinite(live) && live > 0 ? live : loopBars;
+  };
 
   const emitFromAudio = (): void => {
     if (listeners.size === 0) return;
@@ -57,7 +63,7 @@ export function createBrowserDeckPhaseController(audio: BrowserAudioPhaseSource)
       deckId: activeDeckId,
       positionBeats: st.positionBeats,
       beatsPerBar: st.beatsPerBar,
-      loopBars,
+      loopBars: liveLoopBars(),
       playing: st.playing,
     });
     for (const cb of listeners) {
@@ -79,6 +85,13 @@ export function createBrowserDeckPhaseController(audio: BrowserAudioPhaseSource)
       if (Number.isFinite(bars) && bars > 0) {
         loopBars = bars;
       }
+    },
+    /**
+     * The loop length is read from the project as each update is made, so no view has to send it (a deck that only
+     * follows the project's active scene sends nothing). A length set with setLoopBars is used when this gives none.
+     */
+    readLoopBarsFrom(source: () => number | null | undefined): void {
+      loopBarsNow = source;
     },
     onPhaseUpdate(cb: (snapshot: BrowserDeckPhaseSnapshot) => void): () => void {
       listeners.add(cb);

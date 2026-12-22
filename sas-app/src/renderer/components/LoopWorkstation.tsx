@@ -872,7 +872,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     selectedSceneId: deckState?.selectedSceneId,
     activeSceneId: project?.activeSceneId,
     sceneIds: followSceneIds,
-    setDeckScene: deckContext.setDeckScene,
+    followDeckScene: deckContext.followDeckScene,
   });
 
   // Unified effective scene ID for dual-deck mode

@@ -36,7 +36,7 @@ export interface DeckFollowAnnouncement {
   sceneId: string;
 }
 
-/** The orchestrator's follow, announced to the deck's follow hook (call it right before setDeckScene). */
+/** The orchestrator's follow, announced to the deck's follow hook (call it right before the deck follows). */
 export function announceDeckFollow(deck: UIDeckId, sceneId: string): void {
   if (typeof window === 'undefined' || !sceneId) return;
   window.dispatchEvent(new CustomEvent<DeckFollowAnnouncement>(DECK_FOLLOW_EVENT, { detail: { deck, sceneId } }));
@@ -50,7 +50,8 @@ export interface DeckFollowArgs {
   activeSceneId: string | null | undefined;
   /** The project's scene ids (a scene must exist to be followed). */
   sceneIds: readonly string[] | undefined;
-  setDeckScene(deckId: UIDeckId, sceneId: string | null): void;
+  /** Shows the scene on the deck and sends nothing (DeckContext.followDeckScene): the project already has it. */
+  followDeckScene(deckId: UIDeckId, sceneId: string | null): void;
 }
 
 export interface DeckFollowControls {
@@ -61,7 +62,7 @@ export interface DeckFollowControls {
 }
 
 export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowControls {
-  const { deckId, selectedSceneId, activeSceneId, sceneIds, setDeckScene } = args;
+  const { deckId, selectedSceneId, activeSceneId, sceneIds, followDeckScene } = args;
   /** The scene a user switch is taking the deck to (null: none in flight). */
   const userTarget = useRef<{ sceneId: string; request?: object } | null>(null);
   /** Bumped when a user switch settles, so the follow runs again on the project as it is then. */
@@ -75,12 +76,12 @@ export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowContr
         if (activeSceneId !== userTarget.current.sceneId) return;
         userTarget.current = null; // caught up
       }
-      if (selectedSceneId !== activeSceneId) setDeckScene(deckId, activeSceneId);
+      if (selectedSceneId !== activeSceneId) followDeckScene(deckId, activeSceneId);
       return;
     }
     const currentSceneValid = !!selectedSceneId && sceneIds.includes(selectedSceneId);
-    if (!currentSceneValid) setDeckScene(deckId, activeSceneId);
-  }, [deckId, selectedSceneId, activeSceneId, sceneIds, setDeckScene, settled]);
+    if (!currentSceneValid) followDeckScene(deckId, activeSceneId);
+  }, [deckId, selectedSceneId, activeSceneId, sceneIds, followDeckScene, settled]);
 
   const beginUserSwitch = useCallback((sceneId: string, request?: object): void => {
     userTarget.current = { sceneId, request };

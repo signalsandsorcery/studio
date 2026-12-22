@@ -135,6 +135,25 @@ describe('browserDeckPhase (periodic deck.onPhaseUpdate + Play/Stop sync)', () =
     expect(events.length).toBe(countBeforeUnsub);
   });
 
+  it('reads the loop length from its source as each update is made, with no setLoopBars call', () => {
+    const engine = new BrowserAudioEngine(() => createMockCtx() as unknown as AudioContext);
+    const controller = createBrowserDeckPhaseController(engine);
+    let bars: number | null = 8;
+    controller.readLoopBarsFrom(() => bars);
+    const events: Array<{ phase: number; currentBar: number }> = [];
+    controller.onPhaseUpdate((snap) => events.push(snap));
+
+    engine.seek(20);
+    expect(events[events.length - 1]).toMatchObject({ phase: 20 / 32, currentBar: 6 });
+    bars = 2;
+    engine.seek(5);
+    expect(events[events.length - 1]).toMatchObject({ phase: 5 / 8, currentBar: 2 });
+    // No length from the project: the last pushed one (4 by default) is used.
+    bars = null;
+    engine.seek(20);
+    expect(events[events.length - 1]).toMatchObject({ phase: 4 / 16, currentBar: 2 });
+  });
+
   it('the real shim delivers phase through deck.onPhaseUpdate, and the loop length and deck id follow the deck calls', async () => {
     interface Phase { deckId: string; phase: number; currentBar: number; currentBeat: number; playing: boolean }
     interface ShimApi {

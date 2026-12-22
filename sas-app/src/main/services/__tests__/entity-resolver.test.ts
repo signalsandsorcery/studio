@@ -180,12 +180,22 @@ describe('resolveTrack — scoring matrix', () => {
 
   it('returns ambiguous when two tracks match equally well', () => {
     const tracks = [
-      mkTrack({ id: 't1', name: 'Synth Lead', role: 'lead' }),
+      mkTrack({ id: 't1', name: 'Synth Lead 1', role: 'lead' }),
       mkTrack({ id: 't2', name: 'Synth Lead 2', role: 'lead' }),
     ];
     const r = resolveTrack({ selector: 'synth lead' }, tracks);
     expect(r.status).toBe('ambiguous');
     expect(r.candidates).toHaveLength(2);
+  });
+
+  it('a full exact name picks that track even when another name starts with it', () => {
+    const tracks = [
+      mkTrack({ id: 't1', name: 'Synth Lead', role: 'lead' }),
+      mkTrack({ id: 't2', name: 'Synth Lead 2', role: 'lead' }),
+    ];
+    const r = resolveTrack({ selector: 'synth lead' }, tracks);
+    expect(r.status).toBe('resolved');
+    expect(r.match?.id).toBe('t1');
   });
 
   it('returns not_found when nothing meets the floor', () => {
@@ -204,6 +214,44 @@ describe('resolveTrack — scoring matrix', () => {
     // ambiguous, but at least one candidate must be present.
     expect(['resolved', 'ambiguous']).toContain(r.status);
     if (r.status === 'resolved') expect(r.match?.id).toBe('t1');
+  });
+});
+
+describe('resolveTrack: a track\'s own name wins before its words are read as roles, states or filler', () => {
+  const named = (names: string[]): TrackCandidate[] => names.map((name, i) => ({ id: `t${i + 1}`, name }));
+  const tracks: TrackCandidate[] = [
+    ...named(['My Track', 'Track', 'Solo', 'Muted', 'The', 'T']),
+    { id: 'kick', name: 'Kick', role: 'kicks', muted: true },
+    { id: 'bass', name: 'Bass', role: 'bass' },
+  ];
+
+  it.each(['My Track', 'Track', 'Solo', 'Muted', 'The', 'T'])('finds the track named "%s"', (name) => {
+    const r = resolveTrack({ selector: name }, tracks);
+    expect(r.status).toBe('resolved');
+    expect(r.match?.name).toBe(name);
+  });
+
+  it('ignores case and outer spaces', () => {
+    expect(resolveTrack({ selector: '  my track ' }, tracks).match?.name).toBe('My Track');
+    expect(resolveTrack({ selector: 'SOLO' }, tracks).match?.name).toBe('Solo');
+  });
+
+  it('two tracks with the same exact name stay ambiguous, between those two', () => {
+    const r = resolveTrack({ selector: 'Solo' }, [...tracks, { id: 'again', name: 'solo' }]);
+    expect(r.status).toBe('ambiguous');
+    expect(r.candidates?.map((c) => c.candidate.id).sort()).toEqual(['again', 't3']);
+  });
+
+  it('a query that describes a track still works: "the muted track" is the muted one, not a name', () => {
+    const quiet = tracks.filter((t) => t.name !== 'Muted' && t.name !== 'Track' && t.name !== 'The' && t.name !== 'My Track');
+    const r = resolveTrack({ selector: 'the muted track' }, quiet);
+    expect(r.status).toBe('resolved');
+    expect(r.match?.id).toBe('kick');
+    expect(resolveTrack({ selector: 'the bass' }, tracks).match?.id).toBe('bass');
+  });
+
+  it('an id still wins over a name', () => {
+    expect(resolveTrack({ selector: 't3' }, [...tracks, { id: 'other', name: 't3' }]).match?.id).toBe('t3');
   });
 });
 
