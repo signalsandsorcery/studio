@@ -972,6 +972,7 @@ function createBrowserElectronAPI() {
     const last = undoStack.at(-1);
     if (named && last && last.step === named && last.projectId === pid && 'before' in last) {
       last.after = cloneSnap(after);
+      last.label = 'Describe scene'; // the action's name, whatever the first save was and however many joined
       // Saves that brought the document back to where the action began leave nothing to undo.
       if (sameSnap(last.before, last.after)) undoStack.pop();
       redoStack.length = 0;
@@ -2374,11 +2375,9 @@ function createBrowserElectronAPI() {
           const pid = currentId();
           const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
           const res = persistSceneName(pid, sceneId, displayName ?? '');
-          // A rename alone is not an Undo step on Web yet; the scene's first name, written by a contract
+          // A rename is one Undo step, as in every DAW; the scene's first name, written by a contract
           // description, is part of that description's step.
-          if (res.success && res.state && isPageUndoStep(undoStep)) {
-            recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
-          }
+          if (res.success && res.state) recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
           return res;
         }),
     },
