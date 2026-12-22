@@ -12,36 +12,21 @@
  */
 
 import { test, expect } from './_harness';
+import { SIGNED_OUT } from '../fixtures/http-helper';
 
 test.describe('CLI ↔ UI parity · midi-generation', () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
   // These are AI calls — give them room.
   test.setTimeout(180000);
 
   const uniq = (): string => `sas-parity-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const createdSceneIds: string[] = [];
-
-  test.beforeAll(async ({ app }) => {
-    const ready = await app.hasBoundProject();
-    test.skip(!ready, 'No bound project — MIDI generation requires one.');
-  });
-
-  test.afterAll(async ({ cli }) => {
-    for (const id of createdSceneIds) {
-      try {
-        await cli.execute('scene_delete', { sceneId: id });
-      } catch {
-        /* ignore */
-      }
-    }
-  });
 
   test('dsl_generate_midi → notes are written to the target track', async ({ cli, app }) => {
     const sceneName = uniq();
     const scene = await cli.execute('scene_create', { name: sceneName });
+    expect(scene).toMatchObject({ success: true });
     const sceneId = scene.changes?.sceneId as string;
-    createdSceneIds.push(sceneId);
-    await cli.execute('scene_activate', { sceneId });
+    expect(await cli.execute('scene_activate', { sceneId })).toMatchObject({ success: true });
 
     const trackName = uniq();
     await cli.execute('dsl_track_create', { name: trackName, role: 'bass', sceneId });
@@ -55,25 +40,18 @@ test.describe('CLI ↔ UI parity · midi-generation', () => {
       mode: 'minor',
     });
 
-    if (!result.success) {
-      const msg = String(result.error ?? result.message ?? '');
-      test.skip(
-        /API key|ANTHROPIC|OPENAI|LLM|rate limit|quota/i.test(msg),
-        `LLM unavailable: ${msg}`
-      );
-      // If not an LLM-config issue, treat as a real failure.
-      expect(result.success, `dsl_generate_midi failed: ${msg}`).toBe(true);
-    }
-
-    expect(result.changes?.notes_generated).toBeGreaterThan(0);
+    const job = await cli.finish(result);
+    test.skip(SIGNED_OUT.test(job.error ?? ''), 'No account is signed in, so no notes are generated.');
+    expect(job.status, job.error).toBe('completed');
+    expect(job.result?.changes?.notes_generated).toBeGreaterThan(0);
   });
 
   test('dsl_generate_drums → drum notes are written to the target track', async ({ cli, app }) => {
     const sceneName = uniq();
     const scene = await cli.execute('scene_create', { name: sceneName });
+    expect(scene).toMatchObject({ success: true });
     const sceneId = scene.changes?.sceneId as string;
-    createdSceneIds.push(sceneId);
-    await cli.execute('scene_activate', { sceneId });
+    expect(await cli.execute('scene_activate', { sceneId })).toMatchObject({ success: true });
 
     const trackName = uniq();
     await cli.execute('dsl_track_create', { name: trackName, role: 'drums', sceneId });
@@ -85,15 +63,9 @@ test.describe('CLI ↔ UI parity · midi-generation', () => {
       bars: 2,
     });
 
-    if (!result.success) {
-      const msg = String(result.error ?? result.message ?? '');
-      test.skip(
-        /API key|ANTHROPIC|OPENAI|LLM|rate limit|quota/i.test(msg),
-        `LLM unavailable: ${msg}`
-      );
-      expect(result.success, `dsl_generate_drums failed: ${msg}`).toBe(true);
-    }
-
-    expect(result.changes?.notes_generated).toBeGreaterThan(0);
+    const job = await cli.finish(result);
+    test.skip(SIGNED_OUT.test(job.error ?? ''), 'No account is signed in, so no notes are generated.');
+    expect(job.status, job.error).toBe('completed');
+    expect(job.result?.changes?.notes_generated).toBeGreaterThan(0);
   });
 });

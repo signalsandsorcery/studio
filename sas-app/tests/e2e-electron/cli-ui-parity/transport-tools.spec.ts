@@ -20,31 +20,9 @@
 import { test, expect } from './_harness';
 
 test.describe('CLI ↔ UI parity · transport-controls', () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
 
   const uniq = (): string => `sas-parity-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const createdSceneIds: string[] = [];
-
-  test.beforeAll(async ({ app }) => {
-    const ready = await app.hasBoundProject();
-    test.skip(!ready, 'No bound project — transport tools require one.');
-  });
-
-  test.afterAll(async ({ cli }) => {
-    // Stop transport so we leave the app idle, then drop scenes we created.
-    try {
-      await cli.execute('dsl_stop');
-    } catch {
-      /* ignore */
-    }
-    for (const id of createdSceneIds) {
-      try {
-        await cli.execute('scene_delete', { sceneId: id });
-      } catch {
-        /* ignore */
-      }
-    }
-  });
 
   // -------------------------------------------------------------------------
   // dsl_set_tempo — assert the BPM round-trip (new value sticks)
@@ -62,17 +40,8 @@ test.describe('CLI ↔ UI parity · transport-controls', () => {
     const after = await cli.execute('dsl_get_tempo_info');
     expect(after.changes?.bpm).toBe(target);
 
-    // UI round-trip — bpm-display carries the current tempo on data-bpm.
-    // If the display isn't mounted (no scene loaded), this silently
-    // no-ops since app.bpm() returns null.
-    await app.waitForReactivity();
-    const uiBpm = await app.transport.bpm();
-    if (uiBpm !== null) {
-      expect(uiBpm).toBe(target);
-    }
-
-    // Restore so downstream tests don't inherit a surprising BPM
-    await cli.execute('dsl_set_tempo', { bpm: originalBpm });
+    // UI round-trip: bpm-display carries the tempo on data-bpm.
+    await expect.poll(() => app.transport.bpm(), { timeout: 5000 }).toBe(target);
   });
 
   // -------------------------------------------------------------------------
@@ -83,11 +52,11 @@ test.describe('CLI ↔ UI parity · transport-controls', () => {
   test('dsl_play → transport starts after creating scene + track', async ({ cli, app }) => {
     const sceneName = uniq();
     const scene = await cli.execute('scene_create', { name: sceneName });
+    expect(scene).toMatchObject({ success: true });
     const sceneId = scene.changes?.sceneId as string;
-    createdSceneIds.push(sceneId);
-    await cli.execute('scene_activate', { sceneId });
+    expect(await cli.execute('scene_activate', { sceneId })).toMatchObject({ success: true });
 
-    const track = await cli.execute('dsl_track_create', { name: uniq(), role: 'synth', sceneId });
+    const track = await cli.execute('dsl_track_create', { name: uniq(), role: 'lead', sceneId });
     expect(track.success).toBe(true);
     await app.waitForReactivity();
 

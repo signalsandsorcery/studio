@@ -11,62 +11,38 @@
  * that makes the agent feel like a peer who hands you the next view,
  * not just one that mutates state behind your back.
  *
- * Each test gates on `app.hasBoundProject()` because every CLI tool
- * here requires a bound project — same pattern as the rest of the
- * parity suite.
+ * One thing it does not do: a created scene does not become the active
+ * scene. Only an activation (or a click) moves the deck.
  */
 
 import { test, expect } from './_harness';
 
 test.describe('CLI ↔ UI parity · UIOrchestrator', () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
 
   const uniq = (): string =>
     `sas-orch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const createdSceneIds: string[] = [];
-
-  test.beforeAll(async ({ app }) => {
-    const ready = await app.hasBoundProject();
-    test.skip(
-      !ready,
-      'No bound project — orchestration tests require one. Open a project in the app first.'
-    );
-  });
-
-  test.afterAll(async ({ cli }) => {
-    for (const id of createdSceneIds) {
-      try {
-        await cli.execute('scene_delete', { sceneId: id });
-      } catch {
-        /* ignore */
-      }
-    }
-  });
 
   // -------------------------------------------------------------------------
-  // Auto-navigation on scene_create
+  // A created scene is announced, not activated
   // -------------------------------------------------------------------------
-  test('agent scene_create → left deck auto-navigates to the new scene', async ({
-    cli,
-    app,
-  }) => {
+  test('agent scene_create → the scene is listed and announced; the active scene stays', async ({ cli, app, page }) => {
+    const active = await app.scenes.activeId();
+    expect(active).not.toBeNull();
     const name = uniq();
     const result = await cli.execute('scene_create', { name });
     expect(result.success).toBe(true);
-    const sceneId = (result.changes?.sceneId as string) ?? '';
-    expect(sceneId).not.toBe('');
-    createdSceneIds.push(sceneId);
+    const sceneId = result.changes?.sceneId as string;
 
+    await expect(app.scenes.byId(sceneId)).toBeVisible({ timeout: 5000 });
+    await expect(app.scenes.byId(sceneId)).toContainText('4 bars');
+    await expect(app.scenes.byId(sceneId)).not.toContainText('undefined');
+    await expect(page.getByText('Scene created').first()).toBeVisible({ timeout: 5000 });
     await app.waitForReactivity();
+    expect(await app.scenes.activeId()).toBe(active);
 
-    // The orchestrator's handleSceneCreated calls
-    // `deck.setDeckScene('left', sceneId)`. VerticalSceneNavigator stamps
-    // `data-active="true"` on whichever scene matches the deck's
-    // selectedSceneId. So the new scene should be active without the
-    // user clicking.
-    await expect
-      .poll(async () => app.scenes.activeId(), { timeout: 5000 })
-      .toBe(sceneId);
+    expect((await cli.execute('scene_activate', { sceneId })).success).toBe(true);
+    await expect.poll(() => app.scenes.activeId(), { timeout: 5000 }).toBe(sceneId);
   });
 
   // -------------------------------------------------------------------------
@@ -75,8 +51,8 @@ test.describe('CLI ↔ UI parity · UIOrchestrator', () => {
   test('agent scene_create → scenes accordion is expanded', async ({ cli, page }) => {
     const name = uniq();
     const result = await cli.execute('scene_create', { name });
+    expect(result).toMatchObject({ success: true });
     const sceneId = (result.changes?.sceneId as string) ?? '';
-    if (sceneId) createdSceneIds.push(sceneId);
 
     // The orchestrator dispatches `orchestrator:expand-section` which
     // LoopWorkstation listens for and calls `setExpanded('scenes', true)`.
@@ -111,50 +87,13 @@ test.describe('CLI ↔ UI parity · UIOrchestrator', () => {
   });
 
   // -------------------------------------------------------------------------
-  // User provenance is NOT auto-navigated
+  // The user's own scene is not announced back to them
   // -------------------------------------------------------------------------
-  test("X-Provenance: user → orchestrator skips auto-nav", async ({
-    cli,
-    app,
-    page,
-  }) => {
-    // Establish a baseline by creating two scenes, each via the agent
-    // path (so the deck is on the most recent one).
-    const a = uniq();
-    const b = uniq();
-    const ra = await cli.execute('scene_create', { name: a });
-    const rb = await cli.execute('scene_create', { name: b });
-    const idA = ra.changes?.sceneId as string;
-    const idB = rb.changes?.sceneId as string;
-    if (idA) createdSceneIds.push(idA);
-    if (idB) createdSceneIds.push(idB);
+  test('Add Scene → the scene is listed, with no announcement', async ({ app, page }) => {
+    await expect(app.scenes.all()).toHaveCount(1);
+    await page.getByRole('button', { name: 'Add Scene' }).first().click();
+    await expect(app.scenes.all()).toHaveCount(2, { timeout: 5000 });
     await app.waitForReactivity();
-
-    // Right now the deck should be on idB (most recent agent create).
-    await expect
-      .poll(async () => app.scenes.activeId(), { timeout: 5000 })
-      .toBe(idB);
-
-    // Now create a third scene with provenance=user — orchestrator
-    // should skip the auto-navigation, and the deck stays on idB.
-    const c = uniq();
-    const userResult = await page.evaluate(async (params) => {
-      const res = await fetch('http://localhost:7655/api/v1/execute', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Provenance': 'user',
-        },
-        body: JSON.stringify({ action: 'scene_create', params }),
-      });
-      return res.json();
-    }, { name: c });
-    const idC = (userResult?.data?.changes?.sceneId as string) ?? '';
-    if (idC) createdSceneIds.push(idC);
-
-    await app.waitForReactivity();
-    // The deck should NOT have switched to idC — it stays on idB
-    // because orchestrator skipped (user provenance).
-    expect(await app.scenes.activeId()).toBe(idB);
+    expect(await page.getByText('Scene created').count()).toBe(0);
   });
 });
