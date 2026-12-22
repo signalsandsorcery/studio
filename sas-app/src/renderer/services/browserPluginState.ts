@@ -1,5 +1,6 @@
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { browserStorageKey } from './browserClerkLoader';
+import { activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
 import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
 /**
  * In-memory + localStorage-backed plugin host state for Web Lab browser mode.
@@ -47,7 +48,6 @@ interface PersistedPluginState extends PluginSnapshot {
   settings?: Record<string, Record<string, unknown>>;
 }
 
-const ACTIVE_PROJECT = browserStorageKey('sas-browser-active-project');
 const activeId = (): string => localStorage.getItem(ACTIVE_PROJECT) || 'browser-default';
 export const pluginSnapshotKey = (id: string): string => STORAGE_KEY + '::' + id;
 
@@ -466,6 +466,15 @@ export class BrowserPluginStateStore {
     return this.tracks.some(
       (t) => (activeSceneId == null || t.sceneId === sceneId) && t.soloed === true,
     );
+  }
+
+  // A clip and its initial voice are one edit. A quota error must leave
+  // neither a new preset without notes nor notes without a voice.
+  writeClip(pluginId: string, sceneId: string, trackId: string, clip: unknown, presetId: string): void {
+    const track = this.tracks.find(t => t.id === trackId && t.pluginId === pluginId && t.sceneId === sceneId);
+    if (!track) throw Error('Track is not in the selected scene');
+    if (!track.meta?.presetId) track.meta = { ...track.meta, presetId };
+    this.save(pluginId, 'track:' + trackId + ':midi', clip, sceneId);
   }
 
   save(pluginId: string, key: string, value: unknown, activeSceneId?: string | null): { success: boolean } {

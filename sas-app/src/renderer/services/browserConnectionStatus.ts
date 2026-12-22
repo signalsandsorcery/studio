@@ -4,7 +4,7 @@
 
 export interface BrowserConnectionStatus {
   bridge: 'connected' | 'disconnected' | 'connecting' | 'error';
-  mcp: 'connected';
+  mcp: 'disconnected';
   api: 'connected';
   engine: 'connected';
   mode: 'web-audio';
@@ -20,7 +20,7 @@ export interface BrowserAudioEngineStatus {
 export function getBrowserConnectionStatus(): BrowserConnectionStatus {
   return {
     bridge: 'connected',
-    mcp: 'connected',
+    mcp: 'disconnected',
     api: 'connected',
     engine: 'connected',
     mode: 'web-audio',
@@ -51,7 +51,7 @@ export function isBrowserConnectionStatus(value: unknown): value is BrowserConne
   return (
     typeof v.bridge === 'string' &&
     CONNECTION_BRIDGE_STATES.has(v.bridge) &&
-    v.mcp === 'connected' &&
+    v.mcp === 'disconnected' &&
     v.api === 'connected' &&
     v.engine === 'connected' &&
     v.mode === 'web-audio'

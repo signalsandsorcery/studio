@@ -3,11 +3,11 @@ import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { renderTrackStem, stemInputs, stemWav } from './browserFreezeRender';
 import {
-  discardStem, readStem, hasStem, stemKey, stemSignature, wavePath, writeStem, type StemRecord,
+  discardStem, readStem, hasStem, stemFields, stemKey, stemSignature, wavePath, writeStem, type StemRecord,
 } from './browserFreezeStorage';
-import { usesGrimoire } from './browserGrimoireControl';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
-import { freezeScene, loadProjectState, type BrowserSceneRecord } from './browserProjectPersistence';
+import { loadProjectState, type BrowserSceneRecord } from './browserProjectPersistence';
+import type { BrowserProjectSession } from './browserProjectSession';
 
 type FreezeChange = (change: { trackId: string; frozen: boolean }) => void;
 type FreezeMethod = 'getTrackFreezeState' | 'freezeTrack' | 'unfreezeTrack';
@@ -42,10 +42,12 @@ export class BrowserFreeze {
   private busy = false;
 
   constructor(
-    private readonly projectId: () => string,
+    private readonly session: BrowserProjectSession,
     private readonly sync: () => void,
     private readonly stop: () => void,
   ) {}
+
+  private projectId(): string { return this.session.id(); }
 
   readonly subscribe = (listener: FreezeChange): (() => void) => {
     if (!this.listeners.size) window.addEventListener('sas:freeze-changed', this.onEdit);
@@ -68,10 +70,14 @@ export class BrowserFreeze {
       const record = readStem(key);
       const scene = project.scenes[track.sceneId];
       if (!scene || !record) continue;
-      void stemSignature(stemInputs(track), scene, project.bpm ?? DEFAULT_ENGINE_BPM).then(signature => {
-        if (revision !== this.check || record.signature === signature || pid !== this.projectId() ||
-            record.freezeId !== readStem(key)?.freezeId) return;
-        localStorage.removeItem(key);
+      void stemSignature(stemInputs(track), scene, project.bpm ?? DEFAULT_ENGINE_BPM).then(async signature => {
+        if (revision !== this.check || record.signature === signature) return;
+        const removed = await this.session.write(() => {
+          if (revision !== this.check || pid !== this.projectId() || record.freezeId !== readStem(key)?.freezeId) return false;
+          localStorage.removeItem(key);
+          return true;
+        });
+        if (!removed) return;
         void discardStem(record);
         for (const listener of this.listeners) listener({ trackId: track.id, frozen: false });
       }).catch(() => { /* A stale record is still ignored by fresh() and playback. */ });
@@ -92,27 +98,37 @@ export class BrowserFreeze {
     const { track, scene, bpm, key } = source;
     if (!canFreeze(track)) throw Error('Track has no instrument to freeze');
     const previous = readStem(key);
+    const publish = this.session.prepareWrite();
     let next: StemRecord | undefined;
     if (frozen) {
       if (!force && previous && await fresh(source)) return state(true, previous);
-      const signature = await stemSignature(stemInputs(track), scene, bpm);
-      const audio = await renderTrackStem(track, scene, bpm, 48000);
+      const input = stemInputs(track);
+      const fields = stemFields(input, scene, bpm);
+      const signature = await stemSignature(input, scene, bpm);
+      const audio = await renderTrackStem(track, scene, bpm, 48000, input);
       next = { freezeId: crypto.randomUUID(), frozenAt: new Date().toISOString(), signature };
       try {
         await writeStem(next, stemWav(audio));
         // Render and file writes yield to the editor. Only publish after the
         // file closes and the same project still owns these exact inputs.
-        const now = this.source(pid, track.sceneId, track.pluginId, track.id);
-        const current = await stemSignature(stemInputs(now.track), now.scene, now.bpm);
-        if (now.key !== key || pid !== this.projectId() || current !== signature ||
-            readStem(key)?.freezeId !== previous?.freezeId) throw Error('Track changed during freeze');
-        localStorage.setItem(key, JSON.stringify(next));
+        await publish(() => {
+          const now = this.source(pid, track.sceneId, track.pluginId, track.id);
+          const current = readStem(key);
+          // A sound edit retires its old WAV asynchronously. That removal
+          // is safe. A different committed replacement takes precedence.
+          if (now.key !== key || stemFields(stemInputs(now.track), now.scene, now.bpm) !== fields ||
+              (current && current.freezeId !== previous?.freezeId)) throw Error('Track changed during freeze');
+          localStorage.setItem(key, JSON.stringify(next));
+        });
       } catch (error) {
         await discardStem(next);
         throw error;
       }
     } else {
-      localStorage.removeItem(key);
+      await publish(() => {
+        if (readStem(key)?.freezeId !== previous?.freezeId) throw Error('Track changed during unfreeze');
+        localStorage.removeItem(key);
+      });
     }
     if (previous) void discardStem(previous);
     this.sync();
@@ -140,13 +156,12 @@ export class BrowserFreeze {
   }
 
   async scene(pid: string, sceneId: string, frozen: boolean): Promise<Batch> {
+    try { this.session.assertCurrent(); } catch (error) { return { success: false, error: toErrorMessage(error) }; }
     if (!sceneId || pid !== this.projectId() || !loadProjectState(pid).scenes[sceneId]) {
       return { success: false, error: 'Scene not found in the active project' };
     }
     if (this.busy) return { success: false, error: 'Freeze already in progress' };
     const members = getBrowserPluginStateStore().listSceneTracks(sceneId);
-    // Keep the original empty-scene marker only in the standalone preview.
-    if (!members.length && !usesGrimoire()) return freezeScene(pid, sceneId, frozen);
     if (!members.length) return { success: false, error: 'Scene has no tracks' };
     const done: string[] = [], skipped: string[] = [], failed: string[] = [];
     this.busy = true;
@@ -172,16 +187,12 @@ export class BrowserFreeze {
     }
   }
 
-  async states(pid = this.projectId()): Promise<{ success: boolean; states: Record<string, Counts | boolean> }> {
-    const states: Record<string, Counts | boolean> = Object.create(null);
+  async states(pid = this.projectId()): Promise<{ success: boolean; states: Record<string, Counts> }> {
+    const states: Record<string, Counts> = Object.create(null);
     if (pid !== this.projectId()) return { success: false, states };
     const project = loadProjectState(pid);
     for (const scene of Object.values(project.scenes)) {
       const members = getBrowserPluginStateStore().listSceneTracks(scene.id);
-      if (!members.length && !usesGrimoire()) {
-        states[scene.id] = !!scene.frozen;
-        continue;
-      }
       const eligible = members.filter(canFreeze);
       const records = await Promise.all(eligible.map(track => fresh({
         track, scene, bpm: project.bpm ?? DEFAULT_ENGINE_BPM, key: stemKey(pid, track),

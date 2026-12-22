@@ -82,6 +82,8 @@ jobs:
             fi
             npx playwright test -c playwright.web.config.ts --browser="$BROWSER" --reporter=list \
               tests/e2e-web/project-files.spec.ts \
+              tests/e2e-web/project-writers.spec.ts \
+              tests/e2e-web/adapter-capabilities.spec.ts \
               tests/e2e-web/edit-history-flow.spec.ts \
               tests/e2e-web/arranger-flow.spec.ts \
               tests/e2e-web/stem-freeze.spec.ts

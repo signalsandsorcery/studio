@@ -20,6 +20,8 @@ import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampl
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
+import { readSasplayMidi } from './browserSasplayMidi';
+import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
@@ -257,17 +259,19 @@ function createBrowserStore() {
   };
 }
 
-function createBrowserDeck(beforePlay: () => void) {
+function createBrowserDeck(
+  session: BrowserProjectSession,
+  setTempo: (bpm: number) => Promise<{ success: boolean }>,
+  beforePlay: () => void,
+) {
   const audio = getBrowserAudioEngine();
-  let activeSceneId: string | null = null;
-  let currentLoopBars = 4;
+  const read = () => loadBrowserProjectState(session.id());
   const phaseController = createBrowserDeckPhaseController(audio);
   return {
     addTrack: async (trackId: string, deckId: string) => ({ success: true, trackId, deckId }),
     getBpmLockStatus: async () => {
       const bpm = audio.getState().bpm;
-      const pid = readActiveProjectId() || 'browser-default';
-      const sceneCount = Object.keys(loadBrowserProjectState(pid).scenes).length;
+      const sceneCount = Object.keys(read().scenes).length;
       return {
         success: true,
         lockStatus: {
@@ -282,14 +286,15 @@ function createBrowserDeck(beforePlay: () => void) {
     },
     getPhase: async () => {
       const st = audio.getState();
-      return { playing: st.playing, beat: st.positionBeats, bar: Math.floor(st.positionBeats / st.beatsPerBar) + 1, bpm: st.bpm, sceneId: activeSceneId };
+      return { playing: st.playing, beat: st.positionBeats, bar: Math.floor(st.positionBeats / st.beatsPerBar) + 1, bpm: st.bpm, sceneId: read().activeSceneId };
     },
     getSceneQueue: async () => ({
-      playingSceneId: activeSceneId,
+      playingSceneId: read().activeSceneId,
       queuedSceneId: null,
     }),
     getState: async (deckId: string) => {
       const st = audio.getState();
+      const { activeSceneId, scenes } = read();
       return {
         success: true,
         deck: {
@@ -297,7 +302,7 @@ function createBrowserDeck(beforePlay: () => void) {
           playing: st.playing,
           bpm: st.bpm,
           activeSceneId,
-          loopBars: currentLoopBars,
+          loopBars: (activeSceneId && scenes[activeSceneId]?.bars) || 4,
         },
       };
     },
@@ -328,31 +333,40 @@ function createBrowserDeck(beforePlay: () => void) {
       if (hasDeckArg && typeof deckIdOrSceneId === 'string') {
         phaseController.setActiveDeckId(deckIdOrSceneId);
       }
-      activeSceneId = sceneId;
-      const pid = readActiveProjectId() || 'browser-default';
-      const seeded = ensureDefaultBrowserScene(pid, audio.getState().bpm);
-      syncActiveSceneChords({ audioEngine: audio, scenes: seeded.scenes, activeSceneId: sceneId });
+      const next = read();
+      if (!next.scenes[sceneId]) return { success: false, error: 'Scene not found' };
+      // DeckContext sends a trailing, debounced projection. Replaying it as
+      // an edit can revert a newer project selection and stop the Arranger.
+      if (next.activeSceneId !== sceneId) {
+        return { success: false, error: 'Scene is no longer selected in the project' };
+      }
+      phaseController.setLoopBars(next.scenes[sceneId].bars ?? 4);
       return { success: true, sceneId };
     },
-    setBPM: async (_deckId: string, nextBpm: number) => audio.setTempo(nextBpm),
-    setGlobalBPM: async (nextBpm: number) => audio.setTempo(nextBpm),
+    setBPM: async (_deckId: string, bpm: number) => setTempo(bpm),
+    setGlobalBPM: setTempo,
     setLoopBars: async (deckIdOrBars: string | number, maybeBars?: number) => {
       const bars = typeof maybeBars === 'number' ? maybeBars : Number(deckIdOrBars);
-      if (Number.isFinite(bars) && bars > 0) {
-        currentLoopBars = bars;
-        phaseController.setLoopBars(bars);
-        const pid = readActiveProjectId() || 'default';
-        const sid = activeSceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
-        persistSceneBars(pid, sid, bars);
+      const state = read();
+      const sid = state.activeSceneId;
+      if (!sid || !state.scenes[sid] || !Number.isInteger(bars) || bars < 1) {
+        return { success: false, error: 'Invalid scene or bar count' };
       }
-      return { success: true, bars: Number.isFinite(bars) ? bars : 4 };
+      if (state.scenes[sid].bars !== bars) {
+        const saved = await session.write(() => persistSceneBars(session.id(), sid, bars))
+          .catch(error => ({ success: false, error: toErrorMessage(error) }));
+        if (!saved.success) return saved;
+      }
+      const committed = read().scenes[sid]?.bars;
+      if (!committed) return { success: false, error: 'Missing scene' };
+      phaseController.setLoopBars(committed);
+      return { success: true, bars: committed };
     },
-    setOutputDevice: async () => ({ success: true }),
+    setOutputDevice: unsupportedDesktopTool,
   };
 }
 
 const BROWSER_PROJECTS_KEY = `${STORE_PREFIX}browser-projects`;
-const BROWSER_ACTIVE_PROJECT_KEY = `${STORE_PREFIX}browser-active-project`;
 
 interface BrowserProjectRecord {
   id: string;
@@ -362,12 +376,33 @@ interface BrowserProjectRecord {
   fileName?: string;
 }
 
+function checkedProjects(): BrowserProjectRecord[] {
+  const raw = localStorage.getItem(BROWSER_PROJECTS_KEY);
+  if (raw === null) return [];
+  const rows: unknown = JSON.parse(raw);
+  const ids = new Set<string>();
+  if (!Array.isArray(rows) || rows.some(row => {
+    if (!row || typeof row.id !== 'string' || !row.id.trim() || typeof row.name !== 'string' || ids.has(row.id)) return true;
+    ids.add(row.id);
+    return false;
+  })) throw Error('Invalid project list. Existing projects were left untouched.');
+  return rows;
+}
+
+function availableId(prefix: string, requested?: string): string {
+  const ids = new Set(checkedProjects().map(p => p.id));
+  ids.add(readActiveProjectId() || 'browser-default');
+  for (let i = 0; i < 8; i++) {
+    const id = requested && i === 0 ? requested : prefix + '-' + crypto.randomUUID();
+    if (!ids.has(id) && localStorage.getItem(projectStateKey(id)) === null &&
+      localStorage.getItem(pluginSnapshotKey(id)) === null) return id;
+  }
+  throw Error('Could not allocate a safe project ID');
+}
+
 function readLocalProjects(): BrowserProjectRecord[] {
   try {
-    const raw = localStorage.getItem(BROWSER_PROJECTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return checkedProjects();
   } catch {
     return [];
   }
@@ -390,7 +425,7 @@ function readActiveProjectId(): string | null {
   }
 }
 
-function ensureDefaultBrowserScene(projectId: string, bpm: number) {
+function ensureDefaultBrowserScene(projectId: string, bpm: number, initialize = false) {
   const pid = projectId || 'default';
   const existing = loadBrowserProjectState(pid);
   const sceneKeys = Object.keys(existing.scenes);
@@ -423,14 +458,14 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
       },
       updatedAt: new Date().toISOString(),
     };
-    saveBrowserProjectState(state);
+    if (initialize) saveBrowserProjectState(state);
   } else if (!state.activeSceneId || !state.scenes[state.activeSceneId]) {
     state = {
       ...state,
       activeSceneId: sceneKeys[0],
       updatedAt: new Date().toISOString(),
     };
-    saveBrowserProjectState(state);
+    if (initialize) saveBrowserProjectState(state);
   }
   const scenes = Object.values(state.scenes).map((sc, idx) => {
     const isStarter = pid === 'browser-default';
@@ -485,6 +520,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
   const activeSceneId = state.activeSceneId ?? scenes[0]?.id ?? 'scene-1';
   const localRec = readLocalProjects().find((p) => p.id === pid);
   const activeScene = scenes.find((s) => s.id === activeSceneId) ?? scenes[0];
+  const tracks = getBrowserPluginStateStore().listAllTracks();
   const project = {
     id: pid,
     name: localRec?.name ?? 'Untitled Studio Project',
@@ -492,7 +528,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     activeSceneId,
     active_scene_id: activeSceneId,
     scenes,
-    tracks: [],
+    tracks,
     currentLoop: {
       id: 'default-loop',
       name: 'Loop 1',
@@ -505,7 +541,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
         locked: false,
         seed: 12345,
       },
-      tracks: [],
+      tracks: tracks.filter(track => track.sceneId === activeSceneId),
     },
   };
   return { project, scenes, activeSceneId };
@@ -701,23 +737,39 @@ async function callGatewayJson(
   }
 }
 
+// Read requests and musical generation never hold the storage lock.
+const pluginEdits = new Set([
+  'addTrack', 'createTrack', 'removeTrack', 'deleteTrack', 'updateTrack', 'setTrackMix',
+  'setTrackMute', 'setTrackSolo', 'setTrackVolume', 'setTrackPan', 'setTrackName', 'setTrackRole',
+  'duplicateTrack', 'clearMidi', 'shufflePreset', 'setTrackDrumKit',
+  'setTrackInstrumentSampler', 'save', 'delete', 'setSceneData', 'deleteSceneData', 'settings.set',
+]);
+
+const unsupportedDesktopTool = async () => ({
+  success: false, unsupported: true, error: 'Desktop tools are unavailable in Web Studio.',
+});
+
 function createBrowserElectronAPI() {
   const store = createBrowserStore();
   const audioEngine = getBrowserAudioEngine();
-  const currentId = (): string => readActiveProjectId() || 'browser-default';
+  const session = new BrowserProjectSession();
+  const currentId = session.id;
+  const refuse = (error: unknown) => ({ success: false as const, error: toErrorMessage(error) });
+  const commit = <T>(apply: () => T) => session.write(apply).catch(refuse);
   const plugins = getBrowserPluginStateStore();
-  const arrangement = createBrowserArrangement(currentId, audioEngine);
-  const deck = createBrowserDeck(() => { void arrangement.stop(true); });
-  const freeze = new BrowserFreeze(currentId, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
+  const arrangement = createBrowserArrangement(session, audioEngine);
+  const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); });
+  const freeze = new BrowserFreeze(session, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
     void arrangement.stop(true);
     audioEngine.stop();
   });
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
-  audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(readActiveProjectId() || 'browser-default'));
+  audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(currentId()));
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
-  const initialPid = readActiveProjectId() || 'browser-default';
-  const initialSeeded = ensureDefaultBrowserScene(initialPid, audioEngine.getState().bpm);
+  const initialPid = currentId();
+  const initialSeeded = ensureDefaultBrowserScene(initialPid, audioEngine.getState().bpm, true);
+  audioEngine.setTempo(initialSeeded.project.tempo);
   syncActiveSceneChords({
     audioEngine,
     scenes: initialSeeded.scenes,
@@ -729,7 +781,7 @@ function createBrowserElectronAPI() {
       return hdr.Authorization ? hdr.Authorization.replace(/^Bearer\s+/i, '') : null;
     },
     getTransportState: () => audioEngine.getState(),
-    getActiveProjectId: readActiveProjectId,
+    getActiveProjectId: currentId,
   });
 
   type UndoSnap = ReturnType<typeof loadBrowserProjectState>;
@@ -792,20 +844,64 @@ function createBrowserElectronAPI() {
     }
   };
 
+  async function selectScene(sceneId: string): Promise<boolean> {
+    if (typeof sceneId !== 'string' || !sceneId.trim()) return false;
+    // A queued write can outlive stem preparation. Cancel the request now
+    // and stop an already playing timeline only once the switch commits.
+    const scene = loadBrowserProjectState(currentId());
+    if (!Object.hasOwn(scene.scenes, sceneId)) return false;
+    if (scene.activeSceneId !== sceneId) arrangement.cancelPreparation();
+    return session.write(() => {
+      const pid = currentId();
+      const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
+      const st = loadBrowserProjectState(pid);
+      if (!Object.prototype.hasOwnProperty.call(st.scenes, sceneId)) {
+        return false;
+      }
+      const switching = st.activeSceneId !== sceneId;
+      st.activeSceneId = sceneId;
+      if (!saveBrowserProjectState(st).success) return false;
+      if (switching) void arrangement.stop(true);
+      audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+      syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sceneId });
+      return true;
+    }).catch(() => false);
+  }
+
+  function saveLocalTempo(pid: string, bpm: number) {
+    return commit(() => {
+      if (pid !== currentId()) return superseded;
+      if (!Number.isFinite(bpm) || bpm < 20 || bpm > 300) return { success: false, error: 'Invalid tempo' };
+      const before = cloneSnap(loadBrowserProjectState(pid));
+      const result = persistProjectBpm(pid, bpm);
+      if (result.success && result.state) {
+        audioEngine.setTempo(bpm);
+        recordBrowserUndo('Change tempo', pid, before, result.state);
+      }
+      return result;
+    });
+  }
+
+  async function setLocalTempo(bpm: number) {
+    const result = await saveLocalTempo(currentId(), bpm);
+    return { success: result.success, bpm: audioEngine.getState().bpm, error: result.error };
+  }
+
   // Resolve asynchronous opens against the latest request. Publish the active
   // scene only after both the project and its track data have been adopted.
   let bindingRequest = 0;
   const superseded = { success: false, error: 'Project request superseded' };
   const changedDocument = (id: string): void => {
+    session.adopt(id);
     undoStack.length = redoStack.length = 0;
     arrangement.reset();
     audioEngine.stop();
-    const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
+    const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm, true);
     audioEngine.setTempo(seeded.project.tempo);
     audioEngine.syncTracks(plugins.listAllTracks());
     const scene = seeded.scenes.find(s => s.id === seeded.activeSceneId) ?? seeded.scenes[0];
     if (scene) {
-      void deck.setActiveScene(scene.id);
+      syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: scene.id });
       emitNewProjectSceneData(id, scene);
     }
     emitUndoChanged();
@@ -824,13 +920,13 @@ function createBrowserElectronAPI() {
       [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(oldId)],
       () => {
         if (oldId !== id) plugins.checkpoint(oldId);
-        const list = writeLocalProjects([rec, ...readLocalProjects().filter(p => p.id !== id)]);
+        const list = writeLocalProjects([rec, ...checkedProjects().filter(p => p.id !== id)]);
         if (!list.ok) return { success: false, error: list.error };
         const pointer = writeActiveProjectId(id);
         if (!pointer.ok) return { success: false, error: pointer.error };
         const tracks = imported ? imported() : plugins.openSnapshot(id);
         if (!tracks.success) return tracks;
-        ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
+        ensureDefaultBrowserScene(id, audioEngine.getState().bpm, true);
         if (!localStorage.getItem(projectStateKey(id))) return { success: false, error: 'Could not store project' };
         return tracks;
       },
@@ -855,8 +951,8 @@ function createBrowserElectronAPI() {
     undo: {
       canUndo: async () => hasEntry(undoStack),
       canRedo: async () => hasEntry(redoStack),
-      undo: async () => stepHistory('undo'),
-      redo: async () => stepHistory('redo'),
+      undo: async () => session.write(() => stepHistory('undo')).catch(e => ({ ok: false, ...refuse(e) })),
+      redo: async () => session.write(() => stepHistory('redo')).catch(e => ({ ok: false, ...refuse(e) })),
     },
     capabilities: {
       isWeb: true,
@@ -970,7 +1066,7 @@ function createBrowserElectronAPI() {
     binding: {
       getState: async () => {
         const projects = readLocalProjects();
-        const activeId = readActiveProjectId();
+        const activeId = currentId();
         const active = activeId ? projects.find((p) => p.id === activeId) ?? null : null;
         return {
           success: true,
@@ -1023,7 +1119,8 @@ function createBrowserElectronAPI() {
               body: JSON.stringify({ title: name }),
             });
             const meta = created?.meta;
-            const id = meta?.id ?? created?.projectId ?? created?.id ?? `web-${Date.now()}`;
+            const id = meta?.id ?? created?.projectId ?? created?.id;
+            if (!id) throw Error('Missing project ID from server');
             if (meta?.current_generation) recordRemoteGeneration(id, meta.current_generation);
             const resolvedName = (meta?.title ?? created?.title ?? created?.name ?? name).trim() || name;
             const rec: BrowserProjectRecord = {
@@ -1032,21 +1129,22 @@ function createBrowserElectronAPI() {
               kind: 'core',
               updatedAt: meta?.updated_at ?? new Date().toISOString(),
             };
-            return adoptProject(rec, request);
+            return commit(() => adoptProject(rec, request));
           } catch (err) {
             console.warn('[studio-shim] newProject failed, using local fallback', {
               error: toErrorMessage(err),
             });
           }
         }
-        const id = `browser-${Date.now()}`;
-        const rec: BrowserProjectRecord = { id, name, kind: 'core', updatedAt: new Date().toISOString() };
-        return adoptProject(rec, request);
+        return commit(() => adoptProject({
+          id: availableId('browser'), name, kind: 'core', updatedAt: new Date().toISOString(),
+        }, request));
       },
       openProject: async (id: string) => {
         const request = ++bindingRequest;
         const hdr = await getAuthHeader();
         if (request !== bindingRequest) return superseded;
+        try { session.assertCurrent(); } catch (error) { return refuse(error); }
         // Picking the active song again must not replace its current working
         // copy with an older checkpoint or discard the user's edit history.
         if (id === currentId()) {
@@ -1061,7 +1159,7 @@ function createBrowserElectronAPI() {
             }
             const name = detail?.meta?.title ?? detail?.title ?? detail?.name ??
               readLocalProjects().find(p => p.id === id)?.name ?? 'Untitled Studio Project';
-            return adoptProject({ id, name, kind: 'core', updatedAt: detail?.meta?.updated_at ?? new Date().toISOString() }, request);
+            return commit(() => adoptProject({ id, name, kind: 'core', updatedAt: detail?.meta?.updated_at ?? new Date().toISOString() }, request));
           } catch (err) {
             console.warn('[studio-shim] openProject failed, using local lookup', {
               id,
@@ -1071,7 +1169,7 @@ function createBrowserElectronAPI() {
         }
         const found = readLocalProjects().find((p) => p.id === id);
         if (!found) return { success: false, error: 'Project not found' };
-        return adoptProject(found, request);
+        return commit(() => adoptProject(found, request));
       },
       openProjectFile: async () => {
         const request = ++bindingRequest;
@@ -1086,13 +1184,18 @@ function createBrowserElectronAPI() {
             emitOpenErrorToast(parsed.error);
             return { success: false, error: parsed.error };
           }
-          const result = adoptProject({
-            id: parsed.project.projectId,
-            name: parsed.project.projectName,
-            kind: 'core',
-            fileName: picked.fileName,
-            updatedAt: new Date().toISOString(),
-          }, request, () => restoreSasplayProject(parsed.project, { storage: localStorage, pluginStore: plugins }));
+          const result = await commit(() => {
+            const { project } = parsed;
+            const id = availableId('web', project.projectId);
+            const imported = id === project.projectId ? project : {
+              ...project, projectId: id,
+              arrangement: project.arrangement && copyArrangement(project.arrangement, id),
+            };
+            return adoptProject({
+              id, name: project.projectName, kind: 'core', fileName: picked.fileName,
+              updatedAt: new Date().toISOString(),
+            }, request, () => restoreSasplayProject(imported, { storage: localStorage, pluginStore: plugins }));
+          });
           if (!result.success) emitOpenErrorToast(result.error ?? 'Failed to restore project');
           return result;
         }
@@ -1105,42 +1208,36 @@ function createBrowserElectronAPI() {
             // Read-only fallback: keep filename-derived title without crashing
           }
         }
-        const id = `import-${Date.now()}`;
-        const rec: BrowserProjectRecord = {
-          id,
-          name: parsedName,
-          kind: 'core',
-          fileName: picked.fileName,
+        return commit(() => adoptProject({
+          id: availableId('web'), name: parsedName, kind: 'core', fileName: picked.fileName,
           updatedAt: new Date().toISOString(),
-        };
-        return adoptProject(rec, request);
+        }, request));
       },
-      saveProject: async () => {
-        const activeId = readActiveProjectId() ?? 'browser-default';
-        const active = readLocalProjects().find((p) => p.id === activeId);
+      saveProject: async () => commit(() => {
+        const activeId = currentId();
+        const projects = checkedProjects();
+        const active = projects.find((p) => p.id === activeId);
         const now = new Date().toISOString();
-        try {
+        return plugins.transition([BROWSER_PROJECTS_KEY, pluginSnapshotKey(activeId)], () => {
           plugins.checkpoint(activeId);
           if (active) {
-            const saved = writeLocalProjects(readLocalProjects().map(p =>
+            const saved = writeLocalProjects(projects.map(p =>
               p.id === activeId ? { ...p, updatedAt: now } : p));
             if (!saved.ok) return { success: false, error: saved.error };
           }
-        } catch (err) {
-          return { success: false, error: toErrorMessage(err) };
-        }
-        return {
-          success: true,
-          projectId: activeId,
-          projectName: active?.name ?? 'Untitled Studio Project',
-          filePath: active?.fileName ?? 'browser storage',
-        };
-      },
+          return {
+            success: true,
+            projectId: activeId,
+            projectName: active?.name ?? 'Untitled Studio Project',
+            filePath: active?.fileName ?? 'browser storage',
+          };
+        });
+      }),
       saveProjectAs: async (projectId?: string) => {
-        const targetId = projectId || readActiveProjectId() || 'browser-default';
+        const targetId = projectId || currentId();
         if (targetId !== currentId()) return superseded;
-        const existing = readLocalProjects();
-        const current = existing.find((p) => p.id === targetId);
+        try { session.assertCurrent(); } catch (error) { return refuse(error); }
+        const current = readLocalProjects().find((p) => p.id === targetId);
         const defaultName = current?.name ?? 'Untitled Studio Project';
         const entered = typeof window !== 'undefined' && typeof window.prompt === 'function'
           ? window.prompt('Save project as:', defaultName)
@@ -1149,49 +1246,55 @@ function createBrowserElectronAPI() {
           return { success: false, canceled: true };
         }
         const projectName = entered.trim() || defaultName;
-        const id = `web-${Date.now()}`;
-        const rec: BrowserProjectRecord = {
-          id,
-          name: projectName,
-          kind: 'core',
-          updatedAt: new Date().toISOString(),
-        };
-        ++bindingRequest;
-        const saved = plugins.transition(
-          [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(targetId)],
-          () => {
-            plugins.checkpoint(targetId);
-            const st = audioEngine.getState();
-            const sourceState = loadBrowserProjectState(targetId);
-            const copied = sourceState.arrangement && copyArrangement(sourceState.arrangement, id);
-            const state = saveBrowserProjectState({ ...sourceState, projectId: id, arrangement: copied });
-            if (!state.success) return { success: false, error: state.error };
-            const tracks = plugins.listAllTracks().filter(t => Object.hasOwn(sourceState.scenes, t.sceneId))
-              .map(track => exportSasplayTrack(track, plugins));
-            return performBrowserSaveProjectAs({
-              projectId: id,
-              sourceProjectId: targetId,
-              projectName,
-              bpm: st.bpm,
-              beatsPerBar: st.beatsPerBar,
-              tracks,
-              persistProjects: () => writeLocalProjects([rec, ...existing]),
-              persistActiveProject: () => {
-                const result = writeActiveProjectId(id);
-                if (!result.ok) return result;
-                const copiedTracks = plugins.replaceSnapshot(plugins.snapshot());
-                return { ok: copiedTracks.success, error: copiedTracks.error };
-              },
-              buildZip: input => buildSasplayZip({ ...input, arrangement: copied }),
-            });
-          },
-        );
-        if (saved.success) changedDocument(id);
-        return saved;
+        const request = ++bindingRequest;
+        return commit(() => {
+          if (request !== bindingRequest || targetId !== currentId()) return superseded;
+          const existing = checkedProjects();
+          const id = availableId('web');
+          const rec: BrowserProjectRecord = {
+            id,
+            name: projectName,
+            kind: 'core',
+            updatedAt: new Date().toISOString(),
+          };
+          const saved = plugins.transition(
+            [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(targetId)],
+            () => {
+              plugins.checkpoint(targetId);
+              const st = audioEngine.getState();
+              const sourceState = loadBrowserProjectState(targetId);
+              const copied = sourceState.arrangement && copyArrangement(sourceState.arrangement, id);
+              const state = saveBrowserProjectState({ ...sourceState, projectId: id, arrangement: copied });
+              if (!state.success) return { success: false, error: state.error };
+              const tracks = plugins.listAllTracks().filter(t => Object.hasOwn(sourceState.scenes, t.sceneId))
+                .map(track => exportSasplayTrack(track, plugins));
+              return performBrowserSaveProjectAs({
+                projectId: id,
+                sourceProjectId: targetId,
+                projectName,
+                bpm: st.bpm,
+                beatsPerBar: st.beatsPerBar,
+                tracks,
+                persistProjects: () => writeLocalProjects([rec, ...existing]),
+                persistActiveProject: () => {
+                  const result = writeActiveProjectId(id);
+                  if (!result.ok) return result;
+                  const copiedTracks = plugins.replaceSnapshot(plugins.snapshot());
+                  return { ok: copiedTracks.success, error: copiedTracks.error };
+                },
+                buildZip: input => buildSasplayZip({ ...input, arrangement: copied }),
+              });
+            },
+          );
+          if (saved.success) changedDocument(id);
+          return saved;
+        });
       },
-      removeProject: async (projectId?: string) => {
+      removeProject: async (projectId?: string) => commit(() => {
         if (!projectId) return { success: false, error: 'Missing project' };
-        const remaining = readLocalProjects().filter(p => p.id !== projectId);
+        const projects = checkedProjects();
+        if (!projects.some(p => p.id === projectId)) return { success: false, error: 'Project not found' };
+        const remaining = projects.filter(p => p.id !== projectId);
         const active = currentId() === projectId;
         const nextId = remaining[0]?.id ?? 'browser-default';
         ++bindingRequest;
@@ -1210,18 +1313,17 @@ function createBrowserElectronAPI() {
         );
         if (active && removed.success) changedDocument(nextId);
         return removed;
-      },
-      launchProject: async () => ({ success: true }),
-      emptyCoreProjectTrash: async () => ({ success: true }),
+      }),
+      launchProject: unsupportedDesktopTool,
+      emptyCoreProjectTrash: unsupportedDesktopTool,
       exportProjectToAbleton: async () => ({ success: false, unsupported: true }),
       exportSceneToAbleton: async () => ({ success: false, unsupported: true }),
-      restartCorePluginHost: async () => ({ success: true }),
+      restartCorePluginHost: unsupportedDesktopTool,
       onLibraryChanged: () => noopUnsub,
     },
     projectBinding: {
       getCurrentProject: async () => {
-        const pid = readActiveProjectId() || 'browser-default';
-        if (!readActiveProjectId()) writeActiveProjectId(pid);
+        const pid = currentId();
         const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
         return { success: true, project };
       },
@@ -1229,22 +1331,7 @@ function createBrowserElectronAPI() {
         success: true,
         tracks: getBrowserPluginStateStore().listAllTracks(),
       }),
-      switchActiveScene: async (sceneId: string): Promise<boolean> => {
-        if (typeof sceneId !== 'string' || !sceneId.trim()) return false;
-        const pid = readActiveProjectId() || 'browser-default';
-        const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
-        const st = loadBrowserProjectState(pid);
-        if (!Object.prototype.hasOwnProperty.call(st.scenes, sceneId)) {
-          return false;
-        }
-        const switching = st.activeSceneId !== sceneId;
-        st.activeSceneId = sceneId;
-        if (!saveBrowserProjectState(st).success) return false;
-        if (switching) void arrangement.stop(true);
-        audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
-        syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sceneId });
-        return true;
-      },
+      switchActiveScene: selectScene,
       saveTempo: async (tempoOrProjectId: number | string, projectIdOrTempo?: string | number) => {
         // Canonical preload signature: saveTempo(tempo: number, projectId?: string).
         const isSwapped = typeof tempoOrProjectId === 'string' && typeof projectIdOrTempo === 'number';
@@ -1255,18 +1342,12 @@ function createBrowserElectronAPI() {
             : typeof projectIdOrTempo === 'string'
               ? projectIdOrTempo
               : '') ||
-          readActiveProjectId() ||
-          'browser-default';
+          currentId();
         if (!Number.isFinite(bpm)) {
           return { success: false, error: 'Invalid tempo value' };
         }
-        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
-        const persistRes = persistProjectBpm(pid, bpm);
-        if (!persistRes.success) return persistRes;
-        audioEngine.setTempo(bpm);
-        if (persistRes.success && persistRes.state) {
-          recordBrowserUndo('Change tempo', pid, beforeSnap, persistRes.state);
-        }
+        const saved = await saveLocalTempo(pid, bpm);
+        if (!saved.success) return saved;
         const hdr = await getAuthHeader();
         const expectedGen = remoteProjectGenerations.get(pid);
         if (!hdr.Authorization || isLocalOnlyProjectId(pid) || !expectedGen) {
@@ -1293,10 +1374,11 @@ function createBrowserElectronAPI() {
             return { success: true, localOnly: true, bpm };
           });
       },
-      saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => {
+      saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => commit(() => {
         // Canonical preload signature: saveSceneGenre(sceneId, genre).
         const isLegacy3 = maybeGenre !== undefined;
-        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
+        if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? (genreOrSceneId ?? '') : sceneIdOrProjectId;
         const genre = (isLegacy3 ? maybeGenre : genreOrSceneId) ?? '';
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
@@ -1305,7 +1387,7 @@ function createBrowserElectronAPI() {
           recordBrowserUndo('Change genre', pid, beforeSnap, res.state);
         }
         return res;
-      },
+      }),
       saveSceneChordProgression: async (params: {
         sceneId?: string;
         chordProgression?: {
@@ -1315,8 +1397,8 @@ function createBrowserElectronAPI() {
           locked?: boolean;
           seed?: number;
         };
-      }) => {
-        const pid = readActiveProjectId() || 'browser-default';
+      }) => commit(() => {
+        const pid = currentId();
         const sid =
           params?.sceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
@@ -1329,15 +1411,16 @@ function createBrowserElectronAPI() {
           syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sid });
         }
         return res;
-      },
+      }),
       saveSceneContractPrompt: async (
         sceneIdOrProjectId: string,
         promptOrSceneId: string | null,
         maybePrompt?: string,
-      ) => {
+      ) => commit(() => {
         // Canonical preload signature: saveSceneContractPrompt(sceneId, prompt).
         const isLegacy3 = maybePrompt !== undefined;
-        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
+        if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? (promptOrSceneId ?? '') : sceneIdOrProjectId;
         const prompt = (isLegacy3 ? maybePrompt : promptOrSceneId) ?? '';
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
@@ -1346,22 +1429,22 @@ function createBrowserElectronAPI() {
           recordBrowserUndo('Edit contract prompt', pid, beforeSnap, res.state);
         }
         return res;
-      },
+      }),
       saveSceneExtractionAudit: async (
         sceneIdOrProjectId: string,
         auditOrSceneId: Record<string, unknown> | string,
         maybeAudit?: Record<string, unknown>,
-      ) => {
+      ) => commit(() => {
         // Canonical preload signature: saveSceneExtractionAudit(sceneId, audit).
         const isLegacy3 = typeof auditOrSceneId === 'string';
-        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
+        if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? auditOrSceneId : sceneIdOrProjectId;
         const audit = isLegacy3 ? maybeAudit : auditOrSceneId;
         return persistSceneExtractionAudit(pid, sid, (audit as Record<string, unknown>) ?? {});
-      },
-      createScene: async (name?: string, color?: string) => {
-        const pid = readActiveProjectId() || 'browser-default';
-        if (!readActiveProjectId()) writeActiveProjectId(pid);
+      }),
+      createScene: async (name?: string, color?: string) => commit(() => {
+        const pid = currentId();
         const res = persistCreateScene(pid, name, color);
         if (res.success) {
           void arrangement.stop(true);
@@ -1377,29 +1460,39 @@ function createBrowserElectronAPI() {
           name: finalName,
           color: created?.color ?? color,
         };
-      },
-      deleteScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => {
+      }),
+      deleteScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => commit(() => {
         const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
-        const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'browser-default';
+        const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
-        const res = persistDeleteScene(pid, sid);
+        if (pid !== currentId()) return superseded;
+        const res = plugins.transition([projectStateKey(pid)], () => {
+          const deleted = persistDeleteScene(pid, sid);
+          if (deleted.success) getBrowserPluginStateStore().removeSceneTracks(sid);
+          return deleted;
+        });
         if (res.success) {
           void arrangement.stop(true);
-          getBrowserPluginStateStore().removeSceneTracks(sid);
           audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
+        if (!res.success) return { ...res, newActiveSceneId: null };
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
-      },
-      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string, newSceneId?: string) => {
+      }),
+      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string, newSceneId?: string) => commit(() => {
         const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
-        const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'browser-default';
+        const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
-        const res = persistDuplicateScene(pid, sid, newSceneId);
+        if (pid !== currentId()) return superseded;
+        const res = plugins.transition([projectStateKey(pid)], () => {
+          const copy = persistDuplicateScene(pid, sid, newSceneId);
+          if (copy.success && copy.sceneId) plugins.cloneSceneTracks(sid, copy.sceneId);
+          return copy;
+        });
+        if (!res.success) return res;
         let tracksCopied = 0;
         if (res.success && res.sceneId) {
           const store = getBrowserPluginStateStore();
           void arrangement.stop(true);
-          store.cloneSceneTracks(sid, res.sceneId);
           const allTracks = store.listAllTracks();
           tracksCopied = allTracks.filter((t) => t.sceneId === res.sceneId).length;
           audioEngine.syncTracks(allTracks);
@@ -1421,7 +1514,7 @@ function createBrowserElectronAPI() {
           sampleTracksCopied: 0,
           audioTracksCopied: 0,
         };
-      },
+      }),
       freezeScene: async (
         sceneIdOrProjectId: string,
         unfreezeOrSceneId?: boolean | string,
@@ -1429,7 +1522,8 @@ function createBrowserElectronAPI() {
       ) => {
         // Canonical preload signature: freezeScene(sceneId, unfreeze?, operationId?).
         const isLegacy3 = typeof unfreezeOrSceneId === 'string';
-        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
+        if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? unfreezeOrSceneId : sceneIdOrProjectId;
         const frozen = isLegacy3
           ? (typeof maybeFrozenOrOpId === 'boolean' ? maybeFrozenOrOpId : true)
@@ -1444,16 +1538,16 @@ function createBrowserElectronAPI() {
         paramsOrProjectId: Record<string, unknown> | string,
         sceneId?: string,
         plan?: Record<string, unknown>,
-      ) => {
+      ) => commit(() => {
         // Canonical preload signature: anchorMixApply({ targetPeakDb, anchorTrackId? }).
         if (typeof paramsOrProjectId === 'object' && paramsOrProjectId !== null) {
-          const pid = readActiveProjectId() || 'browser-default';
+          const pid = currentId();
           const sid = loadBrowserProjectState(pid).activeSceneId || 'scene-1';
           return persistAnchorMixApply(pid, sid, paramsOrProjectId);
         }
-        const pid = paramsOrProjectId || readActiveProjectId() || 'browser-default';
+        const pid = paramsOrProjectId || currentId();
         return persistAnchorMixApply(pid, sceneId || 'scene-1', plan ?? {});
-      },
+      }),
       ...fallbacks.projectBindingExtensions,
       onFreezeTrackChanged: freeze.subscribe,
     },
@@ -1484,57 +1578,39 @@ function createBrowserElectronAPI() {
       checkAudioEngine: async () => getBrowserAudioEngineStatus(),
       checkAudioTool: async () => ({ installed: true }),
       checkPresets: async () => ({ installed: true, status: 'ready' }),
-      installBundledDeps: async () => ({ success: true }),
-      reinstallAudioTool: async () => ({ success: true }),
+      installBundledDeps: unsupportedDesktopTool,
+      reinstallAudioTool: unsupportedDesktopTool,
       restartAudioEngine: async () => ({ success: true, ...getBrowserAudioEngineStatus() }),
       startAudioEngine: async () => ({ success: true, ...getBrowserAudioEngineStatus() }),
       onPresetsStatusChanged: () => noopUnsub,
       linuxSurgeSetup: undefined,
       ...fallbacks.setupExtensions,
     },
-    audioDevice: (() => {
-      let inputGain = 1;
-      let latencyOffsetMs = 0;
-      let bufferSize = 512;
-      let currentInputId: string | null = null;
-      return {
-        list: async () => ({
-          devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
-        }),
-        listInputs: async () => ({ devices: [] }),
-        getCurrentInput: async () => ({ deviceId: currentInputId }),
-        getInputGain: async () => ({ gain: inputGain }),
-        getInputLevel: async () => ({ level: 0, peak: 0, clipping: false }),
-        getRecordingLatencyOffset: async () => ({ offsetMs: latencyOffsetMs }),
-        setBufferSize: async (size: number) => {
-          if (Number.isFinite(size) && size > 0) bufferSize = Math.round(size);
-          return { success: true, bufferSize };
-        },
-        setInput: async (deviceId: string | null) => {
-          currentInputId = deviceId ?? null;
-          return { success: true, deviceId: currentInputId };
-        },
-        setInputGain: async (gain: number) => {
-          if (Number.isFinite(gain)) inputGain = Math.max(0, Math.min(4, gain));
-          return { success: true, gain: inputGain };
-        },
-        setRecordingLatencyOffset: async (offsetMs: number) => {
-          if (Number.isFinite(offsetMs)) latencyOffsetMs = offsetMs;
-          return { success: true, offsetMs: latencyOffsetMs };
-        },
-        autoSetInputGain: async () => ({ success: true, gain: inputGain }),
-        clearInputClipIndicator: async () => ({ success: true }),
-        startInputMonitoring: async () => ({ success: true }),
-        stopInputMonitoring: async () => ({ success: true }),
-        onInputDeviceChanged: () => noopUnsub,
-      };
-    })(),
+    audioDevice: {
+      list: async () => ({
+        devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
+      }),
+      listInputs: async () => ({ devices: [] }),
+      getCurrentInput: async () => ({ deviceId: null }),
+      getInputGain: async () => ({ gain: 1 }),
+      getInputLevel: async () => ({ level: 0, peak: 0, clipping: false }),
+      getRecordingLatencyOffset: async () => ({ offsetMs: 0 }),
+      setBufferSize: unsupportedDesktopTool,
+      setInput: unsupportedDesktopTool,
+      setInputGain: unsupportedDesktopTool,
+      setRecordingLatencyOffset: unsupportedDesktopTool,
+      autoSetInputGain: unsupportedDesktopTool,
+      clearInputClipIndicator: unsupportedDesktopTool,
+      startInputMonitoring: unsupportedDesktopTool,
+      stopInputMonitoring: unsupportedDesktopTool,
+      onInputDeviceChanged: () => noopUnsub,
+    },
     audioRouting: {
       getConfig: async () => ({ mode: 'stereo', inputId: null, outputId: 'browser-default' }),
       getDeviceCapabilities: async () => ({ inputs: [], outputs: [], sampleRates: [48000] }),
-      applyConfig: async () => ({ success: true }),
-      useSystemDefault: async () => ({ success: true }),
-      probeMicLatency: async () => ({ latencyMs: 0 }),
+      applyConfig: unsupportedDesktopTool,
+      useSystemDefault: unsupportedDesktopTool,
+      probeMicLatency: unsupportedDesktopTool,
     },
     audioTexture: {
       getStoragePath: async () => ({ path: '', success: true }),
@@ -1572,14 +1648,15 @@ function createBrowserElectronAPI() {
         if (pluginId && method) {
           activeSceneId =
             activeSceneId ||
-            loadBrowserProjectState(readActiveProjectId() || 'browser-default').activeSceneId ||
+            loadBrowserProjectState(currentId()).activeSceneId ||
             activeSceneId;
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
-          const handled = getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
+          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
+          const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
           if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
             pushUndo({ label: 'Delete track', projectId: currentId(), removed: removal });
           }
@@ -1631,7 +1708,7 @@ function createBrowserElectronAPI() {
           });
         }
         if (method === 'getMusicalContext') {
-          const pid = readActiveProjectId() ?? 'browser-default';
+          const pid = currentId();
           const st = loadBrowserProjectState(pid);
           const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
           const sc = st.scenes[sid];
@@ -1656,7 +1733,7 @@ function createBrowserElectronAPI() {
           };
         }
         if (method === 'getGenerationContext') {
-          const pid = readActiveProjectId() ?? 'browser-default';
+          const pid = currentId();
           const st = loadBrowserProjectState(pid);
           const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
           return { sceneId: sid, concurrentTracks: [] };
@@ -1667,7 +1744,7 @@ function createBrowserElectronAPI() {
         if (method === 'generateWithLLM') {
           const req = (args?.[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, unknown>;
           const userText = typeof req.user === 'string' ? req.user.toLowerCase() : '';
-          const pid = readActiveProjectId() ?? 'browser-default';
+          const pid = currentId();
           const st = loadBrowserProjectState(pid);
           const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
           const sc = st.scenes[sid];
@@ -1715,7 +1792,7 @@ function createBrowserElectronAPI() {
             if (!result.success) throw new Error(result.error || 'No tool response from gateway');
             return result.data;
           }
-          const state = loadBrowserProjectState(readActiveProjectId() ?? 'browser-default');
+          const state = loadBrowserProjectState(currentId());
           const scene = state.scenes[activeSceneId || state.activeSceneId || 'scene-1'];
           return browserToolPattern(args[0] as Parameters<typeof browserToolPattern>[0], scene);
         }
@@ -1724,25 +1801,18 @@ function createBrowserElectronAPI() {
         }
         if (method === 'writeMidiClip') {
           const trackId = typeof args?.[0] === 'string' ? args[0] : '';
-          const clipData = args?.[1] && typeof args[1] === 'object' ? (args[1] as Record<string, unknown>) : null;
-          if (pluginId && trackId && clipData) {
-            const stateStore = getBrowserPluginStateStore();
-            const existingTrack = stateStore.listAllTracks().find((t) => t.id === trackId && t.pluginId === pluginId);
-            const sid =
-              activeSceneId ??
-              existingTrack?.sceneId ??
-              (loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId || 'scene-1');
-            if (existingTrack && !existingTrack.meta?.presetId) {
-              const presetId = pluginId.includes('drum') ? 'web-drum-kit'
-                : resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
-              stateStore.updateTrackById(trackId, { meta: { presetId } });
-            }
-            stateStore.invoke(pluginId, 'setSceneData', [sid, `track:${trackId}:midi`, clipData], sid);
-            audioEngine.syncTracks(stateStore.listAllTracks());
-            window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
-          }
-          const notes = Array.isArray(clipData?.notes) ? clipData.notes : [];
-          return { success: true, trackId, noteCount: notes.length };
+          const clip = readSasplayMidi(args?.[1]);
+          if (!pluginId || !trackId || !clip) throw Error('Invalid MIDI clip or track');
+          const stateStore = getBrowserPluginStateStore();
+          const existingTrack = stateStore.listAllTracks().find(t => t.id === trackId && t.pluginId === pluginId);
+          const sid = activeSceneId ?? existingTrack?.sceneId;
+          if (!existingTrack || !sid || existingTrack.sceneId !== sid) throw Error('Track is not in the selected scene');
+          const presetId = pluginId.includes('drum') ? 'web-drum-kit'
+            : resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
+          await session.write(() => stateStore.writeClip(pluginId, sid, trackId, clip, presetId));
+          audioEngine.syncTracks(stateStore.listAllTracks());
+          window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+          return { success: true, trackId, noteCount: clip.notes.length, notesInserted: clip.notes.length };
         }
         if (method === 'getSamplePackRoot') return 'opfs://browser-packs';
         if (method === 'getSamplePackInstalledVersion') return 'browser-web-1.0.0';
@@ -1925,7 +1995,7 @@ function createBrowserElectronAPI() {
     appPaths: {
       getPaths: async () => [],
       reveal: async () => ({ success: false }),
-      clearAbletonExports: async () => ({ success: true }),
+      clearAbletonExports: unsupportedDesktopTool,
     },
     cli: {
       getStatus: async () => ({ installed: false }),
@@ -1970,7 +2040,7 @@ function createBrowserElectronAPI() {
       play: async () => deck.play(),
       pause: async () => audioEngine.pause(),
       seek: async (beats: number) => audioEngine.seek(beats),
-      setTempo: async (bpm: number) => audioEngine.setTempo(bpm),
+      setTempo: setLocalTempo,
       setMasterVolume: async (volume: number) => audioEngine.setMasterVolume(volume),
       setMasterMute: async (muted: boolean) => audioEngine.setMuted(muted),
       getHealthMetrics: async () => ({
@@ -1995,8 +2065,7 @@ function createBrowserElectronAPI() {
     engineState: {
       getState: async () => {
         const st = audioEngine.getState();
-        const pid = readActiveProjectId() || 'browser-default';
-        if (!readActiveProjectId()) writeActiveProjectId(pid);
+        const pid = currentId();
         const seeded = ensureDefaultBrowserScene(pid, st.bpm);
         syncActiveSceneChords({
           audioEngine,
@@ -2008,7 +2077,7 @@ function createBrowserElectronAPI() {
           project: seeded.project,
           scenes: seeded.scenes,
           activeSceneId: seeded.activeSceneId,
-          tracks: [],
+          tracks: seeded.project.tracks,
           decks: [],
           transport: { playing: st.playing, bpm: st.bpm, positionBeats: st.positionBeats },
         };
@@ -2026,7 +2095,7 @@ function createBrowserElectronAPI() {
     },
     loopProject: {
       updateSceneDisplayName: async (sceneId: string, displayName: string | null) =>
-        persistSceneName(readActiveProjectId() || 'browser-default', sceneId, displayName ?? ''),
+        commit(() => persistSceneName(currentId(), sceneId, displayName ?? '')),
     },
     masterMonitor: {
       applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),
@@ -2049,14 +2118,14 @@ function createBrowserElectronAPI() {
       onChanged: (cb: (fx: unknown) => void) => masterFx.onChanged(cb),
     },
     mcp: {
-      initialize: async () => ({ success: true }),
-      getStatus: async () => ({ connected: true }),
-      callTool: async () => ({ success: true }),
-      execute: async () => ({ success: true }),
+      initialize: unsupportedDesktopTool,
+      getStatus: async () => ({ connected: false }),
+      callTool: unsupportedDesktopTool,
+      execute: unsupportedDesktopTool,
       getTools: async () => ({ tools: [] }),
       start: async () => {},
       stop: async () => {},
-      setProvider: async (provider: string) => ({ success: true, provider }),
+      setProvider: unsupportedDesktopTool,
       onStatusChange: () => noopUnsub,
       onError: () => noopUnsub,
     },
@@ -2098,17 +2167,17 @@ function createBrowserElectronAPI() {
       onStructureViolation: () => noopUnsub,
     },
     scene: {
-      setBars: async (sceneId: string, bars: number) => {
-        const pid = readActiveProjectId() || 'browser-default';
+      setBars: async (sceneId: string, bars: number) => commit(() => {
+        const pid = currentId();
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneBars(pid, sceneId, bars);
         if (res.success && res.state) {
           recordBrowserUndo('Change scene bars', pid, beforeSnap, res.state);
         }
         return res;
-      },
-      setTimeSignature: async (sceneId: string, timeSignature: string) => {
-        const pid = readActiveProjectId() || 'browser-default';
+      }),
+      setTimeSignature: async (sceneId: string, timeSignature: string) => commit(() => {
+        const pid = currentId();
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneTimeSignature(pid, sceneId, timeSignature);
         if (res.success && res.state) {
@@ -2116,7 +2185,7 @@ function createBrowserElectronAPI() {
           if (res.state.activeSceneId === sceneId) audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
         return res;
-      },
+      }),
     },
     toast: {
       show: async (payload: unknown) => {
@@ -2134,46 +2203,50 @@ function createBrowserElectronAPI() {
       },
     },
     tools: {
-      execute: async () => ({ success: true }),
+      execute: unsupportedDesktopTool,
       list: async () => ({ tools: [] }),
     },
     trackControl: {
       setMute: async (
         arg1: string | { trackId: string; muted: boolean },
         muted?: boolean,
-      ) => {
+      ) => commit(() => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
-        const val = typeof arg1 === 'string' ? Boolean(muted) : Boolean(arg1.muted);
-        getBrowserPluginStateStore().updateTrackById(trackId, { muted: val });
+        const val = typeof arg1 === 'string' ? muted : arg1.muted;
+        if (typeof val !== 'boolean') return { success: false, error: 'Invalid muted value' };
+        if (!plugins.updateTrackById(trackId, { muted: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackMute(trackId, val);
-      },
+      }),
       setPan: async (
         arg1: string | { trackId: string; pan: number },
         pan?: number,
-      ) => {
+      ) => commit(() => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
-        const val = typeof arg1 === 'string' ? Number(pan ?? 0) : Number(arg1.pan);
-        getBrowserPluginStateStore().updateTrackById(trackId, { pan: val });
+        const val = typeof arg1 === 'string' ? pan : arg1.pan;
+        if (typeof val !== 'number' || !Number.isFinite(val)) return { success: false, error: 'Invalid pan value' };
+        if (!plugins.updateTrackById(trackId, { pan: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackPan(trackId, val);
-      },
+      }),
       setSolo: async (
         arg1: string | { trackId: string; solo: boolean },
         solo?: boolean,
-      ) => {
+      ) => commit(() => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
-        const val = typeof arg1 === 'string' ? Boolean(solo) : Boolean(arg1.solo);
-        getBrowserPluginStateStore().updateTrackById(trackId, { soloed: val });
+        const val = typeof arg1 === 'string' ? solo : arg1.solo;
+        if (typeof val !== 'boolean') return { success: false, error: 'Invalid solo value' };
+        if (!plugins.updateTrackById(trackId, { soloed: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackSolo(trackId, val);
-      },
+      }),
       setVolume: async (
         arg1: string | { trackId: string; volume: number },
         volume?: number,
-      ) => {
+      ) => commit(() => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
-        const val = typeof arg1 === 'string' ? Number(volume ?? 0.8) : Number(arg1.volume);
-        getBrowserPluginStateStore().updateTrackById(trackId, { volume: val });
+        const val = typeof arg1 === 'string' ? volume : arg1.volume;
+        if (typeof val !== 'number' || !Number.isFinite(val)) return { success: false, error: 'Invalid volume value' };
+        if (!plugins.updateTrackById(trackId, { volume: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackVolume(trackId, val);
-      },
+      }),
     },
     versionUpdate: {
       onUpdateAvailable: () => noopUnsub,

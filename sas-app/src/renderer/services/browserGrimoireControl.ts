@@ -1,4 +1,4 @@
-import type { PluginTrackSnapshot } from './browserAudioEngine';
+import type { NormalizedMidiNote, PluginTrackSnapshot } from './browserAudioEngine';
 
 interface Control {
   memory: WebAssembly.Memory;
@@ -6,6 +6,7 @@ interface Control {
   rpc_dispatch(): number;
   rpc_length(): number;
   transport_position(rate: number, bpm: number, beat: number, elapsed: number): number;
+  transport_clip_beats?(startSeconds: number, endSeconds: number, recordedBpm: number, lastOnset: number): number;
 }
 
 let control: Control | undefined;
@@ -15,12 +16,27 @@ let serial = 0;
 
 export function grimoireModule() {
   return modulePromise ??= WebAssembly.compileStreaming(
-    fetch('/studio/sampler/grimoire_web_sampler.wasm?v=3')
+    fetch('/studio/sampler/grimoire_web_sampler.wasm?v=4')
   ).catch(error => { modulePromise = undefined; throw error; });
 }
 
 export function usesGrimoire() { return enabled; }
 export function grimoireReady() { return !!control; }
+
+// Live playback and stem rendering must submit the same loop to Grimoire.
+// Clip bounds are recorded in seconds, while note starts are clip-relative beats.
+export function clipLoopBeats(raw: unknown, notes: readonly NormalizedMidiNote[]): number {
+  const clip = raw as { startTime?: number; endTime?: number; tempo?: number } | null;
+  if (typeof clip?.endTime !== 'number' || typeof clip.tempo !== 'number') return 0;
+  const start = typeof clip.startTime === 'number' ? clip.startTime : 0;
+  const last = notes.reduce((beat, note) => Math.max(beat, note.startBeat), 0);
+  if (control?.transport_clip_beats) {
+    return control.transport_clip_beats(start, clip.endTime, clip.tempo, last);
+  }
+  // Keep the existing preview and cached v3 WASM behavior during rollout.
+  const span = (clip.endTime - start) * clip.tempo / 60;
+  return Number.isFinite(span) && last < span ? span : 0;
+}
 
 export async function initGrimoire() {
   enabled = true;

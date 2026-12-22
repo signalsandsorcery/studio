@@ -15,7 +15,7 @@ function createMockCtx() {
     resume: jest.fn(async () => {}),
     close: jest.fn(async () => {}),
     createGain: () => ({
-      gain: { value: 1, setValueAtTime: jest.fn(), exponentialRampToValueAtTime: jest.fn() },
+      gain: { value: 1, setValueAtTime: jest.fn(), linearRampToValueAtTime: jest.fn(), exponentialRampToValueAtTime: jest.fn() },
       connect: jest.fn(),
       disconnect: jest.fn(),
     }),
@@ -60,8 +60,8 @@ function createMockCtx() {
     },
     createBiquadFilter: () => ({
       type: 'lowpass',
-      frequency: { value: 350, setValueAtTime: jest.fn() },
-      Q: { value: 1 },
+      frequency: { value: 350, setValueAtTime: jest.fn(), linearRampToValueAtTime: jest.fn(), exponentialRampToValueAtTime: jest.fn() },
+      Q: { value: 1, setValueAtTime: jest.fn() },
       gain: { value: 0 },
       connect: jest.fn(),
       disconnect: jest.fn(),

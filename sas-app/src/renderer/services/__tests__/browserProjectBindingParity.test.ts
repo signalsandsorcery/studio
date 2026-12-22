@@ -61,6 +61,8 @@ function mountShim(): ParityShimApi {
 describe('browserElectronApiShim projectBinding <-> Electron IPC parity', () => {
   beforeEach(() => {
     localStorage.clear();
+    // A new empty profile needs a fresh bridge and editing session too.
+    delete (window as unknown as { electronAPI?: unknown }).electronAPI;
   });
 
   it('exposes getTracks() and switchActiveScene() returning Electron-compatible shapes', async () => {

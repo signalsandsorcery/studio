@@ -109,6 +109,30 @@ test.describe('Electron freeze parity @web', () => {
     await errors.assertClean();
   });
 
+  test('A note rounding onto the clip boundary plays live and in the frozen stem', async ({ page }) => {
+    test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires Grimoire clip transport');
+    const { source, errors } = await openFreezeProject(page);
+    const [first, other] = source.tracks;
+    // The bounds end at beat 1. This note is earlier in floating point but on
+    // the same transport tick. Both paths must infer bars instead of losing it.
+    const note = { ...first.notes[0], startBeat: 1 - 1e-10, durationBeats: 0.25 };
+    const written = await page.evaluate(async ({ first, other, note }) => {
+      const host = (window as typeof window & { electronAPI: { pluginHost: {
+        invoke(plugin: string, method: string, args: unknown[], scene: string): Promise<unknown>;
+      } } }).electronAPI.pluginHost;
+      await host.invoke(other.pluginId, 'setTrackMute', [other.id, true], other.sceneId);
+      const clip = { startTime: 0, endTime: 0.5, tempo: 120, notes: [note] };
+      return host.invoke(first.pluginId, 'writeMidiClip', [first.id, clip], first.sceneId);
+    }, { first, other, note });
+    expect(written).toMatchObject({ success: true, noteCount: 1 });
+    await expectPlayback(page);
+    expect(await trackFreezeState(page, first, 'freezeTrack')).toMatchObject({ frozen: true });
+    const stem = await inspectStem(page, first);
+    expect(Math.abs(stem.onset - 60 / source.tempo)).toBeLessThan(0.05);
+    await expectPlayback(page);
+    await errors.assertClean();
+  });
+
   test('Mixer edits preserve the dry stem and a MIDI edit releases only that track', async ({ page }) => {
     const { source, errors } = await openFreezeProject(page);
     const [first, other] = source.tracks;
@@ -132,6 +156,52 @@ test.describe('Electron freeze parity @web', () => {
     expect(revised.freezeId).not.toBe(original.freezeId);
     expect(revised.digest).not.toEqual(original.digest);
     expect(Math.abs(revised.onset - 120 / source.tempo)).toBeLessThan(0.05);
+    await errors.assertClean();
+  });
+
+  test('an in-flight dry render accepts fader edits and rejects changed MIDI', async ({ page }) => {
+    const { source, errors } = await openFreezeProject(page);
+    const [first, second] = source.tracks;
+    for (const [target, changeMidi] of [[first, false], [second, true]] as const) {
+      const outcome = await page.evaluate(async ({ target, changeMidi }) => {
+        const { pluginHost, trackControl } = (window as unknown as { electronAPI: {
+          pluginHost: { invoke<T>(plugin: string, method: string, args: unknown[], scene: string): Promise<T> };
+          trackControl: { setVolume(id: string, gain: number): Promise<{ success: boolean }> };
+        } }).electronAPI;
+        // Hold the signature of the captured input until the edit commits.
+        // No sleep or changes to the renderer are required.
+        let release!: () => void;
+        let captured!: () => void;
+        const editing = new Promise<void>(resolve => { release = resolve; });
+        const ready = new Promise<void>(resolve => { captured = resolve; });
+        const original = SubtleCrypto.prototype.digest;
+        SubtleCrypto.prototype.digest = async function (algorithm, bytes) {
+          SubtleCrypto.prototype.digest = original;
+          captured();
+          await editing;
+          return original.call(this, algorithm, bytes);
+        };
+        const invoke = <T>(method: string, args: unknown[]) =>
+          pluginHost.invoke<T>(target.pluginId, method, [target.id, ...args], target.sceneId);
+        const result = invoke<{ frozen: boolean }>('freezeTrack', [])
+          .then(state => state.frozen, error => String(error.message));
+        try {
+          await Promise.race([ready, result.then(() => { throw Error('Freeze ended before capture'); })]);
+          const edit = changeMidi
+            ? await invoke<{ success: boolean }>('writeMidiClip', [{ notes: [{ ...target.notes[0], pitch: 70 }] }])
+            : await trackControl.setVolume(target.id, 0.45);
+          if (!edit.success) throw Error('Could not edit during freeze');
+        } finally {
+          SubtleCrypto.prototype.digest = original;
+          release();
+        }
+        return result;
+      }, { target, changeMidi });
+      expect(outcome).toBe(changeMidi ? 'Track changed during freeze' : true);
+      expect((await trackFreezeState(page, target))?.frozen).toBe(!changeMidi);
+    }
+    expect((await freezeSnapshot(page)).tracks[1].notes).toEqual([{ ...second.notes[0], pitch: 70 }]);
+    await inspectStem(page, first);
     await errors.assertClean();
   });
 

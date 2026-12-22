@@ -15,7 +15,10 @@ import {
 } from './browserMetronome';
 import { playWebSynthNote } from './browserPolySynth';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
-import { beatAt, type RenderAnchor, grimoireReady, initGrimoire, launchGrimoireScene, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
+import {
+  beatAt, clipLoopBeats, grimoireReady, initGrimoire, launchGrimoireScene, usesGrimoire,
+  type RenderAnchor, type SceneSnapshot,
+} from './browserGrimoireControl';
 import { BrowserSamplers } from './browserGrimoireSampler';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
@@ -448,13 +451,7 @@ export class BrowserAudioEngine {
       } else if (this.pluginStateStore?.get && typeof t.pluginId === 'string' && t.pluginId) {
         const saved = this.pluginStateStore.get(t.pluginId, `track:${t.id}:midi`, t.sceneId);
         midiNotes = normalizeMidiNotes(saved);
-        // SDK clip bounds are in seconds at the original tempo. Preserve
-        // trailing rests when playback tempo changes. Legacy clips omit bounds.
-        const clip = saved as {startTime?: number; endTime?: number; tempo?: number} | null;
-        if (clip?.endTime && clip.tempo) {
-          const span = (clip.endTime - (clip.startTime ?? 0)) * clip.tempo / 60;
-          if (Number.isFinite(span) && span > 0 && midiNotes.every(n => n.startBeat < span)) loopBeats = span;
-        }
+        loopBeats = clipLoopBeats(saved, midiNotes);
       }
       this.tracks.set(t.id, {
         volume: typeof t.volume === 'number' && Number.isFinite(t.volume) ? Math.min(2, Math.max(0, t.volume)) : 0.8,

@@ -16,6 +16,7 @@ import { playArrangement, type ArrangementPlayback } from './browserArrangementP
 import type { BrowserAudioEngine } from './browserAudioEngine';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import { loadProjectState, saveProjectState, type BrowserProjectState } from './browserProjectPersistence';
+import type { BrowserProjectSession } from './browserProjectSession';
 
 type Reply<T> = ArrangementIpcReply<T>;
 type Failure = Extract<Reply<never>, { ok: false }>;
@@ -84,7 +85,11 @@ class BrowserArrangement {
   private streaming = false;
   private meterTimer?: ReturnType<typeof setInterval>;
 
-  constructor(private readonly activeProject: () => string, private readonly engine: BrowserAudioEngine) {}
+  constructor(private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine) {}
+
+  private activeProject(): string { return this.session.id(); }
+
+  cancelPreparation(): void { this.pending?.abort(); }
 
   on<T>(channel: string, callback: (payload: T) => void): () => void {
     const handle = (event: Event): void => {
@@ -107,6 +112,8 @@ class BrowserArrangement {
   }
 
   private read(expected?: string): Reply<BrowserProjectState> {
+    try { this.session.assertCurrent(); }
+    catch (error) { return fail(toErrorMessage(error), 'PROJECT_MISMATCH'); }
     const id = this.activeProject();
     if (expected && expected !== id) return fail('The project is still switching.', 'PROJECT_MISMATCH');
     if (id !== this.projectId) {
@@ -166,7 +173,11 @@ class BrowserArrangement {
       } catch (error) {
         return fail(toErrorMessage(error));
       }
-      const saved = saveProjectState({ ...state, arrangement: doc });
+      const saved = await this.session.write(() => {
+        const latest = loadProjectState(projectId);
+        if (latest.arrangement) return { success: false, error: 'The arrangement already exists. Reopen it.' };
+        return saveProjectState({ ...latest, arrangement: doc });
+      }).catch(error => ({ success: false, error: toErrorMessage(error) }));
       if (!saved.success) return fail(saved.error ?? 'Could not save the arrangement.');
     }
     this.engine.stop();
@@ -228,11 +239,15 @@ class BrowserArrangement {
   }
 
   async applyOps(id: string, ops: Op[], label: string): Promise<Reply<ArrangementEditResult>> {
-    return this.edit(id, 'edit', ops, label);
+    return this.session.write(() => this.edit(id, 'edit', ops, label)).catch(error => fail(toErrorMessage(error)));
   }
 
-  async undo(id: string): Promise<Reply<ArrangementEditResult>> { return this.edit(id, 'undo'); }
-  async redo(id: string): Promise<Reply<ArrangementEditResult>> { return this.edit(id, 'redo'); }
+  async undo(id: string): Promise<Reply<ArrangementEditResult>> {
+    return this.session.write(() => this.edit(id, 'undo')).catch(error => fail(toErrorMessage(error)));
+  }
+  async redo(id: string): Promise<Reply<ArrangementEditResult>> {
+    return this.session.write(() => this.edit(id, 'redo')).catch(error => fail(toErrorMessage(error)));
+  }
 
   private position(): number { return this.player?.position() ?? this.seconds; }
   async getPosition(): Promise<Reply<ArrangementPlayheadSample>> {
@@ -337,6 +352,6 @@ class BrowserArrangement {
   chooseExportFolder = unavailable('Arrangement export');
 }
 
-export function createBrowserArrangement(activeProject: () => string, engine: BrowserAudioEngine): BrowserArrangement {
-  return new BrowserArrangement(activeProject, engine);
+export function createBrowserArrangement(session: BrowserProjectSession, engine: BrowserAudioEngine): BrowserArrangement {
+  return new BrowserArrangement(session, engine);
 }

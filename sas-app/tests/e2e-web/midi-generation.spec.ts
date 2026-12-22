@@ -64,6 +64,31 @@ test('midi-generation: generator Create across 6 panels persists tracks & MIDI c
     { testId: 'accordion-section-pads', pluginId: '@signalsandsorcery/pad-generator', prompt: 'ambient pad' },
   ];
 
+  const readSnapshot = async () =>
+    page.evaluate(async (pluginIds: string[]) => {
+      type Track = { pluginId: string; id: string; sceneId: string };
+      const { projectBinding, pluginHost } = (window as unknown as { electronAPI: {
+        projectBinding: {
+          getTracks(): Promise<{ tracks: Track[] }>;
+          getCurrentProject(): Promise<{ project: { activeSceneId: string } }>;
+        };
+        pluginHost: { invoke<T>(pluginId: string, method: string, args: unknown[], scene: string): Promise<T> };
+      } }).electronAPI;
+      const { project } = await projectBinding.getCurrentProject();
+      const byPlugin: Record<string, number> = {};
+      for (const pid of pluginIds) {
+        const list = await pluginHost.invoke<Track[]>(pid, 'getSceneTracks', [], project.activeSceneId);
+        byPlugin[pid] = list.length;
+      }
+      const { tracks } = await projectBinding.getTracks();
+      const clips = await Promise.all(tracks.map(async t => {
+        const { notes } = await pluginHost.invoke<{ notes: unknown[] }>(t.pluginId, 'readMidiNotes', [t.id], t.sceneId);
+        return { id: t.id, pluginId: t.pluginId, notes };
+      }));
+      clips.sort((a, b) => a.id.localeCompare(b.id));
+      return { totalTracks: tracks.length, byPlugin, clips };
+    }, panels.map((p) => p.pluginId));
+
   for (const panel of panels) {
     const section = page.getByTestId(panel.testId);
     await expect(section).toBeVisible();
@@ -77,87 +102,36 @@ test('midi-generation: generator Create across 6 panels persists tracks & MIDI c
     await expect(addTrackBtn).toBeVisible();
     await addTrackBtn.click();
 
-    const promptInput = section.locator('textarea, input[type="text"], input:not([type])').first();
-    if (await promptInput.isVisible().catch(() => false)) {
-      await promptInput.fill(panel.prompt);
+    const promptInput = section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first();
+    await promptInput.fill(panel.prompt);
+    const createBtn = section.getByRole('button', { name: /^(create|generate)$/i }).first();
+    await expect(createBtn).toBeEnabled();
+    await createBtn.click();
+    const confirm = page.locator('[data-testid*=regenerate-confirm][data-testid$=overlay]').first();
+    if (await confirm.waitFor({ timeout: 700 }).then(() => true).catch(() => false)) {
+      await confirm.getByRole('button', { name: /confirm|replace|continue|yes|ok|create|regenerate/i }).first().click();
     }
-
-    const createBtn = section.getByRole('button', { name: /^create$/i }).first();
-    if (await createBtn.isVisible().catch(() => false)) {
-      await createBtn.click();
-      await page.waitForTimeout(150);
-      const confirmOverlay = page.getByTestId('track-regenerate-confirm-overlay');
-      if (await confirmOverlay.isVisible().catch(() => false)) {
-        const okBtn = confirmOverlay.getByRole('button', { name: /confirm|replace|continue|yes|ok|create|regenerate/i }).first();
-        if (await okBtn.isVisible().catch(() => false)) {
-          await okBtn.click();
-        } else {
-          await page.keyboard.press('Escape');
-        }
-        await page.waitForTimeout(150);
-      }
-    }
+    await expect.poll(async () => {
+      const snapshot = await readSnapshot();
+      const clips = snapshot.clips.filter(t => t.pluginId === panel.pluginId);
+      return clips.length > 0 && clips.length === snapshot.byPlugin[panel.pluginId] &&
+        clips.every(t => t.notes.length > 0);
+    }, { timeout: 15000, message: panel.pluginId + ' must generate and save notes' }).toBe(true);
   }
-
-  const readSnapshot = async () =>
-    page.evaluate(async (pluginIds: string[]) => {
-      const raw = localStorage.getItem('studio:v2:guest:sas-web-plugin-state-v1');
-      const parsed = raw ? (JSON.parse(raw) as { tracks?: Array<{ id: string; pluginId: string; contentType?: string }>; kv?: Record<string, unknown> }) : {};
-      const api = (window as unknown as {
-        electronAPI: {
-          pluginHost?: {
-            invoke?: (pluginId: string, method: string, ...args: unknown[]) => Promise<unknown>;
-          };
-        };
-      }).electronAPI;
-
-      const activeProjectId = localStorage.getItem('studio:v2:guest:sas-browser-active-project') || 'browser-default';
-      const projRaw = localStorage.getItem(`studio:v2:guest:sas_browser_project_state::${activeProjectId}`);
-      const projState = projRaw ? (JSON.parse(projRaw) as { activeSceneId?: string }) : {};
-      const activeSceneId = projState.activeSceneId || 'scene-1';
-
-      const byPlugin: Record<string, number> = {};
-      for (const pid of pluginIds) {
-        const res = typeof api.pluginHost?.invoke === 'function'
-          ? await (api.pluginHost.invoke as (p: string, m: string, a?: unknown[], s?: string) => Promise<unknown>)(
-              pid,
-              'getSceneTracks',
-              [],
-              activeSceneId,
-            )
-          : [];
-        const list = Array.isArray(res)
-          ? res
-          : res && typeof res === 'object' && Array.isArray((res as { result?: unknown }).result)
-            ? (res as { result: unknown[] }).result
-            : [];
-        byPlugin[pid] = list.length;
-      }
-
-      const tracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
-      const midiKeys = Object.keys(parsed.kv ?? {}).filter((k) => k.includes(':midi'));
-      return {
-        totalTracks: tracks.length,
-        trackIds: tracks.map((t) => `${t.pluginId}:${t.id}`).sort(),
-        byPlugin,
-        midiKeyCount: midiKeys.length,
-      };
-    }, panels.map((p) => p.pluginId));
 
   const beforeReload = await readSnapshot();
   expect(beforeReload.totalTracks).toBeGreaterThanOrEqual(panels.length);
   for (const panel of panels) {
     expect(beforeReload.byPlugin[panel.pluginId], `${panel.pluginId} (all=${JSON.stringify(beforeReload.byPlugin)})`).toBeGreaterThanOrEqual(1);
   }
-  expect(beforeReload.midiKeyCount).toBeGreaterThanOrEqual(0);
+  expect(beforeReload.clips.every(t => t.notes.length > 0)).toBe(true);
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await dismissProjectModal(page);
 
   const afterReload = await readSnapshot();
   expect(afterReload.totalTracks).toBe(beforeReload.totalTracks);
-  expect(afterReload.trackIds).toEqual(beforeReload.trackIds);
-  expect(afterReload.midiKeyCount).toBe(beforeReload.midiKeyCount);
+  expect(afterReload.clips).toEqual(beforeReload.clips);
   for (const panel of panels) {
     expect(afterReload.byPlugin[panel.pluginId]).toBe(beforeReload.byPlugin[panel.pluginId]);
   }

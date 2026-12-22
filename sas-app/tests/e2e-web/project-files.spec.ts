@@ -205,6 +205,28 @@ test('a legacy archive with matching track IDs does not inherit MIDI from the ac
   await errors.assertClean();
 });
 
+test('imports with identical project, scene and track IDs keep independent melodies', async ({ page }) => {
+  const { id, errors } = await start(page);
+  const track = await createClip(page);
+  const copies: { projectId: string; expected: typeof notes }[] = [{ projectId: id, expected: notes }];
+  for (const pitch of [48, 72]) {
+    expect(await importFile(page, trialArchive(track, pitch))).toMatchObject({ success: true });
+    const { projectId } = (await binding(page)).boundProject;
+    const expected = [{ ...notes[0], pitch }];
+    expect(await invoke(page, 'readMidiNotes', track)).toEqual({ notes: expected });
+    copies.push({ projectId, expected });
+  }
+  expect(new Set(copies.map(copy => copy.projectId)).size).toBe(3);
+  await page.reload();
+  await expectProjectTitle(page, 'Trial');
+  for (const { projectId, expected } of copies) {
+    expect(await page.evaluate(id =>
+      (window as unknown as Host).electronAPI.binding.openProject(id), projectId)).toMatchObject({ success: true });
+    expect(await invoke(page, 'readMidiNotes', track)).toEqual({ notes: expected });
+  }
+  await errors.assertClean();
+});
+
 test('refused MIDI or storage writes preserve the original track and notes across reload', async ({ page }) => {
   const { errors } = await start(page);
   const track = await createClip(page);

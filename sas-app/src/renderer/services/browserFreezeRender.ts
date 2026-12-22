@@ -1,6 +1,6 @@
 import { barsToQn, barsToSeconds } from '../../shared/utils/time-signature';
 import { normalizeMidiNotes, type TrackControlState } from './browserAudioEngine';
-import { grimoireModule, usesGrimoire } from './browserGrimoireControl';
+import { clipLoopBeats, grimoireModule, usesGrimoire } from './browserGrimoireControl';
 import { offlineVoice } from './browserGrimoireSampler';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import { playWebSynthNote } from './browserPolySynth';
@@ -9,13 +9,7 @@ import type { BrowserSceneRecord } from './browserProjectPersistence';
 export function stemInputs(track: BrowserPluginTrack): TrackControlState {
   const clip = getBrowserPluginStateStore().get(track.pluginId, `track:${track.id}:midi`, track.sceneId);
   const midiNotes = normalizeMidiNotes(clip);
-  let loopBeats = 0;
-  if (clip && typeof clip === 'object' && 'endTime' in clip && typeof clip.endTime === 'number' &&
-      'tempo' in clip && typeof clip.tempo === 'number') {
-    const start = 'startTime' in clip && typeof clip.startTime === 'number' ? clip.startTime : 0;
-    const span = (clip.endTime - start) * clip.tempo / 60;
-    if (Number.isFinite(span) && span > 0 && midiNotes.every(n => n.startBeat < span)) loopBeats = span;
-  }
+  const loopBeats = clipLoopBeats(clip, midiNotes);
   // Freeze is pre-fader so volume, pan, solo and mute remain editable.
   return {
     pluginId: track.pluginId, role: track.role || undefined,
@@ -28,8 +22,8 @@ export function stemInputs(track: BrowserPluginTrack): TrackControlState {
 // worklet, in an independent instance. No realtime audio device or JS clock.
 export async function renderTrackStem(
   track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number,
+  input = stemInputs(track),
 ): Promise<AudioBuffer> {
-  const input = stemInputs(track);
   const notes = input.midiNotes;
   if (!notes?.length) throw Error('Track has no MIDI notes');
   const bar = barsToQn(1, scene.timeSignature);

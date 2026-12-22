@@ -23,7 +23,7 @@ interface ShimApi {
       audit: Record<string, unknown>,
     ) => Promise<{ success: boolean; sceneId?: string }>;
     freezeScene: (sceneId: string, unfreeze?: boolean, operationId?: string) => Promise<{ success: boolean }>;
-    getSceneFreezeStates: () => Promise<{ states: Record<string, boolean> }>;
+    getSceneFreezeStates: () => Promise<{ states: Record<string, { frozen: number; freezable: number }> }>;
     anchorMixApply: (params: { targetPeakDb: number; anchorTrackId?: string }) => Promise<{ success: boolean }>;
   };
   loopProject: {
@@ -100,10 +100,11 @@ describe('browserElectronApiShim canonical signature audit', () => {
     });
 
     // freezeScene(sceneId, unfreeze?, operationId?)
-    await api.projectBinding.freezeScene('scene-1', false, 'op-1');
-    expect((await api.projectBinding.getSceneFreezeStates()).states['scene-1']).toBe(true);
-    await api.projectBinding.freezeScene('scene-1', true, 'op-2');
-    expect((await api.projectBinding.getSceneFreezeStates()).states['scene-1']).toBe(false);
+    for (const unfreeze of [false, true]) {
+      expect(await api.projectBinding.freezeScene('scene-1', unfreeze, 'op-1'))
+        .toMatchObject({ success: false, error: expect.any(String) });
+      expect((await api.projectBinding.getSceneFreezeStates()).states['scene-1']).toEqual({ frozen: 0, freezable: 0 });
+    }
 
     // anchorMixApply({ targetPeakDb, anchorTrackId })
     expect(await api.projectBinding.anchorMixApply({ targetPeakDb: -6, anchorTrackId: 'trk-kick' })).toMatchObject({
@@ -121,13 +122,13 @@ describe('browserElectronApiShim canonical signature audit', () => {
 
     const persisted = loadProjectState('browser-default', localStorage);
     expect(Object.keys(persisted.scenes)).toEqual(['scene-1']);
+    expect(persisted.scenes['scene-1'].frozen).toBeUndefined();
     expect(persisted.scenes['scene-1']).toMatchObject({
       id: 'scene-1',
       name: 'Intro',
       genre: 'dubstep',
       contractPrompt: 'dark dubstep 140 bpm',
       extractionAudit: { tempo: 140 },
-      frozen: false,
       anchorMix: { targetPeakDb: -6, anchorTrackId: 'trk-kick' },
       bars: 8,
       timeSignature: '3/4',

@@ -12,6 +12,7 @@ import {
   type ContractPromptResult,
   type ContractStyle,
   type MusicalKey,
+  type NoteTonic,
 } from '../../shared/types/contract-prompt.types';
 import { romanToChord } from './chord-progression-generator';
 import { expandCellsToBeats } from './progression-grammar';

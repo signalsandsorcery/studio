@@ -15,10 +15,14 @@ export function stemKey(projectId: string, track: StemIdentity): string {
 
 // Hash sound inputs, including trailing rests. Renames and post-fader controls
 // must not discard the stem. User and project identity belong to the key.
-export function stemSignature(track: TrackControlState, scene: StemScene, bpm: number): Promise<string> {
+export function stemFields(track: TrackControlState, scene: StemScene, bpm: number): string {
   const fields = [usesGrimoire(), track.presetId, track.role, track.loopBeats ?? 0, track.midiNotes,
     scene.bars ?? 4, scene.timeSignature ?? '4/4', bpm];
-  return sha256Hex(new TextEncoder().encode(JSON.stringify(fields)));
+  return JSON.stringify(fields);
+}
+
+export function stemSignature(track: TrackControlState, scene: StemScene, bpm: number): Promise<string> {
+  return sha256Hex(new TextEncoder().encode(stemFields(track, scene, bpm)));
 }
 
 export function readStem(key: string): StemRecord | undefined {
