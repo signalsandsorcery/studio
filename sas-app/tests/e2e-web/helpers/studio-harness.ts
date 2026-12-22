@@ -39,6 +39,19 @@ export interface MockGeminiContractOptions {
   chords?: string[];
 }
 
+/**
+ * The page has started the app: its interface exists. The Web build installs it after its own asynchronous start
+ * (sign-in state, then the app's code), which is later than `domcontentloaded`. Until 2026-12-22 tests that used the
+ * interface straight after a load passed only because the page was still waiting for an outside font server.
+ */
+export async function studioStarted(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => Boolean((window as unknown as { electronAPI?: { binding?: unknown } }).electronAPI?.binding),
+    undefined,
+    { timeout: 30000 },
+  );
+}
+
 export async function dismissProjectModal(page: Page): Promise<void> {
   const modal = page.getByTestId('project-binding-modal');
   const appeared = await modal
@@ -96,6 +109,7 @@ export async function launchStudio(
 
   await page.goto(opts.url || DEFAULT_WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('body', { state: 'visible' });
+  await studioStarted(page);
 
   if (opts.dismissModal !== false) {
     await dismissProjectModal(page);

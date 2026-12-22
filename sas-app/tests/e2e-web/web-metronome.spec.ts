@@ -49,6 +49,10 @@ test('web-metronome: default false, toggle persists across reload, and resets cl
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForSelector('body', { state: 'visible' });
+  // The app installs its audio object after its own asynchronous start, later than `domcontentloaded`.
+  await page.waitForFunction(() => Boolean(
+    (window as unknown as { __SAS_BROWSER_AUDIO__?: BrowserAudioMetronomeApi }).__SAS_BROWSER_AUDIO__?.isMetronomeEnabled,
+  ));
 
   const afterReload = await page.evaluate(() => {
     const audio = (window as unknown as { __SAS_BROWSER_AUDIO__?: BrowserAudioMetronomeApi })
