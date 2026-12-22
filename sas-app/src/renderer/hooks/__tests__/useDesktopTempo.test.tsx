@@ -2,13 +2,21 @@ import { renderHook } from '@testing-library/react';
 import { useDesktopTempo } from '../useDesktopTempo';
 
 function setup() {
-  const send = jest.fn(async (_bpm: number, _id: string, _revision: string) => ({ success: true }));
+  const send = jest.fn(async (_bpm: number, _id: string, _revision: string, _undoStep?: string) => ({ success: true }));
   const apply = jest.fn();
   const useSubject = ({ id, revision }: { id: string; revision: string }) =>
     useDesktopTempo(id, revision, send, apply);
   const hook = renderHook(useSubject, { initialProps: { id: 'A', revision: '1' } });
   return { ...hook, send, apply };
 }
+
+// #683 row 85: a tempo that is part of a page action (a contract description) is saved in that action's undo step.
+it('sends the undo step of the page action a tempo belongs to, and nothing more when it has none', async () => {
+  const { result, send } = setup();
+  expect(await result.current(118, 'plan:page-1')).toBe(true);
+  expect(await result.current(119)).toBe(true);
+  expect(send.mock.calls).toEqual([[118, 'A', '1', 'plan:page-1'], [119, 'A', '1']]);
+});
 
 it('submits one scoped edit and publishes after acknowledgement only', async () => {
   const { result, send, apply } = setup();

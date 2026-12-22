@@ -26,7 +26,12 @@ import type { OperationResult, ToolDefinition } from '../../../../shared/types/t
 import { FakeCoreS6, installFakeCoreS6, uninstallFakeCoreS6 } from '../../../services/__tests__/fixtures/core-s6-fake-core';
 import { IDS } from '../../../services/__tests__/fixtures/core-s3-transcripts';
 import { coreAppDataOnClose, coreAppDataOnEvent, sideWriteTracker } from '../../../services/core-app-data';
-import { coreSaveSceneChordProgression, coreSaveSceneGenre } from '../../../services/core-scene-ipc';
+import {
+  coreRenameScene, coreSaveSceneChordProgression, coreSaveSceneExtractionAudit, coreSaveSceneGenre, coreSaveTempo, coreSetSceneBars,
+  coreSetSceneTimeSignature,
+} from '../../../services/core-scene-ipc';
+import { currentCoreWrite, runInCoreWrite, runInPageUndoStep } from '../../../services/core-write-context';
+import { isPageUndoStep, newPageUndoStep } from '../../../../shared/utils/page-undo-step';
 import { CORE_APP_DATA_TOOL_HANDLERS } from '../core-app-data-handlers';
 import { CORE_TOOL_HANDLERS } from '../core-tool-handlers';
 
@@ -352,6 +357,66 @@ describe('the scene musical-context IPC on a core project (core-scene-ipc.ts)', 
     // Without a genre the scene's genre is left alone.
     await coreSaveSceneChordProgression({ sceneId: IDS.verse, chordProgression: { ...chordProgression, key: { tonic: 'E', mode: 'minor' } } });
     expect(scene(IDS.verse)?.meta['app.genre']).toBe('techno');
+  });
+
+  // #683 row 85 (D-1013: one action by the musician, one Undo). The Core joins writes that carry one `plan:` group
+  // into one undo step (ADR 0006 D26; proved in the Core's contract_one_undo test), so the page's token must reach
+  // EVERY write of the action: a write without it is a second step.
+  describe('a page action\u2019s undo step (#683 row 85)', () => {
+    /** Every write the fake Core received, as { what, group }. */
+    const writes = () => fake.calls
+      .filter((c) => c.method === 'intent.submit' || c.method === 'entity.putData' || c.method === 'entity.setData')
+      .map((c) => ({ what: c.method === 'intent.submit' ? String((c.params as { command?: unknown }).command) : c.method, group: (c.params as { group?: unknown }).group }));
+
+    it('every save of one contract description carries the page\u2019s token as its group: length, meter, tempo, key with chords and genre, genre alone, name, audit (the prompt: core-composition.s639)', async () => {
+      fake = installFakeCoreS6(emptyVerse());
+      const step = newPageUndoStep();
+      expect(isPageUndoStep(step)).toBe(true);
+      const chordProgression = { key: { tonic: 'D', mode: 'minor' }, chords: [{ root: 'D', quality: 'm', position: 0 }], barsPerChord: 1 };
+      const saves: Array<[string, () => Promise<{ success: boolean }>]> = [
+        ['length', () => coreSetSceneBars(IDS.verse, 8)],
+        ['meter', () => coreSetSceneTimeSignature(IDS.verse, '3/4')],
+        // The Song fixture has several scenes, so its tempo is locked: the lock is read from no document here.
+        ['tempo', () => coreSaveTempo(97, undefined, null)],
+        ['key, chords and genre', () => coreSaveSceneChordProgression({ sceneId: IDS.verse, chordProgression, genre: 'techno' })],
+        ['genre alone', () => coreSaveSceneGenre(IDS.verse, 'house')],
+        ['name', () => coreRenameScene(IDS.verse, 'dark slo')],
+        ['audit', () => coreSaveSceneExtractionAudit(IDS.verse, { key: 'D minor', progression: null, bpm: '97', genre: 'techno' })],
+      ];
+      for (const [name, save] of saves) {
+        const before = writes().length;
+        expect({ name, reply: await runInPageUndoStep(step, save) }).toMatchObject({ name, reply: { success: true } });
+        const sent = writes().slice(before);
+        // It wrote, and every write of it carries the token.
+        expect({ name, wrote: sent.length > 0, groups: sent.map((w) => w.group) }).toEqual({ name, wrote: true, groups: sent.map(() => step) });
+      }
+    });
+
+    it('a save without a token is its own step, as before: no group', async () => {
+      fake = installFakeCoreS6(emptyVerse());
+      expect(await runInPageUndoStep(undefined, () => coreSaveSceneGenre(IDS.verse, 'house'))).toMatchObject({ success: true });
+      expect(await coreSaveSceneGenre(IDS.verse, 'techno')).toMatchObject({ success: true });
+      expect(writes().map((w) => w.group)).toEqual([undefined, undefined]);
+    });
+
+    it('a token a page may not name is refused before anything is written: an agent run\u2019s, a tool call\u2019s, a plain one', async () => {
+      fake = installFakeCoreS6(emptyVerse());
+      for (const bad of ['plan:run-7', 'plan:call-int_1', 'gesture-1', 'plan:page-', `plan:page-${'x'.repeat(55)}`, 'plan:page-a b', 7, {}]) {
+        expect(isPageUndoStep(bad)).toBe(false);
+        expect(() => runInPageUndoStep(bad, () => coreSaveSceneGenre(IDS.verse, 'house'))).toThrow('not one a page may name');
+      }
+      expect(writes()).toEqual([]);
+    });
+
+    it('inside a call that has its own write context (a tool, a gateway command) that call\u2019s group stays', async () => {
+      fake = installFakeCoreS6(emptyVerse());
+      const outer = { actor: 'agent:x', group: 'plan:call-int_9', seqs: [] };
+      await runInCoreWrite(outer, () => runInPageUndoStep(newPageUndoStep(), async () => {
+        expect(currentCoreWrite()).toBe(outer);
+        return coreSaveSceneGenre(IDS.verse, 'house');
+      }));
+      expect(writes().map((w) => w.group)).toEqual(['plan:call-int_9']);
+    });
   });
 
   it('save-scene-genre: a meta patch; an empty genre removes the key; the same value sends nothing', async () => {

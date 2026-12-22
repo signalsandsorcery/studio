@@ -839,12 +839,13 @@ export function registerDeckHandlers(): void {
    * Set global BPM (all decks)
    * BPM is locked when scenes/transitions exist to maintain audio consistency
    */
-  ipcMain.handle('deck:setGlobalBPM', userIntentHandler('deck:setGlobalBPM', async (_, { bpm, projectId, revision }: { bpm: number; projectId?: string; revision?: string }) => {
+  ipcMain.handle('deck:setGlobalBPM', userIntentHandler('deck:setGlobalBPM', async (_, { bpm, projectId, revision, undoStep }: { bpm: number; projectId?: string; revision?: string; undoStep?: string }) => {
     try {
       console.log('[IPC] deck:setGlobalBPM called - bpm:', bpm);
       // Trial 1 r4: on a core project the decks follow the project tempo: one `project.setTempo`.
       if (isCoreProjectOpen()) {
-        return await dispatchCoreTempo(bpm, projectId, revision);
+        const { runInPageUndoStep } = await import('../services/core-write-context');
+        return await runInPageUndoStep(undoStep, () => dispatchCoreTempo(bpm, projectId, revision));
       }
 
       // The legacy BPM lock counted the bound project's rows in the retired music DB (D-672): with no project bound in

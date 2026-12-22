@@ -127,6 +127,14 @@ const ARRANGEMENT_PUSH_CHANNELS: ReadonlySet<string> = new Set([
   'engine:playbackOwnerChanged',
 ]);
 
+/**
+ * The undo step a page action names for its saves (shared/utils/page-undo-step.ts, #683 row 85): one more argument
+ * when there is one, and the call exactly as before when there is none.
+ */
+function stepArg(undoStep?: string): [] | [string] {
+  return undoStep === undefined ? [] : [undoStep];
+}
+
 function saveArgs(id: string, revision?: string): [string] | [string, string] {
   return revision === undefined ? [id] : [id, revision];
 }
@@ -694,7 +702,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       }
     ) => ipcRenderer.invoke('project-binding:create-track-with-preset', trackInfo, presetState),
     // Save project tempo to DB - projectId prevents race condition when scanner switches projects
-    saveTempo: (tempo: number, projectId?: string, revision?: string) => ipcRenderer.invoke('project-binding:save-tempo', tempo, projectId, revision),
+    saveTempo: (tempo: number, projectId?: string, revision?: string, undoStep?: string) =>
+      ipcRenderer.invoke('project-binding:save-tempo', tempo, projectId, revision, ...stepArg(undoStep)),
     // Migration 005: Multi-scene support
     createScene: (name: string, color?: string) => ipcRenderer.invoke('project-binding:create-scene', name, color),
     // Migration 073: Transition-as-scene
@@ -800,13 +809,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
       };
       /** A contract description's genre, written in the same step as its key and chords. */
       genre?: string | null;
+      /** The undo step of the page action this save belongs to. */
+      undoStep?: string;
     }) => ipcRenderer.invoke('project-binding:save-scene-chord-progression', params),
     // Migration 037: Save scene genre
-    saveSceneGenre: (sceneId: string, genre: string | null) =>
-      ipcRenderer.invoke('project-binding:save-scene-genre', sceneId, genre) as Promise<{ success: boolean; error?: string }>,
+    saveSceneGenre: (sceneId: string, genre: string | null, undoStep?: string) =>
+      ipcRenderer.invoke('project-binding:save-scene-genre', sceneId, genre, ...stepArg(undoStep)) as Promise<{ success: boolean; error?: string }>,
     // Migration 043: Save scene contract prompt
-    saveSceneContractPrompt: (sceneId: string, prompt: string | null) =>
-      ipcRenderer.invoke('project-binding:save-scene-contract-prompt', sceneId, prompt) as Promise<{ success: boolean; error?: string }>,
+    saveSceneContractPrompt: (sceneId: string, prompt: string | null, undoStep?: string) =>
+      ipcRenderer.invoke('project-binding:save-scene-contract-prompt', sceneId, prompt, ...stepArg(undoStep)) as Promise<{ success: boolean; error?: string }>,
     // Migration 038: Save extraction audit values
     saveSceneExtractionAudit: (
       sceneId: string,
@@ -815,9 +826,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
         progression: string | null;
         bpm: string | null;
         genre: string | null;
-      }
+      },
+      undoStep?: string
     ) =>
-      ipcRenderer.invoke('project-binding:save-scene-extraction-audit', sceneId, extracted) as Promise<{ success: boolean; error?: string }>,
+      ipcRenderer.invoke('project-binding:save-scene-extraction-audit', sceneId, extracted, ...stepArg(undoStep)) as Promise<{ success: boolean; error?: string }>,
     // Migration 016: Save target scene for right deck
     saveTargetScene: (targetSceneId: string | null) =>
       ipcRenderer.invoke('project-binding:save-target-scene', targetSceneId) as Promise<{ success: boolean; error?: string }>,
@@ -998,8 +1010,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     selectPresetByCategory: (category: string) => ipcRenderer.invoke('loop-project:select-preset-by-category', category),
     shuffleTracktionPreset: (category: string, currentPresetName?: string) =>
       ipcRenderer.invoke('loop-project:shuffle-tracktion-preset', category, currentPresetName),
-    updateSceneDisplayName: (sceneId: string, displayName: string | null) =>
-      ipcRenderer.invoke('loop-project:update-scene-display-name', sceneId, displayName) as Promise<{ success: boolean; error?: string }>,
+    updateSceneDisplayName: (sceneId: string, displayName: string | null, undoStep?: string) =>
+      ipcRenderer.invoke('loop-project:update-scene-display-name', sceneId, displayName, ...stepArg(undoStep)) as Promise<{ success: boolean; error?: string }>,
   },
 
   // Audio texture generation
@@ -1796,7 +1808,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     /** Set BPM for a specific deck */
     setBPM: (deckId: string, bpm: number) => ipcRenderer.invoke('deck:setBPM', { deckId, bpm }),
     /** Set global BPM (all decks) */
-    setGlobalBPM: (bpm: number) => ipcRenderer.invoke('deck:setGlobalBPM', { bpm }),
+    setGlobalBPM: (bpm: number, undoStep?: string) => ipcRenderer.invoke('deck:setGlobalBPM', { bpm, ...(undoStep === undefined ? {} : { undoStep }) }),
     /** Get BPM lock status - BPM is locked when scenes/transitions exist */
     getBpmLockStatus: () => ipcRenderer.invoke('deck:getBpmLockStatus') as Promise<{
       success: boolean;
@@ -1920,8 +1932,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
      * the chord progression is dropped (`chordProgressionCleared: true`)
      * so the next contract regen creates a correctly-sized one.
      */
-    setBars: (sceneId: string, bars: 2 | 4 | 8 | 16) =>
-      ipcRenderer.invoke('scene:setBars', sceneId, bars) as Promise<{
+    setBars: (sceneId: string, bars: 2 | 4 | 8 | 16, undoStep?: string) =>
+      ipcRenderer.invoke('scene:setBars', sceneId, bars, ...stepArg(undoStep)) as Promise<{
         success: boolean;
         bars?: number;
         chordProgressionCleared?: boolean;
@@ -2012,8 +2024,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       };
     },
 
-    setTimeSignature: (sceneId: string, timeSignature: string) =>
-      ipcRenderer.invoke('scene:setTimeSignature', sceneId, timeSignature) as Promise<{
+    setTimeSignature: (sceneId: string, timeSignature: string, undoStep?: string) =>
+      ipcRenderer.invoke('scene:setTimeSignature', sceneId, timeSignature, ...stepArg(undoStep)) as Promise<{
         success: boolean;
         timeSignature?: string;
         chordProgressionCleared?: boolean;
@@ -2430,7 +2442,7 @@ export interface ElectronAPI {
       error?: string;
     }>;
     getTracks: () => Promise<{ success: boolean; tracks?: any[]; error?: string }>;
-    saveTempo: (tempo: number, projectId?: string, revision?: string) => Promise<{ success: boolean; error?: string; errorCode?: string; bpmLocked?: boolean }>;
+    saveTempo: (tempo: number, projectId?: string, revision?: string, undoStep?: string) => Promise<{ success: boolean; error?: string; errorCode?: string; bpmLocked?: boolean }>;
     // Migration 005: Multi-scene support
     createScene: (name: string, color?: string) => Promise<any>;
     // Migration 073: Transition-as-scene
@@ -2514,6 +2526,8 @@ export interface ElectronAPI {
       };
       /** A contract description's genre, written in the same step as its key and chords. */
       genre?: string | null;
+      /** The undo step of the page action this save belongs to. */
+      undoStep?: string;
     }) => Promise<{ success: boolean; error?: string; unchanged?: boolean }>;
     // Migration 016: Target scene for right deck
     saveTargetScene: (targetSceneId: string | null) => Promise<{ success: boolean; error?: string }>;
@@ -2524,9 +2538,9 @@ export interface ElectronAPI {
       error?: string | null
     ) => Promise<{ success: boolean; error?: string }>;
     // Migration 037: Save scene genre
-    saveSceneGenre: (sceneId: string, genre: string | null) => Promise<{ success: boolean; error?: string }>;
+    saveSceneGenre: (sceneId: string, genre: string | null, undoStep?: string) => Promise<{ success: boolean; error?: string; unchanged?: boolean }>;
     // Migration 043: Save scene contract prompt
-    saveSceneContractPrompt: (sceneId: string, prompt: string | null) => Promise<{ success: boolean; error?: string }>;
+    saveSceneContractPrompt: (sceneId: string, prompt: string | null, undoStep?: string) => Promise<{ success: boolean; error?: string }>;
     // Migration 038: Save extraction audit values
     saveSceneExtractionAudit: (
       sceneId: string,
@@ -2535,7 +2549,8 @@ export interface ElectronAPI {
         progression: string | null;
         bpm: string | null;
         genre: string | null;
-      }
+      },
+      undoStep?: string
     ) => Promise<{ success: boolean; error?: string }>;
   };
   // Deck clip assignment operations (Migration 022: "Everything is Clips" architecture)
@@ -2637,7 +2652,7 @@ export interface ElectronAPI {
       presetState?: string;
       error?: string;
     }>;
-    updateSceneDisplayName: (sceneId: string, displayName: string | null) => Promise<{
+    updateSceneDisplayName: (sceneId: string, displayName: string | null, undoStep?: string) => Promise<{
       success: boolean;
       error?: string;
     }>;
@@ -3147,7 +3162,7 @@ export interface ElectronAPI {
     getSceneQueue: () => Promise<SceneQueueSnapshotWire>;
     onSceneQueueChanged: (callback: (data: SceneQueueSnapshotWire) => void) => () => void;
     setBPM: (deckId: string, bpm: number) => Promise<{ success: boolean; error?: string }>;
-    setGlobalBPM: (bpm: number) => Promise<{ success: boolean; error?: string; bpmLocked?: boolean; lockStatus?: { isLocked: boolean; currentBpm: number | null; sceneCount: number; transitionCount: number } }>;
+    setGlobalBPM: (bpm: number, undoStep?: string) => Promise<{ success: boolean; error?: string; bpmLocked?: boolean; lockStatus?: { isLocked: boolean; currentBpm: number | null; sceneCount: number; transitionCount: number } }>;
     getBpmLockStatus: () => Promise<{ success: boolean; lockStatus: { isLocked: boolean; currentBpm: number | null; sceneCount: number; transitionCount: number } | null; error?: string }>;
     addTrack: (trackId: string, deckId: string) => Promise<{ success: boolean; error?: string }>;
     setOutputDevice: (deckId: string, deviceId: string) => Promise<{ success: boolean; error?: string }>;
@@ -3216,7 +3231,7 @@ export interface ElectronAPI {
       bars?: number;
       error?: string;
     }>;
-    setBars: (sceneId: string, bars: 2 | 4 | 8 | 16) => Promise<{
+    setBars: (sceneId: string, bars: 2 | 4 | 8 | 16, undoStep?: string) => Promise<{
       success: boolean;
       bars?: number;
       chordProgressionCleared?: boolean;
@@ -3227,7 +3242,7 @@ export interface ElectronAPI {
       timeSignature?: string;
       error?: string;
     }>;
-    setTimeSignature: (sceneId: string, timeSignature: string) => Promise<{
+    setTimeSignature: (sceneId: string, timeSignature: string, undoStep?: string) => Promise<{
       success: boolean;
       timeSignature?: string;
       chordProgressionCleared?: boolean;

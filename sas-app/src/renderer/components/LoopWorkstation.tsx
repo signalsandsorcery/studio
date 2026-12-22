@@ -1,5 +1,6 @@
 import { coreContractViewFields } from '../../music-engine/services/core-scene-contract-view';
 import { writeContractWhole } from './loop-workstation/contract-write';
+import { newPageUndoStep } from '../../shared/utils/page-undo-step';
 import { recordDiagnostic } from '../services/browserDiagnostics';
 import type { CoreSceneContractView } from '../../shared/types/core-scene-contract';
 /**
@@ -319,7 +320,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const desktopTempo = useDesktopTempo(
     project?.id ?? '',
     tempoBinding?.kind === 'core' && tempoBinding.projectId === project?.id ? tempoBinding.bindingRevision ?? '' : '',
-    (bpm, id, revision) => window.electronAPI.projectBinding.saveTempo(bpm, id, revision),
+    (bpm, id, revision, undoStep) => undoStep === undefined
+      ? window.electronAPI.projectBinding.saveTempo(bpm, id, revision)
+      : window.electronAPI.projectBinding.saveTempo(bpm, id, revision, undoStep),
     (bpm, current) => {
       setProject(prev => current() && prev && prev.id === project?.id ? { ...prev, tempo: bpm } : prev);
       const service = serviceRef.current;
@@ -3039,12 +3042,14 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
    * Handle scene display name change (user-editable name)
    * Migration 017: Scene display names
    */
-  const handleSceneDisplayNameChange = async (sceneId: string, displayName: string | null, valid: () => boolean = () => true): Promise<boolean> => {
+  const handleSceneDisplayNameChange = async (sceneId: string, displayName: string | null, valid: () => boolean = () => true, undoStep?: string): Promise<boolean> => {
     const owner = sceneEditOwner.current;
     const current = () => owner === sceneEditOwner.current && valid();
     try {
       console.log('[LoopWorkstation] Updating scene display name:', { sceneId, displayName });
-      const result = await window.electronAPI.loopProject.updateSceneDisplayName(sceneId, displayName);
+      const result = undoStep === undefined
+        ? await window.electronAPI.loopProject.updateSceneDisplayName(sceneId, displayName)
+        : await window.electronAPI.loopProject.updateSceneDisplayName(sceneId, displayName, undoStep);
       if (!current()) return false;
       if (result.success) {
         // Update local state with setProject to trigger React re-render
@@ -3452,10 +3457,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
   };
 
-  const handleTempoChange = async (newBpm: number): Promise<boolean> => {
+  const handleTempoChange = async (newBpm: number, undoStep?: string): Promise<boolean> => {
     if (!isBrowserShimActive(window.electronAPI)) {
       try {
-        return await desktopTempo(newBpm);
+        return await desktopTempo(newBpm, undoStep);
       } catch (error) {
         window.toast?.error('Tempo Update Failed', 'Could not change the project tempo.');
         throw error;
@@ -3472,7 +3477,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         // Update the legacy engine tempo via deck.setGlobalBPM
         // This also saves the project to persist the change to .sas file
         // The IPC handler will check BPM lock status and return an error if locked
-        const result = await window.electronAPI.deck.setGlobalBPM(newBpm);
+        const result = undoStep === undefined
+          ? await window.electronAPI.deck.setGlobalBPM(newBpm)
+          : await window.electronAPI.deck.setGlobalBPM(newBpm, undoStep);
 
         if (!result.success) {
           console.error('[LoopWorkstation] Failed to set tempo in engine:', result.error);
@@ -3510,7 +3517,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // Pass project.id to prevent race condition when scanner switches projects
     // The IPC handler will also check BPM lock status
     try {
-      const saveResult = await window.electronAPI.projectBinding.saveTempo(newBpm, project?.id);
+      const saveResult = undoStep === undefined
+        ? await window.electronAPI.projectBinding.saveTempo(newBpm, project?.id)
+        : await window.electronAPI.projectBinding.saveTempo(newBpm, project?.id, undefined, undoStep);
       if (!saveResult.success) {
         // Check if BPM is locked
         if ((saveResult as { bpmLocked?: boolean }).bpmLocked) {
@@ -3580,6 +3589,26 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     console.log('[LoopWorkstation] Generating contract from prompt:', prompt);
     const contractSceneId = getActiveScene()!.id;
     const { request, current } = beginContractEdit(contractSceneId);
+    // One action by the musician, one Undo (D-1013, #683 row 85): every save of this description carries one token,
+    // so the length, the meter, the tempo, the key with its chords and genre, the prompt, the scene's first name and
+    // the audit are ONE step of the history. `wrote` is true once a save of this description changed the project.
+    const undoStep = newPageUndoStep();
+    let wrote = false;
+    let settled = false;
+    // The contract is written whole or not at all: a save refused after others were taken takes them back, and
+    // because they are one step that is one Undo.
+    const takeBack = async (): Promise<boolean> => {
+      if (!wrote) return true;
+      wrote = false;
+      try {
+        const undone = await window.electronAPI.undo.undo();
+        await serviceRef.current?.reloadTracks({ withChords: true });
+        return undone?.ok === true;
+      } catch (undoError) {
+        console.warn('[LoopWorkstation] Could not take back the unfinished contract:', undoError);
+        return false;
+      }
+    };
     setContractFailure(null);
     setGeneratingContractScenes(prev => new Set(prev).add(contractSceneId));
     const showContractFailure = (message: string): void => {
@@ -3648,8 +3677,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         console.log(
           `[LoopWorkstation] Prompt extracted bars=${effectiveBars}, scene was ${sceneBars} — updating length`
         );
-        const setBarsResult = await window.electronAPI.scene.setBars(contractSceneId, effectiveBars);
+        const setBarsResult = await window.electronAPI.scene.setBars(contractSceneId, effectiveBars, undoStep);
         if (!current()) return;
+        if (setBarsResult.success) wrote = true;
         if (!setBarsResult.success) {
           console.error('[LoopWorkstation] Could not apply prompt bars:', setBarsResult.error);
           if (window.toast) {
@@ -3689,10 +3719,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         );
         const setTsResult = await window.electronAPI.scene.setTimeSignature(
           contractSceneId,
-          effectiveMeter
+          effectiveMeter,
+          undoStep
         );
         if (!current()) return;
+        if (setTsResult.success) wrote = true;
         if (!setTsResult.success) {
+          await takeBack();
           console.error('[LoopWorkstation] Could not apply prompt meter:', setTsResult.error);
           if (window.toast) {
             window.toast.error(
@@ -3755,7 +3788,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         } else if (project && parameters.bpm !== project.tempo) {
           // BPM is not locked and differs from current - update it
           console.log('[LoopWorkstation] BPM not locked and differs, calling handleTempoChange with:', parameters.bpm);
-          if (!await handleTempoChange(parameters.bpm) || !current()) return;
+          const tempoSet = await handleTempoChange(parameters.bpm, undoStep);
+          if (!current()) return;
+          if (!tempoSet) {
+            await takeBack();
+            return;
+          }
+          wrote = true;
         } else {
           console.log('[LoopWorkstation] BPM unchanged, skipping tempo update. project:', !!project, 'match:', parameters.bpm === project?.tempo);
         }
@@ -3775,23 +3814,23 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         music: async () => {
           const service = serviceRef.current;
           if (service && !keepChords) {
-            await service.updateChordProgression(chords, contractKey, contractSceneId, current, contractGenre === null ? undefined : { genre: contractGenre });
+            await service.updateChordProgression(chords, contractKey, contractSceneId, current, { ...(contractGenre === null ? {} : { genre: contractGenre }), undoStep });
+            wrote = true;
             return { changed: true };
           }
-          if (contractGenre === null) return { changed: false };
+          if (contractGenre === null) return { changed: wrote };
           const saved: { success: boolean; error?: string; unchanged?: boolean } =
-            await window.electronAPI.projectBinding.saveSceneGenre(targetSceneId, contractGenre);
+            await window.electronAPI.projectBinding.saveSceneGenre(targetSceneId, contractGenre, undoStep);
           if (saved?.success !== true) throw new Error(saved?.error || 'The genre was not saved.');
-          return { changed: saved.unchanged !== true };
+          if (saved.unchanged !== true) wrote = true;
+          return { changed: wrote };
         },
-        prompt: () => window.electronAPI.projectBinding.saveSceneContractPrompt(targetSceneId, prompt),
-        undo: async () => {
-          const undone = await window.electronAPI.undo.undo();
-          await serviceRef.current?.reloadTracks({ withChords: true });
-          return undone?.ok === true;
-        },
+        prompt: () => window.electronAPI.projectBinding.saveSceneContractPrompt(targetSceneId, prompt, undoStep),
+        // Every save so far is in this description's step: one Undo takes all of them back.
+        undo: takeBack,
         current,
       });
+      settled = true;
       if (written.outcome === 'superseded') return;
       if (written.outcome === 'refused') {
         console.warn('[LoopWorkstation] Contract not saved:', written.error, { undone: written.undone });
@@ -3853,7 +3892,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         if (targetScene && !targetScene.displayName) {
           const autoName: string = prompt.trim().substring(0, 8).trimEnd();
           if (autoName.length > 0) {
-            await handleSceneDisplayNameChange(targetSceneId, autoName, current);
+            await handleSceneDisplayNameChange(targetSceneId, autoName, current, undoStep);
             if (!current()) return;
           }
         }
@@ -3862,7 +3901,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       // Save extraction audit values for debugging (Migration 038)
       if (targetSceneId && parameters.extracted) {
         try {
-          await window.electronAPI.projectBinding.saveSceneExtractionAudit(targetSceneId, parameters.extracted);
+          await window.electronAPI.projectBinding.saveSceneExtractionAudit(targetSceneId, parameters.extracted, undoStep);
           if (!current()) return;
           console.log('[LoopWorkstation] Extraction audit saved:', parameters.extracted);
         } catch (auditError) {
@@ -3882,6 +3921,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       }
     } catch (error) {
       if (!current()) return;
+      // A save was refused on the way (the chords, the tempo): what this description had already saved goes back.
+      if (!settled) await takeBack();
       console.error('[LoopWorkstation] Contract prompt error:', error);
       const errMsg = error instanceof Error ? error.message : 'Unknown error';
       if (window.toast && !isAuthRelatedError(errMsg)) {

@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 // by itself: a flow asserts that with `loadedOnce`, which fails when the page was loaded again on the way.
 
 type Scene = {
-  id: string; length_bars: number; genre?: string | null; contract_prompt?: string | null;
+  id: string; length_bars: number; time_signature?: string; genre?: string | null; contract_prompt?: string | null;
   chord_progression?: { key?: { tonic: string; mode: string }; chords?: unknown[] } | null;
 };
 type Project = { id: string; tempo: number; active_scene_id: string; scenes: Scene[] };

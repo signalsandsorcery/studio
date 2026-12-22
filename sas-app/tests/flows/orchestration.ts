@@ -31,9 +31,23 @@ const toast = (page: Page, title: string) => page.locator('h4', { hasText: new R
 const contracts = async (page: Page) => Object.fromEntries((await project(page)).scenes.map(scene => [scene.id, {
   key: scene.chord_progression?.key ?? null,
   chords: scene.chord_progression?.chords ?? [],
-  genre: scene.genre ?? null,
-  prompt: scene.contract_prompt ?? null,
+  genre: scene.genre || null,
+  prompt: scene.contract_prompt || null,
 }]));
+
+/** The history, through the page API: one step back or forward, and whether there is one. */
+type History = { electronAPI: { undo: Record<'undo' | 'redo', () => Promise<{ ok: boolean }>> } };
+const step = (page: Page, action: 'undo' | 'redo') => page.evaluate(async action =>
+  (await (window as unknown as History).electronAPI.undo[action]()).ok, action);
+
+/** Everything one description may write: the scenes' contracts with their length and meter, and the project's tempo. */
+const written = async (page: Page) => {
+  const { tempo, scenes } = await project(page);
+  const contract = await contracts(page);
+  return { tempo, scenes: Object.fromEntries(scenes.map(scene => [scene.id, {
+    ...contract[scene.id], bars: scene.length_bars, meter: scene.time_signature ?? '4/4',
+  }])) };
+};
 
 /** What the stubbed generator answers for 'dark slow techno' at this tempo. */
 const techno = (bpm: number) => ({
@@ -43,6 +57,19 @@ const techno = (bpm: number) => ({
   genre: 'techno',
   effectiveBars: 4,
   effectiveTimeSignature: '4/4',
+});
+
+/** What the stubbed generator answers for a description that also sets the length and the meter: eight bars of 3/4. */
+const waltz = (bpm: number) => ({
+  success: true,
+  parameters: {
+    bpm, key: { tonic: 'D', mode: 'minor' }, style: 'waltz', genre: 'waltz',
+    extracted: { key: 'D minor', progression: null, bpm: String(bpm), genre: 'waltz' },
+  },
+  chords: ['D:min', 'A#:maj', 'F:maj', 'C:maj', 'D:min', 'A#:maj', 'F:maj', 'A:maj'].flatMap(chord => [chord, chord, chord]),
+  genre: 'waltz',
+  effectiveBars: 8,
+  effectiveTimeSignature: '3/4',
 });
 
 /** The musician's own Add Scene with the deck stopped. Returns the new scene's id once its Contract input has the focus. */
@@ -125,17 +152,52 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
  * refuses the description's prompt after it has taken the key, chords and genre: the scene is left as it was, with
  * no part of the contract, and the artist is told once.
  */
-export async function exerciseRefusedContract(page: Page, host: ContractHost) {
+export async function exerciseRefusedContract(page: Page, host: ContractHost, describes: 'chords' | 'length and meter too' = 'chords') {
   const added = await addSceneStopped(page);
-  const before = await contracts(page);
-  const asked = await host.stubContractGenerator(techno((await project(page)).tempo));
+  const before = await written(page);
+  const { tempo } = before;
+  // With 'length and meter too' the description also asks for eight bars of 3/4: two more saves before the refusal,
+  // and they are taken back with the rest.
+  const asked = await host.stubContractGenerator(describes === 'chords' ? techno(tempo) : waltz(tempo));
   await host.refuseContractPrompt('The store refused the description.');
   await page.keyboard.type('dark slow techno');
   await page.keyboard.press('Enter');
   await expect(toast(page, 'Contract Not Saved'), 'the artist is told').toBeVisible();
   await expect(toast(page, 'Contract Not Saved').locator('xpath=following-sibling::p')).toContainText('the scene is as it was');
   expect(await asked(), 'the generator was asked about the new scene').toEqual([added]);
-  expect(await contracts(page), 'no scene holds any part of the refused contract').toEqual(before);
+  await expect.poll(() => written(page), 'no scene holds any part of the refused contract').toEqual(before);
   await expect(toast(page, 'Contract Not Saved'), 'told once').toHaveCount(1);
   await expect(toast(page, 'Contract Generated')).toHaveCount(0);
+}
+
+/**
+ * One action by the musician is one Undo (D-1013). Start from a new project with one scene and no tracks, the deck
+ * stopped. One description sets the scene's length, its meter, the project's tempo, the key with its chords and
+ * genre, and the prompt: several saves. One Undo takes all of it back and one Redo returns all of it.
+ */
+export async function exerciseContractOneUndo(page: Page, host: ContractHost) {
+  const before = await written(page);
+  const [id] = Object.keys(before.scenes);
+  expect(Object.keys(before.scenes), 'one scene').toHaveLength(1);
+  expect(before.scenes[id], 'of four bars in 4/4').toMatchObject({ bars: 4, meter: '4/4' });
+  const tempo = before.tempo + 7;
+  const asked = await host.stubContractGenerator(waltz(tempo));
+  const description = page.getByTestId('contract-description-input');
+  await expect(description).toBeEnabled();
+  await description.fill('a slow dark waltz, eight bars');
+  await description.press('Enter');
+  await expect(toast(page, 'Contract Generated'), 'the description is written').toBeVisible();
+  expect(await asked(), 'the generator was asked once, about this scene').toEqual([id]);
+  const after = await written(page);
+  expect(after.tempo, 'the tempo').toBe(tempo);
+  expect(after.scenes[id], 'the scene\u2019s whole contract, with the length and meter of the description').toMatchObject({
+    key: { tonic: 'D', mode: 'minor' }, genre: 'waltz', prompt: 'a slow dark waltz, eight bars', bars: 8, meter: '3/4',
+  });
+  expect(after.scenes[id].chords, 'and its chords').not.toEqual(before.scenes[id].chords);
+
+  expect(await step(page, 'undo'), 'one Undo').toBe(true);
+  await expect.poll(() => written(page), 'one Undo restores the key, chords, genre, prompt, length, meter and tempo').toEqual(before);
+  expect(await step(page, 'redo'), 'one Redo').toBe(true);
+  await expect.poll(() => written(page), 'one Redo returns all of it').toEqual(after);
+  await expect(toast(page, 'Contract Not Saved')).toHaveCount(0);
 }

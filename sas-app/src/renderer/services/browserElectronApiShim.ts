@@ -1,4 +1,5 @@
 import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models';
+import { isPageUndoStep } from '../../shared/utils/page-undo-step';
 import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
 import { browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
@@ -1568,8 +1569,9 @@ function createBrowserElectronAPI() {
           });
       },
       saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => edit('scenes', () => {
-        // Canonical preload signature: saveSceneGenre(sceneId, genre).
-        const isLegacy3 = maybeGenre !== undefined;
+        // Canonical preload signature: saveSceneGenre(sceneId, genre, undoStep?). A third argument that is a page's
+        // undo step (#683 row 85) is not the older (projectId, sceneId, genre) form.
+        const isLegacy3 = maybeGenre !== undefined && !isPageUndoStep(maybeGenre);
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
         if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? (genreOrSceneId ?? '') : sceneIdOrProjectId;
@@ -1613,8 +1615,9 @@ function createBrowserElectronAPI() {
         promptOrSceneId: string | null,
         maybePrompt?: string,
       ) => edit('scenes', () => {
-        // Canonical preload signature: saveSceneContractPrompt(sceneId, prompt).
-        const isLegacy3 = maybePrompt !== undefined;
+        // Canonical preload signature: saveSceneContractPrompt(sceneId, prompt, undoStep?). A third argument that is
+        // a page's undo step (#683 row 85) is not the older (projectId, sceneId, prompt) form.
+        const isLegacy3 = maybePrompt !== undefined && !isPageUndoStep(maybePrompt);
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
         if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? (promptOrSceneId ?? '') : sceneIdOrProjectId;
