@@ -38,15 +38,17 @@ describe('the AppImage sandbox guard (E12)', () => {
 
   it('says why on stderr, shows a dialog when there is a display, and exits 1', async () => {
     const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    await refuseStart('why', { DISPLAY: ':0' });
+    await refuseStart('why', { DISPLAY: ':0' }, 'linux');
     expect(err).toHaveBeenCalledWith('why');
     expect(showErrorBox).toHaveBeenCalledWith('Signals & Sorcery', 'why');
     expect(exit).toHaveBeenCalledWith(1);
     showErrorBox.mockClear();
     exit.mockClear();
-    await refuseStart('headless', {});
+    await refuseStart('headless', {}, 'linux');
     expect(showErrorBox).not.toHaveBeenCalled();
     expect(exit).toHaveBeenCalledWith(1);
+    await refuseStart('on a Mac', {}, 'darwin');
+    expect(showErrorBox).toHaveBeenCalledWith('Signals & Sorcery', 'on a Mac');
     err.mockRestore();
   });
 

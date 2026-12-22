@@ -1,159 +1,20 @@
 /**
- * History tools — explicit user-driven reversibility.
+ * History tools: the project's one undo history.
  *
- * These wrap `checkpoint-service` for the agent. Most plans auto-create
- * checkpoints during `sas_apply_plan`; these tools give the user / agent
- * direct control to checkpoint manually, list, undo, or prune.
+ *   sas_history_list — the undo and redo steps, newest first
+ *   user_undo        — undo the newest step (the same stack as Cmd/Ctrl+Z)
+ *   user_redo        — redo it
  *
- *   sas_history_checkpoint — manual snapshot
- *   sas_history_undo       — restore to a named checkpoint
- *   sas_history_list       — list newest-first
- *   sas_history_prune      — drop expired (or all old) checkpoints
- *   sas_history_delete     — drop one named checkpoint
- *
- * `redo` is intentionally not yet exposed — it requires snapshotting
- * post-undo state. Phase 6 candidate.
+ * The named checkpoint tools are retired (RETIRED_TOOLS in tool-core-classification.ts).
  */
 
 import type {
   ToolDefinition,
   OperationResult,
 } from '../../shared/types/tool-registry.types';
-import {
-  createCheckpoint,
-  restoreCheckpoint,
-  listCheckpoints,
-  pruneExpired,
-  deleteCheckpoint,
-} from '../services/checkpoint-service';
+import { listCheckpoints } from '../services/checkpoint-service';
 import { requireProjectAsync } from './lib/prerequisites';
 import { makeDomainEvent } from '../../shared/types/domain-events';
-
-export const sas_history_checkpoint: ToolDefinition = {
-  name: 'sas_history_checkpoint',
-  cli: {
-    command: 'history checkpoint',
-    examples: [
-      'sas history checkpoint pre-mix',
-      'sas history checkpoint v1 --notes "before re-arranging"',
-    ],
-  },
-  description: `Manually create a named checkpoint of the current project state.
-Captures DB rows + engine surface state — restorable via sas_history_undo.
-
-WHEN TO USE: Before any risky agent-driven mutation that didn't go through
-sas_apply_plan (which auto-checkpoints). Cheap (sub-second).
-INPUTS: name (string, required, unique per project), notes (string, optional).
-OUTPUTS: { changes: { checkpoint } } — the checkpoint row.`,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      name: { type: 'string', description: 'Unique label for this checkpoint within the project' },
-      notes: { type: 'string', description: 'Optional free-form annotation' },
-    },
-    required: ['name'],
-  },
-  async handler(params): Promise<OperationResult> {
-    const projectCheck = await requireProjectAsync('sas_history_checkpoint');
-    if (!projectCheck.ok) return projectCheck.errorResult;
-
-    const name = (params.name as string | undefined)?.trim();
-    if (!name) {
-      return {
-        success: false,
-        action: 'sas_history_checkpoint',
-        message: 'Checkpoint name is required',
-        error: 'missing_required_fields',
-        suggestion: 'Pass name="my-checkpoint"',
-      };
-    }
-    const r = await createCheckpoint({
-      name,
-      createdBy: 'cli',
-      notes: params.notes as string | undefined,
-    });
-    if (!r.ok) {
-      return {
-        success: false,
-        action: 'sas_history_checkpoint',
-        message: r.error,
-        error: r.code,
-        suggestion:
-          r.code === 'name_collision'
-            ? `Pick a different name. Existing: ${listCheckpoints({ limit: 10 }).map((c) => c.name).join(', ')}`
-            : undefined,
-      };
-    }
-    return {
-      success: true,
-      action: 'sas_history_checkpoint',
-      message: `Saved checkpoint '${name}'`,
-      changes: { checkpoint: r.checkpoint },
-    };
-  },
-};
-
-export const sas_history_undo: ToolDefinition = {
-  name: 'sas_history_undo',
-  cli: {
-    command: 'history undo',
-    examples: ['sas history undo pre-mix'],
-  },
-  description: `Restore the project to a named checkpoint. Atomic — DB rows
-replace inside one transaction; engine state reapplied after commit.
-
-WHEN TO USE: User says "undo that", or the agent self-detects a regression
-after an apply. Render cache is content-addressable and survives undo
-independently — cached audio for the restored state remains valid.
-INPUTS: name (string, required).
-OUTPUTS: { changes: { restored: { id, name, created_at } } }`,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      name: { type: 'string', description: 'Name of the checkpoint to restore' },
-    },
-    required: ['name'],
-  },
-  async handler(params): Promise<OperationResult> {
-    const projectCheck = await requireProjectAsync('sas_history_undo');
-    if (!projectCheck.ok) return projectCheck.errorResult;
-
-    const name = (params.name as string | undefined)?.trim();
-    if (!name) {
-      return {
-        success: false,
-        action: 'sas_history_undo',
-        message: 'Checkpoint name is required',
-        error: 'missing_required_fields',
-      };
-    }
-    const r = await restoreCheckpoint(name);
-    if (!r.ok) {
-      return {
-        success: false,
-        action: 'sas_history_undo',
-        message: r.error,
-        error: r.code,
-        suggestion:
-          r.code === 'not_found'
-            ? `Available: ${listCheckpoints({ limit: 10 }).map((c) => c.name).join(', ') || '(none)'}`
-            : undefined,
-      };
-    }
-    return {
-      success: true,
-      action: 'sas_history_undo',
-      message: `Restored checkpoint '${name}'`,
-      changes: {
-        restored: {
-          id: r.checkpoint.id,
-          name: r.checkpoint.name,
-          created_at: r.checkpoint.created_at,
-        },
-      },
-    };
-  },
-};
 
 export const sas_history_list: ToolDefinition = {
   name: 'sas_history_list',
@@ -161,8 +22,7 @@ export const sas_history_list: ToolDefinition = {
     command: 'history list',
     examples: ['sas history list', 'sas history list --limit 5'],
   },
-  description: `List checkpoints for the current project, newest first.
-On a project made with the new engine: its one undo history instead (history = undo steps newest first, history[0] is what user_undo undoes; redo = the redo steps; max 16 per side).
+  description: `List the project's one undo history (history = undo steps newest first, history[0] is what user_undo undoes; redo = the redo steps; max 16 per side).
 INPUTS: limit (number, optional, default=10, max=500).
 OUTPUTS: { changes: { history: [...] } }`,
   inputSchema: {
@@ -187,86 +47,15 @@ OUTPUTS: { changes: { history: [...] } }`,
   },
 };
 
-export const sas_history_prune: ToolDefinition = {
-  name: 'sas_history_prune',
-  // Deletes checkpoints — removes the very undo safety net. Approval-gated.
-  irreversible: true,
-  cli: {
-    command: 'history prune',
-    examples: ['sas history prune'],
-  },
-  description: `Drop checkpoints whose expires_at has passed. Safe to call
-periodically.
-INPUTS: (none)
-OUTPUTS: { changes: { removed: number } }`,
-  inputSchema: { type: 'object', properties: {}, required: [] },
-  async handler(): Promise<OperationResult> {
-    const r = pruneExpired();
-    return {
-      success: true,
-      action: 'sas_history_prune',
-      message: `Removed ${r.removed} expired checkpoint(s)`,
-      changes: { removed: r.removed },
-    };
-  },
-};
-
-export const sas_history_delete: ToolDefinition = {
-  name: 'sas_history_delete',
-  // Deletes a checkpoint — removes part of the undo safety net. Approval-gated.
-  irreversible: true,
-  cli: {
-    command: 'history delete',
-    examples: ['sas history delete pre-mix'],
-  },
-  description: `Delete a single named checkpoint. Use sparingly — checkpoints
-are an undo safety net.
-INPUTS: name (string, required).
-OUTPUTS: { changes: { removed: bool } }`,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      name: { type: 'string' },
-    },
-    required: ['name'],
-  },
-  async handler(params): Promise<OperationResult> {
-    const projectCheck = await requireProjectAsync('sas_history_delete');
-    if (!projectCheck.ok) return projectCheck.errorResult;
-    const name = (params.name as string | undefined)?.trim();
-    if (!name) {
-      return {
-        success: false,
-        action: 'sas_history_delete',
-        message: 'Checkpoint name is required',
-        error: 'missing_required_fields',
-      };
-    }
-    const r = deleteCheckpoint(name);
-    return {
-      success: true,
-      action: 'sas_history_delete',
-      message: r.removed
-        ? `Removed checkpoint '${name}'`
-        : `No checkpoint named '${name}'`,
-      changes: { removed: r.removed },
-    };
-  },
-};
-
-
 // -----------------------------------------------------------------------------
 // user_undo / user_redo — the USER'S Cmd-Z stack (Tier-B 4 undo bridge).
 //
 // Two reversibility systems coexist by design (see undo-service.ts header):
-//   - sas_history_* = whole-project NAMED checkpoints for agent/plan work.
 //   - user_undo/redo = the fine-grained per-operation stack behind Cmd/Ctrl+Z
 //     (delete track/scene, regenerate MIDI, clear track — USER-initiated
 //     destructive edits).
-// Before this bridge, "undo that" failed whenever "that" was something the
-// user did by hand — the agent could only restore its own checkpoints.
 // On a project made with the new engine there is ONE undo history over every actor (ADR 0006 Q10; D-679 "Undo only
-// for now"): sas_history_undo is refused there, so user_undo's words never send the agent to it.
+// for now").
 // -----------------------------------------------------------------------------
 
 export const user_undo: ToolDefinition = {
@@ -374,11 +163,7 @@ OUTPUTS: success → { changes: { label, op, canUndo, canRedo } }. Failure → {
 };
 
 export const historyTools: ToolDefinition[] = [
-  sas_history_checkpoint,
-  sas_history_undo,
   sas_history_list,
-  sas_history_prune,
-  sas_history_delete,
   user_undo,
   user_redo,
 ];

@@ -96,7 +96,7 @@ export const sas_project_notes_write: ToolDefinition = {
   description: `Write to the project's freeform journal. Two modes: 'append' adds to the existing body (with a single newline separator); 'replace' overwrites entirely. The body is capped at 1 MB to protect the DB from runaway appends — older entries should be summarized into the body before reaching that cap.
 
 WHEN TO USE: Significant creative decisions ("decided to make this scene 2-bar instead of 4"), reasoning the user explicitly asks to remember, end-of-session summaries. Default to 'append'; only 'replace' on user request or after a deliberate journal reset.
-WHEN NOT TO USE: For per-call diagnostic logging (use console.log). For checkpoint annotations (use sas_history_checkpoint with a notes argument).
+WHEN NOT TO USE: For per-call diagnostic logging (use console.log).
 INPUTS: body (string, required), mode='append'|'replace' (optional, default 'append').
 OUTPUTS: success → { changes: { mode, bytesWritten, totalBytes, updatedAt } }. Failure → { error: 'body_too_large' } when total exceeds 1 MB.`,
   scope: 'project',

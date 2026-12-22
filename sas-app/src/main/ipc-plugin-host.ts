@@ -16,8 +16,9 @@ import { PluginError } from '../shared/types/plugin-sdk.types';
 import { pluginHostIntentHandler } from './services/user-intent';
 import { HOST_METHOD_TOOL_MAP } from './tools/plugin-host-coverage-ledger';
 import { isCoreProjectOpen, isCoreProjectOpening } from './services/core-project-state';
-import { coreGestureGroup, coreQuietMeterAnswer, dispatchCoreHostMethod, projectChangedError, type CoreHostCall } from './services/core-host-methods';
+import { coreGestureGroup, type CoreFaderKind, coreQuietMeterAnswer, dispatchCoreHostMethod, projectChangedError, type CoreHostCall } from './services/core-host-methods';
 import { coalesceFaderTick, endFaderDrag } from './services/core-fader-coalescer';
+import { pageUndoStep } from './services/core-write-context';
 import { getCurrentExecuteContext } from './services/execute-context';
 import { classifyHostMethodForCore } from './services/plugin-host-core-classification';
 
@@ -40,10 +41,28 @@ function coreMeterWhileOpening(method: string): unknown {
 }
 
 /** S-497 r2 (red team S7): the fader methods whose ticks are coalesced on a core project, and their gesture kind. */
-const CORE_FADER_METHODS: ReadonlyMap<string, 'vol' | 'pan'> = new Map([
+const CORE_FADER_METHODS: ReadonlyMap<string, CoreFaderKind> = new Map<string, CoreFaderKind>([
   ['setTrackVolume', 'vol'],
   ['setTrackPan', 'pan'],
+  // The panel bus: its first argument is the scene. Without this a drag of these left one Undo step per tick.
+  ['setPanelBusVolume', 'bus'],
+  ['setPanelBusSidechain', 'duck'],
+  ['setPanelBusMotion', 'motion'],
 ]);
+
+/**
+ * What names one slider beyond its method and first argument, or null when the call is no slider tick. A Duck tick is
+ * its amount for one preset, source and length, so choosing another preset is its own step; a Motion tick changes the
+ * amount and nothing else.
+ */
+function sliderOf(method: string, args: unknown[]): string | null {
+  if (method === 'setPanelBusSidechain') return JSON.stringify(args.slice(2));
+  if (method === 'setPanelBusMotion') {
+    const update = args[1];
+    return typeof update === 'object' && update !== null && Object.keys(update).join() === 'amount' ? '' : null;
+  }
+  return '';
+}
 
 /** S-390: the PluginHost methods the coverage ledger classifies as mutating — a panel calling one is a user mutation. */
 const MUTATING_HOST_METHODS: ReadonlySet<string> = new Set(
@@ -398,7 +417,7 @@ async function runPrelude(
  * ever open the key is always `legacy`, so this is `dispatchUserMethod`, exactly (the legacy pin). `drag` is a
  * coalesced fader's drag number (its D26 gesture).
  */
-function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: string, args: unknown[], kindAtStart: string, drag?: number): unknown {
+function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: string, args: unknown[], kindAtStart: string, drag?: number, step?: string): unknown {
   assertCoreOperationCurrent();
   // An `as-is` method touches no project data (plugin-host-core-classification.ts), so it runs whichever project is open.
   if (projectKindKey() !== kindAtStart && classifyHostMethodForCore(method).core !== 'as-is') {
@@ -407,7 +426,7 @@ function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: stri
   if (isCoreProjectOpen()) {
     const activeSceneId = typeof host.getActiveSceneId === 'function' ? host.getActiveSceneId() : null;
     const fader = CORE_FADER_METHODS.get(method);
-    const gesture = fader !== undefined && drag !== undefined && typeof args[0] === 'string' ? coreGestureGroup(fader, args[0], drag) : undefined;
+    const gesture = step !== undefined ? step : fader !== undefined && drag !== undefined && typeof args[0] === 'string' ? coreGestureGroup(fader, args[0], drag) : undefined;
     const call: CoreHostCall = {
       pluginId,
       activeSceneId,
@@ -435,19 +454,21 @@ function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: stri
  */
 function coreFaderKey(pluginId: string, method: string, args: unknown[]): string | null {
   if (!isCoreProjectOpen() || !CORE_FADER_METHODS.has(method) || typeof args[0] !== 'string') return null;
-  return `${pluginId}\u0000${method}\u0000${args[0]}`;
+  const slider = sliderOf(method, args);
+  if (slider === null) return null;
+  return `${pluginId}\u0000${method}\u0000${args[0]}${slider === '' ? '' : `\u0000${slider}`}`;
 }
 
-function coalescedFaderTick(pluginId: string, method: string, args: unknown[], activeSceneId: string | null | undefined, kindAtStart: string): Promise<unknown> | null {
+function coalescedFaderTick(pluginId: string, method: string, args: unknown[], activeSceneId: string | null | undefined, kindAtStart: string, undoStep?: unknown): Promise<unknown> | null {
   const fader = coreFaderKey(pluginId, method, args);
   if (fader === null) return null;
   // r3 (R1): the caller context names the lane (an agent's ui.* command vs the person at the panel).
   const context = getCurrentExecuteContext()?.intentId ?? 'panel';
-  return coalesceFaderTick(fader, context, args, (latest: unknown[], drag: number): Promise<unknown> =>
+  return coalesceFaderTick(fader, context, args, (latest: unknown[], drag: number, step?: string): Promise<unknown> =>
     withPluginLock(pluginId, async () => {
       const host = await runPrelude(pluginId, activeSceneId);
-      return dispatchHostMethod(host, pluginId, method, latest, kindAtStart, drag);
-    })
+      return dispatchHostMethod(host, pluginId, method, latest, kindAtStart, drag, step);
+    }), pageUndoStep(undoStep)
   );
 }
 
@@ -564,7 +585,7 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
     'pluginHost:invoke',
     // r3 (R5): on a core project a fader tick opens no user intent of its own: a superseded value was never sent, so
     // only the coalesced send is recorded (by the registry, under the core project's ref).
-    pluginHostIntentHandler((m: string): boolean => isMutatingHostMethod(m) && !(isCoreProjectOpen() && CORE_FADER_METHODS.has(m)), async (_event, pluginId: string, method: string, args: unknown[], activeSceneId?: string | null): Promise<unknown> => {
+    pluginHostIntentHandler((m: string): boolean => isMutatingHostMethod(m) && !(isCoreProjectOpen() && CORE_FADER_METHODS.has(m)), async (_event, pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: unknown): Promise<unknown> => {
       const startedAt = Date.now();
       // S-497 r2: the project the call started on (red team S1).
       const kindAtStart = projectKindKey();
@@ -593,7 +614,7 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
         if (method === 'adoptSceneTracks') {
           return await invokeAdoptionCoalesced(pluginId, args, activeSceneId, kindAtStart);
         }
-        const fader = coalescedFaderTick(pluginId, method, args, activeSceneId, kindAtStart);
+        const fader = coalescedFaderTick(pluginId, method, args, activeSceneId, kindAtStart, undoStep);
         if (fader) return await fader;
         // Default path: prelude + user method body both serialized so the
         // host's `_activeSceneId` cannot be mutated by a sibling call while

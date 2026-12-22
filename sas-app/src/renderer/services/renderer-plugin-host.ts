@@ -9,6 +9,8 @@
  */
 
 import { isBrowserShimActive } from './browserModeAuth';
+import { asReadMidiResult } from './read-midi-result';
+import { hostSliderStep } from './slider-press';
 import type {
   PluginHost,
   CreateTrackOptions,
@@ -277,7 +279,8 @@ export class RendererPluginHost implements PluginHost {
   private async invoke<T = unknown>(method: string, ...args: unknown[]): Promise<T> {
     let result: unknown;
     try {
-      result = await window.electronAPI.pluginHost.invoke(this.pluginId, method, args, this._activeSceneId);
+      const step = hostSliderStep(this.pluginId, method, args);
+      result = await window.electronAPI.pluginHost.invoke(this.pluginId, method, args, this._activeSceneId, ...(step === undefined ? [] : [step]));
     } catch (error: unknown) {
       this.handlePlatformError(error);
       throw error;
@@ -412,7 +415,7 @@ export class RendererPluginHost implements PluginHost {
     return this.invoke<void>('clearMidi', trackId);
   }
   async readMidiNotes(trackId: string): Promise<ReadMidiResult> {
-    return this.invoke<ReadMidiResult>('readMidiNotes', trackId);
+    return asReadMidiResult(await this.invoke<unknown>('readMidiNotes', trackId));
   }
   async exportTracksAsMidiBundle(options?: ExportMidiBundleOptions): Promise<ExportMidiBundleResult> {
     return this.invoke<ExportMidiBundleResult>('exportTracksAsMidiBundle', options);
@@ -566,7 +569,7 @@ export class RendererPluginHost implements PluginHost {
     return this.invoke<TrackSoundSnapshot | null>('getTrackSound', sourceTrackDbId);
   }
   async readImportableTrackMidi(sourceTrackDbId: string): Promise<ReadMidiResult> {
-    return this.invoke<ReadMidiResult>('readImportableTrackMidi', sourceTrackDbId);
+    return asReadMidiResult(await this.invoke<unknown>('readImportableTrackMidi', sourceTrackDbId));
   }
   async listSceneFamilyTracks(sceneDbId: string): Promise<SceneFamilyTrack[]> {
     return this.invoke<SceneFamilyTrack[]>('listSceneFamilyTracks', sceneDbId);

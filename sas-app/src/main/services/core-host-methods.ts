@@ -300,9 +300,12 @@ export function corePanelActor(pluginId: string): Actor {
   return { participantId: `plugin:${pluginId}`, kind: 'human', surface: 'plugin', verified: true };
 }
 
-/** A fader drag's D26 gesture token: `ui:<kind>:<trackId>:<drag>`, one per drag (the coalescer counts drags). */
-export function coreGestureGroup(kind: 'vol' | 'pan', trackId: string, drag: number): string | undefined {
-  return coreGroupToken(`ui:${kind}:${trackId}:${drag.toString(36)}`) ?? undefined;
+/** The sliders whose drag is one Undo step: a track's volume and pan, a panel bus's volume, Duck and Motion amounts. */
+export type CoreFaderKind = 'vol' | 'pan' | 'bus' | 'duck' | 'motion';
+
+/** A fader drag's gesture token: `ui:<kind>:<track or scene id>:<drag>`, one per drag (the coalescer counts drags). */
+export function coreGestureGroup(kind: CoreFaderKind, id: string, drag: number): string | undefined {
+  return coreGroupToken(`ui:${kind}:${id}:${drag.toString(36)}`) ?? undefined;
 }
 
 /** The only door from a core host handler to the registry (the guard test reads every `runTool(call, '<tool>'`). */

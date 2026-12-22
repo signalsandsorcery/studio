@@ -15,7 +15,10 @@ function createMockCtx() {
     resume: jest.fn(async () => {}),
     close: jest.fn(async () => {}),
     createGain: () => ({
-      gain: { value: 1, setValueAtTime: jest.fn(), exponentialRampToValueAtTime: jest.fn() },
+      gain: {
+        value: 1, setValueAtTime: jest.fn(), exponentialRampToValueAtTime: jest.fn(),
+        cancelAndHoldAtTime: jest.fn(), linearRampToValueAtTime: jest.fn(),
+      },
       connect: jest.fn(),
       disconnect: jest.fn(),
     }),

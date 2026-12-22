@@ -1,6 +1,6 @@
 import type { ToolExecutionPolicy } from './tool-execution-policy';
 import { captureCoreOperationGuard, composeCoreOperationGuards, coreOperationSessionKey, currentCoreOperationGuard, runInCoreOperationGuard } from './core-operation-guard';
-import { CORE_PLANNING_READ_TOOLS, TOOL_CORE_CLASSIFICATION, isPreviewRecordingTool, storeRecordingToolRouted } from '../tools/tool-core-classification';
+import { CORE_PLANNING_READ_TOOLS, TOOL_CORE_CLASSIFICATION, isPreviewRecordingTool, retiredToolReason, storeRecordingToolRouted } from '../tools/tool-core-classification';
 import { PREVIEW_SAMPLE_LIBRARY_TOOLS } from '../../shared/preview/preview-limitations';
 import { recordingRefusalMessage } from './store-recording-lab';
 /**
@@ -210,6 +210,8 @@ export class ToolRegistry {
   private async executeAdmitted(name: string, params: Record<string, unknown>, options: ExecuteOptions | undefined, policy: ToolExecutionPolicy, cacheNamespace?: string): Promise<OperationResult> {
     const tool = this.tools.get(name);
     if (!tool) {
+      const retired = retiredToolReason(name);
+      if (retired) return { success: false, action: name, message: `${name} is retired: ${retired}.`, error: 'TOOL_RETIRED' };
       return {
         success: false,
         action: name,

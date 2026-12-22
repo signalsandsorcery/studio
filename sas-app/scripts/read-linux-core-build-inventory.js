@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { isDeepStrictEqual } = require('node:util');
-const { regular, sha256 } = require('./rust-release-contract');
+const { regular, sha256 } = require('./stage-files');
 const { protocolAtCommit } = require('./linux-protocol-kinds');
 
 const target = 'x86_64-unknown-linux-gnu';

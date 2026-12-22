@@ -212,11 +212,12 @@ export async function restartApp(
   // Get the main process path
   const mainPath = path.resolve(__dirname, '../../../dist/main/index.js');
 
-  // Relaunch with same configuration
+  // Relaunch with same configuration, on the same userData folder (it is not emptied: what the app kept is the point)
   const newApp = await electron.launch({
     args: [mainPath],
     env: {
       ...process.env,
+      ...(process.env.E2E_ISOLATED_DATA === 'true' ? { ELECTRON_USER_DATA_PATH: TEST_DATA_DIR } : {}),
       NODE_ENV: 'production',
       ELECTRON_DISABLE_SINGLE_INSTANCE: 'true',
       E2E_TEST_MODE: 'true',

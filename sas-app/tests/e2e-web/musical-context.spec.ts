@@ -1,37 +1,38 @@
-/**
- * Unified Web & Electron musical-context spec (uses shared studio-harness).
- * Verifies tempo, key, and time-signature updates stay consistent across BrowserAudioEngine.
- */
-import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
+import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+import { exerciseMusicalContext } from '../flows/musical-context';
+import { project } from '../flows/studio-page';
+import { openNewProject } from './helpers/page-host';
 
-test('musical-context: tempo/key/time-sig updates stay consistent @web', async ({ page }) => {
-  const errors = await launchStudio(page, { e2eTestMode: true });
+type Saved = Promise<{ success: boolean }>;
+type Web = { electronAPI: { projectBinding: {
+  saveTempo(bpm: number): Saved;
+  saveSceneGenre(sceneId: string, genre: string): Saved;
+  saveSceneChordProgression(params: {
+    sceneId: string;
+    chordProgression: { key: { tonic: string; mode: string }; chords: { root: string; quality: string; position: number }[] };
+  }): Saved;
+} } };
 
-  const res = await page.evaluate(() => {
-    const audio = (window as unknown as {
-      __SAS_BROWSER_AUDIO__?: {
-        setTempo: (bpm: number) => { success: boolean; bpm: number };
-        getState: () => { bpm: number; beatsPerBar?: number };
-      };
-    }).__SAS_BROWSER_AUDIO__;
-    if (!audio) return { supported: false };
-
-    const t1 = audio.setTempo(96);
-    const t2 = audio.setTempo(138);
-    const ctx = { bpm: audio.getState().bpm, key: 'D minor', timeSig: '4/4' };
-    return {
-      supported: true,
-      t1Bpm: t1.bpm,
-      t2Bpm: t2.bpm,
-      ctx,
-    };
+test('musical-context: a tempo, key, chords and genre set through the page API are what the Contract section shows; a track locks the key @web', async ({ page }) => {
+  const web = await openNewProject(page, 'Context');
+  await exerciseMusicalContext(page, {
+    setContext: async ({ bpm, key, chords, genre }) => {
+      const sceneId = (await project(page)).active_scene_id;
+      // The page API takes a chord for every beat: one chord a bar is that chord four times.
+      const beats = chords.flatMap(chord => [chord, chord, chord, chord]).map((chord, position) => {
+        const [root, quality] = chord.split(':');
+        return { root, quality, position };
+      });
+      const saved = await page.evaluate(async ({ sceneId, bpm, key, beats, genre }) => {
+        const api = (window as unknown as Web).electronAPI.projectBinding;
+        return [
+          await api.saveTempo(bpm),
+          await api.saveSceneChordProgression({ sceneId, chordProgression: { key, chords: beats } }),
+          await api.saveSceneGenre(sceneId, genre),
+        ];
+      }, { sceneId, bpm, key, beats, genre });
+      expect(saved).toEqual([expect.objectContaining({ success: true }), expect.objectContaining({ success: true }), expect.objectContaining({ success: true })]);
+    },
+    addTrack: async name => { await web.plugin('createTrack', [{ name, role: 'lead' }]); },
   });
-
-  expect(res.supported).toBe(true);
-  expect(res.t1Bpm).toBe(96);
-  expect(res.t2Bpm).toBe(138);
-  expect(res.ctx).toEqual({ bpm: 138, key: 'D minor', timeSig: '4/4' });
-  await assertNoErrorBoundary(page);
-  await errors.assertClean();
 });

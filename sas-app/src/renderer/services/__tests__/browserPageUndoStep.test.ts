@@ -81,11 +81,11 @@ describe('Web: the saves that make one action are one Undo step', () => {
     expect(after).not.toBe(before);
     expect(JSON.parse(after).bpm).toBe(97);
 
-    expect(await api.undo.undo()).toMatchObject({ ok: true, success: true });
+    expect(await api.undo.undo()).toMatchObject({ ok: true, success: true, label: 'Describe scene' });
     expect(read()).toBe(before);
     expect(await api.undo.canUndo()).toBe(false);
 
-    expect(await api.undo.redo()).toMatchObject({ ok: true, success: true });
+    expect(await api.undo.redo()).toMatchObject({ ok: true, success: true, label: 'Describe scene' });
     expect(read()).toBe(after);
     expect(await api.undo.canRedo()).toBe(false);
   });
@@ -161,10 +161,19 @@ describe('Web: the saves that make one action are one Undo step', () => {
     expect(await api.undo.canUndo()).toBe(false);
   });
 
-  it('a rename or an audit without a step is still not an Undo step on Web', async () => {
-    const { api } = await open();
-    expect(await api.loopProject.updateSceneDisplayName('scene-1', 'Intro')).toMatchObject({ success: true });
+  it('a rename is one Undo step; an extraction audit without a step is none', async () => {
+    const { api, read } = await open();
+    const before = read();
     expect(await api.projectBinding.saveSceneExtractionAudit('scene-1', { prompt: 'x' })).toMatchObject({ success: true });
     expect(await api.undo.canUndo()).toBe(false);
+    const audited = read();
+    expect(await api.loopProject.updateSceneDisplayName('scene-1', 'Intro')).toMatchObject({ success: true });
+    expect(JSON.parse(read()).scenes['scene-1'].name).toBe('Intro');
+    expect(await api.undo.undo()).toMatchObject({ ok: true, success: true, label: 'Rename scene' });
+    expect(read()).toBe(audited);
+    expect(await api.undo.canUndo()).toBe(false);
+    expect(await api.undo.redo()).toMatchObject({ ok: true, success: true, label: 'Rename scene' });
+    expect(JSON.parse(read()).scenes['scene-1'].name).toBe('Intro');
+    expect(before).not.toBe(audited);
   });
 });

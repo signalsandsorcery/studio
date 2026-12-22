@@ -1,5 +1,5 @@
 import { toPanelBus, withBus } from '../browserMixer';
-import { loadProjectState, saveProjectState, setPanelBus } from '../browserProjectPersistence';
+import { loadProjectState, saveProjectState, setPanelBus, setSceneLevel } from '../browserProjectPersistence';
 
 const track = (ownMuted = false, ownSolo = false) => ({ pluginId: 'synth', ownMuted, ownSolo });
 
@@ -48,6 +48,14 @@ describe('a panel bus in the scene', () => {
     const { scenes } = loadProjectState('p1');
     expect(scenes.s1.panelBuses).toEqual({ '@sas/synth': { volumeDb: -6, muted: true, soloed: false } });
     expect(scenes.s2.panelBuses).toBeUndefined();
+  });
+
+  it('keeps the scene fader beside it, within its range', () => {
+    setSceneLevel('p1', 's1', -6);
+    setPanelBus('p1', 's1', '@sas/synth', { soloed: true });
+    setSceneLevel('p1', 's2', 99);
+    const { scenes } = loadProjectState('p1');
+    expect([scenes.s1.levelDb, scenes.s2.levelDb]).toEqual([-6, 6]);
   });
 
   it('refuses a scene the project does not have and an unsafe panel id', () => {

@@ -129,7 +129,7 @@ describe('feature census: static extractor', () => {
   test('CLI: the static sas commands, one per .command( call in sas-cli (generated per-tool commands excluded)', () => {
     const commands = collectCliCommands(APP);
     expect(commands.length).toBeGreaterThan(50);
-    for (const c of ['deck play', 'fx add-plugin', 'run', 'list-actions', 'history undo']) expect(commands).toContain(c);
+    for (const c of ['deck play', 'fx add-plugin', 'run', 'list-actions', 'history list']) expect(commands).toContain(c);
   });
 
   test('preview limitations: every item, refused tools recorded', () => {

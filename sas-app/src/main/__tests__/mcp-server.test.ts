@@ -36,7 +36,7 @@ const KNOWN_ACTIONS = new Set([
   'sas_validate_plan',
   'sas_apply_plan',
   'sas_render_preview',
-  'sas_history_undo',
+  'user_undo',
   'tool_search',
   'wait_for_job',
   // Granular pass-through example
@@ -236,20 +236,11 @@ describe('Plan-loop primitives — 1-to-1 dispatch', () => {
     });
   });
 
-  it('sas_undo_checkpoint maps checkpointName → name and dispatches sas_history_undo', async () => {
-    mockExecute.mockResolvedValue(
-      ok('sas_history_undo', { restored: { id: 'c1', name: 'pre-test', created_at: 'now' } }),
-    );
+  it('sas_undo undoes the newest step of the one history', async () => {
+    mockExecute.mockResolvedValue(ok('user_undo', { label: 'Delete track' }));
     await withConnectedClient(async (client) => {
-      await client.callTool({
-        name: 'sas_undo_checkpoint',
-        arguments: { checkpointName: 'pre-test' },
-      });
-      expect(mockExecute).toHaveBeenCalledWith(
-        'sas_history_undo',
-        { name: 'pre-test' },
-        expect.any(Object),
-      );
+      await client.callTool({ name: 'sas_undo', arguments: {} });
+      expect(mockExecute).toHaveBeenCalledWith('user_undo', {}, expect.any(Object));
     });
   });
 

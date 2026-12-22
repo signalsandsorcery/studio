@@ -204,7 +204,8 @@ test('mixer: the faders, buttons and meters on the page act on the sound @web', 
   expect(before).toBeGreaterThan(-50);
 
   const scene = page.getByTestId('vertical-scene-nav-level').first();
-  if (!(await scene.isVisible())) await page.getByText(/^SCENES/).first().click();
+  const scenes = page.getByTestId('accordion-header-scenes');
+  if ((await scenes.getAttribute('aria-expanded')) === 'false') await scenes.click();
   await expect(scene).toBeVisible();
   const open = await masterPeak(page);
   await drag(page, scene.locator('input[type=range]'), 0.4);

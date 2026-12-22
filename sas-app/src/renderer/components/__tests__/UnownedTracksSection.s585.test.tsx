@@ -91,6 +91,16 @@ describe('UnownedTracksSection (#585)', () => {
     await waitFor(() => expect(mutations(calls)[2]).toEqual(['dsl_track_volume', { trackId: 't1', volume: 0.25 }]));
   });
 
+  it('the volume slider takes the slider door when the app has one, so a drag is one Undo step', async () => {
+    const { api, calls } = makeApi({ list: A([track('t1')]) });
+    const ticks: Array<[string, number]> = [];
+    mount({ ...api, setVolume: async (id: string, v: number): Promise<unknown> => ticks.push([id, v]) });
+    await screen.findByTestId('unowned-track-t1');
+    fireEvent.change(screen.getByTestId('volume'), { target: { value: '0.25' } });
+    await waitFor(() => expect(ticks).toEqual([['t1', 0.25]]));
+    expect(mutations(calls)).toEqual([]);
+  });
+
   it('shows M/S from the list after a re-read (aria-pressed)', async () => {
     const state = { list: A([track('t1')]) };
     const { api } = makeApi(state);

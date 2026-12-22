@@ -392,6 +392,12 @@ async function createWindow() {
   // Register all tools with the in-process ToolRegistry (replaces MCP child process)
   try {
     registerAllTools();
+    // The click follows this computer's setting on every open, also after an engine restart.
+    const { METRONOME_SETTING_KEY, metronomeFollowsEngine } = await import('./services/metronome');
+    const { onSharedEngineEvent: onEngineEvent } = await import('../audio-engine/engine-client');
+    const { DomainEventBus: bus } = await import('./services/domain-event-bus');
+    const { makeDomainEvent: event } = await import('../shared/types/domain-events');
+    metronomeFollowsEngine(onEngineEvent, () => bus.getInstance().emit(event('settings:changed', { key: METRONOME_SETTING_KEY })));
     crashLogger.log('info', 'ToolRegistry initialized');
     console.log('[Main] ToolRegistry initialized');
   } catch (toolError) {

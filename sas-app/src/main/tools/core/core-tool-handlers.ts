@@ -1,4 +1,5 @@
 import { CORE_RECORDING_LATENCY_TOOL_HANDLERS } from './core-recording-latency-handlers';
+import { coreStepLabel } from '../../services/core-step-labels';
 import { CORE_RECORDING_CLIP_TOOL_HANDLERS } from './core-recording-clip-handlers';
 import { CORE_RECORDING_READ_HANDLERS } from './core-recording-read-handlers';
 import { CORE_PLANNING_READ_HANDLERS, type CorePlanningMetadata } from './core-planning-read-handlers';
@@ -957,7 +958,7 @@ function stepHandler(undo: boolean): CoreToolHandler {
     }
     const r = await stepCore(undo);
     if (!r.ok) return coreFailureResult(action, r as CoreWriteFailure);
-    const label = r.data.steps.length > 1 ? `${r.data.steps.length} changes` : `change ${r.data.target}`;
+    const label = coreStepLabel(r.data);
     // N10: the depths are the store's only once it shows the step; otherwise they are left out.
     const after = r.data.caughtUp ? activeCoreDocument()?.doc : undefined;
     return ok(

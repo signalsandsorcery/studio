@@ -32,8 +32,6 @@ const core = require('../build-native-core') as {
   CHILD_LAYOUTS: { host: string; editor: string }[];
   EDITOR_DYLIBS: string[];
 };
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const contract = require('../rust-release-contract') as { NATIVE_FILES: string[]; EDITOR_DYLIBS: string[] };
 
 const HOST = { home: '/Users/someone', platform: 'darwin', arch: 'arm64', projectDir: '/Users/someone/sas-platform/sas-app' };
 
@@ -193,7 +191,7 @@ describe('build:native:core (T0)', () => {
     expect(fs.existsSync(dest)).toBe(false);
   });
 
-  it('#583: one editor-dylib list everywhere (new first): the stager, the release contract, verify-resources, the app lookup, signIgnore', () => {
+  it('one editor-dylib list everywhere (new first): the stager, verify-resources, the app lookup, signIgnore', () => {
     // The shipped child dlopens its editor dylib beside its executable by its own output name (no load command), so the
     // bundle keeps that name; the host binary is installed under the app's name for it.
     expect(core.CHILD_LAYOUTS).toEqual([
@@ -204,12 +202,10 @@ describe('build:native:core (T0)', () => {
     expect(core.EDITOR_DYLIBS).toEqual(editors);
     expect([...HOST_CHILD_EDITOR_DYLIBS]).toEqual(editors);
     expect([...appLookup.HOST_CHILD_EDITOR_DYLIBS]).toEqual(editors);
-    expect(contract.EDITOR_DYLIBS).toEqual(editors);
     expect(HOST_CHILD_EDITOR_DYLIB).toBe(editors[0]);
     expect(appLookup.HOST_CHILD_EDITOR_DYLIB).toBe(editors[0]);
     expect(appLookup.HOST_CHILD_BINARY).toBe(HOST_CHILD_NAME);
     expect(core.STAGED_FILES).toEqual(['sas-core', 'sas-core.build-id', HOST_CHILD_NAME, editors[0]]);
-    expect(contract.NATIVE_FILES).toEqual(['sas-core', HOST_CHILD_NAME, editors[0]]);
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const pkg = require('../../package.json') as { build: { mac: { signIgnore: string[] } } };
     const ignore = pkg.build.mac.signIgnore.map((r) => new RegExp(r)).find((r) => r.test('sas-core/arm64/sas-core'));
@@ -240,7 +236,7 @@ describe('build:native:core (T0)', () => {
     expect(sh).not.toMatch(/sas-core|sas-host-child/);
   });
 
-  describe('a staged core ships only through the Rust release contract (P2: readiness replaced the ship gate)', () => {
+  describe('a staged core never ships by accident', () => {
     function stageLayout(): string {
       const resources = path.join(tmp, 'resources');
       const dir = path.join(resources, 'sas-core', 'arm64');
@@ -249,62 +245,7 @@ describe('build:native:core (T0)', () => {
       return resources;
     }
 
-    it('the old SAS_SHIP_ENGINE_CORE ship gate is gone (scripts/engine-core-ship-gate.js deleted, nothing calls it)', () => {
-      expect(fs.existsSync(path.join(__dirname, '..', 'engine-core-ship-gate.js'))).toBe(false);
-      for (const f of ['release.js', 'build-dmg-alt.sh', 'build-native-core.js', 'finish-release.js']) {
-        expect(fs.readFileSync(path.join(__dirname, '..', f), 'utf-8')).not.toContain('engine-core-ship-gate');
-      }
-      const pkg = fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf-8');
-      expect(pkg).not.toContain('engine-core-ship-gate');
-    });
-
-    it('release.js refuses before any build step, so nothing staged reaches a DMG', () => {
-      const release = fs.readFileSync(path.join(__dirname, '..', 'release.js'), 'utf-8');
-      const body = release.slice(release.indexOf('async buildDMG()'));
-      const gateAt = body.indexOf('contract.assertReleaseResources(');
-      expect(gateAt).toBeGreaterThan(0);
-      for (const step of ['npm run build:deps', 'npm run build', 'npm run dist:mac:dmg']) {
-        expect(gateAt).toBeLessThan(body.indexOf(step));
-      }
-      expect(body.slice(0, body.indexOf('npm run build:deps'))).toContain('contract.assertReleaseResources(APP_ROOT)');
-    });
-
-    it('S-549 S4: every npm script that can run electron-builder passes the gate (or verify-resources) first', () => {
-      const appDir = path.join(__dirname, '..', '..');
-      const pkg = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf-8')) as { scripts: Record<string, string> };
-      const shPacks = (cmd: string): boolean => {
-        const m = /\.\/scripts\/([\w.-]+\.sh)/.exec(cmd);
-        if (!m) return false;
-        const body = fs.readFileSync(path.join(appDir, 'scripts', m[1]), 'utf-8');
-        return /electron-builder --|npx electron-builder/.test(body) && !/rust-release-contract\.js[^\n]*\n[\s\S]*electron-builder/.test(body);
-      };
-      const ungated: string[] = [];
-      for (const [name, cmd] of Object.entries(pkg.scripts)) {
-        // `electron-builder install-app-deps` (postinstall) rebuilds native modules; it never packs resources
-        const packs = /(^|&&\s*)electron-builder\b(?! install-app-deps)/.test(cmd) || shPacks(cmd);
-        if (!packs) continue;
-        const guarded = cmd.startsWith('node scripts/rust-release-contract.js && ') || cmd.startsWith('npm run verify-resources && ');
-        if (!guarded) ungated.push(name);
-      }
-      expect(ungated).toEqual([]);
-      for (const name of ['dist:mac:dir', 'dist:mac:zip', 'dist:prod', 'dist:prod:old', 'dist:local-test', 'build:prod:dmg']) {
-        expect(pkg.scripts[name].startsWith('node scripts/rust-release-contract.js && ')).toBe(true);
-      }
-    });
-
-    it('S-549 S4: release.js refuses at the top of run(), before the git preflight, the tests and the version bump', () => {
-      const release = fs.readFileSync(path.join(__dirname, '..', 'release.js'), 'utf-8');
-      const run = release.slice(release.indexOf('  async run() {'));
-      const gateAt = run.indexOf('contract.assertReadiness(');
-      expect(gateAt).toBeGreaterThan(0);
-      for (const later of ['this.preflightGitRepo(', 'await this.runTests()', 'this.bumpVersion(']) {
-        expect(run.indexOf(later)).toBeGreaterThan(gateAt);
-      }
-      expect(run).not.toContain('SAS_SHIP_ENGINE_CORE');
-      expect(run).not.toContain('process.exit(');
-    });
-
-    it('verify-resources FAILs the staged folder the same way', () => {
+    it('verify-resources FAILs the staged folder', () => {
       const resources = stageLayout();
       expect(checkEngineCore(false, resources, {}).some((r) => r.status === 'FAIL' && r.message.includes('would ship'))).toBe(true);
     });

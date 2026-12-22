@@ -79,7 +79,7 @@ export function TransportMethods<TBase extends GConstructor<EngineClientCore>>(B
   }
 
   /**
-   * The engine's click (#683 item 13): on or off, as the engine has it. An engine without the click answers
+   * The engine's click: on or off, as the engine has it. An engine without the click answers
    * `METHOD_NOT_FOUND`; the caller says so (services/metronome.ts), nothing clicks anywhere else.
    */
   async transportGetMetronome(): Promise<BridgeResult<{ enabled: boolean }>> {

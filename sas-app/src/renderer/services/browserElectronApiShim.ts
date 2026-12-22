@@ -805,7 +805,7 @@ const UNSUPPORTED_BUS_CALLS: Readonly<Record<string, string>> = {
   getPanelBusSidechain: 'Bus ducking', setPanelBusSidechain: 'Bus ducking',
   getPanelBusMotion: 'Bus motion', setPanelBusMotion: 'Bus motion',
 };
-/** One pull of a fader sends many values. Values closer together than this are one Undo step, as on Desktop. */
+/** Quick changes of one fader without a named step join, as on Desktop. */
 const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
   setPanelBusVolume: 'Change panel volume', setPanelBusMute: 'Mute panel', setPanelBusSolo: 'Solo panel',
@@ -992,6 +992,8 @@ function createBrowserElectronAPI() {
     const last = undoStack.at(-1);
     if (named && last && last.step === named && last.projectId === pid && 'before' in last) {
       last.after = cloneSnap(after);
+      // Saves of different kinds in one page action are a scene's description; a slider's are all of one kind.
+      if (last.label !== label) last.label = 'Describe scene';
       // Saves that brought the document back to where the action began leave nothing to undo.
       if (sameSnap(last.before, last.after)) undoStack.pop();
       redoStack.length = 0;
@@ -1002,8 +1004,16 @@ function createBrowserElectronAPI() {
     pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after), ...(named ? { step: named } : {}) });
   };
   let drag: { key: string; at: number; entry: UndoEntry } | null = null;
-  /** Record a mixer edit. `dragKey` names a fader: its values closer together than one pull are one Undo step. */
-  const recordMix = (label: string, before: ReturnType<typeof loadBrowserProjectState>, after: ReturnType<typeof loadBrowserProjectState>, dragKey?: string): void => {
+  /**
+   * Record a mixer edit. A press of a fader names its own `step`. Without one (the keyboard, an agent), values of the
+   * fader `dragKey` that follow each other quickly are one step.
+   */
+  const recordMix = (label: string, before: ReturnType<typeof loadBrowserProjectState>, after: ReturnType<typeof loadBrowserProjectState>, dragKey?: string, step?: unknown): void => {
+    if (isPageUndoStep(step)) {
+      drag = null;
+      recordBrowserUndo(label, after.projectId, before, after, step);
+      return;
+    }
     const last = undoStack.at(-1);
     const same = dragKey !== undefined && drag !== null && drag.key === dragKey && drag.entry === last
       && Date.now() - drag.at < FADER_DRAG_MS;
@@ -1015,14 +1025,14 @@ function createBrowserElectronAPI() {
     const entry = undoStack.at(-1);
     drag = dragKey !== undefined && entry ? { key: dragKey, at: Date.now(), entry } : null;
   };
-  const setSceneLevel = async (sceneId: string, levelDb: number) => {
+  const setSceneLevel = async (sceneId: string, levelDb: number, step?: unknown) => {
     if (typeof levelDb !== 'number' || !Number.isFinite(levelDb)) return { success: false, error: 'invalid level' };
     return edit('scenes', () => {
       const pid = currentId();
       const before = cloneSnap(loadBrowserProjectState(pid));
       const res = persistSceneLevel(pid, sceneId, levelDb);
       if (!res.success || !res.state) return { success: false, error: res.error };
-      recordMix('Change scene level', before, res.state, JSON.stringify([pid, sceneId]));
+      recordMix('Change scene level', before, res.state, JSON.stringify([pid, sceneId]), step);
       const set = toSceneLevelDb(levelDb);
       if (res.state.activeSceneId === sceneId) audioEngine.setSceneLevel(set);
       return { success: true, levelDb: set };
@@ -1041,7 +1051,7 @@ function createBrowserElectronAPI() {
   };
   /** One panel bus call on Web. The bus is saved in its scene, so Save, a scene copy and Undo carry it. */
   const panelBusCall = async (
-    pluginId: string, method: string, args: unknown[], activeSceneId: string | null,
+    pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown,
   ): Promise<unknown> => {
     const sceneId = typeof args[0] === 'string' && args[0] ? args[0] : activeSceneId ?? '';
     const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
@@ -1066,7 +1076,7 @@ function createBrowserElectronAPI() {
       const res = persistPanelBus(pid, sceneId, pluginId, change);
       if (!res.success || !res.state) return res;
       recordMix(BUS_LABELS[method] ?? 'Reset panel bus', before, res.state,
-        method === 'setPanelBusVolume' ? JSON.stringify([pid, sceneId, pluginId]) : undefined);
+        method === 'setPanelBusVolume' ? JSON.stringify([pid, sceneId, pluginId]) : undefined, step);
       if (res.state.activeSceneId === sceneId) audioEngine.setPanelBuses(res.state.scenes[sceneId]?.panelBuses);
       return { success: true };
     });
@@ -1978,6 +1988,7 @@ function createBrowserElectronAPI() {
         method?: string,
         args?: unknown[],
         activeSceneId?: string | null,
+        undoStep?: unknown,
       ) => {
         if (pluginId && method) {
           activeSceneId =
@@ -2182,7 +2193,7 @@ function createBrowserElectronAPI() {
         if (method === 'getSamplePackInfo') return null;
         if (method === 'isSamplePackCurrent') return true;
         if (method && pluginId && BUS_CALLS.has(method)) {
-          return panelBusCall(pluginId, method, args ?? [], activeSceneId ?? null);
+          return panelBusCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
         }
         if (method && UNSUPPORTED_BUS_CALLS[method]) return unsupportedOnWebResult(UNSUPPORTED_BUS_CALLS[method]);
         if (method === 'getTrackLevels') return pluginId ? audioEngine.getTrackLevels(pluginId) : [];
@@ -2440,11 +2451,9 @@ function createBrowserElectronAPI() {
           const pid = currentId();
           const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
           const res = persistSceneName(pid, sceneId, displayName ?? '');
-          // A rename alone is not an Undo step on Web yet; the scene's first name, written by a contract
+          // A rename is one Undo step, as in every DAW; the scene's first name, written by a contract
           // description, is part of that description's step.
-          if (res.success && res.state && isPageUndoStep(undoStep)) {
-            recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
-          }
+          if (res.success && res.state) recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
           return res;
         }),
     },

@@ -17,12 +17,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { VolumeSlider } from '@signalsandsorcery/plugin-sdk';
 
+import { sliderStep } from '../services/slider-press';
 import { AccordionSection } from './AccordionSection';
 import type { UnownedReason, UnownedTrack, UnownedTrackList } from '../../shared/types/unowned-tracks';
 
 /** What the section needs from the app (window.electronAPI by default; tests inject a fake). */
 export interface UnownedTracksApi {
   execute: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+  /** One tick of a track's volume slider (`track:setVolume`): one drag is one Undo step there, not one per tick. */
+  setVolume?: (trackId: string, volume: number, undoStep?: string) => Promise<unknown>;
   /** Subscribe to domain events; returns the unsubscribe. */
   onDomainEvent?: (cb: (event: { type: string }) => void) => () => void;
 }
@@ -90,12 +93,18 @@ function defaultApi(): UnownedTracksApi | null {
   const e = (window as unknown as {
     electronAPI?: {
       tools?: { execute?: (method: string, params?: Record<string, unknown>) => Promise<unknown> };
+      trackControl?: { setVolume?: (params: { trackId: string; volume: number; undoStep?: string }) => Promise<unknown> };
       events?: { onDomainEvent?: (cb: (event: { type: string }) => void) => () => void };
     };
   }).electronAPI;
   const execute = e?.tools?.execute;
   if (typeof execute !== 'function') return null;
-  return { execute: (m: string, p: Record<string, unknown>): Promise<unknown> => execute(m, p), onDomainEvent: e?.events?.onDomainEvent };
+  const slider = e?.trackControl?.setVolume;
+  return {
+    execute: (m: string, p: Record<string, unknown>): Promise<unknown> => execute(m, p),
+    ...(typeof slider === 'function' ? { setVolume: (trackId: string, volume: number, undoStep?: string): Promise<unknown> => slider({ trackId, volume, ...(undoStep === undefined ? {} : { undoStep }) }) } : {}),
+    onDomainEvent: e?.events?.onDomainEvent,
+  };
 }
 
 const REFRESH_DEBOUNCE_MS = 250;
@@ -175,6 +184,8 @@ export function UnownedTracksSection({
    */
   const act = useCallback(
     async (row: UnownedTrack, scope: string, method: string, params: Record<string, unknown>): Promise<void> => {
+      // Before the read below: the value belongs to the press that made it.
+      const step = method === 'dsl_track_volume' ? sliderStep(`track-volume\u0000${row.trackId}`) : undefined;
       const fresh = await read();
       if (!fresh || scopeOf(fresh) !== scope || !fresh.tracks.some((t: UnownedTrack) => t.trackId === row.trackId)) {
         setConfirmDelete(null);
@@ -182,7 +193,9 @@ export function UnownedTracksSection({
         return;
       }
       try {
-        await bridge.current?.execute(method, { trackId: row.trackId, ...params });
+        const b = bridge.current;
+        if (method === 'dsl_track_volume' && b?.setVolume) await b.setVolume(row.trackId, params.volume as number, ...(step === undefined ? [] : [step]));
+        else await b?.execute(method, { trackId: row.trackId, ...params });
       } finally {
         await refresh();
       }

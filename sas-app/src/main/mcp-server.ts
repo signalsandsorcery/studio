@@ -15,7 +15,7 @@ import { smokeRequested } from './packaged-smoke-guard';
  *       sas_validate_plan     — calls sas_validate_plan
  *       sas_apply_plan        — calls sas_apply_plan
  *       sas_render_preview    — calls sas_render_preview
- *       sas_undo_checkpoint   — calls sas_history_undo
+ *       sas_undo              — calls user_undo
  *   - 2 meta-tools (progressive disclosure for the granular surface):
  *       tool_search           — finds Phase 3+4 actions by keyword
  *       sas_run               — invokes any registered ToolRegistry action by name
@@ -180,9 +180,8 @@ export class SasMcpServer {
       'sas_apply_plan',
       {
         description:
-          'Execute a Plan reversibly. Auto-creates a checkpoint pre-apply unless ' +
-          'skipCheckpoint=true. On step failure, fires LIFO compensate hooks; the ' +
-          'checkpoint is preserved for manual undo via sas_undo_checkpoint.',
+          'Execute a Plan as one undo step. If a step fails, the steps before it are taken back. ' +
+          'sas_undo takes back the whole applied plan.',
         inputSchema: {
           plan: z
             .record(z.string(), z.unknown())
@@ -222,19 +221,14 @@ export class SasMcpServer {
     );
 
     this.mcp.registerTool(
-      'sas_undo_checkpoint',
+      'sas_undo',
       {
         description:
-          'Restore the project to a named checkpoint. Atomic: a single SQLite ' +
-          'transaction + sequence of engine RPCs. Render cache survives undo.',
-        inputSchema: {
-          checkpointName: z
-            .string()
-            .describe('The checkpoint name (from sas_apply_plan or a manual sas_history_checkpoint).'),
-        },
+          "Undo the newest step of the project's one undo history, whoever made it. An applied plan is one step. " +
+          'sas_inspect shows the history; user_redo (through sas_run) puts the step back.',
+        inputSchema: {},
       },
-      async (args) =>
-        this.dispatch('sas_history_undo', { name: args.checkpointName }),
+      async () => this.dispatch('user_undo', {}),
     );
 
     // --- Async-job blocking primitive --------------------------------------
@@ -524,7 +518,7 @@ export class SasMcpServer {
     'sas_validate_plan',
     'sas_apply_plan',
     'sas_render_preview',
-    'sas_undo_checkpoint',
+    'sas_undo',
     'sas_wait_for_job',
     'tool_search',
     'sas_run',
@@ -536,7 +530,7 @@ export class SasMcpServer {
     'sas_validate_plan',
     'sas_apply_plan',
     'sas_render_preview',
-    'sas_undo_checkpoint',
+    'sas_undo',
   ];
 
   // -------------------------------------------------------------------------

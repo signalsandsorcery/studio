@@ -1,6 +1,6 @@
 /**
- * Desktop's metronome button in the transport bar (#683 item 13). It calls the `metronome_get` and `metronome_set`
- * tools, the same path an agent uses (D-499), and shows what the engine answers: it never assumes a switch worked.
+ * Desktop's metronome button in the transport bar. It calls the `metronome_get` and `metronome_set`
+ * tools, the same path an agent uses, and shows what the engine answers: it never assumes a switch worked.
  * The click is the engine's; this file makes no sound. On an engine without a click the button is shown, disabled,
  * and says why. Web has its own button (BrowserMetronomeToggle); this one renders nothing there.
  */

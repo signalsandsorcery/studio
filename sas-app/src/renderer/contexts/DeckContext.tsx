@@ -78,9 +78,6 @@ export interface DeckContextValue {
   /** Set the current playing scene for a deck */
   setCurrentPlayingScene: (deckId: SceneDeckId, sceneId: string | null) => void;
 
-  /** Set the output device for a deck */
-  setDeckOutput: (deckId: SceneDeckId, deviceId: string | null) => Promise<void>;
-
   /** Set playing state for a deck */
   setDeckPlaying: (deckId: SceneDeckId, isPlaying: boolean) => void;
 
@@ -96,9 +93,6 @@ export interface DeckContextValue {
    */
   initializeDeckScenes: (scenes: Array<{ id: string }>) => void;
 
-  /** Set loop length in bars for a deck */
-  setLoopBars: (deckId: SceneDeckId, bars: LoopBars) => Promise<void>;
-
   /** Start playback on a deck */
   playDeck: (deckId: SceneDeckId) => Promise<void>;
 
@@ -107,18 +101,6 @@ export interface DeckContextValue {
 
   /** Stop all decks */
   stopAllDecks: () => Promise<void>;
-
-  /** Set BPM for a specific deck */
-  setDeckBPM: (deckId: SceneDeckId, bpm: number) => Promise<void>;
-
-  /** Set global BPM (affects all decks) */
-  setGlobalBPM: (bpm: number) => Promise<void>;
-
-  /** Mute a deck */
-  muteDeck: (deckId: SceneDeckId) => Promise<void>;
-
-  /** Unmute a deck */
-  unmuteDeck: (deckId: SceneDeckId) => Promise<void>;
 
   /** Refresh deck state from engine */
   refreshDeckState: () => Promise<void>;
@@ -318,25 +300,6 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
   }, [getDeckSetter]);
 
   /**
-   * Set the output device for a deck
-   */
-  const setDeckOutput = useCallback(async (deckId: SceneDeckId, deviceId: string | null): Promise<void> => {
-    console.log(`[DeckContext] Setting ${deckId} deck output to:`, deviceId);
-    const setter = getDeckSetter(deckId);
-    setter(prev => ({ ...prev, selectedOutputDeviceId: deviceId }));
-
-    // Send to engine
-    if (deviceId && window.electronAPI?.deck) {
-      try {
-        const engineDeckId = uiDeckIdToEngineId(deckId);
-        await window.electronAPI.deck.setOutputDevice(engineDeckId, deviceId);
-      } catch (error) {
-        console.error(`[DeckContext] Failed to set deck output:`, error);
-      }
-    }
-  }, [getDeckSetter]);
-
-  /**
    * Set playing state for a deck
    */
   const setDeckPlaying = useCallback((deckId: SceneDeckId, isPlaying: boolean): void => {
@@ -387,25 +350,6 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
     console.log(`[DeckContext] Initializing decks: left=null (previous ${leftDeck.selectedSceneId})`);
     setLeftDeck(prev => ({ ...prev, selectedSceneId: newLeftSceneId }));
   }, [leftDeck.selectedSceneId, clearSceneWrites]);
-
-  /**
-   * Set loop length in bars for a deck
-   */
-  const setLoopBars = useCallback(async (deckId: SceneDeckId, bars: LoopBars): Promise<void> => {
-    console.log(`[DeckContext] Setting ${deckId} deck loop bars to:`, bars);
-    const setter = getDeckSetter(deckId);
-    setter(prev => ({ ...prev, loopBars: bars }));
-
-    // Send to engine
-    if (window.electronAPI?.deck) {
-      try {
-        const engineDeckId = uiDeckIdToEngineId(deckId);
-        await window.electronAPI.deck.setLoopBars(engineDeckId, bars);
-      } catch (error) {
-        console.error(`[DeckContext] Failed to set loop bars:`, error);
-      }
-    }
-  }, [getDeckSetter]);
 
   /**
    * Start playback on a deck
@@ -525,77 +469,6 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
     }
     return true;
   }, [clearSceneWrites, playbackOwner]);
-
-  /**
-   * Set BPM for a specific deck
-   */
-  const setDeckBPM = useCallback(async (deckId: SceneDeckId, bpm: number): Promise<void> => {
-    console.log(`[DeckContext] Setting ${deckId} deck BPM to:`, bpm);
-    const setter = getDeckSetter(deckId);
-    setter(prev => ({ ...prev, bpm }));
-
-    if (window.electronAPI?.deck) {
-      try {
-        const engineDeckId = uiDeckIdToEngineId(deckId);
-        await window.electronAPI.deck.setBPM(engineDeckId, bpm);
-      } catch (error) {
-        console.error(`[DeckContext] Failed to set deck BPM:`, error);
-      }
-    }
-  }, [getDeckSetter]);
-
-  /**
-   * Set global BPM (affects all decks)
-   */
-  const setGlobalBPM = useCallback(async (bpm: number): Promise<void> => {
-    console.log(`[DeckContext] Setting global BPM to:`, bpm);
-    setGlobalBPMState(bpm);
-    setLeftDeck(prev => ({ ...prev, bpm }));
-
-    if (window.electronAPI?.deck) {
-      try {
-        await window.electronAPI.deck.setGlobalBPM(bpm);
-      } catch (error) {
-        console.error(`[DeckContext] Failed to set global BPM:`, error);
-      }
-    }
-  }, []);
-
-  /**
-   * Mute a deck
-   */
-  const muteDeck = useCallback(async (deckId: SceneDeckId): Promise<void> => {
-    console.log(`[DeckContext] Muting ${deckId} deck`);
-    const setter = getDeckSetter(deckId);
-    setter(prev => ({ ...prev, isMuted: true }));
-
-    if (window.electronAPI?.deck) {
-      try {
-        const engineDeckId = uiDeckIdToEngineId(deckId);
-        await window.electronAPI.deck.mute(engineDeckId);
-      } catch (error) {
-        console.error(`[DeckContext] Failed to mute deck:`, error);
-      }
-    }
-  }, [getDeckSetter]);
-
-  /**
-   * Unmute a deck
-   */
-  const unmuteDeck = useCallback(async (deckId: SceneDeckId): Promise<void> => {
-    console.log(`[DeckContext] Unmuting ${deckId} deck`);
-    const setter = getDeckSetter(deckId);
-    setter(prev => ({ ...prev, isMuted: false }));
-
-    if (window.electronAPI?.deck) {
-      try {
-        const engineDeckId = uiDeckIdToEngineId(deckId);
-        await window.electronAPI.deck.unmute(engineDeckId);
-      } catch (error) {
-        console.error(`[DeckContext] Failed to unmute deck:`, error);
-      }
-    }
-  }, [getDeckSetter]);
 
   /**
    * Refresh deck state from engine
@@ -811,19 +684,13 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
     setDeckScene,
     followDeckScene,
     setCurrentPlayingScene,
-    setDeckOutput,
     setDeckPlaying,
     getDeck,
     isSceneOnDeck,
     initializeDeckScenes,
-    setLoopBars,
     playDeck,
     stopDeck,
     stopAllDecks,
-    setDeckBPM,
-    setGlobalBPM,
-    muteDeck,
-    unmuteDeck,
     refreshDeckState,
   }), [
     selectBoundScene,
@@ -832,19 +699,13 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
     setDeckScene,
     followDeckScene,
     setCurrentPlayingScene,
-    setDeckOutput,
     setDeckPlaying,
     getDeck,
     isSceneOnDeck,
     initializeDeckScenes,
-    setLoopBars,
     playDeck,
     stopDeck,
     stopAllDecks,
-    setDeckBPM,
-    setGlobalBPM,
-    muteDeck,
-    unmuteDeck,
     refreshDeckState,
   ]);
 

@@ -1,13 +1,14 @@
 /**
- * The metronome on Desktop (#683 item 13, D-1013): one click, made by the engine from the scene's meter. This file is
- * the one path to it: the tools call it (D-499: headless first), and the button calls the tools.
+ * The metronome on Desktop: one click, made by the engine from the scene's meter. This file is
+ * the one path to it: the tools call it (headless first), and the button calls the tools.
  *
  * - The click is the ENGINE's. Nothing here, and nothing in the page, makes a sound or runs a timer. An engine that
  *   has no click (`transport.getMetronome` answers `METHOD_NOT_FOUND`) is reported as unsupported with the reason, a
  *   set is refused and changes nothing.
  * - On or off is a preference of this computer (`<userData>/metronome.json`), as Web keeps its own in the browser. It
  *   is not in a project and not on the undo stack. The engine starts with the click off; a read puts the engine where
- *   the preference is (an engine restarted since the last set).
+ *   the preference is, and so does every open of a project (`metronomeFollowsEngine`): a restarted engine clicks again
+ *   with no page and no tool call.
  * - A set is done when the engine says so: the answer is the engine's own state, and the preference is written only
  *   then.
  */
@@ -132,4 +133,21 @@ export async function setMetronome(enabled: unknown): Promise<MetronomeState> {
   }
   deps.writePreference(enabled);
   return { enabled: now, supported: true };
+}
+
+/**
+ * Apply this computer's preference whenever the engine says it is ready (`projectLoaded`: an open, and the reopen after
+ * an engine restart), then tell the button to read again. `subscribe` and `announce` are the app's; returns the
+ * unsubscribe. An engine that cannot answer is left as it is: the next read reports it.
+ */
+export function metronomeFollowsEngine(
+  subscribe: (listener: (event: { eventName: string }) => void) => () => void,
+  announce: () => void
+): () => void {
+  return subscribe((event) => {
+    if (event.eventName !== 'projectLoaded') return;
+    void getMetronome().then(announce, (err: unknown) => {
+      console.warn(`[Metronome] not applied to the engine: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  });
 }

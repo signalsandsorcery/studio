@@ -42,10 +42,8 @@ test('compose → audition → checkpoint → save, one conversation', async ({ 
   ).filter((e) => e.type === 'tool_call_start' && e.toolName === 'sas_audition');
   expect(auditionCalls.length).toBeLessThanOrEqual(1);
 
-  // 3. Checkpoint + persist (promoted surface; save may resolve to save_as
+  // 3. Persist (promoted surface; save may resolve to save_as
   //    on a never-saved fixture project).
-  // @ts-expect-error — custom matcher registered in helpers/playwright-ext.ts
-  await expect(result).toolCalled({ matches: 'sas_history_checkpoint' });
   // @ts-expect-error — custom matcher registered in helpers/playwright-ext.ts
   await expect(result).toolCalled({ matches: '(project_save|project_save_as)' });
 });

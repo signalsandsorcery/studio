@@ -60,6 +60,7 @@ import { arrangementEditTools } from '../../tools/arrangement-edit-tools';
 import { arrangementKickTools } from '../../tools/arrangement-kick-tools';
 import { registerSceneHandlers } from '../../ipc-handlers/scene';
 import { makeDomainEvent } from '../../../shared/types/domain-events';
+import { newPageUndoStep } from '../../../shared/utils/page-undo-step';
 
 let fake: FakeCoreS6;
 let clock = 0;
@@ -120,6 +121,18 @@ describe('S-729: the scene card fader on a core project, through the project wri
     expect(levelSends()[0]).toMatchObject({ command: 'mix.setLevel', params: { strip: IDS.verse, levelDb: -4.5 } });
     expect(Object.keys(levelSends()[0]?.params as Record<string, unknown>).sort()).toEqual(['levelDb', 'strip']);
     expect(sceneLevel(IDS.verse)).toBe(-4.5);
+  });
+
+  it('every value of one press carries the step the page named, however long it rests; another shape is refused', async () => {
+    const step = newPageUndoStep();
+    for (const v of [-1, -2, -3]) {
+      expect(await ipc('scene:setLevel', IDS.verse, v, step)).toMatchObject({ success: true });
+      clock += 10_000;
+      fake.now += 10_000;
+    }
+    expect(groups()).toEqual([step, step, step]);
+    expect(await ipc('scene:setLevel', IDS.verse, -4, 'plan:run-1')).toMatchObject({ success: false });
+    expect(levelSends()).toHaveLength(3);
   });
 
   it('a read-only document still refuses the tick at the gate; nothing is sent', async () => {

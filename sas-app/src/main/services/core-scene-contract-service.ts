@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { nameCoreStep } from './core-step-labels';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import { coreScenes, findCoreScene, type CoreScene } from './core-document';
 import { getCurrentCoreProject, isCoreProjectOpening, isCoreProjectClosing, onCoreProjectStateChanged } from './core-project-state';
@@ -127,17 +128,22 @@ export function captureSceneContractForCopy(sceneId: string): () => boolean {
   return () => coreOperationBindingKey() === binding && edits.get(sceneId)?.version === version;
 }
 
-export async function writeCoreSceneContract(sceneId: string, prompt: string | null): Promise<{ success: boolean; stored?: boolean; applied?: boolean; durable: false; error?: string; errorCode?: string }> {
+/** `stepName`: what the Undo step holding this write is called when it is the musician describing the scene. */
+export interface SceneContractWriteOptions {
+  stepName?: string;
+}
+
+export async function writeCoreSceneContract(sceneId: string, prompt: string | null, options: SceneContractWriteOptions = {}): Promise<{ success: boolean; stored?: boolean; applied?: boolean; durable: false; error?: string; errorCode?: string }> {
   const state = bindingEdits().get(sceneId) ?? { pending: 0, version: 0 };
   edits.set(sceneId, state);
   state.version++;
   state.pending++;
-  try { return await attachCoreSceneContract(sceneId, prompt); }
+  try { return await attachCoreSceneContract(sceneId, prompt, options); }
   finally { state.pending--; }
 }
 
 /** Conditional D27 attachment. Application acknowledgment is not a durable-save claim. */
-async function attachCoreSceneContract(sceneId: string, prompt: string | null): ReturnType<typeof writeCoreSceneContract> {
+async function attachCoreSceneContract(sceneId: string, prompt: string | null, options: SceneContractWriteOptions): ReturnType<typeof writeCoreSceneContract> {
   const inherited = currentCoreOperationGuard();
   const check = composeCoreOperationGuards(inherited, captureCoreOperationGuard('Project changed while storing its contract prompt.'));
   inheritCoreMutationObserver(inherited, check);
@@ -161,6 +167,7 @@ async function attachCoreSceneContract(sceneId: string, prompt: string | null): 
     if (!reply.ok) return failure(reply.errorCode, reply.error);
     if (reply.data.openEpoch !== undefined && reply.data.openEpoch !== base.openEpoch) return failure('UNCERTAIN', 'Contract attachment replied from another open epoch.');
     peekCoreDocumentStore()?.noteReply(reply.data.seq, reply.data.openEpoch);
+    if (options.stepName !== undefined) nameCoreStep(reply.data.seq, options.stepName);
     noteCoreWrite();
     await awaitCoreSeq(reply.data.seq); check();
     reconcileCoreSceneContracts();

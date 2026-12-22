@@ -85,12 +85,19 @@ test.describe('gateway parity @web', () => {
     expectIsolated(res.headers(), String(script));
   });
 
-  test('the page is cross-origin isolated', async ({ page }) => {
+  test('the page is cross-origin isolated, except on WebKit: it does not honour COEP credentialless, so the headers are sent and the page is not isolated', async ({ page, request, webLabUrl, browserName }) => {
+    const { withSlash } = baseOf(webLabUrl);
+    expectIsolated((await request.get(withSlash)).headers(), withSlash);
     const state = await page.evaluate(() => ({
       isolated: window.crossOriginIsolated,
       sharedMemory: typeof SharedArrayBuffer,
     }));
-    expect(state).toEqual({ isolated: true, sharedMemory: 'function' });
+    // A platform boundary, not a fault: nothing in the page, the worklet or the engine uses shared memory. The day
+    // WebKit honours `credentialless` this case goes red there: take 'webkit' out of the list.
+    const notIsolatedDespiteTheHeaders = ['webkit'];
+    expect(state).toEqual(notIsolatedDespiteTheHeaders.includes(browserName)
+      ? { isolated: false, sharedMemory: 'undefined' }
+      : { isolated: true, sharedMemory: 'function' });
   });
 
   test('the engine and its worklet have the types a browser needs', async ({ request, webLabUrl }) => {
