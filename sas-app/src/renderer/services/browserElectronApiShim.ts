@@ -762,7 +762,7 @@ async function callGatewayJson(
 const pluginEdits = new Set([
   'addTrack', 'createTrack', 'removeTrack', 'deleteTrack', 'updateTrack', 'setTrackMix',
   'setTrackMute', 'setTrackSolo', 'setTrackVolume', 'setTrackPan', 'setTrackName', 'setTrackRole',
-  'duplicateTrack', 'clearMidi', 'shufflePreset', 'setTrackDrumKit',
+  'duplicateTrack', 'reorderTracks', 'clearMidi', 'shufflePreset', 'setTrackDrumKit',
   'setTrackInstrumentSampler', 'save', 'delete', 'setSceneData', 'deleteSceneData', 'settings.set',
 ]);
 

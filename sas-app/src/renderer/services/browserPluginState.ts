@@ -8,11 +8,14 @@ import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
  * updateTrack/setTrackMix) and scoped key-value persistence (save/delete/get).
  */
 
+import { PluginError } from '../../shared/types/plugin-sdk.types';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { newBrowserEntityId } from './browserIds';
 
 const STORAGE_KEY = browserStorageKey('sas-web-plugin-state-v1');
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
+/** The scene data key of a panel's own row order: the same key as Desktop's (main/services/core-host-methods.ts). */
+const PANEL_TRACK_ORDER_KEY = 'panelTrackOrder';
 
 export interface BrowserPluginTrack {
   id: string;
@@ -373,8 +376,34 @@ export class BrowserPluginStateStore {
       this.copyTrackValues(t.pluginId, srcKey, t.id, dstKey, id);
       return { ...copy };
     });
+    // Each panel's row order comes along, naming the copies.
+    const copyOf = new Map(sourceTracks.map((t, i) => [t.dbId ?? t.id, cloned[i].id]));
+    for (const pluginId of new Set(sourceTracks.map((t) => t.pluginId))) {
+      const order = this.trackOrder(pluginId, srcKey);
+      if (order) {
+        this.kv.set(this.kvKey(pluginId, dstKey, PANEL_TRACK_ORDER_KEY), order.flatMap((id) => copyOf.get(id) ?? []));
+      }
+    }
     this.persist();
     return cloned;
+  }
+
+  /** The row order a panel saved for a scene (track dbIds, top to bottom), or null when it saved none. */
+  private trackOrder(pluginId: string, sceneId: string): string[] | null {
+    const saved = this.kv.get(this.kvKey(pluginId, sceneId, PANEL_TRACK_ORDER_KEY));
+    return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : null;
+  }
+
+  /**
+   * Save a panel's row order for the active scene. As on Desktop it is view state: kept with the project, never an
+   * Undo step. Without an active scene there is nothing to store.
+   */
+  reorderTracks(pluginId: string, ordered: unknown, activeSceneId?: string | null): void {
+    if (!Array.isArray(ordered) || ordered.some((id) => typeof id !== 'string')) {
+      throw new PluginError('VALIDATION_ERROR', 'reorderTracks: orderedTrackIds must be an array of track ids', { reason: 'NOT_AN_ID_LIST' });
+    }
+    if (!activeSceneId?.trim()) return;
+    this.save(pluginId, PANEL_TRACK_ORDER_KEY, [...ordered], activeSceneId);
   }
 
   /** Copies everything stored under one track (its notes, sound and settings) to another track. */
@@ -409,7 +438,7 @@ export class BrowserPluginStateStore {
 
   getSceneTracks(pluginId: string, activeSceneId?: string | null): BrowserPluginTrack[] {
     const sceneId = this.sceneKey(activeSceneId);
-    return this.tracks
+    const tracks = this.tracks
       .filter((t) => t.pluginId === pluginId && t.sceneId === sceneId)
       .map((t) => ({
         ...t,
@@ -417,6 +446,13 @@ export class BrowserPluginStateStore {
         altGroupId: t.altGroupId ?? null,
         altGroupOrder: t.altGroupOrder ?? null,
       }));
+    const order = this.trackOrder(pluginId, sceneId);
+    if (!order) return tracks;
+    // Rows the saved order does not name keep the document's order at the end.
+    const rank = new Map<string, number>();
+    for (const id of order) if (!rank.has(id)) rank.set(id, rank.size);
+    const rankOf = (t: { dbId: string }): number => rank.get(t.dbId) ?? rank.size;
+    return tracks.sort((a, b) => rankOf(a) - rankOf(b));
   }
 
   updateTrack(
@@ -753,9 +789,20 @@ export class BrowserPluginStateStore {
           },
           activeSceneId,
         );
-        if (this.copyTrackValues(pluginId, orig.sceneId, trackId, copy.sceneId, copy.id)) this.persist();
+        const copied = this.copyTrackValues(pluginId, orig.sceneId, trackId, copy.sceneId, copy.id);
+        // In a panel with a saved row order, the copy is the row right after its source.
+        const order = this.trackOrder(pluginId, orig.sceneId);
+        const at = order ? order.indexOf(orig.dbId) : -1;
+        if (order && at !== -1) {
+          order.splice(at + 1, 0, copy.dbId ?? copy.id);
+          this.kv.set(this.kvKey(pluginId, orig.sceneId, PANEL_TRACK_ORDER_KEY), order);
+        }
+        if (copied || at !== -1) this.persist();
         return { handled: true, result: copy };
       }
+      case 'reorderTracks':
+        this.reorderTracks(pluginId, args[0], activeSceneId);
+        return { handled: true, result: undefined };
       case 'adoptSceneTracks':
         return { handled: true, result: this.getSceneTracks(pluginId, activeSceneId) };
       case 'listSceneFamilyTracks':
