@@ -12,7 +12,9 @@ import { digestWav, type WavDigest } from '../flows/wav-digest';
  * the disposable native runner runs them (`isolated`, ./isolated-profile).
  */
 
-type ToolReply = { success: boolean; changes?: Record<string, unknown>; error?: string; message?: string };
+type ToolResult = { success: boolean; changes?: Record<string, unknown>; error?: string; message?: string };
+/** `tools:execute` wraps the tool's own answer in `result`; a call that threw has an `error` and no `result`. */
+type ToolReply = { success: boolean; error?: string; result?: ToolResult };
 type Scene = { id: string; displayName: string };
 type Project = { id: string; path: string; tempo: number; scenes: Scene[]; active_scene_id: string | null };
 type Studio = Window & { electronAPI: {
@@ -27,9 +29,15 @@ type Studio = Window & { electronAPI: {
 
 /** One tool call through the renderer's real IPC (`tools:execute`); a refusal fails the test with its words. */
 async function tool(page: Page, method: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
-  const r = await page.evaluate(([m, p]) => (window as unknown as Studio).electronAPI.tools.execute(m, p), [method, params] as const);
-  expect(r.success, `${method}: ${r.error ?? r.message ?? 'refused'}`).toBe(true);
-  return r.changes ?? {};
+  const reply = await page.evaluate(({ m, p }) => (window as unknown as Studio).electronAPI.tools.execute(m, p), { m: method, p: params });
+  const result = reply.result;
+  expect(result?.success, `${method}: ${result?.error ?? result?.message ?? reply.error ?? 'refused'}`).toBe(true);
+  return result?.changes ?? {};
+}
+
+/** A finished job's own tool answer, when it is one. */
+function isToolResult(value: unknown): value is ToolResult {
+  return typeof value === 'object' && value !== null && 'success' in value && typeof value.success === 'boolean';
 }
 
 /** A tool that may answer with an async job (`changes.jobId`): wait for it to finish and return its own changes. */
@@ -40,7 +48,7 @@ async function settled(page: Page, method: string, params: Record<string, unknow
     const job = await tool(page, 'wait_for_job', { jobId: started.jobId, timeoutSeconds: 25 });
     if (job.status === 'running' || job.status === 'queued') continue;
     expect(job.status, `${method} job: ${String(job.error ?? '')}`).toBe('completed');
-    const result = job.result as { success?: boolean; changes?: Record<string, unknown>; error?: string } | undefined;
+    const result = isToolResult(job.result) ? job.result : undefined;
     expect(result?.success, `${method} job result: ${result?.error ?? ''}`).toBe(true);
     return result?.changes ?? {};
   }
