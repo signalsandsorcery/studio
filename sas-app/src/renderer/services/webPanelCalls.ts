@@ -22,7 +22,6 @@ const NOT_BUILT: Record<string, string> = {
   'Audio clips':
     'writeAudioClip setTrimWindow commitTrimWindow setCuePoints setRawCuePoints setRawAudioFilePath setAudioOffsetSamples getAudioFileInfo getAudioFileBytes readTrackOnsets getCuePoints getRawCuePoints getRawAudioFilePath getAudioOffsetSamples getTrimWindow listSceneAudioTracks',
   'Exporting tracks': 'exportTrackAudio exportTracksAsMidiBundle showSaveDialog',
-  'Track order': 'reorderTracks',
   'Track alternatives': 'groupTrackAlternatives setAltGroupPinned',
   'Sounds and presets':
     'setPluginState setRawPluginState loadSynthPlugin removePlugin setSynthParameters savePluginPreset deletePluginPreset getPresetByName getRandomPreset prewarmPresetDescriptions getPluginState getRawPluginState isPluginAvailable',

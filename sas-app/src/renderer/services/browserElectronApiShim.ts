@@ -74,6 +74,8 @@ import { toErrorMessage } from '../../shared/utils/error-message';
 import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
 import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
 import { unsupportedOnWeb } from './unsupportedOnWeb';
+import type { PluginMidiNote, PostProcessOptions } from '../../shared/types/plugin-sdk.types';
+import { postProcessNotes } from '../../services/midi/post-processing/post-process-notes';
 import { WEB_UNSUPPORTED_CALLS, answerUnbuiltPanelCall, missingTrackError } from './webPanelCalls';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
@@ -1268,6 +1270,33 @@ function createBrowserElectronAPI() {
     window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
   }
 
+  /** The key, meter, length, tempo and chords of a scene of the open project (the active one when none is named). */
+  const sceneMusic = (activeSceneId?: string | null) => {
+    const pid = currentId();
+    const st = loadBrowserProjectState(pid);
+    const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+    const sc = st.scenes[sid];
+    const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
+    const parsedTs = tryParseTimeSignature(sc?.timeSignature);
+    const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
+    const bpm = audioEngine.getState().bpm || 120;
+    const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
+    const chords = Array.isArray(sc?.chords) ? sc.chords : [];
+    return {
+      bpm,
+      bars,
+      timeSignature,
+      key: key.tonic,
+      mode: key.mode,
+      contractPrompt: sc?.contractPrompt ?? null,
+      chords,
+      chordProgression: browserHarmony(sc).timing,
+      genre: typeof sc?.genre === 'string' ? sc.genre : '',
+      sceneId: sid,
+      sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
+    };
+  };
+
   return {
     __isBrowserShim: true,
     ...fallbacks.namespaces,
@@ -2071,31 +2100,7 @@ function createBrowserElectronAPI() {
             getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
           });
         }
-        if (method === 'getMusicalContext') {
-          const pid = currentId();
-          const st = loadBrowserProjectState(pid);
-          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
-          const sc = st.scenes[sid];
-          const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
-          const parsedTs = tryParseTimeSignature(sc?.timeSignature);
-          const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
-          const bpm = audioEngine.getState().bpm || 120;
-          const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
-          const chords = Array.isArray(sc?.chords) ? sc.chords : [];
-          return {
-            bpm,
-            bars,
-            timeSignature,
-            key: key.tonic,
-            mode: key.mode,
-            contractPrompt: sc?.contractPrompt ?? null,
-            chords,
-            chordProgression: browserHarmony(sc).timing,
-            genre: typeof sc?.genre === 'string' ? sc.genre : '',
-            sceneId: sid,
-            sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
-          };
-        }
+        if (method === 'getMusicalContext') return sceneMusic(activeSceneId);
         if (method === 'getGenerationContext') {
           const pid = currentId();
           const st = loadBrowserProjectState(pid);
@@ -2161,7 +2166,7 @@ function createBrowserElectronAPI() {
           return browserToolPattern(args[0] as Parameters<typeof browserToolPattern>[0], scene);
         }
         if (method === 'postProcessMidi') {
-          return Array.isArray(args?.[0]) ? args[0] : [];
+          return postProcessNotes(args?.[0] as PluginMidiNote[], (args?.[1] ?? {}) as PostProcessOptions, async () => sceneMusic(activeSceneId));
         }
         if (method === 'writeMidiClip') {
           const trackId = typeof args?.[0] === 'string' ? args[0] : '';
