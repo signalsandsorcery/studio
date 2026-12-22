@@ -35,6 +35,8 @@ const shown = (page: Page) => page.getByTestId('sdk-track-row').filter({ visible
 
 /** Start from a new project with one empty scene. A double click on Duplicate makes one copy, in its source's order. */
 export async function exerciseSceneCopy(page: Page) {
+  // After a reload the page's API arrives a moment after the load event (seen on WebKit).
+  await page.waitForFunction(() => !!(window as unknown as Partial<Studio>).electronAPI?.projectBinding);
   const source = await sceneIds(page);
   expect(source.all).toHaveLength(1);
   for (const [i, name] of names.entries()) {
