@@ -1,4 +1,5 @@
 import { coreContractViewFields } from '../../music-engine/services/core-scene-contract-view';
+import { writeContractWhole } from './loop-workstation/contract-write';
 import { recordDiagnostic } from '../services/browserDiagnostics';
 import type { CoreSceneContractView } from '../../shared/types/core-scene-contract';
 /**
@@ -3758,26 +3759,50 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         }
       }
 
-      // Update chord progression with the new key and chords
-      // Preserve the original scene if the user switched scenes while waiting.
-
+      // The contract is written whole or not at all (#683 row 76): the key and chords go with the genre in one
+      // undoable step, the prompt follows, and a refused prompt takes the first step back. A scene never keeps a
+      // description's key without its genre and prompt.
       // #585: under existing tracks, a chord progression the scene already has stays (only its genre is filled in).
       const keepChords = fillMode === 'genreOnly';
-      if (serviceRef.current && !keepChords) {
-        await serviceRef.current.updateChordProgression(
-          chords,
-          { tonic: parameters.key.tonic, mode: parameters.key.mode as Key['mode'] },
-          contractSceneId,
-          current
-        );
-        if (!current()) return;
-        console.log('[LoopWorkstation] Chord progression updated from AI prompt');
-      }
-
-      // Save extracted genre if present (null is valid - means extraction returned no genre)
       const targetSceneId = contractSceneId;
+      // null is valid: the extraction returned no genre, and the scene's genre stays as it is.
+      const contractGenre = parameters.genre ?? null;
+      console.log('[LoopWorkstation] Genre extraction result:', { genre: parameters.genre, targetSceneId, extracted: parameters.extracted?.genre });
+      const contractKey = { tonic: parameters.key.tonic, mode: parameters.key.mode as Key['mode'] };
+      const written = await writeContractWhole({
+        music: async () => {
+          const service = serviceRef.current;
+          if (service && !keepChords) {
+            await service.updateChordProgression(chords, contractKey, contractSceneId, current, contractGenre === null ? undefined : { genre: contractGenre });
+            return { changed: true };
+          }
+          if (contractGenre === null) return { changed: false };
+          const saved: { success: boolean; error?: string; unchanged?: boolean } =
+            await window.electronAPI.projectBinding.saveSceneGenre(targetSceneId, contractGenre);
+          if (saved?.success !== true) throw new Error(saved?.error || 'The genre was not saved.');
+          return { changed: saved.unchanged !== true };
+        },
+        prompt: () => window.electronAPI.projectBinding.saveSceneContractPrompt(targetSceneId, prompt),
+        undo: async () => {
+          const undone = await window.electronAPI.undo.undo();
+          await serviceRef.current?.reloadTracks({ withChords: true });
+          return undone?.ok === true;
+        },
+        current,
+      });
+      if (written.outcome === 'superseded') return;
+      if (written.outcome === 'refused') {
+        console.warn('[LoopWorkstation] Contract not saved:', written.error, { undone: written.undone });
+        const message = written.undone
+          ? `The contract was not saved and the scene is as it was. ${written.error}`
+          : `The contract description was not saved, and its key and chords could not be taken back: press Undo. ${written.error}`;
+        if (window.toast && !isAuthRelatedError(written.error)) window.toast.error('Contract Not Saved', message);
+        showContractFailure(message);
+        return;
+      }
+      console.log('[LoopWorkstation] Contract written:', { key: contractKey, genre: contractGenre, prompt });
 
-      // Optimistically reflect the new chord progression in renderer state.
+      // Reflect the whole contract in renderer state, once.
       // updateChordProgression mutates the service's project object but does
       // not call setProject, so React doesn't re-render. The Compose gate
       // (`hasContract`) reads `scene.chordProgression.chords` and stays
@@ -3793,76 +3818,32 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       // emit, so it restores the correct values. Without it the panel renders
       // `scene.bars` rows (e.g. 4) for an N-bar progression (e.g. 8) — the
       // "prompt bar count ignored" display bug (and its meter twin).
-      if (targetSceneId && !keepChords) {
-        setProject(prev => {
-          if (!prev || !current() || prev.id !== project?.id) return prev;
-          return {
-            ...prev,
-            scenes: prev.scenes.map(s =>
-              s.id === targetSceneId
-                ? {
-                    ...s,
+      setProject(prev => {
+        if (!prev || !current() || prev.id !== project?.id) return prev;
+        return {
+          ...prev,
+          scenes: prev.scenes.map(s =>
+            s.id === targetSceneId
+              ? {
+                  ...s,
+                  ...(keepChords ? {} : {
                     bars: effectiveBars,
                     timeSignature: effectiveMeter,
                     chordProgression: {
-                      key: {
-                        tonic: parameters.key.tonic,
-                        mode: parameters.key.mode as Key['mode'],
-                      },
+                      key: contractKey,
                       chords,
                       barsPerChord: s.chordProgression?.barsPerChord ?? 1,
                       locked: false,
                       seed: s.chordProgression?.seed,
                     },
-                  }
-                : s
-            ),
-          };
-        });
-      }
-      console.log('[LoopWorkstation] Genre extraction result:', { genre: parameters.genre, targetSceneId, extracted: parameters.extracted?.genre });
-      if (targetSceneId && parameters.genre !== undefined && parameters.genre !== null) {
-        try {
-          await window.electronAPI.projectBinding.saveSceneGenre(targetSceneId, parameters.genre);
-          if (!current()) return;
-          console.log('[LoopWorkstation] Scene genre saved:', parameters.genre);
-          // Update local state directly (getCurrentProject returns stale cache)
-          setProject(prev => {
-            if (!prev || !current() || prev.id !== project?.id) return prev;
-            return {
-              ...prev,
-              scenes: prev.scenes.map(s =>
-                s.id === targetSceneId ? { ...s, genre: parameters.genre ?? undefined } : s
-              )
-            };
-          });
-        } catch (genreError) {
-          if (!current()) return;
-          console.error('[LoopWorkstation] Failed to save genre:', genreError);
-        }
-      }
-
-      // Save original contract prompt text (Migration 043)
-      if (targetSceneId) {
-        try {
-          const promptSaved = await window.electronAPI.projectBinding.saveSceneContractPrompt(targetSceneId, prompt);
-          if (!current()) return;
-          if (project?.scenes.find(s => s.id === targetSceneId)?.coreContract && !promptSaved.success) throw new Error('Contract prompt was not saved.');
-          console.log('[LoopWorkstation] Contract prompt saved:', prompt);
-          setProject(prev => {
-            if (!prev || !current() || prev.id !== project?.id) return prev;
-            return {
-              ...prev,
-              scenes: prev.scenes.map(s =>
-                s.id === targetSceneId ? { ...s, contractPrompt: prompt } : s
-              )
-            };
-          });
-        } catch (promptError) {
-          if (!current()) return;
-          console.error('[LoopWorkstation] Failed to save contract prompt:', promptError);
-        }
-      }
+                  }),
+                  ...(contractGenre === null ? {} : { genre: contractGenre }),
+                  contractPrompt: prompt,
+                }
+              : s
+          ),
+        };
+      });
 
       // Auto-name scene from contract prompt if no display name set
       if (targetSceneId) {

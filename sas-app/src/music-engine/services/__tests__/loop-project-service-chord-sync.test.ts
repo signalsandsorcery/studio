@@ -110,6 +110,39 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
       expect(update).toHaveBeenCalled();
     });
 
+    it('a contract\u2019s genre goes in the same save as its key and chords, and lands on the re-read scene with them', async () => {
+      const { project, scene, save } = fixture();
+      let answer!: (v: unknown) => void;
+      save.mockReturnValue(new Promise(r => { answer = r; }));
+      const pending = service.updateChordProgression(['D:min'], { tonic: 'D', mode: 'minor' }, scene.id, () => true, { genre: 'techno' });
+      await Promise.resolve();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(save.mock.calls[0][0]).toMatchObject({ sceneId: scene.id, genre: 'techno', chordProgression: { key: { tonic: 'D', mode: 'minor' } } });
+      const reread = { ...scene, chordProgression: { ...scene.chordProgression } };
+      project.scenes = [reread];
+      answer({ success: true });
+      await pending;
+      expect(reread).toMatchObject({ genre: 'techno', chordProgression: { chords: ['D:min'], key: { tonic: 'D', mode: 'minor' } } });
+    });
+
+    it('a chord change that is not a contract sends no genre and leaves the scene\u2019s genre', async () => {
+      const { scene, save } = fixture();
+      scene.genre = 'house';
+      save.mockResolvedValue({ success: true });
+      await service.updateChordProgression(['F:maj'], undefined, scene.id);
+      expect('genre' in save.mock.calls[0][0]).toBe(false);
+      expect(scene.genre).toBe('house');
+    });
+
+    it('a refused contract save leaves key, chords and genre as they were', async () => {
+      const { scene, initial, save } = fixture();
+      scene.genre = 'house';
+      save.mockResolvedValue({ success: false, error: 'refused' });
+      await expect(service.updateChordProgression(['D:min'], { tonic: 'D', mode: 'minor' }, scene.id, () => true, { genre: 'techno' })).rejects.toThrow('refused');
+      expect(JSON.stringify(scene.chordProgression)).toBe(initial);
+      expect(scene.genre).toBe('house');
+    });
+
     it('still stops a late save when the scene is gone or another project took the place', async () => {
       for (const change of ['removed', 'other project'] as const) {
         const { project, scene, save, update } = fixture();

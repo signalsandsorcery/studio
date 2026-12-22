@@ -798,6 +798,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         locked?: boolean;
         seed?: number;
       };
+      /** A contract description's genre, written in the same step as its key and chords. */
+      genre?: string | null;
     }) => ipcRenderer.invoke('project-binding:save-scene-chord-progression', params),
     // Migration 037: Save scene genre
     saveSceneGenre: (sceneId: string, genre: string | null) =>
@@ -2508,7 +2510,9 @@ export interface ElectronAPI {
         locked?: boolean;
         seed?: number;
       };
-    }) => Promise<{ success: boolean; error?: string }>;
+      /** A contract description's genre, written in the same step as its key and chords. */
+      genre?: string | null;
+    }) => Promise<{ success: boolean; error?: string; unchanged?: boolean }>;
     // Migration 016: Target scene for right deck
     saveTargetScene: (targetSceneId: string | null) => Promise<{ success: boolean; error?: string }>;
     // Migration 024: Scene generation status tracking

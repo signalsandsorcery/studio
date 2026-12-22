@@ -262,6 +262,8 @@ export function saveSceneChordProgression(
     chords?: unknown[];
   },
   storage?: StorageLike,
+  /** A contract description's genre, written with its key and chords in the same save (one undo step). */
+  genre?: string | null,
 ): PersistResult {
   const rawKey = chordProgression?.key;
   const key =
@@ -289,6 +291,7 @@ export function saveSceneChordProgression(
       ...s,
       ...(key ? { key } : {}),
       ...(chords.length > 0 ? { chords } : {}),
+      ...(genre !== undefined ? { genre: genre ?? '' } : {}),
     }),
     storage,
   );

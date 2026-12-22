@@ -423,6 +423,8 @@ export function registerProjectBindingHandlers(): void {
       locked?: boolean;
       seed?: number;
     };
+    /** The genre of the same contract description, written in the same batch (#683 row 76). */
+    genre?: string | null;
   }) => {
     try {
       // S-496 (L5 S6): a core project's chords and key are the core's typed scene fields (never the music DB).
@@ -437,6 +439,7 @@ export function registerProjectBindingHandlers(): void {
                 sceneId: r.sceneId,
                 key: params.chordProgression.key ? `${params.chordProgression.key.tonic} ${params.chordProgression.key.mode}` : undefined,
                 chords: params.chordProgression.chords.map((c) => `${c.root}:${c.quality}`),
+                ...(params.genre ? { genre: params.genre } : {}),
               },
               userEventOptions()
             )

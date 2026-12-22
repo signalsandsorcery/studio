@@ -333,6 +333,27 @@ describe('the scene musical-context IPC on a core project (core-scene-ipc.ts)', 
     expect(scene(IDS.chorus)?.key).toEqual({ tonic: 'E', mode: 'minor' });
   });
 
+  it('save-scene-chord-progression with a genre (#683 row 76): key, chords and genre are ONE batch, one undo step', async () => {
+    fake = installFakeCoreS6(emptyVerse());
+    const chordProgression = { key: { tonic: 'D', mode: 'minor' }, chords: [{ root: 'D', quality: 'm', position: 0 }], barsPerChord: 1 };
+    const r = await coreSaveSceneChordProgression({ sceneId: IDS.verse, chordProgression, genre: 'techno' });
+    expect(r).toMatchObject({ success: true, sceneId: IDS.verse });
+    const sent = submits();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ command: 'intent.batch' });
+    const members = ((sent[0]!.params as Record<string, unknown>).intents as Array<{ command: string; params: Record<string, unknown> }>);
+    expect(members.map((m) => m.command)).toEqual(['scene.setKey', 'scene.setChords', 'meta.patch']);
+    expect(members[2]!.params).toEqual({ target: { kind: 'scene', id: IDS.verse }, set: { 'app.genre': 'techno' }, remove: [] });
+    expect(scene(IDS.verse)?.key).toEqual({ tonic: 'D', mode: 'minor' });
+    expect(scene(IDS.verse)?.meta['app.genre']).toBe('techno');
+    // The same contract again: nothing to send, and it says so (the caller then has nothing to undo).
+    expect(await coreSaveSceneChordProgression({ sceneId: IDS.verse, chordProgression, genre: 'techno' })).toMatchObject({ success: true, unchanged: true });
+    expect(submits()).toHaveLength(1);
+    // Without a genre the scene's genre is left alone.
+    await coreSaveSceneChordProgression({ sceneId: IDS.verse, chordProgression: { ...chordProgression, key: { tonic: 'E', mode: 'minor' } } });
+    expect(scene(IDS.verse)?.meta['app.genre']).toBe('techno');
+  });
+
   it('save-scene-genre: a meta patch; an empty genre removes the key; the same value sends nothing', async () => {
     fake = installFakeCoreS6(new FakeCoreS6());
     expect(await coreSaveSceneGenre(IDS.verse, 'house')).toMatchObject({ success: true });
