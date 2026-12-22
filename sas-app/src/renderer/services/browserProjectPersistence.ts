@@ -47,6 +47,7 @@ import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-sign
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { sanitizeDisplayName } from '../../shared/utils/sanitize-text';
+import { uniqueBrowserId } from './browserIds';
 
 const STATE_PREFIX = browserStorageKey('sas_browser_project_state::');
 export const projectStateKey = (id: string): string => STATE_PREFIX + id;
@@ -302,7 +303,7 @@ export function createSceneInBrowser(
   }
   const state = loadProjectState(projectId, storage);
   const existingCount = Object.keys(state.scenes).length;
-  const sceneId = `scene-${Date.now()}-${existingCount + 1}`;
+  const sceneId = uniqueBrowserId(`scene-${Date.now()}-${existingCount + 1}`);
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
@@ -366,7 +367,7 @@ export function duplicateScene(
   const state = loadProjectState(projectId, storage);
   const src = state.scenes[sceneId];
   if (!src || src.id !== sceneId) return { success: false, error: 'Scene not found' };
-  const base = newSceneId && newSceneId.length > 0 ? newSceneId : `${sceneId}-copy-${Date.now()}`;
+  const base = newSceneId && newSceneId.length > 0 ? newSceneId : uniqueBrowserId(`${sceneId}-copy-${Date.now()}`);
   if (!isSafeSceneId(base)) {
     return { success: false, error: 'invalid sceneId' };
   }

@@ -16,6 +16,7 @@ import {
   type StorageLike,
 } from './browserProjectPersistence';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
+import { uniqueBrowserId } from './browserIds';
 
 const MAX_ARCHIVE_BYTES = 32 * 1024 * 1024;
 const MAX_ENTRIES = 64;
@@ -263,7 +264,7 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
     }
   }
 
-  const projectId = isSafeKey(parsedProject.id) ? parsedProject.id.trim() : `import-${Date.now()}`;
+  const projectId = isSafeKey(parsedProject.id) ? parsedProject.id.trim() : uniqueBrowserId(`import-${Date.now()}`);
   const projectName =
     typeof parsedProject.name === 'string' && parsedProject.name.trim()
       ? parsedProject.name.trim()

@@ -9,6 +9,7 @@ import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
  */
 
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
+import { uniqueBrowserId } from './browserIds';
 
 const STORAGE_KEY = browserStorageKey('sas-web-plugin-state-v1');
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
@@ -228,7 +229,7 @@ export class BrowserPluginStateStore {
     const now = new Date().toISOString();
     const contentType =
       opts.contentType === 'sample' || opts.contentType === 'audio' ? opts.contentType : 'midi';
-    const trackId = typeof opts.id === 'string' && opts.id.trim() ? opts.id.trim() : `trk-${Date.now()}-${this.seq++}`;
+    const trackId = typeof opts.id === 'string' && opts.id.trim() ? opts.id.trim() : uniqueBrowserId(`trk-${Date.now()}-${this.seq++}`);
     const dbId = typeof opts.dbId === 'string' && opts.dbId.trim() ? opts.dbId.trim() : trackId;
     const track: BrowserPluginTrack = {
       id: trackId,
@@ -336,7 +337,7 @@ export class BrowserPluginStateStore {
     if (sourceTracks.length === 0) return [];
     const now = new Date().toISOString();
     const cloned: BrowserPluginTrack[] = sourceTracks.map((t) => {
-      const id = `trk-${Date.now()}-${this.seq++}`;
+      const id = uniqueBrowserId(`trk-${Date.now()}-${this.seq++}`);
       const copy: BrowserPluginTrack = {
         ...t,
         id,
