@@ -1,0 +1,18 @@
+{
+  "darwin-arm64": {
+    "format": "pcm",
+    "channels": 2,
+    "sampleRate": 48000,
+    "bits": 24,
+    "frames": 384000,
+    "pcmSha256": "8d8232caa0b8ebac581cadf59ec36e437f460b6a1bdc6d5f5aef3aee0afd6bf5",
+    "peak": [
+      0.9660508632659912,
+      0.9660508632659912
+    ],
+    "rms": [
+      0.3741931113493852,
+      0.3741931113493852
+    ]
+  }
+}

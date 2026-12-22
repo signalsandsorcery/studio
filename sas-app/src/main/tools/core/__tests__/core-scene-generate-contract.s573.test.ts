@@ -32,6 +32,13 @@ jest.mock('../../../services/core-project-session', () => ({
   newCoreProject: (o: { name?: string }) => mockNewCore(o),
   prepareLegacyOpen: jest.fn(async () => ({ ok: true })),
 }));
+/** The description's store (its own suite: core-composition.s639.test.ts, on a Core that holds entity data). */
+type Store = (sceneId: string, prompt: string | null) => Promise<{ success: boolean; durable: false; error?: string }>;
+const mockStorePrompt = jest.fn<Store>();
+jest.mock('../../../services/core-scene-contract-service', () => ({
+  ...jest.requireActual<typeof import('../../../services/core-scene-contract-service')>('../../../services/core-scene-contract-service'),
+  writeCoreSceneContract: (sceneId: string, prompt: string | null) => mockStorePrompt(sceneId, prompt),
+}));
 /** The job runs inline; the reply is the job reply (`changes.jobId`) with its outcome alongside, for the test to read. */
 const mockEmitted: Array<{ type: string }> = [];
 jest.mock('../../../services/async-job-helper', () => ({
@@ -108,6 +115,7 @@ beforeEach(() => {
   registerTools();
   mockGenerate.mockReset();
   mockNewCore.mockReset();
+  mockStorePrompt.mockReset().mockResolvedValue({ success: true, durable: false });
 });
 
 afterEach(() => {
@@ -144,6 +152,20 @@ describe('scene_generate_contract', () => {
     expect(v.meta['app.extracted']).toMatchObject({ key: 'E minor' });
     // the BPM lock (3 scenes): the tempo stays
     expect(doc()!.project.tempo).toBe(tempo);
+    // and the description itself is stored on the scene, as the Contract box stores it
+    expect(mockStorePrompt.mock.calls).toEqual([[IDS.verse, 'funky breaks, 8 bars in 3/4']]);
+  });
+
+  it('a description the store refuses takes the batch back: whole or not at all, as on the page', async () => {
+    fake = installFakeCoreS6(emptyVerse());
+    mockGenerate.mockResolvedValueOnce(contract());
+    mockStorePrompt.mockResolvedValueOnce({ success: false, durable: false, error: 'the store is full' });
+    const steps = () => fake.calls.filter((c) => c.method === 'intent.undo').length;
+    const before = steps();
+    const r = await run('scene_generate_contract', { prompt: 'funky breaks, 8 bars in 3/4' });
+    expect(r).toMatchObject({ success: false, error: 'contract_prompt_not_stored' });
+    expect(r.message).toContain('the store is full');
+    expect({ undone: steps() - before }).toEqual({ undone: 1 });
   });
 
   it('a project with one scene takes the contract\'s tempo, in the same batch', async () => {
@@ -195,6 +217,13 @@ describe('scene_generate_contract', () => {
     expect(r).toMatchObject({ success: true, changes: { chords: null, chordsKept: true, key: was.key?.tonic ?? null } });
     expect(sentCommands(before)).toEqual(['meta.patch']);
     expect(scene(IDS.verse)).toMatchObject({ chords: was.chords, key: was.key, meta: { 'app.genre': 'Funky Breaks' } });
+  });
+
+  it('a failed generation stores no description', async () => {
+    fake = installFakeCoreS6(emptyVerse());
+    mockGenerate.mockResolvedValueOnce({ success: false, error: 'no model' });
+    expect(await run('scene_generate_contract', { prompt: 'funky breaks' })).toMatchObject({ success: false, error: 'generation_failed' });
+    expect(mockStorePrompt).not.toHaveBeenCalled();
   });
 
   it('under tracks, a description that asks for another length or meter writes nothing', async () => {

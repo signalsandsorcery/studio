@@ -8,6 +8,7 @@
  * without having direct access to the engine or any Electron main-process APIs.
  */
 
+import { asReadMidiResult } from './read-midi-result';
 import type {
   PluginHost,
   CreateTrackOptions,
@@ -404,7 +405,7 @@ export class RendererPluginHost implements PluginHost {
     return this.invoke<void>('clearMidi', trackId);
   }
   async readMidiNotes(trackId: string): Promise<ReadMidiResult> {
-    return this.invoke<ReadMidiResult>('readMidiNotes', trackId);
+    return asReadMidiResult(await this.invoke<unknown>('readMidiNotes', trackId));
   }
   async exportTracksAsMidiBundle(options?: ExportMidiBundleOptions): Promise<ExportMidiBundleResult> {
     return this.invoke<ExportMidiBundleResult>('exportTracksAsMidiBundle', options);
@@ -558,7 +559,7 @@ export class RendererPluginHost implements PluginHost {
     return this.invoke<TrackSoundSnapshot | null>('getTrackSound', sourceTrackDbId);
   }
   async readImportableTrackMidi(sourceTrackDbId: string): Promise<ReadMidiResult> {
-    return this.invoke<ReadMidiResult>('readImportableTrackMidi', sourceTrackDbId);
+    return asReadMidiResult(await this.invoke<unknown>('readImportableTrackMidi', sourceTrackDbId));
   }
   async listSceneFamilyTracks(sceneDbId: string): Promise<SceneFamilyTrack[]> {
     return this.invoke<SceneFamilyTrack[]>('listSceneFamilyTracks', sceneDbId);

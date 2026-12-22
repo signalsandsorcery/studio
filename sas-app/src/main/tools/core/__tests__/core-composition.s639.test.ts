@@ -40,6 +40,7 @@ jest.mock('../../../services/core-project-session', () => ({ saveCoreProject: ()
 import { registerProjectBindingHandlers } from '../../../handlers/project-binding';
 import { newPageUndoStep } from '../../../../shared/utils/page-undo-step';
 import { composeContractTool } from '../../../workflows/compose-contract-tool';
+import { scene_generate_contract as sceneGenerateContractTool } from '../../core-ui-parity-tools';
 import { composeSceneTool } from '../../../workflows/compose-scene-tool';
 import { make_beat as makeBeatTool } from '../../../workflows/creative/make-beat';
 import { ToolRegistry } from '../../../services/tool-registry';
@@ -239,6 +240,20 @@ describe('composition failure and existing nullable IPC boundaries', () => {
     expect(await handler({}, IDS.verse, null)).toMatchObject({ success: true, stored: false });
     const clear = fake.submits().at(-1)!; expect(clear.params).toMatchObject({ ref: null, ifRef: expect.stringMatching(/^data\//), undo: true });
     setCurrentCoreProject(null); expect(await handler({}, 'legacy-scene', null)).toEqual({ success: false, errorCode: 'no_project_bound', error: 'The contract prompt was not saved: no project is open.' }); expect(mockLegacySavePrompt).not.toHaveBeenCalled(); // S-591C: no legacy store write (D-672); #601 (D-872): a typed refusal, never a silent success
+  });
+  // The agent's door: a scene an agent described and one described in the page are the same scene
+  // afterwards, so the tool stores the description too, in the undo step of its other writes (the call's own group).
+  it('scene_generate_contract stores the description on the scene, in the undo step of its batch', async () => {
+    const verse = (fake.project.decks as Json[]).flatMap(d => d.scenes as Json[]).find(s => s.id === IDS.verse)!;
+    verse.tracks = []; verse.buses = []; installFakeCoreS6(fake, { openEpoch: EPOCH });
+    registry.register(sceneGenerateContractTool);
+    expect(await run('scene_generate_contract', { sceneId: IDS.verse, prompt: 'funky breaks' })).toMatchObject({ success: true, changes: { sceneId: IDS.verse, key: 'E', mode: 'minor', prompt: 'funky breaks' } });
+    const writes = fake.submits();
+    expect(writes.map(p => p.command)).toEqual(['intent.batch', 'entity.setData']);
+    expect(writes[0]!.group).toMatch(/^plan:/); expect(writes[1]!.group).toBe(writes[0]!.group);
+    expect(writes[1]).toMatchObject({ params: { target: { kind: 'scene', id: IDS.verse }, key: 'app/scene-contract', undo: true, ifRef: null } });
+    await requireCoreSceneContract(IDS.verse);
+    expect(coreSceneContractSnapshot(activeCoreDocument()!.doc.project.decks.flatMap(d => d.scenes).find(s => s.id === IDS.verse)!)).toMatchObject({ status: 'ready', prompt: 'funky breaks' });
   });
   // #683 row 85 (D-1013: one action by the musician, one Undo): the Core joins writes of one `plan:` group into one
   // undo step, so the page's token must reach every write of the real handlers. A write without it is a second step.
