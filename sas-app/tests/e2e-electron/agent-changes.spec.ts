@@ -35,6 +35,43 @@ test.describe('What an agent changes, the musician sees and hears', () => {
     expect((await agent.execute('play_scene', { sceneId: 'Nowhere' })).success).toBe(false);
   });
 
+  test('an agent finds a track by its exact name beside a longer one, and a track named Muted', async ({ page }) => {
+    const app = await workstation(page);
+    await app.create('Names');
+    const ids: Record<string, string> = {};
+    for (const name of ['Synth Lead', 'Synth Lead 2', 'Muted']) {
+      const made = await agent.execute('dsl_track_create', { name, role: 'lead' });
+      expect(made, `create ${name}`).toMatchObject({ success: true });
+      ids[name] = String(made.guid ?? made.changes?.trackId);
+    }
+    expect(new Set(Object.values(ids)).size, 'three tracks, three ids').toBe(3);
+    const row = (name: string) => page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${ids[name]}"]`);
+    const muted = (name: string) => row(name).getByTestId('sdk-mute-button');
+
+    // The whole name of one track, while another track's name contains it.
+    expect(await agent.execute('dsl_track_mute', { trackId: 'Synth Lead', mute: true }), 'Synth Lead by name')
+      .toMatchObject({ success: true, changes: { trackId: ids['Synth Lead'], muted: true } });
+    // Case and outer spaces are ignored.
+    expect(await agent.execute('dsl_track_solo', { trackId: '  synth lead 2 ', solo: true }), 'Synth Lead 2 by name')
+      .toMatchObject({ success: true, changes: { trackId: ids['Synth Lead 2'], soloed: true } });
+    // A name that is also a state word.
+    expect(await agent.execute('dsl_track_mute', { trackId: 'Muted', mute: true }), 'Muted by name')
+      .toMatchObject({ success: true, changes: { trackId: ids['Muted'], muted: true } });
+    expect(await agent.execute('dsl_track_rename', { trackId: 'muted', name: 'Loud' }), 'Muted renamed by name')
+      .toMatchObject({ success: true, changes: { trackId: ids['Muted'], oldName: 'Muted', newName: 'Loud' } });
+    // The id still wins, and an unknown name is refused.
+    expect(await agent.execute('dsl_track_mute', { trackId: ids['Synth Lead'], mute: false }), 'by id')
+      .toMatchObject({ success: true, changes: { trackId: ids['Synth Lead'], muted: false } });
+    expect((await agent.execute('dsl_track_mute', { trackId: 'Synth Lead 3', mute: true })).success, 'an unknown name').toBe(false);
+
+    // What the musician sees: the right rows changed.
+    await expect(muted('Synth Lead'), 'Synth Lead is unmuted again').toHaveAttribute('title', 'Mute track');
+    await expect(muted('Muted'), 'the renamed track stays muted').toHaveAttribute('title', 'Unmute track');
+    await expect(row('Synth Lead 2').getByTestId('sdk-solo-button'), 'Synth Lead 2 is soloed').toHaveAttribute('title', 'Unsolo track');
+    const listed = (await agent.execute('dsl_list_tracks')).changes?.tracks as { name: string }[];
+    expect(listed.map(t => t.name).sort()).toEqual(['Loud', 'Synth Lead', 'Synth Lead 2']);
+  });
+
   test('a scene an agent makes active stays active: the deck follows it and sends nothing', async ({ page, electronApp }) => {
     const app = await workstation(page);
     await app.create('Agent scenes');
