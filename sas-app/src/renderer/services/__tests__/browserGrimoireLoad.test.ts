@@ -15,6 +15,11 @@ function loadControl(): Control {
   return mod as Control;
 }
 
+/** The one header the engine load reads, without needing a fetch implementation in the test environment. */
+function headersOf(contentType: string | null): Headers {
+  return { get: (name: string) => (name.toLowerCase() === 'content-type' ? contentType : null) } as unknown as Headers;
+}
+
 describe('the WASM engine load has a timeout and says why it failed', () => {
   beforeEach(() => {
     (WebAssembly as unknown as { compileStreaming: (r: Promise<Response>) => Promise<unknown> }).compileStreaming = async (r) => {
@@ -50,5 +55,31 @@ describe('the WASM engine load has a timeout and says why it failed', () => {
     const control = loadControl();
     await expect(control.initGrimoire()).rejects.toThrow('the audio engine could not be downloaded (HTTP 404)');
     expect(control.grimoireLoadError()).toBe('the audio engine could not be downloaded (HTTP 404)');
+  });
+
+  it('a page of HTML with status 200 (the gateway\'s answer for a missing file) fails in the same words', async () => {
+    globalThis.fetch = (async () => ({
+      ok: true, status: 200, headers: headersOf('text/html; charset=utf-8'),
+    }) as Response) as typeof fetch;
+    const control = loadControl();
+    const words = 'the audio engine could not be downloaded (the server sent text/html, not the engine)';
+    await expect(control.initGrimoire()).rejects.toThrow(words);
+    expect(control.grimoireLoadError()).toBe(words);
+    expect(control.grimoireReady()).toBe(false);
+  });
+
+  it('an engine reply passes the type check: application/wasm in any case, or no type at all', async () => {
+    for (const headers of [headersOf('Application/WASM'), headersOf(null), undefined]) {
+      let compiled = 0;
+      (WebAssembly as unknown as { compileStreaming: (r: Promise<Response>) => Promise<unknown> }).compileStreaming = async (r) => {
+        await r;
+        compiled += 1;
+        throw Error('reached the compiler');
+      };
+      globalThis.fetch = (async () => ({ ok: true, status: 200, headers }) as unknown as Response) as typeof fetch;
+      const control = loadControl();
+      await expect(control.grimoireModule()).rejects.toThrow('reached the compiler');
+      expect(compiled).toBe(1);
+    }
   });
 });

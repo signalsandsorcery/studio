@@ -35,6 +35,12 @@ export function grimoireModule() {
   });
   const response = fetch('/studio/sampler/grimoire_web_sampler.wasm?v=4', { signal: abort.signal }).then(reply => {
     if (!reply.ok) throw Error(`the audio engine could not be downloaded (HTTP ${reply.status})`);
+    // The gateway answers a missing file under /studio/ with the app's page and status 200, never 404. Say that in
+    // the same words, before the compiler refuses the page for its type.
+    const type = reply.headers?.get?.('content-type');
+    if (type && !type.toLowerCase().startsWith('application/wasm')) {
+      throw Error(`the audio engine could not be downloaded (the server sent ${type.split(';')[0].trim()}, not the engine)`);
+    }
     return reply;
   });
   return modulePromise = Promise.race([WebAssembly.compileStreaming(response), timedOut])
