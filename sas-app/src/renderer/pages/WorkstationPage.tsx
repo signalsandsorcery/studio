@@ -10,6 +10,7 @@ import { AbletonExportProgressBanner } from '../components/AbletonExportProgress
 import { ProjectSaveProgressModal } from '../components/ProjectSaveProgressModal';
 import { UserSampleImportWizard } from '../components/UserSampleImportWizard';
 import { useBinding } from '../contexts/BindingContext';
+import { useUndoAvailability } from '../hooks/useUndoAvailability';
 import { trackFocus } from '../services/track-focus';
 import { DeckProvider } from '../contexts/DeckContext';
 import { UIOrchestratorProvider } from '../orchestration/UIOrchestrator';
@@ -40,8 +41,8 @@ const WorkstationPage: React.FC = () => {
   const projectMenuRef = useRef<HTMLDivElement>(null);
   // Undo/redo nav-button enabled state. Executed in LoopWorkstation; we just
   // reflect availability here and re-query whenever it changes.
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
+  // The nav buttons follow the history whichever door made the edit (#683 row 83).
+  const { canUndo, canRedo } = useUndoAvailability();
   const { getBackgroundStyle } = useArcaneBackgrounds();
   const { canOperate, state, boundProject, refreshState } = useBinding();
   const isDocumentDirty = useDocumentDirty();
@@ -155,32 +156,6 @@ const WorkstationPage: React.FC = () => {
       window.removeEventListener('openSettings', handleOpenSettings);
       window.removeEventListener('closeModals', handleCloseModals);
       window.removeEventListener('keydown', handleEscapeKey, true);
-    };
-  }, []);
-
-  // Undo/redo availability for the nav buttons. Re-query on mount and whenever
-  // LoopWorkstation signals a change (after a capture, undo, or redo).
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = async (): Promise<void> => {
-      const api = window.electronAPI?.undo;
-      if (!api) return;
-      try {
-        const [u, r] = await Promise.all([api.canUndo(), api.canRedo()]);
-        if (!cancelled) {
-          setCanUndo(!!u);
-          setCanRedo(!!r);
-        }
-      } catch {
-        /* non-fatal */
-      }
-    };
-    const onChanged = (): void => { void refresh(); };
-    window.addEventListener('edit:undo-changed', onChanged);
-    void refresh();
-    return () => {
-      cancelled = true;
-      window.removeEventListener('edit:undo-changed', onChanged);
     };
   }, []);
 
