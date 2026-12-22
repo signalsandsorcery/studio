@@ -1,11 +1,23 @@
 // #682: the Web mixer follows the Core fader (sas-engine-core 5043472e dsp.rs). Expected values are the frozen
-// vectors in sas-app-mgmt docs/handoff-scripts/682-mixerref-5e91d3/vectors.json (items 01, 02, 10, 12).
+// vectors in fixtures/mixer-vectors.json (trackGains, trackFaderStereo, trackFaderAntiphase, ramp, frames).
 import { describe, it, expect, jest } from '@jest/globals';
 import {
   corePanGains, corePanIntent, createCoreFader, faderRampSeconds, setCoreFader,
 } from '../browserCoreFader';
 import { BrowserFreezePlayback } from '../browserFreezePlayback';
 import type { TrackControlState } from '../browserAudioEngine';
+import { MIXER_VECTORS as V, VECTOR_DIGITS, type Frame } from './fixtures/mixer-vectors';
+
+/** A stereo frame through a unity-gain Core fader at `pan`, as the Web fader computes it. */
+function faded(frame: Frame, pan: number): Frame {
+  const [l, r] = corePanGains(1, corePanIntent(pan));
+  return [frame[0] * l, frame[1] * r];
+}
+
+function expectFrame(got: Frame, want: Frame): void {
+  expect(got[0]).toBeCloseTo(want[0], VECTOR_DIGITS);
+  expect(got[1]).toBeCloseTo(want[1], VECTOR_DIGITS);
+}
 
 type Call = [string, ...number[]];
 
@@ -46,7 +58,7 @@ function mockCtx(sampleRate = 48000) {
 }
 
 describe('Core fader rule on Web', () => {
-  it('uses the Linear balance law: each channel keeps its own content (vectors 02, 12)', () => {
+  it('uses the Linear balance law: each channel keeps its own content', () => {
     expect(corePanGains(1, 0)).toEqual([1, 1]);
     expect(corePanGains(1, 1)).toEqual([0, 2]);
     expect(corePanGains(1, -1)).toEqual([2, 0]);
@@ -56,7 +68,34 @@ describe('Core fader rule on Web', () => {
     expect([0.5 * l, 0.25 * r]).toEqual([0.25, 0.375]);
   });
 
-  it('snaps |pan| <= 0.005 to centre and clamps (vector 01: no -3 dB jump near centre)', () => {
+  it('gives the frozen gains at every pan (trackGains)', () => {
+    expect(V.trackGains.rows.length).toBe(10);
+    for (const row of V.trackGains.rows) {
+      expect(corePanIntent(row.pan)).toBeCloseTo(row.intent, VECTOR_DIGITS);
+      expectFrame(corePanGains(1, corePanIntent(row.pan)), row.gains);
+    }
+  });
+
+  it('carries the frozen stereo and anti-phase frames (trackFaderStereo, trackFaderAntiphase)', () => {
+    expect(V.trackFaderStereo.rows.length).toBe(4);
+    for (const row of V.trackFaderStereo.rows) expectFrame(faded(row.in, row.pan), row.out);
+    expect(V.trackFaderAntiphase.rows.length).toBe(3);
+    for (const row of V.trackFaderAntiphase.rows) {
+      const out = faded(row.in, row.pan);
+      expectFrame(out, row.out);
+      // Hard right keeps the right channel, so the mono sum is not silence (a StereoPannerNode gave 0 here).
+      expect(out[0] + out[1]).toBeCloseTo(row.monoSum, VECTOR_DIGITS);
+    }
+  });
+
+  it('carries the eight frozen frames at each pan (frames)', () => {
+    expect(V.frames.pans.map(p => p.pan)).toEqual([-1, 0, 0.5, 1]);
+    for (const p of V.frames.pans) {
+      V.frames.input.forEach((frame, i) => expectFrame(faded(frame, p.pan), p.trackFader[i]));
+    }
+  });
+
+  it('snaps |pan| <= 0.005 to centre and clamps (no -3 dB jump near centre)', () => {
     expect(corePanIntent(0.001)).toBe(0);
     expect(corePanIntent(-0.005)).toBe(0);
     expect(corePanIntent(0.25)).toBe(0.25);
@@ -65,10 +104,9 @@ describe('Core fader rule on Web', () => {
     expect(corePanIntent(undefined)).toBe(0);
   });
 
-  it('ramps over floor(0.05 * sampleRate) samples (vector 10: 2400, 2205, 1102)', () => {
-    expect(faderRampSeconds(48000) * 48000).toBeCloseTo(2400, 9);
-    expect(faderRampSeconds(44100) * 44100).toBeCloseTo(2205, 9);
-    expect(faderRampSeconds(22050) * 22050).toBeCloseTo(1102, 9);
+  it('ramps over floor(0.05 * sampleRate) samples (ramp: 2400, 2205, 1102)', () => {
+    expect(V.ramp.rows.map(row => [row.rate, row.steps])).toEqual([[48000, 2400], [44100, 2205], [22050, 1102]]);
+    for (const row of V.ramp.rows) expect(faderRampSeconds(row.rate) * row.rate).toBeCloseTo(row.steps, 9);
   });
 
   it('builds a per-channel graph that up-mixes mono to dual mono', () => {

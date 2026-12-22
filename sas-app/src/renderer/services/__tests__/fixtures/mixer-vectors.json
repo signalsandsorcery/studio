@@ -1,0 +1,131 @@
+{
+  "about": "Frozen mixer vectors: what the Core's track fader, fader ramp and meter give for fixed inputs, and what a Web Audio StereoPannerNode gives for the same frames. The Web mixer's tests read their expected numbers from this file, so both hosts are held to one set of values.",
+  "sources": {
+    "core": "sas-engine-core 5043472e: crates/core/src/dsp.rs (pan intent, gains_from_pos_and_pan Linear, Smoothed, fader_ramp_steps) and crates/compile/src/lib.rs (tracks and buses use the Linear law)",
+    "meter": "cantrips c441045943ea489e90bb2f3e22b57292744e51f3 (Ballistics)",
+    "stereoPanner": "Web Audio API 1.1, StereoPannerNode, stereo input"
+  },
+  "precision": "Linear values are rounded to 6 decimals and dB values to 4; compare within 5e-6.",
+  "rules": {
+    "panIntent": "A pan with |pan| <= 0.005 becomes 0; the rest is clamped to -1..1.",
+    "trackFader": "Left = g - pan*g and right = g + pan*g, in 32-bit floats. Each channel is scaled by its own gain: a balance, not a re-pan.",
+    "ramp": "A volume or pan change ramps linearly over floor(0.05 * sampleRate) samples, from the value playing now.",
+    "meter": "For a block of N frames at rate sr: peak = max(blockPeak, previousPeak * 10^(-N / sr)), which falls 20 dB per second; meanSquare += (1 - e^(-N / (0.3 * sr))) * (blockMeanSquare - meanSquare); rms = sqrt(meanSquare). The peak hold lasts 1.5 s.",
+    "stereoPanner": "For pan <= 0: x = pan + 1, left = L + R*cos(x*pi/2), right = R*sin(x*pi/2). For pan > 0: x = pan, left = L*cos(x*pi/2), right = R + L*sin(x*pi/2)."
+  },
+  "trackGains": {
+    "note": "A unity-gain track fader at each pan: the pan after the intent rule, and the left and right gains.",
+    "rows": [
+      {"pan": -1.0, "intent": -1.0, "gains": [2.0, 0.0], "gainsDb": [6.0206, null]},
+      {"pan": -0.5, "intent": -0.5, "gains": [1.5, 0.5], "gainsDb": [3.5218, -6.0206]},
+      {"pan": -0.005, "intent": 0.0, "gains": [1.0, 1.0], "gainsDb": [0.0, 0.0]},
+      {"pan": -0.001, "intent": 0.0, "gains": [1.0, 1.0], "gainsDb": [0.0, 0.0]},
+      {"pan": 0.0, "intent": 0.0, "gains": [1.0, 1.0], "gainsDb": [0.0, 0.0]},
+      {"pan": 0.001, "intent": 0.0, "gains": [1.0, 1.0], "gainsDb": [0.0, 0.0]},
+      {"pan": 0.005, "intent": 0.0, "gains": [1.0, 1.0], "gainsDb": [0.0, 0.0]},
+      {"pan": 0.25, "intent": 0.25, "gains": [0.75, 1.25], "gainsDb": [-2.4988, 1.9382]},
+      {"pan": 0.5, "intent": 0.5, "gains": [0.5, 1.5], "gainsDb": [-6.0206, 3.5218]},
+      {"pan": 1.0, "intent": 1.0, "gains": [0.0, 2.0], "gainsDb": [null, 6.0206]}
+    ]
+  },
+  "trackFaderStereo": {
+    "note": "A stereo frame through a unity-gain track fader.",
+    "rows": [
+      {"in": [0.5, 0.25], "pan": -1.0, "out": [1.0, 0.0], "stereoPanner": [0.75, 0.0]},
+      {"in": [0.5, 0.25], "pan": -0.5, "out": [0.75, 0.125], "stereoPanner": [0.676777, 0.176777]},
+      {"in": [0.5, 0.25], "pan": 0.5, "out": [0.25, 0.375], "stereoPanner": [0.353553, 0.603553]},
+      {"in": [0.5, 0.25], "pan": 1.0, "out": [0.0, 0.5], "stereoPanner": [0.0, 0.75]}
+    ]
+  },
+  "trackFaderAntiphase": {
+    "note": "An anti-phase frame (left x, right -x) through a unity-gain track fader, and the mono sum of the result. A StereoPannerNode at hard right gives silence here.",
+    "rows": [
+      {"in": [0.5, -0.5], "pan": 0.0, "out": [0.5, -0.5], "monoSum": 0.0, "stereoPanner": [0.5, -0.5]},
+      {"in": [0.5, -0.5], "pan": 0.5, "out": [0.25, -0.75], "monoSum": -0.5, "stereoPanner": [0.353553, -0.146447]},
+      {"in": [0.5, -0.5], "pan": 1.0, "out": [0.0, -1.0], "monoSum": -1.0, "stereoPanner": [0.0, 0.0]}
+    ]
+  },
+  "impulseMeter": {
+    "note": "A mono unit impulse in one block: the meter right after that block, and its peak after one more silent block.",
+    "rate": 48000,
+    "blockFrames": 128,
+    "peak": 1.0,
+    "peakNextBlock": 0.993879,
+    "peakNextBlockDb": -0.0533,
+    "rms": 0.008315,
+    "rmsDb": -41.6029
+  },
+  "masterSum": {
+    "note": "Two unity tracks playing the same full-scale sample sum to 2.0 before the master fader. Nothing after the master fader limits it.",
+    "sumBeforeMaster": 2.0,
+    "sumBeforeMasterDb": 6.0206,
+    "gainFromDb": [{"db": -12, "gain": 0.251189}, {"db": -6, "gain": 0.501187}, {"db": 0, "gain": 1.0}, {"db": 6, "gain": 1.995262}]
+  },
+  "ramp": {
+    "note": "A fader ramp from 1 toward 0 at each sample rate: its length in samples (steps) and the value after half of them (afterHalf). A second ramp back to 1 starts from that value: its first value, its step per sample, the number of samples it takes, and the value it ends on.",
+    "rows": [
+      {
+        "rate": 48000,
+        "steps": 2400,
+        "afterHalf": 0.499965,
+        "valueAtEnd": 1.0,
+        "secondRampFirst": 0.500173,
+        "secondRampIncrement": 0.000208,
+        "secondRampReachesTargetAt": 2400
+      },
+      {
+        "rate": 44100,
+        "steps": 2205,
+        "afterHalf": 0.500208,
+        "valueAtEnd": 1.0,
+        "secondRampFirst": 0.500435,
+        "secondRampIncrement": 0.000227,
+        "secondRampReachesTargetAt": 2205
+      },
+      {
+        "rate": 22050,
+        "steps": 1102,
+        "afterHalf": 0.500011,
+        "valueAtEnd": 1.0,
+        "secondRampFirst": 0.500465,
+        "secondRampIncrement": 0.000454,
+        "secondRampReachesTargetAt": 1102
+      }
+    ]
+  },
+  "frames": {
+    "note": "Eight stereo frames at four pans: through a unity-gain track fader, and through a StereoPannerNode (the Web master pan).",
+    "input": [[0.5, 0.25], [-0.5, 0.5], [1.0, 0.0], [0.0, 1.0], [0.25, -0.25], [-1.0, -1.0], [0.125, 0.75], [0.0, 0.0]],
+    "pans": [
+      {
+        "pan": -1,
+        "trackFader": [[1.0, 0.0], [-1.0, 0.0], [2.0, 0.0], [0.0, 0.0], [0.5, 0.0], [-2.0, 0.0], [0.25, 0.0], [0.0, 0.0]],
+        "stereoPanner": [[0.75, 0.0], [0.0, 0.0], [1.0, 0.0], [1.0, 0.0], [0.0, 0.0], [-2.0, 0.0], [0.875, 0.0], [0.0, 0.0]]
+      },
+      {
+        "pan": 0,
+        "trackFader": [[0.5, 0.25], [-0.5, 0.5], [1.0, 0.0], [0.0, 1.0], [0.25, -0.25], [-1.0, -1.0], [0.125, 0.75], [0.0, 0.0]],
+        "stereoPanner": [[0.5, 0.25], [-0.5, 0.5], [1.0, 0.0], [0.0, 1.0], [0.25, -0.25], [-1.0, -1.0], [0.125, 0.75], [0.0, 0.0]]
+      },
+      {
+        "pan": 0.5,
+        "trackFader": [[0.25, 0.375], [-0.25, 0.75], [0.5, 0.0], [0.0, 1.5], [0.125, -0.375], [-0.5, -1.5], [0.0625, 1.125], [0.0, 0.0]],
+        "stereoPanner": [
+          [0.353553, 0.603553],
+          [-0.353553, 0.146447],
+          [0.707107, 0.707107],
+          [0.0, 1.0],
+          [0.176777, -0.073223],
+          [-0.707107, -1.707107],
+          [0.088388, 0.838388],
+          [0.0, 0.0]
+        ]
+      },
+      {
+        "pan": 1,
+        "trackFader": [[0.0, 0.5], [0.0, 1.0], [0.0, 0.0], [0.0, 2.0], [0.0, -0.5], [0.0, -2.0], [0.0, 1.5], [0.0, 0.0]],
+        "stereoPanner": [[0.0, 0.75], [0.0, 0.0], [0.0, 1.0], [0.0, 1.0], [0.0, 0.0], [0.0, -2.0], [0.0, 0.875], [0.0, 0.0]]
+      }
+    ]
+  }
+}

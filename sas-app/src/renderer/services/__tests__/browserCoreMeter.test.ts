@@ -1,7 +1,8 @@
-// #682 item 04: the Web meter moves like Core's (cantrips ballistics). Expected values: sas-app-mgmt
-// docs/handoff-scripts/682-mixerref-5e91d3/vectors.json 04_impulse_meter, and the cantrips constants.
+// #682 item 04: the Web meter moves like Core's (cantrips ballistics). Expected values: impulseMeter in
+// fixtures/mixer-vectors.json, and the cantrips constants.
 import { describe, it, expect } from '@jest/globals';
 import { CoreBallistics, coefficients } from '../browserCoreMeter';
+import { MIXER_VECTORS as V, VECTOR_DIGITS } from './fixtures/mixer-vectors';
 
 const db = (x: number) => 20 * Math.log10(x);
 
@@ -17,11 +18,17 @@ describe('Core meter ballistics on Web', () => {
   });
 
   it('matches the frozen Core impulse vector: RMS -41.6 dB after one 128-frame block at 48 kHz', () => {
+    const { rate, blockFrames, peak, peakNextBlock, rms, rmsDb } = V.impulseMeter;
+    expect([rate, blockFrames]).toEqual([48000, 128]);
     const m = new CoreBallistics(1);
-    const r = m.process([1], [1 / 128], coefficients(48000, 128));
-    expect(db(r.rms[0])).toBeCloseTo(-41.6, 1);
-    expect(r.peak[0]).toBe(1);
+    const r = m.process([1], [1 / blockFrames], coefficients(rate, blockFrames));
+    expect(r.rms[0]).toBeCloseTo(rms, VECTOR_DIGITS);
+    expect(db(r.rms[0])).toBeCloseTo(rmsDb, 3);
+    expect(r.peak[0]).toBe(peak);
     expect(r.clips).toBe(1);
+    // One more block of silence: the peak has fallen 20 dB/s for 128 frames.
+    const next = m.process([0], [0], coefficients(rate, blockFrames));
+    expect(next.peak[0]).toBeCloseTo(peakNextBlock, VECTOR_DIGITS);
   });
 
   it('holds the peak for 1.5 s, then follows the falling peak', () => {

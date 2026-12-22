@@ -1,11 +1,11 @@
 // #682: the whole Web master chain, voice bus to destination, carries the frozen mixer vectors with no limiter
-// (Core has no master limiter). Expected values: the frozen mixer vectors, set 12 (StereoPannerNode on a stereo
-// signal) and set 05 (two unity tracks sum to 2.0, +6.02 dB, and pass the master unchanged but for its gain). The
-// values are written out in the cases below.
+// (Core has no master limiter). Expected values: fixtures/mixer-vectors.json, `frames` (StereoPannerNode on a
+// stereo signal) and `masterSum` (two unity tracks sum to 2.0, +6.02 dB, and pass the master unchanged but for its
+// gain).
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
 import { BrowserAudioEngine } from '../browserAudioEngine';
+import { MIXER_VECTORS as V, VECTOR_DIGITS, type Frame } from './fixtures/mixer-vectors';
 
-type Frame = [number, number];
 type Edge = { from: MockNode; to: MockNode; output: number; input: number };
 type MockNode = {
   kind: string;
@@ -17,14 +17,11 @@ type MockNode = {
   [key: string]: unknown;
 };
 
-const INPUT: Frame[] = [[0.5, 0.25], [-0.5, 0.5], [1.0, 0.0], [0.0, 1.0], [0.25, -0.25], [-1.0, -1.0], [0.125, 0.75], [0.0, 0.0]];
-const WEB_PANNED: Record<string, Frame[]> = {
-  '-1': [[0.75, 0.0], [0.0, 0.0], [1.0, 0.0], [1.0, 0.0], [0.0, 0.0], [-2.0, 0.0], [0.875, 0.0], [0.0, 0.0]],
-  '0': INPUT,
-  '0.5': [[0.353553, 0.603553], [-0.353553, 0.146447], [0.707107, 0.707107], [0.0, 1.0], [0.176777, -0.073223],
-    [-0.707107, -1.707107], [0.088388, 0.838388], [0.0, 0.0]],
-  '1': [[0.0, 0.75], [0.0, 0.0], [0.0, 1.0], [0.0, 1.0], [0.0, 0.0], [0.0, -2.0], [0.0, 0.875], [0.0, 0.0]],
-};
+const INPUT: Frame[] = V.frames.input;
+// The master pan is a StereoPannerNode, keyed here by pan: '-1', '0', '0.5', '1'.
+const WEB_PANNED: Record<string, Frame[]> = Object.fromEntries(
+  V.frames.pans.map(p => [String(p.pan), p.stereoPanner] as [string, Frame[]]),
+);
 
 function graphCtx() {
   const edges: Edge[] = [];
@@ -114,22 +111,25 @@ describe('Web master chain carries the mixer vectors (#682, no limiter)', () => 
     INPUT.forEach((frame, i) => {
       bus.injected = frame;
       const [l, r] = g.out(g.destination);
-      expect(l).toBeCloseTo(WEB_PANNED[pan][i][0] * v, 5);
-      expect(r).toBeCloseTo(WEB_PANNED[pan][i][1] * v, 5);
+      expect(l).toBeCloseTo(WEB_PANNED[pan][i][0] * v, VECTOR_DIGITS);
+      expect(r).toBeCloseTo(WEB_PANNED[pan][i][1] * v, VECTOR_DIGITS);
     });
   });
 
-  it('two unity tracks (+6.02 dB) pass unlimited: only the master gain applies (vector 05)', () => {
+  it('two unity tracks (+6.02 dB) pass unlimited: only the master gain applies (masterSum)', () => {
     const g = graphCtx();
     const engine = new BrowserAudioEngine(() => g.ctx);
     engines.push(engine);
     engine.ensureContext();
     const bus = engine.arrangementOutput() as unknown as MockNode;
-    bus.injected = [2, 2];
+    const sum = V.masterSum.sumBeforeMaster;
+    expect(sum).toBe(2);
+    expect(20 * Math.log10(sum)).toBeCloseTo(V.masterSum.sumBeforeMasterDb, 3);
+    bus.injected = [sum, sum];
     const v = engine.getMasterVolume();
     const [l, r] = g.out(g.destination);
-    expect(l).toBeCloseTo(2 * v, 9);
-    expect(r).toBeCloseTo(2 * v, 9);
+    expect(l).toBeCloseTo(sum * v, 9);
+    expect(r).toBeCloseTo(sum * v, 9);
   });
 
   it('the meter reads the master gain directly (post-fader), not a limiter', () => {

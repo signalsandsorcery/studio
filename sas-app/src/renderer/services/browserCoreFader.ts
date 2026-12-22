@@ -1,7 +1,7 @@
 // The Core track fader, reproduced in Web Audio so both hosts mix by one rule (#682, D-1007).
 // Reference: sas-engine-core 5043472e crates/core/src/dsp.rs (pan_intent L96-104, gains_from_pos_and_pan
 // Linear, Smoothed + fader_ramp_steps) and crates/compile/src/lib.rs L1988 (tracks use the Linear law).
-// Frozen vectors: sas-app-mgmt docs/handoff-scripts/682-mixerref-5e91d3/vectors.json.
+// Frozen vectors: __tests__/fixtures/mixer-vectors.json.
 //
 // - Pan is a balance, not a re-pan: L = g - p*g, R = g + p*g. Each channel is scaled by its own gain, so
 //   hard right drops the left content and doubles the right, as Core does. StereoPannerNode folded the left
