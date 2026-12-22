@@ -14,10 +14,32 @@ let enabled = false;
 let modulePromise: Promise<WebAssembly.Module> | undefined;
 let serial = 0;
 
+/** How long the engine module may take to download and compile before the load fails with words. */
+export const GRIMOIRE_LOAD_TIMEOUT_MS = 15_000;
+
+let lastLoadError: string | undefined;
+
+/** Why the last engine load failed, or undefined when it loaded (or has not been tried). */
+export function grimoireLoadError() { return lastLoadError; }
+
 export function grimoireModule() {
-  return modulePromise ??= WebAssembly.compileStreaming(
-    fetch('/studio/sampler/grimoire_web_sampler.wasm?v=4')
-  ).catch(error => { modulePromise = undefined; throw error; });
+  if (modulePromise) return modulePromise;
+  // A response that hangs must fail like one that errors: abort it and say so, never wait forever.
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      abort.abort();
+      reject(Error(`the audio engine took longer than ${GRIMOIRE_LOAD_TIMEOUT_MS / 1000} s to load`));
+    }, GRIMOIRE_LOAD_TIMEOUT_MS);
+  });
+  const response = fetch('/studio/sampler/grimoire_web_sampler.wasm?v=4', { signal: abort.signal }).then(reply => {
+    if (!reply.ok) throw Error(`the audio engine could not be downloaded (HTTP ${reply.status})`);
+    return reply;
+  });
+  return modulePromise = Promise.race([WebAssembly.compileStreaming(response), timedOut])
+    .finally(() => clearTimeout(timer))
+    .catch(error => { modulePromise = undefined; throw error; });
 }
 
 export function usesGrimoire() { return enabled; }
@@ -41,10 +63,16 @@ export function clipLoopBeats(raw: unknown, notes: readonly NormalizedMidiNote[]
 export async function initGrimoire() {
   enabled = true;
   if (control) return;
-  const module = await grimoireModule();
-  const api = new WebAssembly.Instance(module).exports as unknown as Control;
-  if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length || !api.transport_position) throw Error('Incompatible Grimoire module');
-  control = api;
+  try {
+    const module = await grimoireModule();
+    const api = new WebAssembly.Instance(module).exports as unknown as Control;
+    if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length || !api.transport_position) throw Error('Incompatible Grimoire module');
+    control = api;
+    lastLoadError = undefined;
+  } catch (error) {
+    lastLoadError = error instanceof Error && error.message ? error.message : String(error);
+    throw error;
+  }
 }
 
 export interface RenderAnchor {

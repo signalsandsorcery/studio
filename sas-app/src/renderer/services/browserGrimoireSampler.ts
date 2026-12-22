@@ -188,7 +188,38 @@ export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
   setTimeout(() => close(voice), (patch.release + 0.8) * 1000);
 }
 
+/** A track whose voice could not start: it stays silent while the rest of the scene plays. */
+export interface FailedVoice {
+  trackId: string;
+  error: string;
+}
+
+function reasonOf(reason: unknown): string {
+  return reason instanceof Error && reason.message ? reason.message : String(reason);
+}
+
+/**
+ * How a scene's voices came out: the ones that failed, and the error that fails the whole scene when every voice
+ * failed (the sampler itself is unavailable). One failed voice among working ones never fails the scene.
+ */
+export function settleVoices(trackIds: readonly string[], settled: readonly PromiseSettledResult<unknown>[]):
+  { failed: FailedVoice[]; fatal?: unknown } {
+  const failed: FailedVoice[] = [];
+  const rejected: PromiseRejectedResult[] = [];
+  for (const [i, result] of settled.entries()) {
+    if (result.status === 'fulfilled') continue;
+    rejected.push(result);
+    failed.push({ trackId: trackIds[i], error: reasonOf(result.reason) });
+  }
+  return rejected.length > 0 && rejected.length === settled.length ? { failed, fatal: rejected[0].reason } : { failed };
+}
+
 export class BrowserSamplers {
+  private failed: FailedVoice[] = [];
+
+  /** The voices the last prepared scene could not start (empty when every voice started). */
+  failedVoices(): readonly FailedVoice[] { return this.failed; }
+
   private slots = new Map<SlotKey, Slot>();
   readonly frozen = new BrowserFreezePlayback();
   private revision = 0;
@@ -289,7 +320,8 @@ export class BrowserSamplers {
       });
       ready.push({slot, signature});
     };
-    const jobs = [];
+    const jobs: Promise<void>[] = [];
+    const jobKeys: SlotKey[] = [];
     for (const [key, track] of tracks) {
       if (stems.has(key)) continue;
       if (!track.midiNotes?.length) {
@@ -301,6 +333,7 @@ export class BrowserSamplers {
         }
         continue;
       }
+      jobKeys.push(key);
       jobs.push(stage(key, voiceId(track), { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: track.midiNotes }));
     }
     if (metronome) {
@@ -308,6 +341,7 @@ export class BrowserSamplers {
         pitch: i === 0 ? 86 : 79, velocity: i === 0 ? 1 : 0.63, startBeat: i * clickStep,
         durationBeats: 0.025 * bpm / 60,
       }));
+      jobKeys.push(clickId);
       jobs.push(stage(clickId, clickPatch.id, { bpm, barBeats, loopBeats: barBeats, notes }));
     } else {
       const click = this.slots.get(clickId);
@@ -317,8 +351,22 @@ export class BrowserSamplers {
         click.voice.node.port.postMessage({type:'reset'});
       }
     }
-    await Promise.all(jobs);
+    // One voice that cannot start leaves that track silent and names it; the rest of the scene plays. Only a scene
+    // whose every voice failed (the sampler itself is unavailable) fails Play.
+    const settled = await Promise.allSettled(jobs);
     if (revision !== this.revision) return;
+    const outcome = settleVoices(jobKeys.map(key => key === clickId ? 'metronome' : key), settled);
+    for (const [i, result] of settled.entries()) {
+      if (result.status === 'fulfilled') continue;
+      const slot = this.slots.get(jobKeys[i]);
+      if (slot) {
+        slot.cancel?.();
+        slot.signature = undefined;
+        slot.voice?.node.port.postMessage({type:'reset'});
+      }
+    }
+    this.failed = outcome.fatal ? [] : outcome.failed;
+    if (outcome.fatal) throw outcome.fatal;
     for (const key of stems.keys()) {
       const live = this.slots.get(key);
       if (!live) continue;

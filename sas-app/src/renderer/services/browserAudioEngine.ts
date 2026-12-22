@@ -19,7 +19,7 @@ import {
   beatAt, clipLoopBeats, grimoireReady, initGrimoire, launchGrimoireScene, usesGrimoire,
   type RenderAnchor, type SceneSnapshot,
 } from './browserGrimoireControl';
-import { BrowserSamplers } from './browserGrimoireSampler';
+import { BrowserSamplers, type FailedVoice } from './browserGrimoireSampler';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
   getWebSynthPresetById,
@@ -388,6 +388,28 @@ export class BrowserAudioEngine {
     };
   }
 
+  private voicesFailedListeners = new Set<(failed: readonly FailedVoice[]) => void>();
+  private reportedFailures = '';
+
+  /** Tracks left silent because their voice could not start, reported once per change (an empty list clears it). */
+  public onVoicesFailed(cb: (failed: readonly FailedVoice[]) => void): () => void {
+    this.voicesFailedListeners.add(cb);
+    return () => this.voicesFailedListeners.delete(cb);
+  }
+
+  private reportFailedVoices(failed: readonly FailedVoice[]): void {
+    const key = JSON.stringify(failed);
+    if (key === this.reportedFailures) return;
+    this.reportedFailures = key;
+    for (const cb of this.voicesFailedListeners) {
+      try {
+        cb(failed);
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
   public onStateChanged(cb: (state: { playing: boolean; bpm: number; positionBeats: number }) => void): () => void {
     this.stateListeners.add(cb);
     return () => this.stateListeners.delete(cb);
@@ -546,6 +568,7 @@ export class BrowserAudioEngine {
       return id ? this.trackOutput(id, bus) : bus;
     }, this.bpm, this.beatsPerBar, this.clickStep, this.metronomeEnabled, () => this.stop(), this.currentScene?.());
     if (revision !== this.syncRevision || !launch) return;
+    this.reportFailedVoices(this.samplers.failedVoices());
     // Only control changes cross the main thread. Align the common activation
     // to a future worklet block. Rust places the notes within each block.
     const now = Math.round(ctx.currentTime * ctx.sampleRate);

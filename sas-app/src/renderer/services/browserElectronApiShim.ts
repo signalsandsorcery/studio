@@ -780,6 +780,25 @@ function createBrowserElectronAPI() {
     const error = status.error && cause ? `${status.error} (${cause})` : status.error;
     return { ...status, ...(error ? { error } : {}), success: status.status === 'running' };
   };
+  // A track whose voice could not start stays silent while its scene plays: say which, once per change.
+  audioEngine.onVoicesFailed((failed) => {
+    if (!failed.length) return;
+    const tracks = getBrowserPluginStateStore().listAllTracks();
+    const names = failed.map((f) => tracks.find((t) => t.id === f.trackId)?.name || f.trackId);
+    const reasons = Array.from(new Set(failed.map((f) => f.error))).join('; ');
+    try {
+      window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+        detail: {
+          pluginId: 'studio',
+          type: 'warning',
+          title: failed.length === 1 ? 'One track is silent' : `${failed.length} tracks are silent`,
+          message: `${names.join(', ')}: ${reasons}. The rest of the scene plays.`,
+        },
+      }));
+    } catch {
+      // Ignore event dispatch errors in headless/non-DOM environments
+    }
+  });
   const session = new BrowserProjectSession();
   const currentId = session.id;
   const refuse = (error: unknown) => ({ success: false as const, error: toErrorMessage(error) });
