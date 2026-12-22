@@ -294,6 +294,53 @@ describe('LoopWorkstation Connection Guards', () => {
         w.hideToast = before.hideToast;
       }
     });
+
+    it('asks what Play itself needs: missing presets do not refuse it, a starting engine does', async () => {
+      const readiness = {
+        synthLoadable: true,
+        synthPending: false,
+        presets: { status: 'not_installed' as const },
+        audioTool: { status: 'not_installed' as const },
+        engine: { status: 'running' as 'running' | 'starting' },
+      };
+      const connection = {
+        // The pill's answer: not everything works. The action's answer comes from `readiness`.
+        isAllSystemsConnected: false,
+        notReady: { reason: 'The synth presets are not installed.', waiting: false },
+        readiness,
+        triggerConnectionFlash: mockTriggerConnectionFlash,
+        connectionStatus: { bridge: 'connected' },
+        surgeStatus: { installed: true, loadable: true, checking: false, installing: false },
+        apiKeyStatus: 'valid',
+        installProgress: '',
+        flashTrigger: 0
+      };
+      (useConnection as jest.Mock).mockImplementation(() => connection);
+      const warning = jest.fn((): string => 'toast');
+      const w = window as unknown as { toast?: unknown; hideToast?: unknown };
+      const before = { toast: w.toast, hideToast: w.hideToast };
+      w.toast = { warning, error: jest.fn(), info: jest.fn(), success: jest.fn() };
+      w.hideToast = jest.fn();
+      try {
+        const view = render(<LoopWorkstation />);
+        const play = await screen.findByTestId('deck-play-button');
+        mockTriggerConnectionFlash.mockClear();
+
+        fireEvent.click(play);
+        expect(warning.mock.calls.filter(([title]) => title === 'Cannot play yet')).toEqual([]);
+        expect(mockTriggerConnectionFlash).not.toHaveBeenCalled();
+
+        // Play needs the engine: while it is starting the press is refused, with the engine's reason.
+        readiness.engine = { status: 'starting' };
+        view.rerender(<LoopWorkstation />);
+        fireEvent.click(await screen.findByTestId('deck-play-button'));
+        expect(warning).toHaveBeenCalledWith('Cannot play yet', 'The audio engine is still starting.', 5000);
+        expect(mockTriggerConnectionFlash).toHaveBeenCalledTimes(1);
+      } finally {
+        w.toast = before.toast;
+        w.hideToast = before.hideToast;
+      }
+    });
   });
 
   describe('when systems ARE connected', () => {
