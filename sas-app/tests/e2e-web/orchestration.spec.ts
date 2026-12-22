@@ -1,6 +1,6 @@
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import type { Page } from '@playwright/test';
-import { exerciseOrchestration, exerciseRefusedContract, type ContractHost } from '../flows/orchestration';
+import { exerciseContractOneUndo, exerciseOrchestration, exerciseRefusedContract, type ContractHost } from '../flows/orchestration';
 import { openNewProject } from './helpers/page-host';
 
 type Web = { electronAPI: { projectBinding: {
@@ -49,4 +49,14 @@ test('orchestration: a scene and a tempo set through the page API are shown, una
 test('orchestration: a contract whose prompt the store refuses leaves the scene as it was, and says so once @web', async ({ page }) => {
   await openNewProject(page, 'Refused contract');
   await exerciseRefusedContract(page, contractSeams(page));
+});
+
+test('orchestration: a refused description that also set the length and the meter is taken back whole @web', async ({ page }) => {
+  await openNewProject(page, 'Refused waltz');
+  await exerciseRefusedContract(page, contractSeams(page), 'length and meter too');
+});
+
+test('orchestration: one description is one Undo: it restores key, chords, genre, prompt, length, meter and tempo, and one Redo returns them @web', async ({ page }) => {
+  await openNewProject(page, 'One undo');
+  await exerciseContractOneUndo(page, contractSeams(page));
 });

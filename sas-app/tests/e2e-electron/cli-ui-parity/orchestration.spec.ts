@@ -6,7 +6,7 @@
 import { test, expect } from './_harness';
 import type { ToolResult } from '../fixtures/http-helper';
 import type { ElectronApplication } from '@playwright/test';
-import { exerciseOrchestration, exerciseRefusedContract, type ContractHost } from '../../flows/orchestration';
+import { exerciseContractOneUndo, exerciseOrchestration, exerciseRefusedContract, type ContractHost } from '../../flows/orchestration';
 
 const done = (reply: ToolResult): ToolResult => {
   expect(reply, reply.action).toMatchObject({ success: true });
@@ -43,5 +43,13 @@ test.describe('CLI ↔ UI parity · UIOrchestrator', () => {
 
   test('a contract whose prompt the store refuses leaves the scene as it was, and says so once', async ({ page, electronApp }) => {
     await exerciseRefusedContract(page, contractSeams(electronApp));
+  });
+
+  test('a refused description that also set the length and the meter is taken back whole', async ({ page, electronApp }) => {
+    await exerciseRefusedContract(page, contractSeams(electronApp), 'length and meter too');
+  });
+
+  test('one description is one Undo: it restores key, chords, genre, prompt, length, meter and tempo, and one Redo returns them', async ({ page, electronApp }) => {
+    await exerciseContractOneUndo(page, contractSeams(electronApp));
   });
 });
