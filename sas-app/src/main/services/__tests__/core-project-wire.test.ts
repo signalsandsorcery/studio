@@ -106,6 +106,38 @@ describe('core project wire (fake core over a socket)', () => {
     expect(events).toEqual([{ name: 'projectNotice', params: { kind: 'fellBack', generation: 2 } }]);
   });
 
+  it('project.saveAs carries replace only when asked, reads `replaced`, and a refusal keeps its details', async () => {
+    const taken = '/tmp/s483-wire/Taken.sasproject';
+    const { port, seen } = await fakeCore((rpc, send) => {
+      const p = rpc.params as { path?: string; replace?: unknown };
+      if (rpc.method !== 'project.saveAs') return send({ jsonrpc: '2.0', id: rpc.id, error: { code: -32601, message: 'Method not found' } });
+      if (p.path === '/tmp/s483-wire/Hfs.sasproject') {
+        // As the core answers a refusal: a JSON-RPC error whose data carries the code and the details.
+        return send({ jsonrpc: '2.0', id: rpc.id, error: { code: -32000, message: 'no swap here', data: { errorCode: 'SAVE_AS_REPLACE_UNSUPPORTED', details: { path: p.path, why: 'this volume has no atomic swap: choose another name' } } } });
+      }
+      if (p.replace !== true) return send({ jsonrpc: '2.0', id: rpc.id, error: { code: -32000, message: 'a project is there', data: { errorCode: 'SAVE_AS_EXISTS', details: { path: p.path } } } });
+      return send({ jsonrpc: '2.0', id: rpc.id, result: { success: true, path: taken, projectId: 'u-c', committed: { generation: 1, lastSeq: 3 }, fallback: false, replaced: true } });
+    });
+    engine = new EngineClient({ enginePort: port });
+    await engine.initialize();
+    const live = engine;
+    const client = makeCoreProjectClient(() => Promise.resolve(live), () => () => undefined);
+    expect(await client.saveAs(taken)).toMatchObject({ ok: false, errorCode: 'SAVE_AS_EXISTS' });
+    expect(await client.saveAs(taken, false)).toMatchObject({ ok: false, errorCode: 'SAVE_AS_EXISTS' });
+    expect(await client.saveAs(taken, true)).toEqual({ ok: true, data: { path: taken, projectId: 'u-c', committed: { generation: 1, lastSeq: 3 }, fallback: false, replaced: true } });
+    expect(await client.saveAs('/tmp/s483-wire/Hfs.sasproject', true)).toMatchObject({
+      ok: false,
+      errorCode: 'SAVE_AS_REPLACE_UNSUPPORTED',
+      details: { why: 'this volume has no atomic swap: choose another name' },
+    });
+    expect(seen.map((r) => r.params)).toEqual([
+      { path: taken },
+      { path: taken },
+      { path: taken, replace: true },
+      { path: '/tmp/s483-wire/Hfs.sasproject', replace: true },
+    ]);
+  });
+
   it('a C++ engine (no project.saveAs) answers METHOD_NOT_FOUND, which reaches the caller typed', async () => {
     const { port } = await fakeCore((rpc, send) => send({ jsonrpc: '2.0', id: rpc.id, error: { code: -32601, message: 'Method not found' } }));
     engine = new EngineClient({ enginePort: port });

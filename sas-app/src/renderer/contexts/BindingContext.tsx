@@ -253,6 +253,12 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
       void refreshState({ quiet: true });
     });
 
+    // The open project became another one without this window asking: a Save As made by a tool or an API call
+    // moves the document to its copy. The header and the project menu follow at once, not at the next health poll.
+    const unsubscribeSwitched = events?.onDomainEvent?.('project:switched', (): void => {
+      void refreshState({ quiet: true });
+    });
+
     // Also subscribe to scene activation events which may affect binding state
     const unsubscribeScene = window.electronAPI.engine?.onSceneActivated?.(() => {
       console.log('[BindingContext] Scene activated event received, refreshing binding state');
@@ -263,6 +269,7 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
       unsubscribe?.();
       unsubscribeScene?.();
       unsubscribeHost?.();
+      unsubscribeSwitched?.();
     };
   }, [refreshState]);
 

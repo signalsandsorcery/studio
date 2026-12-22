@@ -1,4 +1,6 @@
 import { ipcMain, dialog, type BrowserWindow } from 'electron';
+import * as fs from 'fs';
+import { resolveSaveAsTarget, replaceQuestion, SAVE_AS_DIALOG_PROPERTIES } from '../services/save-as-target';
 import * as path from 'path';
 // One project transition at a time: open / open-file / new / bind. Every
 // handler below that starts one runs inside runExclusiveProjectTransition so a
@@ -41,7 +43,7 @@ function broadcastProjectLoadingState(mainWindow: BrowserWindow, loading: boolea
  */
 async function pickCoreSaveAsTarget(
   mainWindow: BrowserWindow, stillCurrent: () => boolean
-): Promise<{ ok: true; target: string } | { ok: false; result: { success: false; error: string; cancelled?: boolean } }> {
+): Promise<{ ok: true; target: string; replace: boolean } | { ok: false; result: { success: false; error: string; cancelled?: boolean } }> {
   const current = getCurrentCoreProject();
   if (!current) return { ok: false, result: { success: false, error: 'No new-engine project is open.' } };
   const { coreSaveAsRefusal, sanitizeProjectName } = await import('../services/core-project-session');
@@ -53,9 +55,30 @@ async function pickCoreSaveAsTarget(
     title: 'Save Project As',
     defaultPath: path.join(path.dirname(current.path), `${sanitizeProjectName(`${current.name || 'Untitled'} copy`)}.${SASPROJECT_EXTENSION}`),
     filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION] }],
+    // Linux asks before it returns a name that exists (macOS and Windows always do).
+    properties: [...SAVE_AS_DIALOG_PROPERTIES],
   });
-  if (result.canceled || !result.filePath) return { ok: false, result: { success: false, cancelled: true, error: 'Save As cancelled' } };
-  return { ok: true, target: isSasprojectPath(result.filePath) ? result.filePath : `${result.filePath}.${SASPROJECT_EXTENSION}` };
+  const cancelled = { ok: false as const, result: { success: false as const, cancelled: true, error: 'Save As cancelled' } };
+  if (result.canceled || !result.filePath) return cancelled;
+  // C-7 amendment 3: replace is passed only when the user confirmed the exact final path (save-as-target.ts).
+  const choice = await resolveSaveAsTarget(result.filePath, {
+    // One synchronous lstat (the dialog has just closed): the copy starts in the same turn, as it did before.
+    exists: async (target) => {
+      try {
+        fs.lstatSync(target);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    confirmReplace: async (target) => {
+      const q = replaceQuestion(target);
+      const answer = await dialog.showMessageBox(mainWindow, { type: 'warning', message: q.message, detail: q.detail, buttons: q.buttons, defaultId: 1, cancelId: 1 });
+      return answer.response === 0;
+    },
+  });
+  if (!choice.ok) return cancelled;
+  return { ok: true, target: choice.target, replace: choice.replace };
 }
 
 /**
@@ -329,10 +352,11 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
             try {
               const { saveCoreProjectAs } = await import('../services/core-project-session');
               if (!stillCurrent()) return saveAsProjectChanged;
-              const saved = await saveCoreProjectAs(picked.target);
-              console.log(`[IPC] project:saveAs (new engine) → ${saved.success ? `saved ${saved.filePath ?? picked.target}` : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
+              const saved = picked.replace ? await saveCoreProjectAs(picked.target, { replace: true }) : await saveCoreProjectAs(picked.target);
+              console.log(`[IPC] project:saveAs (new engine${picked.replace ? ', replace confirmed' : ''}) → ${saved.success ? `saved ${saved.filePath ?? picked.target}${saved.replaced ? ' (replaced the project there)' : ''}` : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
               return saved.success
                 ? { success: true, filePath: saved.filePath, documentPath: saved.filePath,
+                    ...(saved.replaced ? { replaced: true } : {}),
                     ...(saved.bindingRevision && saved.projectId ? { projectId: saved.projectId, bindingRevision: saved.bindingRevision } : {}) }
                 : { success: false, error: saved.error };
             } finally {

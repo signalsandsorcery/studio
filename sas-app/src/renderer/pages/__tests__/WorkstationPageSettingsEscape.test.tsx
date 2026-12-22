@@ -256,6 +256,15 @@ describe('WorkstationPage Settings modal Escape integration', () => {
     expect(toast.success).toHaveBeenCalledWith('Project Saved', 'Saved to B');
   });
 
+  it('says so when Save As replaced the project that was at the name', async () => {
+    const saveAs = jest.fn(async (): Promise<unknown> => ({ success: true, filePath: 'B', projectId: 'core:A', bindingRevision: 'r1', replaced: true }));
+    Object.assign(window.electronAPI, { binding: { saveProjectAs: saveAs } });
+    mockBound = { projectId: 'core:A', bindingRevision: 'r1' };
+    render(<WorkstationPage />);
+    await act(async () => { window.dispatchEvent(new Event('project:save-as-shortcut')); });
+    expect(toast.success).toHaveBeenLastCalledWith('Project Saved', 'Saved to B, replacing the project that was there');
+  });
+
   it('focuses Settings dialog on open and closes on window/document/CDP Escape', async () => {
     render(<WorkstationPage />);
 

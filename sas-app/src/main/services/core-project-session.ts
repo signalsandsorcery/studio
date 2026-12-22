@@ -318,6 +318,8 @@ export interface CoreSaveResult {
   cancelled?: boolean;
   /** #233 item 10: the save point's warnings, as the core sent them (present only when any). */
   warnings?: CoreSaveWarning[];
+  /** C-7 amendment 3: a Save As that took the name of an existing project (present only then). */
+  replaced?: true;
 }
 
 /**
@@ -550,6 +552,35 @@ function message(err: unknown): string {
  */
 export function effectiveDocumentId(cur: Pick<CoreProjectState, 'uuid'>): string {
   return cur.uuid;
+}
+
+/**
+ * The words for a Save As that could not replace an existing project (ADR 0006 C-7 amendment 3), or null for any
+ * other refusal. Each says what happened to the project that was at the name: nothing is ever half-replaced.
+ */
+export function saveAsReplaceRefusalMessage(code: string, details: unknown): string | null {
+  const d = details !== null && typeof details === 'object' ? (details as Record<string, unknown>) : {};
+  switch (code) {
+    case 'SAVE_AS_TARGET_OPEN':
+      // The core's two reasons (save_as.rs): the open project itself, or a project whose lock another process holds.
+      if (typeof d.why === 'string' && d.why.includes('the open project itself')) {
+        return 'That is the project you have open now. Use Save to save it, or choose another name for the copy.';
+      }
+      return 'That project is open in another window or app, so it was not replaced. Close it there first, or choose another name.';
+    case 'SAVE_AS_REPLACE_UNSUPPORTED':
+      return "A project can't be replaced safely on this disk or system yet, so nothing was changed. Choose another name.";
+    case 'PROJECT_FILESYSTEM':
+      return `This disk${typeof d.fstype === 'string' && d.fstype !== '' ? ` (${d.fstype})` : ''} can't hold a project you work on, so nothing was saved there. Save to a disk formatted for this computer (APFS on a Mac), and copy the project to this one afterwards.`;
+    case 'SAVE_AS_NOT_OPENED':
+      if (d.restored === true) return 'The copy could not be opened, so the project that was there was put back as it was. Nothing was replaced; this project is still the open one.';
+      if (d.replaced === true) {
+        const left = typeof d.leftover === 'string' && d.leftover !== '' ? ` The project it replaced is kept in the folder ${d.leftover}.` : '';
+        return `The copy is saved under that name but could not be opened, and this project is still the open one.${left}`;
+      }
+      return null;
+    default:
+      return null;
+  }
 }
 
 export function describeOpenFailure(code: string, error: string): string {
@@ -1943,16 +1974,19 @@ export function coreSaveAsRefusal(): CoreSaveResult | null {
   return saveAsMayCopy(cur) ? null : { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
 }
 
-async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, target: string): Promise<CoreSaveResult> {
+async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, target: string, replace: boolean): Promise<CoreSaveResult> {
   const originalBinding = currentBindingRevision();
   const mark = documentSaveMark();
   d.document?.savingAs();
-  const r = await d.client.saveAs(target);
+  const r = replace ? await d.client.saveAs(target, true) : await d.client.saveAs(target);
   if (!r.ok) {
     // No copy exists: re-arm the store's foreign-document check and checkpoint identity (savingAs cleared them).
     d.document?.saveAsRefused?.();
+    const replaceWords = saveAsReplaceRefusalMessage(r.errorCode, r.details);
     const msg =
-      r.errorCode === 'SAVE_AS_EXISTS'
+      replaceWords !== null
+        ? replaceWords
+        : r.errorCode === 'SAVE_AS_EXISTS'
         ? 'A project with that name already exists there.'
         : r.errorCode === 'READ_ONLY'
           ? isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)
@@ -2018,7 +2052,11 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
   d.applyBinding({ projectId: newId, projectName: next?.name ?? cur.name, path: newPath });
   adoptSavedCopy(newId, mark);
   d.emitSwitched(newId, true);
-  return { success: true, projectId: newId, bindingRevision, filePath: newPath, ...tellSaveWarnings(d, r.data.warnings, 'Save As') };
+  return {
+    success: true, projectId: newId, bindingRevision, filePath: newPath,
+    ...(r.data.replaced ? { replaced: true as const } : {}),
+    ...tellSaveWarnings(d, r.data.warnings, 'Save As'),
+  };
 }
 
 /**
@@ -2027,12 +2065,22 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
  * id (its path) changes, so `project:switched` is emitted with the new id. Tracked as a transition (S7): the quit
  * waits for it, and the IPC handler runs it under the project-transition guard.
  */
-export async function saveCoreProjectAs(targetPath: string): Promise<CoreSaveResult> {
+export async function saveCoreProjectAs(targetPath: string, opts: SaveAsOptions = {}): Promise<CoreSaveResult> {
   const d = deps();
-  return withRecordingGuard(d, () => saveAsAdmitted(d, targetPath));
+  return withRecordingGuard(d, () => saveAsAdmitted(d, targetPath, opts.replace === true));
 }
 
-async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string): Promise<CoreSaveResult> {
+/**
+ * `replace: true` (ADR 0006 C-7 amendment 3): the copy may take the name of an existing project, which is deleted
+ * after the copy is open there. The one path for the project menu and for the `project_save_as` tool. The caller
+ * answers for the word: the menu passes it only when the user confirmed that exact final path (the OS dialog's own
+ * question, or the app's when it appended the extension), a tool only when its caller wrote `replace: true`.
+ */
+export interface SaveAsOptions {
+  replace?: boolean;
+}
+
+async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, replace: boolean): Promise<CoreSaveResult> {
   stopBusyRetries();
   const cur = getCurrentCoreProject();
   if (!cur) return { success: false, errorCode: 'NO_PROJECT', error: 'No core project is open.' };
@@ -2042,7 +2090,7 @@ async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string): Pr
   if (!saveAsMayCopy(cur)) return { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
   const cloud = cloudSyncedReason(targetPath, d.homeDir());
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
-  return track(saveAsNow(d, cur, path.resolve(targetPath)));
+  return track(saveAsNow(d, cur, path.resolve(targetPath), replace));
 }
 
 /**

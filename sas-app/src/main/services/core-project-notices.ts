@@ -87,6 +87,8 @@ export function quotedFileName(ref: unknown): string | null {
  * either routine, already told by a more specific notice, or a moment the user has already heard and cannot act on.
  */
 export const INFORMATIONAL_NOTICE_REASONS: Readonly<Record<string, string>> = {
+  // ADR 0006 C-7 amendment 3 (writer.rs): after a Save As that replaced a project, the old one is deleted.
+  replacedRemoved: 'routine: the project a Save As replaced was deleted, as the user confirmed; only a failed delete is told (replaceLeftover)',
   deckClonesStripped:
     'routine: leftover performance-deck copies are removed at every open, as the legacy engine did silently (one kept for an arrangement is told by deckClonesConverted)',
   memoryPressureLevel:
@@ -612,6 +614,17 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
         severity: 'warning',
         title: 'Import seems stuck',
         message: `Copying ${name ?? 'a file'} into the project hasn't moved for a while. It keeps trying; if it stays stuck, check the drive the file is on.`,
+        sticky: false,
+      };
+    }
+    case 'replaceLeftover': {
+      // ADR 0006 C-7 amendment 3 (writer.rs): `{path, leftover, why}`. The Save As worked; the delete of the project
+      // it replaced did not finish. The engine tries again later; the folder is named so nothing is left in silence.
+      const left = typeof n.leftover === 'string' && n.leftover !== '' ? n.leftover : null;
+      return {
+        severity: 'warning',
+        title: "The replaced project wasn't fully deleted",
+        message: `Your project is saved and open. The project it replaced could not be fully deleted${left ? `, and what is left is in the hidden folder ${left}` : ''}. It is removed later on its own; nothing else is affected.`,
         sticky: false,
       };
     }

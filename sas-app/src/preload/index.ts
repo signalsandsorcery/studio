@@ -1732,6 +1732,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }>,
     saveProjectAs: (projectId: string, revision?: string) => ipcRenderer.invoke('project:saveAs', ...saveArgs(projectId, revision)) as Promise<{
       success: boolean; projectId?: string; bindingRevision?: string; cancelled?: boolean; filePath?: string; documentPath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string;
+      /** The copy took the name of an existing project, which the user confirmed replacing. */
+      replaced?: boolean;
     }>,
     // S-527: a core project's "Empty set-aside edits…" (main asks the confirm naming files and bytes).
     emptyCoreProjectTrash: () => ipcRenderer.invoke('coreProject:emptyTrash') as Promise<{
@@ -3114,7 +3116,7 @@ export interface ElectronAPI {
       success: boolean; filePath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string;
     }>;
     saveProjectAs: (projectId: string, revision?: string) => Promise<{
-      success: boolean; projectId?: string; bindingRevision?: string; cancelled?: boolean; filePath?: string; documentPath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string;
+      success: boolean; projectId?: string; bindingRevision?: string; cancelled?: boolean; filePath?: string; documentPath?: string; error?: string; warnings?: string[]; engineSaveWarning?: string; replaced?: boolean;
     }>;
     emptyCoreProjectTrash: () => Promise<{
       success: boolean; cancelled?: boolean; files?: number; bytes?: number; errorCode?: string; userMessage: string;

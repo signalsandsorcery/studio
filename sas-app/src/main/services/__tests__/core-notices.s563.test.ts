@@ -224,6 +224,9 @@ const FAKE: Record<string, CoreProjectNotice> = {
   // S-866 (rec_store.rs): the recording store's open, told once
   recStoreAutoResolved: { kind: 'recStoreAutoResolved', items: [{ kind: 'tempQuarantined', name: 'take.tmp' }] },
   importStalled: { kind: 'importStalled', path: '/Users/x/Downloads/Big Loop.aif' },
+  // ADR 0006 C-7 amendment 3 (a Save As that replaced a project): the delete after the answer.
+  replacedRemoved: { kind: 'replacedRemoved', path: '/Users/x/Music/Song.sasproject' },
+  replaceLeftover: { kind: 'replaceLeftover', path: '/Users/x/Music/Song.sasproject', leftover: '/Users/x/Music/.Song.sasproject.tmp-41-3', why: 'Permission denied (os error 13)' },
   mediaIndexRefused: { kind: 'mediaIndexRefused', why: 'bad json', flagged: true },
   memoryPressure: { kind: 'memoryPressure', demoted: 3, wiredBytes: 100 * MB },
   memoryPressureLevel: { kind: 'memoryPressureLevel', level: 'Critical' },
@@ -266,6 +269,7 @@ const WORDS: Record<string, [string, CoreProjectBanner['severity']]> = {
   fdLimitLow: ['Engine limited to fewer connections', 'warning'],
   formatUpgradeRefused: ['Opened read-only', 'warning'],
   importStalled: ['Import seems stuck', 'warning'],
+  replaceLeftover: ["The replaced project wasn't fully deleted", 'warning'],
   mediaIndexRefused: ['Saved renders not reused', 'info'],
   memoryPressure: ['Your Mac is low on memory', 'warning'],
   mlockRefused: ['Some audio not kept ready', 'warning'],
@@ -335,7 +339,7 @@ describe('S-563: every core notice kind has words or a reason', () => {
   });
 
   it('exactly the informational kinds are ruled so, each with a reason', () => {
-    expect(Object.keys(INFORMATIONAL_NOTICE_REASONS).sort()).toEqual(['chainJoinDeferred', 'deckClonesStripped', 'handbackStateLate', 'memoryPressureLevel', 'pressureUnreadable', 'recStoreAutoResolved', 'switchLate']);
+    expect(Object.keys(INFORMATIONAL_NOTICE_REASONS).sort()).toEqual(['chainJoinDeferred', 'deckClonesStripped', 'handbackStateLate', 'memoryPressureLevel', 'pressureUnreadable', 'recStoreAutoResolved', 'replacedRemoved', 'switchLate']);
     for (const k of MISSING) expect(WORDS[k] !== undefined || k === 'audioCollected' || INFORMATIONAL_NOTICE_REASONS[k] !== undefined).toBe(true);
   });
 
