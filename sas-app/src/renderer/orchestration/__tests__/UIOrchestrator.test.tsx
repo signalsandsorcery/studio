@@ -14,11 +14,14 @@ import { commandTargets } from '../../commands/registry';
 // Stub the DeckContext used by the orchestrator. We mock the *module* so
 // `useDeck()` returns a controllable double without spinning up the real
 // engine bindings.
+const followDeckSceneMock = jest.fn();
+/** A reaction only shows a scene: it must never use the call that tells the engine. */
 const setDeckSceneMock = jest.fn();
 const leftDeckState = { selectedSceneId: null as string | null };
 jest.mock('../../contexts/DeckContext', () => ({
   useDeck: () => ({
     leftDeck: leftDeckState,
+    followDeckScene: followDeckSceneMock,
     setDeckScene: setDeckSceneMock,
   }),
 }));
@@ -32,6 +35,7 @@ const toastApi = {
 };
 
 beforeEach(() => {
+  followDeckSceneMock.mockReset();
   setDeckSceneMock.mockReset();
   leftDeckState.selectedSceneId = null;
   toastApi.success.mockReset();
@@ -59,6 +63,9 @@ function flushCoalescer(): Promise<void> {
 }
 
 describe('UIOrchestrator', () => {
+  // A reaction shows a scene; it never tells the engine (a projection is not an edit).
+  afterEach(() => { expect(setDeckSceneMock).not.toHaveBeenCalled(); });
+
   it('D-674: the decks target lists loop-a only and a right-deck follow sets nothing', () => {
     leftDeckState.selectedSceneId = 's9';
     renderHook(() => useUIOrchestrator(), { wrapper });
@@ -67,9 +74,10 @@ describe('UIOrchestrator', () => {
     const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     targets.get('orchestrator')?.followScene('right', 's2');
     logSpy.mockRestore();
-    expect(setDeckSceneMock).not.toHaveBeenCalled();
+    expect(followDeckSceneMock).not.toHaveBeenCalled();
     targets.get('orchestrator')?.followScene('left', 's2');
-    expect(setDeckSceneMock).toHaveBeenCalledWith('left', 's2');
+    expect(followDeckSceneMock).toHaveBeenCalledWith('left', 's2');
+    expect(setDeckSceneMock).not.toHaveBeenCalled();
   });
 
   it('agent scene:created → deck navigates + scenes accordion expands + toast', async () => {
@@ -91,7 +99,7 @@ describe('UIOrchestrator', () => {
       await flushCoalescer();
     });
 
-    expect(setDeckSceneMock).toHaveBeenCalledWith('left', 's1');
+    expect(followDeckSceneMock).toHaveBeenCalledWith('left', 's1');
     expect(expandSpy).toHaveBeenCalled();
     const detail = (expandSpy.mock.calls[0][0] as CustomEvent).detail;
     expect(detail).toEqual({ section: 'scenes' });
@@ -113,7 +121,7 @@ describe('UIOrchestrator', () => {
     await act(async () => {
       await flushCoalescer();
     });
-    expect(setDeckSceneMock).not.toHaveBeenCalled();
+    expect(followDeckSceneMock).not.toHaveBeenCalled();
     expect(toastApi.success).not.toHaveBeenCalled();
   });
 
@@ -176,11 +184,11 @@ describe('UIOrchestrator', () => {
 
     expect(customSpy).toHaveBeenCalledWith('Verse');
     // built-in still ran
-    expect(setDeckSceneMock).toHaveBeenCalled();
+    expect(followDeckSceneMock).toHaveBeenCalled();
 
     // Unregister stops further calls
     customSpy.mockReset();
-    setDeckSceneMock.mockReset();
+    followDeckSceneMock.mockReset();
     act(() => {
       unregister();
     });
@@ -197,7 +205,7 @@ describe('UIOrchestrator', () => {
     });
     expect(customSpy).not.toHaveBeenCalled();
     // built-in still ran (proves registry cleanup is scoped)
-    expect(setDeckSceneMock).toHaveBeenCalledWith('left', 's2');
+    expect(followDeckSceneMock).toHaveBeenCalledWith('left', 's2');
   });
 
   it('lastEvent reflects the most recent dispatched event', async () => {
@@ -236,7 +244,7 @@ describe('UIOrchestrator', () => {
       await flushCoalescer();
     });
     // Built-in handler still ran despite custom throwing.
-    expect(setDeckSceneMock).toHaveBeenCalled();
+    expect(followDeckSceneMock).toHaveBeenCalled();
     errSpy.mockRestore();
   });
 

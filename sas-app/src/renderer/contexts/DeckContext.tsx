@@ -66,6 +66,11 @@ export interface DeckContextValue {
   /** Set the selected scene for a deck */
   /** `trigger` (S-390): the intent a UIOrchestrator reaction answers — forwarded on the backend write. */
   setDeckScene: (deckId: SceneDeckId, sceneId: string | null, trigger?: IntentTrigger) => void;
+  /**
+   * The deck SHOWS a scene the project already has as its active scene (a project that opened, an agent's
+   * activation). A projection is not an edit: nothing is sent to the engine. Only setDeckScene (a user's choice) sends.
+   */
+  followDeckScene: (deckId: SceneDeckId, sceneId: string | null) => void;
   /** The desktop binding owns the activation. Never send a second scene write. */
   selectBoundScene: (deckId: SceneDeckId, sceneId: string, activate: (owner?: number) => Promise<void>,
     ownsView: () => boolean) => Promise<boolean>;
@@ -231,10 +236,10 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
    * Set the selected scene for a deck
    * Updates active content in the backend - track muting only applied if deck is playing
    */
-  const setDeckScene = useCallback((deckId: SceneDeckId, sceneId: string | null, trigger?: IntentTrigger): void => {
+  const placeDeckScene = useCallback((deckId: SceneDeckId, sceneId: string | null, send: boolean, trigger?: IntentTrigger): void => {
     sceneRequest.current++;
     cancelResume();
-    console.log(`[DeckContext] Setting ${deckId} deck scene to:`, sceneId);
+    console.log(`[DeckContext] ${send ? 'Setting' : 'Following'} ${deckId} deck scene to:`, sceneId);
     const setter = getDeckSetter(deckId);
     setter(prev => ({ ...prev, selectedSceneId: sceneId }));
 
@@ -251,6 +256,12 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
     // React state was already updated above for instant UI feedback.
     if (!sceneId || !window.electronAPI?.deck?.setActiveScene) {
       clearSceneWrites();
+    } else if (!send) {
+      // A follow shows what the project already has, so it sends nothing: sent late, it put the engine back on a
+      // scene an agent had just left. A user's write still waiting for another scene is dropped, because the deck
+      // no longer shows that scene; one waiting for this same scene is the user's and still goes, once.
+      const pending = pendingSceneWrites.current.get(uiDeckIdToEngineId(deckId));
+      if (pending && pending.sceneId !== sceneId) clearSceneWrites();
     } else {
       const engineDeckId = uiDeckIdToEngineId(deckId);
 
@@ -287,6 +298,15 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
       sceneDebounceTimers.current.set(engineDeckId, timer);
     }
   }, [getDeckSetter, clearSceneWrites, playbackOwner, cancelResume]);
+
+  /** A user's choice: the deck shows the scene and tells the engine once (debounced). */
+  const setDeckScene = useCallback((deckId: SceneDeckId, sceneId: string | null, trigger?: IntentTrigger): void => {
+    placeDeckScene(deckId, sceneId, true, trigger);
+  }, [placeDeckScene]);
+  /** A projection of the project's active scene: the deck shows it and nothing is sent. */
+  const followDeckScene = useCallback((deckId: SceneDeckId, sceneId: string | null): void => {
+    placeDeckScene(deckId, sceneId, false);
+  }, [placeDeckScene]);
 
   /**
    * Set the current playing scene for a deck
@@ -789,6 +809,7 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
     leftDeck,
     globalBPM,
     setDeckScene,
+    followDeckScene,
     setCurrentPlayingScene,
     setDeckOutput,
     setDeckPlaying,
@@ -809,6 +830,7 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
     leftDeck,
     globalBPM,
     setDeckScene,
+    followDeckScene,
     setCurrentPlayingScene,
     setDeckOutput,
     setDeckPlaying,

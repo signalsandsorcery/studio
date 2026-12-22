@@ -71,7 +71,7 @@ describe('bound desktop scene continuation', () => {
       deck = useDeck();
       const selectedSceneId = deck.leftDeck.selectedSceneId;
       const follow = useDeckFollowsActiveScene({ deckId: 'left', selectedSceneId,
-        activeSceneId: project.activeSceneId, sceneIds: ids, setDeckScene: deck.setDeckScene });
+        activeSceneId: project.activeSceneId, sceneIds: ids, followDeckScene: deck.followDeckScene });
       const choose = async (id: string | null) => {
         if (!id) return;
         const token = {};
@@ -281,5 +281,72 @@ describe('the deck write carries the reaction trigger (S-390)', () => {
       jest.advanceTimersByTime(200);
     });
     expect(setActiveScene).toHaveBeenCalledWith('loop-a', 'scene-d', 'scene', undefined);
+  });
+});
+
+describe('a follow is not an edit: only a user\'s choice tells the engine', () => {
+  it('follow: the deck shows the scene and no setActiveScene is sent', () => {
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    act(() => {
+      result.current.followDeckScene('left', 'scene-b');
+      jest.advanceTimersByTime(1000);
+    });
+    expect(result.current.leftDeck.selectedSceneId).toBe('scene-b');
+    expect(setActiveScene).not.toHaveBeenCalled();
+  });
+
+  it('click: the deck shows the scene and one setActiveScene is sent', () => {
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    act(() => {
+      result.current.setDeckScene('left', 'scene-b');
+      jest.advanceTimersByTime(1000);
+    });
+    expect(result.current.leftDeck.selectedSceneId).toBe('scene-b');
+    expect(setActiveScene).toHaveBeenCalledTimes(1);
+    expect(setActiveScene).toHaveBeenCalledWith('loop-a', 'scene-b', 'scene', undefined);
+  });
+
+  it('the hook that follows the project\'s active scene sends nothing, on load and when an agent moves it', () => {
+    let deck!: ReturnType<typeof useDeck>;
+    const Probe = ({ active }: { active: string }) => {
+      deck = useDeck();
+      useDeckFollowsActiveScene({
+        deckId: 'left', selectedSceneId: deck.leftDeck.selectedSceneId, activeSceneId: active,
+        sceneIds: ['scene-a', 'scene-b'], followDeckScene: deck.followDeckScene,
+      });
+      return null;
+    };
+    const tree = (active: string) => <DeckProvider><Probe active={active} /></DeckProvider>;
+    const { rerender } = render(tree('scene-a'));
+    act(() => { jest.advanceTimersByTime(1000); });
+    expect(deck.leftDeck.selectedSceneId).toBe('scene-a');
+    rerender(tree('scene-b'));
+    act(() => { jest.advanceTimersByTime(1000); });
+    expect(deck.leftDeck.selectedSceneId).toBe('scene-b');
+    expect(setActiveScene).not.toHaveBeenCalled();
+  });
+
+  it('a click, then a follow of the same scene inside the debounce: still one write, the user\'s', () => {
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    act(() => {
+      result.current.setDeckScene('left', 'scene-b');
+      jest.advanceTimersByTime(100);
+      result.current.followDeckScene('left', 'scene-b');
+      jest.advanceTimersByTime(1000);
+    });
+    expect(setActiveScene).toHaveBeenCalledTimes(1);
+    expect(setActiveScene).toHaveBeenCalledWith('loop-a', 'scene-b', 'scene', undefined);
+  });
+
+  it('a click, then a follow of another scene inside the debounce: the deck shows that scene and the stale write is dropped', () => {
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    act(() => {
+      result.current.setDeckScene('left', 'scene-b');
+      jest.advanceTimersByTime(100);
+      result.current.followDeckScene('left', 'scene-c');
+      jest.advanceTimersByTime(1000);
+    });
+    expect(result.current.leftDeck.selectedSceneId).toBe('scene-c');
+    expect(setActiveScene).not.toHaveBeenCalled();
   });
 });

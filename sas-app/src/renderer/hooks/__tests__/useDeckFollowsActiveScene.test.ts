@@ -18,7 +18,7 @@ function harness(deckId: UIDeckId, selected: string, active: string) {
     state.selected = sceneId;
     state.seen.push(sceneId);
   });
-  const props = (): DeckFollowArgs => ({ deckId, selectedSceneId: state.selected, activeSceneId: state.active, sceneIds: SCENES, setDeckScene });
+  const props = (): DeckFollowArgs => ({ deckId, selectedSceneId: state.selected, activeSceneId: state.active, sceneIds: SCENES, followDeckScene: setDeckScene });
   const hook = renderHook((p: DeckFollowArgs) => useDeckFollowsActiveScene(p), { initialProps: props() });
   /** Re-render with the current state (React re-runs the effect on what changed). */
   const sync = (): void => {
