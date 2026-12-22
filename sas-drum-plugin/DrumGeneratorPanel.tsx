@@ -28,7 +28,7 @@ import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // tombstone module). The drum panel fetches the live role list at mount and
 // passes it to buildDrumSystemPrompt so the LLM is constrained to whatever
 // folders actually exist under the library root.
-import { createKitResolver } from './src/kit-resolver';
+import { createKitResolver, pickNextSample, sampleNameForDisplay } from './src/kit-resolver';
 import { parseLLMDrumResponse } from './src/parse-llm-response';
 // Hat interplay: open/closed hat tracks act as ONE physical hi-hat. The
 // authored pattern ("source") persists in scene data; clips hold the resolved
@@ -2036,23 +2036,12 @@ export function DrumGeneratorPanel({
       return;
     }
     try {
-      // The sample playing now is never picked, also when the list starts again.
-      const playing = track.samplePath ? [track.samplePath] : [];
-      const history = new Set([...track.shuffleHistory, ...playing]);
-      let picked = await kitResolver.pick(role, history);
-      let nextHistory: Set<string>;
-      if (!picked) {
-        // Every other sample was tried: start the list again
-        nextHistory = new Set<string>(playing);
-        picked = await kitResolver.pick(role, nextHistory);
-      } else {
-        nextHistory = new Set(history);
-      }
-      if (!picked) {
+      const next = await pickNextSample(kitResolver, role, track.shuffleHistory, track.samplePath);
+      if (!next) {
         host.showToast('warning', 'Shuffle skipped', 'No other samples available for this role');
         return;
       }
-      nextHistory.add(picked);
+      const { picked, tried: nextHistory } = next;
 
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       if (activeSceneId) {
@@ -2874,9 +2863,4 @@ export function DrumGeneratorPanel({
 // ============================================================================
 
 /** Pretty filename for display in the TrackRow ("kick-12345.wav" → "kick 12345"). */
-function sampleNameForDisplay(samplePath: string): string {
-  const base = samplePath.split('/').pop() ?? samplePath;
-  return base.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ');
-}
-
 export default DrumGeneratorPanel;

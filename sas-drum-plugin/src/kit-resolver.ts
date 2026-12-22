@@ -109,6 +109,32 @@ export interface KitResolver {
   reset(): void;
 }
 
+/** A sample's name in the History tab: its file name without the extension, in words. */
+export function sampleNameForDisplay(samplePath: string): string {
+  const base = samplePath.split('/').pop() ?? samplePath;
+  return base.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ');
+}
+
+/**
+ * Shuffle's rule: a sample of the role that is neither playing now nor in `tried`. When every other sample was tried
+ * the list starts again, and the one playing is still left out. Null when the role has no other sample. `tried` in
+ * the result is the history to keep.
+ */
+export async function pickNextSample(
+  resolver: KitResolver,
+  role: string,
+  tried: ReadonlySet<string>,
+  playing: string | null,
+): Promise<{ picked: string; tried: Set<string> } | null> {
+  const current = playing ? [playing] : [];
+  for (const history of [[...tried], []]) {
+    const excluded = new Set([...history, ...current]);
+    const picked = await resolver.pick(role, excluded);
+    if (picked) return { picked, tried: excluded.add(picked) };
+  }
+  return null;
+}
+
 export function createKitResolver(
   host: PluginHost,
   root: SampleRootSource,

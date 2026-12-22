@@ -54,8 +54,10 @@ import {
   hatSourceKey,
   parseFills,
   parseLLMDrumResponse,
+  pickNextSample,
   regenerateFill,
   regroupAllFills,
+  sampleNameForDisplay,
   tomDepthForRole,
   tomSourceKey,
   FillGenerationError,
@@ -70,7 +72,9 @@ import {
   buildInstrumentSystemPrompt,
   loadLibrary,
   pickInstrument,
+  pickNextInstrument,
   parseLLMInstrumentResponse,
+  type ResolvedInstrument,
 } from '@signalsandsorcery/instrument-generator';
 import { DRUM_PACK, INSTRUMENT_PACK } from '../../shared/constants/sample-packs';
 import { resolveSampleTrack } from '../tools/lib/sample-track-prereqs';
@@ -78,6 +82,7 @@ import { resolveSampleTrack } from '../tools/lib/sample-track-prereqs';
 // runtime) — gives the agent generate path the SAME sibling-track block the
 // panels prepend, so agent-generated parts complement the mix too.
 import { formatConcurrentTracks } from '../../shared/utils/format-concurrent-tracks';
+import { readSoundHistory, withSound, type SavedSoundHistory } from '../../shared/utils/sound-history';
 import { barsToQn, barsToSeconds } from '../../shared/utils/time-signature';
 import { renderVocalLineSkill } from './plugin-skill-text2voice';
 import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
@@ -86,6 +91,45 @@ export type SkillHandler = (
   params: Record<string, unknown>,
   host: PluginHost,
 ) => Promise<OperationResult>;
+
+// ---------------------------------------------------------------------------
+// The sound history the panels keep (History tab, the back arrow, Shuffle)
+// ---------------------------------------------------------------------------
+
+const soundHistoryKey = (trackId: string): string => `track:${trackId}:soundHistory`;
+
+async function readSavedSounds(host: PluginHost, sceneId: string | null, trackId: string): Promise<SavedSoundHistory> {
+  return readSoundHistory(sceneId ? await host.getSceneData(sceneId, soundHistoryKey(trackId)) : null);
+}
+
+/** Write a sound that was just applied to the track's history. The sound stays when this fails. */
+async function saveSound(
+  host: PluginHost, sceneId: string | null, trackId: string, history: SavedSoundHistory, descriptor: unknown, label: string,
+): Promise<void> {
+  if (!sceneId) return;
+  try {
+    await host.setSceneData(sceneId, soundHistoryKey(trackId), withSound(history, descriptor, label));
+  } catch (err) {
+    console.warn('[plugin-skill] the sound history was not saved:', err instanceof Error ? err.message : String(err));
+  }
+}
+
+const instrumentSound = (i: ResolvedInstrument): { displayName: string; instrumentId: string; zones: ResolvedInstrument['zones'] } =>
+  ({ displayName: i.displayName, instrumentId: i.instrumentId, zones: i.zones });
+
+/** Shuffle found nothing: the category has only the sound that plays (which stays), or none at all (null here). */
+function onlyThisSound(action: string, what: string, trackName: string): OperationResult {
+  return {
+    success: false,
+    action,
+    message: `"${trackName}" already plays the only ${what}`,
+    error: 'No other sound',
+    remediation: mkRemediation('unsupported_value', {
+      reason: `Shuffle never gives the sound that is playing, and there is no other ${what}.`,
+      fix: 'Ask the user to import more sounds, or generate the track again with another role.',
+    }),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // stems: generate_texture
@@ -562,7 +606,12 @@ const drumShuffle: SkillHandler = async (params, host) => {
   }
 
   const kitResolver = createKitResolver(host, () => host.getSamplePackRoot(DRUM_PACK.packId));
-  const picked = await kitResolver.pick(role);
+  const history = await readSavedSounds(host, resolved.sceneId, resolved.trackId);
+  const savedPath = resolved.sceneId ? await host.getSceneData(resolved.sceneId, `track:${resolved.trackId}:samplePath`) : null;
+  const playing = typeof savedPath === 'string' && savedPath ? savedPath : null;
+  const tried = new Set(history.entries.map((e) => e.descriptor).filter((d): d is string => typeof d === 'string'));
+  const picked = (await pickNextSample(kitResolver, role, tried, playing))?.picked;
+  if (!picked && (await kitResolver.pick(role))) return onlyThisSound(action, `"${role}" sample`, resolved.trackName);
   if (!picked) {
     return {
       success: false,
@@ -591,6 +640,10 @@ const drumShuffle: SkillHandler = async (params, host) => {
       }),
     };
   }
+
+  // As the panel does, a first history starts with the sound that was playing.
+  const before = playing ? withSound(history, playing, sampleNameForDisplay(playing)) : history;
+  await saveSound(host, resolved.sceneId, resolved.trackId, before, picked, sampleNameForDisplay(picked));
 
   // Fills borrowing this track's sound follow the shuffle (the follow keys
   // on the groove track's DB uuid — resolved via the plugin's own handles).
@@ -1033,6 +1086,8 @@ const instrumentGenerate: SkillHandler = async (params, host) => {
           name: picked.displayName,
           zones: picked.zones,
         });
+        // The history is the only record of which instrument plays: Shuffle and the panel read it.
+        await saveSound(host, host.getActiveSceneId(), handle.dbId, readSoundHistory(null), instrumentSound(picked), picked.displayName);
       } catch (samplerErr) {
         console.warn(
           '[plugin-skill] setTrackInstrumentSampler failed:',
@@ -1156,7 +1211,14 @@ const instrumentShuffle: SkillHandler = async (params, host) => {
     };
   }
   const library = await loadLibrary(host, root);
-  const picked = pickInstrument(library, category);
+  const history = await readSavedSounds(host, resolved.sceneId, resolved.trackId);
+  const idOf = (sound: { descriptor: unknown } | undefined): string | null => {
+    const id = (sound?.descriptor as { instrumentId?: unknown } | null | undefined)?.instrumentId;
+    return typeof id === 'string' ? id : null;
+  };
+  const tried = new Set(history.entries.map(idOf).filter((id): id is string => id !== null));
+  const picked = pickNextInstrument(library, category, tried, idOf(history.entries[history.cursor]))?.picked;
+  if (!picked && pickInstrument(library, category)) return onlyThisSound(action, `"${category}" instrument`, resolved.trackName);
   if (!picked) {
     return {
       success: false,
@@ -1188,6 +1250,8 @@ const instrumentShuffle: SkillHandler = async (params, host) => {
       }),
     };
   }
+
+  await saveSound(host, resolved.sceneId, resolved.trackId, history, instrumentSound(picked), picked.displayName);
 
   return {
     success: true,
