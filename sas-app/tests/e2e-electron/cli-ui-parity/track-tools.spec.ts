@@ -23,34 +23,18 @@ import { test, expect } from './_harness';
 import type { CliHttpHelper } from '../fixtures/http-helper';
 
 test.describe('CLI ↔ UI parity · track-operations', () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
 
   const uniq = (): string => `sas-parity-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const createdSceneIds: string[] = [];
-
-  test.beforeAll(async ({ app }) => {
-    const ready = await app.hasBoundProject();
-    test.skip(!ready, 'No bound project — track tools require one.');
-  });
-
-  test.afterAll(async ({ cli }) => {
-    for (const id of createdSceneIds) {
-      try {
-        await cli.execute('scene_delete', { sceneId: id });
-      } catch {
-        /* ignore */
-      }
-    }
-  });
 
   // Helper: spin up a scratch scene + activate it so dsl_track_create
   // has somewhere to land without polluting other specs' scenes.
   async function freshScene(cli: CliHttpHelper): Promise<string> {
     const name = uniq();
     const r = await cli.execute('scene_create', { name });
+    expect(r).toMatchObject({ success: true });
     const id = r.changes?.sceneId as string;
-    createdSceneIds.push(id);
-    await cli.execute('scene_activate', { sceneId: id });
+    expect(await cli.execute('scene_activate', { sceneId: id })).toMatchObject({ success: true });
     return id;
   }
 
@@ -65,7 +49,7 @@ test.describe('CLI ↔ UI parity · track-operations', () => {
     const trackName = uniq();
     const result = await cli.execute('dsl_track_create', {
       name: trackName,
-      role: 'synth',
+      role: 'lead',
       sceneId,
     });
     expect(result.success).toBe(true);
@@ -84,7 +68,7 @@ test.describe('CLI ↔ UI parity · track-operations', () => {
     const trackName = uniq();
     const created = await cli.execute('dsl_track_create', {
       name: trackName,
-      role: 'synth',
+      role: 'lead',
       sceneId,
     });
     const trackId = (created.guid as string) ?? (created.changes?.trackId as string);
@@ -110,7 +94,7 @@ test.describe('CLI ↔ UI parity · track-operations', () => {
     const trackName = uniq();
     const created = await cli.execute('dsl_track_create', {
       name: trackName,
-      role: 'synth',
+      role: 'lead',
       sceneId,
     });
     const trackId = (created.guid as string) ?? (created.changes?.trackId as string);
@@ -134,7 +118,7 @@ test.describe('CLI ↔ UI parity · track-operations', () => {
     const trackName = uniq();
     const created = await cli.execute('dsl_track_create', {
       name: trackName,
-      role: 'synth',
+      role: 'lead',
       sceneId,
     });
     const trackId = (created.guid as string) ?? (created.changes?.trackId as string);

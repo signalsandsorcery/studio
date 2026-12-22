@@ -56,74 +56,40 @@ function generateSineWav(): Buffer {
 }
 
 test.describe('CLI ↔ UI parity · sample-tools', () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
 
   const uniq = (): string => `sas-parity-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const createdSceneIds: string[] = [];
   let tmpDir: string;
   let wavPath: string;
-  let importedSampleId: string | null = null;
 
-  test.beforeAll(async ({ app }) => {
-    const ready = await app.hasBoundProject();
-    test.skip(!ready, 'No bound project — sample tools require one.');
-
+  test.beforeAll(async () => {
     tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sas-parity-'));
     wavPath = path.join(tmpDir, `tone-${uniq()}.wav`);
     await fs.writeFile(wavPath, generateSineWav());
   });
 
-  test.afterAll(async ({ cli }) => {
-    for (const id of createdSceneIds) {
-      try {
-        await cli.execute('scene_delete', { sceneId: id });
-      } catch {
-        /* ignore */
-      }
-    }
+  test.afterAll(async () => {
     if (tmpDir) {
       await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     }
   });
 
-  test('import_samples → sample is queryable via search_samples', async ({ cli }) => {
-    const result = await cli.execute('import_samples', { paths: [wavPath] });
-    expect(result.success).toBe(true);
-    const imported = (result.changes?.imported as number) ?? 0;
-    const skipped = (result.changes?.skipped as number) ?? 0;
-    // imported OR skipped (if the test reran with the same content) — both
-    // indicate the audio tool is functional.
-    expect(imported + skipped).toBeGreaterThan(0);
-    const sampleIds = (result.changes?.sampleIds as string[]) ?? [];
-    if (sampleIds.length > 0) importedSampleId = sampleIds[0];
+  test('import_samples → the sample can be added as a track', async ({ cli, app }) => {
+    const imported = await cli.execute('import_samples', { paths: [wavPath] });
+    expect(imported.success, String(imported.error ?? imported.message)).toBe(true);
+    const sampleId = (imported.changes?.sampleIds as string[])[0];
+    expect(sampleId).toBeTruthy();
 
-    // If nothing was imported (duplicate-hash skip), fish for any sample
-    // matching our prefix so downstream tests have something to use.
-    if (!importedSampleId) {
-      const search = await cli.execute('search_samples', { query: 'tone-' });
-      const samples = (search.changes?.samples as Array<{ id: string }>) ?? [];
-      if (samples.length > 0) importedSampleId = samples[0].id;
-    }
-  });
-
-  test('add_sample_track → new sample-track-input appears in the UI', async ({ cli, app }) => {
-    test.skip(!importedSampleId, 'No imported sample available from previous test.');
-    const sceneName = uniq();
-    const scene = await cli.execute('scene_create', { name: sceneName });
-    const sceneId = scene.changes?.sceneId as string;
-    createdSceneIds.push(sceneId);
-    await cli.execute('scene_activate', { sceneId });
+    const scene = await cli.execute('scene_create', { name: uniq() });
+    expect(scene.success, JSON.stringify(scene)).toBe(true);
+    const active = await cli.execute('scene_activate', { sceneId: scene.changes?.sceneId });
+    expect(active.success, JSON.stringify(active)).toBe(true);
     await app.waitForReactivity();
+    const before = await app.tracks.count();
 
-    const beforeSamples = await app.tracks.sampleAll().count();
-
-    const result = await cli.execute('add_sample_track', { sampleId: importedSampleId });
-    expect(result.success).toBe(true);
-    expect(result.changes?.sampleId).toBe(importedSampleId);
-    await app.waitForReactivity();
-
-    await expect
-      .poll(async () => app.tracks.sampleAll().count(), { timeout: 5000 })
-      .toBeGreaterThan(beforeSamples);
+    const added = await cli.execute('add_sample_track', { sampleId });
+    expect(added.success, String(added.error ?? added.message)).toBe(true);
+    expect(added.changes?.sampleId).toBe(sampleId);
+    await expect.poll(() => app.tracks.count(), { timeout: 5000 }).toBeGreaterThan(before);
   });
 });

@@ -12,33 +12,17 @@
 import { test, expect } from './_harness';
 
 test.describe('CLI ↔ UI parity · musical-context', () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
 
   const uniq = (): string => `sas-parity-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const createdSceneIds: string[] = [];
-
-  test.beforeAll(async ({ app }) => {
-    const ready = await app.hasBoundProject();
-    test.skip(!ready, 'No bound project — musical-context tools require one.');
-  });
-
-  test.afterAll(async ({ cli }) => {
-    for (const id of createdSceneIds) {
-      try {
-        await cli.execute('scene_delete', { sceneId: id });
-      } catch {
-        /* ignore */
-      }
-    }
-  });
 
   test('set_musical_context → BPM + key + chords + genre all round-trip', async ({ cli, app }) => {
     // Need an active scene — set_musical_context writes to scene-scoped state.
     const sceneName = uniq();
     const scene = await cli.execute('scene_create', { name: sceneName });
+    expect(scene).toMatchObject({ success: true });
     const sceneId = scene.changes?.sceneId as string;
-    createdSceneIds.push(sceneId);
-    await cli.execute('scene_activate', { sceneId });
+    expect(await cli.execute('scene_activate', { sceneId })).toMatchObject({ success: true });
     await app.waitForReactivity();
 
     const target = { bpm: 96, key: 'A minor', chords: 'Am - F - C - G', genre: 'lo-fi' };

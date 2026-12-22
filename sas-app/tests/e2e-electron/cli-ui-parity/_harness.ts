@@ -30,37 +30,26 @@ export { electronExpect as expect };
 class ScenesPage {
   constructor(private page: Page) {}
 
+  // Both navigators mark a scene `<prefix>-scene` with its id.
   all(): Locator {
-    return this.page.locator('[data-testid="scene-button"]');
+    return this.page.locator('[data-testid$="-scene"][data-scene-id]');
   }
 
   byName(name: string): Locator {
-    // Scene name renders inside a <span title={scene.name}> child.
-    return this.page.locator(`[data-testid="scene-button"]:has([title="${name}"])`);
+    // The row's title is the name, with a note after it for an active or queued scene.
+    return this.page.locator(`[data-testid$="-scene"][title^="${name}"]`);
   }
 
   byId(id: string): Locator {
-    return this.page.locator(`[data-testid="scene-button"][data-scene-id="${id}"]`);
+    return this.page.locator(`[data-testid$="-scene"][data-scene-id="${id}"]`);
   }
 
   async count(): Promise<number> {
     return this.all().count();
   }
 
-  async names(): Promise<string[]> {
-    return this.all().evaluateAll((nodes) =>
-      nodes.map((n) => n.querySelector('[title]')?.getAttribute('title') ?? '')
-    );
-  }
-
   async activeId(): Promise<string | null> {
-    // Both scene navigators (horizontal SceneNavigator and
-    // VerticalSceneNavigator) set `data-active="true"` on the active
-    // entry. We also accept any legacy scene-button with that
-    // attribute for future renderers.
-    const active = this.page.locator(
-      '[data-testid="scene-button"][data-active="true"], [data-testid$="-scene"][data-active="true"]'
-    );
+    const active = this.page.locator('[data-testid$="-scene"][data-active="true"]');
     const count = await active.count();
     if (count === 0) return null;
     return active.first().getAttribute('data-scene-id');
@@ -78,16 +67,9 @@ class ScenesPage {
 class TracksPage {
   constructor(private page: Page) {}
 
+  /** Every panel's rows, sample tracks included. */
   all(): Locator {
-    return this.page.locator('[data-testid="track-input"]');
-  }
-
-  audioAll(): Locator {
-    return this.page.locator('[data-testid="audio-track-input"]');
-  }
-
-  sampleAll(): Locator {
-    return this.page.locator('[data-testid="sample-track-input"]');
+    return this.page.locator('[data-testid="sdk-track-row"]');
   }
 
   async count(): Promise<number> {
@@ -182,23 +164,6 @@ export class AppPage {
     // 500ms debounce + slack for reload RPC round-trip + React paint.
     await this.page.waitForTimeout(800);
   }
-
-  /**
-   * True if the app currently has a bound project. Specs use this in
-   * `beforeAll` to skip gracefully when the test environment lacks a
-   * bound project (CI, fresh machine, etc.) — we report the gap
-   * rather than silently producing a false-green.
-   */
-  async hasBoundProject(): Promise<boolean> {
-    try {
-      const project = await this.page.evaluate(async () =>
-        window.electronAPI.projectBinding.getCurrentProject()
-      );
-      return Boolean(project?.success && project.project);
-    } catch {
-      return false;
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -211,6 +176,16 @@ interface ParityFixtures {
 }
 
 export const test = electronTest.extend<ParityFixtures>({
+  // Every test works in its own new project, in its own app: nothing depends on the test before it.
+  page: async ({ page }, use) => {
+    const made = await page.evaluate(() => window.electronAPI.binding.newProject());
+    if (!made?.success) throw new Error(`newProject: ${JSON.stringify(made)}`);
+    await page.reload();
+    await electronExpect
+      .poll(() => page.evaluate(async () => (await window.electronAPI.binding.getState()).boundProject?.projectId))
+      .toBe(made.projectId);
+    await use(page);
+  },
   cli: async ({ page }, use) => {
     const cli = new CliHttpHelper();
     await cli.waitForReady();
