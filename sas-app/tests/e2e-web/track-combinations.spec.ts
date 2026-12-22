@@ -167,7 +167,7 @@ test('new Web project plays every generated MIDI track alone and in all combinat
       const win = window as unknown as {
         trackMeters: Map<string, AnalyserNode>;
         __SAS_BROWSER_AUDIO__: {
-          stop(): void; play(): Promise<{success:boolean}>; setMuted(v:boolean):void;
+          stop(): void; play(): Promise<{success:boolean; state:string}>; setMuted(v:boolean):void;
           setMetronomeEnabled(v:boolean): void; getLevels(): {left:number;right:number};
         };
       };
@@ -183,7 +183,8 @@ test('new Web project plays every generated MIDI track alone and in all combinat
           const muted = !(mask & (1 << i));
           if (!(await api.trackControl.setMute(id, muted)).success) throw Error('Mute rejected');
         }
-        if (!(await player.play()).success) throw Error('Playback rejected');
+        const playback = await player.play();
+        if (!playback.success) throw Error(`Playback rejected for mask ${mask} (${playback.state})`);
         let heard = 0;
         let rms = 0;
         const start = performance.now();

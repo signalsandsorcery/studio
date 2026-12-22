@@ -48,12 +48,16 @@ class Capture extends AudioWorkletProcessor {
 registerProcessor('capture-timing', Capture);
 `;
 
-for (const [rate, meter, steps, pulse] of [
-  [44100, '4/4', 16, 4], [48000, '4/4', 16, 4],
-  [44100, '3/4', 12, 4], [48000, '7/8', 14, 2],
+for (const [rate, meter, steps, pulse, tracks] of [
+  [44100, '4/4', 16, 4, 2], [48000, '4/4', 16, 4, 2],
+  [44100, '3/4', 12, 4, 2], [48000, '7/8', 14, 2, 2],
+  [48000, '4/4', 16, 4, 16], [96000, '4/4', 16, 4, 64],
 ] as const) {
-  test(`Studio loops on exact audio frames through main-thread stalls at ${rate} Hz in ${meter} @web`, async ({ page, webLabUrl }) => {
+  const stress = tracks > 2;
+  const load = stress ? ` stress ${tracks} tracks` : '';
+  test(`Studio loops on exact audio frames through main-thread stalls at ${rate} Hz in ${meter}${load} @web`, async ({ page, webLabUrl }) => {
     test.skip(process.env.WEB_STUDIO_SAMPLER !== '1', 'Requires the Grimoire Web build');
+    test.skip(stress && process.env.WEB_STUDIO_STRESS !== '1', 'Opt in to dense 16-note synth chords');
     // At 123 BPM, 1,230 beats gives a ten-minute real-time drift run.
     const beats = process.env.WEB_STUDIO_LONG_STALL === '1' && meter === '4/4' ? 1230 : 10;
     test.setTimeout(60000 + beats * 500);
@@ -75,7 +79,7 @@ for (const [rate, meter, steps, pulse] of [
     const errors = await launchStudio(page, { url: webLabUrl, e2eTestMode: true, dismissModal: false });
     await page.waitForFunction(() => !!(window as unknown as { electronAPI?: { binding?: unknown } }).electronAPI?.binding);
     const bpm = 123;
-    const result = await page.evaluate(async ({ recorder, bpm, beats, meter, steps, pulse }) => {
+    const result = await page.evaluate(async ({ recorder, bpm, beats, meter, steps, pulse, tracks }) => {
       type Api = {
         binding: { newProject(data: { name: string }): Promise<{ success: boolean }> };
         projectBinding: { getCurrentProject(): Promise<{ project: { activeSceneId: string } }> };
@@ -101,28 +105,40 @@ for (const [rate, meter, steps, pulse] of [
       const drum = '@signalsandsorcery/drum-generator';
       const synth = '@signalsandsorcery/synth-generator';
       const { id: click } = await invoke<{ id: string }>(drum, 'createTrack', [{ name: 'Impulse', role: 'kick' }]);
-      const { id: lead } = await invoke<{ id: string }>(synth, 'createTrack', [{
-        name: 'Synth', role: 'lead', meta: { presetId: 'lead-bright-square' },
-      }]);
       const notes = Array.from({ length: steps }, (_, i) => ({
         pitch: 60, startBeat: i / 4, durationBeats: 0.05, velocity: 110,
       }));
       await invoke(drum, 'writeMidiClip', [click, { notes }]);
       await invoke(drum, 'setTrackDrumKit', [click, { samplePath: 'opfs://browser-packs/kick/pulse.wav' }]);
-      await invoke(synth, 'writeMidiClip', [lead, { notes: notes.filter((_, i) => i % pulse === 0) }]);
+      const attacks = new Map<string, number[]>();
+      const pulses = notes.filter((_, i) => i % pulse === 0);
+      for (let i = 1; i < tracks; i++) {
+        const { id } = await invoke<{ id: string }>(synth, 'createTrack', [{
+          name: 'Synth ' + i, role: 'lead', meta: { presetId: 'lead-bright-square' },
+        }]);
+        attacks.set(id, []);
+        // Match the dense #681 workload by cycling through 12 pitch offsets.
+        const clip = tracks === 2 ? pulses : pulses.flatMap(({ startBeat }) =>
+          Array.from({ length: 16 }, (_, k) => ({
+            pitch: 48 + i % 12 + k * 2, velocity: 90, startBeat, durationBeats: 0.6,
+          })));
+        await invoke(synth, 'writeMidiClip', [id, { notes: clip }]);
+      }
 
       await api.engine.start();
       const ctx = win.captureContext;
       const url = URL.createObjectURL(new Blob([recorder], { type: 'text/javascript' }));
       try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
       const taps = new Map<string, AudioWorkletNode>();
-      const clicks: number[] = [], attacks: number[] = [];
+      const clicks: number[] = [];
       Object.assign(window, {
         __SAS_TEST_TRACK_METER__(id: string, bus: GainNode) {
           if (bus.context !== ctx) throw Error('Unexpected audio context');
           if (!taps.has(id)) {
             const node = new AudioWorkletNode(ctx, 'capture-timing', { processorOptions: { impulse: id === click } });
-            node.port.onmessage = ev => (id === click ? clicks : attacks).push(ev.data);
+            const frames = id === click ? clicks : attacks.get(id);
+            if (!frames) throw Error('Unexpected track');
+            node.port.onmessage = ev => frames.push(ev.data);
             node.connect(bus);
             taps.set(id, node);
           }
@@ -166,6 +182,7 @@ for (const [rate, meter, steps, pulse] of [
         window.AudioWorkletNode = Worklet;
       }
       const stalls = [];
+      let audioMs: number, wallMs: number;
       const deadline = performance.now() + 12000 + beats * 500;
       try {
         while (!clicks.length && performance.now() < deadline) await sleep(10);
@@ -177,6 +194,10 @@ for (const [rate, meter, steps, pulse] of [
             await sleep(5);
           }
         };
+        // Measure ten beats (~4.88 s) or more, excluding startup and teardown.
+        await untilBeat(0.1);
+        const from = frame();
+        const wallStart = performance.now();
         // Cross a loop boundary in each stall, well beyond the old 100 ms lookahead.
         for (let cycle = 0; cycle + 10 <= beats; cycle += 64) {
           for (const [beat, ms] of [[3.7, 250], [7.1, 1000]]) {
@@ -188,17 +209,26 @@ for (const [rate, meter, steps, pulse] of [
           }
         }
         await untilBeat(beats + 0.1);
+        wallMs = performance.now() - wallStart;
+        audioMs = (frame() - from) * 1000 / ctx.sampleRate;
       } finally {
         await api.engine.stop();
       }
       const stopped = frame();
       // Leave the recorder running long enough to catch at least one stale event on each track.
       await sleep(600);
-      return { rate: ctx.sampleRate, clicks, attacks, metronome, launches, stalls, stopped, observedUntil: frame() };
-    }, { recorder, bpm, beats, meter, steps, pulse });
+      return { rate: ctx.sampleRate, clicks, attacks: [...attacks.values()], metronome, launches,
+        stalls, stopped, observedUntil: frame(), audioMs, wallMs };
+    }, { recorder, bpm, beats, meter, steps, pulse, tracks });
     expect(result.rate).toBe(rate);
     const epoch = result.clicks[0];
-    expect.soft(result.launches).toEqual(Array(meter === '4/4' ? 2 : 3).fill(epoch));
+    expect.soft(result.launches).toEqual(Array(tracks + Number(meter !== '4/4')).fill(epoch));
+    // Exact event offsets alone can still pass if rendering runs slower than real time.
+    const speed = result.audioMs / result.wallMs;
+    const timing = `${rate} Hz, ${tracks} tracks, ${result.audioMs.toFixed(1)} ms audio / ` +
+      `${result.wallMs.toFixed(1)} ms wall time (${(speed * 100).toFixed(2)}%)`;
+    console.log(timing);
+    expect.soft(Math.abs(speed - 1), timing).toBeLessThanOrEqual(0.01);
     for (const [i, stall] of result.stalls.entries()) {
       expect(stall.elapsed).toBeGreaterThanOrEqual(i % 2 === 0 ? 250 : 1000);
       expect(stall.last - stall.first).toBeGreaterThan(rate * (i % 2 === 0 ? 0.18 : 0.80));
@@ -210,7 +240,10 @@ for (const [rate, meter, steps, pulse] of [
     expect.soft(result.clicks.map(f => f - epoch)).toEqual(expected);
     // The synth envelope starts at zero and its first nonzero sample is one frame later.
     const pulses = expected.filter((_, i) => i % pulse === 0).map(f => f + 1);
-    expect(result.attacks.map(f => f - epoch)).toEqual(pulses);
+    expect(result.attacks).toHaveLength(tracks - 1);
+    for (const [i, frames] of result.attacks.entries()) {
+      expect(frames.map(f => f - epoch), `Synth ${i + 1} attack frames`).toEqual(pulses);
+    }
     expect(result.metronome.map(f => f - epoch)).toEqual(meter === '4/4' ? [] : pulses);
     expect(result.observedUntil - result.stopped).toBeGreaterThan(rate / 2);
     await errors.assertClean();

@@ -99,7 +99,7 @@ Every reported bug gets a permanent regression test in the **common base suite**
 
 Build with `VITE_STUDIO_SAMPLER=1 node_modules/.bin/vite build --config vite.browser.config.mts`.
 After Vite finishes, stage Grimoire's `crates/grimoire-web/sampler` worklet.js and
-grimoire_web_sampler.wasm (revision a80f21b, Cantrips 9a2ece9), packs.json and the five WAV bundles
+grimoire_web_sampler.wasm (revision 710472b, Cantrips fc1ed51), packs.json and the five WAV bundles
 in dist/browser/sampler/ for same-origin delivery at /studio/sampler/. Keep media
 outside Git. The pilot uses the S&S v3 large drum and small instrument packs.
 It includes 66 one-shots across 24 roles and three root zones per flute or piano.
@@ -131,7 +131,7 @@ deployed verification.
 
 ### Render-clock transport
 
-Use Grimoire `a80f21b` for the worklet and WASM together. The sampler-enabled
+Use Grimoire `710472b` for the worklet and WASM together. The sampler-enabled
 build waits for each clip to be ready and launches all voices on one future
 128-frame AudioWorklet boundary. Rust places each onset and release at its
 offset within the block. The 50 ms UI poll can stop without starving playback.
@@ -149,6 +149,7 @@ Run in an isolated Chrome profile with no live account against the staged build.
 ```sh
 export WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:18767/studio/
 node_modules/.bin/playwright test -c playwright.web.config.ts transport-stall transport-controls
+WEB_STUDIO_STRESS=1 node_modules/.bin/playwright test -c playwright.web.config.ts transport-stall --grep stress --repeat-each=3
 WEB_STUDIO_LONG_STALL=1 node_modules/.bin/playwright test -c playwright.web.config.ts transport-stall --fully-parallel --workers=2 --grep '4/4'
 ```
 
@@ -157,8 +158,19 @@ A synthetic one-frame WAV provides the drum impulse. A second processor
 detects Cantrips attacks. The test compares the launch frame and every onset
 against independently rounded absolute positions at 123 BPM. It blocks the
 main thread for 250 ms and one second, verifies that the audio frame counter
-advanced during each stall and checks for stray triggers after stop. The
-3/4 and 7/8 cases also capture the metronome. The long run checks ten minutes
+advanced during each stall and checks for stray triggers after stop. It also
+compares elapsed audio frames to monotonic wall time over ten beats or more.
+A run fails if the two differ by over 1%, even if every event lands at its
+requested frame. This catches heavy workloads that make the entire audio
+clock fall behind.
+
+The optional stress cases use one drum impulse and 16-note chords on each
+remaining track, at 48 kHz with 16 tracks and 96 kHz with 64 tracks. Run them
+on a dedicated, idle machine to compare builds. For the offline DSP portion,
+run `node transport-bench.mjs --dense` in Grimoire's sampler crate after a
+release WASM build.
+
+The 3/4 and 7/8 cases also capture the metronome. The long run checks ten minutes
 at each rate in 4/4. The controls test covers a trailing silent bar, mute,
 tempo change, seek, pause, resume and restart. These tests measure the browser's
 rendered samples. They do not measure physical output latency or audio-device
