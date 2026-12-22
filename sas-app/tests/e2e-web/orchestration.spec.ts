@@ -23,7 +23,7 @@ test('orchestration: a scene and a tempo set through the page API are shown, una
       expect(await page.evaluate(bpm => (window as unknown as Web).electronAPI.projectBinding.saveTempo(bpm), bpm))
         .toMatchObject({ success: true });
     },
-    shows: web.reload,
+    shows: async () => {},
     announces: false,
     newSceneBecomesActive: true,
   });

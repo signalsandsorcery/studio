@@ -2,6 +2,7 @@ import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models'
 import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
 import { browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
+import { BrowserChangeEvents } from './browserChangeEvents';
 import { drumFiles } from './browserGrimoireSampler';
 import {
   getWebSynthPresetById,
@@ -267,6 +268,7 @@ function createBrowserDeck(
   session: BrowserProjectSession,
   setTempo: (bpm: number) => Promise<{ success: boolean }>,
   beforePlay: () => void,
+  sceneEdited: () => void,
 ) {
   const audio = getBrowserAudioEngine();
   const read = () => loadBrowserProjectState(session.id());
@@ -365,6 +367,7 @@ function createBrowserDeck(
         const saved = await session.write(() => persistSceneBars(session.id(), sid, bars))
           .catch(error => ({ success: false, error: toErrorMessage(error) }));
         if (!saved.success) return saved;
+        sceneEdited();
       }
       const committed = read().scenes[sid]?.bars;
       if (!committed) return { success: false, error: 'Missing scene' };
@@ -754,6 +757,21 @@ const pluginEdits = new Set([
   'setTrackInstrumentSampler', 'save', 'delete', 'setSceneData', 'deleteSceneData', 'settings.set',
 ]);
 
+/** Plug-in host edits after which a panel must list its tracks again: the track list, or what a row shows. */
+const trackListEdits = new Set([
+  'addTrack', 'createTrack', 'duplicateTrack', 'removeTrack', 'deleteTrack', 'updateTrack', 'setTrackMix',
+  'setTrackName', 'setTrackRole', 'setTrackVolume', 'setTrackPan', 'shufflePreset', 'setTrackDrumKit',
+  'setTrackInstrumentSampler', 'clearMidi',
+]);
+
+/** False for a refusal (`false`, `{ success: false }`, `{ ok: false }`): a refused edit changed nothing and sends nothing. */
+function succeeded(result: unknown): boolean {
+  if (result === false) return false;
+  if (typeof result !== 'object' || result === null) return true;
+  const answer = result as { success?: unknown; ok?: unknown };
+  return answer.success !== false && answer.ok !== false;
+}
+
 /** A desktop-only tool, refused with the one Web refusal (./unsupportedOnWeb). */
 const unsupportedDesktopTool = unsupportedOnWeb('This desktop tool');
 
@@ -820,9 +838,29 @@ function createBrowserElectronAPI() {
   const currentId = session.id;
   const refuse = (error: unknown) => ({ success: false as const, error: toErrorMessage(error) });
   const commit = <T>(apply: () => T) => session.write(apply).catch(refuse);
+  // #683 3f: a call that changes the document tells the renderer on the channels Desktop's handlers use, so the
+  // page shows the edit at once whoever made it. See ./browserChangeEvents.
+  const changes = new BrowserChangeEvents();
+  /** Commits one document edit. When it succeeded: `core:document-changed` with what it touched, then `then`. */
+  const edit = <T>(scope: string, apply: () => T, then?: () => void) => commit(apply).then((result) => {
+    if (succeeded(result)) {
+      changes.documentChanged(currentId(), [scope]);
+      then?.();
+    }
+    return result;
+  });
+  /** One track's Mute and Solo as its panel row shows them (the plug-in host's `trackStateChange`). */
+  const tellTrackState = (trackId: string): void => {
+    const track = getBrowserPluginStateStore().listAllTracks().find(t => t.id === trackId);
+    if (!track) return;
+    changes.trackState(track.pluginId, trackId, {
+      id: trackId, muted: track.muted === true, solo: track.soloed === true, volume: track.volume, pan: track.pan,
+    });
+  };
   const plugins = getBrowserPluginStateStore();
   const arrangement = createBrowserArrangement(session, audioEngine);
-  const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); });
+  const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
+    () => changes.documentChanged(currentId(), ['scenes']));
   const freeze = new BrowserFreeze(session, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
     void arrangement.stop(true);
     audioEngine.stop();
@@ -936,6 +974,16 @@ function createBrowserElectronAPI() {
       return { ok: false, success: false, error: toErrorMessage(error) };
     }
   };
+  /** Undo or redo through the write gate. A step that moved changes the document and the track lists. */
+  const stepped = (direction: 'undo' | 'redo') => session.write(() => stepHistory(direction))
+    .catch(e => ({ ok: false, ...refuse(e) }))
+    .then((result) => {
+      if (succeeded(result)) {
+        changes.documentChanged(currentId(), ['history']);
+        changes.toolExecuted(`undo.${direction}`, result);
+      }
+      return result;
+    });
 
   async function selectScene(sceneId: string): Promise<boolean> {
     if (typeof sceneId !== 'string' || !sceneId.trim()) return false;
@@ -943,7 +991,8 @@ function createBrowserElectronAPI() {
     // and stop an already playing timeline only once the switch commits.
     const scene = loadBrowserProjectState(currentId());
     if (!Object.hasOwn(scene.scenes, sceneId)) return false;
-    if (scene.activeSceneId !== sceneId) arrangement.cancelPreparation();
+    const moving = scene.activeSceneId !== sceneId;
+    if (moving) arrangement.cancelPreparation();
     return session.write(() => {
       const pid = currentId();
       const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
@@ -958,11 +1007,15 @@ function createBrowserElectronAPI() {
       audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
       syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sceneId });
       return true;
+    }).then((switched) => {
+      // Selecting the scene that is already active changes nothing and sends nothing.
+      if (switched && moving) changes.documentChanged(currentId(), ['activeScene']);
+      return switched;
     }).catch(() => false);
   }
 
   function saveLocalTempo(pid: string, bpm: number) {
-    return commit(() => {
+    return edit('tempo', () => {
       if (pid !== currentId()) return superseded;
       if (!isTempoInRange(bpm)) return { success: false, error: tempoRangeMessage(bpm) };
       const before = cloneSnap(loadBrowserProjectState(pid));
@@ -1044,8 +1097,8 @@ function createBrowserElectronAPI() {
     undo: {
       canUndo: async () => hasEntry(undoStack),
       canRedo: async () => hasEntry(redoStack),
-      undo: async () => session.write(() => stepHistory('undo')).catch(e => ({ ok: false, ...refuse(e) })),
-      redo: async () => session.write(() => stepHistory('redo')).catch(e => ({ ok: false, ...refuse(e) })),
+      undo: async () => stepped('undo'),
+      redo: async () => stepped('redo'),
     },
     capabilities: {
       isWeb: true,
@@ -1456,7 +1509,7 @@ function createBrowserElectronAPI() {
             return { success: true, localOnly: true, bpm };
           });
       },
-      saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => commit(() => {
+      saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => edit('scenes', () => {
         // Canonical preload signature: saveSceneGenre(sceneId, genre).
         const isLegacy3 = maybeGenre !== undefined;
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
@@ -1479,7 +1532,7 @@ function createBrowserElectronAPI() {
           locked?: boolean;
           seed?: number;
         };
-      }) => commit(() => {
+      }) => edit('scenes', () => {
         const pid = currentId();
         const sid =
           params?.sceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
@@ -1498,7 +1551,7 @@ function createBrowserElectronAPI() {
         sceneIdOrProjectId: string,
         promptOrSceneId: string | null,
         maybePrompt?: string,
-      ) => commit(() => {
+      ) => edit('scenes', () => {
         // Canonical preload signature: saveSceneContractPrompt(sceneId, prompt).
         const isLegacy3 = maybePrompt !== undefined;
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
@@ -1516,7 +1569,7 @@ function createBrowserElectronAPI() {
         sceneIdOrProjectId: string,
         auditOrSceneId: Record<string, unknown> | string,
         maybeAudit?: Record<string, unknown>,
-      ) => commit(() => {
+      ) => edit('scenes', () => {
         // Canonical preload signature: saveSceneExtractionAudit(sceneId, audit).
         const isLegacy3 = typeof auditOrSceneId === 'string';
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
@@ -1525,7 +1578,7 @@ function createBrowserElectronAPI() {
         const audit = isLegacy3 ? maybeAudit : auditOrSceneId;
         return persistSceneExtractionAudit(pid, sid, (audit as Record<string, unknown>) ?? {});
       }),
-      createScene: async (name?: string, color?: string) => commit(() => {
+      createScene: async (name?: string, color?: string) => edit('scenes', () => {
         const pid = currentId();
         const res = persistCreateScene(pid, name, color);
         if (res.success) {
@@ -1543,7 +1596,7 @@ function createBrowserElectronAPI() {
           color: created?.color ?? color,
         };
       }),
-      deleteScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => commit(() => {
+      deleteScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => edit('scenes', () => {
         const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
         const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
@@ -1560,7 +1613,7 @@ function createBrowserElectronAPI() {
         if (!res.success) return { ...res, newActiveSceneId: null };
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
       }),
-      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string, newSceneId?: string) => commit(() => {
+      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string, newSceneId?: string) => edit('scenes', () => {
         const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
         const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
@@ -1620,7 +1673,7 @@ function createBrowserElectronAPI() {
         paramsOrProjectId: Record<string, unknown> | string,
         sceneId?: string,
         plan?: Record<string, unknown>,
-      ) => commit(() => {
+      ) => edit('tracks', () => {
         // Canonical preload signature: anchorMixApply({ targetPeakDb, anchorTrackId? }).
         if (typeof paramsOrProjectId === 'object' && paramsOrProjectId !== null) {
           const pid = currentId();
@@ -1781,6 +1834,16 @@ function createBrowserElectronAPI() {
                 audioEngine.setTrackPan(targetId, args[1]);
               }
             }
+            // #683 3f: the renderer hears of the edit as it does on Desktop.
+            if (succeeded(handled.result)) {
+              if (trackListEdits.has(method)) {
+                changes.documentChanged(currentId(), ['tracks']);
+                changes.toolExecuted(`pluginHost.${method}`, handled.result);
+              } else if (method === 'setTrackMute' || method === 'setTrackSolo') {
+                changes.documentChanged(currentId(), ['tracks']);
+                if (targetId) tellTrackState(targetId);
+              }
+            }
             return handled.result;
           }
         }
@@ -1910,6 +1973,8 @@ function createBrowserElectronAPI() {
           });
           audioEngine.syncTracks(stateStore.listAllTracks());
           window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+          changes.documentChanged(currentId(), ['notes']);
+          changes.toolExecuted('pluginHost.writeMidiClip', { trackId });
           return { success: true, trackId, noteCount: clip.notes.length, notesInserted: clip.notes.length };
         }
         if (method === 'getSamplePackRoot') return 'opfs://browser-packs';
@@ -2004,7 +2069,7 @@ function createBrowserElectronAPI() {
         if (method && /list|getAll|roots|Tracks$/i.test(method)) return [];
         return null;
       },
-      subscribe: () => noopUnsub,
+      subscribe: changes.subscribeHost,
     },
     pluginManager: (() => {
       const ORDER_KEY = `${STORE_PREFIX}browser-plugin-order`;
@@ -2193,11 +2258,14 @@ function createBrowserElectronAPI() {
       onTrackStateChanged: () => noopUnsub,
     },
     events: {
-      onDomainEvent: () => noopUnsub,
+      onDomainEvent: changes.onDomainEvent,
+    },
+    mutations: {
+      onToolExecuted: changes.onToolExecuted,
     },
     loopProject: {
       updateSceneDisplayName: async (sceneId: string, displayName: string | null) =>
-        commit(() => persistSceneName(currentId(), sceneId, displayName ?? '')),
+        edit('scenes', () => persistSceneName(currentId(), sceneId, displayName ?? '')),
     },
     masterMonitor: {
       applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),
@@ -2269,7 +2337,7 @@ function createBrowserElectronAPI() {
       onStructureViolation: () => noopUnsub,
     },
     scene: {
-      setBars: async (sceneId: string, bars: number) => commit(() => {
+      setBars: async (sceneId: string, bars: number) => edit('scenes', () => {
         const pid = currentId();
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneBars(pid, sceneId, bars);
@@ -2278,7 +2346,7 @@ function createBrowserElectronAPI() {
         }
         return res;
       }),
-      setTimeSignature: async (sceneId: string, timeSignature: string) => commit(() => {
+      setTimeSignature: async (sceneId: string, timeSignature: string) => edit('scenes', () => {
         const pid = currentId();
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneTimeSignature(pid, sceneId, timeSignature);
@@ -2312,17 +2380,17 @@ function createBrowserElectronAPI() {
       setMute: async (
         arg1: string | { trackId: string; muted: boolean },
         muted?: boolean,
-      ) => commit(() => {
+      ) => edit('tracks', () => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
         const val = typeof arg1 === 'string' ? muted : arg1.muted;
         if (typeof val !== 'boolean') return { success: false, error: 'Invalid muted value' };
         if (!plugins.updateTrackById(trackId, { muted: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackMute(trackId, val);
-      }),
+      }, () => tellTrackState(typeof arg1 === 'string' ? arg1 : arg1.trackId)),
       setPan: async (
         arg1: string | { trackId: string; pan: number },
         pan?: number,
-      ) => commit(() => {
+      ) => edit('tracks', () => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
         const val = typeof arg1 === 'string' ? pan : arg1.pan;
         if (typeof val !== 'number' || !Number.isFinite(val)) return { success: false, error: 'Invalid pan value' };
@@ -2332,17 +2400,17 @@ function createBrowserElectronAPI() {
       setSolo: async (
         arg1: string | { trackId: string; solo: boolean },
         solo?: boolean,
-      ) => commit(() => {
+      ) => edit('tracks', () => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
         const val = typeof arg1 === 'string' ? solo : arg1.solo;
         if (typeof val !== 'boolean') return { success: false, error: 'Invalid solo value' };
         if (!plugins.updateTrackById(trackId, { soloed: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackSolo(trackId, val);
-      }),
+      }, () => tellTrackState(typeof arg1 === 'string' ? arg1 : arg1.trackId)),
       setVolume: async (
         arg1: string | { trackId: string; volume: number },
         volume?: number,
-      ) => commit(() => {
+      ) => edit('tracks', () => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
         const val = typeof arg1 === 'string' ? volume : arg1.volume;
         if (typeof val !== 'number' || !Number.isFinite(val)) return { success: false, error: 'Invalid volume value' };

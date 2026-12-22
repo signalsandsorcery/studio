@@ -20,6 +20,6 @@ test('transport-tools: tempo through the page API, Play and Stop through the but
     play: () => playButton.click(),
     stop: async () => { if (await playButton.getAttribute('title') === 'Stop') await playButton.click(); },
     playing: () => page.evaluate(async () => (await (window as unknown as Web).electronAPI.deck.getPhase()).playing),
-    shows: web.reload,
+    shows: async () => {},
   });
 });

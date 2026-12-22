@@ -9,6 +9,6 @@ test('track-tools: tracks made, muted, soloed and deleted through the page API a
     mute: async (id, on) => { await web.plugin('setTrackMute', [id, on]); },
     solo: async (id, on) => { await web.plugin('setTrackSolo', [id, on]); },
     remove: async id => { await web.plugin('deleteTrack', [id]); },
-    shows: web.reload,
+    shows: async () => {},
   });
 });

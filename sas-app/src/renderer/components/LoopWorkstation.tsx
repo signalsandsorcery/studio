@@ -1915,8 +1915,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           // Detect project switch: if project ID changed, use the new project's tempo
           // If same project, preserve tempo from React state (to avoid losing user edits)
           const isProjectSwitch = freshOpening || (prev?.id && projectCopy.id && prev.id !== projectCopy.id);
-          // A core project's document holds the tempo, so an agent's change, Undo and Redo reach the display.
-          const preservedTempo = isProjectSwitch || isCoreProjectId(projectCopy.id) ? projectCopy.tempo : (prev?.tempo ?? projectCopy.tempo);
+          // A core project's document holds the tempo, and so does a Web project's, so an agent's change, a change
+          // through the page API, Undo and Redo reach the display.
+          const documentHoldsTempo = isCoreProjectId(projectCopy.id) || isBrowserShimActive(window.electronAPI);
+          const preservedTempo = isProjectSwitch || documentHoldsTempo ? projectCopy.tempo : (prev?.tempo ?? projectCopy.tempo);
 
           // Preserve genre and contractPrompt from scenes if set in React state
           const scenesWithPreservedGenre = projectCopy.scenes?.map(scene => {
