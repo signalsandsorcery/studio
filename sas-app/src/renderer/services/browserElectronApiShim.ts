@@ -15,6 +15,7 @@ import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireCont
 import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
+import { openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
@@ -1071,19 +1072,8 @@ function createBrowserElectronAPI() {
           win.__SAS_CLERK_OPEN_SIGN_IN__();
           return { success: false, pending: true, code: 'AUTH_PENDING' };
         }
-        const returnUrl = encodeURIComponent(window.location.href);
-        const popup = window.open(
-          `${getGatewayBase()}/sign-in?redirect_url=${returnUrl}`,
-          '_blank',
-          'noopener,noreferrer',
-        );
-        if (!popup) {
-          return {
-            success: false,
-            error: 'Sign-in unavailable offline or popup blocked. Please check your connection and try again.',
-          };
-        }
-        return { success: false, pending: true };
+        // Clerk's dialog could not be set up in this tab: the gateway's sign-in page, in a new tab.
+        return openSignInTab(getGatewayBase());
       },
       clerkCancelLogin: async () => ({ success: true }),
       clerkLogout: async () => {

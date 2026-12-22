@@ -52,3 +52,38 @@ test('Web Clerk can be dismissed and retried, then opens projects even when a si
   await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
   await expect(page).toHaveURL(/#\/workstation$/);
 });
+
+// With "noopener" a real browser's window.open returns null even when the tab opens, so the
+// page must not call that "popup blocked". This is the fallback for a tab where Clerk's
+// in-page dialog cannot load (here: its config is missing).
+test('Web sign-in falls back to a new tab without claiming the pop-up was blocked @web', async ({ webContext, webLabUrl }) => {
+  const origin = new URL(webLabUrl).origin;
+  await webContext.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname === '/sign-in') {
+      return route.fulfill({ contentType: 'text/html', body: '<title>Sign in</title><h1>Gateway sign-in</h1>' });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  const page = await webContext.newPage();
+  await page.goto(webLabUrl + '#/workstation');
+  const signIn = page.getByTestId('signup-gate-primary');
+  await expect(signIn).toBeVisible({ timeout: 8000 });
+
+  const opened = webContext.waitForEvent('page');
+  await signIn.click();
+  const tab = await opened;
+  await tab.waitForLoadState('domcontentloaded');
+  const address = new URL(tab.url());
+  expect(address.origin + address.pathname).toBe(origin + '/sign-in');
+  expect(address.searchParams.get('redirect_url')).toBe(page.url());
+  // "noopener": the new tab has no way back to Studio's window.
+  expect(await tab.evaluate(() => window.opener)).toBeNull();
+
+  await expect(page.getByText('Sign-in opens in a new tab')).toBeVisible();
+  await expect(page.getByTestId('signup-gate-login-error')).toHaveCount(0);
+  await expect(page.getByText('Waiting for browser login...')).toHaveCount(0);
+  await expect(signIn).toBeVisible();
+});

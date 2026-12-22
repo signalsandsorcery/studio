@@ -85,14 +85,19 @@ describe('Browser mode Sign-In -> redirect -> token -> Logout -> Sign-In loop', 
     expect(openSignInMock).toHaveBeenCalledTimes(2);
   });
 
-  it('wires initBrowserClerk retry and offline/popup-blocked error copy in browserElectronApiShim.ts', () => {
+  it('wires the initBrowserClerk retry and the new-tab fallback in browserElectronApiShim.ts', () => {
     const shimSrc = fs.readFileSync(
       path.resolve(__dirname, '../browserElectronApiShim.ts'),
       'utf8',
     );
-    expect(shimSrc).toContain('await initBrowserClerk();');
-    expect(shimSrc).toContain(
-      'Sign-in unavailable offline or popup blocked. Please check your connection and try again.',
-    );
+    const start = shimSrc.indexOf('clerkLogin: async () => {');
+    const login = shimSrc.slice(start, shimSrc.indexOf('clerkCancelLogin:', start));
+    expect(start).toBeGreaterThan(-1);
+    expect(login).toContain('await initBrowserClerk();');
+    expect(login).toContain('return openSignInTab(getGatewayBase());');
+    // The fallback lives in browserSignInTab.ts. Sign-in must not open a window here and judge
+    // the answer: with "noopener" window.open returns null even when the tab opened.
+    expect(login).not.toContain('window.open');
+    expect(login).not.toContain('popup blocked');
   });
 });
