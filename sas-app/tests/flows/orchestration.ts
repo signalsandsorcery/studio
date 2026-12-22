@@ -1,13 +1,11 @@
 import { expect, type Page } from '@playwright/test';
-import { project } from './studio-page';
+import { loadedOnce, project } from './studio-page';
 
 /** How one host adds a scene, makes one active and sets the tempo from outside the page's own controls. */
 export interface SceneHost {
   createScene(name: string): Promise<string>;
   activate(id: string): Promise<void>;
   setTempo(bpm: number): Promise<void>;
-  /** Bring the page up to date with the edit: nothing on Desktop, a reload on Web. */
-  shows(): Promise<void>;
   /**
    * Put a generator that answers `reply` in place of the contract generator (the one step that needs an account), at
    * the host's own seam. Returns a reader of the scene ids it has been asked about since.
@@ -25,13 +23,13 @@ const toast = (page: Page, title: string) => page.locator('h4', { hasText: new R
 
 /** Start from a new project with one scene. */
 export async function exerciseOrchestration(page: Page, host: SceneHost) {
+  const shownWithoutReload = await loadedOnce(page);
   const first = (await project(page)).active_scene_id;
   await expect(scenes(page)).toHaveCount(1);
   expect(await activeOnScreen(page)).toBe(first);
 
   // A scene made from outside is listed.
   const verse = await host.createScene('Verse');
-  await host.shows();
   await expect(scenes(page), 'the new scene is listed').toHaveCount(2);
   await expect(scene(page, verse)).toContainText('4 bars');
   await expect(scene(page, verse)).not.toContainText('undefined');
@@ -49,16 +47,15 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
   // Making a scene active moves the document and the page together: to the new scene, back, and to it again.
   for (const [id, name] of [[verse, 'the new scene'], [first, 'the first scene'], [verse, 'the new scene again']]) {
     await host.activate(id);
-    await host.shows();
     await expect.poll(() => activeOnScreen(page), `the page follows to ${name}`).toBe(id);
     expect((await project(page)).active_scene_id, `the document follows to ${name}`).toBe(id);
   }
 
   // A tempo set from outside is announced once, with the value.
   await host.setTempo(128);
-  await host.shows();
   await expect(page.getByTestId('bpm-display').first()).toHaveAttribute('data-bpm', '128');
   if (host.announces) await expect(toast(page, 'Tempo').locator('xpath=following-sibling::p')).toHaveText('128 BPM');
+  await shownWithoutReload();
 
   // The musician's own Add Scene with the deck stopped: the scene is listed, never announced, and it becomes the
   // active one, with the Contract section open on it (its input describes the active scene).

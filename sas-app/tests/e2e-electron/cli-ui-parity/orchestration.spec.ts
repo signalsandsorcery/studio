@@ -18,8 +18,6 @@ test.describe('CLI ↔ UI parity · UIOrchestrator', () => {
       createScene: async name => String(done(await cli.execute('scene_create', { name })).changes?.sceneId),
       activate: async sceneId => { done(await cli.execute('scene_activate', { sceneId })); },
       setTempo: async bpm => { done(await cli.execute('dsl_set_tempo', { bpm })); },
-      // The agent's events reach the page by themselves.
-      shows: async () => {},
       // The seam is the main process's handler for the page's generate call.
       stubContractGenerator: async reply => {
         await electronApp.evaluate(({ ipcMain }, reply) => {

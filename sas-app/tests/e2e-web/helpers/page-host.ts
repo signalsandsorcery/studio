@@ -8,7 +8,7 @@ type Web = Studio & { electronAPI: {
 
 /**
  * The Web side of the flows shared with Desktop's agent specs. Web has no tool door (tools.execute refuses), so a
- * flow's edits go through the page's own API, and the page shows an edit made that way after a reload.
+ * flow's edits go through the page's own API. The page shows an edit made that way at once, as on Desktop.
  */
 export async function openNewProject(page: Page, name: string) {
   // The guest sign-up prompt would cover the controls after a reload.
@@ -22,7 +22,6 @@ export async function openNewProject(page: Page, name: string) {
     .saveSceneContractPrompt(scene, 'warm lofi'), scene)).toMatchObject({ success: true });
   await reload();
   return {
-    reload,
     /** One call of the synth panel's host API, in the active scene. */
     plugin: <T>(method: string, args: unknown[]) => page.evaluate(({ plugin, method, args }) =>
       (window as unknown as Web).electronAPI.pluginHost.invoke(plugin, method, args) as Promise<T>, { plugin: SYNTH, method, args }),

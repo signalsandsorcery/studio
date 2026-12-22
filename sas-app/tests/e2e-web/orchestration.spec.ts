@@ -23,7 +23,6 @@ test('orchestration: a scene and a tempo set through the page API are shown, una
       expect(await page.evaluate(bpm => (window as unknown as Web).electronAPI.projectBinding.saveTempo(bpm), bpm))
         .toMatchObject({ success: true });
     },
-    shows: async () => {},
     // The seam is the page API's generate call.
     stubContractGenerator: async reply => {
       await page.evaluate(reply => {

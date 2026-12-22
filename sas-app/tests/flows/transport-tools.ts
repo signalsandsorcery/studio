@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { project } from './studio-page';
+import { loadedOnce, project } from './studio-page';
 
 /** How one host sets the tempo and starts and stops playback of the active scene. */
 export interface TransportHost {
@@ -10,8 +10,6 @@ export interface TransportHost {
   stop(): Promise<void>;
   /** What the engine itself says, not the page. */
   playing(): Promise<boolean>;
-  /** Bring the page up to date with an edit: nothing on Desktop, a reload on Web. */
-  shows(): Promise<void>;
 }
 
 /** Start from a new project with one empty scene at 120 BPM. */
@@ -19,17 +17,16 @@ export async function exerciseTransportTools(page: Page, host: TransportHost) {
   const tempo = page.getByTestId('bpm-display').first();
   const playButton = page.getByTestId('deck-play-button').first();
   const activeScene = page.locator('[data-testid$="-scene"][data-active="true"]').first();
+  const shownWithoutReload = await loadedOnce(page);
   await expect(tempo, 'a new project').toHaveAttribute('data-bpm', '120');
 
   for (const bpm of [123, 96]) {
     await host.setTempo(bpm);
-    await host.shows();
     await expect(tempo, `the display follows the tempo to ${bpm}`).toHaveAttribute('data-bpm', String(bpm));
     expect((await project(page)).tempo, `the document's tempo is ${bpm}`).toBe(bpm);
   }
 
   await host.addTrack('Lead');
-  await host.shows();
   await expect(playButton, 'stopped before Play').toHaveAttribute('title', 'Play');
   expect(await host.playing(), 'the engine is stopped before Play').toBe(false);
   await host.play();
@@ -44,6 +41,7 @@ export async function exerciseTransportTools(page: Page, host: TransportHost) {
   // Stop is safe to repeat.
   await host.stop();
   await expect(playButton, 'still stopped').toHaveAttribute('title', 'Play');
+  await shownWithoutReload();
 }
 
 /**
@@ -55,7 +53,6 @@ export async function exerciseAddSceneWhilePlaying(page: Page, host: TransportHo
   const activeScene = page.locator('[data-testid$="-scene"][data-active="true"]').first();
   const contract = page.getByTestId('accordion-header-chords').first();
   await host.addTrack('Lead');
-  await host.shows();
   const first = (await project(page)).active_scene_id;
   const header = page.getByTestId('accordion-header-scenes').first();
   if (await header.getAttribute('aria-expanded') === 'false') await header.click();
