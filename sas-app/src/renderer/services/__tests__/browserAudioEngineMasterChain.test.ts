@@ -1,7 +1,7 @@
 // #682: the whole Web master chain, voice bus to destination, carries the frozen mixer vectors with no limiter
-// (Mac A's ruling 2026-12-22; Core has no master limiter). Expected values: sas-app-mgmt
-// docs/handoff-scripts/682-mixerref-5e91d3/vectors.json, 12_vectors (StereoPannerNode on a stereo signal) and
-// 05_master (two unity tracks sum to 2.0, +6.02 dB, and pass the master unchanged but for its gain).
+// (Core has no master limiter). Expected values: the frozen mixer vectors, set 12 (StereoPannerNode on a stereo
+// signal) and set 05 (two unity tracks sum to 2.0, +6.02 dB, and pass the master unchanged but for its gain). The
+// values are written out in the cases below.
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
 import { BrowserAudioEngine } from '../browserAudioEngine';
 
