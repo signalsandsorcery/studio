@@ -132,8 +132,6 @@ export const DRUM_PACK: PackConfig = {
   description: '24 roles — kicks, snares, hats, 808s, toms, cymbals, percussion & FX one-shots',
   variants: {
     large: DRUM_PACK_V3_LARGE,
-    // small: a curated subset, not built yet — URL scaffolded for a later pass.
-    small: { downloadUrl: `${PACK_BASE_URL}/sas-drum-pack-v3-small.zip`, sizeBytes: 0 },
   },
 };
 

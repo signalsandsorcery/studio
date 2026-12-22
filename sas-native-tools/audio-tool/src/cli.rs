@@ -46,7 +46,7 @@
 //!   `pitch-shift --semitones`, `filter --type lowpass|highpass --cutoff-hz`, `gain --db`,
 //!   `limit` -> a float32 WAV and stdout `{"type":<op>,"success":true,"output"}` (the app reads
 //!   only the exit code). See [`crate::process`] for the DSP, ranges and defaults. `compress` is
-//!   not implemented yet (`UNKNOWN_COMMAND`).
+//!   not a command of this tool (`UNKNOWN_COMMAND`): the app compresses with its bundled ffmpeg.
 //!
 //! Each success is one JSON line on stdout with exit code 0. Every failure is one JSON line
 //! `{"type":"error","code","message","severity"}` on stderr with exit code 1; the app parses the

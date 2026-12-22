@@ -1753,15 +1753,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
   }, [isDeviceDropdownOpen]);
 
-  // Temporarily always show Loop Workstation to test persistence
-  // TODO: Re-enable feature flag once persistence is working
-  // const isEnabled = process.env.VITE_ENABLE_LOOP_WORKSTATION === 'true' ||
-  //                   process.env.ENABLE_LOOP_WORKSTATION === 'true';
-  // if (!isEnabled) {
-  //   console.log('[LoopWorkstation] Feature flag not enabled, skipping render');
-  //   return null;
-  // }
-
   // Listen for scanner events to reload when project changes
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
