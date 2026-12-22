@@ -214,22 +214,33 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
     expect(await app.read()).toEqual({ ...a, tracks: [track] });
   },
 
-  'track undo restores the clip in place without rolling back a later sibling edit': async page => {
+  // Undo is linear, as in any DAW and as Desktop has it (D-1013): each edit is one step, newest first. Web used
+  // to record only the delete, so one Undo brought the track back and left a later note write standing.
+  'undo steps back one edit at a time: the later note write, then the deleted track returns in place with its notes': async page => {
     const app = await workstation(page);
     const a = await app.create('Overdub');
     const first = await app.add('First');
     const second = await app.add('Second');
     const notes = [{ pitch: 36, startBeat: 0.75, durationBeats: 0.125, velocity: 104 }];
+    const later = [{ ...notes[0], pitch: 42 }];
     await app.write(first.id, notes);
     await app.remove(first.id);
-    await app.write(second.id, [{ ...notes[0], pitch: 42 }]);
+    await app.write(second.id, later);
+    // Newest first: the note write on the sibling track.
+    expect(await app.step('undo')).toBe(true);
+    expect(await app.read()).toEqual({ ...a, tracks: [second] });
+    expect(await app.notes(second.id)).toEqual([]);
+    // Then the delete: the track is back where it was, with its notes.
     expect(await app.step('undo')).toBe(true);
     expect(await app.read()).toEqual({ ...a, tracks: [first, second] });
     expect(await app.notes(first.id)).toEqual(notes);
-    expect(await app.notes(second.id)).toEqual([{ ...notes[0], pitch: 42 }]);
+    expect(await app.notes(second.id)).toEqual([]);
+    // Redo replays the two edits in the order they were made.
     expect(await app.step('redo')).toBe(true);
-    expect(await app.notes(first.id)).toEqual([]);
-    expect(await app.notes(second.id)).toEqual([{ ...notes[0], pitch: 42 }]);
+    expect(await app.read()).toEqual({ ...a, tracks: [second] });
+    expect(await app.step('redo')).toBe(true);
+    expect(await app.read()).toEqual({ ...a, tracks: [second] });
+    expect(await app.notes(second.id)).toEqual(later);
   },
 
   'reopen immediately announces the saved second scene and reads its own notes': async page => {
