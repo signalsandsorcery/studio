@@ -1,0 +1,37 @@
+# Studio authoring tests
+
+Use a fresh test profile and synthetic projects. Run from `sas-app` against a local Studio build with a guest configuration and no account credentials. The workflow uses the default Web build. To reproduce production audio behavior stage the sampler-enabled build described in [the Web test guide](../e2e-web/WEB_VS_ELECTRON.md) and set `WEB_STUDIO_SAMPLER=1`.
+
+## Two test runs
+
+The regression run covers behavior we can already rely on. The strict run enables every authoring case, including unfinished Web features. A missing capability, empty reply or wrong readback fails that run. Keep the assertion when moving a passing case into the regression run.
+
+```sh
+export WEB_LAB_URL=http://127.0.0.1:12865/studio/
+unset WEB_LAB_CLERK_TEST_TOKEN SAS_E2E_EMAIL SAS_E2E_PASSWORD PLAYWRIGHT_CHANNEL
+node_modules/.bin/playwright test -c playwright.web.config.ts --reporter=list \
+  project-files edit-history-flow arranger-flow stem-freeze
+STUDIO_PARITY=1 node_modules/.bin/playwright test -c playwright.web.config.ts --browser=all --reporter=list \
+  project-files edit-history-flow arranger-flow stem-freeze
+```
+
+The second command requires Playwright Chromium, Firefox and WebKit. For one local Chrome run use `PLAYWRIGHT_CHANNEL=chrome STUDIO_PARITY=1` and omit `--browser=all`. In the **Web Studio E2E** workflow choose **authoring_parity** for the manual cross-browser run. The normal build runs the regression subset in Chromium. A mobile viewport measures layout and interaction only.
+
+## Where to put behavior
+
+| Flow | Observable result | Shared ownership and host responsibilities |
+|---|---|---|
+| [Project files](../e2e-web/project-files.spec.ts) | Save As updates Current Project, assigns a distinct identity and preserves the original. Cancel and malformed imports preserve existing notes. A clean context must recover the exact melody. | Bind display name, project ID, scene, tracks, notes and revision together. The host chooses its storage and picker. Desktop writes a Core package. Browser Save As currently also downloads a portable ZIP. Verify both manifest and project with an independent reader. |
+| [Edit history](../e2e-web/edit-history-flow.spec.ts) | A deleted track undoes before an earlier bar edit. A new edit clears redo. A → B → A restores the right notes even when both projects contain scene-1. | Use a document-scoped history for musical edits. Reject replies for a superseded document. Avoid separate track and undo stores with different notions of project identity. |
+| [Freeze](../e2e-web/stem-freeze.spec.ts) | Two parts enter on different beats. Require track-level freeze state, independent decoded WAVs, frame onset, repeat skipping, unfreeze and stable audio after reopening. | Use the shared Rust render path with the same event plan, presets and sample revisions as live playback. The host stores bytes and resolves opaque artifact handles. The Web reader currently supports origin-local OPFS and blob URLs. |
+| [Arranger](../e2e-web/arranger-flow.spec.ts) | A seeded two-scene timeline renders in order. Label and length edits undo together, survive reopen and produce track levels during transport. | Keep the existing arrangement contract and operation semantics. Reuse the Core render clock for playhead and audio. Normalize JSON-RPC replies and events at the host boundary. Keep focus, row layout and chooser actions in the renderer. |
+
+A project copy is distinct from in-place rename. A scene flag plus audible live MIDI is insufficient evidence for a frozen stem. Time advancing without the selected track producing audio is insufficient evidence for Arranger playback. Record the first failing operation in each scenario. Unreached downstream assertions remain unverified.
+
+## Desktop and device coverage
+
+[Desktop authoring](../e2e-electron/authoring-flow.spec.ts) uses the existing native fixture. It shares the project menu, Arranger and missing-scene assertions with the browser. It covers a Core Save As using the actual IPC handler with only the native picker substituted. Native freeze rendering and playback require a separately qualified synthetic instrument fixture. No desktop results can be inferred from the browser shim.
+
+Only use a disposable dedicated CI host with an isolated HOME, blank app data, a compatible test build, no user plugins or running application, dummy audio, scan suppression and dedicated test ports. The stock fixture resets its test data folder. The native file checks the additional opt-in environment before setup. To check registration without launching Electron use `node_modules/.bin/playwright test -c playwright.electron.config.ts authoring-flow --list`.
+
+On macOS, Windows and Linux record the browser engine or Electron version, component revisions, sample rate and artifact identity. For mobile, verify supported flows on actual WebViews and validate exported notes and markers through each native reader. Track native iOS and Android separately from browser engines and viewport tests.

@@ -2,6 +2,8 @@
 
 Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript logic on both **Web Studio** (`https://signalsandsorceryapi.com/studio/`) and **Electron Desktop**. This document lists the intentional platform differences and how the Playwright test suite splits into a **common base suite** plus **platform-specific additions**.
 
+[Authoring regression and strict parity runs](../flows/README.md) cover project files, edit history, stem freeze and Arranger behavior. The guide separates shared assertions from Web and native execution requirements.
+
 ## Intentional Platform Differences
 
 | Area | Electron Desktop | Web Studio (Browser) |

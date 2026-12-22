@@ -1,0 +1,194 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+
+type Track = { id: string; name: string };
+type Note = { pitch: number; startBeat: number; durationBeats: number; velocity: number };
+type Edit = Promise<{ success: boolean }>;
+type Project = {
+  id: string;
+  tempo: number;
+  active_scene_id: string;
+  scenes: { id: string; length_bars: number }[];
+};
+
+// Read the same project DTO as Electron's core adapter. engineState.getState()
+// has different shapes on the two hosts and Web's tracks array is always empty.
+async function workstation(page: Page) {
+  const host = await page.evaluateHandle(() => (window as unknown as { electronAPI: {
+    binding: {
+      newProject(options: { name: string }): Promise<{ success: boolean; projectId: string }>;
+      openProject(id: string): Edit;
+    };
+    projectBinding: {
+      getCurrentProject(): Promise<{ success: boolean; project: Project }>;
+      saveTempo(bpm: number): Edit;
+    };
+    pluginHost: { invoke<T>(plugin: string, method: string, args: unknown[]): Promise<T> };
+    scene: { setBars(id: string, bars: 2 | 4 | 8 | 16): Edit };
+    undo: {
+      canUndo(): Promise<boolean>;
+      canRedo(): Promise<boolean>;
+      undo(): Promise<{ ok: boolean }>;
+      redo(): Promise<{ ok: boolean }>;
+    };
+  } }).electronAPI);
+  const plugin = '@signalsandsorcery/drum-generator';
+  const read = () => host.evaluate(async (api, plugin) => {
+    const { success, project } = await api.projectBinding.getCurrentProject();
+    if (!success) throw Error('Expected a bound project');
+    const scene = project.scenes.find(s => s.id === project.active_scene_id);
+    if (!scene) throw Error('Active scene missing');
+    const tracks = await api.pluginHost.invoke<Track[]>(plugin, 'getPluginTracks', []);
+    return {
+      id: project.id, scene: scene.id, bars: scene.length_bars, bpm: project.tempo,
+      tracks: tracks.map(({ id, name }) => ({ id, name })),
+    };
+  }, plugin);
+  return {
+    read,
+    async create(name: string) {
+      const created = await host.evaluate((api, name) => api.binding.newProject({ name }), name);
+      expect(created.success).toBe(true);
+      expect(created.projectId).toBeTruthy();
+      const state = await read();
+      expect(state).toMatchObject({ id: created.projectId, bars: 4, tracks: [] });
+      return state;
+    },
+    async open(id: string) {
+      expect(await host.evaluate((api, id) => api.binding.openProject(id), id)).toMatchObject({ success: true });
+    },
+    async add(name: string) {
+      const track = await host.evaluate((api, { plugin, name }) =>
+        api.pluginHost.invoke<Track>(plugin, 'createTrack', [{ name, role: 'kick' }]), { plugin, name });
+      expect(track.id).toBeTruthy();
+      return { id: track.id, name };
+    },
+    rename: (id: string, name: string) => host.evaluate((api, { plugin, id, name }) =>
+      api.pluginHost.invoke(plugin, 'setTrackName', [id, name]), { plugin, id, name }),
+    remove: (id: string) => host.evaluate((api, { plugin, id }) =>
+      api.pluginHost.invoke(plugin, 'deleteTrack', [id]), { plugin, id }),
+    write: (id: string, notes: Note[]) => host.evaluate((api, { plugin, id, notes }) =>
+      api.pluginHost.invoke(plugin, 'writeMidiClip', [id, { notes }]), { plugin, id, notes }),
+    notes: (id: string) => host.evaluate(async (api, { plugin, id }) => {
+      // Electron groups notes by clip. Web returns the scene's track notes directly.
+      type Midi = { clips: { notes: Note[] }[] } | { notes: Note[] };
+      const midi = await api.pluginHost.invoke<Midi>(plugin, 'readMidiNotes', [id]);
+      const notes = 'clips' in midi ? midi.clips.flatMap(clip => clip.notes) : midi.notes;
+      return notes.map(({ pitch, startBeat, durationBeats, velocity }) => ({ pitch, startBeat, durationBeats, velocity }));
+    }, { plugin, id }),
+    async bars(id: string, bars: 2 | 4 | 8 | 16) {
+      expect(await host.evaluate((api, args) => api.scene.setBars(args.id, args.bars), { id, bars }))
+        .toMatchObject({ success: true });
+    },
+    async tempo(bpm: number) {
+      expect(await host.evaluate((api, bpm) => api.projectBinding.saveTempo(bpm), bpm)).toMatchObject({ success: true });
+    },
+    history: () => host.evaluate(async api => ({
+      undo: await api.undo.canUndo(), redo: await api.undo.canRedo(),
+    })),
+    step: (action: 'undo' | 'redo') => host.evaluate(async (api, action) => (await api.undo[action]()).ok, action),
+  };
+}
+
+test('scene edits undo and branch without losing renamed tracks, then start a clean project @web', async ({ page }) => {
+  const app = await workstation(page);
+  const a = await app.create('Verse');
+  const kick = await app.add('Kick');
+  expect(await app.read()).toEqual({ ...a, tracks: [kick] });
+  await app.rename(kick.id, 'Low kick');
+  const renamed = { ...a, tracks: [{ id: kick.id, name: 'Low kick' }] };
+  expect(await app.read()).toEqual(renamed);
+
+  await app.bars(a.scene, 8);
+  const extended = { ...renamed, bars: 8 };
+  expect(await app.read()).toEqual(extended);
+  await app.tempo(137);
+  expect(await app.read()).toEqual({ ...extended, bpm: 137 });
+  expect(await app.step('undo')).toBe(true);
+  expect(await app.read()).toEqual(extended);
+  expect(await app.step('undo')).toBe(true);
+  expect(await app.read()).toEqual(renamed);
+  expect(await app.step('redo')).toBe(true);
+  expect(await app.read()).toEqual(extended);
+  expect(await app.history()).toEqual({ undo: true, redo: true });
+  await app.bars(a.scene, 2);
+  expect(await app.history()).toEqual({ undo: true, redo: false });
+  expect(await app.step('redo')).toBe(false);
+  expect(await app.read()).toEqual({ ...renamed, bars: 2 });
+
+  const b = await app.create('Bridge');
+  expect(b.id).not.toBe(a.id);
+  const snare = await app.add('Snare');
+  await app.bars(b.scene, 16);
+  expect(await app.read()).toEqual({ ...b, tracks: [snare], bars: 16 });
+  expect(await app.step('undo')).toBe(true);
+  expect(await app.read()).toEqual({ ...b, tracks: [snare] });
+});
+
+test.describe('Electron edit history parity', () => {
+  test.skip(process.env.STUDIO_PARITY !== '1', 'Web lacks track history and project-scoped undo stacks');
+
+  test('reopening a project restores its own scene, track and MIDI clip @web', async ({ page }) => {
+    const app = await workstation(page);
+    const a = await app.create('First rhythm');
+    await app.bars(a.scene, 8);
+    const kick = await app.add('Low kick');
+    const first = [{ pitch: 36, startBeat: 0, durationBeats: 0.25, velocity: 105 }];
+    await app.write(kick.id, first);
+    const source = { ...a, bars: 8, tracks: [kick] };
+    expect(await app.read()).toEqual(source);
+    expect(await app.notes(kick.id)).toEqual(first);
+
+    const b = await app.create('Second rhythm');
+    expect(b.id).not.toBe(a.id);
+    const snare = await app.add('High snare');
+    const second = [{ pitch: 38, startBeat: 1.5, durationBeats: 0.5, velocity: 82 }];
+    await app.write(snare.id, second);
+    expect(await app.read()).toEqual({ ...b, tracks: [snare] });
+    expect(await app.notes(snare.id)).toEqual(second);
+
+    await app.open(a.id);
+    const restored = await app.read();
+    expect.soft(restored).toEqual(source);
+    expect(restored.tracks).toHaveLength(1);
+    expect(await app.notes(restored.tracks[0].id)).toEqual(first);
+  });
+
+  test('undo restores the deleted track before undoing scene length @web', async ({ page }) => {
+    const app = await workstation(page);
+    const a = await app.create('Delete and restore');
+    const kick = await app.add('Deep kick');
+    await app.bars(a.scene, 8);
+    expect(await app.read()).toEqual({ ...a, bars: 8, tracks: [kick] });
+    await app.remove(kick.id);
+    expect(await app.read()).toEqual({ ...a, bars: 8 });
+    expect(await app.step('undo')).toBe(true);
+    expect(await app.read()).toEqual({ ...a, bars: 8, tracks: [kick] });
+    expect(await app.step('redo')).toBe(true);
+    expect(await app.read()).toEqual({ ...a, bars: 8 });
+  });
+
+  for (const action of ['undo', 'redo'] as const) {
+    test(`switching projects cannot apply ${action} to an inactive document @web`, async ({ page }) => {
+      const app = await workstation(page);
+      const existing = action === 'redo' ? await app.create('Existing destination') : null;
+      const a = await app.create('Source');
+      await app.bars(a.scene, 8);
+      await app.tempo(143);
+      expect(await app.step('undo')).toBe(true);
+      expect(await app.history()).toEqual({ undo: true, redo: true });
+      const source = { ...a, bars: 8 };
+      expect(await app.read()).toEqual(source);
+
+      if (existing) await app.open(existing.id);
+      const destination = existing ?? await app.create('New destination');
+      expect(destination.id).not.toBe(a.id);
+      expect(await app.read()).toEqual(destination);
+      expect.soft(await app.history()).toEqual({ undo: false, redo: false });
+      expect.soft(await app.step(action)).toBe(false);
+      expect.soft(await app.read()).toEqual(destination);
+      await app.open(a.id);
+      expect(await app.read()).toEqual(source);
+    });
+  }
+});
