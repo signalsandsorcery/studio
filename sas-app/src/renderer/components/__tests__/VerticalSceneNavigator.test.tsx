@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { VerticalSceneNavigator } from '../VerticalSceneNavigator';
 import { Scene } from '../../../music-engine/models/LoopProject';
 
@@ -663,6 +663,29 @@ describe('VerticalSceneNavigator', () => {
       fireEvent.click(screen.getByTestId('vertical-scene-nav-duplicate-btn'));
 
       expect(onSceneDuplicate).toHaveBeenCalledWith('scene-1');
+    });
+
+    it('ignores a second click while a copy is being made, then accepts the next gesture', async () => {
+      // The control owns "one gesture, one copy": a double click must not make two scenes.
+      const finish: Array<() => void> = [];
+      const onSceneDuplicate = jest.fn(() => new Promise<void>(resolve => { finish.push(resolve); }));
+      render(
+        <VerticalSceneNavigator
+          {...defaultProps}
+          onSceneDuplicate={onSceneDuplicate}
+          activeSceneId="scene-1"
+        />
+      );
+      const button = screen.getByTestId('vertical-scene-nav-duplicate-btn');
+
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(onSceneDuplicate).toHaveBeenCalledTimes(1);
+
+      await act(async () => { finish.forEach(done => done()); });
+      fireEvent.click(button);
+      expect(onSceneDuplicate).toHaveBeenCalledTimes(2);
+      await act(async () => { finish.forEach(done => done()); });
     });
 
     it('should not show duplicate button on inactive scenes', () => {
