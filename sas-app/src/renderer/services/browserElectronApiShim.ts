@@ -2021,6 +2021,7 @@ function createBrowserElectronAPI() {
           const renameLabel = trackRenameLabel(method, args);
           const renaming = renameLabel && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
+          const shuffling = method === 'shufflePreset' ? trackSound.beforeShuffle(pluginId, args?.[0]) : undefined;
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
@@ -2033,6 +2034,7 @@ function createBrowserElectronAPI() {
               recordTrackStep('Add track', pluginId, added.sceneId, added.id, null);
             }
           }
+          if (handled.handled && shuffling) trackSound.recordShuffle(shuffling);
           if (handled.handled && renameLabel && renaming) {
             recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
           }

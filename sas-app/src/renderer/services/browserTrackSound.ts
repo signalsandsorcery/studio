@@ -5,11 +5,15 @@
  * Web has one built-in synth, so a track's instrument is that synth and its whole state is the preset it plays. The
  * state is opaque to the panels: base64, written and read only here. The raw and the wrapped form are the same bytes.
  * The refusals are Desktop's (main/services/core-plugin-hosting.ts and core-host-methods.ts).
+ *
+ * What a browser cannot do is refused by name, thrown and never returned: these calls promise a value or nothing, so a
+ * returned refusal would read as success.
  */
 
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { PluginError, type InstrumentZone, type PluginSynthInfo, type TrackSoundSnapshot } from '../../shared/types/plugin-sdk.types';
 import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
+import { UNSUPPORTED_ON_WEB, unsupportedOnWebMessage } from './unsupportedOnWeb';
 
 /** The instrument's id: the one `getAvailableInstruments` lists. */
 export const WEB_SYNTH_ID = 'web-synth';
@@ -67,7 +71,13 @@ interface TrackSoundHost {
 
 const METHODS = new Set([
   'getTrackPlugins', 'getPluginState', 'getRawPluginState', 'setPluginState', 'setRawPluginState', 'getTrackSound',
+  'loadSynthPlugin', 'removePlugin', 'setSynthParameters', 'savePluginPreset', 'deletePluginPreset',
 ]);
+
+function unavailable(feature: string): never {
+  throw new PluginError('NOT_IMPLEMENTED', unsupportedOnWebMessage(feature), { reason: UNSUPPORTED_ON_WEB, retryable: false });
+}
+
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The zones of a saved instrument. One malformed zone drops the whole sound. */
@@ -93,8 +103,41 @@ export class BrowserTrackSound {
       case 'getTrackSound': return this.sound(pluginId, args[0]);
       case 'getPluginState':
       case 'getRawPluginState': return encodePresetState(presetOf(this.synthTrack(pluginId, args[0], args[1])).id);
-      default: return this.setState(pluginId, method, args);
+      case 'setPluginState':
+      case 'setRawPluginState': return this.setState(pluginId, method, args);
+      case 'savePluginPreset': return unavailable('Saving a preset');
+      case 'deletePluginPreset': return unavailable('Deleting a preset');
+      case 'loadSynthPlugin': {
+        const track = this.ownedTrack(pluginId, args[0]);
+        if (typeof args[1] !== 'string' || !args[1]) throw new PluginError('VALIDATION_ERROR', 'pluginName is required');
+        // The synth every synth track has answers its index, as the same instrument does on Desktop.
+        return args[1] === WEB_SYNTH_ID && soundFamily(track.pluginId) === 'synth' ? 0 : unavailable('Loading a plugin');
+      }
+      case 'removePlugin':
+        this.synthTrack(pluginId, args[0], args[1]);
+        return unavailable('Removing the built-in synth');
+      default: {
+        this.ownedTrack(pluginId, args[0]);
+        const names = Object.keys(isRecord(args[1]) ? args[1] : {});
+        // Nothing asked, or unknown names may be skipped: the Web synth has no parameter by any name.
+        if (names.length === 0 || (isRecord(args[3]) && args[3].skipUnknown === true)) return undefined;
+        return unavailable('Setting a synth parameter by name');
+      }
     }
+  }
+
+  /** The track as it is before a Shuffle, for `recordShuffle`. */
+  beforeShuffle(pluginId: string, trackId: unknown): BrowserPluginTrack | undefined {
+    const track = this.track(trackId);
+    return track?.pluginId === pluginId ? track : undefined;
+  }
+
+  /** A Shuffle that changed the sound is one Undo step, as on Desktop. */
+  recordShuffle(was: BrowserPluginTrack): void {
+    const now = this.track(was.id);
+    if (!now || presetOf(now).id === presetOf(was).id) return;
+    const saved = (t: BrowserPluginTrack): string | undefined => (typeof t.meta?.presetId === 'string' ? t.meta.presetId : undefined);
+    this.host.record({ pluginId: was.pluginId, sceneId: was.sceneId, trackId: was.id, before: saved(was), after: saved(now) });
   }
 
   private track(trackId: unknown): BrowserPluginTrack | undefined {
@@ -113,13 +156,18 @@ export class BrowserTrackSound {
     return [{ index: 0, name: 'Web Poly Synth', type: 'Internal', enabled: true, role: 'instrument', instrumentId: WEB_SYNTH_ID }];
   }
 
-  /** The panel's own synth track, with the one plug-in it has. */
-  private synthTrack(pluginId: string, trackId: unknown, pluginIndex: unknown): BrowserPluginTrack {
+  private ownedTrack(pluginId: string, trackId: unknown): BrowserPluginTrack {
     const track = this.track(trackId);
     if (!track || track.pluginId !== pluginId) {
       const id = typeof trackId === 'string' ? trackId : '';
       throw new PluginError('NOT_OWNED', `Plugin "${pluginId}" does not own track "${id}"`, { pluginId, trackId: id, reason: 'NOT_OWNED' });
     }
+    return track;
+  }
+
+  /** The panel's own synth track, with the one plug-in it has. */
+  private synthTrack(pluginId: string, trackId: unknown, pluginIndex: unknown): BrowserPluginTrack {
+    const track = this.ownedTrack(pluginId, trackId);
     if (typeof pluginIndex !== 'number' || !Number.isInteger(pluginIndex) || pluginIndex < 0) {
       throw new PluginError('VALIDATION_ERROR', 'pluginIndex must be a chain index');
     }

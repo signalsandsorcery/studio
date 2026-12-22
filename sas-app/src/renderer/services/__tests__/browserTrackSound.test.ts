@@ -91,6 +91,44 @@ describe('Web: a track names its instrument and its sound', () => {
     expect(await api.undo.undo()).toMatchObject({ label: 'Add track' });
   });
 
+  it('a Shuffle is one Undo step', async () => {
+    const { api, call, add } = open();
+    const id = await add();
+    const label = async () => ((await call('getTrackSound', [id])) as { label: string }).label;
+    const first = await label();
+    await call('shufflePreset', [id, []]);
+    const second = await label();
+    expect(second).not.toBe(first);
+    expect(await api.undo.undo()).toMatchObject({ label: 'Change sound' });
+    expect(await label()).toBe(first);
+    expect(await api.undo.redo()).toMatchObject({ label: 'Change sound' });
+    expect(await label()).toBe(second);
+  });
+
+  it('refuses by name what a browser cannot do, and never answers it with a value', async () => {
+    const { api, call, add } = open();
+    const id = await add();
+    expect(await call('loadSynthPlugin', [id, 'web-synth'])).toBe(0);
+    expect(await call('setSynthParameters', [id, {}])).toBeUndefined();
+    expect(await call('setSynthParameters', [id, { Cutoff: 1 }, 0, { skipUnknown: true }])).toBeUndefined();
+    const refused: [string, unknown[], string][] = [
+      ['loadSynthPlugin', [id, 'Diva'], 'Loading a plugin'],
+      ['removePlugin', [id, 0], 'Removing the built-in synth'],
+      ['setSynthParameters', [id, { Cutoff: 1 }], 'Setting a synth parameter by name'],
+      ['savePluginPreset', [{ name: 'Mine' }], 'Saving a preset'],
+      ['deletePluginPreset', ['p1'], 'Deleting a preset'],
+    ];
+    for (const [method, args, feature] of refused) {
+      await expect(call(method, args)).rejects.toMatchObject({
+        name: 'PluginError', code: 'NOT_IMPLEMENTED', message: expect.stringContaining(`${feature}: not available in Web Studio`),
+      });
+    }
+    for (const method of ['loadSynthPlugin', 'removePlugin', 'setSynthParameters']) {
+      await expect(call(method, [id, 0], BASS)).rejects.toMatchObject({ code: 'NOT_OWNED' });
+    }
+    expect(await api.undo.undo()).toMatchObject({ label: 'Add track' });
+  });
+
   it('getTrackSound answers in the terms of the panel that asks', async () => {
     const { call, add } = open();
     const synth = await add();
