@@ -14,14 +14,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
-jest.mock('../../../music-engine/harmonic-rules-engine', () => ({
-  getDiatonicChords: jest.fn(() => [
-    { degree: 1, root: 'C', chord: 'C:maj' },
-    { degree: 4, root: 'F', chord: 'F:maj' },
-    { degree: 5, root: 'G', chord: 'G:maj' },
-  ]),
-}));
-
 // Spy on the preview player so the meter pass-through is observable.
 const mockPlay = jest.fn().mockResolvedValue(undefined);
 const mockStop = jest.fn();
