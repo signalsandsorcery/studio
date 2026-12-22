@@ -75,7 +75,8 @@ test('Web sign-in falls back to a new tab without claiming the pop-up was blocke
   const opened = webContext.waitForEvent('page');
   await signIn.click();
   const tab = await opened;
-  await tab.waitForLoadState('domcontentloaded');
+  // A tab opened with "noopener" has no address at all until its first navigation commits.
+  await tab.waitForURL(url => url.pathname === '/sign-in');
   const address = new URL(tab.url());
   expect(address.origin + address.pathname).toBe(origin + '/sign-in');
   expect(address.searchParams.get('redirect_url')).toBe(page.url());
