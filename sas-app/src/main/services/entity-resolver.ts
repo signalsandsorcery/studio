@@ -1,4 +1,12 @@
 /**
+ * A track is looked up in this order (ruled, D-1013):
+ *   1. its id;
+ *   2. its exact name, with case and outer spaces ignored;
+ *   3. everything else: words, roles, states, plugin families and near spellings, scored as below.
+ * A selector that is one track's whole name never reaches step 3, so 'Synth Lead' is found beside
+ * 'Synth Lead 2', and a track named 'Muted' or 'Solo' is found by that name. Two tracks with the
+ * same name are ambiguous, between those two.
+ *
  * Entity Resolver — Phase 8 of the CLI/PI-Agent coverage plan.
  *
  * Pure-function module. Takes a free-text selector and a list of
