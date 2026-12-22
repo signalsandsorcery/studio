@@ -50,7 +50,7 @@ function deliver(what: string, send: () => void): void {
 }
 
 export class BrowserChangeEvents {
-  private readonly domain = new Set<{ filterType?: string; callback: DomainCallback }>();
+  private readonly domain = new Set<{ filterType: string | undefined; callback: DomainCallback }>();
   private readonly tools = new Set<{ callback: ToolCallback }>();
   private readonly host = new Map<string, Set<{ callback: HostCallback }>>();
   private seq = 0;

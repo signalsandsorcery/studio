@@ -73,6 +73,15 @@ describe('Web shim change events (#683 3f)', () => {
     expect(tools).toEqual([]);
   });
 
+  it('an edit that stores what is already there sends nothing', async () => {
+    expect(await api.projectBinding.saveTempo(128)).toMatchObject({ success: true });
+    expect(await api.projectBinding.saveTempo(128)).toMatchObject({ success: true });
+    const scene = (await api.projectBinding.getCurrentProject()).project.active_scene_id;
+    expect(await api.projectBinding.saveSceneContractPrompt(scene, 'warm lofi')).toMatchObject({ success: true });
+    expect(await api.projectBinding.saveSceneContractPrompt(scene, 'warm lofi')).toMatchObject({ success: true });
+    expect(scopes()).toEqual([['tempo'], ['scenes']]);
+  });
+
   it('a refused edit sends nothing', async () => {
     expect(await api.projectBinding.saveTempo(Number.NaN)).toMatchObject({ success: false });
     expect(await api.projectBinding.saveTempo(100000)).toMatchObject({ success: false });

@@ -841,14 +841,35 @@ function createBrowserElectronAPI() {
   // #683 3f: a call that changes the document tells the renderer on the channels Desktop's handlers use, so the
   // page shows the edit at once whoever made it. See ./browserChangeEvents.
   const changes = new BrowserChangeEvents();
-  /** Commits one document edit. When it succeeded: `core:document-changed` with what it touched, then `then`. */
-  const edit = <T>(scope: string, apply: () => T, then?: () => void) => commit(apply).then((result) => {
-    if (succeeded(result)) {
-      changes.documentChanged(currentId(), [scope]);
-      then?.();
+  /** The stored project without its save stamps. Equal before and after an edit: the edit changed nothing. */
+  const storedProject = (id: string): string | null => {
+    try {
+      return localStorage.getItem(projectStateKey(id))?.replace(/"updatedAt":"[^"]*"/g, '') ?? null;
+    } catch {
+      return null;
     }
-    return result;
-  });
+  };
+  /**
+   * Commits one document edit. When it succeeded and changed the document: `core:document-changed` with what it
+   * touched, then `then`. An edit that stored what was already there sends nothing, so a listener that reacts to
+   * the event by writing the same value again cannot keep the page re-reading. Track edits are not compared:
+   * their store also holds every note, too much to compare on each fader move.
+   */
+  const edit = <T>(scope: string, apply: () => T, then?: () => void) => {
+    let id = currentId();
+    let before: string | null = null;
+    return commit(() => {
+      id = currentId();
+      if (scope !== 'tracks') before = storedProject(id);
+      return apply();
+    }).then((result) => {
+      if (succeeded(result) && (scope === 'tracks' || before === null || storedProject(id) !== before)) {
+        changes.documentChanged(id, [scope]);
+        then?.();
+      }
+      return result;
+    });
+  };
   /** One track's Mute and Solo as its panel row shows them (the plug-in host's `trackStateChange`). */
   const tellTrackState = (trackId: string): void => {
     const track = getBrowserPluginStateStore().listAllTracks().find(t => t.id === trackId);
