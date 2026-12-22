@@ -68,7 +68,7 @@ describe('the preview list (S-871 P12)', () => {
     for (const text of repeated) expect(text).not.toMatch(/MIT release|for the MIT/);
   });
 
-  it('S-903 LOW-4: the Settings title says what the section lists (the licence shown: about-from-package.test.ts)', () => {
+  it('the Settings title says what the section lists (the licence shown: about-from-package.test.ts)', () => {
     expect(PREVIEW_SETTINGS_SECTION).toBe('What this preview does not do yet');
     // no developer tool codes in what the app shows
     for (const item of inAppPreviewLimitations()) expect(item.text).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
