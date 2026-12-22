@@ -751,6 +751,16 @@ const pluginEdits = new Set([
 /** A desktop-only tool, refused with the one Web refusal (./unsupportedOnWeb). */
 const unsupportedDesktopTool = unsupportedOnWeb('This desktop tool');
 
+/** The edit-history label of a track rename (setTrackName, or updateTrack with a name), or null for any other call. */
+function trackRenameLabel(method: string, args: unknown[] | undefined): string | null {
+  if (method === 'setTrackName') return 'Rename track';
+  const patch = args?.[1];
+  if (method === 'updateTrack' && patch && typeof patch === 'object' && typeof (patch as { name?: unknown }).name === 'string') {
+    return 'Rename track';
+  }
+  return null;
+}
+
 function createBrowserElectronAPI() {
   const store = createBrowserStore();
   const audioEngine = getBrowserAudioEngine();
@@ -832,9 +842,12 @@ function createBrowserElectronAPI() {
   });
 
   type UndoSnap = ReturnType<typeof loadBrowserProjectState>;
+  /** One track before and after an edit: null where the track did not exist (before an add). */
+  type TrackStep = { pluginId: string; sceneId: string; id: string; before: RemovedTrack | null; after: RemovedTrack | null };
   type UndoEntry = { label: string; projectId: string } & (
     | { before: UndoSnap; after: UndoSnap }
     | { removed: RemovedTrack }
+    | { track: TrackStep }
   );
   const MAX_BROWSER_UNDO = 50;
   const undoStack: UndoEntry[] = [];
@@ -857,13 +870,34 @@ function createBrowserElectronAPI() {
       JSON.stringify(before.scenes) === JSON.stringify(after.scenes)) return;
     pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after) });
   };
+  /**
+   * Record one track edit as one step, like Desktop: adding a track, renaming one, writing its notes. `before` is the
+   * capture taken before the edit (null for an add); nothing is recorded when the edit changed nothing.
+   */
+  const recordTrackStep = (label: string, pluginId: string, sceneId: string, id: string, before: RemovedTrack | null): void => {
+    const after = plugins.captureTrack(pluginId, id, sceneId);
+    if (!after && !before) return;
+    if (before && after && JSON.stringify(before) === JSON.stringify(after)) return;
+    pushUndo({ label, projectId: currentId(), track: { pluginId, sceneId, id, before, after } });
+  };
   const hasEntry = (stack: UndoEntry[]): boolean => stack.at(-1)?.projectId === currentId();
   const stepHistory = (direction: 'undo' | 'redo') => {
     const [from, to] = direction === 'undo' ? [undoStack, redoStack] : [redoStack, undoStack];
     const entry = from.at(-1);
     if (!entry || !hasEntry(from)) return { ok: false, success: false, error: 'Nothing to ' + direction };
     try {
-      if ('removed' in entry) {
+      if ('track' in entry) {
+        const step = entry.track;
+        if (!loadBrowserProjectState(entry.projectId).scenes[step.sceneId]) throw new Error('Missing track scene');
+        const target = direction === 'undo' ? step.before : step.after;
+        if (!plugins.setTrackState(step.pluginId, step.id, step.sceneId, target)) {
+          throw new Error('Could not ' + direction + ' ' + entry.label.toLowerCase());
+        }
+        notifyTracks(step.pluginId, step.sceneId);
+        audioEngine.syncTracks(plugins.listAllTracks());
+        // Notes changed under any frozen render: the same signal a note write sends.
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+      } else if ('removed' in entry) {
         const { pluginId, sceneId, id } = entry.removed.track;
         if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
         const changed = direction === 'undo'
@@ -1702,10 +1736,22 @@ function createBrowserElectronAPI() {
           }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
+          const renameLabel = trackRenameLabel(method, args);
+          const renaming = renameLabel && typeof args?.[0] === 'string'
+            ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
           if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
             pushUndo({ label: 'Delete track', projectId: currentId(), removed: removal });
+          }
+          if (handled.handled && (method === 'addTrack' || method === 'createTrack')) {
+            const added = handled.result as { id?: unknown; sceneId?: unknown } | null;
+            if (added && typeof added.id === 'string' && typeof added.sceneId === 'string') {
+              recordTrackStep('Add track', pluginId, added.sceneId, added.id, null);
+            }
+          }
+          if (handled.handled && renameLabel && renaming) {
+            recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
           }
           if (handled.handled) {
             const targetId = typeof args?.[0] === 'string' ? args[0] : '';
@@ -1856,7 +1902,11 @@ function createBrowserElectronAPI() {
           if (!existingTrack || !sid || existingTrack.sceneId !== sid) throw Error('Track is not in the selected scene');
           const presetId = pluginId.includes('drum') ? 'web-drum-kit'
             : resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
-          await session.write(() => stateStore.writeClip(pluginId, sid, trackId, clip, presetId));
+          await session.write(() => {
+            const beforeNotes = stateStore.captureTrack(pluginId, trackId, sid);
+            stateStore.writeClip(pluginId, sid, trackId, clip, presetId);
+            recordTrackStep('Write notes', pluginId, sid, trackId, beforeNotes);
+          });
           audioEngine.syncTracks(stateStore.listAllTracks());
           window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
           return { success: true, trackId, noteCount: clip.notes.length, notesInserted: clip.notes.length };

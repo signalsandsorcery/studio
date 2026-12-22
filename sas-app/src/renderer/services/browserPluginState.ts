@@ -264,6 +264,23 @@ export class BrowserPluginStateStore {
     return JSON.parse(JSON.stringify({ track, index, entries }));
   }
 
+  /**
+   * Put one track and its saved values (notes, settings) back as `captured` held them, or take the track out when
+   * `captured` is null. This is how an edit-history step is applied: no removal hook runs, and the track keeps its id.
+   */
+  setTrackState(pluginId: string, trackId: string, sceneId: string, captured: RemovedTrack | null): boolean {
+    const next = this.snapshot();
+    const at = next.tracks.findIndex(t => t.id === trackId && t.pluginId === pluginId && t.sceneId === sceneId);
+    if (at !== -1) next.tracks.splice(at, 1);
+    const prefix = this.kvKey(pluginId, sceneId, 'track:' + trackId + ':');
+    for (const key of Object.keys(next.kv)) if (key.startsWith(prefix)) delete next.kv[key];
+    if (captured) {
+      next.tracks.splice(Math.min(captured.index, next.tracks.length), 0, captured.track);
+      for (const [key, value] of captured.entries) next.kv[key] = value;
+    }
+    return this.replaceSnapshot(JSON.parse(JSON.stringify(next)) as PluginSnapshot).success;
+  }
+
   restoreTrack(removed: RemovedTrack): boolean {
     if (this.tracks.some(t => t.id === removed.track.id)) return false;
     const next = this.snapshot();

@@ -22,6 +22,9 @@ interface ShimApi {
   scene: {
     setBars: (sceneId: string, bars: number) => Promise<{ success: boolean }>;
   };
+  pluginHost: {
+    invoke: (pluginId: string, method: string, args?: unknown[], sceneId?: string | null) => Promise<unknown>;
+  };
 }
 
 function loadFreshShim(preload?: object): ShimApi {
@@ -146,5 +149,52 @@ describe('browserElectronApiShim Undo/Redo stack', () => {
     } finally {
       window.removeEventListener('edit:undo-changed', onChanged);
     }
+  });
+
+  it('records one step each for adding a track, renaming it and writing its notes, like Desktop', async () => {
+    const api = loadFreshShim();
+    const synth = '@signalsandsorcery/synth-generator';
+    const tracks = async (): Promise<Array<{ id: string; name: string }>> =>
+      (await api.pluginHost.invoke(synth, 'getSceneTracks', [])) as Array<{ id: string; name: string }>;
+    const notes = async (id: string): Promise<number> =>
+      ((await api.pluginHost.invoke(synth, 'readMidiNotes', [id])) as { notes: unknown[] }).notes.length;
+
+    const added = (await api.pluginHost.invoke(synth, 'addTrack', [{ name: 'Lead' }])) as { id: string };
+    await api.pluginHost.invoke(synth, 'setTrackName', [added.id, 'Hook']);
+    const written = (await api.pluginHost.invoke(synth, 'writeMidiClip', [
+      added.id,
+      { notes: [{ pitch: 60, velocity: 100, startBeat: 0, durationBeats: 1 }] },
+    ])) as { success: boolean };
+    expect(written.success).toBe(true);
+    expect(await notes(added.id)).toBe(1);
+
+    // Undo walks back one step at a time, newest first.
+    expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Write notes' });
+    expect(await notes(added.id)).toBe(0);
+    expect((await tracks()).map((t) => t.name)).toEqual(['Hook']);
+
+    expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Rename track' });
+    expect((await tracks()).map((t) => t.name)).toEqual(['Lead']);
+
+    expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Add track' });
+    expect(await tracks()).toEqual([]);
+    expect(await api.undo.canUndo()).toBe(false);
+
+    // Redo brings each back with the same track id.
+    expect(await api.undo.redo()).toMatchObject({ ok: true, label: 'Add track' });
+    expect((await tracks()).map((t) => [t.id, t.name])).toEqual([[added.id, 'Lead']]);
+    expect(await api.undo.redo()).toMatchObject({ ok: true, label: 'Rename track' });
+    expect(await api.undo.redo()).toMatchObject({ ok: true, label: 'Write notes' });
+    expect((await tracks()).map((t) => t.name)).toEqual(['Hook']);
+    expect(await notes(added.id)).toBe(1);
+  });
+
+  it('records no step for a rename that changes nothing', async () => {
+    const api = loadFreshShim();
+    const synth = '@signalsandsorcery/synth-generator';
+    const added = (await api.pluginHost.invoke(synth, 'addTrack', [{ name: 'Pad' }])) as { id: string };
+    await api.pluginHost.invoke(synth, 'setTrackName', [added.id, 'Pad']);
+    expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Add track' });
+    expect(await api.undo.canUndo()).toBe(false);
   });
 });
