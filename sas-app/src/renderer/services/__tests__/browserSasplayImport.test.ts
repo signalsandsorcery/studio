@@ -1,7 +1,7 @@
 import { BrowserPluginStateStore } from '../browserPluginState';
 import { loadProjectState } from '../browserProjectPersistence';
 import { buildSasplayZip } from '../browserSasplayExport';
-import { parseSasplayZip, restoreSasplayProject } from '../browserSasplayImport';
+import { PLAYABLE_SONG_MESSAGE, parseSasplayZip, restoreSasplayProject } from '../browserSasplayImport';
 
 function crc32(data: Uint8Array): number {
   let crc = 0xffffffff;
@@ -142,6 +142,25 @@ describe('browserSasplayImport round-trip & safety validation', () => {
 
     const truncated = buildSingleEntryZip('project.json', '{"id":"x"}').subarray(0, 35);
     expect(parseSasplayZip(truncated).ok).toBe(false);
+  });
+
+  it('names a playable song bundle instead of reporting a missing project.json (#683 Q-W2)', () => {
+    const song = buildZipEntries([
+      { name: 'manifest.json', payload: JSON.stringify({ proposalVersion: 3, requiredFeatures: [], sampleRateHz: 48000 }) },
+      { name: 'audio/clip-a.flac', payload: 'fLaC' },
+    ]);
+    const res = parseSasplayZip(song);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.code).toBe('PLAYABLE_SONG');
+    expect(res.error).toBe(PLAYABLE_SONG_MESSAGE);
+    expect(res.error).not.toMatch(/project\.json/);
+
+    // Not a song: a manifest without an integer proposalVersion keeps the old refusal.
+    for (const manifest of ['{}', '{"proposalVersion":"3"}', '{"proposalVersion":3.5}', 'not-json']) {
+      const other = parseSasplayZip(buildSingleEntryZip('manifest.json', manifest));
+      expect(other).toEqual({ ok: false, error: 'Archive missing project.json' });
+    }
   });
 
   it('strips prototype-pollution keys and clamps out-of-range numeric fields', () => {

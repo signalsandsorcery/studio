@@ -54,7 +54,23 @@ export interface ParsedSasplayProject {
 
 export type ParseSasplayResult =
   | { ok: true; project: ParsedSasplayProject }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: 'PLAYABLE_SONG' };
+
+// #683 (Q-W2): a playable song bundle (the player's .sasplay: manifest.json with an integer proposalVersion and no
+// project.json) is a different kind of file, not a broken project. Name it so the user is not sent looking for a
+// missing project.json.
+export const PLAYABLE_SONG_MESSAGE =
+  'This file is a playable song for the player, not a Studio project, so Studio cannot open it.';
+
+function isPlayableSongManifest(raw: string | undefined): boolean {
+  if (!raw) return false;
+  try {
+    const m: unknown = JSON.parse(raw);
+    return isPlainObject(m) && Number.isInteger(m.proposalVersion);
+  } catch {
+    return false;
+  }
+}
 
 function isSafeEntryName(name: string): boolean {
   if (!name || name.startsWith('/') || name.includes('\\') || name.includes('\0')) return false;
@@ -220,6 +236,9 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
 
   const projectRaw = read.entries.get('project.json');
   if (!projectRaw) {
+    if (isPlayableSongManifest(read.entries.get('manifest.json'))) {
+      return { ok: false, code: 'PLAYABLE_SONG', error: PLAYABLE_SONG_MESSAGE };
+    }
     return { ok: false, error: 'Archive missing project.json' };
   }
 
