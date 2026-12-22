@@ -1,71 +1,42 @@
 /**
- * CLI ↔ UI parity: generation-midi-tools.
+ * The agent tools that write a track's notes, against the track's piano roll on screen. The steps and assertions of
+ * the first case are the shared flow; this file is Desktop's adapter.
  *
- * Tools under test:
- *   dsl_generate_midi — AI-generated melodic MIDI onto an existing track
- *   dsl_generate_drums — AI-generated drum MIDI with drum-kit quantization
- *
- * These tools hit an LLM. They're long-running (tens of seconds) and
- * fail when API keys aren't configured. The test asserts the API
- * contract (success + non-empty `notes_generated`) and skips if the
- * tool reports a missing-LLM error.
+ * `dsl_generate_midi` and `dsl_generate_drums` ask the account's model for the notes. With no account signed in (as
+ * in the lab and CI) the job must end failed, say so, and leave the track without notes: that is the second case.
+ * With an account they write notes, which this file does not check.
  */
-
 import { test, expect } from './_harness';
-import { SIGNED_OUT } from '../fixtures/http-helper';
+import { SIGNED_OUT, type ToolResult } from '../fixtures/http-helper';
+import { exerciseTrackNotes } from '../../flows/track-notes';
+
+const done = (reply: ToolResult): ToolResult => {
+  expect(reply, reply.action).toMatchObject({ success: true });
+  return reply;
+};
 
 test.describe('CLI ↔ UI parity · midi-generation', () => {
-  test.describe.configure({ mode: 'default' });
-  // These are AI calls — give them room.
-  test.setTimeout(180000);
-
-  const uniq = (): string => `sas-parity-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-
-  test('dsl_generate_midi → notes are written to the target track', async ({ cli, app }) => {
-    const sceneName = uniq();
-    const scene = await cli.execute('scene_create', { name: sceneName });
-    expect(scene).toMatchObject({ success: true });
-    const sceneId = scene.changes?.sceneId as string;
-    expect(await cli.execute('scene_activate', { sceneId })).toMatchObject({ success: true });
-
-    const trackName = uniq();
-    await cli.execute('dsl_track_create', { name: trackName, role: 'bass', sceneId });
-    await app.waitForReactivity();
-
-    const result = await cli.execute('dsl_generate_midi', {
-      track: trackName,
-      description: 'simple walking bassline in A minor, quarter notes',
-      bars: 2,
-      key: 'A',
-      mode: 'minor',
+  test('notes an agent writes onto a track are the ones its piano roll shows, also while it is open', async ({ cli, page }) => {
+    await exerciseTrackNotes(page, {
+      addTrack: async name => String(done(await cli.execute('dsl_track_create', { name, role: 'lead' })).changes?.trackId),
+      write: async (track, notes) => {
+        expect(done(await cli.execute('midi_write_notes', { track, notes })).changes).toMatchObject({ notesWritten: notes.length });
+      },
     });
-
-    const job = await cli.finish(result);
-    test.skip(SIGNED_OUT.test(job.error ?? ''), 'No account is signed in, so no notes are generated.');
-    expect(job.status, job.error).toBe('completed');
-    expect(job.result?.changes?.notes_generated).toBeGreaterThan(0);
   });
 
-  test('dsl_generate_drums → drum notes are written to the target track', async ({ cli, app }) => {
-    const sceneName = uniq();
-    const scene = await cli.execute('scene_create', { name: sceneName });
-    expect(scene).toMatchObject({ success: true });
-    const sceneId = scene.changes?.sceneId as string;
-    expect(await cli.execute('scene_activate', { sceneId })).toMatchObject({ success: true });
-
-    const trackName = uniq();
-    await cli.execute('dsl_track_create', { name: trackName, role: 'drums', sceneId });
-    await app.waitForReactivity();
-
-    const result = await cli.execute('dsl_generate_drums', {
-      track: trackName,
-      style: 'simple four-on-the-floor, 90 bpm',
-      bars: 2,
+  for (const [tool, role, ask] of [
+    ['dsl_generate_midi', 'bass', { description: 'simple walking bassline in A minor, quarter notes', bars: 2, key: 'A', mode: 'minor' }],
+    ['dsl_generate_drums', 'drums', { style: 'simple four-on-the-floor, 90 bpm', bars: 2 }],
+  ] as const) {
+    test(`${tool} with no account signed in fails, says so and leaves the track without notes`, async ({ cli }) => {
+      test.setTimeout(180000);
+      const track = String(done(await cli.execute('dsl_track_create', { name: 'Part', role })).changes?.trackId);
+      const job = await cli.finish(await cli.execute(tool, { track, ...ask }));
+      test.skip(job.status === 'completed', 'An account is signed in: the notes were generated, which this case does not check.');
+      expect(job.status, JSON.stringify(job)).toBe('failed');
+      expect(job.error ?? '', 'the job says that no account is signed in').toMatch(SIGNED_OUT);
+      expect(done(await cli.execute('midi_read_notes', { track })).changes, 'no notes were written').toMatchObject({ clips: [] });
     });
-
-    const job = await cli.finish(result);
-    test.skip(SIGNED_OUT.test(job.error ?? ''), 'No account is signed in, so no notes are generated.');
-    expect(job.status, job.error).toBe('completed');
-    expect(job.result?.changes?.notes_generated).toBeGreaterThan(0);
-  });
+  }
 });
