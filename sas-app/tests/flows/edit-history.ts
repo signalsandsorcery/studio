@@ -19,7 +19,7 @@ type Project = {
 export async function workstation(page: Page) {
   const host = await page.evaluateHandle(() => (window as unknown as { electronAPI: {
     binding: {
-      newProject(options: { name: string }): Promise<{ success: boolean; projectId: string }>;
+      newProject(options: { name: string }): Promise<{ success: boolean; projectId: string; projectName: string }>;
       openProject(id: string): Edit;
       removeProject(id: string): Edit;
     };
@@ -30,7 +30,8 @@ export async function workstation(page: Page) {
       switchActiveScene(id: string): Promise<boolean>;
       saveTempo(bpm: number): Edit;
     };
-    pluginHost: { invoke<T>(plugin: string, method: string, args: unknown[]): Promise<T> };
+    // Desktop answers a refusal as a value under this key. Web rejects.
+    pluginHost: { invoke(plugin: string, method: string, args: unknown[], sceneId: string): Promise<unknown> };
     scene: { setBars(id: string, bars: 2 | 4 | 8 | 16): Edit };
     undo: {
       canUndo(): Promise<boolean>;
@@ -40,19 +41,35 @@ export async function workstation(page: Page) {
     };
   } }).electronAPI);
   const plugin = '@signalsandsorcery/drum-generator';
-  const read = () => host.evaluate(async (api, plugin) => {
+  // Every plugin call names the document's active scene. Desktop otherwise uses the scene the
+  // renderer last named, which is unset for a moment after a project opens; Web falls back by itself.
+  const call = (method: string, args: unknown[]) => host.evaluate(async (api, { plugin, method, args }) => {
     const { success, project } = await api.projectBinding.getCurrentProject();
+    if (!success) throw Error('Expected a bound project');
+    const reply = await api.pluginHost.invoke(plugin, method, args, project.active_scene_id);
+    const refusal = reply && typeof reply === 'object' && '__sasPluginError' in reply ? reply.__sasPluginError : null;
+    if (refusal) throw Error(`${method} was refused: ${JSON.stringify(refusal)}`);
+    return reply;
+  }, { plugin, method, args });
+  const isTrack = (value: unknown): value is Track => typeof value === 'object' && value !== null &&
+    'id' in value && typeof value.id === 'string' && 'name' in value && typeof value.name === 'string';
+  const isNote = (value: unknown): value is Note => typeof value === 'object' && value !== null &&
+    'pitch' in value && 'startBeat' in value && 'durationBeats' in value && 'velocity' in value;
+  const read = async () => {
+    const { success, project } = await host.evaluate(api => api.projectBinding.getCurrentProject());
     if (!success) throw Error('Expected a bound project');
     const scene = project.scenes.find(s => s.id === project.active_scene_id);
     if (!scene) throw Error('Active scene missing');
-    const tracks = await api.pluginHost.invoke<Track[]>(plugin, 'getPluginTracks', []);
+    const tracks = await call('getPluginTracks', []);
+    if (!Array.isArray(tracks) || !tracks.every(isTrack)) throw Error(`Unexpected track list: ${JSON.stringify(tracks)}`);
     return {
       id: project.id, scene: scene.id, bars: scene.length_bars, bpm: project.tempo,
       tracks: tracks.map(({ id, name }) => ({ id, name })),
     };
-  }, plugin);
+  };
   return {
     read,
+    newProject: (name: string) => host.evaluate((api, name) => api.binding.newProject({ name }), name),
     async create(name: string) {
       const created = await host.evaluate((api, name) => api.binding.newProject({ name }), name);
       expect(created.success).toBe(true);
@@ -76,24 +93,23 @@ export async function workstation(page: Page) {
       return scene.id;
     },
     async add(name: string) {
-      const track = await host.evaluate((api, { plugin, name }) =>
-        api.pluginHost.invoke<Track>(plugin, 'createTrack', [{ name, role: 'kick' }]), { plugin, name });
-      expect(track.id).toBeTruthy();
+      const track = await call('createTrack', [{ name, role: 'kick' }]);
+      if (!isTrack(track)) throw Error(`createTrack returned no track: ${JSON.stringify(track)}`);
       return { id: track.id, name };
     },
-    rename: (id: string, name: string) => host.evaluate((api, { plugin, id, name }) =>
-      api.pluginHost.invoke(plugin, 'setTrackName', [id, name]), { plugin, id, name }),
-    remove: (id: string) => host.evaluate((api, { plugin, id }) =>
-      api.pluginHost.invoke(plugin, 'deleteTrack', [id]), { plugin, id }),
-    write: (id: string, notes: Note[]) => host.evaluate((api, { plugin, id, notes }) =>
-      api.pluginHost.invoke(plugin, 'writeMidiClip', [id, { notes }]), { plugin, id, notes }),
-    notes: (id: string) => host.evaluate(async (api, { plugin, id }) => {
+    rename: (id: string, name: string) => call('setTrackName', [id, name]),
+    remove: (id: string) => call('deleteTrack', [id]),
+    write: (id: string, notes: Note[]) => call('writeMidiClip', [id, { notes }]),
+    async notes(id: string) {
       // Electron groups notes by clip. Web returns the scene's track notes directly.
-      type Midi = { clips: { notes: Note[] }[] } | { notes: Note[] };
-      const midi = await api.pluginHost.invoke<Midi>(plugin, 'readMidiNotes', [id]);
-      const notes = 'clips' in midi ? midi.clips.flatMap(clip => clip.notes) : midi.notes;
+      const midi = await call('readMidiNotes', [id]);
+      const groups: unknown[] = typeof midi === 'object' && midi !== null && 'clips' in midi && Array.isArray(midi.clips)
+        ? midi.clips.map((clip: unknown) => clip) : [midi];
+      const notes = groups.flatMap(group => typeof group === 'object' && group !== null && 'notes' in group &&
+        Array.isArray(group.notes) ? group.notes : []);
+      if (!notes.every(isNote)) throw Error(`Unexpected notes: ${JSON.stringify(midi)}`);
       return notes.map(({ pitch, startBeat, durationBeats, velocity }) => ({ pitch, startBeat, durationBeats, velocity }));
-    }, { plugin, id }),
+    },
     async bars(id: string, bars: 2 | 4 | 8 | 16) {
       expect(await host.evaluate((api, args) => api.scene.setBars(args.id, args.bars), { id, bars }))
         .toMatchObject({ success: true });
@@ -167,6 +183,23 @@ async function switchingProjectsCannotStep(page: Page, action: 'undo' | 'redo') 
 
 // Title → flow. Both hosts register every entry, so a case cannot exist on one host only.
 export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
+  'a new project is ready when its creation replies: named, nothing to undo, and it takes an edit at once': async page => {
+    const app = await workstation(page);
+    const created = await app.newProject('Verse');
+    expect(created.success).toBe(true);
+    expect.soft(created.projectName, 'the new project takes the name it was given').toBe('Verse');
+    expect.soft(await app.history(), 'creating a project is not an undoable edit').toEqual({ undo: false, redo: false });
+    const before = await app.read();
+    expect(before).toMatchObject({ id: created.projectId, bars: 4, tracks: [] });
+    await app.bars(before.scene, 8);
+    expect(await app.read()).toEqual({ ...before, bars: 8 });
+    expect(await app.step('undo')).toBe(true);
+    expect(await app.read()).toEqual(before);
+    expect.soft(await app.history(), 'undoing the only edit leaves nothing to undo').toEqual({ undo: false, redo: true });
+    // No wait between the creation reply and the first plugin call.
+    const kick = await app.add('Kick');
+    expect(await app.read()).toEqual({ ...before, tracks: [kick] });
+  },
   'choosing the active project again preserves its latest MIDI and undo history': async page => {
     const app = await workstation(page);
     const a = await app.create('In progress');
