@@ -129,9 +129,9 @@ describe('field ownership: the guard (S-391)', () => {
     expect(scanned.size).toBeGreaterThan(200);
   });
 
-  it('the table is exactly the ranked list (the top 40, grown to 44 by S-406 and 46 by S-419, 45 after D-674 retired render_to_performance; no duplicates)', () => {
-    expect(TOP_MUTATING_TOOLS).toHaveLength(45);
-    expect(new Set(TOP_MUTATING_TOOLS).size).toBe(45);
+  it('the table is exactly the ranked list, without duplicates', () => {
+    expect(TOP_MUTATING_TOOLS).toHaveLength(43);
+    expect(new Set(TOP_MUTATING_TOOLS).size).toBe(43);
     expect(Object.keys(COMMAND_FIELDS).sort()).toEqual([...TOP_MUTATING_TOOLS].sort());
   });
 
@@ -191,7 +191,7 @@ describe('intent field keys (S-391)', () => {
     expect(instanceKey('track.mute', 't1')).toBe('track:t1:mute');
     expect(instanceKey('track.fxChain', 't1')).toBe('track:t1:fx');
     expect(instanceKey('scene.delete', 's1')).toBe('scene:s1');
-    expect(instanceKey('project.restore', 'p1')).toBe('project:p1');
+    expect(instanceKey('plan.apply', 'p1')).toBe('project:p1');
   });
 
   it('keys are built only for scope refs of the field entity', () => {

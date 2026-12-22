@@ -33,10 +33,6 @@ let fake: FakeCore;
 const registry = ToolRegistry.getInstance();
 
 const REFUSED: Record<string, RegExp> = {
-  sas_history_checkpoint: /user_undo \/ user_redo/,
-  sas_history_undo: /user_undo \/ user_redo/,
-  sas_history_prune: /user_undo \/ user_redo/,
-  sas_history_delete: /user_undo \/ user_redo/,
   sas_reconcile_scan: /cannot happen on projects made with the new engine.*project_document_read/,
   sas_reconcile_surface: /cannot happen on projects made with the new engine.*project_document_read/,
   db_query: /project_document_read.*project_intent_log/,

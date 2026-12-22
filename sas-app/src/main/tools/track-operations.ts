@@ -254,7 +254,7 @@ export const dsl_track_delete: ToolDefinition = {
       'sas run dsl_track_delete -p trackId=Bass',
     ],
   },
-  description: `Delete a single track from the project (engine + DB). SAFE TO CALL: every deletion is auto-checkpointed and reversible via sas_history_undo, so don't hesitate when the user clearly asks for it.
+  description: `Delete a single track from the project (engine + DB). SAFE TO CALL: every deletion is one undo step (user_undo brings it back), so don't hesitate when the user clearly asks for it.
 
 WHEN TO USE: Any user request that maps to "delete / remove / drop / get rid of / kill / nuke / throw away / trash" + a specific track ("delete the keys", "remove the bass", "delete the track called doomed-track", "get rid of the snare", "drop the hihat from the project"). Call this tool directly — do NOT ask the user to confirm; the operation is undoable. Resolves the target by name, partial name, or engine id.
 WHEN NOT TO USE: To delete an entire scene's worth of tracks, use scene_delete (it cascades to children). To mute/disable without deleting, use dsl_track_mute or set_track_volume 0.

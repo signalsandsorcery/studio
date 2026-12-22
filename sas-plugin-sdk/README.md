@@ -441,8 +441,8 @@ The two playback decks: `'loop-a'` (composition / cue, headphones) and `'loop-b'
 | Method | Description |
 |--------|-------------|
 | `getPresetCategories(pluginName)` | Available Surge XT categories |
-| `getRandomPreset(category)` | Random preset from category |
-| `getPresetByName(category, name)` | Specific preset lookup |
+| `getRandomPreset(category)` | Random preset from a category, or null if it has none. Refuses if the library is not installed |
+| `getPresetByName(category, name)` | The preset with that exact name, or null |
 | `classifyPresetCategory(description)` | LLM-based text-to-category |
 
 ### Scene Composition

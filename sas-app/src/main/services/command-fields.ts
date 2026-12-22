@@ -59,9 +59,7 @@ export const FIELD_KEYS = {
   // project
   'project.activeScene': { entity: 'project', grain: 'property', path: 'activeScene', doc: 'which scene is the working scene' },
   'project.bpm': { entity: 'project', grain: 'property', path: 'bpm', doc: 'the project tempo' },
-  'project.restore': { entity: 'project', grain: 'entity', path: '', doc: 'the whole project replaced by a named checkpoint' },
   'plan.apply': { entity: 'project', grain: 'entity', path: '', doc: 'a validated plan applied across the project' },
-  'history.checkpoint': { entity: 'history', grain: 'entity', path: '', doc: 'a named project checkpoint exists' },
   // scenes
   'scene.create': { entity: 'scene', grain: 'entity', path: '', doc: 'a new empty scene' },
   'scene.duplicate': { entity: 'scene', grain: 'entity', path: '', doc: 'a faithful copy of a scene' },
@@ -155,8 +153,6 @@ export const TOP_MUTATING_TOOLS = [
   'deck_stop',
   'dsl_track_volume',
   'dsl_generate_midi',
-  'sas_history_checkpoint',
-  'sas_history_undo',
   'rack_apply_random_fx',
   'dsl_track_pan',
   'dsl_track_solo',
@@ -205,8 +201,6 @@ export const COMMAND_FIELDS = {
   scene_set_time_signature: { kind: 'owner', scope: ['scene'], fields: ['scene.timeSignature'], undo: 'inverse+checkpoint' },
   deck_stop: { kind: 'owner', scope: ['deck'], fields: ['deck.stop'], undo: 'inverse' },
   dsl_track_volume: { kind: 'owner', scope: ['track'], fields: ['track.volumeDb'], undo: 'inverse' },
-  sas_history_checkpoint: { kind: 'owner', scope: ['history'], fields: ['history.checkpoint'], undo: 'inverse' },
-  sas_history_undo: { kind: 'owner', scope: ['project'], fields: ['project.restore'], undo: 'checkpoint' },
   dsl_track_pan: { kind: 'owner', scope: ['track'], fields: ['track.pan'], undo: 'inverse' },
   dsl_track_solo: { kind: 'owner', scope: ['track'], fields: ['track.solo'], undo: 'inverse' },
   dsl_track_rename: { kind: 'owner', scope: ['track'], fields: ['track.name'], undo: 'inverse' },
