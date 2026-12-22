@@ -1,6 +1,6 @@
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import type { Page } from '@playwright/test';
-import { apiReady, SYNTH, type Studio } from '../flows/studio-page';
+import { apiReady, openPanel, SYNTH, type Studio } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { still } from './helpers/studio-harness';
 
@@ -14,6 +14,7 @@ test('sound-history: a sound from before Shuffle is put back from the History ta
   const web = await openNewProject(page, 'Sounds');
   const { id } = await web.plugin<{ id: string }>('createTrack', [{ name: 'Lead', role: 'lead' }]);
   const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${id}"]`);
+  await openPanel(page, 'synths');
   await expect(row).toBeVisible();
   const first = await sound(page, id);
   expect(first).toBeTruthy();
@@ -40,6 +41,7 @@ test('sound-history: a sound from before Shuffle is put back from the History ta
 
   await page.reload();
   await apiReady(page);
+  await openPanel(page, 'synths');
   await expect(row).toBeVisible();
   expect(await sound(page, id), 'the sound is saved').toBe(second);
   await expect(await history(), 'the history is saved').toHaveCount(2);
