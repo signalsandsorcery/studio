@@ -185,7 +185,7 @@ describe('Browser scene chords lifecycle (Scene 1 -> Add -> Duplicate -> Rename 
     expect(chorus?.chordProgression.chords[0]).toBe('A:min');
   });
 
-  it('keeps exact bars * beatsPerBar length across meter inheritance, bar changes, and duplicate', () => {
+  it('keeps exact bars * beatsPerBar length across meter inheritance and duplicate; a new length clears the chords', () => {
     const s1 = createSceneInBrowser('p-meter', 'Scene 1');
     const s1Id = s1.sceneId!;
     assertCanonicalBeatChords(loadProjectState('p-meter').scenes[s1Id].chords ?? [], 16);
@@ -193,11 +193,18 @@ describe('Browser scene chords lifecycle (Scene 1 -> Add -> Duplicate -> Rename 
     expect(setSceneTimeSignature('p-meter', s1Id, '3/4').success).toBe(true);
     assertCanonicalBeatChords(loadProjectState('p-meter').scenes[s1Id].chords ?? [], 12);
 
-    expect(setSceneBars('p-meter', s1Id, 8).success).toBe(true);
-    assertCanonicalBeatChords(loadProjectState('p-meter').scenes[s1Id].chords ?? [], 24);
+    // The same length keeps them.
+    expect(setSceneBars('p-meter', s1Id, 4)).toMatchObject({ success: true, bars: 4, chordProgressionCleared: false });
+    assertCanonicalBeatChords(loadProjectState('p-meter').scenes[s1Id].chords ?? [], 12);
 
-    expect(setSceneBars('p-meter', s1Id, 2).success).toBe(true);
-    assertCanonicalBeatChords(loadProjectState('p-meter').scenes[s1Id].chords ?? [], 6);
+    expect(setSceneBars('p-meter', s1Id, 8)).toMatchObject({ success: true, bars: 8, chordProgressionCleared: true });
+    expect(loadProjectState('p-meter').scenes[s1Id].chords).toEqual([]);
+
+    // Nothing left to clear, and a copy of a scene without chords has none.
+    expect(setSceneBars('p-meter', s1Id, 2)).toMatchObject({ success: true, bars: 2, chordProgressionCleared: false });
+    const bare = duplicateScene('p-meter', s1Id);
+    expect(loadProjectState('p-meter').scenes[bare.sceneId!].chords).toEqual([]);
+    expect(deleteScene('p-meter', bare.sceneId!).success).toBe(true);
 
     // New scene inherits 3/4 meter -> 4 bars * 3 beats = 12 beat-chords
     const s2 = createSceneInBrowser('p-meter', 'Waltz');

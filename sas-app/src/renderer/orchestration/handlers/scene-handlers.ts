@@ -66,12 +66,15 @@ export const handleSceneLevelChanged: Handler<'scene:level-changed'> = (event, c
   });
 };
 
+/** What the musician reads when a new scene length cleared the chords. */
+export const CHORDS_CLEARED = 'Chords cleared for the new length. Undo brings them back.';
+
 export const handleSceneBarsChanged: Handler<'scene:bars-changed'> = (event, ctx) => {
   if (event.provenance === 'user') return;
   ctx.toast({
     type: 'info',
     title: 'Scene length',
-    message: `${event.payload.bars} bars`,
+    message: `${event.payload.bars} bars${event.payload.chordsCleared ? `. ${CHORDS_CLEARED}` : ''}`,
   });
 };
 

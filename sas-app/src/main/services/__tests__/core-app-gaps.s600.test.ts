@@ -131,14 +131,15 @@ describe('(b) deck_set_loop_bars / deck_set_bpm tools on a core project (tool = 
     expect(submits()).toBe(before);
   });
 
-  it('deck_set_loop_bars to another length on a scene with tracks: refused with words (has_tracks), length kept', async () => {
+  it('deck_set_loop_bars to another length on a scene with tracks is that scene\'s length change, chords and all', async () => {
     const before = submits();
     const r = await tool('deck_set_loop_bars', { deck: 'loop-a', bars: 8 });
-    expect(r.success).toBe(false);
-    expect(r.error).toBe('has_tracks');
-    expect(r.message).toMatch(/already has tracks/);
-    expect(submits()).toBe(before);
-    expect(verse()?.lengthBars).toBe(4);
+    expect(r).toMatchObject({ success: true, changes: { bars: 8, chordProgressionCleared: true } });
+    expect(r.message).toMatch(/chords were cleared.*undo brings them back/);
+    expect(r.events?.[0]).toMatchObject({ type: 'scene:bars-changed', payload: { sceneId: IDS.verse, bars: 8, chordsCleared: true } });
+    expect(submits()).toBe(before + 1);
+    expect(verse()?.lengthBars).toBe(8);
+    expect(verse()?.tracks.length).toBeGreaterThan(0);
   });
 
   it('deck_set_loop_bars refuses a length outside 2/4/8/16 and a bad deck', async () => {

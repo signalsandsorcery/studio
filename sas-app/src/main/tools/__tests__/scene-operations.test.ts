@@ -945,20 +945,6 @@ describe('Scene Operations', () => {
       expect(mockSetSceneBars).not.toHaveBeenCalled();
     });
 
-    it('returns suggestion when scene already has tracks', async () => {
-      mockSetSceneBars.mockReturnValue({
-        success: false,
-        error: 'Cannot change bars on a scene that already has tracks',
-        reason: 'has_tracks',
-      });
-
-      const result = await scene_set_bars.handler({ sceneId: 'scene-1', barLength: 2 });
-
-      expect(result.success).toBe(false);
-      expect(result.message).toContain('already has tracks');
-      expect(result.suggestion).toContain('Delete the existing tracks');
-    });
-
     it('returns failure when sceneId cannot be resolved', async () => {
       mockEngine.getSceneList.mockResolvedValue({
         ok: true,

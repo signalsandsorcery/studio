@@ -39,6 +39,8 @@ export interface PersistResult {
   error?: string;
   sceneId?: string;
   state?: BrowserProjectState;
+  bars?: number;
+  chordProgressionCleared?: boolean;
 }
 
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
@@ -385,7 +387,7 @@ export function duplicateScene(
   state.scenes[copyId] = {
     ...(src ?? { id: sceneId }),
     key: src?.key ? { ...src.key } : { tonic: 'C', mode: 'major' },
-    chords: normalizeSceneChords(src?.chords, bars, timeSignature),
+    chords: src?.chords?.length === 0 ? [] : normalizeSceneChords(src?.chords, bars, timeSignature),
     id: copyId,
     name: dupName,
     updatedAt: new Date().toISOString(),
@@ -420,18 +422,20 @@ export function setSceneBars(
   storage?: StorageLike,
 ): PersistResult {
   const clamped = clampSceneBars(bars);
-  return updateScene(
+  let chordProgressionCleared = false;
+  const res = updateScene(
     projectId,
     sceneId,
-    (s) => ({
-      ...s,
-      bars: clamped,
-      ...(Array.isArray(s.chords) && s.chords.length > 0
-        ? { chords: normalizeSceneChords(s.chords, clamped, s.timeSignature ?? '4/4') }
-        : {}),
-    }),
+    (s) => {
+      // A new length clears the chords, as on Desktop. A record without the field shows the default progression, so it
+      // has chords to clear; an empty list means the scene has none.
+      const changed = (s.bars ?? 4) !== clamped;
+      chordProgressionCleared = changed && s.chords?.length !== 0;
+      return { ...s, bars: clamped, ...(changed ? { chords: [] } : {}) };
+    },
     storage,
   );
+  return res.success ? { ...res, bars: clamped, chordProgressionCleared } : res;
 }
 
 export function setSceneTimeSignature(

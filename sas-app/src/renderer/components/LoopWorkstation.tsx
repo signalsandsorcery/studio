@@ -100,6 +100,7 @@ import { composeReveal } from '../services/compose-reveal';
 import { useCommandTarget } from '../commands/registry';
 import { useSceneLevels, useSceneMeters } from './scene-level/useSceneLevels';
 import { contractFillMode } from './contract-fill-mode';
+import { CHORDS_CLEARED } from '../orchestration/handlers/scene-handlers';
 import { UnownedTracksSection } from './UnownedTracksSection';
 import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import { degradedFor, needNotReady, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
@@ -3139,16 +3140,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       window.toast?.warning('Select SCENE');
       return;
     }
-    if (getActiveSceneTracks().length > 0 || getActiveSceneAudioTracks().length > 0) {
-      window.toast?.warning('Bars Locked', 'Delete all tracks in this scene to change bars');
-      return;
-    }
+    // A scene with tracks changes length too: its notes stay and its chords are cleared. New chords are never composed
+    // under tracks that were written for others: the musician describes the scene again, or undoes.
+    const hasTracks = getActiveSceneTracks().length > 0 || getActiveSceneAudioTracks().length > 0;
     // When the scene has a stored contractPrompt (Migration 043), re-run the
     // LLM with the prompt + appended bar count so the new chord progression
     // is sized for the new length. Without a stored prompt we fall back to
     // the original path: scene:setBars clears the chord progression and the
     // user re-prompts to fill it.
-    const storedPrompt = scene.contractPrompt?.trim();
+    const storedPrompt = hasTracks ? undefined : scene.contractPrompt?.trim();
 
     // Re-clicking the ALREADY-selected bar count is a no-op only when there's
     // nothing to regenerate from. With a stored prompt, re-clicking the current
@@ -3157,19 +3157,31 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (scene.bars === newBars && !storedPrompt) return;
 
     const { request, current } = beginContractEdit(scene.id);
+    const applyBarsToState = (id: string, bars: number, chordsCleared = false): void =>
+      setProject(prev =>
+        current() && prev && prev.id === project?.id
+          ? {
+              ...prev,
+              scenes: prev.scenes.map(s => s.id !== id ? s : {
+                ...s,
+                bars,
+                ...(chordsCleared ? { chordProgression: { ...s.chordProgression, chords: [], seed: undefined } } : {}),
+              }),
+            }
+          : prev
+      );
+    const tellChordsCleared = (): void => {
+      if (current()) window.toast?.info('Bars Updated', CHORDS_CLEARED);
+    };
     const localFallback: LocalBarsChangeDeps = {
       sceneId: scene.id,
       bars: newBars,
       setBars: (id, bars) => window.electronAPI.scene.setBars(id, bars),
-      updateServiceBars: (id, bars) => {
-        if (current()) serviceRef.current?.updateSceneBars(id, bars);
+      updateServiceBars: (id, bars, chordProgressionCleared) => {
+        if (current()) serviceRef.current?.updateSceneBars(id, bars, { chordProgressionCleared });
       },
-      applyStateBars: (id, bars) =>
-        setProject(prev =>
-          current() && prev && prev.id === project?.id
-            ? { ...prev, scenes: prev.scenes.map(s => (s.id === id ? { ...s, bars } : s)) }
-            : prev
-        ),
+      applyStateBars: applyBarsToState,
+      onChordsCleared: tellChordsCleared,
       onErrorToast: (title, msg) => { if (current()) window.toast?.error(title, msg); },
     };
 
@@ -3310,29 +3322,27 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // (default 4) length. Applying the pick to state first makes the bar button
     // take effect immediately and the subsequent prompt order-independent; we
     // roll the optimistic value back if the persist fails.
-    const applyBarsToState = (b: number): void => {
-      setProject(prev =>
-        current() && prev && prev.id === project?.id
-          ? { ...prev, scenes: prev.scenes.map(s => (s.id === scene.id ? { ...s, bars: b } : s)) }
-          : prev
-      );
-    };
     const prevBars = scene.bars;
-    applyBarsToState(newBars);
+    applyBarsToState(scene.id, newBars);
     try {
       const result = await window.electronAPI.scene.setBars(scene.id, newBars);
       if (!current()) return;
       if (!result.success) {
-        applyBarsToState(prevBars);
+        applyBarsToState(scene.id, prevBars);
         window.toast?.error('Set Bars Failed', result.error || 'Could not update bars');
         return;
       }
       // Mirror the persisted length into the service so a later project-updated
       // emit doesn't clobber the optimistic value back (see updateSceneBars).
-      serviceRef.current?.updateSceneBars(scene.id, newBars);
+      const chordProgressionCleared = result.chordProgressionCleared === true;
+      serviceRef.current?.updateSceneBars(scene.id, newBars, { chordProgressionCleared });
+      if (chordProgressionCleared) {
+        applyBarsToState(scene.id, newBars, true);
+        tellChordsCleared();
+      }
     } catch (err) {
       if (!current()) return;
-      applyBarsToState(prevBars);
+      applyBarsToState(scene.id, prevBars);
       console.error('[LoopWorkstation] handleBarsChange error:', err);
       window.toast?.error('Set Bars Failed', err instanceof Error ? err.message : String(err));
     } finally {
@@ -4160,13 +4170,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               </p>
             )}
 
-            {/* Bars selector + Meter select — both locked once the scene has
-                tracks (they share the contract lock; barsLocked below is the
-                single predicate for both controls). */}
+            {/* Bars selector + Meter select. Only the meter is locked once the scene has tracks. */}
             {(() => {
               const activeScene = getActiveScene();
               const activeBars = (activeScene?.bars ?? 4) as 2 | 4 | 8 | 16;
-              const barsLocked =
+              const meterLocked =
                 getActiveSceneTracks().length > 0 ||
                 getActiveSceneAudioTracks().length > 0;
               return (
@@ -4184,14 +4192,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                         option: b,
                         activeBars,
                         pendingBars: activeScene ? pendingSceneBars[activeScene.id] : undefined,
-                        barsLocked,
                       });
                       return (
                         <button
                           key={b}
                           type="button"
                           onClick={() => { void handleBarsChange(b); }}
-                          disabled={barsLocked}
                           data-testid={`scene-bars-option-${b}`}
                           aria-pressed={btnState.ariaPressed}
                           data-pending={btnState.isPending ? 'true' : undefined}
@@ -4202,11 +4208,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                       );
                     })}
                   </div>
-                  {barsLocked && (
-                    <span className="text-yellow-500 text-[10px]" title="Delete tracks to unlock">
-                      🔒
-                    </span>
-                  )}
                   {/* Create Transition — enabled with 2+ scenes (Migration 073) */}
                   {(() => {
                     const canCreateTransition = (project?.scenes?.length ?? 0) >= 2;
@@ -4232,10 +4233,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                     );
                   })()}
                 </div>
-                {/* Meter (time signature, Migration 078) — same lock as Bars */}
+                {/* Meter (time signature, Migration 078) */}
                 <SceneMeterSelect
                   value={getActiveScene()?.timeSignature ?? '4/4'}
-                  locked={barsLocked}
+                  locked={meterLocked}
                   onChange={(newMeter: string) => { void handleTimeSignatureChange(newMeter); }}
                 />
                 </>

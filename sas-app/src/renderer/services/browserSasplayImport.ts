@@ -127,6 +127,7 @@ function sanitizeScene(raw: unknown): BrowserSceneRecord | null {
   if (key) out.key = key;
   const chords = sanitizeChords(raw.chords);
   if (chords) out.chords = chords;
+  else if (Array.isArray(raw.chords) && raw.chords.length === 0) out.chords = []; // cleared: not the default progression
   if (typeof raw.bars === 'number') out.bars = clampSceneBars(raw.bars);
   if (typeof raw.timeSignature === 'string' && TIME_SIGNATURE_RE.test(raw.timeSignature.trim())) {
     out.timeSignature = raw.timeSignature.trim();

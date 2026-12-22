@@ -49,12 +49,21 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
    * scan) rebuilds the scene from the stale `bars` and clobbers the optimistic
    * UI value back to the old length — the "16-bar scene shows/previews as 4 bars"
    * desync. Mirrors updateTempo, which solves the same staleness for tempo.
+   * `chordProgressionCleared`: as for updateSceneTimeSignature below.
    */
-  updateSceneBars(sceneId: string, bars: number): void {
+  updateSceneBars(
+    sceneId: string,
+    bars: number,
+    options?: { chordProgressionCleared?: boolean }
+  ): void {
     if (this.currentProject) {
       const scene = this.currentProject.scenes.find(s => s.id === sceneId);
       if (scene) {
         scene.bars = bars;
+        if (options?.chordProgressionCleared && scene.chordProgression) {
+          scene.chordProgression.chords = [];
+          scene.chordProgression.seed = undefined;
+        }
         console.log(`[LoopProjectService] In-memory bars updated for scene ${sceneId}:`, bars);
       }
     }

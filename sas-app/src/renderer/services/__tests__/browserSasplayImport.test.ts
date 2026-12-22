@@ -70,6 +70,7 @@ describe('browserSasplayImport round-trip & safety validation', () => {
           bars: 8,
           timeSignature: '3/4',
           contractPrompt: 'warm tape pad',
+          chords: [], // cleared by a new length
         },
       ],
       tracks: [
@@ -129,6 +130,7 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     expect(persisted.beatsPerBar).toBe(3);
     expect(persisted.activeSceneId).toBe('scene-1');
     expect(persisted.scenes['scene-1'].timeSignature).toBe('3/4');
+    expect(persisted.scenes['scene-1'].chords).toEqual([]);
     expect(pluginStore.listSceneTracks('scene-1')).toHaveLength(2);
   });
 

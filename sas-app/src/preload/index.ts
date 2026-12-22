@@ -1911,7 +1911,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
     /**
      * Set the bar length (loop_sections.length_bars) for a scene.
-     * Allowed values: {2, 4, 8, 16}. Refused if the scene already has tracks.
+     * Allowed values: {2, 4, 8, 16}. The scene's tracks and notes are kept.
      * If the value actually changes and the scene has a chord progression,
      * the chord progression is dropped (`chordProgressionCleared: true`)
      * so the next contract regen creates a correctly-sized one.

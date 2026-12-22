@@ -116,7 +116,7 @@ export async function coreSetSceneBars(
   if (![2, 4, 8, 16].includes(bars)) return { success: false, error: `Bars must be 2, 4, 8 or 16, got ${String(bars)}`, reason: 'invalid_bars' };
   const before = heldChordsOf(sceneId);
   const r = await execute('scene_set_bars', { sceneId, barLength: bars });
-  if (!r.success) return { ...failureOf(r), ...(r.error === 'has_tracks' ? { reason: 'has_tracks' } : {}) };
+  if (!r.success) return failureOf(r);
   const previous = typeof r.changes?.previous === 'number' ? r.changes.previous : before.bars;
   return { success: true, bars, chordProgressionCleared: before.had && previous !== undefined && previous !== bars };
 }

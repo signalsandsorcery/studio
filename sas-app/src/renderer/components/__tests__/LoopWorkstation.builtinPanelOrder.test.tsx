@@ -12,6 +12,7 @@ import React from 'react';
 import { render, waitFor, act, fireEvent, screen } from '@testing-library/react';
 import { LoopWorkstation } from '../LoopWorkstation';
 import { useConnection } from '../../contexts/ConnectionContext';
+import { useDeck } from '../../contexts/DeckContext';
 import { LoopProjectService } from '../../../music-engine/services/loop-project-service';
 import { generateChordProgression } from '../../../music-engine/services/chord-progression-generator';
 
@@ -231,6 +232,31 @@ describe('LoopWorkstation built-in panel order', () => {
     await act(async () => { replies[0]({ success: true }); });
     expect(mirror.mock.calls.map(([, value]) => value))
       .toEqual(mode === 'stable' ? [16] : mode === 'replacement' ? [8] : []);
+  });
+
+  it.each([true, false])('a new length of a described scene with tracks composes no chords; it tells of cleared ones: %s', async cleared => {
+    setupElectronAPI([]);
+    const project = { id: 'test-project', name: 'Song', activeSceneId: 'scene1', tempo: 120, scenes: [{
+      id: 'scene1', name: 'Scene 1', bars: 4, contractPrompt: 'dark minor groove',
+      chordProgression: { key: { tonic: 'A', mode: 'minor' }, chords: ['A:min'], barsPerChord: 1, locked: true },
+    }], currentLoop: { bars: 4, tracks: [{ id: 't1', name: 'Kick', sceneId: 'scene1', ui: {} }] } };
+    const setBars = jest.fn().mockResolvedValue({ success: true, bars: 8, chordProgressionCleared: cleared });
+    const generate = jest.fn().mockResolvedValue({ success: false, error: 'not expected' });
+    const info = jest.fn();
+    Object.assign(window, { toast: { info, warning: jest.fn(), error: jest.fn(), success: jest.fn() } });
+    Object.assign(window.electronAPI, { scene: { setBars }, contractPrompt: { generate } });
+    jest.spyOn(LoopProjectService.prototype, 'getProject').mockReturnValue(project as unknown as ReturnType<LoopProjectService['getProject']>);
+    const deck = { deckId: 'left', selectedSceneId: 'scene1', selectedOutputDeviceId: null, isPlaying: false };
+    const decks = (useDeck as jest.Mock).getMockImplementation() as () => object;
+    (useDeck as jest.Mock).mockImplementation(() => ({ ...decks(), leftDeck: deck, getDeck: () => deck }));
+    render(<LoopWorkstation deckId="left" />);
+    const eight = await screen.findByTestId('scene-bars-option-8');
+    expect(eight).toHaveProperty('disabled', false);
+    await act(async () => { fireEvent.click(eight); });
+    expect(setBars).toHaveBeenCalledWith('scene1', 8);
+    expect(generate).not.toHaveBeenCalled();
+    expect(info.mock.calls).toEqual(cleared ? [['Bars Updated', 'Chords cleared for the new length. Undo brings them back.']] : []);
+    (useDeck as jest.Mock).mockImplementation(decks);
   });
 
   it.each(['reopen', 'undo', 'redo', 'unmount', 'replacement', 'stable'])('guards direct meter replies on %s', async mode => {

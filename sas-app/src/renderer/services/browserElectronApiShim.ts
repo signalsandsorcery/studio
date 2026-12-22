@@ -268,7 +268,7 @@ function createBrowserDeck(
   session: BrowserProjectSession,
   setTempo: (bpm: number) => Promise<{ success: boolean }>,
   beforePlay: () => void,
-  sceneEdited: () => void,
+  setSceneLength: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string }>,
 ) {
   const audio = getBrowserAudioEngine();
   const read = () => loadBrowserProjectState(session.id());
@@ -364,10 +364,8 @@ function createBrowserDeck(
         return { success: false, error: 'Invalid scene or bar count' };
       }
       if (state.scenes[sid].bars !== bars) {
-        const saved = await session.write(() => persistSceneBars(session.id(), sid, bars))
-          .catch(error => ({ success: false, error: toErrorMessage(error) }));
+        const saved = await setSceneLength(sid, bars);
         if (!saved.success) return saved;
-        sceneEdited();
       }
       const committed = read().scenes[sid]?.bars;
       if (!committed) return { success: false, error: 'Missing scene' };
@@ -487,11 +485,11 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number, initialize = 
     const ts = sc.timeSignature ?? '4/4';
     const beatsPerBar = tryParseTimeSignature(ts)?.slotsPerBar ?? 4;
     const baseChords =
-      Array.isArray(sc.chords) && sc.chords.length > 0
+      Array.isArray(sc.chords)
         ? [...sc.chords]
         : ['C:maj', 'A:min', 'F:maj', 'G:maj'];
     const chords =
-      baseChords.length === bars * beatsPerBar
+      baseChords.length === 0 || baseChords.length === bars * beatsPerBar
         ? baseChords
         : expandChordsToBeats(baseChords, bars, beatsPerBar);
     const chordProgression = {
@@ -894,7 +892,7 @@ function createBrowserElectronAPI() {
   const plugins = getBrowserPluginStateStore();
   const arrangement = createBrowserArrangement(session, audioEngine);
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
-    () => changes.documentChanged(currentId(), ['scenes']));
+    (sceneId, bars) => setSceneLength(sceneId, bars));
   const freeze = new BrowserFreeze(session, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
     void arrangement.stop(true);
     audioEngine.stop();
@@ -949,6 +947,14 @@ function createBrowserElectronAPI() {
       JSON.stringify(before.scenes) === JSON.stringify(after.scenes)) return;
     pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after) });
   };
+  /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
+  const setSceneLength = (sceneId: string, bars: number) => edit('scenes', () => {
+    const pid = currentId();
+    const before = cloneSnap(loadBrowserProjectState(pid));
+    const res = persistSceneBars(pid, sceneId, bars);
+    if (res.success && res.state) recordBrowserUndo('Change scene bars', pid, before, res.state);
+    return res;
+  });
   /**
    * Record one track edit as one step, like Desktop: adding a track, renaming one, writing its notes. `before` is the
    * capture taken before the edit (null for an add); nothing is recorded when the edit changed nothing.
@@ -2373,15 +2379,7 @@ function createBrowserElectronAPI() {
       onStructureViolation: () => noopUnsub,
     },
     scene: {
-      setBars: async (sceneId: string, bars: number) => edit('scenes', () => {
-        const pid = currentId();
-        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
-        const res = persistSceneBars(pid, sceneId, bars);
-        if (res.success && res.state) {
-          recordBrowserUndo('Change scene bars', pid, beforeSnap, res.state);
-        }
-        return res;
-      }),
+      setBars: setSceneLength,
       setTimeSignature: async (sceneId: string, timeSignature: string) => edit('scenes', () => {
         const pid = currentId();
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));

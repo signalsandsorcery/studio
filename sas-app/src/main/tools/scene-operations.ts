@@ -1225,10 +1225,10 @@ export const scene_set_bars: ToolDefinition = {
   },
   description: `Change the loop length (in bars) of a scene. Allowed values are 2, 4, 8, or 16.
 
-WHEN TO USE: User wants a longer/shorter loop for a specific section ("make this verse 8 bars", "shorten the intro to 2"). Must be called BEFORE adding tracks — once a scene has tracks, the bar length is locked because the chord grid would mismatch.
+WHEN TO USE: User wants a longer/shorter loop for a specific section ("make this verse 8 bars", "shorten the intro to 2"). Works on a scene with tracks: they keep their notes. The scene's chords are cleared in the same step; one undo brings back the length and the chords. Write new chords with set_musical_context.
 WHEN NOT TO USE: To set the project tempo use dsl_set_tempo. To make a new scene with a non-default bar length, pass barLength to scene_create instead.
 INPUTS: sceneId="Verse" (required, name/engine id/DB UUID), barLength=8 (required, one of 2, 4, 8, 16).
-OUTPUTS: success → { changes: { sceneId, barLength, chordProgressionCleared } }. Failure → { error } when the scene already has tracks, the bar length is invalid, or the scene can't be resolved.`,
+OUTPUTS: success → { changes: { sceneId, barLength, chordProgressionCleared } }. Failure → { error } when the bar length is invalid or the scene can't be resolved.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -1282,17 +1282,11 @@ OUTPUTS: success → { changes: { sceneId, barLength, chordProgressionCleared } 
 
     const result = setSceneBars(dbSceneId, barLength);
     if (!result.success) {
-      const cannotChange = result.reason === 'has_tracks';
       return {
         success: false,
         action: 'scene_set_bars',
-        message: cannotChange
-          ? `Cannot change bars on '${sceneCheck.sceneName}' — it already has tracks`
-          : `Failed to set bars on '${sceneCheck.sceneName}'`,
+        message: `Failed to set bars on '${sceneCheck.sceneName}'`,
         error: result.error ?? 'Unknown error',
-        suggestion: cannotChange
-          ? 'Delete the existing tracks (or create a new scene with scene_create + barLength) before changing the bar length.'
-          : undefined,
       };
     }
 

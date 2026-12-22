@@ -17,11 +17,13 @@ interface ShimApi {
   };
   projectBinding: {
     saveTempo: (bpm: number) => Promise<{ success: boolean }>;
+    getCurrentProject: () => Promise<{ project: { scenes: Array<{ length_bars: number; chord_progression: { chords: string[] } }> } }>;
     saveSceneContractPrompt: (sceneId: string, prompt: string) => Promise<{ success: boolean }>;
   };
   scene: {
-    setBars: (sceneId: string, bars: number) => Promise<{ success: boolean }>;
+    setBars: (sceneId: string, bars: number) => Promise<{ success: boolean; chordProgressionCleared?: boolean }>;
   };
+  deck: { setLoopBars: (deckId: string, bars: number) => Promise<{ success: boolean }> };
   pluginHost: {
     invoke: (pluginId: string, method: string, args?: unknown[], sceneId?: string | null) => Promise<unknown>;
   };
@@ -82,6 +84,23 @@ describe('browserElectronApiShim Undo/Redo stack', () => {
       write.mockRestore();
       delete (window as unknown as Record<string, unknown>).electronAPI;
     }
+  });
+
+  it.each(['scene', 'deck'] as const)('a new length from the %s control clears the chords, shows none, and one undo restores both', async control => {
+    const api = loadFreshShim();
+    const shown = async () => {
+      const [scene] = (await api.projectBinding.getCurrentProject()).project.scenes;
+      return { bars: scene.length_bars, chords: scene.chord_progression.chords };
+    };
+    const before = await shown();
+    expect(before.bars).toBe(4);
+    expect(before.chords).toHaveLength(16);
+    expect(await (control === 'scene' ? api.scene.setBars('scene-1', 8) : api.deck.setLoopBars('loop-a', 8)))
+      .toMatchObject({ success: true });
+    expect(await shown()).toEqual({ bars: 8, chords: [] });
+    expect((await api.undo.undo()).success).toBe(true);
+    expect(await shown()).toEqual(before);
+    expect(await api.undo.canUndo()).toBe(false);
   });
 
   it('supports undo/redo across tempo, bars, and contract prompt edits with edit:undo-changed events', async () => {

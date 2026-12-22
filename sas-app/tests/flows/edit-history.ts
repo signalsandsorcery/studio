@@ -124,6 +124,30 @@ export async function workstation(page: Page) {
   };
 }
 
+type StoredChord = string | { root: string; quality: string };
+type Contract = { electronAPI: { projectBinding: {
+  getCurrentProject(): Promise<{ project: { scenes: { id: string; chord_progression: { chords: StoredChord[] } | null }[] } }>;
+  saveSceneContractPrompt(id: string, prompt: string): Edit;
+  saveSceneChordProgression(params: { sceneId: string; chordProgression: {
+    key: { tonic: string; mode: string }; chords: { root: string; quality: string; position: number }[];
+  } }): Edit;
+} } };
+/** The scene's chords, one name per beat. Desktop stores them as objects, Web as text. */
+const chords = (page: Page, sceneId: string): Promise<string[]> => page.evaluate(async id => {
+  const { project } = await (window as unknown as Contract).electronAPI.projectBinding.getCurrentProject();
+  const scene = project.scenes.find(s => s.id === id);
+  if (!scene) throw Error('Missing scene');
+  return (scene.chord_progression?.chords ?? []).map(c => typeof c === 'string' ? c : `${c.root}:${c.quality}`);
+}, sceneId);
+/** The write the composer makes with the chords it was given for a description. */
+async function writeChords(page: Page, sceneId: string, names: string[]) {
+  expect(await page.evaluate(({ sceneId, names }) => (window as unknown as Contract).electronAPI.projectBinding
+    .saveSceneChordProgression({ sceneId, chordProgression: {
+      key: { tonic: 'A', mode: 'minor' },
+      chords: names.map((name, position) => ({ root: name.split(':')[0], quality: name.split(':')[1], position })),
+    } }), { sceneId, names })).toMatchObject({ success: true });
+}
+
 export async function sceneEditsUndoAndBranch(page: Page) {
   const app = await workstation(page);
   const a = await app.create('Verse');
@@ -329,6 +353,50 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
     expect(await app.read()).toEqual({ ...a, bars: 8, tracks: [kick] });
     expect(await app.step('redo')).toBe(true);
     expect(await app.read()).toEqual({ ...a, bars: 8 });
+  },
+
+  'a new scene length keeps the tracks, clears the chords and says so; chords can be written again, and undo restores all': async page => {
+    const app = await workstation(page);
+    const a = await app.create('Longer verse');
+    // Described before it gets tracks, as a musician works.
+    expect(await page.evaluate(id => (window as unknown as Contract).electronAPI.projectBinding
+      .saveSceneContractPrompt(id, 'dark minor groove'), a.scene)).toMatchObject({ success: true });
+    const first = ['A:min', 'F:maj', 'C:maj', 'G:maj'].flatMap(chord => Array<string>(4).fill(chord));
+    await writeChords(page, a.scene, first);
+    const kick = await app.add('Deep kick');
+    const beat = [{ pitch: 36, startBeat: 0, durationBeats: 0.25, velocity: 110 }];
+    await app.write(kick.id, beat);
+    // Made through the host's API, so the page shows it only after a reload.
+    await page.reload();
+    const eight = page.getByTestId('scene-bars-option-8');
+    await expect(page.getByTestId('scene-bars-option-4')).toHaveAttribute('aria-pressed', 'true');
+    const description = page.getByTestId('contract-description-input');
+    await expect(description, 'Tracks and chords lock the description').toBeDisabled();
+    const again = await workstation(page);
+    expect(await chords(page, a.scene)).toEqual(first);
+
+    await eight.click();
+    await expect(page.getByText('Chords cleared for the new length. Undo brings them back.')).toBeVisible();
+    await expect(eight).toHaveAttribute('aria-pressed', 'true');
+    const longer = { ...a, bars: 8, tracks: [kick] };
+    expect(await again.read()).toEqual(longer);
+    expect(await again.notes(kick.id)).toEqual(beat);
+    expect(await chords(page, a.scene)).toEqual([]);
+
+    // Without chords the scene can be described again, with its track in place.
+    await expect(description).toBeEnabled();
+    const second = ['D:min', 'A:maj'].flatMap(chord => Array<string>(16).fill(chord));
+    await writeChords(page, a.scene, second);
+    expect(await chords(page, a.scene)).toEqual(second);
+    expect(await again.read()).toEqual(longer);
+
+    expect(await again.step('undo')).toBe(true);
+    expect(await chords(page, a.scene)).toEqual([]);
+    expect(await again.read()).toEqual(longer);
+    expect(await again.step('undo')).toBe(true);
+    expect(await again.read()).toEqual({ ...longer, bars: 4 });
+    expect(await chords(page, a.scene), 'One undo restores the length and the chords').toEqual(first);
+    expect(await again.notes(kick.id)).toEqual(beat);
   },
 
   'switching projects cannot apply undo to an inactive document': page => switchingProjectsCannotStep(page, 'undo'),

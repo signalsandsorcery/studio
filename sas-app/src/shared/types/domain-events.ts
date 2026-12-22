@@ -98,7 +98,8 @@ export type SceneLevelChangedEvent = BaseDomainEvent<
 
 export type SceneBarsChangedEvent = BaseDomainEvent<
   'scene:bars-changed',
-  { sceneId: string; bars: number }
+  /** `chordsCleared`: the scene had chords and the new length cleared them (undo brings them back). */
+  { sceneId: string; bars: number; chordsCleared?: boolean }
 >;
 
 export type SceneTimeSignatureChangedEvent = BaseDomainEvent<

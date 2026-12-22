@@ -391,33 +391,29 @@ const sceneSetBars: CoreToolHandler = async (params) => {
   const sceneId = s.scene.id;
   const name = s.scene.name;
   let previous = s.scene.lengthBars;
-  // Trial 1 r2 (red team AMEND 3): the legacy rule (scene-service.ts setSceneBars `has_tracks`): a scene with tracks
-  // keeps its length (its chord grid and clips would mismatch). The check reads the document and the write carries
-  // its baseSeq, so a track that lands meanwhile refuses the write (as sceneSetTimeSignature does).
+  // A scene may change length at any time. Its tracks and notes are kept (the engine cuts what is past the end when it
+  // plays), and its chords are cleared in the same step, so one undo brings back the length and the chords.
+  let cleared = false;
   const w = await writeFromDocument<null>(action, 'scene', async (doc) => {
     const scene = findCoreScene(doc.project, sceneId)?.scene;
     if (!scene) return { fail: { success: false, action, message: `Scene not found: ${name}`, error: 'scene_not_found', remediation: mkRemediation('scene_not_found') } };
     previous = scene.lengthBars;
-    if (scene.tracks.length > 0 && scene.lengthBars !== bars) {
-      return {
-        fail: {
-          success: false,
-          action,
-          message: 'Cannot change bars on a scene that already has tracks',
-          error: 'has_tracks',
-          remediation: mkRemediation('validation_failed', { reason: `Scene '${name}' has tracks: its length is locked`, fix: 'Delete the scene\'s tracks first, or use an empty scene.', retryable: false }),
-        },
-      };
-    }
+    cleared = scene.lengthBars !== bars && scene.chords.segments.length > 0;
     return {
       intents: [{ command: 'scene.setLength', params: { sceneId, bars } }],
       meta: null,
-      fingerprint: `${scene.tracks.length}:${scene.lengthBars}`,
-      describe: (was: string, now: string): string => `scene '${name}' went from ${was.split(':')[0]} to ${now.split(':')[0]} track(s), ${now.split(':')[1]} bars`,
+      fingerprint: `${scene.lengthBars}:${scene.chords.segments.length}`,
+      describe: (was: string, now: string): string => `scene '${name}' went from ${was.split(':')[0]} to ${now.split(':')[0]} bars, ${now.split(':')[1]} chord(s)`,
     };
   });
   if (!w.ok) return w.fail;
-  return ok(action, `Scene '${name}' is ${bars} bars`, { sceneId, barLength: bars, previous }, [makeDomainEvent('scene:bars-changed', { sceneId, bars })], 'noop' in w ? undefined : w);
+  return ok(
+    action,
+    `Scene '${name}' is ${bars} bars${cleared ? '. Its chords were cleared for the new length; undo brings them back' : ''}`,
+    { sceneId, barLength: bars, previous, chordProgressionCleared: cleared },
+    [makeDomainEvent('scene:bars-changed', { sceneId, bars, ...(cleared ? { chordsCleared: true } : {}) })],
+    'noop' in w ? undefined : w
+  );
 };
 
 const sceneSetTimeSignature: CoreToolHandler = async (params) => {
@@ -797,8 +793,8 @@ const midiWriteNotes: CoreToolHandler = async (params) => {
       barViolations.push({ index: -1, problems: [`bars must be a positive integer when provided (got ${JSON.stringify(params.bars)})`] });
     } else if (params.bars > sceneBars) {
       // Re-read N1: legacy extended the clip; a core clip always spans its scene, so a note past it would never play.
-      // S-560 (trial2 re-read): scene_set_bars refuses a populated scene (has_tracks), so the hint never points there.
-      barViolations.push({ index: -1, problems: [`bars ${params.bars} exceeds the scene's ${sceneBars} bars: on this project the clip spans its scene; write within the scene's ${sceneBars} bars, or lengthen an empty scene`] });
+      // S-560 (trial2 re-read): a new length clears the scene's chords, so the hint never sends the agent to scene_set_bars.
+      barViolations.push({ index: -1, problems: [`bars ${params.bars} exceeds the scene's ${sceneBars} bars: on this project the clip spans its scene; write within the scene's ${sceneBars} bars`] });
     } else bars = params.bars;
   }
   // Re-read N1: the bound is the scene's own meter (legacy assumed 4/4); the message names both.

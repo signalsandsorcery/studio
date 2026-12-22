@@ -270,16 +270,15 @@ export async function coreDeckSetActiveScene(
 
 /**
  * S-578 (mgmt review): `deck:setLoopBars` on a core project. The loop IS the active scene's length there, and the
- * core's `deck.setLoopBars` writes it (`scene.setLength`, an intent past scene_set_bars' checks: a populated scene
- * changed length and its chords were cleared). So: loop-b and the scene's own length are a no-op (nothing sent, no
- * undo step); another length goes through scene:setBars' path (`coreSetSceneBars`: the allowed lengths, the
- * has_tracks refusal) and is the user's scene-length change, in words when refused.
+ * core's `deck.setLoopBars` writes it (`scene.setLength`, an intent past scene_set_bars' checks). So: loop-b and the
+ * scene's own length are a no-op (nothing sent, no undo step); another length goes through scene:setBars' path
+ * (`coreSetSceneBars`: the allowed lengths) and is the user's scene-length change: the same rule at every control.
  */
 export async function coreDeckSetLoopBars(
   req: { deckId: string; bars: number },
   deps: CoreDeckDeps = defaultCoreDeckDeps(),
-  setSceneBars: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string; reason?: string }> = defaultSetSceneBars
-): Promise<CoreDeckReply & { reason?: string }> {
+  setSceneBars: (sceneId: string, bars: number) => Promise<{ success: boolean; chordProgressionCleared?: boolean; error?: string; reason?: string }> = defaultSetSceneBars
+): Promise<CoreDeckReply & { reason?: string; chordProgressionCleared?: boolean }> {
   if (req.deckId === 'loop-b') return { success: true };
   if (req.deckId !== 'loop-a') return { success: false, error: `Deck not found: ${req.deckId}` };
   const doc = deps.document();
@@ -288,12 +287,8 @@ export async function coreDeckSetLoopBars(
   if ('error' in scene) return { success: false, error: scene.error };
   if (req.bars === scene.lengthBars) return { success: true, sceneId: scene.id };
   const r = await setSceneBars(scene.id, req.bars);
-  if (r.success) return { success: true, sceneId: scene.id };
-  const words =
-    r.reason === 'has_tracks'
-      ? `The loop is the scene's length (${scene.lengthBars} bars) on projects made with the new engine, and this scene already has tracks, so its length can't change to ${req.bars} bars.`
-      : (r.error ?? `The scene's length could not change to ${req.bars} bars`);
-  return { success: false, error: words, sceneId: scene.id, ...(r.reason ? { reason: r.reason } : {}) };
+  if (r.success) return { success: true, sceneId: scene.id, chordProgressionCleared: r.chordProgressionCleared === true };
+  return { success: false, error: r.error ?? `The scene's length could not change to ${req.bars} bars`, sceneId: scene.id, ...(r.reason ? { reason: r.reason } : {}) };
 }
 
 /**

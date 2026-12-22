@@ -192,7 +192,7 @@ export interface SetSceneBarsResult {
    * Structured failure category so callers branch on the cause without
    * string-matching `error` (brittle, and forbidden by convention).
    */
-  reason?: 'no_project' | 'unsupported_bars' | 'has_tracks' | 'not_found';
+  reason?: 'no_project' | 'unsupported_bars' | 'not_found';
 }
 
 const ALLOWED_BARS: ReadonlySet<number> = new Set([2, 4, 8, 16]);

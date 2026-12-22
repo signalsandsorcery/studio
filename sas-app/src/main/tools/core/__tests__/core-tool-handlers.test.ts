@@ -265,8 +265,8 @@ describe('MIDI (clip.editNotes)', () => {
     expect(late.remediation?.reason).toMatch(/24 beats in 3\/4/);
     const long = await run('midi_write_notes', { track: 'Bass', notes: [], bars: 8 });
     expect(long.remediation?.reason).toMatch(/exceeds the scene's 4 bars/);
-    // S-560: scene_set_bars refuses a populated scene (has_tracks), so the hint never sends the agent there.
-    expect(long.remediation?.reason).toMatch(/write within the scene's 4 bars, or lengthen an empty scene/);
+    // S-560: a new length clears the scene's chords, so the hint never sends the agent to scene_set_bars.
+    expect(long.remediation?.reason).toMatch(/write within the scene's 4 bars/);
     expect(long.remediation?.reason).not.toMatch(/scene_set_bars/);
     expect(long.suggestion).toBeTruthy();
     const notArray = await run('midi_write_notes', { track: 'Bass', notes: 'x' });
@@ -402,14 +402,26 @@ describe('Trial 1 r2 (red team AMEND): scene:setBars / scene:setTimeSignature fo
     expect(fake.submits()).toEqual([]);
   });
 
-  it('a scene with tracks keeps its length: the legacy has_tracks refusal, nothing sent (contract-prompt path too)', async () => {
+  it('a scene with tracks takes a new length: its tracks stay, its chords go, and the reply says so', async () => {
     const { coreSetSceneBars } = await import('../../../services/core-scene-ipc');
-    const r = await coreSetSceneBars(IDS.verse, 8);
-    expect(r).toMatchObject({ success: false, reason: 'has_tracks', error: 'Cannot change bars on a scene that already has tracks' });
-    expect((await run('scene_set_bars', { sceneId: IDS.verse, barLength: 8 })).error).toBe('has_tracks');
-    expect(fake.submits()).toEqual([]);
-    // the same length on a populated scene is a no-op, not a refusal
-    expect((await coreSetSceneBars(IDS.verse, 4)).success).toBe(true);
+    const tracks = JSON.stringify(verse()?.tracks);
+    expect(verse()?.tracks.length).toBeGreaterThan(0);
+    expect(verse()?.chords.segments.length).toBeGreaterThan(0);
+    // the same length changes nothing and clears nothing
+    expect(await coreSetSceneBars(IDS.verse, 4)).toMatchObject({ success: true, chordProgressionCleared: false });
+    expect(verse()?.chords.segments.length).toBeGreaterThan(0);
+
+    const first = await run('scene_set_bars', { sceneId: IDS.verse, barLength: 8 });
+    expect(first).toMatchObject({ success: true, changes: { barLength: 8, previous: 4, chordProgressionCleared: true } });
+    expect(first.message).toMatch(/chords were cleared.*undo brings them back/);
+    expect(first.events?.[0]).toMatchObject({ type: 'scene:bars-changed', payload: { bars: 8, chordsCleared: true } });
+    expect(verse()?.chords.segments).toEqual([]);
+    // nothing left to clear: nothing is said about chords
+    const second = await run('scene_set_bars', { sceneId: IDS.verse, barLength: 2 });
+    expect(second.changes?.chordProgressionCleared).toBe(false);
+    expect(second.message).not.toMatch(/chords/);
+    expect(verse()?.lengthBars).toBe(2);
+    expect(JSON.stringify(verse()?.tracks)).toBe(tracks);
   });
 
   it('a 2-bar empty transition with no chords: setLength sent, chordProgressionCleared false (no chords existed)', async () => {

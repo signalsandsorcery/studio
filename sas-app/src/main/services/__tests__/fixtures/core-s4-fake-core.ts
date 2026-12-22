@@ -220,7 +220,11 @@ export class FakeCore implements CoreIntentEngine {
         const s = this.scene(String(p.sceneId));
         if (!s) return fail('NOT_FOUND', 'no scene', { kind: 'scene', value: p.sceneId });
         if (command === 'scene.rename') s.name = p.name;
-        if (command === 'scene.setLength') s.lengthBars = p.bars;
+        // As the engine: another length clears the scene's chords in the same step; the same length keeps them.
+        if (command === 'scene.setLength' && s.lengthBars !== p.bars) {
+          s.lengthBars = p.bars;
+          s.chords = { ...(s.chords as Record<string, unknown>), segments: [] };
+        }
         if (command === 'scene.setMeter') s.meter = { num: p.num, den: p.den };
         return { scope: [`scene:${String(p.sceneId)}`], result: {} };
       }

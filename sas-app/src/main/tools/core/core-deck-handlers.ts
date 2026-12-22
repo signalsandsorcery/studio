@@ -131,7 +131,7 @@ function toolDeckOf(action: string, params: Record<string, unknown>): { ok: true
 /**
  * S-600 (D-475, tool = button): `deck_set_loop_bars` on a core project runs what `deck:setLoopBars` runs there
  * (coreDeckSetLoopBars): the loop is the active scene's length, so its own length is a no-op and another one is the
- * scene's length change (scene:setBars' path, refused in words when the scene has tracks).
+ * scene's length change (scene:setBars' path).
  */
 const deckSetLoopBars: Handler = async (params) => {
   const action = 'deck_set_loop_bars';
@@ -146,24 +146,28 @@ const deckSetLoopBars: Handler = async (params) => {
   const r = await coreDeckSetLoopBars({ deckId: id.deckId, bars });
   if (!r.success) {
     const reason = r.error ?? `The loop could not change to ${bars} bars`;
-    const hasTracks = r.reason === 'has_tracks';
     return {
       success: false,
       action,
       message: `Failed to set loop bars on '${id.deckId}': ${reason}`,
-      error: hasTracks ? 'has_tracks' : (r.code ?? 'loop_bars_refused'),
-      remediation: mkRemediation(hasTracks ? 'unsupported_value' : 'validation_failed', {
+      error: r.code ?? 'loop_bars_refused',
+      remediation: mkRemediation('validation_failed', {
         reason,
-        fix: hasTracks ? 'Ask the user before changing the length of a scene that has tracks; keep the loop at the scene length.' : 'Check the deck and the bars, then retry.',
+        fix: 'Check the deck and the bars, then retry.',
         retryable: false,
       }),
     };
   }
+  const cleared = r.chordProgressionCleared === true;
+  const { makeDomainEvent } = await import('../../../shared/types/domain-events');
+  // Set only when the length really changed (its own length and loop-b are no-ops).
+  const changed = r.sceneId !== undefined && r.chordProgressionCleared !== undefined;
   return {
     success: true,
     action,
-    message: `'${id.deckId}' loops ${bars} bars (the active scene's length on projects made with the new engine)`,
-    changes: { deckId: id.deckId, bars, mode: 'scene-length', ...(r.sceneId ? { sceneId: r.sceneId } : {}) },
+    message: `'${id.deckId}' loops ${bars} bars (the active scene's length on projects made with the new engine)${cleared ? '. Its chords were cleared for the new length; undo brings them back' : ''}`,
+    changes: { deckId: id.deckId, bars, mode: 'scene-length', ...(r.sceneId ? { sceneId: r.sceneId } : {}), ...(changed ? { chordProgressionCleared: cleared } : {}) },
+    ...(changed && r.sceneId ? { events: [makeDomainEvent('scene:bars-changed', { sceneId: r.sceneId, bars, ...(cleared ? { chordsCleared: true } : {}) })] } : {}),
   };
 };
 
