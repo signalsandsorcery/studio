@@ -269,7 +269,7 @@ function createBrowserStore() {
 
 function createBrowserDeck(
   session: BrowserProjectSession,
-  setTempo: (bpm: number) => Promise<{ success: boolean }>,
+  setTempo: (bpm: number, undoStep?: string) => Promise<{ success: boolean }>,
   beforePlay: () => void,
   setSceneLength: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string }>,
 ) {
@@ -358,7 +358,7 @@ function createBrowserDeck(
       return { success: true, sceneId };
     },
     setBPM: async (_deckId: string, bpm: number) => setTempo(bpm),
-    setGlobalBPM: setTempo,
+    setGlobalBPM: async (bpm: number, undoStep?: string) => setTempo(bpm, undoStep),
     setLoopBars: async (deckIdOrBars: string | number, maybeBars?: number) => {
       const bars = typeof maybeBars === 'number' ? maybeBars : Number(deckIdOrBars);
       const state = read();
@@ -933,7 +933,8 @@ function createBrowserElectronAPI() {
   type UndoSnap = ReturnType<typeof loadBrowserProjectState>;
   /** One track before and after an edit: null where the track did not exist (before an add). */
   type TrackStep = { pluginId: string; sceneId: string; id: string; before: RemovedTrack | null; after: RemovedTrack | null };
-  type UndoEntry = { label: string; projectId: string } & (
+  /** `step`: the page's name for the action this entry records; later saves with it join the entry. */
+  type UndoEntry = { label: string; projectId: string; step?: string } & (
     | { before: UndoSnap; after: UndoSnap }
     | { removed: RemovedTrack }
     | { track: TrackStep }
@@ -954,17 +955,38 @@ function createBrowserElectronAPI() {
     redoStack.length = 0;
     emitUndoChanged();
   };
-  const recordBrowserUndo = (label: string, pid: string, before: UndoSnap, after: UndoSnap): void => {
-    if (before.bpm === after.bpm && before.activeSceneId === after.activeSceneId &&
-      JSON.stringify(before.scenes) === JSON.stringify(after.scenes)) return;
-    pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after) });
+  /** Two snapshots hold the same document. Every write stamps a scene's `updatedAt`, so the stamp alone is no change. */
+  const sameSnap = (a: UndoSnap, b: UndoSnap): boolean => {
+    const unstamped = (snap: UndoSnap): string =>
+      JSON.stringify(Object.entries(snap.scenes).map(([id, scene]) => [id, { ...scene, updatedAt: '' }]));
+    return a.bpm === b.bpm && a.activeSceneId === b.activeSceneId && unstamped(a) === unstamped(b);
+  };
+  /**
+   * One action by the musician is one Undo. A save that carries the page's undo step joins the
+   * last entry when that entry was made with the same step, so one Undo restores every save of the action and one Redo
+   * brings them all back. Only the last entry can be joined: any other edit in between ends the step. A save without
+   * a step is its own entry, as before. The page names the step; nothing here joins edits by time.
+   */
+  const recordBrowserUndo = (label: string, pid: string, before: UndoSnap, after: UndoSnap, step?: unknown): void => {
+    const named = isPageUndoStep(step) ? step : undefined;
+    const last = undoStack.at(-1);
+    if (named && last && last.step === named && last.projectId === pid && 'before' in last) {
+      last.after = cloneSnap(after);
+      // Saves that brought the document back to where the action began leave nothing to undo.
+      if (sameSnap(last.before, last.after)) undoStack.pop();
+      redoStack.length = 0;
+      emitUndoChanged();
+      return;
+    }
+    if (sameSnap(before, after)) return;
+    pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after), ...(named ? { step: named } : {}) });
   };
   /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
-  const setSceneLength = (sceneId: string, bars: number) => edit('scenes', () => {
+  const setSceneLength = (sceneId: string, bars: number, undoStep?: string) => edit('scenes', () => {
     const pid = currentId();
     const before = cloneSnap(loadBrowserProjectState(pid));
     const res = persistSceneBars(pid, sceneId, bars);
-    if (res.success && res.state) recordBrowserUndo('Change scene bars', pid, before, res.state);
+    if (res.success && res.state) recordBrowserUndo('Change scene bars', pid, before, res.state, undoStep);
     return res;
   });
   /**
@@ -1066,7 +1088,7 @@ function createBrowserElectronAPI() {
     }).catch(() => false);
   }
 
-  function saveLocalTempo(pid: string, bpm: number) {
+  function saveLocalTempo(pid: string, bpm: number, undoStep?: string) {
     return edit('tempo', () => {
       if (pid !== currentId()) return superseded;
       if (!isTempoInRange(bpm)) return { success: false, error: tempoRangeMessage(bpm) };
@@ -1074,14 +1096,14 @@ function createBrowserElectronAPI() {
       const result = persistProjectBpm(pid, bpm);
       if (result.success && result.state) {
         audioEngine.setTempo(bpm);
-        recordBrowserUndo('Change tempo', pid, before, result.state);
+        recordBrowserUndo('Change tempo', pid, before, result.state, undoStep);
       }
       return result;
     });
   }
 
-  async function setLocalTempo(bpm: number) {
-    const result = await saveLocalTempo(currentId(), bpm);
+  async function setLocalTempo(bpm: number, undoStep?: string) {
+    const result = await saveLocalTempo(currentId(), bpm, undoStep);
     return { success: result.success, bpm: audioEngine.getState().bpm, error: result.error };
   }
 
@@ -1526,8 +1548,13 @@ function createBrowserElectronAPI() {
         tracks: getBrowserPluginStateStore().listAllTracks(),
       }),
       switchActiveScene: selectScene,
-      saveTempo: async (tempoOrProjectId: number | string, projectIdOrTempo?: string | number) => {
-        // Canonical preload signature: saveTempo(tempo: number, projectId?: string).
+      saveTempo: async (
+        tempoOrProjectId: number | string,
+        projectIdOrTempo?: string | number,
+        _revision?: string,
+        undoStep?: string,
+      ) => {
+        // Canonical preload signature: saveTempo(tempo: number, projectId?: string, revision?, undoStep?).
         const isSwapped = typeof tempoOrProjectId === 'string' && typeof projectIdOrTempo === 'number';
         const bpm = isSwapped ? projectIdOrTempo : Number(tempoOrProjectId);
         const pid =
@@ -1540,7 +1567,7 @@ function createBrowserElectronAPI() {
         if (!Number.isFinite(bpm)) {
           return { success: false, error: 'Invalid tempo value' };
         }
-        const saved = await saveLocalTempo(pid, bpm);
+        const saved = await saveLocalTempo(pid, bpm, undoStep);
         if (!saved.success) return saved;
         const hdr = await getAuthHeader();
         const expectedGen = remoteProjectGenerations.get(pid);
@@ -1568,9 +1595,14 @@ function createBrowserElectronAPI() {
             return { success: true, localOnly: true, bpm };
           });
       },
-      saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => edit('scenes', () => {
+      saveSceneGenre: async (
+        sceneIdOrProjectId: string,
+        genreOrSceneId: string | null,
+        maybeGenre?: string,
+        maybeStep?: string,
+      ) => edit('scenes', () => {
         // Canonical preload signature: saveSceneGenre(sceneId, genre, undoStep?). A third argument that is a page's
-        // undo step (#683 row 85) is not the older (projectId, sceneId, genre) form.
+        // undo step is not the older (projectId, sceneId, genre) form.
         const isLegacy3 = maybeGenre !== undefined && !isPageUndoStep(maybeGenre);
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
         if (pid !== currentId()) return superseded;
@@ -1579,7 +1611,7 @@ function createBrowserElectronAPI() {
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneGenre(pid, sid, genre);
         if (res.success && res.state) {
-          recordBrowserUndo('Change genre', pid, beforeSnap, res.state);
+          recordBrowserUndo('Change genre', pid, beforeSnap, res.state, isLegacy3 ? maybeStep : maybeGenre);
         }
         return res;
       }),
@@ -1593,6 +1625,7 @@ function createBrowserElectronAPI() {
           seed?: number;
         };
         genre?: string | null;
+        undoStep?: string;
       }) => edit('scenes', () => {
         const pid = currentId();
         const sid =
@@ -1602,7 +1635,7 @@ function createBrowserElectronAPI() {
         const res = persistSaveSceneChordProgression(pid, sid, params?.chordProgression ?? {}, undefined, params?.genre);
         if (res.success) {
           if (res.state) {
-            recordBrowserUndo('Change chords', pid, beforeSnap, res.state);
+            recordBrowserUndo('Change chords', pid, beforeSnap, res.state, params?.undoStep);
           }
           // The engine plays the active scene's chords. The scene just edited may be another one.
           const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
@@ -1614,9 +1647,10 @@ function createBrowserElectronAPI() {
         sceneIdOrProjectId: string,
         promptOrSceneId: string | null,
         maybePrompt?: string,
+        maybeStep?: string,
       ) => edit('scenes', () => {
         // Canonical preload signature: saveSceneContractPrompt(sceneId, prompt, undoStep?). A third argument that is
-        // a page's undo step (#683 row 85) is not the older (projectId, sceneId, prompt) form.
+        // a page's undo step is not the older (projectId, sceneId, prompt) form.
         const isLegacy3 = maybePrompt !== undefined && !isPageUndoStep(maybePrompt);
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
         if (pid !== currentId()) return superseded;
@@ -1625,22 +1659,27 @@ function createBrowserElectronAPI() {
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneContractPrompt(pid, sid, prompt);
         if (res.success && res.state) {
-          recordBrowserUndo('Edit contract prompt', pid, beforeSnap, res.state);
+          recordBrowserUndo('Edit contract prompt', pid, beforeSnap, res.state, isLegacy3 ? maybeStep : maybePrompt);
         }
         return res;
       }),
       saveSceneExtractionAudit: async (
         sceneIdOrProjectId: string,
         auditOrSceneId: Record<string, unknown> | string,
-        maybeAudit?: Record<string, unknown>,
+        maybeAudit?: Record<string, unknown> | string,
       ) => edit('scenes', () => {
-        // Canonical preload signature: saveSceneExtractionAudit(sceneId, audit).
+        // Canonical preload signature: saveSceneExtractionAudit(sceneId, audit, undoStep?).
         const isLegacy3 = typeof auditOrSceneId === 'string';
         const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
         if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? auditOrSceneId : sceneIdOrProjectId;
         const audit = isLegacy3 ? maybeAudit : auditOrSceneId;
-        return persistSceneExtractionAudit(pid, sid, (audit as Record<string, unknown>) ?? {});
+        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
+        const res = persistSceneExtractionAudit(pid, sid, (audit as Record<string, unknown>) ?? {});
+        // The audit is recorded only as part of the action that wrote it (a contract description), never alone.
+        const step = isLegacy3 ? undefined : maybeAudit;
+        if (res.success && res.state && isPageUndoStep(step)) recordBrowserUndo('Describe scene', pid, beforeSnap, res.state, step);
+        return res;
       }),
       createScene: async (name?: string, color?: string) => edit('scenes', () => {
         const pid = currentId();
@@ -2330,8 +2369,18 @@ function createBrowserElectronAPI() {
       onToolExecuted: changes.onToolExecuted,
     },
     loopProject: {
-      updateSceneDisplayName: async (sceneId: string, displayName: string | null) =>
-        edit('scenes', () => persistSceneName(currentId(), sceneId, displayName ?? '')),
+      updateSceneDisplayName: async (sceneId: string, displayName: string | null, undoStep?: string) =>
+        edit('scenes', () => {
+          const pid = currentId();
+          const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
+          const res = persistSceneName(pid, sceneId, displayName ?? '');
+          // A rename alone is not an Undo step on Web yet; the scene's first name, written by a contract
+          // description, is part of that description's step.
+          if (res.success && res.state && isPageUndoStep(undoStep)) {
+            recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
+          }
+          return res;
+        }),
     },
     masterMonitor: {
       applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),
@@ -2404,12 +2453,12 @@ function createBrowserElectronAPI() {
     },
     scene: {
       setBars: setSceneLength,
-      setTimeSignature: async (sceneId: string, timeSignature: string) => edit('scenes', () => {
+      setTimeSignature: async (sceneId: string, timeSignature: string, undoStep?: string) => edit('scenes', () => {
         const pid = currentId();
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneTimeSignature(pid, sceneId, timeSignature);
         if (res.success && res.state) {
-          recordBrowserUndo('Change time signature', pid, beforeSnap, res.state);
+          recordBrowserUndo('Change time signature', pid, beforeSnap, res.state, undoStep);
           if (res.state.activeSceneId === sceneId) audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
         return res;
