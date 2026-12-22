@@ -1,5 +1,7 @@
 import { test } from '../e2e-electron/fixtures/web-fixture';
-import { editHistoryFlows, refusedOpenKeepsCurrentProject, sceneEditsUndoAndBranch } from '../flows/edit-history';
+import {
+  editHistoryFlows, refusedOpenKeepsCurrentProject, removingTheOpenProject, sceneEditsUndoAndBranch,
+} from '../flows/edit-history';
 
 // The assertions live in ../flows/edit-history.ts and also run in Electron
 // (../e2e-electron/edit-history.spec.ts). Only host-specific setup belongs here.
@@ -14,6 +16,10 @@ test.describe('Electron edit history parity', () => {
       await flow(page);
     });
   }
+
+  test('deleting the open project shows the other one with its own tracks, and the deleted one cannot be opened @web', async ({ page }) => {
+    await removingTheOpenProject(page, { removal: 'deletes' });
+  });
 
   test('a refused track-store write keeps the current project, history and MIDI available for retry @web', async ({ page }) => {
     // Browser storage is the Web host's track store. Fail its next write once.

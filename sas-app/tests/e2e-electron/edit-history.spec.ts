@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures/electron-fixture';
-import { editHistoryFlows, sceneEditsUndoAndBranch } from '../flows/edit-history';
+import { existsSync } from 'node:fs';
+import { editHistoryFlows, removingTheOpenProject, sceneEditsUndoAndBranch } from '../flows/edit-history';
 import { isolated } from './isolated-profile';
 
 // The same assertions as ../e2e-web/edit-history-flow.spec.ts, through the real
@@ -27,6 +28,11 @@ test.describe('Edit history in a disposable desktop profile', () => {
       await flow(page);
     });
   }
+
+  test('removing the open project takes it off the list only: it stays open, on disk, and opens again', async ({ page }) => {
+    // A Desktop project's id is `core:` and the path of its package.
+    await removingTheOpenProject(page, { removal: 'from-list', onDisk: id => existsSync(id.replace(/^core:/, '')) });
+  });
 
   // Not yet on this host: "a refused track-store write keeps the current project".
   // It needs a way to make one Core package write fail. Until the native runner has
