@@ -29,8 +29,11 @@ class Capture extends AudioWorkletProcessor {
     super();
     this.last = -Infinity;
     this.impulse = processorOptions.impulse;
+    this.clock = processorOptions.clock;
   }
   process(inputs, outputs) {
+    // The audio thread's own clock with the wall time of each block, so a stall can be measured from outside the page.
+    if (this.clock) this.port.postMessage([Date.now(), currentFrame]);
     const samples = inputs[0][0];
     if (samples) {
       for (let i = 0; i < samples.length; i++) {
@@ -130,6 +133,12 @@ for (const [rate, meter, steps, pulse, tracks] of [
       const url = URL.createObjectURL(new Blob([recorder], { type: 'text/javascript' }));
       try { await ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
       const taps = new Map<string, AudioWorkletNode>();
+      // `currentTime` read on the main thread stands still in Firefox while that thread is blocked. The audio thread
+      // does not: its blocks queue up here and arrive when the stall is over.
+      const blocks: [number, number][] = [];
+      const clock = new AudioWorkletNode(ctx, 'capture-timing', { processorOptions: { impulse: false, clock: true } });
+      clock.port.onmessage = ev => blocks.push(ev.data);
+      clock.connect(ctx.destination);
       const clicks: number[] = [];
       Object.assign(window, {
         __SAS_TEST_TRACK_METER__(id: string, bus: GainNode) {
@@ -202,10 +211,10 @@ for (const [rate, meter, steps, pulse, tracks] of [
         for (let cycle = 0; cycle + 10 <= beats; cycle += 64) {
           for (const [beat, ms] of [[3.7, 250], [7.1, 1000]]) {
             await untilBeat(cycle + beat);
-            const first = frame();
+            const from = Date.now();
             const start = performance.now();
             while (performance.now() - start < ms) { /* deliberately block the UI event loop */ }
-            stalls.push({ first, last: frame(), elapsed: performance.now() - start });
+            stalls.push({ from, to: Date.now(), elapsed: performance.now() - start });
           }
         }
         await untilBeat(beats + 0.1);
@@ -217,8 +226,12 @@ for (const [rate, meter, steps, pulse, tracks] of [
       const stopped = frame();
       // Leave the recorder running long enough to catch at least one stale event on each track.
       await sleep(600);
+      const rendered = stalls.map(({ from, to, elapsed }) => {
+        const during = blocks.filter(([at]) => at >= from && at <= to).map(([, at]) => at);
+        return { first: Math.min(...during), last: Math.max(...during), elapsed };
+      });
       return { rate: ctx.sampleRate, clicks, attacks: [...attacks.values()], metronome, launches,
-        stalls, stopped, observedUntil: frame(), audioMs, wallMs };
+        stalls: rendered, stopped, observedUntil: frame(), audioMs, wallMs };
     }, { recorder, bpm, beats, meter, steps, pulse, tracks });
     expect(result.rate).toBe(rate);
     const epoch = result.clicks[0];
