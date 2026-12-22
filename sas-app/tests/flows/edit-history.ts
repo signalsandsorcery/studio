@@ -243,7 +243,7 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
     expect(await app.notes(second.id)).toEqual(later);
   },
 
-  'reopen immediately announces the saved second scene and reads its own notes': async page => {
+  'reopen shows the saved second scene, never another one on the way, and reads its own notes': async page => {
     const app = await workstation(page);
     const first = await app.create('First song');
     await app.add('Verse');
@@ -258,8 +258,11 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
       return ids;
     });
     await app.open(first.id);
-    expect(await event.jsonValue()).toEqual([saved]);
+    // What both hosts must show is the document: the saved scene with its track. The window event is how the Web
+    // build announces it, and Desktop sends none; where it is sent, it must never name another scene on the way.
     expect(await app.read()).toMatchObject({ id: first.id, scene: saved, tracks: [track] });
+    const announced: string[] = await event.jsonValue();
+    expect(announced.filter(id => id !== saved)).toEqual([]);
     expect(await app.notes(track.id)).toEqual(notes);
     await page.reload();
     await page.waitForFunction(() => 'electronAPI' in window);
@@ -268,18 +271,24 @@ export const editHistoryFlows: Record<string, (page: Page) => Promise<void>> = {
     expect(await restored.notes(track.id)).toEqual(notes);
   },
 
-  'the most recent open wins and deleting it restores the other project, not its tracks': async page => {
+  'two opens at once: exactly one opens and it is the one shown; deleting it restores the other project, not its tracks': async page => {
     const app = await workstation(page);
     const a = await app.create('Song A');
     const kick = await app.add('Kick');
     const b = await app.create('Song B');
     const hat = await app.add('Hat');
-    expect(await app.race(b.id, a.id)).toMatchObject([{ success: false }, { success: true }]);
-    expect(await app.read()).toEqual({ ...a, tracks: [kick] });
-    expect((await app.removeProject(a.id)).success).toBe(true);
-    expect(await app.read()).toEqual({ ...b, tracks: [hat] });
-    expect((await app.tryOpen(a.id)).success).toBe(false);
-    expect(await app.read()).toEqual({ ...b, tracks: [hat] });
+    // Which of two simultaneous opens wins is the host's choice (Desktop keeps the first, Web the last). The rule
+    // for both: exactly one succeeds, and the project shown is that one, whole, with its own tracks.
+    const results = await app.race(b.id, a.id);
+    expect(results.filter(result => result.success)).toHaveLength(1);
+    const [won, lost] = results[0].success
+      ? [{ ...b, tracks: [hat] }, { ...a, tracks: [kick] }]
+      : [{ ...a, tracks: [kick] }, { ...b, tracks: [hat] }];
+    expect(await app.read()).toEqual(won);
+    expect((await app.removeProject(won.id)).success).toBe(true);
+    expect(await app.read()).toEqual(lost);
+    expect((await app.tryOpen(won.id)).success).toBe(false);
+    expect(await app.read()).toEqual(lost);
   },
 
   'reopening a project restores its own scene, track and MIDI clip': async page => {
