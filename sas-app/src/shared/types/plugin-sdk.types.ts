@@ -293,7 +293,11 @@ export interface TrackFreezeState {
   frozen: boolean;
   /** Only meaningful when frozen: sound inputs changed since the stem rendered. */
   stale: boolean;
-  /** Which inputs changed ('midi' | 'preset' | 'instrument' | 'external-fx' | 'role'). */
+  /**
+   * Which inputs changed. The new engine: 'midi' | 'chain' | 'role', and for the timing 'tempo' | 'length' | 'meter' |
+   * 'rate', or 'timing' for a freeze that does not say which of those four moved (every freeze before 2026-12-22).
+   * The previous engine: 'midi' | 'preset' | 'instrument' | 'external-fx' | 'role'.
+   */
   staleReasons: string[];
   /** PROVEN-missing plugins (blocks unfreeze; never populated on rumor). */
   missingDeps: FreezeDep[];

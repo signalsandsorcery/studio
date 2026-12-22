@@ -86,6 +86,10 @@ async function panel(page: Page, method: string, args: unknown[]): Promise<unkno
 /** The state the panel's freeze badge reads (`getTrackFreezeState`); a panel reads only the tracks it made. */
 const freezeState = async (page: Page, trackId: string) => await panel(page, 'getTrackFreezeState', [trackId]) as FreezeState;
 
+/** A track of `dsl_list_tracks` with its freeze mark. */
+function isListed(v: unknown): v is FreezeState & { id: string } {
+  return typeof v === 'object' && v !== null && 'id' in v && typeof v.id === 'string' && 'frozen' in v && typeof v.frozen === 'boolean' && 'stale' in v && typeof v.stale === 'boolean';
+}
 const mark = (s: FreezeState) => ({ frozen: s.frozen, stale: s.stale, staleReasons: s.staleReasons ?? [] });
 const CURRENT = { frozen: true, stale: false, staleReasons: [] };
 const STALE_TEMPO = { frozen: true, stale: true, staleReasons: ['tempo'] };
@@ -124,6 +128,11 @@ test.describe('A stale frozen stem in a disposable desktop profile', () => {
     await setTempo(page, tempo + 7);
     await expect.poll(async () => mark(await freezeState(page, trackId))).toEqual(STALE_TEMPO);
     expect(mark(await freezeState(page, other))).toEqual({ frozen: false, stale: false, staleReasons: [] });
+    // The track list every door answers carries the same mark, for a caller that did not make the track.
+    const listed = (await tool(page, 'dsl_list_tracks')).tracks;
+    const marks = new Map((Array.isArray(listed) ? listed : []).filter(isListed).map((t) => [t.id, mark(t)]));
+    expect(marks.get(trackId)).toEqual(STALE_TEMPO);
+    expect(marks.get(other)).toEqual({ frozen: false, stale: false, staleReasons: [] });
     // Marked, not thrown away: the same stem stays on the track until it is rendered again.
     expect((await freezeState(page, trackId)).freezeId).toBe(first.freezeId);
 
