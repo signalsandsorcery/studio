@@ -15,7 +15,7 @@ import type { Actor } from '../../shared/types/actor';
 interface Internals {
   socket: unknown;
   connected: boolean;
-  enqueueWrite: (data: string) => Promise<void>;
+  enqueueWrite: (id: number, data: string) => Promise<void>;
   pendingRequests: Map<number, { resolve: (r: unknown) => void }>;
   sendRequest: (m: string, p: Record<string, unknown>) => Promise<unknown>;
 }
@@ -25,7 +25,8 @@ function harness(): { eng: Internals; written: string[] } {
   const written: string[] = [];
   eng.socket = {};
   eng.connected = true;
-  eng.enqueueWrite = async (data: string): Promise<void> => {
+  // The write queue takes the request id beside the bytes (so a queued write can be dropped by id).
+  eng.enqueueWrite = async (_id: number, data: string): Promise<void> => {
     written.push(data);
     const req = JSON.parse(data) as { id: number };
     setTimeout(() => eng.pendingRequests.get(req.id)?.resolve({ jsonrpc: '2.0', id: req.id, result: {} }), 0);

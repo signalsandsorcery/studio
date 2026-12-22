@@ -232,10 +232,10 @@ test.each(['stop', 'lease-loss', 'replacement'])('shared connect callback refuse
 test.each(['stop', 'lease-loss', 'replacement'])('backpressure drain writes no queued bytes after %s', async cause => {
   const h = harness(); remove = installSmokeLifecycle(h.runtime); await h.runtime.start('core', 21850, '/core');
   const socket = fakeSocket();
-  const client = new EngineClientCore({ enginePort: 21850 }) as unknown as { connect(): Promise<void>; enqueueWrite(s: string): Promise<void> };
+  const client = new EngineClientCore({ enginePort: 21850 }) as unknown as { connect(): Promise<void>; enqueueWrite(id: number, s: string): Promise<void> };
   const connecting = client.connect(); socket.fireConnect(); await connecting;
-  await client.enqueueWrite('first-owned-request');
-  const queued = client.enqueueWrite('must-never-write');
+  await client.enqueueWrite(1, 'first-owned-request');
+  const queued = client.enqueueWrite(2, 'must-never-write');
   const failed = expect(queued).rejects.toThrow();
   if (cause === 'lease-loss') h.io.ownsEndpoint.mockReturnValue(false);
   else {
