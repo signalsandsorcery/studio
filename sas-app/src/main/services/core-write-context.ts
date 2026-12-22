@@ -44,6 +44,7 @@ import { epochMismatch, inCoreWriteLane, submitIntentBatch } from './core-intent
 import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject } from './core-project-state';
 import { RunRecorder } from './run-recorder';
+import { isPageUndoStep } from '../../shared/utils/page-undo-step';
 
 export interface CoreWriteContext {
   /** The C-9 actor string. */
@@ -124,6 +125,22 @@ function projectMoved<T>(): CoreWriteResult<T> | null {
 
 export function runInCoreWrite<R>(ctx: CoreWriteContext, fn: () => R): R {
   return storage.run(ctx, fn);
+}
+
+/**
+ * #683 row 85 (D-1013: one action by the musician, one Undo). Run one save of a page action in the undo step the page
+ * named (shared/utils/page-undo-step.ts): every write made inside carries the token as its D26 group, so the saves of
+ * one action are one step of the Core's history, whatever their number and timing. An IPC save has no write context
+ * of its own (actor `app`, no group: its own step); this opens one with the same actor and that group. Inside a call
+ * that already has a context (a tool, a gateway command) that call's group stays. No token: `fn` runs as before. A
+ * token of another shape is refused before anything is written: it could name an agent run's step.
+ */
+export function runInPageUndoStep<R>(undoStep: unknown, fn: () => R): R {
+  if (undoStep === undefined || undoStep === null) return fn();
+  if (!isPageUndoStep(undoStep)) throw new Error('The undo step of this save is not one a page may name; nothing was written.');
+  if (storage.getStore()) return fn();
+  const projectRef = getCurrentCoreProject()?.id;
+  return storage.run({ actor: 'app', group: undoStep, ...(projectRef !== undefined ? { projectRef } : {}), seqs: [] }, fn);
 }
 
 /** The options a write sends: the context's actor and group (an app-internal write outside any call: `app`). */

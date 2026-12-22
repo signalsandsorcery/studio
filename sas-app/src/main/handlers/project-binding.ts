@@ -1,5 +1,6 @@
 import { dispatchCoreTempo } from '../services/core-tempo-command';
 import { writeCoreSceneContract } from '../services/core-scene-contract-service';
+import { runInPageUndoStep } from '../services/core-write-context';
 import { ipcMain } from 'electron';
 import { DomainEventBus } from '../services/domain-event-bus';
 import { makeDomainEvent } from '../../shared/types/domain-events';
@@ -63,11 +64,11 @@ export function registerProjectBindingHandlers(): void {
 
   // Handler for saving the project tempo. BPM is locked when scenes/transitions exist to maintain audio consistency
   // (the core's own lock, core-scene-ipc).
-  ipcMain.handle('project-binding:save-tempo', userIntentHandler('project-binding:save-tempo', async (event, tempo: number, projectId?: string, revision?: string) => {
+  ipcMain.handle('project-binding:save-tempo', userIntentHandler('project-binding:save-tempo', async (event, tempo: number, projectId?: string, revision?: string, undoStep?: string) => {
     console.log(`[IPC] save-tempo called with tempo: ${tempo}, projectId: ${projectId || 'not provided'}`);
     // Trial 1 r4: a core project's tempo is the core's `project.setTempo` (never the music DB).
     if (isCoreProjectOpen()) {
-      return dispatchCoreTempo(tempo, projectId, revision);
+      return runInPageUndoStep(undoStep, () => dispatchCoreTempo(tempo, projectId, revision));
     }
     // S-591C: no legacy project is ever bound (the legacy binding store is retired, D-672). The music-DB write (and its
     // render-cache cleanup) opened that store first, which threw; its message was the answer, and still is.
@@ -425,12 +426,14 @@ export function registerProjectBindingHandlers(): void {
     };
     /** The genre of the same contract description, written in the same batch (#683 row 76). */
     genre?: string | null;
+    /** The undo step of the page action this save belongs to (#683 row 85). */
+    undoStep?: string;
   }) => {
     try {
       // S-496 (L5 S6): a core project's chords and key are the core's typed scene fields (never the music DB).
       if (isCoreProjectOpen()) {
         const { coreSaveSceneChordProgression } = await import('../services/core-scene-ipc');
-        const r = await coreSaveSceneChordProgression(params);
+        const r = await runInPageUndoStep(params.undoStep, () => coreSaveSceneChordProgression(params));
         if (r.success && r.sceneId && !r.unchanged) {
           DomainEventBus.getInstance().emit(
             makeDomainEvent(
@@ -459,12 +462,12 @@ export function registerProjectBindingHandlers(): void {
   console.log('[Setup] ✓ project-binding:save-scene-chord-progression handler registered');
 
   // Save scene genre (Migration 037: Scene genre)
-  ipcMain.handle('project-binding:save-scene-genre', userIntentHandler('project-binding:save-scene-genre', async (_event, sceneId: string, genre: string | null) => {
+  ipcMain.handle('project-binding:save-scene-genre', userIntentHandler('project-binding:save-scene-genre', async (_event, sceneId: string, genre: string | null, undoStep?: string) => {
     try {
       // S-496 (L5 S6): a core project's genre is the scene's `meta` `app.genre`.
       if (isCoreProjectOpen()) {
         const { coreSaveSceneGenre } = await import('../services/core-scene-ipc');
-        const r = await coreSaveSceneGenre(sceneId, genre);
+        const r = await runInPageUndoStep(undoStep, () => coreSaveSceneGenre(sceneId, genre));
         if (r.success && !r.unchanged) {
           DomainEventBus.getInstance().emit(makeDomainEvent('scene:musical-context-changed', { sceneId, genre: genre ?? undefined }, userEventOptions()));
         }
@@ -481,12 +484,12 @@ export function registerProjectBindingHandlers(): void {
   console.log('[Setup] ✓ project-binding:save-scene-genre handler registered');
 
   // Save scene contract prompt (Migration 043: Contract prompt persistence)
-  ipcMain.handle('project-binding:save-scene-contract-prompt', async (_event, sceneId: string, prompt: string | null) => {
+  ipcMain.handle('project-binding:save-scene-contract-prompt', async (_event, sceneId: string, prompt: string | null, undoStep?: string) => {
     try {
       console.log(`[IPC] Saving contract prompt for scene: ${sceneId}, length: ${prompt?.length ?? 0}`);
       // Trial 1 r4: no home on a core project yet (D27: prompts are entity data); never the music DB.
       if (isCoreProjectOpen()) {
-        return await writeCoreSceneContract(sceneId, prompt);
+        return await runInPageUndoStep(undoStep, () => writeCoreSceneContract(sceneId, prompt));
       }
       // S-591C #601 (D-872): no core project is open (no legacy project is ever bound, D-672): a typed refusal.
       return noProjectRefusal('The contract prompt');
@@ -507,14 +510,15 @@ export function registerProjectBindingHandlers(): void {
       progression: string | null;
       bpm: string | null;
       genre: string | null;
-    }
+    },
+    undoStep?: string
   ) => {
     try {
       console.log(`[IPC] Saving extraction audit for scene: ${sceneId}`, extracted);
       // Trial 1 r4: on a core project the audit is the scene's meta['app.extracted'] (D23's registry).
       if (isCoreProjectOpen()) {
         const { coreSaveSceneExtractionAudit } = await import('../services/core-scene-ipc');
-        return await coreSaveSceneExtractionAudit(sceneId, extracted);
+        return await runInPageUndoStep(undoStep, () => coreSaveSceneExtractionAudit(sceneId, extracted));
       }
       // S-591C #601 (D-872): no core project is open (no legacy project is ever bound, D-672): a typed refusal.
       return noProjectRefusal('The extraction audit');

@@ -38,13 +38,14 @@ export function registerSceneHandlers(): void {
     }
   });
 
-  ipcMain.handle('scene:setBars', userIntentHandler('scene:setBars', async (_, sceneId: string, bars: number) => {
+  ipcMain.handle('scene:setBars', userIntentHandler('scene:setBars', async (_, sceneId: string, bars: number, undoStep?: string) => {
     try {
       // Trial 1 round 2: a core project's scene length is the core's (core-scene-ipc.ts), never the music DB.
       if (isCoreProjectOpen()) {
         const owner = sceneEditOwner();
         const { coreSetSceneBars } = await import('../services/core-scene-ipc');
-        const core = await owner.run(() => coreSetSceneBars(sceneId, bars));
+        const { runInPageUndoStep } = await import('../services/core-write-context');
+        const core = await runInPageUndoStep(undoStep, () => owner.run(() => coreSetSceneBars(sceneId, bars)));
         if (core.success && owner.canPublish()) DomainEventBus.getInstance().emit(makeDomainEvent('scene:bars-changed', { sceneId, bars }, userEventOptions()));
         return core;
       }
@@ -134,13 +135,14 @@ export function registerSceneHandlers(): void {
     }
   });
 
-  ipcMain.handle('scene:setTimeSignature', userIntentHandler('scene:setTimeSignature', async (_, sceneId: string, timeSignature: string) => {
+  ipcMain.handle('scene:setTimeSignature', userIntentHandler('scene:setTimeSignature', async (_, sceneId: string, timeSignature: string, undoStep?: string) => {
     try {
       // Trial 1 round 2: a core project's scene meter is the core's (core-scene-ipc.ts), never the music DB.
       if (isCoreProjectOpen()) {
         const owner = sceneEditOwner();
         const { coreSetSceneTimeSignature } = await import('../services/core-scene-ipc');
-        const core = await owner.run(() => coreSetSceneTimeSignature(sceneId, timeSignature));
+        const { runInPageUndoStep } = await import('../services/core-write-context');
+        const core = await runInPageUndoStep(undoStep, () => owner.run(() => coreSetSceneTimeSignature(sceneId, timeSignature)));
         if (core.success && owner.canPublish()) {
           DomainEventBus.getInstance().emit(
             makeDomainEvent('scene:time-signature-changed', { sceneId, timeSignature: core.timeSignature ?? timeSignature }, userEventOptions())

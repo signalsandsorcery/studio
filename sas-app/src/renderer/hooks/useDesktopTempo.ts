@@ -12,9 +12,9 @@ interface TempoReply {
 export function useDesktopTempo(
   id: string,
   revision: string,
-  send: (bpm: number, projectId: string, opening: string) => Promise<TempoReply>,
+  send: (bpm: number, projectId: string, opening: string, undoStep?: string) => Promise<TempoReply>,
   apply: (bpm: number, current: () => boolean) => void,
-): (bpm: number) => Promise<boolean> {
+): (bpm: number, undoStep?: string) => Promise<boolean> {
   const owner = useMemo(() => ({ id, revision }), [id, revision]);
   const active = useRef<typeof owner | null>(null);
   const sequence = useRef(0);
@@ -35,13 +35,14 @@ export function useDesktopTempo(
     };
   }, [owner]);
 
-  return async bpm => {
+  // `undoStep`: the step of the page action this tempo belongs to (a contract description), else its own step.
+  return async (bpm, undoStep) => {
     if (!id || !revision || active.current !== owner) return false;
     const request = ++sequence.current;
     const current = (): boolean => active.current === owner && request === sequence.current;
     let reply: TempoReply;
     try {
-      reply = await send(bpm, id, revision);
+      reply = undoStep === undefined ? await send(bpm, id, revision) : await send(bpm, id, revision, undoStep);
     } catch (error) {
       if (!current()) return false;
       throw error;

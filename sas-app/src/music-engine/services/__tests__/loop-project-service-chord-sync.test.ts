@@ -125,12 +125,26 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
       expect(reread).toMatchObject({ genre: 'techno', chordProgression: { chords: ['D:min'], key: { tonic: 'D', mode: 'minor' } } });
     });
 
+    // #683 row 85: one description is one Undo, so its chord save carries the undo step the page named.
+    it('a contract\u2019s undo step goes with the save, with or without a genre; a genre it does not name stays', async () => {
+      const { scene, save } = fixture();
+      scene.genre = 'house';
+      save.mockResolvedValue({ success: true });
+      await service.updateChordProgression(['D:min'], { tonic: 'D', mode: 'minor' }, scene.id, () => true, { genre: 'techno', undoStep: 'plan:page-1' });
+      expect(save.mock.calls[0][0]).toMatchObject({ sceneId: scene.id, genre: 'techno', undoStep: 'plan:page-1' });
+      await service.updateChordProgression(['F:maj'], undefined, scene.id, () => true, { undoStep: 'plan:page-2' });
+      expect(save.mock.calls[1][0]).toMatchObject({ undoStep: 'plan:page-2' });
+      expect('genre' in save.mock.calls[1][0]).toBe(false);
+      expect(scene.genre).toBe('techno');
+    });
+
     it('a chord change that is not a contract sends no genre and leaves the scene\u2019s genre', async () => {
       const { scene, save } = fixture();
       scene.genre = 'house';
       save.mockResolvedValue({ success: true });
       await service.updateChordProgression(['F:maj'], undefined, scene.id);
       expect('genre' in save.mock.calls[0][0]).toBe(false);
+      expect('undoStep' in save.mock.calls[0][0]).toBe(false);
       expect(scene.genre).toBe('house');
     });
 
