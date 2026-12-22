@@ -9,10 +9,21 @@
 import { ipcMain } from 'electron';
 import { undo, redo, canUndo, canRedo } from '../services/undo-service';
 import { userIntentHandler } from '../services/user-intent';
+import { broadcastMutation } from '../services/mutation-broadcaster';
+
+/**
+ * An undo or redo changes what the panels keep in the scene's data (a fade's position, an animation) behind their
+ * back, so they list their tracks again: the same signal as after the undo tool, and as in the browser.
+ */
+async function andTellThePanels(action: 'undo' | 'redo'): ReturnType<typeof undo> {
+  const result = await (action === 'undo' ? undo() : redo());
+  if (result.ok) broadcastMutation('tool-executed', { action, success: true });
+  return result;
+}
 
 export function registerUndoHandlers(): void {
-  ipcMain.handle('undo:undo', userIntentHandler('undo:undo', async () => undo()));
-  ipcMain.handle('undo:redo', userIntentHandler('undo:redo', async () => redo()));
+  ipcMain.handle('undo:undo', userIntentHandler('undo:undo', async () => andTellThePanels('undo')));
+  ipcMain.handle('undo:redo', userIntentHandler('undo:redo', async () => andTellThePanels('redo')));
   ipcMain.handle('undo:canUndo', async () => canUndo());
   ipcMain.handle('undo:canRedo', async () => canRedo());
 }
