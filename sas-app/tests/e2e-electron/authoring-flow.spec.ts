@@ -4,16 +4,7 @@ import { expect, test } from './fixtures/electron-fixture';
 import { exerciseArrangementEditor, exerciseArrangerRow } from '../flows/arranger-flow';
 import { expectProjectTitle, projectCommand } from '../flows/project-menu';
 import { expectMissingSceneRefusal } from '../flows/freeze-batch';
-
-// Only the disposable native runner may launch this fixture. Its normal profile
-// can be a real workstation. Never fall back to an already-bound project.
-const env = process.env;
-const ports = [env.SAS_API_PORT, env.SAS_AUDIO_ENGINE_PORT, env.SAS_NATIVE_MCP_PORT].map(Number);
-const isolated = env.STUDIO_NATIVE_FLOWS === '1' && env.CI === 'true' &&
-  env.E2E_TEST_MODE === 'true' && env.E2E_ISOLATED_DATA === 'true' &&
-  env.SAS_REQUIRE_ISOLATED_HOME === '1' && env.SAS_ENGINE_DUMMY_DEVICE === '1' &&
-  env.SAS_TRIAL_NO_CORE_PLUGIN_SCAN === '1' && env.SAS_TRIAL_NO_CPP_PLUGIN_SCAN === '1' &&
-  new Set(ports).size === 3 && ports.every(p => Number.isInteger(p) && p > 1024 && p < 65536 && p !== 9998);
+import { isolated } from './isolated-profile';
 
 type Studio = Window & { electronAPI: {
   binding: {
@@ -22,7 +13,7 @@ type Studio = Window & { electronAPI: {
   };
   projectBinding: {
     getCurrentProject(): Promise<{ project: { id: string; scenes: { id: string }[] } }>;
-    createScene(name: string): Promise<{ success: boolean; sceneId: string }>;
+    createScene(name: string): Promise<{ success: boolean; id: string }>;
   };
 } };
 
@@ -78,8 +69,8 @@ test.describe('Core authoring in a disposable desktop profile', () => {
       const { projectBinding } = (window as unknown as Studio).electronAPI;
       const { project } = await projectBinding.getCurrentProject();
       const second = await projectBinding.createScene('Chorus');
-      if (!second.success || !second.sceneId) throw Error('Failed to create Chorus');
-      return { id: project.id, scenes: [...project.scenes.map(s => s.id), second.sceneId] };
+      if (!second.success || !second.id) throw Error('Failed to create Chorus');
+      return { id: project.id, scenes: [...project.scenes.map(s => s.id), second.id] };
     });
     expect(scenes).toHaveLength(2);
     await exerciseArrangementEditor(page, id, scenes);
