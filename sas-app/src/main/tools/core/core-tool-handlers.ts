@@ -43,6 +43,7 @@ import { coreFailureResult, type CoreTargetKind } from '../lib/core-tool-result'
 import { findSceneBySelector, findTrackBySelector } from '../lib/prerequisites';
 import { dbToSlider, sliderToDb } from '../../../shared/utils/volume-conversion';
 import { TRACK_LIST_UNOWNED, coreListUnownedTracks } from '../unowned-track-tools';
+import { coreFreezeMarks } from '../../services/core-track-freeze';
 import { CORE_APP_DATA_TOOL_HANDLERS } from './core-app-data-handlers';
 import { CORE_LYRICS_TOOL_HANDLERS } from './core-lyrics-handlers';
 import { CORE_ARRANGEMENT_TOOL_HANDLERS } from './core-arrangement-handlers';
@@ -247,6 +248,20 @@ function trackSummary(doc: CoreDocument, trackId: string): Record<string, unknow
     clipId: t.clipId,
     plugins: t.chain.length,
   };
+}
+
+/**
+ * Track summaries with each track's freeze mark (`frozen`, `stale`, `staleReasons`): what every track list answers,
+ * for every track whoever made it. A list with nothing frozen costs no read.
+ */
+async function trackSummaries(doc: CoreDocument, trackIds: readonly string[]): Promise<Array<Record<string, unknown>>> {
+  const marks = await coreFreezeMarks(doc);
+  const out: Array<Record<string, unknown>> = [];
+  for (const id of trackIds) {
+    const summary = trackSummary(doc, id);
+    if (summary) out.push({ ...summary, ...(marks.get(id) ?? { frozen: false, stale: false, staleReasons: [] }) });
+  }
+  return out;
 }
 
 function parseMeter(ts: string): { num: number; den: number } | null {
@@ -469,7 +484,7 @@ const sceneGetTracks: CoreToolHandler = async (params) => {
   const action = 'scene_get_tracks';
   const s = await resolveScene(action, params.sceneId);
   if (!s.ok) return s.fail;
-  const tracks = s.scene.tracks.map((t) => trackSummary(s.doc, t.id)).filter((t): t is Record<string, unknown> => t !== null);
+  const tracks = await trackSummaries(s.doc, s.scene.tracks.map((t) => t.id));
   return ok(action, `${tracks.length} track(s) in '${s.scene.name}'`, { sceneId: s.scene.id, sceneName: s.scene.name, tracks });
 };
 
@@ -515,7 +530,7 @@ const listTracks: CoreToolHandler = async () => {
   const action = 'dsl_list_tracks';
   const d = docOf(action);
   if ('fail' in d) return d.fail;
-  const tracks = coreTracks(d.doc.project).map((p) => trackSummary(d.doc, p.track.id));
+  const tracks = await trackSummaries(d.doc, coreTracks(d.doc.project).map((p) => p.track.id));
   return ok(action, `${tracks.length} track(s)`, { tracks, count: tracks.length });
 };
 
@@ -1108,7 +1123,7 @@ const inspectScene: CoreToolHandler = async (params) => {
   const s = await resolveScene(action, params.current === true ? undefined : params.sceneId);
   if (!s.ok) return s.fail;
   const place = findCoreScene(s.doc.project, s.scene.id);
-  const tracks = s.scene.tracks.map((t) => trackSummary(s.doc, t.id)).filter((t): t is Record<string, unknown> => t !== null);
+  const tracks = await trackSummaries(s.doc, s.scene.tracks.map((t) => t.id));
   const transition = s.scene.kind.type === 'transition' ? await coreTransitionInspection(s.doc, s.scene) : undefined;
   return ok(action, `Scene '${s.scene.name}': ${tracks.length} track(s)`, {
     scene: { ...sceneSummary(s.scene, place?.deckId ?? 'loop-a'), levelDb: s.scene.levelDb, active: s.doc.session.decks['loop-a'].activeSceneId === s.scene.id },
@@ -1132,7 +1147,7 @@ const inspectTrack: CoreToolHandler = async (params) => {
   if (!place) return notLoaded(action);
   const plugins = place.track.chain.map((slot, index) => ({ index, id: slot.id, type: slot.type, enabled: slot.enabled }));
   const clips = [{ id: place.track.clipId, kind: 'midi' }, ...place.track.audioClips.map((c) => ({ id: c.id, kind: 'audio', source: c.source, startFrames: c.startFrames, lengthFrames: c.lengthFrames }))];
-  return ok(action, `Track '${t.trackName}'`, { track: trackSummary(t.doc, t.trackId), plugins, clips });
+  return ok(action, `Track '${t.trackName}'`, { track: (await trackSummaries(t.doc, [t.trackId]))[0] ?? null, plugins, clips });
 };
 
 const inspectProjectSummary: CoreToolHandler = async () => {

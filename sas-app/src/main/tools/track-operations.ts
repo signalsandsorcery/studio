@@ -215,7 +215,7 @@ export const dsl_list_tracks: ToolDefinition = {
 WHEN TO USE: User asks "what tracks do I have?", "show me every track", or you need to resolve a track name to an id across scene boundaries.
 WHEN NOT TO USE: For tracks in a specific scene, use scene_get_tracks (less noisy). For tracks in the active scene's context plus musical state, use get_musical_context.
 INPUTS: No parameters.
-OUTPUTS: success → { changes: { trackNames, trackCount, tracks } }. Failure → { error, suggestion } on engine comm issues.`,
+OUTPUTS: success → { changes: { trackNames, trackCount, tracks } }. Failure → { error, suggestion } on engine comm issues. On a project of the new engine every track also carries its freeze mark, whoever made the track: frozen, stale, staleReasons (midi, chain, role, tempo, length, meter, rate; timing for a freeze that does not say which of the last four moved).`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     try {

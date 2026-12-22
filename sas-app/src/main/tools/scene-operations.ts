@@ -373,7 +373,7 @@ export const scene_get_tracks: ToolDefinition = {
 WHEN TO USE: User asks "what's in the verse?", "what tracks are in the bridge?", or you need to plan a per-track operation scoped to one scene.
 WHEN NOT TO USE: For tracks across the whole project, use dsl_list_tracks. For the active scene's tracks paired with the musical context, use get_musical_context — it returns scene state in one call.
 INPUTS: sceneId="Verse" (optional, defaults to active scene; name or engine id).
-OUTPUTS: success → { changes: { sceneName, tracks: [names], trackIds } }. Failure → { suggestion, changes.availableScenes } when the name doesn't resolve.`,
+OUTPUTS: success → { changes: { sceneName, tracks: [names], trackIds } }. Failure → { suggestion, changes.availableScenes } when the name doesn't resolve. On a project of the new engine every track also carries its freeze mark, whoever made the track: frozen, stale, staleReasons (midi, chain, role, tempo, length, meter, rate; timing for a freeze that does not say which of the last four moved).`,
   inputSchema: {
     type: 'object',
     properties: {
