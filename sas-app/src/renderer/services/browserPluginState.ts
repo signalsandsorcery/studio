@@ -105,6 +105,9 @@ function writeStorage(state: PersistedPluginState): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, projectId: activeId() }));
 }
 
+/** A transition that its own step refused, as opposed to one that threw. */
+class TransitionRefused extends Error {}
+
 export class BrowserPluginStateStore {
   private tracks: BrowserPluginTrack[] = [];
   private kv = new Map<string, unknown>();
@@ -167,7 +170,8 @@ export class BrowserPluginStateStore {
     try {
       for (const key of [STORAGE_KEY, ACTIVE_PROJECT, ...keys]) original.set(key, localStorage.getItem(key));
       const result = apply();
-      if (!result.success) throw new Error(result.error ?? 'Project switch failed');
+      // A refusal keeps its own words (a code such as scene_not_found stays a code); only a thrown fault is described.
+      if (!result.success) throw new TransitionRefused(result.error ?? 'Project switch failed');
       return result;
     } catch (err) {
       let recoveryFailed = false;
@@ -181,7 +185,8 @@ export class BrowserPluginStateStore {
         }
       }
       this.reload();
-      return { success: false, error: recoveryFailed ? 'Project storage recovery failed' : String(err) };
+      if (recoveryFailed) return { success: false, error: 'Project storage recovery failed' };
+      return { success: false, error: err instanceof TransitionRefused ? err.message : String(err) };
     }
   }
 
