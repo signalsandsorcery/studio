@@ -24,6 +24,16 @@ test('orchestration: a scene and a tempo set through the page API are shown, una
         .toMatchObject({ success: true });
     },
     shows: web.reload,
+    // The seam is the page API's generate call.
+    stubContractGenerator: async reply => {
+      await page.evaluate(reply => {
+        const asked: unknown[] = [];
+        const seam = window as unknown as { contractAsked: unknown[]; electronAPI: { contractPrompt: { generate: unknown } } };
+        seam.contractAsked = asked;
+        seam.electronAPI.contractPrompt.generate = async (params: { sceneId?: string }) => { asked.push(params?.sceneId); return reply; };
+      }, reply);
+      return () => page.evaluate(() => (window as unknown as { contractAsked: unknown[] }).contractAsked);
+    },
     announces: false,
     newSceneBecomesActive: true,
   });

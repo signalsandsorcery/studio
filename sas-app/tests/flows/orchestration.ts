@@ -8,6 +8,11 @@ export interface SceneHost {
   setTempo(bpm: number): Promise<void>;
   /** Bring the page up to date with the edit: nothing on Desktop, a reload on Web. */
   shows(): Promise<void>;
+  /**
+   * Put a generator that answers `reply` in place of the contract generator (the one step that needs an account), at
+   * the host's own seam. Returns a reader of the scene ids it has been asked about since.
+   */
+  stubContractGenerator(reply: object): Promise<() => Promise<unknown[]>>;
   /** Desktop announces an agent's edit with a toast and opens the Scenes section. Web's page API has no announcer. */
   announces: boolean;
   /**
@@ -60,12 +65,39 @@ export async function exerciseOrchestration(page: Page, host: SceneHost) {
   await expect(page.getByTestId('bpm-display').first()).toHaveAttribute('data-bpm', '128');
   if (host.announces) await expect(toast(page, 'Tempo').locator('xpath=following-sibling::p')).toHaveText('128 BPM');
 
-  // The musician's own Add Scene is listed and never announced.
+  // The musician's own Add Scene with the deck stopped: the scene is listed, never announced, and it becomes the
+  // active one, with the Contract section open on it (its input describes the active scene).
+  const before = (await project(page)).scenes.map(({ id }) => id);
   const announced = await toast(page, 'Scene created').count();
   const header = page.getByTestId('accordion-header-scenes').first();
   if (await header.getAttribute('aria-expanded') === 'false') await header.click();
   await page.getByRole('button', { name: 'Add Scene' }).first().click();
   await expect(scenes(page), 'Add Scene adds one scene').toHaveCount(3);
   await expect.poll(async () => (await project(page)).scenes.length, 'the document has it too').toBe(3);
+  const added = (await project(page)).scenes.map(({ id }) => id).find(id => !before.includes(id));
+  await expect.poll(() => activeOnScreen(page), 'Add Scene, stopped: the new scene is the active one on the page').toBe(added);
+  await expect.poll(async () => (await project(page)).active_scene_id, 'and in the document').toBe(added);
+  await expect(page.getByTestId('accordion-header-chords').first(), 'the Contract section is open').toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('contract-description-input').first(), 'and its input has the focus').toBeFocused();
   expect(await toast(page, 'Scene created').count(), 'the musician\u2019s own scene is not announced').toBe(announced);
+
+  // The contract belongs to the new scene: a description typed into the focused input is asked for, and written to,
+  // that scene and no other.
+  const contracts = async () => Object.fromEntries((await project(page)).scenes.map(scene =>
+    [scene.id, { key: scene.chord_progression?.key ?? null, genre: scene.genre ?? null, prompt: scene.contract_prompt ?? null }]));
+  const untouched = await contracts();
+  const asked = await host.stubContractGenerator({
+    success: true,
+    parameters: { bpm: 128, key: { tonic: 'D', mode: 'minor' }, style: 'techno', genre: 'techno' },
+    chords: ['D:min', 'A#:maj', 'F:maj', 'C:maj'].flatMap(chord => [chord, chord, chord, chord]),
+    genre: 'techno',
+    effectiveBars: 4,
+    effectiveTimeSignature: '4/4',
+  });
+  await page.keyboard.type('dark slow techno');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await contracts())[added!], 'the description is written to the new scene')
+    .toEqual({ key: { tonic: 'D', mode: 'minor' }, genre: 'techno', prompt: 'dark slow techno' });
+  expect(await asked(), 'the generator was asked about the new scene, once').toEqual([added]);
+  expect(await contracts(), 'no other scene\u2019s contract changed').toEqual({ ...untouched, [added!]: (await contracts())[added!] });
 }

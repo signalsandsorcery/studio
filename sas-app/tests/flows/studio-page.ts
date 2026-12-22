@@ -5,7 +5,10 @@ import type { Page } from '@playwright/test';
 // the agent tools and the page follows by itself; Web has no tool door, so its adapter calls the page's own
 // API and the page shows the edit after a reload.
 
-type Scene = { id: string; length_bars: number; chord_progression?: { key?: { tonic: string; mode: string } } };
+type Scene = {
+  id: string; length_bars: number; genre?: string | null; contract_prompt?: string | null;
+  chord_progression?: { key?: { tonic: string; mode: string } };
+};
 type Project = { id: string; tempo: number; active_scene_id: string; scenes: Scene[] };
 export type Studio = { electronAPI: {
   projectBinding: { getCurrentProject(): Promise<{ success: boolean; project: Project }> };
