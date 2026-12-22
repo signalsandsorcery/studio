@@ -180,8 +180,21 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   DEBUG_LOOP_WORKSTATION_LIFECYCLE && console.log('[LoopWorkstation] Component mounting/rendering, deckId:', deckId);
   const {
     isAllSystemsConnected,
+    notReady,
     triggerConnectionFlash,
   } = useConnection();
+
+  // One refusal for every guarded action: flash the status pill and say why (system-readiness.ts).
+  // A repeated refusal replaces its toast instead of stacking another.
+  const notReadyToast = useRef<string | null>(null);
+  const notReadyWords = notReady?.reason ?? 'Not all systems are connected yet. Try again in a moment.';
+  const refuseNotReady = (action: string): void => {
+    triggerConnectionFlash();
+    console.warn(`[LoopWorkstation] Cannot ${action}: ${notReadyWords}`);
+    if (!window.toast) return;
+    if (notReadyToast.current) window.hideToast?.(notReadyToast.current);
+    notReadyToast.current = window.toast.warning(`Cannot ${action} yet`, notReadyWords, 5000);
+  };
 
   // Deck context for dual-deck mode
   const deckContext = useDeck();
@@ -2393,8 +2406,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const handleSceneCreate = async () => {
     // Check if all systems are connected before creating scene
     if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
-      console.warn('[LoopWorkstation] Cannot create scene - not all systems connected');
+      refuseNotReady('add a scene');
       return;
     }
 
@@ -2437,7 +2449,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   ): Promise<void> => {
     if (!isAllSystemsConnected) {
       triggerConnectionFlash();
-      throw new Error('Not all systems are connected yet — try again in a moment.');
+      throw new Error(notReadyWords);
     }
     if (!serviceRef.current) {
       throw new Error('Workstation service not ready');
@@ -2480,7 +2492,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
     // Check if all systems are connected before switching scene
     if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
+      refuseNotReady('switch scenes');
       logSceneSwitch('Cannot switch scene - not all systems connected');
       return;
     }
@@ -2683,8 +2695,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const handleSceneDelete = async (sceneId: string) => {
     // Check if all systems are connected before deleting scene
     if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
-      console.warn('[LoopWorkstation] Cannot delete scene - not all systems connected');
+      refuseNotReady('delete the scene');
       return;
     }
 
@@ -2937,8 +2948,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
   const handleSceneDuplicate = async (sceneId: string): Promise<void> => {
     if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
-      console.warn('[LoopWorkstation] Cannot duplicate scene - not all systems connected');
+      refuseNotReady('duplicate the scene');
       return;
     }
 
@@ -3024,8 +3034,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
     // Check if all systems are connected before toggling playback
     if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
-      console.warn('[LoopWorkstation] Cannot toggle playback - not all systems connected');
+      refuseNotReady('play');
       return;
     }
 

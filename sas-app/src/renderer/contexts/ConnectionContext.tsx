@@ -3,6 +3,7 @@ import { sameEngineStatusFields, useEngineStatusRecheck } from './engine-status-
 import { SAMPLE_PACK_ID } from '../../shared/constants/sample-pack';
 import { useTransitionRenderState } from '../hooks/useTransitionRenderState';
 import { usePresetsStatus, PresetsStatus } from './presets-status';
+import { systemsNotReady, type SystemsNotReady } from './system-readiness';
 
 /**
  * Grace window AFTER a transition render finishes during which we
@@ -85,6 +86,8 @@ interface ConnectionContextType {
   refreshAudioEngineStatus: () => Promise<AudioEngineStatus | null>;
   refreshSampleLibraryStatus: () => Promise<void>;
   isAllSystemsConnected: boolean;
+  /** Why not, in words, when `isAllSystemsConnected` is false. */
+  notReady: SystemsNotReady | null;
   installProgress: string;
   triggerConnectionFlash: () => void;
   flashTrigger: number;
@@ -530,11 +533,15 @@ export const ConnectionProvider: React.FC<ConnectionProviderProps> = ({ children
   // Auth is intentionally excluded — it's only needed for API calls (LLM generation),
   // not local system readiness (playback, scene switching, track management).
   // When auth expires, API calls fail at the call site with proper error toasts.
-  const isAllSystemsConnected =
-    surgeStatus.loadable &&
-    presetsStatus.status === 'installed' &&
-    audioToolStatus.status === 'installed' &&
-    audioEngineStatus.status === 'running';
+  // One rule, shared with the status pill and every guarded action (system-readiness.ts).
+  const notReady = useMemo(() => systemsNotReady({
+    synthLoadable: surgeStatus.loadable,
+    synthPending: surgeStatus.checking || surgeStatus.installing,
+    presets: presetsStatus,
+    audioTool: audioToolStatus,
+    engine: audioEngineStatus,
+  }), [surgeStatus, presetsStatus, audioToolStatus, audioEngineStatus]);
+  const isAllSystemsConnected = notReady === null;
 
   // Memoize context value to prevent unnecessary re-renders
   const value = useMemo(() => ({
@@ -549,6 +556,7 @@ export const ConnectionProvider: React.FC<ConnectionProviderProps> = ({ children
     refreshAudioEngineStatus,
     refreshSampleLibraryStatus,
     isAllSystemsConnected,
+    notReady,
     installProgress,
     triggerConnectionFlash,
     flashTrigger
@@ -564,6 +572,7 @@ export const ConnectionProvider: React.FC<ConnectionProviderProps> = ({ children
     refreshAudioEngineStatus,
     refreshSampleLibraryStatus,
     isAllSystemsConnected,
+    notReady,
     installProgress,
     flashTrigger
   ]);

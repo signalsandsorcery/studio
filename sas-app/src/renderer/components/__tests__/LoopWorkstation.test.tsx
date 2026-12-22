@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LoopWorkstation } from '../LoopWorkstation';
 import { useConnection } from '../../contexts/ConnectionContext';
 import { generateChordProgression } from '../../../music-engine/services/chord-progression-generator';
@@ -255,6 +255,44 @@ describe('LoopWorkstation Connection Guards', () => {
 
     it('should prevent handleShuffleFX and trigger flash when not connected', () => {
       expect((mockElectronAPI.mcp as { execute: jest.Mock }).execute).not.toHaveBeenCalled();
+    });
+
+    it('pressing Play while not ready flashes the status pill and says why, once per press', async () => {
+      (useConnection as jest.Mock).mockReturnValue({
+        isAllSystemsConnected: false,
+        notReady: { reason: 'The synth presets are not installed.', waiting: false },
+        triggerConnectionFlash: mockTriggerConnectionFlash,
+        connectionStatus: { bridge: 'connected' },
+        surgeStatus: { installed: true, loadable: true, checking: false, installing: false },
+        apiKeyStatus: 'valid',
+        installProgress: '',
+        flashTrigger: 0
+      });
+      const warning = jest.fn((): string => `toast-${warning.mock.calls.length}`);
+      const hideToast = jest.fn();
+      const w = window as unknown as { toast?: unknown; hideToast?: unknown };
+      const before = { toast: w.toast, hideToast: w.hideToast };
+      w.toast = { warning, error: jest.fn(), info: jest.fn(), success: jest.fn() };
+      w.hideToast = hideToast;
+      try {
+        render(<LoopWorkstation />);
+        const play = await screen.findByTestId('deck-play-button');
+        mockTriggerConnectionFlash.mockClear();
+
+        fireEvent.click(play);
+        expect(warning).toHaveBeenCalledTimes(1);
+        expect(warning).toHaveBeenCalledWith('Cannot play yet', 'The synth presets are not installed.', 5000);
+        expect(mockTriggerConnectionFlash).toHaveBeenCalledTimes(1);
+        expect(mockServiceRef.togglePlayback).not.toHaveBeenCalled();
+
+        // A second press replaces the first message instead of stacking another.
+        fireEvent.click(play);
+        expect(warning).toHaveBeenCalledTimes(2);
+        expect(hideToast).toHaveBeenCalledWith('toast-1');
+      } finally {
+        w.toast = before.toast;
+        w.hideToast = before.hideToast;
+      }
     });
   });
 
