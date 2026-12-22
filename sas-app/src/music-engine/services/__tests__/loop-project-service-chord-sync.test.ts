@@ -30,23 +30,6 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
       isConnected: jest.fn().mockReturnValue(true)
     };
 
-    // Mock window.electronAPI
-    (global as any).window = {
-      electronAPI: {
-        mcp: mockMcpClient,
-        database: {
-          saveProject: jest.fn().mockResolvedValue({ success: true }),
-          loadProject: jest.fn().mockResolvedValue({ success: false })
-        },
-        projectBinding: {
-          syncTracks: jest.fn().mockResolvedValue({ success: true }),
-          saveTrack: jest.fn().mockResolvedValue({ success: true })
-        },
-        on: jest.fn(),
-        off: jest.fn()
-      }
-    };
-
     // Create service instance
     service = new LoopProjectService();
     (service as any).mcpClient = mockMcpClient;
@@ -54,6 +37,9 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
     // (a currentLoop plus a scene), as the first reload of a real project gives it.
     (service as any).currentProject = createLoopProject('Loop Workstation Session');
 
+    Object.assign(window, { electronAPI: {
+      projectBinding: { saveSceneChordProgression: jest.fn().mockResolvedValue({ success: true }) },
+    } });
     // Verify the project has both currentLoop and scenes
     const project = service.getProject();
     expect(project).toBeDefined();
@@ -63,7 +49,71 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
   });
 
   afterEach(() => {
-    delete (global as any).window;
+    Reflect.deleteProperty(window, 'electronAPI');
+    jest.restoreAllMocks();
+  });
+
+  describe('delayed chord write ownership', () => {
+    function fixture() {
+      const project = service.getProject()!;
+      const scene = project.scenes[0];
+      const initial = JSON.stringify(scene.chordProgression);
+      const save = jest.fn();
+      Object.assign(window.electronAPI.projectBinding, { saveSceneChordProgression: save });
+      const update = jest.fn();
+      service.on('project-updated', update);
+      const auto = jest.spyOn(service as any, 'scheduleAutoSave').mockImplementation(() => {});
+      return { project, scene, initial, save, update, auto };
+    }
+
+    it.each(['reject', 'failure', 'unspecified'])('keeps the draft out of the model on %s', async mode => {
+      const { scene, initial, save, update, auto } = fixture();
+      if (mode === 'reject') save.mockRejectedValue(new Error('unavailable'));
+      else save.mockResolvedValue(mode === 'failure' ? { success: false, error: 'refused' } : undefined);
+      await expect(service.updateChordProgression(['F:maj'], undefined, scene.id)).rejects.toThrow();
+      expect(JSON.stringify(scene.chordProgression)).toBe(initial);
+      expect(update).not.toHaveBeenCalled();
+      expect(auto).not.toHaveBeenCalled();
+    });
+
+    it.each(['save', 'tracking'])('stops a late %s after the same project path is reopened', async boundary => {
+      const { project, scene, save, update, auto } = fixture();
+      let answer!: (v: unknown) => void;
+      const delay = new Promise(r => { answer = r; });
+      save.mockResolvedValue(boundary === 'save' ? delay : { success: true });
+      const tracker = jest.spyOn(service as any, 'trackToMain').mockReturnValue(delay);
+      const pending = service.updateChordProgression(['F:maj'], undefined, scene.id);
+      await Promise.resolve();
+      const replacement = { ...project, scenes: [{ ...scene }] };
+      const before = JSON.stringify(replacement);
+      (service as any).currentProject = replacement;
+      answer({ success: true });
+      await expect(pending).rejects.toThrow(/superseded/i);
+      expect(JSON.stringify(replacement)).toBe(before);
+      expect(update).not.toHaveBeenCalled();
+      expect(auto).not.toHaveBeenCalled();
+      if (boundary === 'save') expect(tracker).not.toHaveBeenCalled();
+    });
+
+    it('does not fall back to a different scene when the explicit target was removed', async () => {
+      const { project, save, auto } = fixture();
+      const before = JSON.stringify(project);
+      await expect(service.updateChordProgression(['F:maj'], undefined, 'missing')).rejects.toThrow(/scene/);
+      expect(JSON.stringify(project)).toBe(before);
+      expect(save).not.toHaveBeenCalled();
+      expect(auto).not.toHaveBeenCalled();
+    });
+
+    it('does not restore an older edit over a confirmed newer one', async () => {
+      const { scene, save } = fixture();
+      let resolve!: (v: unknown) => void;
+      save.mockImplementationOnce(() => new Promise(r => { resolve = r; })).mockResolvedValue({ success: true });
+      const prior = service.updateChordProgression(['F:maj'], undefined, scene.id);
+      await service.updateChordProgression(['G:maj'], undefined, scene.id);
+      resolve({ success: true });
+      await expect(prior).rejects.toThrow(/superseded/i);
+      expect(scene.chordProgression.chords).toEqual(['G:maj']);
+    });
   });
 
   describe('updateChordProgression - Synchronization', () => {

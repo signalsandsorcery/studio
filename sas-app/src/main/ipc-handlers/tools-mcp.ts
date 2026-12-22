@@ -1,5 +1,5 @@
 import { CORE_PLANNING_READ_TOOLS } from '../tools/tool-core-classification';
-import { getCurrentCoreProject } from '../services/core-project-state';
+import { currentBindingRevision, getCurrentCoreProject } from '../services/core-project-state';
 import { captureCoreOperationGuard, composeCoreOperationGuards, currentCoreOperationGuard, runInCoreOperationGuard } from '../services/core-operation-guard';
 import type { ToolExecutionPolicy } from '../services/tool-registry';
 /** The IPC's unkeyed 5s dedupe is inappropriate for these core reads. Registry owns explicit-key retries. */
@@ -36,12 +36,51 @@ export async function persistTrackGenerationError(_params: Record<string, unknow
   return;
 }
 
+// Only join a matching in-flight take mutation. A settled approval or
+// deletion result is never proof of a new attempt, even in the same window.
+const pendingTakes = new Map<string, Promise<unknown>>();
+function isTakeMutation(method: string): boolean {
+  return method === 'recording_audio_delete' || method === 'recording_session_retire';
+}
+
+function executeTake(event: Electron.IpcMainInvokeEvent, method: string, params: Record<string, unknown>, requestId?: string): Promise<unknown> {
+  const revision = currentBindingRevision();
+  const key = JSON.stringify([revision, event?.sender?.id, event?.processId, event?.frameId, method, requestId, params]);
+  const pending = pendingTakes.get(key);
+  if (pending) return pending;
+  const run = async (): Promise<unknown> => {
+    try {
+      const { ToolRegistry } = await import('../services/tool-registry');
+      if (revision !== currentBindingRevision()) {
+        return { success: true, result: { success: false, action: method, error: 'RECORDING_PROJECT_CHANGED',
+          message: 'The recording project changed. Nothing was sent.' } };
+      }
+      const registry = ToolRegistry.getInstance();
+      const result = await registry.execute(method, params || {});
+      // An acknowledgement still belongs to its caller, never to the new UI.
+      if (result.success && registry.reloadsUi(method) && revision === currentBindingRevision()) {
+        const { broadcastMutation } = await import('../services/mutation-broadcaster');
+        if (revision === currentBindingRevision()) broadcastMutation('tool-executed', { action: method, result, timestamp: Date.now() });
+      }
+      return { success: true, result };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      pendingTakes.delete(key);
+    }
+  };
+  const task = run();
+  pendingTakes.set(key, task);
+  return task;
+}
+
 export function registerToolsMcpHandlers(): void {
   // ========================================================================
   // Tool Registry handlers (replaces MCP child process)
   // ========================================================================
 
   ipcMain.handle('tools:execute', async (_event, method: string, params: Record<string, unknown>, requestId?: string) => {
+    if (isTakeMutation(method)) return executeTake(_event, method, params, requestId);
     if (getCurrentCoreProject() && CORE_PLANNING_READ_TOOLS.has(method)) return executeCorePlanningRead(method, params);
     try {
       const reqId = requestId || `ipc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
@@ -158,6 +197,7 @@ export function registerToolsMcpHandlers(): void {
 
   // mcp:execute — legacy alias that routes through ToolRegistry
   ipcMain.handle('mcp:execute', async (_event, method: string, params: Record<string, unknown>, requestId?: string) => {
+    if (isTakeMutation(method)) return executeTake(_event, method, params, requestId);
     if (getCurrentCoreProject() && CORE_PLANNING_READ_TOOLS.has(method)) return executeCorePlanningRead(method, params);
     try {
       const { ToolRegistry } = await import('../services/tool-registry');

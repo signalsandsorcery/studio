@@ -89,7 +89,8 @@ const projectSave: Handler = async () => {
     // #233 item 10 (D-499): the core's save warnings, unchanged (`SAVE_EDITS_PENDING`: a slot's latest edits are not in
     // the saved state; play the scene for a moment, or save again).
     changes: { filePath: r.filePath, nothingToSave: r.nothingToSave === true, warnings: r.warnings ?? [] },
-    events: [makeDomainEvent('project:saved', { projectId: r.projectId ?? '' })],
+    // saveCoreProject already compared the pre-write mark. Keep the notification for UI and SSE.
+    events: [makeDomainEvent('project:saved', { projectId: r.projectId ?? '', dirtyStateHandled: true })],
   };
 };
 
@@ -100,13 +101,14 @@ const projectSave: Handler = async () => {
  */
 const projectGetStatus: Handler = async () => {
   const action = 'project_get_status';
-  const [{ coreProjectStatus, lastCoreProjectClose }, { getCurrentCoreProject }] = await Promise.all([
+  const [{ coreProjectStatus }, { getCurrentCoreProject }, { closeStatusFields }] = await Promise.all([
     import('../../services/core-project-session'),
     import('../../services/core-project-state'),
+    import('../../services/core-close-status'),
   ]);
   const cur = getCurrentCoreProject();
   if (!cur) {
-    return { success: true, action, message: 'No project bound', changes: { bound: false, lastClose: lastCoreProjectClose() } };
+    return { success: true, action, message: 'No project bound', changes: { bound: false, ...closeStatusFields() } };
   }
   const status = coreProjectStatus(cur);
   const a = activeCoreDocument();
@@ -163,7 +165,7 @@ const projectSaveAs: Handler = async (params) => {
     action,
     message: withSaveWarnings(`Saved a copy at ${r.filePath ?? target}; it is the open project now.`, r.warnings),
     changes: { filePath: r.filePath ?? target, projectId: r.projectId, warnings: r.warnings ?? [] },
-    events: [makeDomainEvent('project:saved', { projectId: r.projectId ?? '' })],
+    events: [makeDomainEvent('project:saved', { projectId: r.projectId ?? '', dirtyStateHandled: true })],
   };
 };
 

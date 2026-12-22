@@ -308,6 +308,47 @@ describe('the read model in the lifecycle', () => {
     await expect(whenCoreDocumentAt(1)).rejects.toThrow('No core project');
   });
 
+  it.each(['close', 'move'])('discards a delayed source snapshot and its head after %s', async (operation) => {
+    install();
+    core.snapshots.push(snapshot({ seq: 3 }));
+    await openCoreProject({ kind: 'core', path: pkg });
+    const store = peekCoreDocumentStore()!;
+    const heads: string[] = [];
+    const stop = coreDocumentHooksFor(core).observeSnapshotHeads(head => heads.push(head.project.id));
+    const read = core.snapshot.bind(core);
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    core.snapshot = async () => {
+      const reply = read();
+      await wait;
+      return reply;
+    };
+    core.snapshots.push(snapshot({ seq: 4 }));
+    const old = store.resync();
+    core.snapshot = read;
+    const project = { ...songProject(), id: '77777777-7777-4777-8777-777777777777' };
+    if (operation === 'close') {
+      await closeCoreProject();
+    } else {
+      core.snapshots.push(snapshot({ seq: 3, project }));
+      expect(await saveCoreProjectAs(path.join(scratch, 'Copy.sasproject'))).toMatchObject({ success: true });
+    }
+    const before = changes.length;
+    release();
+    await old;
+    expect(heads).toEqual([]);
+    expect(changes).toHaveLength(before);
+    if (operation === 'close') expect(store.getDocument()).toBeNull();
+    else {
+      expect(store.getDocument()?.project.id).toBe(project.id);
+      core.snapshots.push(snapshot({ seq: 4, project }));
+      await store.resync();
+      expect(heads).toEqual([project.id]);
+      expect(store.getDocument()?.seq).toBe(4);
+    }
+    stop();
+  });
+
   it('Save As reads one snapshot and hands the copy to the store under the new id (N4)', async () => {
     install();
     core.snapshots.push(snapshot({ seq: 3 }));

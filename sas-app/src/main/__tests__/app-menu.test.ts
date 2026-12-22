@@ -17,6 +17,8 @@ const handlers = new Map<string, Handler>();
 let focused: unknown = null;
 const built: MenuItemConstructorOptions[][] = [];
 const setMenu = jest.fn();
+const warning = jest.fn();
+const prompt = jest.fn();
 const setAbout = jest.fn();
 
 jest.mock('electron', () => {
@@ -36,11 +38,13 @@ jest.mock('electron', () => {
       setAboutPanelOptions: (...args: unknown[]): void => setAbout(...args),
     },
     BrowserWindow,
+    dialog: { showMessageBox: (...args: unknown[]) => prompt(...args), showErrorBox: (...args: unknown[]) => warning(...args) },
     ipcMain: { handle: (channel: string, fn: Handler): void => void handlers.set(channel, fn) },
     Menu: {
       buildFromTemplate: (template: MenuItemConstructorOptions[]): unknown => {
         built.push(template);
-        return { template };
+        return { template, getMenuItemById: (id: string) => template.flatMap(m =>
+          Array.isArray(m.submenu) ? m.submenu : []).find(m => m.id === id) };
       },
       setApplicationMenu: (...args: unknown[]): void => setMenu(...args),
     },
@@ -50,6 +54,7 @@ jest.mock('electron', () => {
 import { BrowserWindow } from 'electron';
 import {
   aboutPanelOptions,
+  askRecordingClose,
   appMenuTemplate,
   EDIT_COMMANDS,
   editMenuTemplate,
@@ -188,5 +193,59 @@ describe('app:edit-native (the standard editing fallback)', () => {
     expect(Object.values(wc).every((fn) => fn.mock.calls.length === 0)).toBe(true);
     expect(() => call(wc, 'reload')).toThrow(/Unknown edit command/);
     expect(() => call(wc, 42)).toThrow(/Unknown edit command/);
+  });
+});
+
+describe('main-only recording menu', () => {
+  it('requires a confirmed take, disables immediately, and reports a lost reply once', async () => {
+    let status: 'idle' | 'live' | 'unknown' = 'idle';
+    let notify = (): void => {};
+    const stop = jest.fn(async () => { throw new Error('lost'); });
+    const off = jest.fn();
+    installAppMenu({
+      read: () => status === 'live' ? { phase: 'live', stop } : { phase: status },
+      watch: fn => { notify = fn; return off; },
+    });
+    const recording = built[0].find(m => m.label === 'Recording');
+    expect(recording).toBeDefined();
+    const item = items(recording!)[0];
+    const choose = item.click as () => void;
+    choose();
+    expect(stop).not.toHaveBeenCalled();
+    status = 'live';
+    notify();
+    expect(item.enabled).toBe(true);
+    choose();
+    choose();
+    expect(item.enabled).toBe(false);
+    status = 'unknown';
+    notify();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(item.label).toMatch(/unknown/i);
+    expect(stop).toHaveBeenCalledTimes(1);
+    installAppMenu();
+    expect(off).toHaveBeenCalledTimes(1);
+    expect(built[1].some(m => m.label === 'Recording')).toBe(false);
+  });
+});
+
+describe('recording confirmation after window loss', () => {
+  it('can still offer Stop from main without an attached window', async () => {
+    const win = newWindow();
+    win.destroyed = true;
+    prompt.mockResolvedValueOnce({ response: 1 });
+    expect(await askRecordingClose(win as never, 'live', () => 'live')).toBe(true);
+    expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({
+      buttons: ['Keep Open', 'Stop Recording'], cancelId: 0, defaultId: 0,
+    }));
+  });
+  it('Check Again reads state only and requires a fresh request even after idle', async () => {
+    const read = jest.fn(() => 'idle' as const);
+    prompt.mockResolvedValueOnce({ response: 1 }).mockResolvedValueOnce({ response: 0 });
+    expect(await askRecordingClose(null, 'unknown', read)).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({ buttons: ['OK'] }));
   });
 });

@@ -105,13 +105,13 @@ describe('browserProjectPersistence + Save As fixes', () => {
     const removeMock = jest.fn();
     const doc = {
       body: { appendChild: jest.fn() },
-      createElement: jest.fn().mockReturnValue({
+      createElement: jest.fn((_tag: string) => ({
         href: '',
         download: '',
         rel: '',
         click: clickMock,
         remove: removeMock,
-      }),
+      })),
     };
     const urlApi = { revokeObjectURL: revokeMock };
 

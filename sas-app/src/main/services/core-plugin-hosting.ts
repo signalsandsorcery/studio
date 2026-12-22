@@ -33,6 +33,7 @@ import { beginCoreMutation, assertCoreMutationContinuation, hasCoreMutationObser
 
 import { assertCoreOperationCurrent } from './core-operation-guard';
 import { randomUUID } from 'crypto';
+import { copyAudioIntents } from './core-copy-audio';
 import {
   PluginError,
   type InstrumentDescriptor,
@@ -59,7 +60,7 @@ import { TICKS_PER_QUARTER, coreTracks, findCoreScene, findCoreTrack, type CoreB
 import { getCurrentCoreProject, isCoreProjectClosing } from './core-project-state';
 import { AUDIO_CLASSIFYING_MESSAGE, PROJECT_CLOSING, isAudioClassifyingBusy, readOnlyRefusal, type CoreWriteFailure, type CoreWriteResult } from './core-intents';
 import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, noteCoreWrite, runInCoreWrite, submitCoreIntents } from './core-write-context';
-import { isCoreTrackFrozen, liftCoreFreezeAfterEdit, unrestorableEditRefusal } from './core-track-freeze';
+import { CORE_FREEZE_META_KEY, isCoreTrackFrozen, liftCoreFreezeAfterEdit, unrestorableEditRefusal } from './core-track-freeze';
 import { inCoreWriteLane } from './core-intent-inflight';
 import { getCurrentExecuteContext, getCurrentUserIntent } from './execute-context';
 import { coreSceneFor } from './core-musical-context';
@@ -2691,7 +2692,7 @@ function splitDataKey(k: string): { pluginId: string; name: string } | null {
  *      v1, which copied MIDI only), and (D27 *Façade copies*) the track's entity data of EVERY panel: v1's
  *      `track:<src>:*` plugin_data rows of every plugin, re-keyed, with a value naming a copied uuid remapped (D23);
  *   2. one batch: `track.move` to just after the source, onto the source's bus (v1 `reserveTrackIndexAfter` and
- *      createTrack's panel bus), and `track.rename` to v1's `<name>-copy` rule. If it fails, the copy is taken out
+ *      createTrack's panel bus), rename and restore ordinary audio clip placements. If it fails, the copy is taken out
  *      again (`track.remove`, same group; an uncertain outcome is resynced first) and the call fails;
  *   3. a check of (1): a source data entry the copy lacks is carried through that panel's own namespace
  *      (`track:<new>:<name>`); a hashed (non-identifier) name cannot be re-keyed and is a warning;
@@ -2730,6 +2731,8 @@ const duplicateTrack: CoreHostingHandler = async (call, args): Promise<PluginTra
     const m = await submitCoreIntents([
       { command: 'track.move', params: { trackId: newId, sceneId: scene.id, index: at < 0 ? others.length : at + 1, busId: track.busId } },
       { command: 'track.rename', params: { trackId: newId, name } },
+      // Core handles frozen copies itself. Never reattach a rendered stem to a live instrument.
+      ...(CORE_FREEZE_META_KEY in track.meta ? [] : copyAudioIntents(track, newId)),
     ]);
     if (!m.ok) {
       // red team AMEND 1: no stray copy. An uncertain outcome is read back first, then the copy is taken out.

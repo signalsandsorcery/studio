@@ -22,6 +22,7 @@ const mockEngine: {
 
 jest.mock('../../../audio-engine/engine-client', () => ({
   getSharedEngine: async () => ({
+    captureStoreRecordingPeer() { return this; },
     startStoreRecording: async (deviceId: string, opts: Record<string, unknown>) => {
       mockEngine.sent.push({ method: 'audio.startRecording', params: { deviceId, store: true, ...opts } });
       return mockEngine.answer('audio.startRecording', { deviceId, ...opts });
@@ -43,6 +44,8 @@ jest.mock('../../../audio-engine/engine-client', () => ({
 
 import {
   _resetCoreRecordingStoreForTesting,
+  recordingControl,
+  captureStoreStop,
   attachStoreChunk,
   liveStoreSession,
   startStoreTake,
@@ -128,6 +131,19 @@ describe('a store take', () => {
 });
 
 describe('attach and settle', () => {
+  it('suggests a final chunk only if that exact take and file were observed before Stop', async () => {
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    const first = await stopStoreTake();
+    chunk(SID, 2);
+    expect(first).not.toHaveProperty('confirmedChunk');
+    await startStoreTake('core:/p', '', {});
+    expect(await stopStoreTake()).not.toHaveProperty('confirmedChunk');
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 2);
+    expect(await stopStoreTake()).toMatchObject({ confirmedChunk: { projectId: 'core:/p', index: 2 } });
+  });
+
   it('attaches each chunk; once stopped and all attached, retires (nothing discarded) and deletes the audio', async () => {
     await startStoreTake('core:/p', '', {});
     chunk(SID, 1);
@@ -246,5 +262,66 @@ describe('a lost attach reply', () => {
     const r = await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0);
     expect(r).toMatchObject({ ok: false, errorCode: 'ATTACH_UNKNOWN', uncertain: true });
     expect(methods().filter((m) => m === 'recStore.attach')).toHaveLength(1);
+  });
+});
+
+describe('main-only recovery control', () => {
+  it('requires a confirmed live owner and joins a concurrent tool stop', async () => {
+    expect(captureStoreStop()).toBeUndefined();
+    const start = startStoreTake('core:/p', '', {});
+    expect(captureStoreStop()).toBeUndefined();
+    await start;
+    const control = captureStoreStop();
+    expect(control).toBeDefined();
+    const action = control!();
+    expect(stopStoreTake()).toBe(action);
+    await expect(action).resolves.toMatchObject({ ok: true });
+    expect(captureStoreStop()).toBeUndefined();
+    expect(methods().filter(m => m === 'audio.stopRecording')).toHaveLength(1);
+    expect(methods()).not.toContain('recStore.attach');
+  });
+
+  it('never stops a later take even when it has the same session ID', async () => {
+    await startStoreTake('core:/p', '', {});
+    const stale = captureStoreStop();
+    await stopStoreTake();
+    await startStoreTake('core:/other', '', {});
+    await expect(stale!()).resolves.toMatchObject({ ok: false, errorCode: 'RECORDING_STOP_SUPERSEDED' });
+    expect(liveStoreSession()).toBe(SID);
+    expect(methods().filter(m => m === 'audio.stopRecording')).toHaveLength(1);
+  });
+
+  it('does not replay a lost response after rebuilding the menu', async () => {
+    happyCore({ 'audio.stopRecording': () => { throw new Error('reply lost'); } });
+    await startStoreTake('core:/p', '', {});
+    const control = captureStoreStop();
+    await expect(control!()).rejects.toThrow('reply lost');
+    expect(captureStoreStop()).toBeUndefined();
+    await expect(control!()).rejects.toThrow('reply lost');
+    expect(methods().filter(m => m === 'audio.stopRecording')).toHaveLength(1);
+  });
+});
+
+describe('trusted control state', () => {
+  it('publishes the live take then stopping and idle, even if another observer throws', async () => {
+    const phases: string[] = [];
+    const offBad = recordingControl.watch(() => { throw new Error('gone'); });
+    const off = recordingControl.watch(() => { phases.push(recordingControl.read().phase); });
+    try {
+      await startStoreTake('core:/p', '', {});
+      const current = recordingControl.read();
+      if (current.phase !== 'live') throw new Error('missing live control');
+      await current.stop();
+      expect(phases).toEqual(['starting', 'live', 'stopping', 'idle']);
+      off();
+      await startStoreTake('core:/q', '', {});
+      expect(phases).toHaveLength(4);
+    } finally { off(); offBad(); }
+  });
+  it('does not offer another Stop after a lost tool response', async () => {
+    happyCore({ 'audio.stopRecording': () => { throw new Error('lost'); } });
+    await startStoreTake('core:/p', '', {});
+    await expect(stopStoreTake()).rejects.toThrow('lost');
+    expect(recordingControl.read()).toEqual({ phase: 'unknown' });
   });
 });

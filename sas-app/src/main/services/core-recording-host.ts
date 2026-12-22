@@ -10,7 +10,7 @@ import { findCoreScene } from './core-document';
 import { getCurrentCoreProject } from './core-project-state';
 import { isTransitionRenderInProgress } from './transition-render-lock';
 import { recordingReader, recordingReadError, readInputDevices, readCurrentInput, readInputLevel, type RecordingReader } from './core-recording-reads';
-import { startStoreTake, stopStoreTake } from './core-recording-store';
+import { reserveStoreStart, startStoreTake, stopStoreTake } from './core-recording-store';
 import { getSharedEngine } from '../../audio-engine/engine-client';
 
 async function readerFor(call: CoreHostCall, capture = false): Promise<RecordingReader> {
@@ -77,23 +77,33 @@ function refused(code: 'AUDIO_CAPTURE_DENIED' | 'ENGINE_ERROR', what: string, r:
 
 /** S-866 A1: the recorder's take, into the core's recording store (the legacy host's checks, then `store:true`). */
 const startTrackRecording: CoreHostHandler = async (call, [deviceId]) => {
-  await readerFor(call, true);
-  if (call.assertSceneMeter) await call.assertSceneMeter(call.activeSceneId);
-  const { isTransitionRenderInProgress, yieldBackgroundRender, describeActiveRender, getActiveRenderKind } = await import('./transition-render-lock');
-  await yieldBackgroundRender();
-  if (isTransitionRenderInProgress()) {
-    throw new PluginError('ENGINE_ERROR', `${describeActiveRender(getActiveRenderKind())} — recording can start once it finishes`);
+  const admission = reserveStoreStart(call.projectRef);
+  const denied = () => new PluginError('ENGINE_ERROR', 'Recording start unavailable or superseded.');
+  if (!admission) throw denied();
+  try {
+    await readerFor(call, true);
+    if (call.assertSceneMeter) await call.assertSceneMeter(call.activeSceneId);
+    const { isTransitionRenderInProgress, yieldBackgroundRender, describeActiveRender, getActiveRenderKind } = await import('./transition-render-lock');
+    await yieldBackgroundRender();
+    if (isTransitionRenderInProgress()) {
+      throw new PluginError('ENGINE_ERROR', `${describeActiveRender(getActiveRenderKind())} — recording can start once it finishes`);
+    }
+    if (deviceId !== undefined && deviceId !== null && typeof deviceId !== 'string') {
+      throw new PluginError('VALIDATION_ERROR', 'startTrackRecording: deviceId must be a string', { reason: 'INVALID_PARAMS' });
+    }
+    if (!admission.current()) throw denied();
+    const engine = await getSharedEngine();
+    // The recorder opens at the engine's rate (no downstream resample: the legacy host's Path 2).
+    let sampleRate = 48000;
+    if (!admission.current()) throw denied();
+    const sr = await engine.getEngineSampleRate();
+    if (sr.ok && sr.data && sr.data.sampleRate > 0) sampleRate = sr.data.sampleRate;
+    if (!admission.current()) throw denied();
+    const r = await startStoreTake(call.projectRef, typeof deviceId === 'string' ? deviceId : '', { channels: 1, bitDepth: 16, sampleRate }, admission);
+    if (!r.ok) throw refused('AUDIO_CAPTURE_DENIED', 'Engine refused startRecording', r);
+  } finally {
+    admission.release();
   }
-  if (deviceId !== undefined && deviceId !== null && typeof deviceId !== 'string') {
-    throw new PluginError('VALIDATION_ERROR', 'startTrackRecording: deviceId must be a string', { reason: 'INVALID_PARAMS' });
-  }
-  const engine = await getSharedEngine();
-  // The recorder opens at the engine's rate (no downstream resample: the legacy host's Path 2).
-  let sampleRate = 48000;
-  const sr = await engine.getEngineSampleRate();
-  if (sr.ok && sr.data && sr.data.sampleRate > 0) sampleRate = sr.data.sampleRate;
-  const r = await startStoreTake(call.projectRef, typeof deviceId === 'string' ? deviceId : '', { channels: 1, bitDepth: 16, sampleRate });
-  if (!r.ok) throw refused('AUDIO_CAPTURE_DENIED', 'Engine refused startRecording', r);
 };
 
 const markRecordingChunkBoundary: CoreHostHandler = async (call, [boundaryHostTimeNs]) => {

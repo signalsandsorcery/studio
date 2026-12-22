@@ -53,7 +53,9 @@ test('all missing namespaces exist and resolve safely without throwing', async (
     success: true,
     clipboard: { clips: [] },
   });
-  assert.equal(typeof namespaces.arrangement.on('pos', () => {}), 'function');
+  const unsubscribe = namespaces.arrangement.on(() => {});
+  assert.equal(typeof unsubscribe, 'function');
+  unsubscribe();
 
   // synthTrack.*
   assert.deepEqual(await namespaces.synthTrack.loadToEngine(), {
@@ -75,7 +77,7 @@ test('all missing namespaces exist and resolve safely without throwing', async (
     projectId: 'proj-1',
     dirty: false,
   });
-  assert.equal(typeof namespaces.document.onDirtyChanged(() => {}), 'function');
+  assert.equal(typeof namespaces.document.onDirtyChanged(), 'function');
 
   // reconcile.*
   assert.equal(await namespaces.reconcile.getAutoHeal(), false);
@@ -84,14 +86,14 @@ test('all missing namespaces exist and resolve safely without throwing', async (
     enabled: true,
   });
   assert.equal(await namespaces.reconcile.getAutoHeal(), true);
-  assert.equal(typeof namespaces.reconcile.onAutoHealed(() => {}), 'function');
+  assert.equal(typeof namespaces.reconcile.onAutoHealed(), 'function');
 
   // uiCommands.* & editMenu.*
   assert.deepEqual(await namespaces.uiCommands.postCatalogue(), { success: true });
   assert.deepEqual(await namespaces.uiCommands.reply(), { success: true });
-  assert.equal(typeof namespaces.uiCommands.onRequest(() => {}), 'function');
+  assert.equal(typeof namespaces.uiCommands.onRequest(), 'function');
   assert.equal(await namespaces.editMenu.native(), false);
-  assert.equal(typeof namespaces.editMenu.onCommand(() => {}), 'function');
+  assert.equal(typeof namespaces.editMenu.onCommand(), 'function');
 
   // diagnostics.*
   assert.equal((await namespaces.diagnostics.getState()).mode, 'normal');
@@ -132,16 +134,16 @@ test('auth, engine, projectBinding, and setup fallback extensions exist and are 
 
   // auth
   assert.equal(await fb.authExtensions.getToken(), 'tok-test-123');
-  assert.equal(typeof fb.authExtensions.onLateCallback(() => {}), 'function');
+  assert.equal(typeof fb.authExtensions.onLateCallback(), 'function');
 
   // engine
-  assert.equal(typeof fb.engineExtensions.onProjectReset(() => {}), 'function');
-  assert.equal(typeof fb.engineExtensions.onSceneActivated(() => {}), 'function');
+  assert.equal(typeof fb.engineExtensions.onProjectReset(), 'function');
+  assert.equal(typeof fb.engineExtensions.onSceneActivated(), 'function');
 
   // projectBinding
-  assert.equal(typeof fb.projectBindingExtensions.onFreezeAutoUnfrozen(() => {}), 'function');
-  assert.equal(typeof fb.projectBindingExtensions.onFreezePlaybackStopped(() => {}), 'function');
-  assert.equal(typeof fb.projectBindingExtensions.onFreezeTrackChanged(() => {}), 'function');
+  assert.equal(typeof fb.projectBindingExtensions.onFreezeAutoUnfrozen(), 'function');
+  assert.equal(typeof fb.projectBindingExtensions.onFreezePlaybackStopped(), 'function');
+  assert.equal(typeof fb.projectBindingExtensions.onFreezeTrackChanged(), 'function');
 
   // setup
   assert.equal(fb.setupExtensions.platform, 'web');

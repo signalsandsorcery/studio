@@ -22,10 +22,12 @@ beforeAll(() => {
 });
 
 let renders = 0;
+let binding: ReturnType<typeof useBinding>;
 function Consumer(): React.ReactElement {
-  const { boundProject } = useBinding();
+  binding = useBinding();
+  const { boundProject } = binding;
   renders += 1;
-  return <span data-testid="name">{boundProject?.projectName ?? 'none'}</span>;
+  return <span data-testid="name" data-revision={boundProject?.bindingRevision}>{boundProject?.projectName ?? 'none'}</span>;
 }
 
 const stateWith = (name: string): Record<string, unknown> => ({
@@ -38,6 +40,9 @@ const stateWith = (name: string): Record<string, unknown> => ({
 });
 
 describe('sameBoundProject', () => {
+  it('distinguishes reopens when both stable IDs are unchanged', () => {
+    expect(sameBoundProject({ ...project, playbackOwner: 1 }, { ...project, playbackOwner: 2 })).toBe(false);
+  });
   it('equal field by field; any moved field, or bound ⇄ unbound, is a change', () => {
     expect(sameBoundProject(project, { ...project })).toBe(true);
     expect(sameBoundProject(null, null)).toBe(true);
@@ -55,6 +60,105 @@ describe('the 30 s health refresh', () => {
     mockGetState.mockResolvedValue(stateWith('yapyap'));
   });
   afterEach(() => jest.useRealTimers());
+
+  it.each(['success', 'error', 'reject'])('ignores a stale quiet %s after a newer foreground refresh', async outcome => {
+    render(<BindingProvider><Consumer /></BindingProvider>);
+    await waitFor(() => expect(binding.boundProject?.projectName).toBe('yapyap'));
+    let finish!: () => void;
+    mockGetState.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finish = () => {
+        if (outcome === 'reject') reject(new Error('old read'));
+        else resolve(outcome === 'success' ? stateWith('old') : { success: false, error: 'old read' });
+      };
+    }));
+    let stale!: Promise<void>;
+    act(() => { stale = binding.refreshState({ quiet: true }); });
+    mockGetState.mockResolvedValue(stateWith('current'));
+    await act(async () => { await binding.refreshState(); });
+    await act(async () => { finish(); await stale; });
+    expect(binding.boundProject?.projectName).toBe('current');
+    expect(binding.error).toBeNull();
+    expect(binding.isLoading).toBe(false);
+  });
+
+  it('a later quiet read owns data but does not end or strand foreground loading', async () => {
+    render(<BindingProvider><Consumer /></BindingProvider>);
+    await waitFor(() => expect(binding.boundProject?.projectName).toBe('yapyap'));
+    let finish!: () => void;
+    mockGetState.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve(stateWith('old'));
+    }));
+    let old!: Promise<void>;
+    act(() => { old = binding.refreshState(); });
+    mockGetState.mockResolvedValue(stateWith('new'));
+    await act(async () => { await binding.refreshState({ quiet: true }); });
+    expect(binding.isLoading).toBe(true);
+    await act(async () => { finish(); await old; });
+    expect(binding.isLoading).toBe(false);
+    expect(binding.boundProject?.projectName).toBe('new');
+  });
+
+  it('publishes a quiet same-path reopen even if only its binding revision changed', async () => {
+    const reply = (bindingRevision: string) => ({
+      ...stateWith('yapyap'), boundProject: { ...project, kind: 'core', bindingRevision },
+    });
+    mockGetState.mockResolvedValue(reply('r1'));
+    render(<BindingProvider><Consumer /></BindingProvider>);
+    await waitFor(() => expect(screen.getByTestId('name').getAttribute('data-revision')).toBe('r1'));
+    mockGetState.mockResolvedValue(reply('r2'));
+    await act(async () => { jest.advanceTimersByTime(30_000); });
+    expect(screen.getByTestId('name').getAttribute('data-revision')).toBe('r2');
+  });
+
+  it.each(['success', 'unbound', 'refusal', 'rejection'])('ignores stale %s after a same-ID reopen', async old => {
+    let binding!: ReturnType<typeof useBinding>;
+    const Probe = () => { binding = useBinding(); return null; };
+    const owner = (id: number) => ({
+      ...stateWith('yapyap'), boundProject: { ...project, kind: 'core', playbackOwner: id }
+    });
+    mockGetState.mockResolvedValue(owner(1));
+    render(<BindingProvider><Probe /></BindingProvider>);
+    await waitFor(() => expect(binding.boundProject?.playbackOwner).toBe(1));
+    let resolve!: (r: unknown) => void;
+    let reject!: (e: Error) => void;
+    const pending = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+    mockGetState.mockReturnValueOnce(pending).mockResolvedValueOnce(owner(2));
+    let first!: Promise<void>;
+    act(() => { first = binding.refreshState({ quiet: true }); });
+    await act(async () => { await binding.refreshState(); });
+    expect(binding.boundProject?.playbackOwner).toBe(2);
+    await act(async () => {
+      if (old === 'rejection') reject(new Error('obsolete failure'));
+      else if (old === 'refusal') resolve({ success: false, error: 'obsolete refusal' });
+      else if (old === 'unbound') resolve({ success: true, state: 'UNBOUND', boundProject: null });
+      else resolve(owner(1));
+      await first;
+    });
+    expect(binding.error).toBeNull();
+    expect(binding.boundProject?.playbackOwner).toBe(2);
+    expect(binding.canOperate).toBe(true);
+    expect(binding.isLoading).toBe(false);
+  });
+
+  it.each([true, false])('a superseded foreground completion cannot clear newer loading or replace current error, quiet=%s', async quiet => {
+    let binding!: ReturnType<typeof useBinding>;
+    const Probe = () => { binding = useBinding(); return null; };
+    render(<BindingProvider><Probe /></BindingProvider>);
+    await waitFor(() => expect(binding.isLoading).toBe(false));
+    let resolveOld!: (r: unknown) => void;
+    let resolveNew!: (r: unknown) => void;
+    mockGetState.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; }))
+      .mockReturnValueOnce(new Promise(resolve => { resolveNew = resolve; }));
+    let one!: Promise<void>;
+    let two!: Promise<void>;
+    act(() => { one = binding.refreshState(); two = binding.refreshState({ quiet }); });
+    await act(async () => { resolveOld(stateWith('stale')); await one; });
+    expect(binding.isLoading).toBe(true);
+    expect(binding.boundProject?.projectName).toBe('yapyap');
+    await act(async () => { resolveNew({success: false, error: 'current refusal'}); await two; });
+    expect(binding.error).toBe('current refusal');
+    expect(binding.isLoading).toBe(false);
+  });
 
   it('unchanged data: no consumer re-render; a real change still renders', async () => {
     render(

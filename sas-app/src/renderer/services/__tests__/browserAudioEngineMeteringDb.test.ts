@@ -30,7 +30,7 @@ function createMeterMockCtx(sampleValueRef: { left: number; right: number }) {
       fftSize: 256,
       connect: jest.fn(),
       disconnect: jest.fn(),
-      getFloatTimeDomainData: jest.fn(),
+      getFloatTimeDomainData: jest.fn<(buf: Float32Array) => void>(),
     }),
     createBuffer: () => ({ getChannelData: () => new Float32Array(12000) }),
     createOscillator: () => ({

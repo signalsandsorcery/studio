@@ -4,7 +4,7 @@
  * last. With no core project open (or without the core deps, as before S2) the legacy order is unchanged.
  */
 import { describe, expect, it } from '@jest/globals';
-import { runQuitSequence, type QuitSequenceDeps } from '../quit-sequence';
+import { runQuitSequenceWithReport, runQuitSequence, type QuitSequenceDeps } from '../quit-sequence';
 
 function deps(order: string[], over: Partial<QuitSequenceDeps> = {}): QuitSequenceDeps {
   const rec = (name: string) => async (): Promise<void> => {
@@ -125,5 +125,40 @@ describe('S-483: the quit with a core project', () => {
       })
     );
     expect(order).toEqual(LEGACY_ORDER);
+  });
+});
+
+describe('restart eligibility is separate from finishing cleanup', () => {
+  it.each([
+    { success: false, saved: true },
+    { success: true, saved: false },
+    { success: true },
+    { success: true, saved: true, warnings: [{ code: 'SAVE_EDITS_PENDING' }] },
+  ])('withholds restart but still cleans up for %j', async close => {
+    const order: string[] = [];
+    const result = await runQuitSequenceWithReport(deps(order, {
+      isCoreProject: () => true, closeCoreProject: async () => close,
+    }));
+    expect(result).toEqual({ outcome: 'done', canRestart: false });
+    expect(order.slice(-3)).toEqual(['stop-engine', 'stop-services', 'close-db']);
+  });
+
+  it('keeps nonessential uploader failures separate from close and engine failures', async () => {
+    const good = { isCoreProject: () => true, closeCoreProject: async () => ({ success: true, saved: true }) };
+    const fail = async (): Promise<never> => { throw new Error('unavailable'); };
+    const run = (o: Partial<QuitSequenceDeps>) => runQuitSequenceWithReport(deps([], { ...good, ...o }));
+    expect((await run({ disposeUploader: fail })).canRestart).toBe(true);
+    for (const failure of [{ closeCoreProject: fail }, { stopEngine: fail }, { stopServices: fail }, { closeDatabase: fail }]) {
+      expect((await run(failure)).canRestart).toBe(false);
+    }
+  });
+
+  it('requires positive save evidence on the legacy path', async () => {
+    const run = (o: Partial<QuitSequenceDeps>) => runQuitSequenceWithReport(deps([], o));
+    expect((await run({})).canRestart).toBe(true);
+    expect((await run({ isSaveSuppressed: () => true })).canRestart).toBe(false);
+    expect((await run({ engineSave: async () => ({ ok: false }) })).canRestart).toBe(false);
+    expect((await run({ promptSaveIfDirty: async () => { throw new Error('prompt'); } })).canRestart).toBe(false);
+    expect(await run({ promptSaveIfDirty: async () => 'cancelled' })).toEqual({ outcome: 'cancelled', canRestart: false });
   });
 });

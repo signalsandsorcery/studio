@@ -14,7 +14,7 @@
  * to the page first (it handles and prevents it; the menu stays quiet) or
  * to the menu first (the menu routes it back to the page).
  */
-import { app, BrowserWindow, ipcMain, Menu, type MenuItemConstructorOptions, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MessageBoxOptions, type MenuItemConstructorOptions, type WebContents } from 'electron';
 import { APP_DISPLAY_NAME } from '../shared/constants/app-display-name';
 
 export const EDIT_COMMANDS = ['undo', 'redo', 'cut', 'copy', 'paste', 'pasteLinked', 'duplicate', 'delete', 'split', 'join', 'selectAll'] as const;
@@ -129,10 +129,49 @@ export function sendEditCommand(command: EditCommand, window: BrowserWindow | nu
   if (window && !window.isDestroyed()) window.webContents.send('app:edit-command', command);
 }
 
+type Control = typeof import('./services/core-recording-store').recordingControl;
+let unwatch: (() => void) | undefined;
+
 /** Install the application menu (after app ready). */
-export function installAppMenu(): void {
+export function installAppMenu(control?: Control): void {
   app.setAboutPanelOptions(aboutPanelOptions(app.getVersion()));
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, sendEditCommand)));
+  const template = appMenuTemplate(process.platform, sendEditCommand);
+  let action: (() => Promise<{ ok: boolean }>) | undefined;
+  const id = 'stop-confirmed-recording';
+  const warn = (): void => dialog.showErrorBox('Recording status unknown',
+    'Studio could not confirm that recording stopped. Check the Recorder before starting another take.');
+  if (control) {
+    template.splice(template.findIndex(m => m.label === 'Edit') + 1, 0, {
+      label: 'Recording', submenu: [{
+        id, label: 'Stop Recording', enabled: false,
+        click: () => {
+          const stop = action;
+          if (!stop) return;
+          action = undefined;
+          const item = menu.getMenuItemById(id);
+          if (item) item.enabled = false;
+          void stop().then(result => { if (!result.ok) warn(); }, warn);
+        },
+      }],
+    });
+  }
+  const menu = Menu.buildFromTemplate(template);
+  Menu.setApplicationMenu(menu);
+  unwatch?.();
+  unwatch = undefined;
+  const item = control && menu.getMenuItemById(id);
+  if (control && item) {
+    const refresh = (): void => {
+      const state = control.read();
+      action = state.phase === 'live' ? state.stop : undefined;
+      item.enabled = !!action;
+      item.label = state.phase === 'unknown' ? 'Recording Status Unknown' :
+        state.phase === 'stopping' ? 'Stopping Recording…' : 'Stop Recording';
+    };
+    const release = control.watch(refresh);
+    unwatch = () => { action = undefined; release(); };
+    refresh();
+  }
   console.log(`[AppMenu] installed (${APP_DISPLAY_NAME}): arrangement-aware Edit menu`);
 }
 
@@ -142,4 +181,38 @@ export function registerEditMenuHandlers(): void {
     if (!isEditCommand(command)) throw new Error(`Unknown edit command: ${String(command)}`);
     return runNativeEditCommand(event.sender, command);
   });
+}
+
+type CapturePhase = ReturnType<Control['read']>['phase'];
+
+/** The last window may be gone. Keep the decision in main and never infer a saved take from idle. */
+export async function askRecordingClose(
+  win: BrowserWindow | null, phase: CapturePhase, read: () => CapturePhase,
+): Promise<boolean> {
+  if (win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+  }
+  const ask = (options: MessageBoxOptions) => win && !win.isDestroyed()
+    ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options);
+  const live = phase === 'live';
+  const choice = await ask({
+    type: 'warning',
+    message: live ? 'Recording is still in progress.' :
+      phase === 'unknown' ? 'Recording may still be active.' : 'Recording is starting or stopping.',
+    detail: live ? 'Stopping the recording will keep Studio open.' :
+      'Studio could not confirm that your take was saved. Keep Studio open while you check.',
+    buttons: ['Keep Open', live ? 'Stop Recording' : 'Check Again'],
+    cancelId: 0, defaultId: 0,
+  });
+  if (choice.response !== 1) return false;
+  if (live) return true;
+  const latest = read();
+  await ask({
+    type: 'info', buttons: ['OK'],
+    message: latest === 'idle' ? 'No active recording is reported. Check your take before quitting again.' :
+      latest === 'live' ? 'Recording is active. You can now choose Stop Recording.' :
+      'Studio still cannot confirm the recording status. Keep Studio open.',
+  });
+  return false;
 }

@@ -104,6 +104,24 @@ async function viaTool(run: () => Promise<unknown>): Promise<{ calls: Call[]; ru
 }
 
 describe('S-192: tool = button (the same engine calls, the same state sync)', () => {
+  it.each(['deck:stop', 'deck:stopAll'])('preserves a superseded core result without emitting %s', async channel => {
+    const { installFakeCore, uninstallFakeCore } = await import('./fixtures/core-s4-fake-core');
+    const core = await import('../core-deck-play');
+    installFakeCore();
+    const refusal = { success: false, code: 'DECK_REQUEST_SUPERSEDED', error: 'Deck request superseded' };
+    const stop = jest.spyOn(core, 'coreDeckStop').mockResolvedValueOnce(refusal);
+    try {
+      const fn = handlers.get(channel);
+      if (!fn) throw new Error('missing stop handler');
+      expect(await fn({}, { deckId: 'loop-a' })).toEqual(refusal);
+      expect(stop).toHaveBeenCalledWith('loop-a');
+      expect(events).toEqual([]);
+    } finally {
+      stop.mockRestore();
+      uninstallFakeCore();
+    }
+  });
+
   it('deck_stop loop-a ≡ the UI\'s Stop', async () => {
     const button = await viaButton('deck:stop', { deckId: 'loop-a' });
     const tool = await viaTool(() => deck_stop.handler({ deckId: 'loop-a' }));

@@ -20,6 +20,7 @@ import { CHANNEL_TOOL_MAP, EXCLUDED_CHANNELS } from '../tools/tool-coverage-ledg
 import { classifyToolForCore, coreClassReason, isPreviewRecordingTool } from '../tools/tool-core-classification';
 import { HOST_METHOD_TOOL_MAP } from '../tools/plugin-host-coverage-ledger';
 import { gateProjectWrite, isProjectTransitionInProgress } from './project-transition-guard';
+import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject, isCoreProjectOpening } from './core-project-state';
 import { PluginError } from '../../shared/types/plugin-sdk.types';
 import { classifyHostMethodForCore, coreHostUnsupportedError } from './plugin-host-core-classification';
@@ -616,10 +617,15 @@ export function gateIpcListener(channel: string, listener: IpcInvokeListener): I
     // Idle (the normal case): the handler runs exactly as registered — no extra tick.
     if (!isProjectTransitionInProgress()) return listener(event, ...args);
     const before = projectKindKey();
+    // Reopening the same path may recycle both project and scene identifiers.
+    const sceneBinding = channel === 'scene:setBars' || channel === 'scene:setTimeSignature'
+      ? coreOperationBindingKey() : undefined;
     return gateProjectWrite(`IPC ${channel}`).then((refusal: unknown) => {
       if (refusal) return refusal;
       // Red team B1: re-decided after the wait; a switch of kind (or of core project) refuses the call.
-      if (projectKindKey() !== before) return projectChangedRefusal(channel);
+      if (projectKindKey() !== before || (sceneBinding !== undefined && sceneBinding !== coreOperationBindingKey())) {
+        return projectChangedRefusal(channel);
+      }
       const late = coreIpcRefusal(channel);
       if (late) {
         logCoreIpcRefusal(channel, late);

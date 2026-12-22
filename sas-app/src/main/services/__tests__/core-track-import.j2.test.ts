@@ -435,3 +435,50 @@ describe('J2: composeScene and the copy-track IPC', () => {
     expect(scene(IDS.chorus).tracks.map((t) => t.id)).toEqual([IDS.chorusPad]);
   });
 });
+
+describe('same-scene panel copies of embedded audio', () => {
+  it('keeps both source windows and metadata with fresh IDs and one undo step', async () => {
+    const row = (sceneJson(IDS.verse).tracks as Json[]).find(t => t.id === LOOP_ID)!;
+    const clips = row.audioClips as Json[];
+    clips.push({ ...clips[0], id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', startFrames: 360000,
+      offsetFrames: 123, lengthFrames: 900, gainDb: -7, meta: { 'app.description': 'tail' },
+      provenance: { sid: 'a'.repeat(32), chunkIndex: 1 } });
+    installFakeCore(fake);
+    const before = structuredClone(track(LOOP_ID).audioClips);
+    const result = await host<PluginTrackHandle>(LOOPS, 'duplicateTrack', [LOOP_ID], IDS.verse);
+    const copied = track(result.id).audioClips;
+    expect(copied).toHaveLength(2);
+    expect(new Set([...before, ...copied].map(c => c.id)).size).toBe(4);
+    for (const [i, c] of copied.entries()) {
+      expect(c.provenance).toBeUndefined();
+      expect({ ...c, id: before[i].id, provenance: undefined }).toEqual({ ...before[i], provenance: undefined });
+    }
+    expect(track(LOOP_ID).audioClips).toEqual(before);
+    await fake.coreIntentStep(true, { actor: 'user' });
+    await activeCoreDocument()?.store.resync();
+    expect(scene(IDS.verse).tracks.some(t => t.id === result.id)).toBe(false);
+    expect(track(LOOP_ID).audioClips).toEqual(before);
+    await fake.coreIntentStep(false, { actor: 'user' });
+    await activeCoreDocument()?.store.resync();
+    expect(track(result.id).audioClips).toEqual(copied);
+  });
+
+  it('removes the provisional track when audio placement fails', async () => {
+    const ids = scene(IDS.verse).tracks.map(t => t.id);
+    fake.failAfterCopy = { errorCode: 'ENGINE_BUSY', error: 'busy' };
+    await expect(host(LOOPS, 'duplicateTrack', [LOOP_ID], IDS.verse)).rejects.toThrow(/Failed to place/);
+    expect(scene(IDS.verse).tracks.map(t => t.id)).toEqual(ids);
+    expect(track(LOOP_ID).audioClips).toHaveLength(1);
+  });
+
+  it.each([true, false])('leaves frozen stem handling to Core (unrestorable %s)', async unrestorable => {
+    const row = (sceneJson(IDS.verse).tracks as Json[]).find(t => t.id === LOOP_ID)!;
+    (row.meta as Json)['app.freeze'] = {
+      freezeHash: 'f', wavSha: 's', clipGainDb: 0, frozenAt: 'now', snapshot: { disabled: [] }, unrestorable,
+    };
+    installFakeCore(fake);
+    await host(LOOPS, 'duplicateTrack', [LOOP_ID], IDS.verse);
+    expect(JSON.stringify(fake.submits())).not.toContain('audioClip.insert');
+    expect(track(LOOP_ID).audioClips).toHaveLength(1);
+  });
+});

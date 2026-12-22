@@ -66,10 +66,39 @@ function nodeBytes(file: string): Buffer {
 }
 
 let tmp: string;
+let sdkStage: string;
+const realCheck = guard.assertPackagedRuntimeDeps;
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'packaged-deps-'));
+  sdkStage = path.resolve(APP_ROOT, '../sas-plugin-sdk');
+  if (process.env.SAS_TEST_STAGED_SDK === '1') return;
+
+  // Keep the real manifest and afterPack checks. Supply only the missing generated
+  // SDK output under the test's private producer root on a source-only checkout.
+  const producer = path.join(tmp, 'fixture-producer');
+  const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
+  const manifest = fs.readFileSync(path.join(sdkStage, 'package.json'), 'utf8');
+  sdkStage = path.join(producer, 'sdk');
+  fs.mkdirSync(path.join(sdkStage, 'dist'), {recursive:true});
+  fs.writeFileSync(path.join(sdkStage, 'package.json'), manifest);
+  for (const name of ['index', 'song-lyrics', 'track-onsets', 'url-text']) {
+    fs.writeFileSync(path.join(sdkStage, 'dist', name+'.js'), 'module.exports = '+JSON.stringify(name));
+  }
+  for (const [name, spec] of Object.entries(pkg.dependencies)) {
+    if (typeof spec === 'string' && spec.startsWith('file:')) {
+      pkg.dependencies[name] = name === '@signalsandsorcery/plugin-sdk'
+        ? 'file:./sdk' : 'file:'+path.resolve(APP_ROOT,spec.slice(5));
+    }
+  }
+  fs.writeFileSync(path.join(producer, 'package.json'),JSON.stringify(pkg));
+  // The hook normally derives this path from __dirname. Redirect that root only.
+  jest.spyOn(guard, 'assertPackagedRuntimeDeps').mockImplementation((resources, root) =>
+    realCheck(resources, root === APP_ROOT ? producer : root));
 });
-afterEach(() => removeTempDir(tmp));
+afterEach(() => {
+  jest.restoreAllMocks();
+  removeTempDir(tmp);
+});
 
 /** Lay out an app dir holding `entries` (plus package.json), pack it to <resources>/app.asar. */
 async function packApp(entries: Array<string | [string, string]>, resources = path.join(tmp, 'resources'), unpack?: string): Promise<string> {
@@ -79,7 +108,14 @@ async function packApp(entries: Array<string | [string, string]>, resources = pa
     const [member, content] = typeof entry === 'string' ? [entry, '// built\n'] : entry;
     const file = path.join(appDir, ...member.split('/'));
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, member.endsWith('.node') ? nodeBytes(member) : content);
+    const sdkPrefix = 'node_modules/@signalsandsorcery/plugin-sdk/';
+    if (typeof entry === 'string' && member.startsWith(sdkPrefix)) {
+      const stage = sdkStage;
+      fs.copyFileSync(path.join(stage, member.slice(sdkPrefix.length)), file);
+      fs.copyFileSync(path.join(stage, 'package.json'), path.join(appDir, sdkPrefix, 'package.json'));
+    } else {
+      fs.writeFileSync(file, member.endsWith('.node') ? nodeBytes(member) : content);
+    }
   }
   fs.mkdirSync(resources, { recursive: true });
   if (unpack) await asar.createPackageWithOptions(appDir, path.join(resources, 'app.asar'), { unpack });
@@ -147,6 +183,25 @@ describe('verify-packaged-deps (afterPack guard)', () => {
     // @errantry/electron-bridge is a production dependency (it ships); @errantry/core is dev-only (never ships).
     expect(entries.some((e) => e.startsWith('node_modules/@errantry/electron-bridge/'))).toBe(true);
     expect(entries.some((e) => e.startsWith('node_modules/@errantry/core/'))).toBe(false);
+  });
+
+  it.each(['song-lyrics', 'track-onsets', 'url-text'])('rejects a missing SDK subpath required by main: %s', async name => {
+    const entry = `node_modules/@signalsandsorcery/plugin-sdk/dist/${name}.js`;
+    const entries = guard.requiredRuntimeEntries(APP_ROOT);
+    const resources = await packApp(entries.filter(file => file !== entry));
+    expect(() => guard.assertPackagedRuntimeDeps(resources, APP_ROOT)).toThrow(entry);
+  });
+
+  it('rejects absent and incomplete SDK manifests before validating the archive', () => {
+    const root = path.join(tmp, 'workspace');
+    fs.mkdirSync(root);
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
+      dependencies: { '@signalsandsorcery/plugin-sdk': 'file:./sdk' },
+    }));
+    expect(() => guard.requiredRuntimeEntries(root)).toThrow('Missing SDK manifest');
+    fs.mkdirSync(path.join(root, 'sdk'));
+    fs.writeFileSync(path.join(root, 'sdk', 'package.json'), '{}');
+    expect(() => guard.requiredRuntimeEntries(root)).toThrow('Missing or invalid SDK CommonJS entry: ./song-lyrics');
   });
 
   it('passes on a real asar that contains every runtime entry', async () => {
@@ -405,4 +460,60 @@ describe('S-591C: the frozen v1 schema snapshot (convert test helper) is never s
     walk(path.join(APP_ROOT, 'src'));
     expect(importers).toEqual([]);
   });
+});
+
+describe('Desktop SDK payload parity with staging', () => {
+  const sdk = 'node_modules/@signalsandsorcery/plugin-sdk';
+  const variants = ['ok', 'missing manifest', 'wrong version', 'wrong module type', 'missing export',
+    'wrong conditional order', 'swapped utility', 'empty main', 'wrong bytes', 'wrong main'];
+  for (const layout of ['asar', 'loose']) {
+    it.each(layout === 'asar' ? [...variants, 'unpacked', 'missing unpacked', 'orphan loose'] : variants)(layout + ' %s', async variant => {
+      const app = path.join(tmp, 'producer');
+      const stage = path.join(tmp, 'sdk');
+      const manifest = {
+        name: '@signalsandsorcery/plugin-sdk', version: '1.0.0', main: './dist/index.js', type: 'commonjs',
+        exports: {} as Record<string, Record<string,string>>,
+      };
+      const members: Array<[string,string]> = [];
+      fs.mkdirSync(app);
+      fs.mkdirSync(path.join(stage, 'dist'), {recursive:true});
+      fs.writeFileSync(path.join(app, 'package.json'),JSON.stringify({dependencies:{[manifest.name]:'file:../sdk'}}));
+      for (const key of ['index','song-lyrics','track-onsets','url-text']) {
+        const rel = 'dist/'+key+'.js';
+        manifest.exports[key==='index'?'.':'./'+key] = {import:'./dist/'+key+'.mjs',require:'./'+rel};
+        const bytes = 'module.exports = '+JSON.stringify(key);
+        fs.writeFileSync(path.join(stage,rel),bytes);
+        const changed = variant==='wrong bytes' && key==='track-onsets' ? 'module.exports = "stale"' :
+          variant==='empty main' && key==='index' ? '' : bytes;
+        members.push([sdk+'/'+rel,changed]);
+      }
+      fs.writeFileSync(path.join(stage,'package.json'),JSON.stringify(manifest));
+      if (variant==='wrong main') manifest.main='./dist/song-lyrics.js';
+      if (variant==='wrong version') manifest.version='0.9.0';
+      if (variant==='wrong module type') manifest.type='module';
+      if (variant==='missing export') delete manifest.exports['./url-text'];
+      if (variant==='wrong conditional order') manifest.exports['./url-text']={default:'./dist/index.js',...manifest.exports['./url-text']};
+      if (variant==='swapped utility') manifest.exports['./url-text'].require='./dist/song-lyrics.js';
+      if (variant!=='missing manifest') members.push([sdk+'/package.json',JSON.stringify(manifest)]);
+      const resources = path.join(tmp,'resources');
+      if (layout==='asar') {
+        const loose = path.join(resources, 'app.asar.unpacked', sdk, 'dist/url-text.js');
+        await packApp(members, resources, variant.endsWith('unpacked') ? '*.js' : undefined);
+        if (variant.endsWith('unpacked')) expect(fs.existsSync(loose)).toBe(true);
+        if (variant==='missing unpacked') fs.renameSync(loose, loose+'.missing');
+        if (variant==='orphan loose') {
+          fs.mkdirSync(path.dirname(loose), {recursive:true});
+          fs.copyFileSync(path.join(stage,'dist/url-text.js'),loose);
+        }
+      }
+      else for (const [rel,data] of members) {
+        const file = path.join(resources,'app',rel);
+        fs.mkdirSync(path.dirname(file),{recursive:true});
+        fs.writeFileSync(file,data);
+      }
+      const check = () => guard.assertPackagedRuntimeDeps(resources,app);
+      if (variant==='ok' || variant==='unpacked') expect(check).not.toThrow();
+      else expect(check).toThrow(/SDK/);
+    });
+  }
 });

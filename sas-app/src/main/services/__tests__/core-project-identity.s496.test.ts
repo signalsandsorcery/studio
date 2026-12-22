@@ -127,7 +127,7 @@ let loaded = 0;
 let deferRetry = false;
 let switched = 0;
 
-function harness(steps: Step[]): void {
+function harness(steps: Step[]): CoreProjectSessionDeps {
   engine = new TranscriptEngine(steps);
   toasts = [];
   fresh = [];
@@ -169,6 +169,7 @@ function harness(steps: Step[]): void {
     deferBusyRetry: () => deferRetry,
   };
   setCoreProjectSessionDeps(deps);
+  return deps;
 }
 
 function pkg(name: string, id: string): string {
@@ -211,17 +212,90 @@ describe('re-read NS2, NS3 and the named mutants', () => {
     { method: 'project.snapshot', reply: snapshotReply(id, name, { mode: 'readOnly', readOnly: 'identity busy', identity: busy }) },
   ];
 
+  it('retires an automatic busy reopen if a take owns the project, even after recording ends', async () => {
+    const real = pkg('Take.sasproject', 'u-take');
+    const d = harness([stop, ...busyOpen(real, 'u-take', 'Take'), ...busyOpen(real, 'u-take', 'Take')]);
+    jest.useFakeTimers();
+    await openCoreProject({ kind: 'core', path: real });
+    const before = getCurrentCoreProject()!;
+    const reserve = jest.fn<() => undefined>(() => undefined);
+    d.reserveRecordingProjectChange = reserve;
+    await jest.advanceTimersByTimeAsync(IDENTITY_BUSY_REOPEN_DELAYS_MS[0]! + 1);
+    d.reserveRecordingProjectChange = () => () => undefined;
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(getCurrentCoreProject()).toBe(before);
+    expect(engine.steps).toHaveLength(2);
+    expect(coreBindingState(before, true).boundProject.identityRow).toMatchObject({ action: 'reopen', pushBlocked: true });
+  });
+
+  it('holds the recording reservation through the retry snapshot, then releases exactly once', async () => {
+    const real = pkg('Hold.sasproject', 'u-hold');
+    const d = harness([stop, ...busyOpen(real, 'u-hold', 'Hold'), { method: 'project.open', reply: openReply(real) }]);
+    jest.useFakeTimers();
+    await openCoreProject({ kind: 'core', path: real });
+    const release = jest.fn();
+    const reserve = jest.fn(() => release);
+    d.reserveRecordingProjectChange = reserve;
+    let finish!: (reply: BridgeResult<unknown>) => void;
+    engine.coreProjectSnapshot = () => new Promise(resolve => { finish = resolve; });
+    await jest.advanceTimersByTimeAsync(IDENTITY_BUSY_REOPEN_DELAYS_MS[0]! + 1);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+    finish(snapshotReply('u-hold', 'Hold', { identity: { state: 'ok', copiedFrom: null } }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(getCurrentCoreProject()?.identity?.state).toBe('ok');
+    expect(switched).toBe(1);
+  });
+
+  it('drops a retry snapshot that arrives during Quit and releases its reservation', async () => {
+    const real = pkg('Late.sasproject', 'u-late');
+    const d = harness([stop, ...busyOpen(real, 'u-late', 'Late'), { method: 'project.open', reply: openReply(real) }]);
+    jest.useFakeTimers();
+    await openCoreProject({ kind: 'core', path: real });
+    const before = getCurrentCoreProject();
+    const release = jest.fn();
+    d.reserveRecordingProjectChange = () => release;
+    let finish!: (reply: BridgeResult<unknown>) => void;
+    engine.coreProjectSnapshot = () => new Promise(resolve => { finish = resolve; });
+    await jest.advanceTimersByTimeAsync(IDENTITY_BUSY_REOPEN_DELAYS_MS[0]! + 1);
+    beginCoreQuit();
+    finish(snapshotReply('u-late', 'Late', { identity: { state: 'ok', copiedFrom: null } }));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(getCurrentCoreProject()).toBe(before);
+    expect(engine.calls).not.toContain('project.close');
+  });
+
+  it('leaves Reopen available when the reserved retry rejects, without leaking its reservation', async () => {
+    const real = pkg('Fault.sasproject', 'u-fault');
+    const d = harness([stop, ...busyOpen(real, 'u-fault', 'Fault')]);
+    jest.useFakeTimers();
+    await openCoreProject({ kind: 'core', path: real });
+    const release = jest.fn();
+    d.reserveRecordingProjectChange = () => release;
+    engine.coreProjectOpen = async () => { throw new Error('offline'); };
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(coreBindingState(getCurrentCoreProject()!, true).boundProject.identityRow).toMatchObject({ action: 'reopen' });
+    expect(engine.calls).not.toContain('project.close');
+  });
+
   it('NS2: a due retry waits while the transport plays or an agent run works, without spending a try', async () => {
     const real = pkg('D1.sasproject', 'u-d1');
     harness([stop, ...busyOpen(real, 'u-d1', 'D1'), ...busyOpen(real, 'u-d1', 'D1')]);
     jest.useFakeTimers();
     await openCoreProject({ kind: 'core', path: real });
+    const firstRevision = coreBindingState(getCurrentCoreProject()!, true).boundProject.bindingRevision;
     deferRetry = true;
     await jest.advanceTimersByTimeAsync(10_000);
     expect(engine.calls.filter((c) => c === 'project.open')).toHaveLength(1);
     deferRetry = false;
     await jest.advanceTimersByTimeAsync(2_001);
     expect(engine.calls.filter((c) => c === 'project.open')).toHaveLength(2);
+    expect(firstRevision).toEqual(expect.any(String));
+    expect(coreBindingState(getCurrentCoreProject()!, true).boundProject.bindingRevision).not.toBe(firstRevision);
   });
 
   it('NS3: a user open during the retry RPC: the retry result is discarded, B is never closed or cleared', async () => {
@@ -460,6 +534,40 @@ describe('the identity block and its rows', () => {
     expect(fresh).toEqual(['u-s2']);
     expect(effectiveDocumentId(getCurrentCoreProject()!)).toBe('u-s2');
     expect(getCurrentCoreProject()?.identity).toMatchObject({ state: 'ok', copiedFrom: 'u-s' });
+  });
+
+  const copyOk = { state: 'ok', copiedFrom: 'u-s' };
+  const conflict = { state: 'conflict', why: 'unverifiedPeer', copiedFrom: null, otherPath: '/x' };
+  it.each([
+    { label: 'no copy identity', source: { state: 'ok', copiedFrom: null }, reply: {}, head: {}, allowed: false },
+    { label: 'no inherited source conflict', source: conflict, reply: {}, head: {}, allowed: false },
+    { label: 'explicit null head', source: conflict, reply: { identity: copyOk }, head: { identity: null }, allowed: false },
+    { label: 'reply only', source: conflict, reply: { identity: copyOk }, head: {}, allowed: true },
+    { label: 'fresh head', source: conflict, reply: { identity: conflict }, head: { identity: copyOk }, allowed: true },
+  ])('Save As gates the new document using only its own identity ($label)', async ({ source, reply, head, allowed }) => {
+    const real = pkg('S.sasproject', 'u-s');
+    const copy = path.join(scratch, 'S copy.sasproject');
+    harness([
+      stop,
+      { method: 'project.open', reply: openReply(real) },
+      { method: 'project.snapshot', reply: snapshotReply('u-s', 'S', { identity: source }) },
+      { method: 'project.saveAs', reply: ok({ success: true, path: copy, projectId: 'u-s2', committed: { generation: 1, lastSeq: 4 }, fallback: false, ...reply }) },
+      { method: 'project.snapshot', reply: snapshotReply('u-s2', 'S copy', head) },
+    ]);
+    await openCoreProject({ kind: 'core', path: real }, { emitSwitchedEvent: false });
+    expect(getCurrentCoreProject()?.identity?.state).toBe(source.state);
+    fs.mkdirSync(copy);
+    expect(await saveCoreProjectAs(copy)).toMatchObject({ success: true });
+    const current = getCurrentCoreProject()!;
+    expect(effectiveDocumentId(current)).toBe('u-s2');
+    if (allowed) expect(current.identity).toMatchObject(copyOk);
+    else expect(current.identity).toBeNull();
+    const row = coreBindingState(current, true).boundProject.identityRow;
+    if (allowed) expect(row).toBeNull();
+    else expect(row).toMatchObject({ title: 'Cloud sync is off', pushBlocked: true });
+    expect(await gateCoreCloudPush(corePushGateDeps(), { interactive: false })).toMatchObject(
+      allowed ? { allowed: true, documentId: 'u-s2' } : { allowed: false },
+    );
   });
 
   it('identityUnavailable before any project (the boot forwarder records it) is engine-wide: rows say cloud sync is off, the gate refuses', async () => {

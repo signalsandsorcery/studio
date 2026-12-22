@@ -19,6 +19,7 @@ const engine: {
 
 jest.mock('../../../audio-engine/engine-client', () => ({
   getSharedEngine: async () => ({
+    captureStoreRecordingPeer() { return this; },
     listInputDevices: async () => { engine.listed++; return engine.inputs(); },
     startStoreRecording: async (deviceId: string) => { engine.started.push(deviceId); return engine.start(); },
     recStoreCall: async () => engine.status(),
@@ -33,7 +34,7 @@ import {
   noInputDeviceMessage,
   offeredInputDevices,
 } from '../input-device-requirements';
-import { _resetCoreRecordingStoreForTesting, _setStoreOpenWaitForTesting, STORE_OPEN_WAIT_MS, startStoreTake } from '../core-recording-store';
+import { _resetCoreRecordingStoreForTesting, _setStoreOpenWaitForTesting, STORE_OPEN_WAIT_MS, startStoreTake, stopStoreTake } from '../core-recording-store';
 
 const OPEN_FAILED = 'Failed to open input device: the device backend refused it: backend error 0: The requested audio device is not available. It may have been disconnected.';
 
@@ -141,6 +142,22 @@ describe('#575: a take asked for while the store is still opening', () => {
     const r = await startStoreTake('p', 'alsa:default', {});
     expect(r.ok).toBe(false);
     expect(r.details).toEqual({ why: 'storeBlocked' });
+    expect(engine.started).toHaveLength(1);
+  });
+
+  it('Stop cancels an opening-store retry without replaying the request', async () => {
+    engine.start = () => blocked;
+    engine.status = () => ({ ok: true, data: { state: 'opening' } });
+    let waiting!: () => void;
+    const entered = new Promise<void>(resolve => { waiting = resolve; });
+    let resume!: () => void;
+    _setStoreOpenWaitForTesting(() => new Promise<void>(resolve => { resume = resolve; waiting(); }));
+    const start = startStoreTake('p', 'fake-input', {});
+    await entered;
+    const stop = stopStoreTake();
+    resume();
+    expect(await start).toMatchObject({ ok: false, errorCode: 'RECORDING_START_CANCELLED' });
+    expect(await stop).toMatchObject({ ok: false, errorCode: 'RECORDING_START_CANCELLED' });
     expect(engine.started).toHaveLength(1);
   });
 

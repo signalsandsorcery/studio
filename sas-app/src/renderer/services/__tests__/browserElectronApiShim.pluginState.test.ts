@@ -216,11 +216,8 @@ describe('BrowserPluginStateStore', () => {
   it('arrangement export fallback returns ok: false and unsupported: true for ArrangementExportDialog', async () => {
     const { namespaces } = createBrowserShimFallbacks({
       getActiveProjectId: () => 'proj-1',
-      getAuthHeader: async () => ({}),
-      studioFetch: async () => ({}),
-      getGatewayBase: () => '',
-      getAudioEngineState: () => ({ contextState: 'running', isPlaying: false }),
-      noopUnsub: () => {},
+      getAuthToken: async () => null,
+      getTransportState: () => ({ playing: false, bpm: 120, positionBeats: 0 }),
     });
     const ctx = await namespaces.arrangement.exportContext();
     expect(ctx).toEqual(expect.objectContaining({ ok: false, success: false, unsupported: true }));

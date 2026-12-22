@@ -86,7 +86,7 @@ function mockPickedFile(fileName: string, bytes: Uint8Array): () => void {
     onload: (() => void) | null = null;
     onerror: (() => void) | null = null;
     readAsArrayBuffer() {
-      this.result = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      this.result = new Uint8Array(bytes).buffer;
       setTimeout(() => this.onload?.(), 0);
     }
     readAsText() {

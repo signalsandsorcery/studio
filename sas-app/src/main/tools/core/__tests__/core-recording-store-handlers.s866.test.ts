@@ -14,6 +14,7 @@ const mockEngine: { sent: Array<{ method: string; params: Record<string, unknown
   answer: () => ({ ok: true, data: {} }),
 };
 const mockStore = { attach: [] as unknown[][], live: null as string | null };
+let mockStop: { sessionId?: string; count?: number; durationMs: number; confirmedChunk?: { projectId: string; index: number } };
 jest.mock('../../../../audio-engine/engine-client', () => ({
   getSharedEngine: async () => ({
     getEngineSampleRate: async () => ({ ok: true, data: { sampleRate: 48_000 } }),
@@ -25,10 +26,12 @@ jest.mock('../../../../audio-engine/engine-client', () => ({
   onSharedEngineEvent: () => () => undefined,
 }));
 jest.mock('../../../services/core-recording-store', () => ({
+  reserveStoreStart: () => ({ current: () => true, release: () => undefined }),
   liveStoreSession: () => mockStore.live,
   storeTakeTiming: () => null,
   startStoreTake: async () => ({ ok: true, data: { sessionId: 'a'.repeat(32) } }),
-  stopStoreTake: async () => ({ ok: true, sessionId: 'a'.repeat(32), data: { finalChunkPath: '/x/chunk-2.wav', chunkIndex: 2, durationMs: 2000 } }),
+  stopStoreTake: async () => ({ ok: true, sessionId: mockStop.sessionId, confirmedChunk: mockStop.confirmedChunk,
+    data: { finalChunkPath: '/x/chunk-2.wav', chunkIndex: mockStop.count, durationMs: mockStop.durationMs } }),
   attachStoreChunk: async (...a: unknown[]) => {
     mockStore.attach.push(a);
     return { ok: true, clipId: 'c-1' };
@@ -52,6 +55,8 @@ beforeEach(() => {
   mockEngine.sent = [];
   mockEngine.answer = () => ({ ok: true, data: {} });
   mockStore.attach = [];
+  mockStore.live = null;
+  mockStop = { sessionId: 'a'.repeat(32), count: 2, durationMs: 2000, confirmedChunk: { projectId: coreState().id, index: 2 } };
 });
 
 afterEach(() => {
@@ -97,10 +102,36 @@ describe('the handlers', () => {
   });
 
   it('recording_stop points at recording_attach, never dsl_sample_add', async () => {
+    setCurrentCoreProject(coreState());
     const r = await H.recording_stop!({});
     expect(r).toMatchObject({ success: true, changes: { sessionId: 'a'.repeat(32), chunks: 2, durationMs: 2000 } });
     expect(JSON.stringify(r.nextSteps)).toContain('recording_attach');
     expect(JSON.stringify(r)).not.toContain('dsl_sample_add');
+    expect(r.nextSteps?.[1]?.mcp).toMatchObject({ tool: 'recording_attach', args: { chunkIndex: 2 } });
+  });
+
+  it.each([0, undefined, -1, 1.5])('reviews unavailable chunks without recommending an attachment for %s', async count => {
+    setCurrentCoreProject(coreState());
+    mockStop.count = count;
+    const r = await H.recording_stop!({});
+    expect(r.changes?.chunks).toBe(count === 0 ? 0 : null);
+    expect(r.nextSteps?.map(s => s.mcp?.tool)).toEqual(['recording_sessions']);
+  });
+
+  it.each(['unknown', 'changed', 'late', 'different project', 'invalid ID'])('keeps %s evidence review-only', async mode => {
+    setCurrentCoreProject(coreState());
+    if (mode === 'unknown') mockStop.sessionId = undefined;
+    if (mode === 'changed') mockStore.live = SID;
+    if (mode === 'late') mockStop.confirmedChunk = undefined;
+    if (mode === 'different project') mockStop.confirmedChunk = { projectId: 'other', index: 2 };
+    if (mode === 'invalid ID') mockStop.sessionId = 'not a session';
+    mockStop.durationMs = 1.25;
+    const r = await H.recording_stop!({});
+    expect(r.nextSteps?.map(s => s.mcp?.tool)).toEqual(['recording_sessions']);
+    if (mode === 'unknown' || mode === 'invalid ID') expect(r.nextSteps?.[0]?.cli).toBe('sas run recording_sessions');
+    expect(r.message).toContain('1.25 ms');
+    expect(mockStore.attach).toHaveLength(0);
+    expect(mockEngine.sent).toHaveLength(0);
   });
 
   it('recording_attach checks its params, then attaches the chunk', async () => {

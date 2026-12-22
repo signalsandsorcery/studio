@@ -70,8 +70,8 @@ interface VerticalSceneNavigatorProps {
   onSceneFreeze?: (sceneId: string, unfreeze: boolean) => void;
   /** Scene id whose freeze batch is currently running (busy spinner state). */
   freezingSceneId?: string | null;
-  /** Callback when user updates a scene's display name (optional) */
-  onSceneDisplayNameChange?: (sceneId: string, displayName: string | null) => void;
+  /** Resolve false on a refused rename. Existing synchronous handlers may return void. */
+  onSceneDisplayNameChange?: (sceneId: string, displayName: string | null) => unknown;
   /** Scene queued for next bar boundary (optional) */
   pendingSceneId?: string | null;
   /**
@@ -244,6 +244,59 @@ export function VerticalSceneNavigator({
   const [editingDisplayNames, setEditingDisplayNames] = useState<Record<string, string>>({});
   // Suppresses onBlur save when Escape cancels an inline rename
   const cancelledRenameIdRef = useRef<string | null>(null);
+  const renames = useRef(new Map<string, { value: string | null; done: Promise<boolean> }>());
+  const refusedNames = useRef(new Map<string, string | null>());
+  const copying = useRef<object | null>(null);
+  const lifetime = useRef<object>({});
+  React.useLayoutEffect(() => () => {
+    lifetime.current = {};
+    renames.current.clear();
+    refusedNames.current.clear();
+  }, []);
+  React.useLayoutEffect(() => () => { copying.current = null; }, [activeSceneId]);
+
+  // Blur and the subsequent click must join the same write. Serialize a newer
+  // edit behind an older one, even when the user restores the original value.
+  function saveName(id: string, value: string | null): Promise<boolean> {
+    const previous = renames.current.get(id);
+    if (previous?.value === value) return previous.done;
+    const owner = lifetime.current;
+    const done = (async () => {
+      if (previous) await previous.done;
+      if (owner !== lifetime.current || !onSceneDisplayNameChange) return false;
+      try { return (await onSceneDisplayNameChange(id, value)) !== false; }
+      catch { return false; }
+    })();
+    const entry = { value, done };
+    refusedNames.current.delete(id);
+    renames.current.set(id, entry);
+    void done.then(accepted => {
+      if (renames.current.get(id) !== entry) return;
+      renames.current.delete(id);
+      if (!accepted) refusedNames.current.set(id, value);
+    });
+    return done;
+  }
+
+  async function duplicate(scene: Scene): Promise<void> {
+    if (copying.current || !onSceneDuplicate) return;
+    const request = {};
+    copying.current = request;
+    try {
+      const draft = editingDisplayNames[scene.id];
+      const name = draft?.trim() || null;
+      // A fast refusal can settle between blur and click. Only an explicit
+      // rename retry may resubmit that edit.
+      if (draft !== undefined && refusedNames.current.get(scene.id) === name) return;
+      const pending = renames.current.get(scene.id);
+      const saved = draft !== undefined && (pending || name !== (scene.displayName ?? null))
+        ? saveName(scene.id, name) : pending?.done;
+      if (saved && !(await saved)) return;
+      if (copying.current === request) await onSceneDuplicate(scene.id);
+    } finally {
+      if (copying.current === request) copying.current = null;
+    }
+  }
   // Scene queued for deletion — drives the confirm modal (null = closed).
   const [scenePendingDelete, setScenePendingDelete] = useState<{ id: string; name: string } | null>(null);
 
@@ -461,6 +514,8 @@ export function VerticalSceneNavigator({
                     value={editingDisplayNames[scene.id] ?? scene.displayName ?? ''}
                     placeholder="Scene Name"
                     onChange={(e) => {
+                      refusedNames.current.delete(scene.id);
+                      if (scene.id === activeSceneId) copying.current = null;
                       setEditingDisplayNames(prev => ({
                         ...prev,
                         [scene.id]: e.target.value
@@ -473,8 +528,8 @@ export function VerticalSceneNavigator({
                       }
                       const newDisplayName = e.target.value.trim() || null;
                       // Only save if there's a change
-                      if (newDisplayName !== (scene.displayName ?? null)) {
-                        onSceneDisplayNameChange?.(scene.id, newDisplayName);
+                      if (newDisplayName !== (scene.displayName ?? null) || renames.current.has(scene.id)) {
+                        void saveName(scene.id, newDisplayName);
                         // Note: Don't clear local state here - let the useEffect handle it
                         // when the parent confirms the save by updating scene.displayName
                       } else {
@@ -679,7 +734,7 @@ export function VerticalSceneNavigator({
                     "
                     onClick={(e) => {
                       e.stopPropagation();
-                      onSceneDuplicate(scene.id);
+                      void duplicate(scene);
                     }}
                     title={`Duplicate ${scene.name}`}
                   >

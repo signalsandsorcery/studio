@@ -45,6 +45,21 @@ afterEach(() => {
   events().removeListeners();
 });
 
+it('forwards the rendered Save and Save As revision without changing older one-argument calls', async () => {
+  const { ipcRenderer } = await import('electron');
+  const invoke = ipcRenderer.invoke as jest.Mock;
+  const binding = exposed.binding as Record<string, (id: string, revision?: string) => Promise<unknown>>;
+  const id = 'core:/scratch/A.sasproject';
+  for (const [method, channel] of [['saveProject', 'project:save'], ['saveProjectAs', 'project:saveAs']]) {
+    invoke.mockClear();
+    const refusal = { success: false, errorCode: 'PROJECT_CHANGED' };
+    invoke.mockResolvedValueOnce(refusal);
+    expect(await binding[method](id, 'binding-13')).toEqual(refusal);
+    await binding[method](id);
+    expect(invoke.mock.calls).toEqual([[channel, id, 'binding-13'], [channel, id]]);
+  }
+});
+
 it('one ipcRenderer listener serves every subscriber; it goes away with the last one', () => {
   const seen: string[] = [];
   const offs = Array.from({ length: 20 }, (_, i) => events().onDomainEvent('track:created', (e) => seen.push(`${i}:${e.type}`)));

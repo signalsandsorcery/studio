@@ -450,13 +450,32 @@ describe('Scene Operations', () => {
   // --- project_get_status ---
 
   describe('project_get_status', () => {
+    it('reports the same unbound close evidence without reading the engine', async () => {
+      mockProjectBindingService.getCurrentProject.mockReturnValue(null);
+      const { beginCloseAttempt, resetCloseStatus } = await import('../../services/core-close-status');
+      try {
+        const finish = beginCloseAttempt('example');
+        const pending = await project_get_status.handler({});
+        expect(pending.changes).toMatchObject({ bound: false, latestCloseAttempt: { state: 'pending' } });
+        const current = beginCloseAttempt('second');
+        finish('saved');
+        current('unknown');
+        current('saved');
+        const next = await project_get_status.handler({});
+        expect(next.changes).toMatchObject({ bound: false, latestCloseAttempt: { state: 'unknown', attempt: 2 } });
+        expect(pending.changes?.latestCloseAttempt).toMatchObject({ state: 'pending' });
+      } finally {
+        resetCloseStatus();
+      }
+    });
+
     it('returns bound: false when no project', async () => {
       mockProjectBindingService.getCurrentProject.mockReturnValue(null);
 
       const result = await project_get_status.handler({});
 
       expect(result.success).toBe(true);
-      expect(result.changes?.bound).toBe(false);
+      expect(result.changes).toEqual({ bound: false });
     });
 
   });

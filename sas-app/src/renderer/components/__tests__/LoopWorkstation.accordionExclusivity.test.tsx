@@ -22,6 +22,12 @@ import { LoopWorkstation } from '../LoopWorkstation';
 import { useConnection } from '../../contexts/ConnectionContext';
 import { generateChordProgression } from '../../../music-engine/services/chord-progression-generator';
 
+// The app mounts BindingProvider above the workstation. Keep this isolated
+// component fixture independent of the main process binding poll.
+jest.mock('../../contexts/BindingContext', () => ({
+  useBinding: () => ({ boundProject: null }),
+}));
+
 jest.mock('../../contexts/ConnectionContext');
 jest.mock('../../contexts/EngineContext', () => ({
   useEngine: jest.fn(() => ({

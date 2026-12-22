@@ -279,6 +279,14 @@ const WorkstationPage: React.FC = () => {
   // Shared re-entry guard for Save / Save As: a second ⌘S (or menu click)
   // while a save is running must not queue a second multi-second export.
   const saveGestureInFlightRef = useRef(false);
+  // A reply belongs to the committed view that sent it, or the exact copy adopted by Save As.
+  const displayed = useRef(boundProject);
+  React.useLayoutEffect(() => {
+    displayed.current = boundProject;
+    return () => { displayed.current = null; };
+  }, [boundProject]);
+  const showsBinding = (id: string, revision?: string) =>
+    displayed.current?.projectId === id && displayed.current.bindingRevision === revision;
 
   // Handler for Save — writes the current project to its bound .sasproj with no
   // dialog (falls back to Save As if the project has never been saved to a file).
@@ -291,7 +299,11 @@ const WorkstationPage: React.FC = () => {
     }
     saveGestureInFlightRef.current = true;
     try {
-      const result = await window.electronAPI.binding.saveProject(boundProject.projectId);
+      const { projectId, bindingRevision } = boundProject;
+      const result = bindingRevision === undefined
+        ? await window.electronAPI.binding.saveProject(projectId)
+        : await window.electronAPI.binding.saveProject(projectId, bindingRevision);
+      if (!showsBinding(projectId, bindingRevision)) return;
       if (result.success) {
         (window as ToastApi).toast?.success('Project Saved', `Saved to ${result.filePath}`);
         // S-289: the document is saved, but S&S's own working copy wasn't — say so, and what it means.
@@ -315,11 +327,18 @@ const WorkstationPage: React.FC = () => {
     }
     saveGestureInFlightRef.current = true;
     try {
-      const result = await window.electronAPI.binding.saveProjectAs(boundProject.projectId);
+      const { projectId, bindingRevision } = boundProject;
+      const result = bindingRevision === undefined
+        ? await window.electronAPI.binding.saveProjectAs(projectId)
+        : await window.electronAPI.binding.saveProjectAs(projectId, bindingRevision);
+      const relevant = () => showsBinding(projectId, bindingRevision) ||
+        (result.success && result.projectId && result.bindingRevision && showsBinding(result.projectId, result.bindingRevision));
+      if (!relevant() || result.cancelled || (!result.success && result.error === 'Save As cancelled')) return;
       if (result.success) {
         // Save As renames the project to match the file — pull the new name into
         // the "Current Project" header immediately rather than waiting for a poll.
         await refreshState();
+        if (!relevant()) return;
         (window as ToastApi).toast?.success('Project Saved', `Saved to ${result.filePath}`);
         // S-289: the document is saved, but S&S's own working copy wasn't — say so, and what it means.
         if (result.engineSaveWarning) (window as ToastApi).toast?.warning('Working copy not updated', result.engineSaveWarning);
@@ -355,7 +374,12 @@ const WorkstationPage: React.FC = () => {
   // already has (recognized by document id) or imports it fresh; no duplicates.
   const handleOpenProject = async (): Promise<void> => {
     setShowProjectMenu(false);
-    const result = await window.electronAPI.binding.openProjectFile();
+    let result;
+    try {
+      result = await window.electronAPI.binding.openProjectFile();
+    } catch (err) {
+      result = { success: false as const, error: err instanceof Error ? err.message : 'Failed to open project' };
+    }
     if (result.success && result.projectId) {
       const title = result.outcome === 'imported' ? 'Project Imported' : 'Project Opened';
       (window as ToastApi).toast?.success(title, result.projectName || 'Project ready');
@@ -368,8 +392,10 @@ const WorkstationPage: React.FC = () => {
       }
       // Trigger track reload for the now-active project (both outcomes).
       handleProjectSwitched(result.projectId);
-    } else if (result.error && result.error !== 'Open cancelled') {
-      (window as ToastApi).toast?.error('Open Failed', result.error);
+    } else if (!result.success && result.error !== 'Open cancelled') {
+      (window as ToastApi).toast?.error('Open Failed', result.error || 'Failed to open project');
+      // Only a successful binding read can tell us whether rollback restored the old project.
+      await refreshState({ quiet: true }).catch(err => console.warn('[Workstation] Binding refresh failed', err));
     }
   };
 
@@ -416,7 +442,7 @@ const WorkstationPage: React.FC = () => {
       window.removeEventListener('project:open-shortcut', onOpen);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boundProject?.projectId]);
+  }, [boundProject?.projectId, boundProject?.bindingRevision]);
 
   // Show binding modal when binding action is required. S-609: sign-in comes first — while the signup
   // gate is up the Project Selector waits behind it (it used to sit on top, so a first run went
@@ -654,7 +680,7 @@ const WorkstationPage: React.FC = () => {
         {/* Two rows (D10, S-061): the composition on top, the local
             arrangement editor at the bottom. Arrange mode gives the editor the
             larger share; the composition stays fully usable above it. */}
-        <DeckProvider>
+        <DeckProvider playbackOwner={boundProject?.playbackOwner} documentOwner={boundProject ? JSON.stringify([boundProject.projectId, boundProject.documentId]) : null}>
           <UIOrchestratorProvider>
           <DeckRows
             layout={rows}

@@ -1,9 +1,11 @@
+import { dispatchCoreTempo } from '../services/core-tempo-command';
 import { writeCoreSceneContract } from '../services/core-scene-contract-service';
 import { ipcMain } from 'electron';
 import { DomainEventBus } from '../services/domain-event-bus';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
 import { coreCurrentProjectResponse } from '../services/core-document-runtime';
+import { sceneEditOwner } from '../services/core-scene-edit-owner';
 import { isCoreProjectOpen } from '../services/core-project-state';
 
 /**
@@ -61,12 +63,11 @@ export function registerProjectBindingHandlers(): void {
 
   // Handler for saving the project tempo. BPM is locked when scenes/transitions exist to maintain audio consistency
   // (the core's own lock, core-scene-ipc).
-  ipcMain.handle('project-binding:save-tempo', userIntentHandler('project-binding:save-tempo', async (event, tempo: number, projectId?: string) => {
+  ipcMain.handle('project-binding:save-tempo', userIntentHandler('project-binding:save-tempo', async (event, tempo: number, projectId?: string, revision?: string) => {
     console.log(`[IPC] save-tempo called with tempo: ${tempo}, projectId: ${projectId || 'not provided'}`);
     // Trial 1 r4: a core project's tempo is the core's `project.setTempo` (never the music DB).
     if (isCoreProjectOpen()) {
-      const { coreSaveTempo } = await import('../services/core-scene-ipc');
-      return coreSaveTempo(Number(tempo));
+      return dispatchCoreTempo(tempo, projectId, revision);
     }
     // S-591C: no legacy project is ever bound (the legacy binding store is retired, D-672). The music-DB write (and its
     // render-cache cleanup) opened that store first, which threw; its message was the answer, and still is.
@@ -76,12 +77,14 @@ export function registerProjectBindingHandlers(): void {
   // Migration 005: Multi-scene support handlers (moved to line ~623)
   // ipcMain.handle('project-binding:create-scene') - REMOVED DUPLICATE
 
-  ipcMain.handle('project-binding:switch-active-scene', userIntentHandler('project-binding:switch-active-scene', async (event, sceneId: string) => {
+  ipcMain.handle('project-binding:switch-active-scene', userIntentHandler('project-binding:switch-active-scene', async (event, sceneId: string, playbackOwner?: number) => {
     try {
       // S-658: on a core project the selection is loop-a's active scene (scene_activate's core handler; no DB row).
-      const success = isCoreProjectOpen()
-        ? await (await import('../services/core-scene-ipc')).coreSwitchActiveScene(sceneId)
-        : false; // S-591C: no legacy project is ever bound (D-672): switchActiveScene() answered false without a write
+      if (!isCoreProjectOpen()) return false;
+      const owner = sceneEditOwner();
+      const { coreSwitchActiveScene } = await import('../services/core-scene-ipc');
+      const success = await owner.run(() => coreSwitchActiveScene(sceneId, undefined, playbackOwner));
+      if (!owner.canPublish()) return false;
       console.log(`[IPC] ${success ? '✓' : '✗'} Switched active scene to: ${sceneId}`);
       if (success) {
         DomainEventBus.getInstance().emit(
@@ -116,8 +119,10 @@ export function registerProjectBindingHandlers(): void {
       console.log(`[IPC] Creating scene: ${name} with color: ${color || 'default'}`);
       // S-658: on a core project the scene is the core's (scene_create's core handler); the reply keeps the row's `id`.
       if (isCoreProjectOpen()) {
+        const owner = sceneEditOwner();
         const { coreCreateScene } = await import('../services/core-scene-ipc');
-        const created = await coreCreateScene(name, color);
+        const created = await owner.run(() => coreCreateScene(name, color));
+        if (!owner.canPublish()) return created;
         if (created.success) {
           DomainEventBus.getInstance().emit(makeDomainEvent('scene:created', { sceneId: created.id, name: created.name }, userEventOptions()));
         }
@@ -151,10 +156,12 @@ export function registerProjectBindingHandlers(): void {
       try {
         console.log(`[IPC] Creating transition scene: ${fromSceneId} → ${toSceneId} (${barLength} bars)`);
         // J3 (S-871): on a core project the transition is the core's scene (core-transitions.ts), never the music DB
-        const result = isCoreProjectOpen()
-          ? await (await import('../services/core-transitions')).coreCreateTransitionScene(fromSceneId, toSceneId, barLength)
+        const owner = isCoreProjectOpen() ? sceneEditOwner() : null;
+        const transition = owner ? await import('../services/core-transitions') : null;
+        const result = owner && transition
+          ? await owner.run(() => transition.coreCreateTransitionScene(fromSceneId, toSceneId, barLength))
           : await (await import('../services/transition-scene-service')).createTransitionScene(fromSceneId, toSceneId, barLength);
-        if (result.success && result.scene) {
+        if (result.success && result.scene && (!owner || owner.canPublish())) {
           // Same user-provenance domain event as create-scene so the orchestrator
           // reacts without auto-navigating (the user clicked the button).
           DomainEventBus.getInstance().emit(
@@ -179,8 +186,10 @@ export function registerProjectBindingHandlers(): void {
       console.log(`[IPC] Deleting scene: ${sceneId}`);
       // S-658: on a core project, scene_delete's core handler (`scene.remove`).
       if (isCoreProjectOpen()) {
+        const owner = sceneEditOwner();
         const { coreDeleteScene } = await import('../services/core-scene-ipc');
-        const deleted = await coreDeleteScene(sceneId);
+        const deleted = await owner.run(() => coreDeleteScene(sceneId));
+        if (!owner.canPublish()) return deleted;
         if (deleted.success) DomainEventBus.getInstance().emit(makeDomainEvent('scene:deleted', { sceneId }, userEventOptions()));
         return deleted;
       }
@@ -211,8 +220,10 @@ export function registerProjectBindingHandlers(): void {
       console.log(`[IPC] Duplicating scene: ${sourceSceneId}`);
       // S-658: on a core project, scene_duplicate's core handler (`scene.duplicate`).
       if (isCoreProjectOpen()) {
+        const owner = sceneEditOwner();
         const { coreDuplicateScene } = await import('../services/core-scene-ipc');
-        const dup = await coreDuplicateScene(sourceSceneId);
+        const dup = await owner.run(() => coreDuplicateScene(sourceSceneId));
+        if (!owner.canPublish()) return dup;
         if (dup.success) {
           DomainEventBus.getInstance().emit(makeDomainEvent('scene:created', { sceneId: dup.dbScene.id, name: dup.dbScene.name }, userEventOptions()));
         }

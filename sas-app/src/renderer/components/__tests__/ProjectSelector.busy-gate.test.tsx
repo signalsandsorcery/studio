@@ -124,6 +124,54 @@ describe('ProjectSelector — busy gate', () => {
     jest.restoreAllMocks();
   });
 
+  it.each(['recent', 'disk', 'new'])('keeps %s failure visible and stays busy while reconciling the binding', async (route) => {
+    const read = deferred<void>();
+    const refreshState = jest.fn(() => read.promise);
+    mockUseBinding.mockReturnValue({ boundProject: null, refreshState });
+    const failed = { success: false, error: 'Replacement and restore failed', projectNotFound: true };
+    mockOpenProject.mockResolvedValue(failed);
+    mockOpenProjectFile.mockResolvedValue(failed);
+    mockNewProject.mockResolvedValue(failed);
+    const bound = jest.fn();
+    const switched = jest.fn();
+    const { container } = render(
+      <ProjectSelector mode="bind" onCancel={jest.fn()} onProjectBound={bound} onProjectSwitched={switched} />
+    );
+    await screen.findByText('My Song');
+    const control = route === 'new' ? newProjectButton() : route === 'disk' ? openFromDiskButton() : rowButton('My Song');
+    fireEvent.click(control);
+    await waitFor(() => expect(refreshState).toHaveBeenCalledWith({ quiet: true }));
+    expect(root(container).getAttribute('aria-busy')).toBe('true');
+    await act(async () => { read.reject(new Error('secondary read failure')); });
+    await waitFor(() => expect(root(container).getAttribute('aria-busy')).toBe('false'));
+    expect(screen.getAllByText(failed.error)).toHaveLength(1);
+    expect(screen.queryByText('secondary read failure')).toBeNull();
+    if (route === 'recent') expect(mockListProjects).toHaveBeenCalledTimes(2);
+    expect(bound).not.toHaveBeenCalled();
+    expect(switched).not.toHaveBeenCalled();
+  });
+
+  it('cancelling New keeps the prior project without an error or a refresh', async () => {
+    mockNewProject.mockResolvedValue({ success: false, cancelled: true, error: 'New project cancelled' });
+    const refreshState = jest.fn();
+    mockUseBinding.mockReturnValue({ boundProject: null, refreshState });
+    const { container } = await renderReady();
+    await act(async () => { fireEvent.click(newProjectButton()); });
+    expectAllTransitionControls(container, false);
+    expect(refreshState).not.toHaveBeenCalled();
+    expect(screen.queryByText('New project cancelled')).toBeNull();
+  });
+
+  it('does not reconcile when the user cancels the unsaved-changes prompt', async () => {
+    const refreshState = jest.fn();
+    mockUseBinding.mockReturnValue({ boundProject: null, refreshState });
+    mockOpenProject.mockResolvedValue({ success: false, cancelled: true });
+    const { container } = await renderReady();
+    await act(async () => { fireEvent.click(rowButton('My Song')); });
+    expectAllTransitionControls(container, false);
+    expect(refreshState).not.toHaveBeenCalled();
+  });
+
   it('starts with every control enabled', async () => {
     const { container } = await renderReady();
     expectAllTransitionControls(container, false);

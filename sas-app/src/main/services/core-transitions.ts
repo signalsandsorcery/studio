@@ -34,6 +34,10 @@ import { META_REGISTRY, coreSceneGenre, metaPatchIntent } from './core-meta';
 import { chordIntents, coreChordsFromLegacy, kindIntent } from './core-chords';
 import { submitCoreIntents, currentCoreWrite } from './core-write-context';
 import { corePanelDataPort, type CorePanelDataCaller } from './core-panel-data-port';
+import {
+  captureCoreOperationGuard, composeCoreOperationGuards, coreOperationBindingKey, CoreOperationCancelledError,
+  currentCoreOperationGuard, runInCoreOperationGuard, type CoreOperationGuard,
+} from './core-operation-guard';
 import { getCurrentCoreProject } from './core-project-state';
 import { coreHostingKit as kit, type CoreHostingCall } from './core-plugin-hosting';
 import { coreImportCandidates } from './core-track-import';
@@ -135,6 +139,23 @@ export async function coreCreateTransitionScene(fromSceneId: string, toSceneId: 
   if (!CORE_ALLOWED_TRANSITION_BARS.includes(barLength)) {
     return { success: false, error: `barLength must be one of ${CORE_ALLOWED_TRANSITION_BARS.join(', ')} — got ${barLength}` };
   }
+  if (!getCurrentCoreProject()) return { success: false, error: 'No core project is open.' };
+  const message = 'Transition creation was superseded by a project change.';
+  const binding = coreOperationBindingKey();
+  const check = composeCoreOperationGuards(currentCoreOperationGuard(), captureCoreOperationGuard(message), () => {
+    if (coreOperationBindingKey() !== binding) throw new CoreOperationCancelledError(message);
+  });
+  try {
+    check();
+    return await runInCoreOperationGuard(check, () => createBoundTransition(fromSceneId, toSceneId, barLength, execute, check));
+  } catch (error) {
+    if (error instanceof CoreOperationCancelledError) return { success: false, error: error.message };
+    throw error;
+  }
+}
+
+async function createBoundTransition(fromSceneId: string, toSceneId: string, barLength: number,
+    execute: Execute, check: CoreOperationGuard): Promise<CoreCreateTransitionResult> {
   const doc = activeCoreDocument()?.doc;
   if (!doc) return { success: false, error: 'The project document is not loaded yet.' };
   const from = findCoreScene(doc.project, fromSceneId)?.scene;
@@ -147,6 +168,7 @@ export async function coreCreateTransitionScene(fromSceneId: string, toSceneId: 
   const name = `${from.name} → ${to.name}`;
 
   const created = await execute('scene_create', { name, barLength, timeSignature: meter, color: CORE_TRANSITION_COLOR });
+  check();
   const id = typeof created.changes?.sceneId === 'string' ? created.changes.sceneId : '';
   if (!created.success || !id) return { success: false, error: `Failed to create transition scene: ${created.message || created.error || 'unknown'}` };
   const scene = findCoreScene(activeCoreDocument()?.doc.project ?? doc.project, id)?.scene;
@@ -163,17 +185,23 @@ export async function coreCreateTransitionScene(fromSceneId: string, toSceneId: 
     if (g.ok) intents.push(g.intent);
   }
   const marked = await submitCoreIntents(intents);
+  check();
   if (!marked.ok) return { success: false, error: `The scene was created but not marked as a transition: ${marked.error}` };
   if (!marked.data.caughtUp) await kit.resyncStore();
 
+  check();
   // the relaxed contract, in the target's key and meter (non-fatal, as v1)
   let partial = false;
   try {
     const { generateTransitionContract } = await import('../../music-engine/services/contract-prompt-service');
+    check();
     const contract = await generateTransitionContract(fromKey, toKey, barLength, { genre, bpm: doc.project.tempo, timeSignature: meter });
+    check();
     partial = !contract.success;
     const { writeCoreSceneContract } = await import('./core-scene-contract-service');
+    check();
     const stored = await writeCoreSceneContract(id, `Transition from ${from.name} (${fromKey}) to ${to.name} (${toKey})`);
+    check();
     if (!stored.success) {
       partial = true;
       console.warn(`[CoreTransition] the contract prompt of ${id} was not stored: ${stored.error ?? 'unknown'}`);
@@ -192,6 +220,7 @@ export async function coreCreateTransitionScene(fromSceneId: string, toSceneId: 
         const ci = chordIntents(id, now, { chords: conv.chords, key: conv.key });
         if (ci.length > 0) {
           const r = await submitCoreIntents(ci);
+          check();
           if (!r.ok) {
             partial = true;
             console.warn(`[CoreTransition] the chords of ${id} were not stored: ${r.error}`);
@@ -203,17 +232,22 @@ export async function coreCreateTransitionScene(fromSceneId: string, toSceneId: 
       }
     }
   } catch (err: unknown) {
+    if (err instanceof CoreOperationCancelledError) throw err;
     partial = true;
     console.warn(`[CoreTransition] contract generation failed (non-fatal): ${errText(err)}`);
   }
 
+  // Generation may fail non-fatally, but a project change must stop activation.
+  check();
   try {
     const active = await execute('scene_activate', { sceneId: id });
     if (!active.success) console.warn(`[CoreTransition] ${id} was created but not made active: ${active.message || active.error || 'unknown'}`);
   } catch (err: unknown) {
+    if (err instanceof CoreOperationCancelledError) throw err;
     console.warn(`[CoreTransition] ${id} was created but not made active: ${errText(err)}`);
   }
 
+  check();
   return {
     success: true,
     partial,

@@ -12,7 +12,9 @@
  */
 
 import { shortId, traceSceneSwitchDecision } from '../../audio-engine/scene-switch-trace';
+import { assertCoreOperationCurrent } from './core-operation-guard';
 import { activeCoreDocument } from './core-document-runtime';
+import { playbackOwnerId } from './core-project-state';
 import { findCoreScene, coreScenes, type CoreDocument, type CoreScene } from './core-document';
 import { chordIntents, coreChordsFromLegacy, type LegacyProgression } from './core-chords';
 import { metaPatchIntent, metaPatchIsNoop } from './core-meta';
@@ -89,6 +91,7 @@ export async function coreHandlerExecute(name: string, params: Record<string, un
   // Red team (AMEND 1): the core-routed mark, as ToolRegistry.execute sets it, so the handler's scene resolver may read
   // the core document (resolver-source.ts coreResolverRefusal refuses every unmarked caller).
   const { runCoreRouted } = await import('./core-routed-call');
+  assertCoreOperationCurrent();
   return runCoreRouted(name, () => handler(params));
 }
 
@@ -242,6 +245,7 @@ export async function coreCreateScene(
 /** Loop-a's active scene in the held document, after a re-read (scene changes move it without a seq of their own). */
 async function activeSceneAfterResync(): Promise<string | null> {
   const { peekCoreDocumentStore } = await import('./core-document-runtime');
+  assertCoreOperationCurrent();
   const store = peekCoreDocumentStore();
   if (store?.getDocument()) {
     try {
@@ -250,6 +254,7 @@ async function activeSceneAfterResync(): Promise<string | null> {
       console.warn(`[CoreProject] re-read after a scene change failed (the store catches up on its own): ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  assertCoreOperationCurrent();
   return activeCoreDocument()?.doc.session.decks['loop-a'].activeSceneId ?? null;
 }
 
@@ -301,9 +306,18 @@ export async function coreDuplicateScene(
 }
 
 /** `project-binding:switch-active-scene` on a core project (legacy reply: a boolean): loop-a's active scene. */
-export async function coreSwitchActiveScene(sceneId: string, execute: ExecuteTool = coreHandlerExecute): Promise<boolean> {
+export async function coreSwitchActiveScene(
+  sceneId: string, execute: ExecuteTool = coreHandlerExecute, playbackOwner?: number,
+): Promise<boolean> {
+  const ownsSession = (): boolean => {
+    if (playbackOwner === undefined) return true;
+    const session = activeCoreDocument()?.store.getPlaybackSession();
+    return !!session && playbackOwnerId(session) === playbackOwner;
+  };
+  if (!ownsSession()) return false;
   traceSceneSwitchDecision(`project-binding:switch-active-scene ${shortId(sceneId)}: via the scene_activate tool`);
-  const r = await execute('scene_activate', { sceneId });
+  const r = await execute('scene_activate', { sceneId, ...(playbackOwner === undefined ? {} : { playbackOwner }) });
+  if (!ownsSession()) return false;
   if (!r.success) console.warn(`[CoreProject] switch-active-scene ${sceneId} refused: ${r.message || r.error || 'unknown'}`);
   return r.success;
 }

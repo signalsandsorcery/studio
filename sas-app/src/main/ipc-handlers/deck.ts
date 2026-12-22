@@ -1,3 +1,4 @@
+import { dispatchCoreTempo } from '../services/core-tempo-command';
 import { ipcMain } from 'electron';
 import { isCoreProjectOpen } from '../services/core-project-state';
 import { getEngineForTransport } from './engine-access';
@@ -663,14 +664,15 @@ export function registerDeckHandlers(): void {
    * IMPORTANT: Call this when switching scenes in the UI to ensure only the
    * active scene's tracks play.
    */
-  ipcMain.handle('deck:setActiveScene', userIntentHandler('deck:setActiveScene', async (_, { deckId, contentId, contentType }: { deckId: string; contentId: string; contentType: 'scene' }) => {
+  ipcMain.handle('deck:setActiveScene', userIntentHandler('deck:setActiveScene', async (_, { deckId, contentId, contentType, playbackOwner }: { deckId: string; contentId: string; contentType: 'scene'; playbackOwner?: number }) => {
     try {
       console.log(`[IPC] deck:setActiveScene called - deckId: ${deckId}, contentType: ${contentType}, contentId: ${contentId}`);
       // Trial 1 r3: a core project's deck scene is the core's session (core-deck-play.ts), never the music DB.
       if (isCoreProjectOpen()) {
         const { coreDeckSetActiveScene } = await import('../services/core-deck-play');
-        return await coreDeckSetActiveScene({ deckId, contentId });
+        return await coreDeckSetActiveScene({ deckId, contentId, playbackOwner });
       }
+      if (playbackOwner !== undefined) return { success: false, code: 'DECK_REQUEST_SUPERSEDED', error: 'Project changed' };
 
       const ruleEngine = getPlaybackRuleEngine();
       const wasDeckPlaying = ruleEngine.isDeckCurrentlyPlaying(deckId as DeckId);
@@ -837,13 +839,12 @@ export function registerDeckHandlers(): void {
    * Set global BPM (all decks)
    * BPM is locked when scenes/transitions exist to maintain audio consistency
    */
-  ipcMain.handle('deck:setGlobalBPM', userIntentHandler('deck:setGlobalBPM', async (_, { bpm }: { bpm: number }) => {
+  ipcMain.handle('deck:setGlobalBPM', userIntentHandler('deck:setGlobalBPM', async (_, { bpm, projectId, revision }: { bpm: number; projectId?: string; revision?: string }) => {
     try {
       console.log('[IPC] deck:setGlobalBPM called - bpm:', bpm);
       // Trial 1 r4: on a core project the decks follow the project tempo: one `project.setTempo`.
       if (isCoreProjectOpen()) {
-        const { coreSaveTempo } = await import('../services/core-scene-ipc');
-        return await coreSaveTempo(Number(bpm));
+        return await dispatchCoreTempo(bpm, projectId, revision);
       }
 
       // The legacy BPM lock counted the bound project's rows in the retired music DB (D-672): with no project bound in

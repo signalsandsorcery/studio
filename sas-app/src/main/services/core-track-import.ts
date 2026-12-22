@@ -29,6 +29,7 @@
  */
 
 import { randomUUID } from 'crypto';
+import { copyAudioIntents } from './core-copy-audio';
 import {
   type ImportCandidateScene,
   type ImportCandidateTrack,
@@ -336,16 +337,7 @@ export async function coreCopyTrackIntoScene(input: CoreTrackCopyInput): Promise
   if (!meta.ok) return { ok: false, stage: 'place', failure: { error: meta.error, errorCode: 'INVALID_PARAMS' } };
   intents.push(meta.intent);
   // the source's audio, again on the same package blobs (the core's copy carries none, M8)
-  source.audioClips.forEach((c, index) => {
-    intents.push({
-      command: 'audioClip.insert',
-      params: {
-        trackId: newId,
-        index,
-        clip: { id: randomUUID(), source: c.source, rate: c.rate, startFrames: c.startFrames, offsetFrames: c.offsetFrames, lengthFrames: c.lengthFrames, gainDb: c.gainDb, ...(c.meta && Object.keys(c.meta).length > 0 ? { meta: c.meta } : {}) },
-      },
-    });
-  });
+  intents.push(...copyAudioIntents(source, newId));
   const factor = tiled ? Math.floor(gate.tileFactor ?? 1) : 1;
   if (tiled && notes.length > 0 && copy) {
     const span = sceneTicks(sourceScene);

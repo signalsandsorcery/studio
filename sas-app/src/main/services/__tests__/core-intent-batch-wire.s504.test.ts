@@ -619,6 +619,42 @@ describe('S-504 r4: after a drain, across a switch, and within the budget', () =
     expect(coreFailureResult('project_set_tempo', t as CoreWriteFailure).remediation).toMatchObject({ retryable: false });
   });
 
+  it.each(['accepted', 'expired', 'recovered', 'same-id'])('isolates delayed batch settlement on reopen (%s)', async mode => {
+    if (mode === 'recovered') {
+      await leavePending(() => { fake.loseNextReply = true; });
+      expect(records()).toHaveLength(1);
+    }
+    if (mode === 'expired') fake.reopen();
+    const send = fake.coreIntentSubmit.bind(fake);
+    const learned = jest.fn();
+    const refreshed = jest.fn(async () => undefined);
+    // The engine saw the request, but another opening is already displayed
+    // by the time the reply reaches the persistent batch lane.
+    fake.coreIntentSubmit = async params => {
+      const reply = await send(params);
+      if (mode === 'same-id') setCurrentCoreProject(coreState());
+      else setCurrentCoreProject(coreState({ openedAt: 99 }));
+      jest.spyOn(doc(), 'noteReply').mockImplementation(learned);
+      jest.spyOn(doc(), 'resync').mockImplementation(refreshed);
+      return reply;
+    };
+    const first = mode === 'recovered' ? resumeIntentBatches() : submitCoreIntents(RENAMES);
+    const follower = submitCoreIntents(OTHER);
+    const undo = stepCore(true);
+    const [outcome, next, step] = await Promise.all([first, follower, undo]);
+    if (mode === 'accepted' || mode === 'same-id') {
+      expect(outcome).toMatchObject({ ok: true, data: { seq: 4, caughtUp: false } });
+    }
+    if (mode === 'expired') expect(outcome).toMatchObject({ ok: false });
+    expect(records()).toHaveLength(0);
+    expect(fake.batchSends).toHaveLength(mode === 'recovered' ? 2 : 1);
+    expect(next).toMatchObject({ ok: false, errorCode: PROJECT_CHANGED_WHILE_WAITING });
+    expect(step).toMatchObject({ ok: false, errorCode: PROJECT_CHANGED_WHILE_WAITING });
+    expect(learned).not.toHaveBeenCalled();
+    expect(refreshed).not.toHaveBeenCalled();
+    expect(notices).toEqual([]);
+  });
+
   it('S-B: the same document reopened (a new epoch) while a write waited: refused too', async () => {
     fake.hangNext = true;
     setDeps({ budgetMs: 300 });

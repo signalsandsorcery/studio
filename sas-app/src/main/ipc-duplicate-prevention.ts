@@ -3,6 +3,13 @@
  * Prevents the same tool from being called multiple times in quick succession
  */
 
+// These reads depend on the active document, which is absent from their IPC
+// parameters. Even an in-flight response may belong to a different opening.
+function isDocumentRead(method: string): boolean {
+  return method === 'recording_sessions' || method === 'recording_tracks'
+    || method === 'sas_history_list' || method === 'sas_inspect_history' || method === 'midi_read_notes';
+}
+
 interface PendingRequest {
   method: string;
   params: string; // JSON stringified for comparison
@@ -44,6 +51,7 @@ export class IPCDuplicatePrevention {
    * Check if this is a duplicate request and return existing promise if so
    */
   getDuplicatePromise(method: string, params: any): Promise<any> | null {
+    if (isDocumentRead(method)) return null;
     // Skip duplicate prevention for non-deterministic operations
     const nonDeterministicOps = [
       'rack_apply_random_fx',  // Shuffle FX should always execute
@@ -86,23 +94,25 @@ export class IPCDuplicatePrevention {
    * Track a new request
    */
   trackRequest(method: string, params: any, promise: Promise<any>): void {
+    if (isDocumentRead(method)) return;
     const key = this.generateKey(method, params);
     
-    this.pendingRequests.set(key, {
+    const entry = {
       method,
       params: JSON.stringify(params || {}),
       timestamp: Date.now(),
       promise
-    });
-    
-    // Clean up after promise resolves or rejects
-    promise.finally(() => {
-      // Keep it for the dedup window duration
+    };
+    this.pendingRequests.set(key, entry);
+
+    // A newer invocation may reuse the key before this timer fires.
+    const scheduleCleanup = (): void => {
       setTimeout(() => {
-        this.pendingRequests.delete(key);
+        if (this.pendingRequests.get(key) === entry) this.pendingRequests.delete(key);
       }, this.DEDUP_WINDOW_MS);
-    });
-    
+    };
+    void promise.then(scheduleCleanup, scheduleCleanup);
+
     // Also clean up old requests periodically
     this.cleanup();
   }

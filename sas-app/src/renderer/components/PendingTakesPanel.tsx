@@ -7,7 +7,8 @@
  * `recording_audio_delete` once the retire is complete), after an in-app confirm. A refusal shows its message; a full
  * or blocked store says its way out.
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useBinding } from '../contexts/BindingContext';
 import { ConfirmDialog } from '@signalsandsorcery/plugin-sdk';
 import { storeRecordingLabInRenderer } from './RecordingPreviewNotice';
 import { readRecordingTracks, runStoreTool, type RecordingTrack, type StoreToolAnswer } from '../utils/store-recording-ui';
@@ -62,7 +63,21 @@ function takeIsDone(state: string): boolean {
 }
 
 export function PendingTakesPanel(): React.ReactElement | null {
+  const { boundProject } = useBinding();
+  if (!boundProject) return null;
+  const key = JSON.stringify([boundProject.projectId, boundProject.bindingRevision]);
+  return <OpeningTakes key={key} />;
+}
+
+function OpeningTakes(): React.ReactElement | null {
   const lab = storeRecordingLabInRenderer();
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // Refreshing the inventory cannot prove whether retired audio was deleted.
+  const [outcomes, setOutcomes] = useState<Record<string, string>>({});
   const [takes, setTakes] = useState<PendingTake[] | null>(null);
   const [tracks, setTracks] = useState<RecordingTrack[]>([]);
   const [hidden, setHidden] = useState(false);
@@ -71,11 +86,20 @@ export function PendingTakesPanel(): React.ReactElement | null {
   const [picking, setPicking] = useState<{ sid: string; chunkIndex: number; trackId: string } | null>(null);
   const [discarding, setDiscarding] = useState<PendingTake | null>(null);
 
+  const latestRead = useRef<symbol | null>(null);
   const load = useCallback(async (): Promise<PendingTake[] | null> => {
+    // Inventory, parts and destinations are one snapshot. Never act on an old
+    // confirmation while a newer document or freeze notification is settling.
+    const request = Symbol();
+    latestRead.current = request;
+    setDiscarding(null);
+    setPicking(null);
+    setTakes(null);
     const sids: Array<{ sid: string; state: string }> = [];
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
       const inv = await runStoreTool('recording_sessions', cursor !== undefined ? { cursor } : {});
+      if (request !== latestRead.current) return null;
       if (!inv.ok) {
         if (inv.code === 'UNSUPPORTED_IN_LEGACY_PROJECT') setHidden(true);
         else setRefusal(inv);
@@ -91,6 +115,7 @@ export function PendingTakesPanel(): React.ReactElement | null {
     const read: PendingTake[] = [];
     for (const { sid, state } of sids) {
       const r = await runStoreTool('recording_sessions', { sessionId: sid });
+      if (request !== latestRead.current) return null;
       if (!r.ok) continue; // retired between the two reads
       read.push({
         sid,
@@ -99,9 +124,11 @@ export function PendingTakesPanel(): React.ReactElement | null {
         ...(typeof r.data.startedAt === 'number' ? { startedAt: r.data.startedAt, durationMs: typeof r.data.durationMs === 'number' ? r.data.durationMs : null } : {}),
       });
     }
+    const destinations = (await readRecordingTracks()) ?? [];
+    if (request !== latestRead.current) return null;
     setHidden(false);
     setTakes(read);
-    setTracks((await readRecordingTracks()) ?? []);
+    setTracks(destinations);
     return read;
   }, []);
 
@@ -130,7 +157,7 @@ export function PendingTakesPanel(): React.ReactElement | null {
       }
     };
     const offStop = windowDomainEvents()?.onDomainEvent?.('recording:stopped', () => void settle()) ?? ((): void => undefined);
-    return () => { alive = false; window.removeEventListener('sas:freeze-changed', onFreeze); offDoc(); offStop(); };
+    return () => { alive = false; latestRead.current = null; window.removeEventListener('sas:freeze-changed', onFreeze); offDoc(); offStop(); };
   }, [lab, load]);
 
   const act = async (step: () => Promise<StoreToolAnswer | null>): Promise<void> => {
@@ -138,10 +165,11 @@ export function PendingTakesPanel(): React.ReactElement | null {
     setRefusal(null);
     try {
       const failed = await step();
+      if (!mounted.current) return;
       if (failed) setRefusal(failed);
       await load();
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(false);
     }
   };
 
@@ -157,10 +185,16 @@ export function PendingTakesPanel(): React.ReactElement | null {
       setDiscarding(null);
       const waiting = t.parts.filter((p) => !p.attached).map((p) => p.chunkIndex);
       const retired = await runStoreTool('recording_session_retire', { sessionId: t.sid, discard: waiting });
+      if (!mounted.current) return null;
       if (!retired.ok) return retired;
       if (retired.data.complete !== true) return { ok: false, data: {}, message: 'The take was not fully discarded. Try again.' };
       const deleted = await runStoreTool('recording_audio_delete', { sessionId: t.sid });
-      return deleted.ok ? null : deleted;
+      if (!mounted.current || deleted.ok) return null;
+      const note = deleted.notDispatched
+        ? 'The take was retired. Audio deletion did not start.'
+        : 'The take was retired. Studio could not confirm whether the audio was deleted.';
+      setOutcomes(previous => ({ ...previous, [t.sid]: takeWhen(t) + ' — ' + note }));
+      return deleted;
     });
 
   const retry = (): Promise<void> =>
@@ -179,6 +213,9 @@ export function PendingTakesPanel(): React.ReactElement | null {
           Refresh
         </button>
       </div>
+      {Object.entries(outcomes).map(([sid, note]) => (
+        <p key={sid} role="alert" className="text-xs text-amber-300" data-testid="pending-take-outcome">{note}</p>
+      ))}
       {refusal && (
         <div role="alert" className="text-xs text-red-300 space-y-1" data-testid="pending-takes-refusal">
           <p>{refusal.message}</p>
@@ -191,7 +228,7 @@ export function PendingTakesPanel(): React.ReactElement | null {
         </div>
       )}
       {takes?.length === 0 && <p className="text-xs text-sas-muted">No recorded takes are waiting.</p>}
-      {takes?.map((t) => {
+      {takes?.filter(t => !outcomes[t.sid]).map((t) => {
         const done = takeIsDone(t.state);
         const waiting = t.parts.filter((p) => !p.attached).length;
         return (

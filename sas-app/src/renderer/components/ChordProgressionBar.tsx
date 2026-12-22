@@ -66,6 +66,8 @@ export interface ChordProgressionBarProps {
   tempo?: number;
   /** Whether BPM can be edited (false when audio tracks exist) */
   canEditTempo?: boolean;
+  /** Opening that owns the input draft, even when two songs share the same BPM. */
+  tempoOwner?: string;
   /** Callback when tempo is changed */
   onTempoChange?: (newBpm: number) => Promise<void>;
   /** Current genre value (optional) */
@@ -110,6 +112,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   hideRefreshButtons = false,
   tempo,
   canEditTempo = false,
+  tempoOwner,
   onTempoChange,
   genre,
   extractedBpm,
@@ -270,6 +273,13 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   const [isUpdatingBpm, setIsUpdatingBpm] = useState(false);
   const bpmInputRef = useRef<HTMLInputElement>(null);
 
+  const bpmEdit = useRef<{ submitted: boolean } | null>(null);
+  React.useLayoutEffect(() => {
+    setIsEditingBpm(false);
+    setIsUpdatingBpm(false);
+    return () => { bpmEdit.current = null; };
+  }, [tempoOwner, canEditTempo]);
+
   // Sync editValue when tempo changes externally
   useEffect(() => {
     if (!isEditingBpm && tempo !== undefined) {
@@ -287,13 +297,17 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
 
   const handleStartBpmEdit = (): void => {
     if (canEditTempo && !isUpdatingBpm && onTempoChange) {
+      bpmEdit.current = { submitted: false };
       setIsEditingBpm(true);
       setBpmEditValue(String(tempo ?? 120));
     }
   };
 
   const handleBpmSubmit = async (): Promise<void> => {
-    if (!onTempoChange || tempo === undefined) {
+    const edit = bpmEdit.current;
+    if (!edit || edit.submitted) return;
+    edit.submitted = true;
+    if (!canEditTempo || !onTempoChange || tempo === undefined) {
       setIsEditingBpm(false);
       return;
     }
@@ -317,18 +331,24 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
     try {
       await onTempoChange(newBpm);
     } catch (error) {
+      if (bpmEdit.current !== edit) return;
       console.error('[ChordProgressionBar] Failed to update tempo:', error);
       setBpmEditValue(String(tempo));
     } finally {
-      setIsUpdatingBpm(false);
-      setIsEditingBpm(false);
+      if (bpmEdit.current === edit) {
+        bpmEdit.current = null;
+        setIsUpdatingBpm(false);
+        setIsEditingBpm(false);
+      }
     }
   };
 
   const handleBpmKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') {
       handleBpmSubmit();
     } else if (e.key === 'Escape') {
+      bpmEdit.current = null;
       setBpmEditValue(String(tempo ?? 120));
       setIsEditingBpm(false);
     }

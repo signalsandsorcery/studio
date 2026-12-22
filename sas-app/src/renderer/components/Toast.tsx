@@ -109,7 +109,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0">
+        <div className="flex-1 min-w-0" role={toast.type === 'error' ? 'alert' : undefined}>
           <h4 className="text-sas-text font-semibold text-xs mb-1 uppercase tracking-wider">
             {toast.title}
           </h4>

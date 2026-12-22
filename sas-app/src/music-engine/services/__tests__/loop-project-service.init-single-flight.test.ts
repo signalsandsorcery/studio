@@ -15,7 +15,14 @@
 import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import { LoopProjectServiceCore } from '../loop-project-service';
 
+import { createLoopProject } from '../../models/LoopProject';
+
 type Testable = {
+  startInitializationPolling: () => void;
+  reloadTracks: () => Promise<void>;
+  clearProject: () => void;
+  initializationAttempts: number;
+  hasInitialized: boolean;
   initializationInFlight: boolean;
   currentProject: unknown;
   tryInitializeWithPersistedData: () => Promise<boolean>;
@@ -43,6 +50,106 @@ describe('LoopProjectService init poll — single-flight guard', () => {
   });
   afterEach(() => {
     delete (window as unknown as { electronAPI?: unknown }).electronAPI;
+  });
+
+  it.each(['clear', 'reject', 'reload', 'stable'])('S-1115: startup response ownership after %s', async (mode) => {
+    const svc = bareService();
+    const emit = jest.fn();
+    const project = createLoopProject('A');
+    Object.assign(svc, { currentProject: project, generationQueue: new Map(), emit });
+    let resolve!: (value: unknown) => void;
+    let reject!: (error: Error) => void;
+    stubGetCurrentProject(() => new Promise<unknown>((ok, fail) => { resolve = ok; reject = fail; }));
+    const first = svc.tryInitializeWithPersistedData();
+    if (mode === 'reload') {
+      stubGetCurrentProject(async () => ({ success: true, project: { id: project.id, tracks: [], tempo: 111 } }));
+      await svc.reloadTracks();
+    } else if (mode !== 'stable') {
+      svc.clearProject();
+    }
+    const current = svc.currentProject as typeof project;
+    current.tempo = current.currentLoop.bpm = 111;
+    if (mode === 'reject') Object.assign(current.currentLoop, { tracks: [{ id: 'replacement' }] });
+    emit.mockClear();
+    const before = JSON.stringify(current);
+    if (mode === 'reject') reject(new Error('late failed startup'));
+    else resolve({ success: true, project: { tempo: 171, tracks: [] } });
+    await first;
+    if (mode === 'stable') {
+      expect([current.tempo, current.currentLoop.bpm]).toEqual([171, 171]);
+    } else {
+      expect(JSON.stringify(current) === before).toBe(true);
+      expect(emit).not.toHaveBeenCalled();
+    }
+  });
+
+  it('S-1115: skipped ticks cannot trigger defaults while the initial read is pending', async () => {
+    jest.useFakeTimers();
+    try {
+      const svc = bareService();
+      const defaults = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+      Object.assign(svc, { initializationAttempts: 0, maxInitializationAttempts: 20, initializeWithDefaultData: defaults });
+      stubGetCurrentProject(() => new Promise<unknown>(() => undefined));
+      svc.startInitializationPolling();
+      await jest.advanceTimersByTimeAsync(42000);
+      expect(defaults).not.toHaveBeenCalled();
+      expect(svc.initializationAttempts).toBe(0);
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
+  });
+
+  it('S-1115: a cleared project can start again without the old read releasing its latch', async () => {
+    const svc = bareService();
+    Object.assign(svc, { generationQueue: new Map(), emit: jest.fn() });
+    const pending: Array<(value: unknown) => void> = [];
+    stubGetCurrentProject(() => new Promise<unknown>(r => pending.push(r)));
+    const first = svc.tryInitializeWithPersistedData();
+    svc.clearProject();
+    const second = svc.tryInitializeWithPersistedData();
+    expect(pending).toHaveLength(2);
+    pending[0]?.(null);
+    await first;
+    expect(svc.initializationInFlight).toBe(true);
+    pending[1]?.(null);
+    await second;
+    expect(svc.initializationInFlight).toBe(false);
+  });
+
+  it('S-1115: a full reload supersedes initialization started during the read', async () => {
+    const svc = bareService();
+    const project = createLoopProject('A');
+    const pending: Array<(value: unknown) => void> = [];
+    Object.assign(svc, { currentProject: project, emit: jest.fn() });
+    stubGetCurrentProject(() => new Promise<unknown>(r => pending.push(r)));
+    const refresh = svc.reloadTracks();
+    const late = svc.tryInitializeWithPersistedData();
+    pending[0]?.({ success: true, project: { id: project.id, tracks: [], tempo: 111 } });
+    await refresh;
+    expect(project.tempo).toBe(111);
+    pending[1]?.({ success: true, project: { tempo: 171, tracks: [] } });
+    await late;
+    expect(project.tempo).toBe(111);
+    expect(project.currentLoop.bpm).toBe(111);
+  });
+
+  it('S-1115: completed misses still invoke defaults only once', async () => {
+    jest.useFakeTimers();
+    try {
+      const svc = bareService();
+      const defaults = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+      Object.assign(svc, { initializationAttempts: 0, maxInitializationAttempts: 2, initializeWithDefaultData: defaults });
+      stubGetCurrentProject(async () => null);
+      svc.startInitializationPolling();
+      await jest.advanceTimersByTimeAsync(12000);
+      expect(defaults).toHaveBeenCalledTimes(1);
+      expect(svc.initializationAttempts).toBe(2);
+      expect(svc.hasInitialized).toBe(true);
+    } finally {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
   });
 
   it('no-ops a second cycle while the first is still in flight', async () => {

@@ -13,6 +13,7 @@ import React, { createContext, useContext, useState, useCallback, ReactNode, use
 import type { DeckId, UIDeckId, LoopBars, DeckPhase, QuantizeMode } from '../../shared/types/deck.types';
 import { uiDeckIdToEngineId } from '../../shared/types/deck.types';
 import type { IntentTrigger } from '../../shared/ui-commands/protocol';
+import { SceneSelectionSupersededError } from '../../music-engine/services/loop-project-mixins/scene-chord';
 
 // Re-export DeckId types for backwards compatibility
 export type { DeckId, UIDeckId, LoopBars };
@@ -65,6 +66,9 @@ export interface DeckContextValue {
   /** Set the selected scene for a deck */
   /** `trigger` (S-390): the intent a UIOrchestrator reaction answers — forwarded on the backend write. */
   setDeckScene: (deckId: SceneDeckId, sceneId: string | null, trigger?: IntentTrigger) => void;
+  /** The desktop binding owns the activation. Never send a second scene write. */
+  selectBoundScene: (deckId: SceneDeckId, sceneId: string, activate: (owner?: number) => Promise<void>,
+    ownsView: () => boolean) => Promise<boolean>;
 
   /** Set the current playing scene for a deck */
   setCurrentPlayingScene: (deckId: SceneDeckId, sceneId: string | null) => void;
@@ -160,14 +164,19 @@ export function useDeckState(deckId: SceneDeckId): DeckState {
  */
 interface DeckProviderProps {
   children: ReactNode;
+  documentOwner?: string | null;
+  playbackOwner?: number;
 }
 
 /**
  * Provider component for deck context
  */
-export function DeckProvider({ children }: DeckProviderProps): React.ReactElement {
+export function DeckProvider({ children, documentOwner, playbackOwner }: DeckProviderProps): React.ReactElement {
   // Left deck state (the scene deck; D-674: the right deck is retired)
   const [leftDeck, setLeftDeck] = useState<DeckState>(createDefaultDeckState('left'));
+  // One scene deck. A reply or timer from an older intent must not change the current controls.
+  const playbackRequest = useRef(0);
+  useEffect(() => () => { playbackRequest.current++; }, []);
 
   // Global BPM
   const [globalBPM, setGlobalBPMState] = useState<number>(120);
@@ -183,6 +192,36 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
   /** S-390: the scene (+ the reaction trigger, if any) each deck's pending debounced write carries. */
   const pendingSceneWrites = useRef<Map<string, { sceneId: string; trigger?: IntentTrigger }>>(new Map());
 
+  const sceneRequest = useRef(0);
+  const stopNotice = useRef(0);
+  const resumeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelResume = useCallback(() => {
+    if (resumeTimer.current !== null) clearTimeout(resumeTimer.current);
+    resumeTimer.current = null;
+  }, []);
+  const clearSceneWrites = useCallback(() => {
+    sceneRequest.current++;
+    cancelResume();
+    for (const timer of sceneDebounceTimers.current.values()) clearTimeout(timer);
+    sceneDebounceTimers.current.clear();
+    pendingSceneWrites.current.clear();
+  }, [cancelResume]);
+
+  // Invalidate even when a reopened document has exactly the same scene IDs.
+  React.useLayoutEffect(() => {
+    const loaded = window.electronAPI?.engine?.onProjectLoaded?.(clearSceneWrites);
+    const reset = window.electronAPI?.engine?.onProjectReset?.(clearSceneWrites);
+    window.addEventListener('sas:project-switched', clearSceneWrites);
+    window.addEventListener('projectSwitched', clearSceneWrites);
+    return () => {
+      clearSceneWrites();
+      window.removeEventListener('sas:project-switched', clearSceneWrites);
+      window.removeEventListener('projectSwitched', clearSceneWrites);
+      loaded?.();
+      reset?.();
+    };
+  }, [clearSceneWrites, documentOwner, playbackOwner]);
+
   /**
    * Get the setter function for a deck by ID
    */
@@ -193,6 +232,8 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
    * Updates active content in the backend - track muting only applied if deck is playing
    */
   const setDeckScene = useCallback((deckId: SceneDeckId, sceneId: string | null, trigger?: IntentTrigger): void => {
+    sceneRequest.current++;
+    cancelResume();
     console.log(`[DeckContext] Setting ${deckId} deck scene to:`, sceneId);
     const setter = getDeckSetter(deckId);
     setter(prev => ({ ...prev, selectedSceneId: sceneId }));
@@ -208,7 +249,9 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
     // (A→B→C) only send the final selection to the backend. This prevents
     // flooding the engine with intermediate scene activations that race.
     // React state was already updated above for instant UI feedback.
-    if (sceneId && window.electronAPI?.deck?.setActiveScene) {
+    if (!sceneId || !window.electronAPI?.deck?.setActiveScene) {
+      clearSceneWrites();
+    } else {
       const engineDeckId = uiDeckIdToEngineId(deckId);
 
       // Cancel any pending debounce for this deck
@@ -224,10 +267,11 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
       pendingSceneWrites.current.set(engineDeckId, { sceneId, ...(writeTrigger ? { trigger: writeTrigger } : {}) });
 
       const timer = setTimeout(() => {
+        if (sceneDebounceTimers.current.get(engineDeckId) !== timer) return;
         sceneDebounceTimers.current.delete(engineDeckId);
         pendingSceneWrites.current.delete(engineDeckId);
         console.log(`[DeckContext] Updating active scene for ${deckId} to ${sceneId} (debounced)`);
-        window.electronAPI.deck.setActiveScene(engineDeckId, sceneId, 'scene', writeTrigger)
+        window.electronAPI.deck.setActiveScene(engineDeckId, sceneId, 'scene', writeTrigger, ...(playbackOwner === undefined ? [] : [playbackOwner]))
           .then((result) => {
             if (result.success) {
               console.log(`[DeckContext] Active scene updated for ${deckId}`);
@@ -242,7 +286,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
 
       sceneDebounceTimers.current.set(engineDeckId, timer);
     }
-  }, [getDeckSetter]);
+  }, [getDeckSetter, clearSceneWrites, playbackOwner, cancelResume]);
 
   /**
    * Set the current playing scene for a deck
@@ -299,6 +343,8 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
    * This prevents a stale scene ID from a previous project causing issues.
    */
   const initializeDeckScenes = useCallback((scenes: Array<{ id: string }>): void => {
+    const pending = pendingSceneWrites.current.get(uiDeckIdToEngineId('left'));
+    if (pending && !scenes?.some(scene => scene.id === pending.sceneId)) clearSceneWrites();
     if (!scenes || scenes.length === 0) {
       console.log('[DeckContext] No scenes to initialize decks with');
       return;
@@ -320,7 +366,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
     // User requested: nothing selected on load so first play doesn't fail
     console.log(`[DeckContext] Initializing decks: left=null (previous ${leftDeck.selectedSceneId})`);
     setLeftDeck(prev => ({ ...prev, selectedSceneId: newLeftSceneId }));
-  }, [leftDeck.selectedSceneId]);
+  }, [leftDeck.selectedSceneId, clearSceneWrites]);
 
   /**
    * Set loop length in bars for a deck
@@ -350,6 +396,8 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
    * - All other tracks in the deck are muted
    */
   const playDeck = useCallback(async (deckId: SceneDeckId): Promise<void> => {
+    const request = ++playbackRequest.current;
+    const current = () => request === playbackRequest.current;
     console.log(`[DeckContext] Playing ${deckId} deck - waiting for engine confirmation...`);
 
     if (window.electronAPI?.deck) {
@@ -361,6 +409,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
       // Safety timeout: ALWAYS clear loading after 30s to prevent stuck state.
       // The IPC call itself has a 15s timeout, so this is a last-resort guard.
       const safetyTimeout = setTimeout((): void => {
+        if (!current()) return;
         console.warn(`[DeckContext] Safety timeout: clearing isPlayLoading for ${deckId}`);
         setter(prev => ({ ...prev, isPlayLoading: false }));
       }, 30000);
@@ -374,6 +423,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
 
         console.log(`[DeckContext] Playing ${deckId} with scene: ${sceneId}`);
         const result = await window.electronAPI.deck.play(engineDeckId, sceneId || undefined, sceneId ? 'scene' : undefined);
+        if (!current() || result.code === 'DECK_REQUEST_SUPERSEDED') return;
 
         // Only update UI state after engine confirms playback started
         if (result.success) {
@@ -408,6 +458,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
           }
         }
       } catch (error) {
+        if (!current()) return;
         console.error(`[DeckContext] Failed to play deck:`, error);
 
         // Show toast for unexpected errors
@@ -416,47 +467,44 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
           window.toast.error('Playback Failed', errorMessage, 5000);
         }
       } finally {
-        // ALWAYS clear loading state — this is the primary path
         clearTimeout(safetyTimeout);
-        setter(prev => ({ ...prev, isPlayLoading: false }));
+        if (current()) setter(prev => ({ ...prev, isPlayLoading: false }));
       }
     }
   }, [setDeckPlaying, getDeck, getDeckSetter]);
 
-  /**
-   * Stop playback on a deck
-   */
-  const stopDeck = useCallback(async (deckId: SceneDeckId): Promise<void> => {
-    console.log(`[DeckContext] Stopping ${deckId} deck`);
-    // DEBUG: Log call stack to identify caller
-    console.log('[DeckContext] stopDeck call stack:', new Error().stack);
-    setDeckPlaying(deckId, false);
-
-    if (window.electronAPI?.deck) {
-      try {
-        const engineDeckId = uiDeckIdToEngineId(deckId);
-        await window.electronAPI.deck.stop(engineDeckId);
-      } catch (error) {
-        console.error(`[DeckContext] Failed to stop deck:`, error);
-      }
+  const committed = useRef({ leftDeck, playDeck });
+  React.useLayoutEffect(() => { committed.current = { leftDeck, playDeck }; }, [leftDeck, playDeck]);
+  const selectBoundScene = useCallback<DeckContextValue['selectBoundScene']>(async (
+    deckId, sceneId, activate, ownsView,
+  ) => {
+    clearSceneWrites();
+    const selection = sceneRequest.current;
+    const transport = playbackRequest.current;
+    const stop = stopNotice.current;
+    const wasPlaying = committed.current.leftDeck.isPlaying;
+    const current = () => selection === sceneRequest.current && ownsView();
+    try {
+      await activate(playbackOwner);
+    } catch (error) {
+      if (!current() || error instanceof SceneSelectionSupersededError) return false;
+      window.toast?.error('Scene change failed', 'Check that the scene is still available and try again.');
+      throw error;
     }
-  }, [setDeckPlaying]);
-
-  /**
-   * Stop all decks
-   */
-  const stopAllDecks = useCallback(async (): Promise<void> => {
-    console.log('[DeckContext] Stopping all decks');
-    setDeckPlaying('left', false);
-
-    if (window.electronAPI?.deck) {
-      try {
-        await window.electronAPI.deck.stopAll();
-      } catch (error) {
-        console.error(`[DeckContext] Failed to stop all decks:`, error);
-      }
+    if (!current()) return false;
+    setLeftDeck(prev => ({ ...prev, selectedSceneId: sceneId }));
+    if (wasPlaying && transport === playbackRequest.current && stop === stopNotice.current) {
+      resumeTimer.current = setTimeout(() => {
+        resumeTimer.current = null;
+        if (!current() || transport !== playbackRequest.current) return;
+        const { leftDeck: fresh, playDeck: play } = committed.current;
+        if (fresh.selectedSceneId === sceneId && !fresh.isPlaying && !fresh.isPlayLoading) {
+          void play(deckId);
+        }
+      }, 150);
     }
-  }, [setDeckPlaying]);
+    return true;
+  }, [clearSceneWrites, playbackOwner]);
 
   /**
    * Set BPM for a specific deck
@@ -534,9 +582,11 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
    */
   const refreshDeckState = useCallback(async (): Promise<void> => {
     if (!window.electronAPI?.deck) return;
+    const request = playbackRequest.current;
 
     try {
       const result = await window.electronAPI.deck.list();
+      if (request !== playbackRequest.current) return;
       if (result.success && result.data) {
         const { decks, globalBPM: engineGlobalBPM } = result.data;
         setGlobalBPMState(engineGlobalBPM || 120);
@@ -551,6 +601,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
           // Ignore errors getting transport state
         }
 
+        if (request !== playbackRequest.current) return;
         for (const deck of decks) {
           const uiDeckId = sceneDeckOf(deck.id);
           if (!uiDeckId) continue; // D-674: no renderer state for Deck B
@@ -577,6 +628,31 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
       console.error('[DeckContext] Failed to refresh deck state:', error);
     }
   }, [getDeckSetter]);
+
+  const stopPlayback = useCallback(async (deckId?: SceneDeckId): Promise<void> => {
+    const request = ++playbackRequest.current;
+    setLeftDeck(prev => ({ ...prev, isPlaying: false, isPlayLoading: false }));
+    const deck = window.electronAPI?.deck;
+    if (!deck) return;
+    try {
+      const reply = deckId ? await deck.stop(uiDeckIdToEngineId(deckId)) : await deck.stopAll();
+      if (request !== playbackRequest.current || reply.code === 'DECK_REQUEST_SUPERSEDED') return;
+      if (reply.success) {
+        if (reply.warning) {
+          window.toast?.warning('Playback warning', reply.warning, 5000);
+        }
+        return;
+      }
+      window.toast?.error('Stop failed', reply.error ?? 'Could not stop playback.', 5000);
+    } catch (error) {
+      if (request !== playbackRequest.current) return;
+      window.toast?.error('Stop failed', error instanceof Error ? error.message : 'Could not stop playback.', 5000);
+    }
+    await refreshDeckState();
+  }, [refreshDeckState]);
+
+  const stopDeck = useCallback((deckId: SceneDeckId) => stopPlayback(deckId), [stopPlayback]);
+  const stopAllDecks = useCallback(() => stopPlayback(), [stopPlayback]);
 
   // Subscribe to phase updates from engine
   useEffect(() => {
@@ -687,6 +763,8 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
       console.log('[DeckContext] Subscribing to allDecksStopped event');
 
       const cleanup = window.electronAPI.engine.onAllDecksStopped(() => {
+        stopNotice.current++;
+        cancelResume();
         console.log('[DeckContext] All decks stopped - syncing UI state');
         setLeftDeck(prev => ({ ...prev, isPlaying: false }));
       });
@@ -696,7 +774,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
     return () => {
       cleanups.forEach(cleanup => cleanup());
     };
-  }, [getDeckSetter]);
+  }, [getDeckSetter, cancelResume]);
 
   // Initial state fetch
   useEffect(() => {
@@ -704,6 +782,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
   }, [refreshDeckState]);
 
   const value = useMemo<DeckContextValue>(() => ({
+    selectBoundScene,
     leftDeck,
     globalBPM,
     setDeckScene,
@@ -723,6 +802,7 @@ export function DeckProvider({ children }: DeckProviderProps): React.ReactElemen
     unmuteDeck,
     refreshDeckState,
   }), [
+    selectBoundScene,
     leftDeck,
     globalBPM,
     setDeckScene,

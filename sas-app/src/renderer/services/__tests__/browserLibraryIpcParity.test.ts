@@ -4,6 +4,7 @@ import ts from 'typescript';
 import { describe, it, expect, beforeEach } from '@jest/globals';
 import { BrowserSamplePackCache, getBrowserSamplePackCache } from '../browserSamplePackCache';
 import {
+  type BrowserSampleRootsDeps,
   BROWSER_IMPORTS_ROOT,
   BROWSER_PACKS_ROOT,
   getBrowserUserSampleRoots,
@@ -78,11 +79,11 @@ describe('Browser library IPC parity (BrowserSamplePackCache + browserSampleRoot
   });
 
   it('browserSampleRoots returns OPFS roots and filters audio files safely', () => {
-    const deps = {
+    const deps: BrowserSampleRootsDeps = {
       getCachedPackIds: () => ['pack-alpha'],
       getImportedBlobs: () => [
-        { fileName: 'kick_01.wav', sha256: 'a'.repeat(64), byteLength: 100, peaks: [] },
-        { fileName: 'pad.flac', sha256: 'b'.repeat(64), byteLength: 200, peaks: [] },
+        { fileName: 'kick_01.wav', sha256: 'a'.repeat(64), uploaded: false, storage: 'local-preview', sizeBytes: 100, peaks: [] },
+        { fileName: 'pad.flac', sha256: 'b'.repeat(64), uploaded: false, storage: 'local-preview', sizeBytes: 200, peaks: [] },
       ],
     };
 

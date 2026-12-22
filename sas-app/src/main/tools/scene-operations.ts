@@ -8,6 +8,7 @@
  */
 
 import { getSharedEngine } from '../../audio-engine/engine-client';
+import { closeStatusFields } from '../services/core-close-status';
 import { projectBindingService } from '../../music-engine/services/project-binding-service';
 import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
@@ -1093,6 +1094,7 @@ export const project_get_status: ToolDefinition = {
   description: `Return the currently-bound project (if any) plus its scene list. Primary "am I ready to work?" check for an agent at turn start.
 
 WHEN TO USE: First call when you start a conversation, or after any error that mentions "no project bound" / "no active scene". Returns { bound, projectId, projectName, activeSceneId, scenes } so you know the state before mutating anything.
+After a core close, latestCloseAttempt reports the latest observed package save state, even when unbound. Only saved confirms the package commit. Check warningCount for pending plugin edits. lastClose is the last historical unsaved result and can describe an earlier attempt.
 WHEN NOT TO USE: To list EVERY project (not just the bound one), use list_projects. For musical context (key/BPM/chords), use get_musical_context.
 INPUTS: No parameters.
 OUTPUTS: success → { changes: { bound, projectId?, projectName?, activeSceneId?, scenes? } }. On a new-engine project also { mode, readOnly, readOnlyWhy, saveAsAllowed, banner, refused, notices: [{ kind, notice, banner }], setAside, lastClose }: the same banner words the app shows (a save the project refuses, read-only opens, set-aside edits, a close that did not save). Always success=true — "no project bound" is a valid state, not an error.`,
@@ -1105,7 +1107,7 @@ OUTPUTS: success → { changes: { bound, projectId?, projectName?, activeSceneId
           success: true,
           action: 'project_get_status',
           message: 'No project bound',
-          changes: { bound: false },
+          changes: { bound: false, ...closeStatusFields() },
         };
       }
       // The scene rows were the retired music DB's (D-672): the binding service lists none.

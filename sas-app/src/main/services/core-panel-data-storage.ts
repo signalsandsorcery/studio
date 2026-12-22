@@ -42,6 +42,7 @@ export interface PanelDataCaller {
 }
 /** S-497's `CorePanelDataPort`, structurally. */
 export interface PanelDataStorage {
+  captureSceneCopy?(sceneId: string, tracks: readonly string[]): () => boolean;
   get(caller: PanelDataCaller, scope: PanelDataScope, key: string): Promise<unknown>;
   getAll(caller: PanelDataCaller, scope: PanelDataScope): Promise<Record<string, unknown>>;
   set(caller: PanelDataCaller, scope: PanelDataScope, key: string, value: unknown): Promise<void>;
@@ -159,7 +160,19 @@ export function makeCorePanelDataStorage(writer?: CoreEntityDataWriter): PanelDa
       warn: (m) => console.warn(m),
     });
   // Queued writes are sent before a close starts and dropped (and reported) at the close (core-app-data.ts hooks).
-  addCoreAppDataCloseHook({ flush: () => w.flush(), reset: () => { w.reset(); notATrack.clear(); } });
+  const activity = new Map<string, { revision: number; pending: number }>();
+  addCoreAppDataCloseHook({ flush: () => w.flush(), reset: () => { w.reset(); activity.clear(); notATrack.clear(); } });
+
+  // Count mapping and accepted writes as well as queued values. A scene can
+  // receive another edit while the mapper waits for a track identity probe.
+  async function trackWrite(scope: PanelDataScope, work: () => Promise<void>): Promise<void> {
+    if (scope.kind !== 'scene') return work();
+    const state = activity.get(scope.sceneId) ?? { revision: 0, pending: 0 };
+    activity.set(scope.sceneId, state);
+    state.revision++;
+    state.pending++;
+    try { await work(); } finally { state.pending--; }
+  }
 
   async function readOne(m: MappedKey): Promise<unknown> {
     const r = await readEntityData(w, m.target, [m.key]);
@@ -208,7 +221,7 @@ export function makeCorePanelDataStorage(writer?: CoreEntityDataWriter): PanelDa
     noteCoreWrite();
   }
 
-  return {
+  const storage: PanelDataStorage = {
     async get(caller, scope, key): Promise<unknown> {
       const projectId = getCurrentCoreProject()?.id;
       const m = await mapped(caller, scope, key);
@@ -302,6 +315,19 @@ export function makeCorePanelDataStorage(writer?: CoreEntityDataWriter): PanelDa
       const m = await mapped(caller, scope, key);
       put(caller, m, key, panelWriteValue(caller, scope, m, null));
     },
+  };
+  return {
+    ...storage,
+    captureSceneCopy(sceneId, tracks) {
+      const state = activity.get(sceneId);
+      const revision = state?.revision;
+      const ready = w.captureSceneCopy(sceneId, tracks);
+      if (state?.pending) return () => false;
+      return () => activity.get(sceneId)?.revision === revision && ready();
+    },
+    set: (c, s, k, v) => trackWrite(s, () => storage.set(c, s, k, v)),
+    setAccepted: (c, s, k, v) => trackWrite(s, () => storage.setAccepted(c, s, k, v)),
+    delete: (c, s, k) => trackWrite(s, () => storage.delete(c, s, k)),
   };
 }
 

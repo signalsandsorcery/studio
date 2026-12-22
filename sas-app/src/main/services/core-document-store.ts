@@ -66,8 +66,8 @@ export interface CoreDocumentChange {
 }
 
 export interface CoreDocumentStoreDeps {
-  /** `project.snapshot` (the raw result; the store parses it). */
-  fetchSnapshot(): Promise<CoreCallResult<unknown>>;
+  /** Defer head notifications until the store has checked the read still belongs to this document. */
+  fetchSnapshot(): Promise<CoreCallResult<unknown> & { notifyHead?: () => void }>;
   /** `project.clips {clipIds}` (the raw result). */
   fetchClips(clipIds: string[]): Promise<CoreCallResult<unknown>>;
   emit(change: CoreDocumentChange): void;
@@ -154,8 +154,15 @@ export class CoreDocumentStore {
   private doc: CoreDocument | null = null;
   private projectId: string | null = null;
   private projectUuid: string | null = null;
-  /** Bumped by every open/clear: a reply from an older epoch is never adopted. */
+  /** Bumped by every open, clear or move: an older read cannot update the new owner. */
   private epoch = 0;
+  // A client can reuse this store across opens, including older cores without wire epochs.
+  // Keep the token stable through ordinary snapshots and commits.
+  private playbackSession: object = {};
+
+  getPlaybackSession(): object | null {
+    return this.doc && !this.swapNext ? this.playbackSession : null;
+  }
   /** The highest intent seq seen (events and adopted snapshots). */
   private seenSeq = 0;
   private pending: PendingEntry[] = [];
@@ -297,6 +304,14 @@ export class CoreDocumentStore {
    */
   movedTo(projectId: string, raw?: unknown): void {
     if (!this.doc) return;
+    // Detach source reads, but preserve the edit queue and any requested follow-up refresh.
+    const refresh = this.again;
+    this.epoch++;
+    this.cancelTimer();
+    this.inFlight = null;
+    this.again = false;
+    this.failedReads = this.backstopRounds = 0;
+    this.playbackSession = {};
     this.projectId = projectId;
     this.projectUuid = null;
     this.dropClips();
@@ -311,7 +326,9 @@ export class CoreDocumentStore {
       void this.schedule('force');
       return;
     }
-    if (this.adopt(parsed.value)) this.armBackstop();
+    const behind = this.adopt(parsed.value);
+    if (refresh) void this.schedule('force');
+    else if (behind) this.armBackstop();
   }
 
   /**
@@ -325,6 +342,7 @@ export class CoreDocumentStore {
   /** Forget the document (close). Any read in flight is discarded when it lands; waiters are rejected. */
   clear(): void {
     this.epoch++;
+    this.playbackSession = {};
     this.buffered = null;
     this.cancelTimer();
     const waiters = this.waiters;
@@ -692,7 +710,7 @@ export class CoreDocumentStore {
 
   private async refreshOnce(): Promise<ReadOutcome> {
     const epoch = this.epoch;
-    let r: CoreCallResult<unknown>;
+    let r: Awaited<ReturnType<CoreDocumentStoreDeps['fetchSnapshot']>>;
     try {
       r = await this.deps.fetchSnapshot();
     } catch (err) {
@@ -708,6 +726,8 @@ export class CoreDocumentStore {
       this.fail(`project.snapshot: unexpected shape at ${parsed.path} (${parsed.why})`);
       return { kind: 'failed' };
     }
+    r.notifyHead?.();
+    if (epoch !== this.epoch || !this.doc || !this.projectId) return { kind: 'discarded' };
     const before = this.doc.seq;
     const behind = this.adopt(parsed.value);
     return { kind: 'read', advanced: (this.doc?.seq ?? before) > before, behind };
@@ -743,6 +763,7 @@ export class CoreDocumentStore {
     let change: { reason: CoreDocumentChangeReason; scope: string[]; actors: string[]; stackMove?: true };
     if (swap) {
       // The old document's announced seqs and noted causes describe another seq space: drop them.
+      this.playbackSession = {};
       this.swapNext = false;
       this.dropClips();
       this.pending = [];

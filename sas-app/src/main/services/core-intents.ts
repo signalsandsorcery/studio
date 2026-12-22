@@ -116,6 +116,8 @@ export interface CoreIntent {
 }
 
 export interface CoreWriteOptions {
+  /** Local admission only. Never serialize, replay, or run after the write. */
+  beforeSingleSubmit?: () => void;
   /** The C-9 actor string (already normalised). */
   actor: string;
   /** The D26 group token (already normalised). */
@@ -635,11 +637,13 @@ export function makeCoreIntentClient(getEngine: () => Promise<CoreIntentEngine>)
   const call = async <T>(
     run: (e: CoreIntentEngine) => Promise<BridgeResult<unknown>>,
     parse: (r: BridgeResult<unknown>) => CoreWriteResult<T>,
-    mutation?: { method: string; params: Record<string, unknown> }
+    mutation?: { method: string; params: Record<string, unknown> },
+    beforeSingleSubmit?: () => void
   ): Promise<CoreWriteResult<T>> => {
     try {
       const engine = await getEngine();
       assertCoreOperationCurrent();
+      beforeSingleSubmit?.();
       const received = mutation && beginCoreMutation(mutation.method, mutation.params);
       const reply = parse(await run(engine));
       received?.(reply);
@@ -658,7 +662,8 @@ export function makeCoreIntentClient(getEngine: () => Promise<CoreIntentEngine>)
       return call(
         (e) => e.coreIntentSubmit({ command: intent.command, params: intent.params, ...envelope(opts) }),
         (r) => parseSubmitReply('intent.submit', r),
-        { method: intent.command, params: { ...intent.params, ...envelope(opts) } }
+        { method: intent.command, params: { ...intent.params, ...envelope(opts) } },
+        opts.beforeSingleSubmit
       );
     },
     async batch(intents: readonly CoreIntent[], opts: CoreWriteOptions): Promise<CoreWriteResult<CoreSubmitReply>> {

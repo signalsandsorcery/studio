@@ -282,3 +282,35 @@ describe('ChordProgressionBar — live playback highlight', () => {
     expect(playingAttr(1)).toBe('true');
   });
 });
+
+describe('BPM draft ownership', () => {
+  const edit = (): HTMLElement => {
+    fireEvent.click(screen.getByTitle('Click to edit BPM'));
+    const input = screen.getByRole('spinbutton');
+    fireEvent.change(input, { target: { value: '127' } });
+    return input;
+  };
+
+  it.each(['B:1', 'A:2'])('discards the previous draft when opening %s at the same tempo', owner => {
+    const old = jest.fn();
+    const next = jest.fn();
+    const view = render(<ChordProgressionBar {...defaultProps} tempo={120} tempoOwner="A:1" canEditTempo onTempoChange={old} />);
+    const input = edit();
+    view.rerender(<ChordProgressionBar {...defaultProps} tempo={120} tempoOwner={owner} canEditTempo onTempoChange={next} />);
+    fireEvent.blur(input);
+    expect(next).not.toHaveBeenCalled();
+    expect(old).not.toHaveBeenCalled();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  });
+
+  it('keeps the draft on ordinary renders and submits only once across Enter and blur', () => {
+    const send = jest.fn(() => new Promise<void>(() => {}));
+    const bar = <ChordProgressionBar {...defaultProps} tempo={120} tempoOwner="A:1" canEditTempo onTempoChange={send} />;
+    const view = render(bar);
+    const input = edit();
+    view.rerender(React.cloneElement(bar, { genre: 'rock' }));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(send.mock.calls).toEqual([[127]]);
+  });
+});

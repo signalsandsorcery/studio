@@ -5,13 +5,15 @@ import * as path from 'path';
 // second request while the first is still loading gets a structured `busy`
 // refusal instead of interleaving with it (defense in depth behind the
 // renderer's disabled controls; agent tools share the same guard).
-import { runExclusiveProjectTransition } from '../services/project-transition-guard';
+import { getProjectTransitionInProgress, runExclusiveProjectTransition } from '../services/project-transition-guard';
+import { captureCoreOperationGuard, composeCoreOperationGuards, CoreOperationCancelledError, currentCoreOperationGuard, runInCoreOperationGuard } from '../services/core-operation-guard';
+import { inheritCoreMutationObserver } from '../services/core-mutation-evidence';
 // Shared project open/switch flow + lifecycle helpers (Phase 4.1c extraction).
 import { switchToProjectById, type ProjectSwitchHooks } from '../services/project-switch-service';
 import { DomainEventBus } from '../services/domain-event-bus';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
-import { getCurrentCoreProject, isCoreProjectOpenOrOpening } from '../services/core-project-state';
+import { currentBindingRevision, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, isCoreProjectOpenOrOpening, onCoreProjectMoved, onCoreProjectStateChanged } from '../services/core-project-state';
 import { isCoreProjectId, isSasprojectPath, SASPROJECT_EXTENSION, toProjectRef } from '../../shared/types/project-ref';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
@@ -38,11 +40,12 @@ function broadcastProjectLoadingState(mainWindow: BrowserWindow, loading: boolea
  * the copy itself is guarded, by the caller.
  */
 async function pickCoreSaveAsTarget(
-  mainWindow: BrowserWindow
+  mainWindow: BrowserWindow, stillCurrent: () => boolean
 ): Promise<{ ok: true; target: string } | { ok: false; result: { success: false; error: string; cancelled?: boolean } }> {
   const current = getCurrentCoreProject();
   if (!current) return { ok: false, result: { success: false, error: 'No new-engine project is open.' } };
   const { coreSaveAsRefusal, sanitizeProjectName } = await import('../services/core-project-session');
+  if (!stillCurrent()) return { ok: false, result: saveAsProjectChanged };
   // S-572: a read-only state the core never copies is said before the dialog, never after a name was typed.
   const refused = coreSaveAsRefusal();
   if (refused) return { ok: false, result: { success: false, error: refused.error ?? 'Save As is not possible now.' } };
@@ -71,6 +74,8 @@ async function legacySaveRefusal(): Promise<{ success: false; error: string; err
   const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
   return { success: false, errorCode: LEGACY_PROJECT_REFUSED_CODE, error: REFUSE_LEGACY_IN_CORE_ONLY };
 }
+
+const saveAsProjectChanged = { success: false, errorCode: 'PROJECT_CHANGED', error: 'The open project changed. Choose Save As again.' } as const;
 
 export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): void {
   // Threads handler-scoped state into the shared project-switch service (Phase 4.1c extraction): the renderer spinner.
@@ -285,31 +290,57 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
   // generateInternalEnginePath). Backwards from intuition, by design.
   // ============================================================
 
-  ipcMain.handle('project:saveAs', userIntentHandler('project:saveAs', async (_, projectId: string) => {
+  // All windows share this handler. Reserve only Save As while the user chooses a path.
+  let saveAsPending = false;
+  ipcMain.handle('project:saveAs', userIntentHandler('project:saveAs', async (_, projectId: string, revision?: string) => {
     try {
       console.log('[IPC] project:saveAs for project:', projectId);
       if (isCoreProjectId(projectId)) {
-        // S-483: the name first, unguarded (re-read S-F); then the copy, which moves the open document, under the
-        // project-transition guard (red team S7: no open, new or quit during it).
-        const picked = await pickCoreSaveAsTarget(mainWindow);
-        // S-572: every outcome in the log (trial 5 ended at the request line, so nothing said what became of it).
-        if (!picked.ok) {
-          console.log(`[IPC] project:saveAs (new engine): ${picked.result.cancelled ? 'cancelled at the dialog' : `refused: ${picked.result.error}`}`);
-          return picked.result;
-        }
-        return await runExclusiveProjectTransition('save-as', projectId, async () => {
-          switchHooks.broadcastLoadingState?.(true);
-          try {
-            const { saveCoreProjectAs } = await import('../services/core-project-session');
-            const saved = await saveCoreProjectAs(picked.target);
-            console.log(`[IPC] project:saveAs (new engine) → ${saved.success ? `saved ${saved.filePath ?? picked.target}` : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
-            return saved.success
-              ? { success: true, filePath: saved.filePath, documentPath: saved.filePath }
-              : { success: false, error: saved.error };
-          } finally {
-            switchHooks.broadcastLoadingState?.(false);
+        if (saveAsPending) return { success: false, busy: true, error: 'Save As is already in progress.' };
+        if (revision !== undefined && revision !== currentBindingRevision()) return saveAsProjectChanged;
+        const source = getCurrentCoreProject();
+        let invalid = false;
+        const invalidate = () => { invalid = true; };
+        const stillCurrent = () => {
+          const live = getCurrentCoreProject();
+          return !invalid && !isCoreProjectOpening() && !isCoreProjectClosing() &&
+            live !== null && live.id === projectId && live.uuid === source?.uuid;
+        };
+        if (!stillCurrent()) return saveAsProjectChanged;
+        // A close followed by reopening the same path also invalidates the user's choice.
+        const offState = onCoreProjectStateChanged(invalidate);
+        const offMove = onCoreProjectMoved(invalidate);
+        saveAsPending = true;
+        try {
+          // S-483: the name first, unguarded (re-read S-F); then the copy, which moves the open document, under the
+          // project-transition guard (red team S7: no open, new or quit during it).
+          const picked = await pickCoreSaveAsTarget(mainWindow, stillCurrent);
+          // S-572: every outcome in the log (trial 5 ended at the request line, so nothing said what became of it).
+          if (!picked.ok) {
+            console.log(`[IPC] project:saveAs (new engine): ${picked.result.cancelled ? 'cancelled at the dialog' : `refused: ${picked.result.error}`}`);
+            return picked.result;
           }
-        });
+          return await runExclusiveProjectTransition('save-as', projectId, async () => {
+            if (!stillCurrent()) return saveAsProjectChanged;
+            switchHooks.broadcastLoadingState?.(true);
+            try {
+              const { saveCoreProjectAs } = await import('../services/core-project-session');
+              if (!stillCurrent()) return saveAsProjectChanged;
+              const saved = await saveCoreProjectAs(picked.target);
+              console.log(`[IPC] project:saveAs (new engine) → ${saved.success ? `saved ${saved.filePath ?? picked.target}` : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
+              return saved.success
+                ? { success: true, filePath: saved.filePath, documentPath: saved.filePath,
+                    ...(saved.bindingRevision && saved.projectId ? { projectId: saved.projectId, bindingRevision: saved.bindingRevision } : {}) }
+                : { success: false, error: saved.error };
+            } finally {
+              switchHooks.broadcastLoadingState?.(false);
+            }
+          });
+        } finally {
+          saveAsPending = false;
+          offMove();
+          offState();
+        }
       }
       // S-591C: a legacy project is never saved (D-672: the app opens none; its store is retired).
       return staleLegacySaveRefusal('project:saveAs', projectId) ?? (await legacySaveRefusal());
@@ -334,15 +365,42 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
     return restartPluginHostForUser();
   }));
 
-  ipcMain.handle('project:save', userIntentHandler('project:save', async (_, projectId: string) => {
+  ipcMain.handle('project:save', userIntentHandler('project:save', async (_, projectId: string, revision?: string) => {
     try {
       console.log('[IPC] project:save for project:', projectId);
       if (isCoreProjectId(projectId)) {
-        // S-483 (doc 12 §2.2 Explicit Save): one commit.
-        const { saveCoreProject } = await import('../services/core-project-session');
-        const saved = await saveCoreProject();
-        console.log(`[IPC] project:save (new engine) → ${saved.success ? (saved.nothingToSave ? 'nothing to save' : 'saved') : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
-        return saved;
+        // project.save commits the engine's current document. Keep the requesting window's
+        // owner through the import, engine lookup, queued write and response.
+        const source = getCurrentCoreProject();
+        if (!source) return { success: false, errorCode: 'NO_PROJECT', error: 'No core project is open.' };
+        const changed = { success: false, errorCode: 'PROJECT_CHANGED', error: 'The active project changed. Check the open project before saving again.' };
+        if (source.id !== projectId || (revision !== undefined && revision !== currentBindingRevision())) return changed;
+        const parent = currentCoreOperationGuard();
+        let invalid = false;
+        const invalidate = () => { invalid = true; };
+        const offState = onCoreProjectStateChanged(invalidate);
+        const offMove = onCoreProjectMoved(invalidate);
+        try {
+          const check = composeCoreOperationGuards(parent, captureCoreOperationGuard(changed.error), () => {
+            if (invalid || getProjectTransitionInProgress() || getCurrentCoreProject()?.uuid !== source.uuid) {
+              throw new CoreOperationCancelledError(changed.error);
+            }
+          });
+          inheritCoreMutationObserver(parent, check);
+          check();
+          const { saveCoreProject } = await import('../services/core-project-session');
+          check();
+          const saved = await runInCoreOperationGuard(check, saveCoreProject);
+          check();
+          console.log(`[IPC] project:save (new engine) → ${saved.success ? (saved.nothingToSave ? 'nothing to save' : 'saved') : `FAILED ${saved.errorCode ?? '?'}: ${saved.error ?? ''}`}`);
+          return saved;
+        } catch (err) {
+          if (err instanceof CoreOperationCancelledError) return changed;
+          throw err;
+        } finally {
+          offMove();
+          offState();
+        }
       }
       // S-591C: a legacy project is never saved (D-672: the app opens none; its store is retired).
       return staleLegacySaveRefusal('project:save', projectId) ?? (await legacySaveRefusal());

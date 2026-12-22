@@ -52,6 +52,25 @@ describe('S-921 LoopProjectService progress follows the playing scene', () => {
     delete (window as unknown as { electronAPI?: unknown }).electronAPI;
   });
 
+  it.each(['newer', 'replacement', 'handover'])('S-1115: ignore delayed transport after %s', async mode => {
+    const { svc, emit } = service();
+    let resolve!: (value: unknown) => void;
+    const getTransportState = jest.fn<() => Promise<unknown>>()
+      .mockImplementationOnce(() => new Promise<unknown>(r => { resolve = r; }))
+      .mockResolvedValue({ success: true, timestamp: 12, isPlaying: false, measures: 0 });
+    (window as unknown as { electronAPI?: unknown }).electronAPI = { system: { getTransportState } };
+    const first = svc.pollTransportState();
+    if (mode === 'newer') await svc.pollTransportState();
+    if (mode === 'replacement') svc.currentProject = { ...project };
+    if (mode === 'handover') svc.setPlayingSceneId('fminor');
+    const before = [svc.isPlaying, svc.lastTransportTimestamp];
+    emit.mockClear();
+    resolve({ success: true, timestamp: 11, isPlaying: true, measures: 7 });
+    await first;
+    expect([svc.isPlaying, svc.lastTransportTimestamp]).toEqual(before);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('queued 16 -> 8: bar 10 of the playing 16-bar scene reads 10/16, not bar 2 of the 8-bar target', async () => {
     const { svc, emit } = service();
     svc.setPlayingSceneId('fminor');

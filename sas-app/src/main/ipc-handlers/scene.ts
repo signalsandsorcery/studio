@@ -10,6 +10,7 @@ import { getSceneLoopRangeService } from '../services/scene-loop-range-service';
 import { toolBackedIpcHandler, userEventOptions, userExecuteOptions, userIntentHandler } from '../services/user-intent';
 import { coreSceneBarsResponse, coreSceneTimeSignatureResponse } from '../services/core-document-runtime';
 import { isCoreProjectOpen } from '../services/core-project-state';
+import { sceneEditOwner } from '../services/core-scene-edit-owner';
 // S-729: static, so a tick's project is read when it arrives (no await before the coalescer).
 import { coreSceneCardLevels, coreSceneCardSetLevel } from '../services/core-scene-level-ipc';
 
@@ -41,9 +42,10 @@ export function registerSceneHandlers(): void {
     try {
       // Trial 1 round 2: a core project's scene length is the core's (core-scene-ipc.ts), never the music DB.
       if (isCoreProjectOpen()) {
+        const owner = sceneEditOwner();
         const { coreSetSceneBars } = await import('../services/core-scene-ipc');
-        const core = await coreSetSceneBars(sceneId, bars);
-        if (core.success) DomainEventBus.getInstance().emit(makeDomainEvent('scene:bars-changed', { sceneId, bars }, userEventOptions()));
+        const core = await owner.run(() => coreSetSceneBars(sceneId, bars));
+        if (core.success && owner.canPublish()) DomainEventBus.getInstance().emit(makeDomainEvent('scene:bars-changed', { sceneId, bars }, userEventOptions()));
         return core;
       }
       const { setSceneBars } = await import('../services/scene-service');
@@ -136,9 +138,10 @@ export function registerSceneHandlers(): void {
     try {
       // Trial 1 round 2: a core project's scene meter is the core's (core-scene-ipc.ts), never the music DB.
       if (isCoreProjectOpen()) {
+        const owner = sceneEditOwner();
         const { coreSetSceneTimeSignature } = await import('../services/core-scene-ipc');
-        const core = await coreSetSceneTimeSignature(sceneId, timeSignature);
-        if (core.success) {
+        const core = await owner.run(() => coreSetSceneTimeSignature(sceneId, timeSignature));
+        if (core.success && owner.canPublish()) {
           DomainEventBus.getInstance().emit(
             makeDomainEvent('scene:time-signature-changed', { sceneId, timeSignature: core.timeSignature ?? timeSignature }, userEventOptions())
           );

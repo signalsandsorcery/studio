@@ -55,15 +55,15 @@ export interface DeckFollowArgs {
 
 export interface DeckFollowControls {
   /** A user switch to `sceneId` starts: the left deck stops following until it settles. */
-  beginUserSwitch(sceneId: string): void;
+  beginUserSwitch(sceneId: string, request?: object): void;
   /** That switch settled (always — call it in a `finally`): the deck follows activeSceneId again. */
-  endUserSwitch(sceneId: string): void;
+  endUserSwitch(sceneId: string, request?: object): void;
 }
 
 export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowControls {
   const { deckId, selectedSceneId, activeSceneId, sceneIds, setDeckScene } = args;
   /** The scene a user switch is taking the deck to (null: none in flight). */
-  const userTarget = useRef<string | null>(null);
+  const userTarget = useRef<{ sceneId: string; request?: object } | null>(null);
   /** Bumped when a user switch settles, so the follow runs again on the project as it is then. */
   const [settled, setSettled] = useState(0);
 
@@ -72,7 +72,7 @@ export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowContr
     if (deckId === 'left') {
       // S-254: a user switch in flight — the project hasn't caught up yet; don't pull the deck back.
       if (userTarget.current !== null) {
-        if (activeSceneId !== userTarget.current) return;
+        if (activeSceneId !== userTarget.current.sceneId) return;
         userTarget.current = null; // caught up
       }
       if (selectedSceneId !== activeSceneId) setDeckScene(deckId, activeSceneId);
@@ -82,12 +82,12 @@ export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowContr
     if (!currentSceneValid) setDeckScene(deckId, activeSceneId);
   }, [deckId, selectedSceneId, activeSceneId, sceneIds, setDeckScene, settled]);
 
-  const beginUserSwitch = useCallback((sceneId: string): void => {
-    userTarget.current = sceneId;
+  const beginUserSwitch = useCallback((sceneId: string, request?: object): void => {
+    userTarget.current = { sceneId, request };
   }, []);
-  const endUserSwitch = useCallback((sceneId: string): void => {
+  const endUserSwitch = useCallback((sceneId: string, request?: object): void => {
     // A newer user switch owns the guard now: leave it.
-    if (userTarget.current !== sceneId) return;
+    if (userTarget.current?.sceneId !== sceneId || userTarget.current.request !== request) return;
     userTarget.current = null;
     setSettled((n: number) => n + 1);
   }, []);
@@ -98,10 +98,11 @@ export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowContr
     const onFollow = (e: Event): void => {
       const d = (e as CustomEvent<DeckFollowAnnouncement>).detail;
       if (!d || d.deck !== 'left' || !d.sceneId) return;
-      beginUserSwitch(d.sceneId);
+      const request = {};
+      beginUserSwitch(d.sceneId, request);
       const t = setTimeout(() => {
         timers.delete(t);
-        endUserSwitch(d.sceneId);
+        endUserSwitch(d.sceneId, request);
       }, EXTERNAL_FOLLOW_GUARD_MS);
       timers.add(t);
     };

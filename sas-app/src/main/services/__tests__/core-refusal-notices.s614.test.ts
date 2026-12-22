@@ -444,6 +444,46 @@ describe('the session: commitRefused lifecycle', () => {
 });
 
 describe('the session: close / quit with saved:false', () => {
+  it('keeps a prior unsaved result distinct from a lost close reply after reopening the same package', async () => {
+    await openWith();
+    engine.push({ method: 'project.close', reply: ok({ success: true, saved: false, failed: 'EIO' }) });
+    await closeCoreProject();
+    const first = await status();
+    expect(first.latestCloseAttempt).toMatchObject({ state: 'unsaved', attempt: 1, ownerGeneration: 1 });
+    await openWith();
+    expect((await status()).latestCloseAttempt).toEqual(first.latestCloseAttempt);
+    engine.push({ method: 'project.close', reply: { ok: false, errorCode: 'RPC_TIMEOUT', error: 'offline' } });
+    expect((await closeCoreProject()).success).toBe(false);
+    const second = await status();
+    expect(second).toMatchObject({ bound: false, lastClose: first.lastClose,
+      latestCloseAttempt: { state: 'unknown', attempt: 2, ownerGeneration: 2 } });
+    expect(JSON.stringify(second.latestCloseAttempt)).not.toContain(scratch);
+    expect(await status()).toEqual(second);
+  });
+
+  it.each<[Record<string, unknown>, 'acknowledged' | 'saved' | 'unknown']>([
+    [{ success: true }, 'acknowledged'],
+    [{ success: true, saved: true }, 'saved'],
+    [{ success: true, saved: true, failed: '' }, 'unknown'],
+    [{ success: true, saved: true, warnings: [null] }, 'unknown'],
+    [{ success: true, saved: true, unsavedCount: 1 }, 'unknown'],
+    [{ success: true, saved: null }, 'unknown'],
+  ])('classifies status from the same close receipt for %j', async (reply, state) => {
+    await openWith();
+    engine.push({ method: 'project.close', reply: ok(reply) });
+    const result = await closeCoreProject();
+    expect((await status()).latestCloseAttempt).toMatchObject({ state, attempt: 1 });
+    expect(result.saved).toBe(state === 'saved' ? true : undefined);
+  });
+
+  it('reports a package save separately from pending plugin edits', async () => {
+    await openWith();
+    engine.push({ method: 'project.close', reply: ok({ success: true, saved: true,
+      warnings: [{ code: 'SAVE_EDITS_PENDING' }] }) });
+    await closeCoreProject();
+    expect((await status()).latestCloseAttempt).toMatchObject({ state: 'saved', warningCount: 1 });
+  });
+
   it('a refused close is told naming the project, kept for the headless status, and never reported clean', async () => {
     await openWith();
     engine.push({
@@ -545,6 +585,27 @@ describe('#233 item 10: the session tells save warnings and returns them', () =>
     const r = await saveCoreProject();
     expect(r.warnings).toBeUndefined();
     expect(toasts.filter((t) => t.title.startsWith('Plugin edits not saved'))).toHaveLength(0);
+  });
+
+  it.each<[Record<string, unknown>, true | undefined]>([
+    [{ success: true, saved: true }, true],
+    [{ success: true, saved: true, warnings: [] }, true],
+    [{ success: true, saved: true, warnings: null }, undefined],
+    [{ success: true, saved: true, warnings: { code: 'SAVE_EDITS_PENDING' } }, undefined],
+    [{ success: true, saved: true, warnings: [{}] }, undefined],
+    [{ success: true, saved: true, warnings: [null, PENDING] }, undefined],
+    [{ success: true, saved: true, unsavedCount: '1' }, undefined],
+    [{ success: true, saved: true, failed: true }, undefined],
+    [{ success: true, saved: true, refused: 'yes' }, undefined],
+    [{ success: true }, undefined],
+    [{ success: true, saved: true, unsavedCount: 1 }, undefined],
+    [{ success: true, saved: true, refused: true }, undefined],
+  ])('reports only a confirmed clean commit on quit for %j', async (reply, saved) => {
+    await openWith();
+    engine.push({ method: 'project.close', reply: ok(reply) });
+    const result = await closeCoreProjectForQuit();
+    expect(result.success).toBe(true);
+    expect(result.saved).toBe(saved);
   });
 
   it("the quit's close (the save on quit) logs and tells its warning and returns it", async () => {

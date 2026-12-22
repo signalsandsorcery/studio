@@ -77,7 +77,10 @@ const sceneActivate: Handler = async (params) => {
   const { coreDeckSetActiveScene } = await import('../../services/core-deck-play');
   const { shortId, traceSceneSwitchDecision } = await import('../../../audio-engine/scene-switch-trace');
   traceSceneSwitchDecision(`tool ${action} '${s.sceneName}' ${shortId(s.sceneId)}: loop-a's active scene through deck:setActiveScene's path`);
-  const r = await coreDeckSetActiveScene({ deckId: 'loop-a', contentId: s.sceneId });
+  const r = await coreDeckSetActiveScene({
+    deckId: 'loop-a', contentId: s.sceneId,
+    ...(typeof params.playbackOwner === 'number' ? { playbackOwner: params.playbackOwner } : {}),
+  });
   if (!r.success) return { success: false, action, message: `Could not select '${s.sceneName}' on loop-a${r.error ? `: ${r.error}` : ''}`, error: r.code ?? r.error ?? 'activate_failed' };
   // `scene.activate` is a session change with no seq: the held document keeps the old active scene until it is read
   // again, and the renderer's reload after this tool re-selects whatever it reads (s577-r1: it put Scene 1 back).

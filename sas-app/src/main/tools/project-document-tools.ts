@@ -266,12 +266,14 @@ OUTPUTS: success → { changes: { projectId, projectPath } }.`,
           }),
         };
       }
+      // The session resolves aliases. Consumers must see the actual bound id.
+      const adoptedId = result.projectId ?? projectId;
       return {
         success: true,
         action: 'project_switch',
-        message: `Switched to project ${projectId}`,
-        changes: { projectId, projectPath: result.projectPath ?? '' },
-        events: [makeDomainEvent('project:switched', { projectId })],
+        message: `Switched to project ${adoptedId}`,
+        changes: { projectId: adoptedId, projectPath: result.projectPath ?? '' },
+        events: [makeDomainEvent('project:switched', { projectId: adoptedId })],
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -444,14 +446,14 @@ OUTPUTS: success → { changes: { closed: true|false, unsaved, message? } } (clo
       const { closeCoreProject } = await import('../services/core-project-session');
       const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
       const outcome = await runExclusiveProjectTransition('close', core.path, async (): Promise<OperationResult> => {
-        const r = await closeCoreProject();
+        const r = await closeCoreProject({ expected: core });
         if (!r.success) {
           return {
             success: false,
             action: 'project_close',
             message: `Close failed: ${r.error ?? 'unknown'}`,
-            error: r.error ?? 'close_failed',
-            remediation: mkRemediation('unknown', { retryable: true }),
+            error: r.errorCode ?? r.error ?? 'close_failed',
+            remediation: mkRemediation('unknown', { retryable: !r.errorCode, reason: r.error }),
           };
         }
         const unsaved = r.saved === false;

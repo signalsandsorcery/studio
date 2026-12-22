@@ -10,6 +10,11 @@ import type { LoopProjectServiceCore } from '../loop-project-service';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GConstructor<T = object> = new (...args: any[]) => T;
 
+// Requests on separate workstations must not supersede each other.
+const pendingChordWrite = new WeakMap<Scene, object>();
+const pendingSceneSelection = new WeakMap<object, object>();
+export class SceneSelectionSupersededError extends Error {}
+
 /**
  * Scene + chord-progression methods (updateTempo, getProject,
  * reloadChordProgression, createScene, switchActiveScene, updateChordProgression)
@@ -113,26 +118,21 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
     try {
       // Load from database via IPC
       if (typeof window !== 'undefined' && window.electronAPI?.projectBinding) {
+        const owner = this.currentProject;
+        const id = owner.id;
+        const scene = owner.activeSceneId;
+        const request = Symbol();
+        this.chordRead = request;
         const projectData = await window.electronAPI.projectBinding.getCurrentProject();
-
-        // @ts-expect-error - chordProgression may exist on project but not in type definition
-        if (projectData?.success && projectData.project?.chordProgression) {
-          // @ts-expect-error - chordProgression property not in strict type definition but exists at runtime
-          const cp = projectData.project.chordProgression;
-
-          // Update the current project with new chord progression
-          this.currentProject.currentLoop.chordProgression = {
-            key: cp.key,
-            chords: cp.chords.map((c: any) => `${c.root}:${c.quality}`),
-            barsPerChord: cp.barsPerChord || 1,
-            locked: cp.locked || false,
-            seed: cp.seed || null
-          };
-
-          // Emit update event
-          this.emit('project-updated', this.currentProject);
-          this.emit('chord-progression-updated', this.currentProject.currentLoop.chordProgression.chords);
-
+        if (this.chordRead !== request || this.currentProject !== owner ||
+            owner.id !== id || owner.activeSceneId !== scene) return;
+        if (!projectData?.success || !projectData.project ||
+            (projectData.project.id && projectData.project.id !== id)) return;
+        if (this.adoptLoopChords(projectData.project)) {
+          this.emit('project-updated', owner);
+          if (this.currentProject === owner && this.chordRead === request) {
+            this.emit('chord-progression-updated', owner.currentLoop.chordProgression.chords);
+          }
         }
       }
     } catch (error) {
@@ -150,6 +150,9 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
       throw new Error('[LoopProjectService] Project not initialized. Call initialize() first.');
     }
 
+    const opening = this.observedOpening;
+    const owner = this.currentProject;
+    const projectId = owner.id;
     // Calculate position for new scene
     const position = this.currentProject.scenes.length;
 
@@ -199,6 +202,9 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
       console.warn('[LoopProjectService] Database persistence not available, scene exists in memory only');
     }
 
+    if (this.observedOpening !== opening || this.currentProject !== owner || owner.id !== projectId) {
+      throw new SceneSelectionSupersededError('Scene creation superseded by a new opening.');
+    }
     // Add to project
     this.currentProject.scenes.push(newScene);
 
@@ -240,11 +246,17 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
       throw new Error('[LoopProjectService] createTransitionScene IPC unavailable');
     }
 
+    const opening = this.observedOpening;
+    const owner = this.currentProject;
+    const projectId = owner.id;
     const result = await window.electronAPI.projectBinding.createTransitionScene(
       fromSceneId,
       toSceneId,
       barLength
     );
+    if (this.observedOpening !== opening || this.currentProject !== owner || owner.id !== projectId) {
+      throw new SceneSelectionSupersededError('Transition creation superseded by a new opening.');
+    }
     if (!result?.success || !result.scene) {
       throw new Error(result?.error || 'Failed to create transition scene');
     }
@@ -262,7 +274,7 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
   /**
    * Switch the active scene
    */
-  async switchActiveScene(sceneId: string): Promise<void> {
+  async switchActiveScene(sceneId: string, playbackOwner?: number): Promise<void> {
     console.log(`[LoopProjectService] switchActiveScene called with sceneId: ${sceneId}`);
 
     if (!this.currentProject) {
@@ -275,19 +287,29 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
       throw new Error(`[LoopProjectService] Scene ${sceneId} not found.`);
     }
 
-    // Persist active scene change to database first
-    if (typeof window !== 'undefined' && window.electronAPI?.projectBinding?.switchActiveScene) {
-      try {
-        const success = await window.electronAPI.projectBinding.switchActiveScene(sceneId);
-        if (success) {
-          console.log(`[LoopProjectService] Active scene persisted to database: ${sceneId}`);
-        } else {
-          console.warn('[LoopProjectService] Failed to persist active scene change to database');
+    const project = this.currentProject;
+    const request = {};
+    const opening = this.observedOpening;
+    pendingSceneSelection.set(this, request);
+    try {
+      const binding = typeof window === 'undefined' ? undefined : window.electronAPI?.projectBinding;
+      let accepted = true;
+      if (binding?.switchActiveScene) {
+        try {
+          accepted = (await binding.switchActiveScene(
+            sceneId, ...(playbackOwner === undefined ? [] : [playbackOwner]),
+          )) === true;
+        } catch {
+          accepted = false;
         }
-      } catch (error) {
-        console.error('[LoopProjectService] Error persisting active scene:', error);
-        // Continue with in-memory update anyway
       }
+      if (this.observedOpening !== opening || pendingSceneSelection.get(this) !== request || this.currentProject !== project ||
+          project.scenes.find(candidate => candidate.id === sceneId) !== scene) {
+        throw new SceneSelectionSupersededError('Scene selection was superseded.');
+      }
+      if (!accepted) throw new Error('Scene selection was refused.');
+    } finally {
+      if (pendingSceneSelection.get(this) === request) pendingSceneSelection.delete(this);
     }
 
     // Switch active scene in memory
@@ -334,7 +356,7 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
    * @param key - New key
    * @param sceneId - Optional scene ID to update (for deck-specific updates). If not provided, updates active scene.
    */
-  async updateChordProgression(chords?: ChordSymbol[], key?: Key, sceneId?: string): Promise<void> {
+  async updateChordProgression(chords?: ChordSymbol[], key?: Key, sceneId?: string, ownsRequest: () => boolean = () => true): Promise<void> {
     console.log('[LoopProjectService] updateChordProgression called', {
       hasChords: !!chords,
       hasKey: !!key,
@@ -343,8 +365,7 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
     });
 
     if (!this.currentProject) {
-      console.warn('[LoopProjectService] updateChordProgression - no current project, returning early');
-      return;
+      throw new Error('No open project for this chord change.');
     }
 
     // Track whether this is a deck-specific update (explicit sceneId passed)
@@ -394,77 +415,55 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
     const oldChords = sceneProgression ? [...sceneProgression.chords] : [];
     const oldKey = sceneProgression ? { ...sceneProgression.key } : { tonic: 'C', mode: 'major' as const };
 
-    // Update the target scene's chord progression ONLY (not project-level)
-    if (sceneToUpdate) {
-      if (chords) {
-        sceneToUpdate.chordProgression.chords = chords;
+    if (!sceneToUpdate) {
+      if (isDeckSpecific || this.currentProject.scenes?.length) {
+        throw new Error('The target scene is no longer available.');
       }
-      if (key) {
-        sceneToUpdate.chordProgression.key = key;
-      }
-      sceneToUpdate.chordProgression.seed = Math.floor(Math.random() * 1000000);
-
-      console.log('[LoopProjectService] Updated scene chord progression:', {
-        sceneId: sceneToUpdate.id,
-        sceneName: sceneToUpdate.name,
-        key: sceneToUpdate.chordProgression.key,
-        chords: sceneToUpdate.chordProgression.chords.slice(0, 4),
-        explicitSceneId: sceneId || 'none (using active)'
-      });
-
-      // CRITICAL: Persist scene chord progression to database immediately
-      // This prevents the chord progression from being lost when addTrack reloads from DB
-      console.log('[LoopProjectService] 🎹 About to save chord progression - checking API availability:', {
-        hasWindow: typeof window !== 'undefined',
-        hasElectronAPI: !!(typeof window !== 'undefined' && window.electronAPI),
-        hasProjectBinding: !!(typeof window !== 'undefined' && window.electronAPI?.projectBinding),
-        hasSaveFunc: !!(typeof window !== 'undefined' && window.electronAPI?.projectBinding?.saveSceneChordProgression)
-      });
-
-      if (typeof window !== 'undefined' && window.electronAPI?.projectBinding?.saveSceneChordProgression) {
-        try {
-          // Convert chords to the format expected by the database
-          const formattedChords = sceneToUpdate.chordProgression.chords.map((chord, index) => {
-            if (typeof chord === 'string') {
-              const parts = chord.split(':');
-              return {
-                root: parts[0] || chord,
-                quality: parts[1] || 'maj',
-                position: index
-              };
-            }
-            return { root: 'C', quality: 'maj', position: index };
-          });
-
-          console.log('[LoopProjectService] 🎹 Calling saveSceneChordProgression with:', {
-            sceneId: sceneToUpdate.id,
-            key: sceneToUpdate.chordProgression.key,
-            chordsPreview: formattedChords.slice(0, 4).map(c => `${c.root}:${c.quality}`)
-          });
-
-          await window.electronAPI.projectBinding.saveSceneChordProgression({
-            sceneId: sceneToUpdate.id,
-            chordProgression: {
-              key: sceneToUpdate.chordProgression.key,
-              chords: formattedChords,
-              barsPerChord: sceneToUpdate.chordProgression.barsPerChord || 1,
-              locked: sceneToUpdate.chordProgression.locked || false,
-              seed: sceneToUpdate.chordProgression.seed
-            }
-          });
-          console.log('[LoopProjectService] ✅ Scene chord progression saved to database');
-        } catch (error) {
-          console.error('[LoopProjectService] ❌ Failed to save scene chord progression to database:', error);
-        }
-      } else {
-        console.warn('[LoopProjectService] ⚠️ Cannot save chord progression - API not available!');
-      }
-    } else {
-      console.warn('[LoopProjectService] updateChordProgression - NO SCENE TO UPDATE!', {
-        targetSceneId,
-        availableScenes: this.currentProject.scenes?.map(s => s.id) || []
-      });
+      // A scene-less legacy loop has no scene write. Only the local loop is editable.
+      if (!ownsRequest()) throw new SceneSelectionSupersededError('Chord change superseded.');
+      const local = this.currentProject.currentLoop.chordProgression;
+      if (chords) local.chords = [...chords];
+      if (key) local.key = { ...key };
+      local.seed = Math.floor(Math.random() * 1000000);
+      this.emit('project-updated', this.currentProject);
+      return;
     }
+    const owner = this.currentProject;
+    const operation = {};
+    const opening = this.observedOpening;
+    const assertCurrent = (): void => {
+      if (this.observedOpening !== opening || this.currentProject !== owner || !owner.scenes.includes(sceneToUpdate) ||
+          pendingChordWrite.get(sceneToUpdate) !== operation || !ownsRequest()) {
+        throw new SceneSelectionSupersededError('Chord change superseded by another edit or opening.');
+      }
+    };
+    if (typeof window === 'undefined' || !window.electronAPI?.projectBinding?.saveSceneChordProgression) {
+      throw new Error('Chord persistence is unavailable.');
+    }
+    if (!ownsRequest()) throw new SceneSelectionSupersededError('Chord change superseded.');
+    pendingChordWrite.set(sceneToUpdate, operation);
+    const next = {
+      ...sceneToUpdate.chordProgression,
+      chords: [...(chords ?? sceneToUpdate.chordProgression.chords)],
+      key: { ...(key ?? sceneToUpdate.chordProgression.key) },
+      seed: Math.floor(Math.random() * 1000000),
+    };
+    // Keep the draft private until the original project's write has succeeded.
+    const saved = await window.electronAPI.projectBinding.saveSceneChordProgression({
+      sceneId: sceneToUpdate.id,
+      chordProgression: {
+        ...next,
+        barsPerChord: next.barsPerChord || 1,
+        locked: next.locked || false,
+        chords: next.chords.map((chord, position) => {
+          const [root, quality] = typeof chord === 'string' ? chord.split(':') : ['C', 'maj'];
+          return { root: root || chord, quality: quality || 'maj', position };
+        }),
+      },
+    });
+    assertCurrent();
+    if (saved?.success !== true) throw new Error(saved?.error || 'Chord change was not accepted.');
+    sceneToUpdate.chordProgression = next;
 
     // Update project-level progression for backwards compatibility:
     // - Do NOT update if this is a deck-specific update (explicit sceneId passed)
@@ -495,19 +494,24 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
     };
     console.log('[LOOP-TRACK] Chord Progression Changed:', chordChangeData);
     await this.trackToMain('track-chord-change', chordChangeData);
+    assertCurrent();
 
     this.currentProject.updatedAt = new Date();
 
     this.emit('chord-progression-updated', newChords);
-    this.emit('project-updated', this.currentProject);
+    assertCurrent();
+    this.emit('project-updated', owner);
+    assertCurrent();
     this.scheduleAutoSave();
 
     // Regenerate only tracks in the target scene with new progression
     console.log(`[LoopProjectService] Starting parallel generation for ${sceneTracks.length} tracks in scene ${targetSceneId}`);
     await Promise.all(
-      sceneTracks.map(track =>
-        this.generateTrackContent(track.id)
-      )
+      sceneTracks.map(track => {
+        assertCurrent();
+        if (!owner.currentLoop.tracks.includes(track) || track.sceneId !== targetSceneId) return;
+        return this.generateTrackContent(track.id);
+      })
     );
 
     // NOTE: Chord progression is already saved via saveSceneChordProgression() above.

@@ -24,6 +24,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
     }));
     const res = await generateContractPromptViaGateway({ prompt: 'dark dubstep 140 bpm' }, caller);
     expect(res.success).toBe(false);
+    if (!('error' in res)) throw new Error('Expected a gateway error');
     expect(res.error).toMatch(/sign in/i);
   });
 
@@ -159,6 +160,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
       quotaCaller,
     );
     expect(quotaRes.success).toBe(false);
+    if (!('error' in quotaRes)) throw new Error('Expected a gateway error');
     expect(quotaRes.error).toMatch(/usage limit/i);
   });
 });

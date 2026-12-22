@@ -78,7 +78,7 @@ import {
 } from './core-intents';
 import type { CoreDocumentStore } from './core-document-store';
 import { peekCoreDocumentStore } from './core-document-runtime';
-import { getCurrentCoreProject, type CoreProjectState } from './core-project-state';
+import { currentBindingRevision, getCurrentCoreProject, type CoreProjectState } from './core-project-state';
 
 export const INTENT_INFLIGHT_VERSION = 1;
 /** The backoff between re-sends: from 100 ms, doubling, at most 2 s (R2-S4's cap). */
@@ -388,6 +388,7 @@ function documentOf(state: CoreProjectState): string {
 
 /** r4 (S-B): the open a write was issued against (same documentId, same open: its `openedAt` and its epoch). */
 interface OpenRef {
+  binding: string;
   uuid: string;
   openedAt: number;
   epoch: string | null;
@@ -400,14 +401,14 @@ interface Call {
 }
 
 function openRefOf(deps: IntentBatchDeps, state: CoreProjectState): OpenRef {
-  return { uuid: state.uuid, openedAt: state.openedAt, epoch: deps.document()?.getOpenEpoch() ?? state.openEpoch ?? null };
+  return { binding: currentBindingRevision(), uuid: state.uuid, openedAt: state.openedAt, epoch: deps.document()?.getOpenEpoch() ?? state.openEpoch ?? null };
 }
 
 /** r4 (S-B): null while the open project is still the call's; else the refusal (nothing sent). */
 function stillOpen(deps: IntentBatchDeps, call: Call): CoreWriteFailure | null {
   const now = deps.project();
   const epoch = deps.document()?.getOpenEpoch() ?? now?.openEpoch ?? null;
-  if (now && now.uuid === call.ref.uuid && now.openedAt === call.ref.openedAt && (call.ref.epoch === null || epoch === call.ref.epoch)) return null;
+  if (now && currentBindingRevision() === call.ref.binding && now.uuid === call.ref.uuid && now.openedAt === call.ref.openedAt && (call.ref.epoch === null || epoch === call.ref.epoch)) return null;
   return { ok: false, errorCode: PROJECT_CHANGED_WHILE_WAITING, error: PROJECT_CHANGED_MESSAGE, details: { behind: true }, retryable: false };
 }
 
@@ -483,12 +484,13 @@ function forget(deps: IntentBatchDeps, rec: IntentInFlightRecord): void {
 }
 
 /** S4: resolved by a re-read and dropped: never re-sent; one notice. */
-async function abandon(deps: IntentBatchDeps, rec: IntentInFlightRecord, why: string, deadline: number): Promise<void> {
+async function abandon(deps: IntentBatchDeps, rec: IntentInFlightRecord, why: string, call: Call): Promise<void> {
   forget(deps, rec);
   failedInMemory.delete(rec.batchId);
-  await resync(deps, deadline);
-  deps.warn(`[CoreIntents] batch ${rec.batchId} resolved by a re-read (${why}); it is never re-sent`);
-  deps.notice(ABANDON_NOTICE);
+  deps.warn(`[CoreIntents] batch ${rec.batchId} retired (${why}); it is never re-sent`);
+  if (stillOpen(deps, call)) return;
+  await resync(deps, call.deadline);
+  if (!stillOpen(deps, call)) deps.notice(ABANDON_NOTICE);
 }
 
 type SendOutcome =
@@ -531,26 +533,28 @@ async function sendRecord(deps: IntentBatchDeps, rec: IntentInFlightRecord, firs
 type Phase = 'call' | 'drain' | 'open';
 
 /** Apply one outcome to the record; the result for the call it belongs to. */
-async function settle(deps: IntentBatchDeps, rec: IntentInFlightRecord, o: SendOutcome, phase: Phase, deadline: number): Promise<CoreWriteResult<CoreSubmitReply>> {
+async function settle(deps: IntentBatchDeps, rec: IntentInFlightRecord, o: SendOutcome, phase: Phase, call: Call): Promise<CoreWriteResult<CoreSubmitReply>> {
   if (o.kind !== 'pending') failedInMemory.delete(rec.batchId);
   switch (o.kind) {
     case 'done':
       forget(deps, rec);
-      learn(deps, o.reply.data);
+      // Retire the accepted request even when the user reopened the same
+      // package. Its reply must only advance the original read model.
+      if (!stillOpen(deps, call)) learn(deps, o.reply.data);
       return o.reply;
     case 'refused':
       forget(deps, rec);
       return o.failure;
     case 'fresh':
       forget(deps, rec);
-      await resync(deps, deadline);
+      if (!stillOpen(deps, call)) await resync(deps, call.deadline);
       return o.failure;
     case 'resync':
       forget(deps, rec);
-      await resync(deps, deadline);
+      if (!stillOpen(deps, call)) await resync(deps, call.deadline);
       // A first send's refusal proves nothing ran: the core's own code goes back.
       if (o.first) return o.failure;
-      if (phase !== 'call') deps.notice(ABANDON_NOTICE);
+      if (phase !== 'call' && !stillOpen(deps, call)) deps.notice(ABANDON_NOTICE);
       return outcomeUnknown(o.failure);
     case 'pending': {
       // Never sent (the app's own up-front refusal on the first try): nothing to confirm.
@@ -561,6 +565,9 @@ async function settle(deps: IntentBatchDeps, rec: IntentInFlightRecord, o: SendO
       // A hold on a re-send (the close barrier, read-only, no project): nothing was sent this time, so it is no failed
       // call; the record waits, and the new write answers the same hold.
       if (o.hold) return o.failure;
+      // Keep unresolved work for its own document's next recovery pass.
+      const moved = stillOpen(deps, call);
+      if (moved) return outcomeUnknown(o.failure);
       // r4 (N-c): the count also lives in memory, so a failed persist below still reaches the abandon.
       const failedCalls = Math.max(rec.failedCalls ?? 0, failedInMemory.get(rec.batchId) ?? 0) + 1;
       failedInMemory.set(rec.batchId, failedCalls);
@@ -569,7 +576,7 @@ async function settle(deps: IntentBatchDeps, rec: IntentInFlightRecord, o: SendO
       // request in flight).
       const alive = o.failure.errorCode === 'BATCH_IN_FLIGHT';
       if (phase === 'open' || (failedCalls >= MAX_FAILED_CALLS && !alive)) {
-        await abandon(deps, rec, phase === 'open' ? 'still unconfirmed at the open' : `unconfirmed in ${failedCalls} calls (${o.failure.errorCode})`, deadline);
+        await abandon(deps, rec, phase === 'open' ? 'still unconfirmed at the open' : `unconfirmed in ${failedCalls} calls (${o.failure.errorCode})`, call);
         return outcomeUnknown(o.failure);
       }
       try {
@@ -614,12 +621,14 @@ async function drain(deps: IntentBatchDeps, state: CoreProjectState, call: Call,
       continue;
     }
     if (old) {
-      await abandon(deps, rec, 'older than 30 days', deadline);
+      await abandon(deps, rec, 'older than 30 days', call);
       refusal ??= behind(outcomeUnknown(null), BEHIND_UNKNOWN_MESSAGE);
       continue;
     }
     const o = await sendRecord(deps, rec, false, call);
-    const r = await settle(deps, rec, o, phase, deadline);
+    const r = await settle(deps, rec, o, phase, call);
+    const switched = stillOpen(deps, call);
+    if (switched) return switched;
     if (o.kind === 'done') landed ??= rec.batchId;
     if (o.kind === 'done') deps.warn(`[CoreIntents] batch ${rec.batchId} confirmed after a lost reply${o.reply.data.replayed ? ' (replayed by the core)' : ''}`);
     else if (o.kind === 'resync') deps.warn(`[CoreIntents] batch ${rec.batchId} could not be confirmed (${o.failure.errorCode}); the project was re-read`);
@@ -763,7 +772,7 @@ async function sendNew(
     deps.warn(`[CoreIntents] the in-flight record of batch ${rec.batchId} could not be written (${err instanceof Error ? err.message : String(err)}); a restart before its reply would leave it unconfirmed`);
   }
   const o = await sendRecord(deps, rec, true, call);
-  const result = await settle(deps, rec, o, 'call', deadline);
+  const result = await settle(deps, rec, o, 'call', call);
   // D31's progress note: a first send refused EXPIRED ran nothing; after the re-read, once more as a new first send.
   if (o.kind === 'fresh' && mayRetryFresh) return sendNew(intents, opts, deps, state, call, false);
   return result;

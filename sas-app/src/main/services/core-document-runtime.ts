@@ -157,8 +157,7 @@ export function coreDocumentStoreFor(client: CoreProjectClient): CoreDocumentSto
     fetchSnapshot: async () => {
       if (!client.snapshot) return { ok: false, errorCode: 'METHOD_NOT_FOUND', error: 'the core client cannot read the snapshot' };
       const r = await client.snapshot();
-      if (r.ok) tellSnapshotHead(r.data.head);
-      return r.ok ? { ok: true, data: r.data.raw } : r;
+      return r.ok ? { ok: true, data: r.data.raw, notifyHead: () => tellSnapshotHead(r.data.head) } : r;
     },
     fetchClips: async (clipIds: string[]) => {
       if (!client.clips) return { ok: false, errorCode: 'METHOD_NOT_FOUND', error: 'the core client cannot read clips' };

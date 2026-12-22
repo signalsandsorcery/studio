@@ -86,7 +86,9 @@ function registrationToInfo(reg: PluginRegistration): PluginInfo {
  * Register all plugin management IPC handlers.
  * Call once during app startup.
  */
-export function registerPluginManagementHandlers(): void {
+export function registerPluginManagementHandlers(
+  requestRestart?: () => Promise<{ success: boolean; message?: string }>,
+): void {
   const registry = PluginRegistry.getInstance();
 
   // ─── List all plugins ────────────────────────────────────────────
@@ -211,7 +213,7 @@ export function registerPluginManagementHandlers(): void {
   //   tries to load localhost:5173, fails, and shows a black screen. We
   //   detect this via app.isPackaged and refuse — the renderer shows a
   //   message telling the dev to quit and re-run the dev script.
-  ipcMain.handle('plugin:relaunchApp', (): { success: boolean; message?: string } => {
+  ipcMain.handle('plugin:relaunchApp', () => {
     if (!app.isPackaged) {
       return {
         success: false,
@@ -219,9 +221,8 @@ export function registerPluginManagementHandlers(): void {
           'Auto-restart is only available in packaged builds. Quit the app and re-run `npm run electron:dev` manually.',
       };
     }
-    app.relaunch();
-    app.quit();
-    return { success: true };
+    // Only the owner of the accepted quit may schedule a relaunch.
+    return requestRestart?.() ?? { success: false, message: 'Restart is unavailable.' };
   });
 
   // ─── Install plugin from GitHub URL ────────────────────────────

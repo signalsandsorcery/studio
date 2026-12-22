@@ -397,7 +397,7 @@ export type ProjectCreatedEvent = BaseDomainEvent<
 
 export type ProjectSwitchedEvent = BaseDomainEvent<
   'project:switched',
-  { projectId: string }
+  { projectId: string; dirtyStateHandled?: true }
 >;
 
 export type ProjectDeletedEvent = BaseDomainEvent<
@@ -407,7 +407,11 @@ export type ProjectDeletedEvent = BaseDomainEvent<
 
 export type ProjectSavedEvent = BaseDomainEvent<
   'project:saved',
-  { projectId: string }
+  {
+    projectId: string;
+    /** The core already checked the edit generation at write completion. */
+    dirtyStateHandled?: true;
+  }
 >;
 
 export type ProjectExportedEvent = BaseDomainEvent<

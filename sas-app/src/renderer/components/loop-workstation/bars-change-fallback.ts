@@ -1,3 +1,4 @@
+import type { LoopBars } from '../../../shared/types/deck.types';
 import { isAuthRelatedError } from '../../../shared/utils/auth-error';
 import { isBrowserShimActive } from '../../services/browserModeAuth';
 
@@ -18,8 +19,8 @@ export function shouldFallbackToLocalBars(
 
 export interface LocalBarsChangeDeps {
   sceneId: string;
-  bars: number;
-  setBars: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string }>;
+  bars: LoopBars;
+  setBars: (sceneId: string, bars: LoopBars) => Promise<{ success: boolean; error?: string }>;
   updateServiceBars?: (sceneId: string, bars: number) => void;
   applyStateBars: (sceneId: string, bars: number) => void;
   onErrorToast?: (title: string, message: string) => void;

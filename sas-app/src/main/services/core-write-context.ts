@@ -41,6 +41,7 @@ import {
 } from './core-intents';
 import { peekCoreDocumentStore, whenCoreDocumentAt } from './core-document-runtime';
 import { epochMismatch, inCoreWriteLane, submitIntentBatch } from './core-intent-inflight';
+import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject } from './core-project-state';
 import { RunRecorder } from './run-recorder';
 
@@ -161,23 +162,32 @@ export function noteCoreWrite(): void {
   if (ctx) ctx.wrote = true;
 }
 
+// A reply still belongs to the originating command after a reopen. Its
+// sequence must never advance, refresh or confirm a different document.
+function captureReadbackOwner(): () => boolean {
+  const binding = coreOperationBindingKey();
+  const store = peekCoreDocumentStore();
+  return () => binding === coreOperationBindingKey() && store === peekCoreDocumentStore();
+}
+
 /**
  * Wait until the store's document holds `seq` (S3's `whenAtLeast`, bounded). Returns whether it caught up. A miss is
  * logged and a re-read is asked for; it is never an error (the write landed).
  */
 export async function awaitCoreSeq(seq: number, boundMs: number = READ_YOUR_WRITES_BOUND_MS): Promise<boolean> {
+  const current = captureReadbackOwner();
   const store = peekCoreDocumentStore();
   if (!store || !store.getDocument()) return false;
   if ((store.getDocument()?.seq ?? -1) >= seq) return true;
   try {
     await whenCoreDocumentAt(seq, boundMs);
     assertCoreMutationContinuation();
-    return true;
+    return current();
   } catch (err: unknown) {
     assertCoreMutationContinuation();
+    if (!current()) return false;
     console.warn(`[CoreWrite] read-your-writes: ${err instanceof Error ? err.message : String(err)}`);
-    const held = peekCoreDocumentStore();
-    if (held?.getDocument()) void held.resync();
+    if (store.getDocument()) void store.resync();
     return false;
   }
 }
@@ -185,12 +195,17 @@ export async function awaitCoreSeq(seq: number, boundMs: number = READ_YOUR_WRIT
 /** One intent (or a batch of several, as one seq), in the current context; waits (bounded) for the store to show it. */
 export async function submitCoreIntents(
   intents: readonly CoreIntent[],
-  opts: { baseSeq?: number; baseEpoch?: string | null } = {}
+  opts: { baseSeq?: number; baseEpoch?: string | null; beforeSingleSubmit?: () => void } = {}
 ): Promise<CoreWriteResult<CoreSubmitReply & { caughtUp: boolean }>> {
   const moved = projectMoved<CoreSubmitReply & { caughtUp: boolean }>();
   if (moved) return moved;
+  const current = captureReadbackOwner();
   const client = coreIntentClient();
   const o = coreWriteOptions(opts.baseSeq, opts.baseEpoch ?? undefined);
+  if (opts.beforeSingleSubmit) {
+    if (intents.length !== 1) return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Expected one guarded intent.', retryable: false };
+    o.beforeSingleSubmit = opts.beforeSingleSubmit;
+  }
   // r2 (B1): every write of the document waits in its lane behind any unresolved batch (a core before track B: none).
   // Opted-in composites retain uncertain outcomes rather than creating a globally replayable outbox entry.
   // Cancellation must not let an ordinary later drain send this job's mutation into another session.
@@ -206,6 +221,10 @@ export async function submitCoreIntents(
   const r = intents.length === 1 ? await inCoreWriteLane(async () => epochMismatch<CoreSubmitReply>(o.baseEpoch) ?? (await client.submit(intents[0] as CoreIntent, o))) : hasCoreMutationObserver() ? await sendOnce() : await submitIntentBatch(intents, o);
   assertCoreMutationContinuation();
   if (!r.ok) return r;
+  if (!current()) {
+    if (!('changed' in r.data) || r.data.changed) note(r.data.seq);
+    return { ok: true, data: { ...r.data, caughtUp: false } };
+  }
   learnReply(r.data.seq, r.data.openEpoch);
   if (!r.data.changed) return { ok: true, data: { ...r.data, caughtUp: true } };
   note(r.data.seq);
@@ -216,11 +235,16 @@ export async function submitCoreIntents(
 export async function stepCore(undo: boolean): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
   const moved = projectMoved<CoreStepReply & { caughtUp: boolean }>();
   if (moved) return moved;
+  const current = captureReadbackOwner();
   const client = coreIntentClient();
   const o = coreWriteOptions();
   const r = await inCoreWriteLane(() => (undo ? client.undo(o) : client.redo(o)));
   assertCoreMutationContinuation();
   if (!r.ok) return r;
+  if (!current()) {
+    if (!('changed' in r.data) || r.data.changed) note(r.data.seq);
+    return { ok: true, data: { ...r.data, caughtUp: false } };
+  }
   learnReply(r.data.seq, r.data.openEpoch);
   note(r.data.seq);
   return { ok: true, data: { ...r.data, caughtUp: await awaitCoreSeq(r.data.seq) } };

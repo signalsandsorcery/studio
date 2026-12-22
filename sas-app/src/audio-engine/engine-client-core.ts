@@ -259,7 +259,14 @@ export class EngineClientCore {
   /** Last time a 'pluginBusy' event was emitted (throttle, see notifyPluginBusy). */
   private lastPluginBusyEmitMs: number = 0;
   private smokeSocketLease: SmokeLease | null = null;
-  private writeQueue: Array<{ data: string; resolve: () => void; reject: (error: Error) => void; generationGuard?: CoreOperationGuard }> = [];
+  // Map preserves FIFO order while allowing a timeout to unlink an unsent
+  // request immediately, even if this socket never emits another drain.
+  private readonly writeQueue = new Map<number, {
+    data: string;
+    resolve: () => void;
+    reject: (error: Error) => void;
+    generationGuard: CoreOperationGuard;
+  }>();
   private isWritePaused: boolean = false;
   private rpcLatencyMap: Map<string, number[]> = new Map();
   private static readonly LATENCY_WINDOW_SIZE = 100;
@@ -772,7 +779,7 @@ export class EngineClientCore {
    * If the socket is paused (buffer full), the write is queued and will
    * be flushed when the 'drain' event fires.
    */
-  private enqueueWrite(data: string): Promise<void> {
+  private enqueueWrite(id: number, data: string): Promise<void> {
     const operationGuard = currentCoreOperationGuard();
     const lease = this.smokeSocketLease;
     const socket = this.socket;
@@ -785,7 +792,7 @@ export class EngineClientCore {
     };
     return new Promise<void>((resolve, reject) => {
       if (this.isWritePaused) {
-        this.writeQueue.push({ data, resolve, reject, generationGuard });
+        this.writeQueue.set(id, { data, resolve, reject, generationGuard });
       } else {
         this.doWrite(data, resolve, reject, generationGuard);
       }
@@ -825,8 +832,10 @@ export class EngineClientCore {
   private flushWriteQueue(): void {
     this.isWritePaused = false;
 
-    while (this.writeQueue.length > 0 && !this.isWritePaused) {
-      const item = this.writeQueue.shift()!;
+    for (const [id, item] of this.writeQueue) {
+      if (this.isWritePaused) break;
+      // A false return from socket.write still means the bytes were accepted.
+      this.writeQueue.delete(id);
       this.doWrite(item.data, item.resolve, item.reject, item.generationGuard);
     }
   }
@@ -835,10 +844,8 @@ export class EngineClientCore {
    * Reject all queued writes and reset queue state.
    */
   private clearWriteQueue(reason: string): void {
-    const queued = this.writeQueue.splice(0);
-    for (const item of queued) {
-      item.reject(new Error(reason));
-    }
+    for (const item of this.writeQueue.values()) item.reject(new Error(reason));
+    this.writeQueue.clear();
     this.isWritePaused = false;
   }
 
@@ -928,9 +935,15 @@ export class EngineClientCore {
 
       const timeout = setTimeout(() => {
         this.pendingRequests.delete(id);
+        const expired = new RpcTimeoutError(method, timeoutMs);
+        const queued = this.writeQueue.get(id);
+        if (queued) {
+          this.writeQueue.delete(id);
+          queued.reject(expired);
+        }
         if (core) appDiag('rpc', 'warn', 'rpc.timeout', { method, id, ms: timeoutMs }, corr);
         traceRpcReply(method, id, { ok: false, code: 'RPC_TIMEOUT' }, performance.now() - startTime);
-        reject(new RpcTimeoutError(method, timeoutMs));
+        reject(expired);
       }, timeoutMs);
 
       // Wrap resolve to record latency
@@ -956,8 +969,9 @@ export class EngineClientCore {
 
       const requestStr = JSON.stringify(request) + '\n';
       traceRpcSend(method, params, id); // S-918: off unless SAS_TRACE_SCENE_SWITCH=1
-      this.enqueueWrite(requestStr).then(() => gate.written(), (writeError: Error) => {
+      this.enqueueWrite(id, requestStr).then(() => gate.written(), (writeError: Error) => {
         gate.unsent();
+        if (!this.pendingRequests.has(id)) return; // timeout or shutdown already settled it
         traceRpcReply(method, id, { ok: false, code: 'WRITE_FAILED', message: writeError.message }, performance.now() - startTime);
         this.pendingRequests.delete(id);
         clearTimeout(timeout);
@@ -1013,6 +1027,74 @@ export class EngineClientCore {
       p99: sorted[Math.floor(count * 0.99)] ?? 0,
       count,
       avgMs: sum / count,
+    };
+  }
+
+  /** Store takes stay on one connected core socket. No healing or mutation replay. */
+  captureStoreRecordingPeer(stillOwned: () => boolean, mayStart: () => boolean = () => true): Pick<import('./engine-client').EngineClient, 'startStoreRecording' | 'stopRecording'> {
+    const socket = this.socket;
+    const port = this.config.enginePort || 9998;
+    const connected = () => !!socket && !socket.destroyed && this.socket === socket &&
+      !this.retired && this.connected && (this.config.enginePort || 9998) === port && enginePeerKind(port) === 'core';
+    const admitted = connected() && stillOwned();
+    const once = async <T>(
+      method: 'audio.startRecording' | 'audio.stopRecording', params: Record<string, unknown>
+    ): Promise<BridgeResult<T>> => {
+      const caller = currentCoreOperationGuard();
+      // Finalizing a take can outlast a normal RPC. Allow only its original reply
+      // extra time. A write still waiting for socket drain keeps the normal deadline.
+      const stop = method === 'audio.stopRecording';
+      const writeDeadline = performance.now() + rpcTimeoutFor(method);
+      let open = true;
+      const check = () => {
+        caller?.();
+        if (!open || !admitted || !stillOwned() || !connected()) throw new Error('The original recording peer is no longer current.');
+      };
+      const beforeWrite = () => {
+        check();
+        if (stop && performance.now() >= writeDeadline) throw new Error('The recording Stop write expired.');
+        // Cancel a still-buffered start on project change. A sent take still needs its acknowledgment and Stop.
+        if (method === 'audio.startRecording' && !mayStart()) throw new Error('Recording start was cancelled.');
+      };
+      try {
+        beforeWrite();
+      } catch {
+        return { ok: false, error: 'The original recording peer is unavailable.', errorCode: 'RECORDING_UNSENT',
+          retryable: false, details: { applied: false } };
+      }
+      try {
+        const response = await runInCoreOperationGuard(beforeWrite, () => this.sendRequest(method, params, stop ? 15_000 : undefined));
+        check();
+        if (response.error) {
+          const refusal = engineErrorResult<T>(response.error);
+          // Only the local pre-write guard can know that nothing was transmitted.
+          if (refusal.errorCode === 'RECORDING_UNSENT') throw new Error('Recording request already sent.');
+          return refusal;
+        }
+        if (method === 'audio.stopRecording') {
+          // A successful RPC envelope alone cannot release the take or authorize quit.
+          const receipt = response.result as Record<string, unknown> | null;
+          if (!receipt || (receipt.success !== undefined && receipt.success !== true) ||
+              typeof receipt.durationMs !== 'number' || !Number.isFinite(receipt.durationMs) || receipt.durationMs < 0 ||
+              typeof receipt.chunkIndex !== 'number' || !Number.isSafeInteger(receipt.chunkIndex) || receipt.chunkIndex < 0) {
+            throw new Error('Incomplete recording stop receipt.');
+          }
+        }
+        return okReplyResult<T>(method, response.result);
+      } catch {
+        return { ok: false, error: 'Check the original recording before continuing.', errorCode: 'RECORDING_UNCERTAIN',
+          retryable: false, details: { applied: 'unknown' } };
+      } finally {
+        // A queued write may outlive its timeout. Never let a late drain send it.
+        open = false;
+      }
+    };
+    return {
+      startStoreRecording: (deviceId, opts = {}) => once('audio.startRecording', {
+        deviceId, store: true, channels: opts.channels ?? 1,
+        bitDepth: opts.bitDepth ?? 16, sampleRate: opts.sampleRate ?? 48000,
+      }),
+      stopRecording: () => once('audio.stopRecording', {}),
     };
   }
 

@@ -125,6 +125,105 @@ describe('LoopProjectService - Scene Management', () => {
   });
 
   describe('switchActiveScene', () => {
+    describe('acknowledged scene selection', () => {
+      const original = Object.getOwnPropertyDescriptor(window, 'electronAPI');
+      const send = jest.fn();
+      beforeEach(() => {
+        send.mockReset();
+        Object.defineProperty(window, 'electronAPI', {
+          value: { projectBinding: { switchActiveScene: send } }, configurable: true
+        });
+      });
+      afterEach(() => {
+        if (original) Object.defineProperty(window, 'electronAPI', original);
+        else Reflect.deleteProperty(window, 'electronAPI');
+        jest.restoreAllMocks();
+      });
+
+      const setup = async () => {
+        const project = createLoopProject('Original');
+        Object.assign(service, { currentProject: project });
+        const save = jest.fn();
+        Object.assign(service, { scheduleAutoSave: save });
+        const target = await service.createScene('Second');
+        const events = jest.spyOn(service, 'emit');
+        save.mockClear();
+        return { project, target, events, save };
+      };
+
+      test.each(['selection', 'scene', 'transition', 'chords'])('S-1115: drop %s completion before a quiet reopen finishes', async kind => {
+        const { project, target, events, save } = await setup();
+        await service.observeCoreOpening('binding-1');
+        let finish!: (value: unknown) => void;
+        const hold = new Promise<unknown>(resolve => { finish = resolve; });
+        const api = (window as unknown as { electronAPI: { projectBinding: object } }).electronAPI.projectBinding;
+        Object.assign(api, {
+          createScene: () => hold, createTransitionScene: () => hold, switchActiveScene: () => hold, saveSceneChordProgression: () => hold,
+          getCurrentProject: async () => ({ success: false })
+        });
+        const before = JSON.stringify(project);
+        const result = kind === 'chords' ? service.updateChordProgression(['D:min'], undefined, target.id) :
+          kind === 'scene' ? service.createScene('Third') :
+          kind === 'selection' ? service.switchActiveScene(target.id) :
+            service.createTransitionScene(project.scenes[0].id, target.id, 2);
+        await service.observeCoreOpening('binding-2');
+        finish(kind === 'selection' ? true : kind === 'scene' ? { id: 'third' } : { success: true, scene: { id: 'third' } });
+        await expect(result).rejects.toThrow(/superseded/i);
+        expect(JSON.stringify(project)).toBe(before);
+        expect(events).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      test.each(['refusal', 'rejection', 'gate result'])('ignores %s without mutating the model', async outcome => {
+        const { project, target, events, save } = await setup();
+        const before = JSON.stringify(project);
+        if (outcome === 'rejection') send.mockRejectedValueOnce(new Error('unavailable'));
+        else send.mockResolvedValueOnce(outcome === 'refusal' ? false : { success: false });
+        await expect(service.switchActiveScene(target.id)).rejects.toThrow();
+        expect(JSON.stringify(project)).toBe(before);
+        expect(events).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      test.each(['newer', 'reopen', 'removed', 'replaced'])('discards late acceptance after %s', async change => {
+        const { project, target, events, save } = await setup();
+        let finish!: (ok: boolean) => void;
+        send.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; }));
+        const pending = service.switchActiveScene(target.id);
+        if (change === 'newer') {
+          send.mockResolvedValueOnce(true);
+          await service.switchActiveScene(project.scenes[0].id);
+          events.mockClear();
+          save.mockClear();
+        }
+        if (change === 'reopen') Object.assign(service, { currentProject: { ...project } });
+        if (change === 'removed') project.scenes = project.scenes.filter(s => s.id !== target.id);
+        if (change === 'replaced') project.scenes = project.scenes.map(s => s.id === target.id ? { ...s } : s);
+        const before = JSON.stringify(project);
+        finish(true);
+        await expect(pending).rejects.toThrow();
+        expect(JSON.stringify(project)).toBe(before);
+        expect(events).not.toHaveBeenCalled();
+        expect(save).not.toHaveBeenCalled();
+      });
+
+      test('forwards the bound playback session with the scene', async () => {
+        const { target } = await setup();
+        send.mockResolvedValueOnce(true);
+        await service.switchActiveScene(target.id, 91);
+        expect(send).toHaveBeenCalledWith(target.id, 91);
+      });
+
+      test('accepted selection emits and schedules once', async () => {
+        const { project, target, events, save } = await setup();
+        send.mockResolvedValueOnce(true);
+        await service.switchActiveScene(target.id);
+        expect(project.activeSceneId).toBe(target.id);
+        expect(events.mock.calls.map(row => row[0])).toEqual(['scene-switched', 'project-updated']);
+        expect(save).toHaveBeenCalledTimes(1);
+      });
+    });
+
     test('should switch active scene successfully', async () => {
       const project = createLoopProject('Test Project');
       (service as any).currentProject = project;

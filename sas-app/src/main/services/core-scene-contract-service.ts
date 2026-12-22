@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import { coreScenes, findCoreScene, type CoreScene } from './core-document';
 import { getCurrentCoreProject, isCoreProjectOpening, isCoreProjectClosing, onCoreProjectStateChanged } from './core-project-state';
-import { captureCoreOperationGuard, composeCoreOperationGuards, coreOperationSessionKey, currentCoreOperationGuard, runInCoreOperationGuard } from './core-operation-guard';
+import { captureCoreOperationGuard, composeCoreOperationGuards, coreOperationBindingKey, coreOperationSessionKey, currentCoreOperationGuard, runInCoreOperationGuard } from './core-operation-guard';
 import { inheritCoreMutationObserver } from './core-mutation-evidence';
 import { coreAppDataClient, DATA_REF } from './core-app-data';
 import { coreIntentClient } from './core-intents';
@@ -106,8 +106,38 @@ export async function requireCoreSceneContract(sceneId: string): Promise<void> {
   const view = coreSceneContractSnapshot(found);
   if (view.status !== 'ready' && view.status !== 'absent') throw new Error(`CONTRACT_PROMPT_UNAVAILABLE: ${view.status}`);
 }
-/** Conditional D27 attachment. Application acknowledgment is not a durable-save claim. */
+// Contract writes bypass panel storage. Track the entire upload and conditional
+// attachment so a copy prepared before a completed edit is also invalidated.
+let editBinding: string | undefined;
+const edits = new Map<string, { pending: number; version: number }>();
+function bindingEdits(): typeof edits {
+  const binding = coreOperationBindingKey();
+  if (binding !== editBinding) {
+    edits.clear();
+    editBinding = binding;
+  }
+  return edits;
+}
+
+export function captureSceneContractForCopy(sceneId: string): () => boolean {
+  const edit = bindingEdits().get(sceneId);
+  const version = edit?.version;
+  const binding = editBinding;
+  if (edit?.pending) return () => false;
+  return () => coreOperationBindingKey() === binding && edits.get(sceneId)?.version === version;
+}
+
 export async function writeCoreSceneContract(sceneId: string, prompt: string | null): Promise<{ success: boolean; stored?: boolean; applied?: boolean; durable: false; error?: string; errorCode?: string }> {
+  const state = bindingEdits().get(sceneId) ?? { pending: 0, version: 0 };
+  edits.set(sceneId, state);
+  state.version++;
+  state.pending++;
+  try { return await attachCoreSceneContract(sceneId, prompt); }
+  finally { state.pending--; }
+}
+
+/** Conditional D27 attachment. Application acknowledgment is not a durable-save claim. */
+async function attachCoreSceneContract(sceneId: string, prompt: string | null): ReturnType<typeof writeCoreSceneContract> {
   const inherited = currentCoreOperationGuard();
   const check = composeCoreOperationGuards(inherited, captureCoreOperationGuard('Project changed while storing its contract prompt.'));
   inheritCoreMutationObserver(inherited, check);

@@ -27,6 +27,46 @@ describe('IPCDuplicatePrevention', () => {
     jest.useRealTimers();
   });
 
+  it.each([
+    ['recording_sessions', {}],
+    ['recording_sessions', { sessionId: 'take' }],
+    ['sas_history_list', {}],
+    ['sas_inspect_history', {}],
+    ['midi_read_notes', { trackId: 't1' }],
+    ['recording_tracks', {}],
+  ] as Array<[string, Record<string, string>]>)('never replays a previous document response for %s', async (method, params) => {
+    const old = Promise.resolve({ project: 'A' });
+    dedup.trackRequest(method, params, old);
+    expect(dedup.getDuplicatePromise(method, params)).toBeNull();
+    await old;
+    expect(dedup.getDuplicatePromise(method, params)).toBeNull();
+    expect(dedup.getStats().pending).toBe(0);
+  });
+
+  it('still deduplicates destructive take operations', () => {
+    const old = Promise.resolve({ success: true });
+    const params = { sessionId: 'take' };
+    dedup.trackRequest('recording_session_retire', params, old);
+    expect(dedup.getDuplicatePromise('recording_session_retire', params)).toBe(old);
+  });
+
+  it.each([true, false])('retains a replacement request after earlier cleanup (rejection %s)', async (rejected) => {
+    const key = 'recording_store_resolve';
+    const params = { kind: 'retry' };
+    let settle!: () => void;
+    const first = new Promise<void>((resolve, reject) => { settle = rejected ? () => reject(new Error('failed')) : resolve; });
+    dedup.trackRequest(key, params, first);
+    jest.advanceTimersByTime(4000);
+    settle();
+    await first.catch(() => undefined);
+    jest.advanceTimersByTime(1100);
+    expect(dedup.getDuplicatePromise(key, params)).toBeNull();
+    const replacement = new Promise<void>(() => {});
+    dedup.trackRequest(key, params, replacement);
+    jest.advanceTimersByTime(4000);
+    expect(dedup.getDuplicatePromise(key, params)).toBe(replacement);
+  });
+
   // --- Basic dedup behavior ---
 
   it('getDuplicatePromise() returns null on first call (no duplicate)', () => {

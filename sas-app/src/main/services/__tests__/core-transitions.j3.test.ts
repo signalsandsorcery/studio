@@ -250,6 +250,23 @@ describe('J3: the ledgers', () => {
 });
 
 describe('J3: create_transition_scene', () => {
+  it.each(['accepted', 'rejected', 'partial'])('S-1115: stop after reopening during contract generation (%s)', async mode => {
+    const state = await import('../core-project-state');
+    let marked = -1;
+    mockContract.mockImplementationOnce(async () => {
+      marked = fake.submits().length;
+      state.setCurrentCoreProject({ ...state.getCurrentCoreProject()! });
+      if (mode === 'rejected') throw new Error('generation unavailable');
+      return { success: mode === 'accepted', chords: ['D:maj', 'A:maj', 'G:maj', 'D:maj', 'D:maj', 'D:maj'],
+        parameters: { key: { tonic: 'D', mode: 'major' } } };
+    });
+    const r = await run('create_transition_scene', { fromScene: 'Verse', toScene: 'Chorus', barLength: 2 });
+    expect(marked).toBeGreaterThan(0);
+    expect(mockPrompts).toHaveLength(0);
+    expect(fake.submits()).toHaveLength(marked);
+    expect(r.success).toBe(false);
+  });
+
   it('a scene in the TARGET key and meter, kind transition, v1\'s colour, the relaxed contract\'s chords, made in one group', async () => {
     mockContract.mockResolvedValueOnce({ success: true, chords: ['D:maj', 'A:maj', 'G:maj', 'D:maj', 'D:maj', 'D:maj'], parameters: { key: { tonic: 'D', mode: 'major' } } });
     const n = fake.submits().length;

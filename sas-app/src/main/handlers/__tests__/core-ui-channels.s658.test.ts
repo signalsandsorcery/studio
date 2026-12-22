@@ -58,6 +58,7 @@ jest.mock('../../services/domain-event-bus', () => ({
 }));
 jest.mock('../../services/playback-rule-engine', () => ({ getPlaybackRuleEngine: (): Record<string, never> => ({}) }));
 const mockActivations: string[] = [];
+const mockOwners: Array<number | undefined> = [];
 const mockDeckStopsS658: string[] = [];
 jest.mock('../../services/core-deck-play', () => {
   const actual = jest.requireActual('../../services/core-deck-play') as Record<string, unknown>;
@@ -67,7 +68,8 @@ jest.mock('../../services/core-deck-play', () => {
       mockDeckStopsS658.push(deckId);
       return { success: true };
     },
-    coreDeckSetActiveScene: async (req: { deckId: string; contentId: string }) => {
+    coreDeckSetActiveScene: async (req: { deckId: string; contentId: string; playbackOwner?: number }) => {
+      mockOwners.push(req.playbackOwner);
       mockActivations.push(`${req.deckId}:${req.contentId}`);
       return { success: true, sceneId: req.contentId };
     },
@@ -112,6 +114,7 @@ beforeEach(() => {
   _setSceneCopyEngineForTests(async () => fake);
   mockEvents.length = 0;
   mockActivations.length = 0;
+  mockOwners.length = 0;
   mockDeckStopsS658.length = 0;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 's658-'));
 });
@@ -187,6 +190,36 @@ describe('S-658: the Scenes list on a core project reaches the core handlers of 
     expect(mockEvents).toEqual([{ type: 'scene:activated', payload: { sceneId: IDS.chorus } }]);
   });
 
+  it('discards an accepted reply if the same song reopened during selection', async () => {
+    const { playbackOwnerId } = await import('../../services/core-project-state');
+    const { coreSwitchActiveScene } = await import('../../services/core-scene-ipc');
+    const old = playbackOwnerId(activeCoreDocument()!.store.getPlaybackSession()!);
+    const ok = await coreSwitchActiveScene(IDS.chorus, async (action, params) => {
+      expect(params).toEqual({ sceneId: IDS.chorus, playbackOwner: old });
+      uninstallFakeCore();
+      installFakeCore(new FakeSceneCopyCore());
+      return { action, success: true, message: 'accepted' };
+    }, old);
+    expect(ok).toBe(false);
+    expect(mockEvents).toEqual([]);
+  });
+
+  it('refuses a stale bound activation after reopening identical scene IDs', async () => {
+    const { playbackOwnerId } = await import('../../services/core-project-state');
+    const owner = () => playbackOwnerId(activeCoreDocument()!.store.getPlaybackSession()!);
+    const old = owner();
+    uninstallFakeCore();
+    installFakeCore(new FakeSceneCopyCore());
+    const current = owner();
+    expect(current).not.toBe(old);
+    expect(await invoke('project-binding:switch-active-scene', IDS.chorus, old)).toBe(false);
+    expect(mockActivations).toEqual([]);
+    expect(mockEvents).toEqual([]);
+    expect(await invoke('project-binding:switch-active-scene', IDS.chorus, current)).toBe(true);
+    expect(mockOwners).toEqual([current]);
+    expect(mockEvents).toHaveLength(1);
+  });
+
   it('a read-only document: create / delete / duplicate are refused by the gate; the selection still runs', async () => {
     uninstallFakeCore();
     installFakeCore(new FakeSceneCopyCore(), { readOnly: true, mode: 'reader', readOnlyWhy: 'schemaNewer' });
@@ -233,6 +266,72 @@ describe('S-658: audio:exportScene on a core project runs export_audio\'s core p
     expect(r).toEqual({ success: true, filePath: out });
     expect(calls).toEqual([IDS.verse]);
     expect(fs.readFileSync(out).toString()).toBe('RIFF0000WAVEfake');
+  });
+
+  it.each(['dialog', 'render', 'copy'])('retains the existing WAV when a same-ID document reopens during %s', async phase => {
+    const rendered = path.join(dir, 'render.wav');
+    const target = path.join(dir, 'out.wav');
+    fs.writeFileSync(rendered, Buffer.from('RIFF0000WAVEfake'));
+    fs.writeFileSync(target, 'existing');
+    const { updateCurrentCoreProject } = await import('../../services/core-project-state');
+    const change = () => updateCurrentCoreProject({ openEpoch: 'different-session' });
+    const renders: string[] = [];
+    _setCoreExportDepsForTests({
+      engine: async () => ({
+        sceneRenderOnly: async (sceneId: string) => {
+          renders.push(sceneId);
+          if (phase === 'render') change();
+          return { ok: true, data: { success: true, outputPath: rendered, durationSeconds: 8, fileSizeBytes: 16 } };
+        },
+      }),
+      sampleRate: async () => 48_000,
+      withRenderLock: async (_k, fn) => fn(),
+    });
+    if (phase === 'copy') {
+      const promises = jest.requireActual<typeof import('fs/promises')>('fs/promises');
+      const copy = promises.copyFile;
+      jest.spyOn(promises, 'copyFile').mockImplementationOnce(async (...args) => {
+        await copy(...args);
+        change();
+      });
+    }
+    const result = await coreExportSceneIpc(IDS.verse, 'Verse', async () => {
+      if (phase === 'dialog') change();
+      return target;
+    });
+    expect(fs.readFileSync(target, 'utf8')).toBe('existing');
+    expect(result).toMatchObject({ success: false, error: expect.stringMatching(/project changed/i) });
+    expect(renders).toEqual(phase === 'dialog' ? [] : [IDS.verse]);
+    expect(fs.readdirSync(dir).sort()).toEqual(['out.wav', 'render.wav']);
+  });
+
+  it.each(['warning', 'replacement', 'copy refusal'])('cleans staged output and preserves the WAV contract on %s', async scenario => {
+    const rendered = path.join(dir, 'render.wav');
+    const target = path.join(dir, 'out.wav');
+    if (scenario !== 'copy refusal') fs.writeFileSync(rendered, 'RIFF0000WAVEfake');
+    fs.writeFileSync(target, 'previous');
+    if (scenario === 'warning') {
+      findCoreScene(doc().project, IDS.verse)!.scene.levelDb = -3;
+      const levels = await import('../../services/scene-level-service');
+      jest.spyOn(levels, 'applySceneLevelToFile').mockRejectedValueOnce(new Error('mock level failure'));
+    }
+    _setCoreExportDepsForTests({
+      engine: async () => ({
+        sceneRenderOnly: async () => ({ ok: true, data: { success: true, outputPath: rendered, durationSeconds: 8, fileSizeBytes: 16 } }),
+      }),
+      sampleRate: async () => 48_000,
+      withRenderLock: async (_k, fn) => fn(),
+    });
+    const result = await coreExportSceneIpc(IDS.verse, 'Verse', async () => target);
+    if (scenario === 'copy refusal') {
+      expect(result).toMatchObject({ success: false });
+      expect(fs.readFileSync(target, 'utf8')).toBe('previous');
+    } else {
+      expect(result).toMatchObject({ success: true, filePath: target });
+      if (scenario === 'warning') expect(result).toMatchObject({ warning: expect.stringContaining('mock level failure') });
+      expect(fs.readFileSync(target, 'utf8')).toBe('RIFF0000WAVEfake');
+    }
+    expect(fs.readdirSync(dir).filter(name => name.startsWith('.scene-export-'))).toEqual([]);
   });
 
   it('a cancelled dialog renders nothing', async () => {

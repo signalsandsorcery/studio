@@ -87,6 +87,8 @@ export interface CoreRefusal {
 
 /** S-614 (S-588 S8): `project.close`'s reply: `{success: true, saved: false, refused, unsavedCount}` or `{..., failed}`. */
 export interface CoreCloseReply {
+  /** Raw close evidence was lost during compatibility parsing. Never authorize a relaunch on it. */
+  incompleteReceipt?: true;
   /** False when the close's commit did not land; null when the core said nothing (a core before S-588). */
   saved: boolean | null;
   refused: boolean;
@@ -377,16 +379,27 @@ export function parseCloseReply(r: BridgeResult<unknown>): CoreCallResult<CoreCl
   const d = r.data;
   if (!isRecord(d)) return shapeError('project.close', 'not an object');
   if (d.success === true) {
+    const parsed = saveWarningsOf(d);
+    // Empty lists and omitted warnings are valid. Filtering out even one row loses save evidence.
+    // The only known legacy acknowledgement is exactly { success: true }.
+    const incomplete = (typeof d.saved !== 'boolean' && ('saved' in d || Object.keys(d).length !== 1)) ||
+      (d.code != null && typeof d.code !== 'string') ||
+      (d.warnings !== undefined &&
+      (!Array.isArray(d.warnings) || d.warnings.length !== (parsed.warnings?.length ?? 0))) ||
+      (d.unsavedCount != null && !isCount(d.unsavedCount)) ||
+      (d.failed != null && typeof d.failed !== 'string') ||
+      (d.refused != null && typeof d.refused !== 'boolean' && !isRecord(d.refused));
     return {
       ok: true,
       data: {
+        ...(incomplete ? { incompleteReceipt: true as const } : {}),
         saved: typeof d.saved === 'boolean' ? d.saved : null,
         refused: d.refused === true || isRecord(d.refused),
         code: typeof d.code === 'string' ? d.code : isRecord(d.refused) && typeof d.refused.code === 'string' ? d.refused.code : null,
         path: isRecord(d.refused) && typeof d.refused.path === 'string' ? d.refused.path : null,
         unsavedCount: isCount(d.unsavedCount) ? d.unsavedCount : null,
         failed: typeof d.failed === 'string' ? d.failed : null,
-        ...saveWarningsOf(d),
+        ...parsed,
       },
     };
   }

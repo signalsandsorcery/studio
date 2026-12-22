@@ -107,6 +107,8 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   const [projects, setProjects] = useState<SavedProject[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [openError, setOpenError] = useState<string | null>(null);
+  const displayedError = openError ?? error;
   const [openingProjectId, setOpeningProjectId] = useState<string | null>(null);
   const [removingProjectId, setRemovingProjectId] = useState<string | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
@@ -161,12 +163,24 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
     return () => off?.();
   }, [loadProjects]);
 
+  // A failed replacement may have detached the previous project. Re-read
+  // the binding without letting a secondary read or list reload hide the error.
+  const reportOpenFailure = async (message: string): Promise<void> => {
+    setOpenError(message);
+    try {
+      await refreshState({ quiet: true });
+    } catch (err) {
+      console.warn('[ProjectSelector] Unable to refresh after open failure', err);
+    }
+  };
+
   /**
    * Handle opening a saved project
    */
   const handleOpenProject = async (projectId: string): Promise<void> => {
     try {
       setOpeningProjectId(projectId);
+      setOpenError(null);
       setError(null);
 
       const result = await window.electronAPI.binding.openProject(projectId);
@@ -184,7 +198,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       } else if (result.cancelled) {
         // User cancelled the unsaved-changes prompt — keep the current project.
       } else {
-        setError(result.error || 'Failed to open project');
+        await reportOpenFailure(result.error || 'Failed to open project');
         if (result.projectNotFound) {
           // Refresh the list to update file existence status
           loadProjects();
@@ -192,7 +206,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       }
     } catch (err) {
       console.error('[ProjectSelector] Error opening project:', err);
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      await reportOpenFailure(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setOpeningProjectId(null);
     }
@@ -212,6 +226,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   const handleOpenFromDisk = async (): Promise<void> => {
     try {
       setIsOpeningFromDisk(true);
+      setOpenError(null);
       setError(null);
 
       const result = await window.electronAPI.binding.openProjectFile();
@@ -224,13 +239,13 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
           onProjectSwitched?.(result.projectId);
         }
         onProjectBound?.();
-      } else if (result.error && result.error !== 'Open cancelled') {
+      } else if (result.error !== 'Open cancelled') {
         // 'Open cancelled' = user dismissed the native dialog — not an error.
-        setError(result.error);
+        await reportOpenFailure(result.error || 'Failed to open project');
       }
     } catch (err) {
       console.error('[ProjectSelector] Error opening project from disk:', err);
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      await reportOpenFailure(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setIsOpeningFromDisk(false);
     }
@@ -244,6 +259,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
 
     try {
       setRemovingProjectId(projectId);
+      setOpenError(null);
       setError(null);
 
       const result = await window.electronAPI.binding.removeProject(projectId);
@@ -269,21 +285,20 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   const handleNewProject = async (): Promise<void> => {
     try {
       setIsCreatingNew(true);
+      setOpenError(null);
       setError(null);
 
       // Step 1: Create new project (S-880 P10b: every New is a core package)
       const result = await window.electronAPI.binding.newProject();
 
       if (!result.success) {
-        setError(result.error || 'Failed to create new project');
-        setIsCreatingNew(false);
+        if (!result.cancelled) await reportOpenFailure(result.error || 'Failed to create new project');
         return;
       }
 
       // S-483 (doc 12 §2.2 New): a core project is created and opened by the engine core, in its own package
       // folder. There is no internal engine file to bind and no Save As to prompt.
       if (result.kind === 'core' && result.projectId) {
-        setIsCreatingNew(false);
         await refreshState();
         onProjectSwitched?.(result.projectId);
         onProjectBound?.();
@@ -291,11 +306,11 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       }
 
       // S-591C: every New is a new-engine project (S-880 P10b); there is no legacy project to bind.
-      setError('The new project could not be opened.');
-      setIsCreatingNew(false);
+      await reportOpenFailure('The new project could not be opened.');
     } catch (err) {
       console.error('[ProjectSelector] Error creating new project:', err);
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      await reportOpenFailure(err instanceof Error ? err.message : 'Unknown error');
+    } finally {
       setIsCreatingNew(false);
     }
   };
@@ -318,9 +333,9 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
         </p>
       </div>
 
-      {error && (
+      {displayedError && (
         <div className="project-selector-error">
-          {error}
+          {displayedError}
         </div>
       )}
 

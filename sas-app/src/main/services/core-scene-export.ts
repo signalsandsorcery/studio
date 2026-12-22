@@ -1,4 +1,8 @@
-import { assertCoreOperationCurrent } from './core-operation-guard';
+import {
+  assertCoreOperationCurrent, captureCoreOperationGuard, currentCoreOperationGuard,
+  composeCoreOperationGuards, runInCoreOperationGuard,
+} from './core-operation-guard';
+import * as path from 'path';
 import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 /**
  * S-638 (D-499 "Signals & Sorcery must be able to operate 100% headless for 100% of functionality"): bounces, exports
@@ -356,19 +360,38 @@ export async function coreExportSceneIpc(
   defaultFilename: string | undefined,
   choosePath: (defaultPath: string) => Promise<string | null>
 ): Promise<{ success: true; filePath: string; warning?: string } | { success: false; canceled: true } | { success: false; error: string }> {
-  const safeBase = sanitizeFileBaseName(defaultFilename, 'scene', '_');
-  const filePath = await choosePath(`${safeBase}.wav`);
-  if (!filePath) return { success: false, canceled: true };
-  // The registry's package guard (core-package-guard.ts), as export_audio meets it: never a file inside the open package.
-  const { isInsideCorePackage } = await import('./core-package-guard');
-  if (isInsideCorePackage(filePath)) return { success: false, error: 'Choose a destination outside the project package: the package holds the project itself.' };
   try {
-    await coreExportSceneToFile(sceneId, filePath);
-    return { success: true, filePath };
-  } catch (err: unknown) {
-    if (err instanceof CoreExportFileError && err.code === 'level_failed') {
-      return { success: true, filePath, warning: `Exported without the scene level (${err.levelDb} dB): ${err.message}` };
+    const owner = composeCoreOperationGuards(currentCoreOperationGuard(),
+      captureCoreOperationGuard('Project changed during scene export. Please try again.'));
+    owner();
+    const safeBase = sanitizeFileBaseName(defaultFilename, 'scene', '_');
+    const filePath = await choosePath(`${safeBase}.wav`);
+    if (!filePath) return { success: false, canceled: true };
+    owner();
+    const { isInsideCorePackage } = await import('./core-package-guard');
+    owner();
+    if (isInsideCorePackage(filePath)) return { success: false, error: 'Choose a destination outside the project package: the package holds the project itself.' };
+    const dir = await fsp.mkdtemp(path.join(path.dirname(filePath), '.scene-export-'));
+    const staged = path.join(dir, 'render.wav');
+    try {
+      owner();
+      let warning: string | undefined;
+      try {
+        await runInCoreOperationGuard(owner, () => coreExportSceneToFile(sceneId, staged));
+      } catch (err: unknown) {
+        if (!(err instanceof CoreExportFileError) || err.code !== 'level_failed') throw err;
+        warning = `Exported without the scene level (${err.levelDb} dB): ${err.message}`;
+      }
+      // Commit on the destination filesystem without yielding between the final check and rename.
+      owner();
+      if (isInsideCorePackage(filePath)) return { success: false, error: 'Destination is inside a project package.' };
+      fs.renameSync(staged, filePath);
+      return { success: true, filePath, ...(warning ? { warning } : {}) };
+    } finally {
+      await fsp.unlink(staged).catch(() => undefined);
+      await fsp.rmdir(dir).catch(() => undefined);
     }
+  } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
 }

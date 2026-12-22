@@ -15,7 +15,9 @@
  *   [0..4) 4 · [4..8) headerPickleSize · [8..12) payload · [12..16) jsonLength · [16..) JSON
  * — whose `files` tree lists every entry (unpacked ones too, flagged).
  */
+// eslint-disable-next-line @typescript-eslint/no-var-requires -- CommonJS afterPack hook
 const fs = require('fs');
+// eslint-disable-next-line @typescript-eslint/no-var-requires -- CommonJS afterPack hook
 const path = require('path');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { prebuildName } = require('./better-sqlite3-binary');
@@ -34,7 +36,18 @@ function requiredRuntimeEntries(appRoot) {
     try {
       depPkg = JSON.parse(fs.readFileSync(path.join(depDir, 'package.json'), 'utf8'));
     } catch {
+      if (name === '@signalsandsorcery/plugin-sdk') throw new Error('Missing SDK manifest for packaged runtime checks');
       continue; // missing checkout: build:deps reports it
+    }
+    // Main loads these SDK utilities directly. An intact root entry cannot replace them.
+    if (name === '@signalsandsorcery/plugin-sdk') {
+      for (const subpath of ['./song-lyrics', './track-onsets', './url-text']) {
+        const target = depPkg.exports?.[subpath]?.require;
+        if (typeof target !== 'string' || !target.startsWith('./dist/') || path.posix.normalize(target) !== target.slice(2)) {
+          throw new Error(`Missing or invalid SDK CommonJS entry: ${subpath}`);
+        }
+        entries.push(path.posix.join('node_modules', name, target));
+      }
     }
     const main = depPkg.main || 'index.js';
     entries.push(path.posix.join('node_modules', name, path.posix.normalize(main.replace(/\\/g, '/'))));
@@ -82,6 +95,60 @@ function missingRuntimeEntries(resourcesDir, entries) {
   return entries.filter((e) => !fs.existsSync(path.join(appDir, ...e.split('/'))));
 }
 
+// A present SDK file can still be unreachable if the packaged exports point elsewhere.
+// Check the four runtime targets against the producer's staged package without loading it.
+function assertSdkPayload(resourcesDir, appRoot) {
+  const name = '@signalsandsorcery/plugin-sdk';
+  const spec = JSON.parse(fs.readFileSync(path.join(appRoot, 'package.json'), 'utf8')).dependencies?.[name];
+  if (typeof spec !== 'string' || !spec.startsWith('file:')) return;
+  const root = path.resolve(appRoot, spec.slice(5));
+  const archive = path.join(resourcesDir, 'app.asar');
+  const packed = fs.existsSync(archive);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires -- existing build-time ASAR reader
+  const asar = packed ? require('@electron/asar') : null;
+  if (asar) asar.uncache(archive);
+  const read = rel => {
+    const key = path.posix.join('node_modules', name, rel);
+    let file = resourcesDir;
+    if (asar) {
+      const info = asar.statFile(archive, key, false);
+      if (!info || info.link || info.files) throw new Error('not a regular member: ' + key);
+      if (!info.unpacked) {
+        if (fs.existsSync(path.join(archive + '.unpacked', key))) throw new Error('unexpected loose copy: ' + key);
+        return asar.extractFile(archive, key, false);
+      }
+    }
+    for (const part of [packed ? 'app.asar.unpacked' : 'app', ...key.split('/')]) {
+      file = path.join(file, part);
+      if (fs.lstatSync(file).isSymbolicLink()) throw new Error('linked file or directory: ' + key);
+    }
+    if (!fs.lstatSync(file).isFile()) throw new Error('not a regular file: ' + key);
+    return fs.readFileSync(file);
+  };
+  try {
+    const staged = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    const actual = JSON.parse(read('package.json').toString('utf8'));
+    for (const field of ['name', 'version', 'type', 'main']) {
+      if (actual[field] !== staged[field]) throw new Error('manifest differs at ' + field);
+    }
+    for (const key of ['.', './song-lyrics', './track-onsets', './url-text']) {
+      const exported = staged.exports?.[key];
+      // Conditional export ordering affects Node resolution.
+      if (!exported || JSON.stringify(actual.exports?.[key]) !== JSON.stringify(exported)) {
+        throw new Error('export mismatch at ' + key);
+      }
+      const target = exported.require;
+      if (typeof target !== 'string' || !/^\.\/dist\/[a-zA-Z0-9_-]+\.c?js$/.test(target)) {
+        throw new Error('invalid CommonJS export at ' + key);
+      }
+      const expected = fs.readFileSync(path.join(root, target));
+      if (!expected.length || !read(target).equals(expected)) throw new Error('staged bytes differ at ' + key);
+    }
+  } catch (err) {
+    throw new Error('[verify-packaged-deps] SDK check failed: ' + err.message);
+  }
+}
+
 /** Throw (failing electron-builder) when a runtime entry is absent. */
 function assertPackagedRuntimeDeps(resourcesDir, appRoot) {
   const entries = requiredRuntimeEntries(appRoot);
@@ -93,6 +160,7 @@ function assertPackagedRuntimeDeps(resourcesDir, appRoot) {
         'Build the dependency dists first (`npm run build:deps` in sas-app), then package again.'
     );
   }
+  assertSdkPayload(resourcesDir, appRoot);
   console.log(`[verify-packaged-deps] ${entries.length} file: dependency runtime entries present`);
   return entries;
 }

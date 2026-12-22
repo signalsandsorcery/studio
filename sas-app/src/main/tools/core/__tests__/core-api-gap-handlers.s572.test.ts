@@ -137,6 +137,65 @@ describe('the ledger', () => {
 });
 
 describe('project_save / project_save_as', () => {
+  it.each(['during write', 'before relay', 'after reopen', 'unchanged'])(
+    'registry Save preserves edits and still notifies subscribers: %s', async when => {
+      const dirty = await import('../../../services/document-dirty-service');
+      dirty.__resetDocumentDirtyForTesting();
+      dirty.initDocumentDirtyTracking();
+      try {
+        dirty.markDocumentDirty(PROJECT_REF_ID);
+        mockSave.mockImplementationOnce(async () => {
+          const mark = dirty.documentSaveMark();
+          if (when === 'during write') dirty.markDocumentDirty();
+          expect(dirty.markDocumentSaved(mark)).toBe(when !== 'during write');
+          if (when === 'before relay') dirty.markDocumentDirty();
+          return { success: true, projectId: PROJECT_REF_ID, filePath: '/m/A.sasproject' };
+        });
+        const result = await run('project_save');
+        expect(result.success).toBe(true);
+        expect(result.events).toMatchObject([{ type: 'project:saved', payload: { projectId: PROJECT_REF_ID } }]);
+        if (when === 'after reopen') {
+          dirty.markDocumentClean(PROJECT_REF_ID);
+          dirty.markDocumentDirty();
+          dirty.handleDomainEvent(result.events![0]);
+        }
+        expect(dirty.isDocumentDirty()).toBe(when !== 'unchanged');
+      } finally {
+        dirty.__resetDocumentDirtyForTesting();
+      }
+    }
+  );
+
+  it('registry Save As reports the copy without clearing an edit made after adoption', async () => {
+    const dirty = await import('../../../services/document-dirty-service');
+    dirty.__resetDocumentDirtyForTesting();
+    dirty.initDocumentDirtyTracking();
+    try {
+      mockSaveAs.mockImplementationOnce(async filePath => {
+        dirty.markDocumentClean('core:' + filePath);
+        dirty.markDocumentDirty();
+        return { success: true, projectId: 'core:' + filePath, filePath };
+      });
+      const result = await run('project_save_as', { outputPath: '/m/Copy' });
+      expect(result.events).toMatchObject([{ type: 'project:saved' }]);
+      expect(dirty.isDocumentDirty()).toBe(true);
+    } finally {
+      dirty.__resetDocumentDirtyForTesting();
+    }
+  });
+
+  it('keeps the clean transition for an ordinary save notification without a session mark', async () => {
+    const dirty = await import('../../../services/document-dirty-service');
+    dirty.__resetDocumentDirtyForTesting();
+    try {
+      dirty.markDocumentDirty('legacy');
+      dirty.handleDomainEvent({ type: 'project:saved', payload: { projectId: 'legacy' } });
+      expect(dirty.isDocumentDirty()).toBe(false);
+    } finally {
+      dirty.__resetDocumentDirtyForTesting();
+    }
+  });
+
   it('run the menu\'s Save and Save As (a path, .sasproject appended; ~ expanded); a refusal keeps its words', async () => {
     mockSave.mockResolvedValueOnce({ success: true, projectId: 'core:/m/A.sasproject', filePath: '/m/A.sasproject' });
     const s = await run('project_save');
