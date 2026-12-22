@@ -85,6 +85,7 @@ import { userSampleTools } from './user-sample-tools';
 import { audioTextureTools } from './audio-texture-tools';
 import { audioRoutingTools } from './audio-routing-tools';
 import { masterMonitorTools } from './master-monitor-tools';
+import { metronomeTools } from './metronome-tools';
 import { generationBulkTools } from './generation-bulk-tools';
 import { devtoolsTools } from './devtools-tools';
 // Track reconciliation — engine↔DB ghost-track scan + surface (Troubleshooting).
@@ -331,6 +332,7 @@ export function registerAllTools(): void {
   registry.registerAll(withCategory(pluginManagementTools, 'pluginManagement'), { scope: 'project' });
   registry.registerAll(withCategory(audioRoutingTools, 'audioRouting'), { scope: 'project' });
   registry.registerAll(withCategory(masterMonitorTools, 'masterMonitor'), { scope: 'project' });
+  registry.registerAll(withCategory(metronomeTools, 'transport'), { scope: 'project' });
   registry.registerAll(withCategory(devtoolsTools, 'devtools'), { scope: 'project' });
   // Track reconciliation — deferred (reach via tool_search): a buried recovery
   // capability for ghost engine tracks with no UI row. Pairs with the Settings
