@@ -522,7 +522,12 @@ export async function refusedOpenKeepsCurrentProject(page: Page, failNextTrackSt
  *   and the deleted project cannot be opened.
  */
 export type ProjectRemoval =
-  | { removal: 'from-list'; onDisk(id: string): Promise<boolean> | boolean }
+  | {
+    removal: 'from-list';
+    onDisk(id: string): Promise<boolean> | boolean;
+    /** Another door to the same removal (Desktop's agent tool). Without it the flow uses the page API, as the list's control does. */
+    remove?(id: string): Promise<void>;
+  }
   | { removal: 'deletes' };
 
 export async function removingTheOpenProject(page: Page, host: ProjectRemoval) {
@@ -536,7 +541,8 @@ export async function removingTheOpenProject(page: Page, host: ProjectRemoval) {
   expect(await app.read()).toEqual(open);
   expect(await app.listed(), 'both projects are listed').toEqual(expect.arrayContaining([a.id, b.id]));
 
-  expect((await app.removeProject(b.id)).success).toBe(true);
+  if (host.removal === 'from-list' && host.remove) await host.remove(b.id);
+  else expect((await app.removeProject(b.id)).success).toBe(true);
   expect(await app.listed(), 'the list no longer has the removed project').not.toContain(b.id);
   expect(await app.listed(), 'the other project is still listed').toContain(a.id);
   if (host.removal === 'from-list') {

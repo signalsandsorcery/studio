@@ -75,7 +75,9 @@ export const handleProjectClosed: Handler<'project:closed'> = (event, ctx) => {
 
 export const handleProjectDeleted: Handler<'project:deleted'> = (event, ctx) => {
   if (event.provenance === 'user') return;
-  ctx.toast({ type: 'info', title: 'Project deleted' });
+  // Nothing is deleted: project_delete takes the project off the list and leaves its folder (and, when it is the
+  // open project, leaves it open).
+  ctx.toast({ type: 'info', title: 'Project removed from the list' });
 };
 
 // ── Audio routing ───────────────────────────────────────────────────────────

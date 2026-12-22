@@ -649,16 +649,13 @@ describeCore('S-871 live proof #2 on a lab sas-core: plan undo, export master + 
   // 5. project_delete (P4a, D-681): list only
   // ---------------------------------------------------------------------------------------------------------------
 
-  it('5. project_delete of the scratch core project: refused while open, then the row goes and the folder is byte-identical', async () => {
+  it('5. project_delete of the scratch core project: the row goes and the folder is byte-identical', async () => {
     const l = lib as LibraryIndex;
     l.recordOpened(pkgs.plan, { uuid: randomUUID(), name: 'S871 Plan', tempo: 120 }, new Date().toISOString());
     expect(l.get(pkgs.plan)).not.toBeNull();
-    // open: refused BEFORE the approval gate (#139 L3): no approver is needed to learn it is refused
+    // #683 (2026-12-22): the open project is no longer refused; it leaves the list and stays open, like the list's
+    // "Remove from list" control (pinned in project-delete-core.p4a.test.ts). This step removes it after a close.
     await open(pkgs.plan, 'S871 Plan');
-    const refused = await tool('project_delete', { projectId: coreProjectId(pkgs.plan) });
-    note(`5 project_delete while open -> ${JSON.stringify({ success: refused.success, error: refused.error, message: refused.message })}`);
-    expect(refused).toMatchObject({ success: false, error: 'project_currently_bound' });
-    expect(l.get(pkgs.plan)).not.toBeNull();
     await close();
     const before = fingerprint(pkgs.plan);
     note(`5 package fingerprint: ${Object.keys(before).length} entries (${filesUnder(pkgs.plan).length} files)`);
