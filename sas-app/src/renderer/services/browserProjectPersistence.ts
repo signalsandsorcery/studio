@@ -324,7 +324,9 @@ export function createSceneInBrowser(
     timeSignature: inheritedTs,
     updatedAt: new Date().toISOString(),
   };
-  state.activeSceneId = sceneId;
+  // One call, one effect, as on Desktop: the scene is added and the active scene stays; the caller activates
+  // (#683 3f). Only a project with no active scene takes the new one, so it is never left with none.
+  if (!activeScene) state.activeSceneId = sceneId;
   const res = saveProjectState(state, storage);
   return res.success ? { ...res, sceneId } : res;
 }

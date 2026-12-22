@@ -2461,7 +2461,16 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
         // Immediately select the newly created scene on this deck so it is active & editable
         if (createdScene?.id && deckId) {
-          deckContext.setDeckScene(deckId, createdScene.id);
+          if (isBrowserShimActive(window.electronAPI)) {
+            // Web (#683 3f): createScene activates nothing, as on Desktop, so this control makes the second call,
+            // the way a click on the scene does. Only while the deck is stopped: while it plays, Add Scene must
+            // not change what is heard, so the scene is added and the musician selects it when they want it.
+            if (deckContext.getDeck(deckId)?.isPlaying) return;
+            await revealSceneSwitchRef.current?.(createdScene.id);
+            if (sceneEditOwner.current !== owner) return;
+          } else {
+            deckContext.setDeckScene(deckId, createdScene.id);
+          }
         }
 
         // Auto-open the Contract accordion so the user knows to describe

@@ -9,6 +9,7 @@ interface ShimApi {
   projectBinding: {
     getCurrentProject: () => Promise<{ success: boolean; project: ProjectDto }>;
     createScene: (name?: string, color?: string) => Promise<{ success: boolean; id?: string; name?: string; displayName?: string; display_name?: string }>;
+    switchActiveScene: (sceneId: string) => Promise<boolean>;
   };
 }
 
@@ -103,10 +104,11 @@ describe('Browser mode Add Scene UI flow (Scene 2 visibility + selection)', () =
     expect(scene2).toBeDefined();
     expect(scene2!.name).toBe('Scene 2');
     expect(scene2!.displayName).toBe('Scene 2');
-    expect(project!.activeSceneId).toBe(created.id);
+    // createScene adds the scene and leaves the active scene alone (#683 3f).
+    expect(project!.activeSceneId).toBe(project!.scenes.find((s) => s.id !== created.id)!.id);
   });
 
-  it('the real shim names every scene three ways, marks the active one, and Add Scene makes Scene 2 the active scene', async () => {
+  it('the real shim names every scene three ways, marks the active one; createScene leaves it alone and the second call makes Scene 2 active', async () => {
     const api = loadBrowserShim<ShimApi>();
 
     // No project was ever opened: the shim answers for the default project, with its seeded first scene.
@@ -132,8 +134,14 @@ describe('Browser mode Add Scene UI flow (Scene 2 visibility + selection)', () =
       [scene1.name, scene1.name, scene1.name, 0],
       ['Scene 2', 'Scene 2', 'Scene 2', 1],
     ]);
-    expect(after.activeSceneId).toBe(created.id);
-    expect(after.active_scene_id).toBe(created.id);
+    // One call, one effect: the scene is added and the active scene stays (#683 3f).
+    expect(after.activeSceneId).toBe(scene1.id);
+    expect(after.active_scene_id).toBe(scene1.id);
+    // The Add Scene control makes the second call when the deck is stopped.
+    expect(await api.projectBinding.switchActiveScene(created.id as string)).toBe(true);
+    const selected = (await api.projectBinding.getCurrentProject()).project;
+    expect(selected.activeSceneId).toBe(created.id);
+    expect(selected.active_scene_id).toBe(created.id);
     // The scene is in the default project's stored state, not only in the reply.
     expect(loadProjectState('browser-default').scenes[created.id as string]?.name).toBe('Scene 2');
   });

@@ -235,7 +235,8 @@ test.describe('Local Arranger parity @web', () => {
       // Compete with stem preparation in the same turn. A late render must
       // never reclaim playback after the composition scene has changed.
       const pending = arrangement.play();
-      if (!await projectBinding.switchActiveScene(activeSceneId)) throw Error('Scene change failed');
+      // createScene activates nothing (#683 3f), so the first scene is still active: change to the new one.
+      if (!await projectBinding.switchActiveScene(other.sceneId)) throw Error('Scene change failed');
       const cancelled = await pending;
       const stopped = await arrangement.getPosition();
       const replay = await arrangement.play();

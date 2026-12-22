@@ -25,6 +25,6 @@ test('orchestration: a scene and a tempo set through the page API are shown, una
     },
     shows: async () => {},
     announces: false,
-    newSceneBecomesActive: true,
+    newSceneBecomesActive: false,
   });
 });
