@@ -233,8 +233,8 @@ PREREQUISITES: project_bound, track_exists.`,
         remediation: mkRemediation('validation_failed', {
           reason: 'fx_add_plugin needs the id of the plugin to install; the agent likely skipped plugin discovery.',
           fix: 'List the available plugins and pass one of their ids.',
-          cli: 'sas list-actions | grep plugin',
-          mcp: { tool: 'list_plugins', args: {} },
+          cli: 'sas run list_effects',
+          mcp: { tool: 'list_effects', args: {} },
         }),
       };
     }

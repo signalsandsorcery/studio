@@ -29,6 +29,8 @@
  * is forwarded to it (buffered through the open window); close clears it; Save As hands it the copy's snapshot.
  */
 
+import { randomUUID } from 'crypto';
+import { newProjectScene } from './core-default-scene';
 import { clearCorePluginHostView, currentPluginHostView, seedCorePluginHostView } from './core-plugin-host';
 import { beginCloseAttempt, closeStatusFields, noteProjectAdopted, readUnsavedClose, rememberUnsavedClose, resetCloseStatus } from './core-close-status';
 import { assertCoreOperationCurrent } from './core-operation-guard';
@@ -214,7 +216,10 @@ export interface CoreProjectSessionDeps {
    * lost reply or a restart) are re-sent exactly and resolved. Never blocks the open. Absent: nothing.
    */
   intentSession?(kind: 'opened'): void;
+  /** #683: the first scene `project.new` makes the project with, so it is never open without one or undoable. */
+  firstScene?(): Record<string, unknown>;
   /**
+   * The fallback for a core that ignores `project.new`'s `scene` (a project that holds a scene is left alone).
    * Trial 1 (2026-11-12): a New just opened a fresh package: make its default scene (core-default-scene.ts), the way a
    * legacy New does. Never fails the New (a failure is logged). Absent: the package stays as the core made it.
    */
@@ -1674,7 +1679,7 @@ async function rollBack(
 async function establish(
   d: CoreProjectSessionDeps,
   packagePath: string,
-  how: { create: false } | { create: true; name: string },
+  how: { create: false } | { create: true; name: string; scene?: Record<string, unknown> },
   hooks?: CoreOpenHooks
 ): Promise<CoreOpenResult> {
   hooks?.broadcastLoadingState?.(true);
@@ -1730,7 +1735,7 @@ async function establish(
       // from before the request, and keep only what this open's project sends.
       earlyPlaybackNotices = [];
       attachEvents(d);
-      const send = (): Promise<CoreCallResult<CoreOpenReply>> => (how.create ? d.client.create(packagePath, how.name) : d.client.open(packagePath));
+      const send = (): Promise<CoreCallResult<CoreOpenReply>> => (how.create ? d.client.create(packagePath, how.name, how.scene) : d.client.open(packagePath));
       let opened = await send();
       if (!opened.ok && opened.errorCode === 'ENGINE_BUSY' && outgoing?.kind === 'core') {
         // N3: the core's switch barrier was still draining the close; wait it out ONCE (not a retry loop on close).
@@ -1832,7 +1837,7 @@ async function newAdmitted(d: CoreProjectSessionDeps, opts?: { name?: string; fo
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `New projects can't be made in a cloud-synced folder (${cloud}).` };
   // The folder is created by establish.
   return track(
-    establish(d, uniquePackagePath(folder, name), { create: true, name }, hooks).then(async (created) => {
+    establish(d, uniquePackagePath(folder, name), { create: true, name, ...(d.firstScene ? { scene: d.firstScene() } : {}) }, hooks).then(async (created) => {
       // Trial 1: the legacy New's default scene. It runs AFTER establish: adopt has already emitted the synthetic
       // projectLoaded, `project:switched` and the deck session, and the loading state is already cleared, so the
       // renderer may have read the project without its scene; the seed's own re-read (core-default-scene.ts `resync`)
@@ -2582,13 +2587,13 @@ export function defaultCoreProjectSessionDeps(): CoreProjectSessionDeps {
         }
       });
     },
+    firstScene: () => newProjectScene(randomUUID(), Math.random),
     seedNewProject: async (): Promise<void> => {
-      const [{ seedCoreDefaultScene }, runtime, { submitCoreIntents }, { getSharedEngine }, { randomUUID }] = await Promise.all([
+      const [{ seedCoreDefaultScene }, runtime, { submitCoreIntents }, { getSharedEngine }] = await Promise.all([
         import('./core-default-scene'),
         import('./core-document-runtime'),
         import('./core-write-context'),
         import('../../audio-engine/engine-client'),
-        import('crypto'),
       ]);
       await seedCoreDefaultScene({
         document: () => runtime.activeCoreDocument()?.doc ?? null,

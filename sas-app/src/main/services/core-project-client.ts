@@ -154,7 +154,7 @@ export interface CoreProjectClient {
   /** transport.stop; throws when the engine refused it. */
   stopTransport(): Promise<void>;
   open(packagePath: string): Promise<CoreCallResult<CoreOpenReply>>;
-  create(packagePath: string, name: string): Promise<CoreCallResult<CoreOpenReply>>;
+  create(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<CoreCallResult<CoreOpenReply>>;
   save(): Promise<CoreCallResult<CoreSaveReply>>;
   saveAs(packagePath: string): Promise<CoreCallResult<CoreSaveAsReply>>;
   /** #233 item 10 follow-up: `project.export {dest}` (optional: a lifecycle-only fake has none). */
@@ -413,7 +413,7 @@ export interface CoreProjectEngine {
   /** S-533: the plugin host's state (optional: an engine seam without it reads nothing). */
   pluginGetHostState?(): Promise<BridgeResult<unknown>>;
   coreProjectOpen(packagePath: string): Promise<BridgeResult<unknown>>;
-  coreProjectNew(packagePath: string, name: string): Promise<BridgeResult<unknown>>;
+  coreProjectNew(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<BridgeResult<unknown>>;
   coreProjectSave(): Promise<BridgeResult<unknown>>;
   coreProjectSaveAs(packagePath: string): Promise<BridgeResult<unknown>>;
   /** #233 item 10 follow-up (optional so a lifecycle-only fake still implements the interface). */
@@ -440,8 +440,8 @@ export function makeCoreProjectClient(
     async open(packagePath: string): Promise<CoreCallResult<CoreOpenReply>> {
       return parseOpenReply('project.open', await (await getEngine()).coreProjectOpen(packagePath));
     },
-    async create(packagePath: string, name: string): Promise<CoreCallResult<CoreOpenReply>> {
-      return parseOpenReply('project.new', await (await getEngine()).coreProjectNew(packagePath, name));
+    async create(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<CoreCallResult<CoreOpenReply>> {
+      return parseOpenReply('project.new', await (await getEngine()).coreProjectNew(packagePath, name, scene));
     },
     async save(): Promise<CoreCallResult<CoreSaveReply>> {
       const engine = await getEngine();

@@ -143,13 +143,13 @@ describe('buildSceneRevisePlan', () => {
 });
 
 describe('buildTransitionCreatePlan', () => {
-  it('emits create_transition with bars default 4', () => {
+  it('emits create_transition_scene with the inputs that tool takes, 4 bars by default', () => {
     const plan = buildTransitionCreatePlan(
       { intent: 'transition', fromSceneId: 'a', toSceneId: 'b' },
       ctx
     );
-    expect(plan.steps[0].type).toBe('create_transition');
-    expect(plan.steps[0].inputs.bars).toBe(4);
+    expect(plan.steps[0].type).toBe('create_transition_scene');
+    expect(plan.steps[0].inputs).toEqual({ fromScene: 'a', toScene: 'b', barLength: 4 });
   });
 });
 

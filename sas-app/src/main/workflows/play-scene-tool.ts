@@ -19,11 +19,15 @@ export const playSceneTool: ToolDefinition = {
 
 WHEN TO USE: User asks to play ("play it", "let's hear it", "start", "go"). Optionally pass sceneName to play a specific scene. Preferred over dsl_play when the agent wants the semantic suggestion envelope for missing prerequisites.
 WHEN NOT TO USE: For just toggling transport without scene activation, dsl_play is lighter. Deck B (deck="main", the performance deck) is retired (D-674): it is refused with DECK_B_RETIRED.
-INPUTS: sceneName="Verse" (name or id, optional — defaults to the active scene), deck="preview" (optional, default "preview" = loop-a).
+INPUTS: sceneId or sceneName="Verse" (name or id, optional — defaults to the active scene; an unknown scene is refused), deck="preview" (optional, default "preview" = loop-a).
 OUTPUTS: success → { changes: { playing: true, sceneId, sceneName, deck }, events: [scene:activated] }. Failure → { suggestion } pointing at the fix (no-project, no-scene, no-tracks, bad sceneName with availableScenes).`,
   inputSchema: {
     type: 'object',
     properties: {
+      sceneId: {
+        type: 'string',
+        description: 'The scene to play: its id or name. Wins over sceneName.',
+      },
       sceneName: {
         type: 'string',
         description: 'Scene name or engine id. Defaults to the active scene.',
@@ -39,7 +43,7 @@ OUTPUTS: success → { changes: { playing: true, sceneId, sceneName, deck }, eve
   },
   async handler(params): Promise<OperationResult> {
     const input: PlaySceneInput = {
-      sceneName: params.sceneName as string | undefined,
+      sceneName: (params.sceneId ?? params.sceneName) as string | undefined,
       deck: params.deck as 'preview' | 'main' | undefined,
     };
     return runPlayScene(input);

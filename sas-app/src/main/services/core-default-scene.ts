@@ -84,6 +84,11 @@ export function defaultSceneInsert(sceneId: string, meter: CoreMeter, progressio
   return { sceneId, intent: { command: 'scene.insert', params: { deckId: 'loop-a', index: 0, clips: [], scene } }, dropped };
 }
 
+/** The same scene for `project.new {scene}` (#683): a new project's meter is the core's default, 4/4. */
+export function newProjectScene(sceneId: string, random: () => number): Record<string, unknown> {
+  return defaultSceneInsert(sceneId, { num: 4, den: 4 }, defaultSceneProgression(random)).intent.params.scene as Record<string, unknown>;
+}
+
 export interface SeedDefaultSceneDeps {
   /** The held document of the project just made, or null while none is held. */
   document(): CoreDocument | null;

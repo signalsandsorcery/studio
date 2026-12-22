@@ -137,8 +137,8 @@ PREREQUISITES: none (works before any project is open, on either engine).`,
         remediation: mkRemediation('validation_failed', {
           reason: 'This action needs a pluginId; the agent likely skipped plugin discovery.',
           fix: 'List the registered plugins and pass one of their ids via --plugin-id.',
-          cli: 'sas list-actions | grep plugin',
-          mcp: { tool: 'list_plugins', args: {} },
+          cli: 'sas plugin list',
+          mcp: { tool: 'plugin_list', args: {} },
         }),
       };
     }
@@ -230,8 +230,8 @@ PREREQUISITES: plugin_enabled (no project needed).`,
         remediation: mkRemediation('validation_failed', {
           reason: 'This action needs a pluginId; the agent likely skipped plugin discovery.',
           fix: 'List the registered plugins and pass one of their ids via --plugin-id.',
-          cli: 'sas list-actions | grep plugin',
-          mcp: { tool: 'list_plugins', args: {} },
+          cli: 'sas plugin list',
+          mcp: { tool: 'plugin_list', args: {} },
         }),
       };
     }
@@ -305,8 +305,8 @@ PREREQUISITES: none (works before any project is open, on either engine).`,
         remediation: mkRemediation('validation_failed', {
           reason: 'This action needs a pluginId; the agent likely skipped plugin discovery.',
           fix: 'List the registered plugins and pass one of their ids via --plugin-id.',
-          cli: 'sas list-actions | grep plugin',
-          mcp: { tool: 'list_plugins', args: {} },
+          cli: 'sas plugin list',
+          mcp: { tool: 'plugin_list', args: {} },
         }),
       };
     }

@@ -512,28 +512,6 @@ const REGISTRY: Partial<Record<string, SuggestFn>> = {
     ];
   },
 
-  create_transition: (f) => {
-    const destSceneId = (f.toSceneId ?? f.destinationSceneId) as string | undefined;
-    if (destSceneId) {
-      return [
-        {
-          description: 'Play the destination scene',
-          cli: `sas run play_scene -p sceneId=${destSceneId}`,
-          mcp: { tool: 'play_scene', args: { sceneId: destSceneId } },
-          priority: 'primary',
-        },
-      ];
-    }
-    return [
-      {
-        description: 'Start playback to hear the transition',
-        cli: 'sas run dsl_play',
-        mcp: { tool: 'dsl_play', args: {} },
-        priority: 'primary',
-      },
-    ];
-  },
-
   // ---------------------------------------------------------------------------
   // Phase 5: plan-as-artifact loop
   // ---------------------------------------------------------------------------

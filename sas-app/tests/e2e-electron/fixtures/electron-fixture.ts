@@ -10,7 +10,8 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 
 /** The isolated userData folder, when a test asks for one. */
-const TEST_DATA_DIR = '/tmp/sas-e2e-test-data';
+// Runs side by side each need their own folder (and SAS_API_PORT).
+const TEST_DATA_DIR = process.env.LAB_DATA_DIR ?? '/tmp/sas-e2e-test-data';
 
 // Re-export expect for convenience
 export { expect } from '@playwright/test';
@@ -144,7 +145,7 @@ export const test = base.extend<ElectronFixtures>({
     }
 
     // Take a screenshot for debugging
-    const screenshotPath = '/tmp/e2e-electron-screenshot.png';
+    const screenshotPath = `${TEST_DATA_DIR}-screen.png`;
     await page.screenshot({ path: screenshotPath });
     console.log(`[ElectronFixture] Screenshot saved to: ${screenshotPath}`);
 

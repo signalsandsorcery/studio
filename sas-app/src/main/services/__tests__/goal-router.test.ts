@@ -19,9 +19,9 @@ describe('resolveGoalToTool', () => {
     expect(r?.tool).toBe('compose_scene');
   });
 
-  it('routes "transition to drop" to create_transition (transition wins over compose)', () => {
+  it('routes "transition to drop" to create_transition_scene (transition wins over compose)', () => {
     const r = resolveGoalToTool('add a transition to drop');
-    expect(r?.tool).toBe('create_transition');
+    expect(r?.tool).toBe('create_transition_scene');
   });
 
   it('routes drum-related goals to dsl_generate_drums', () => {

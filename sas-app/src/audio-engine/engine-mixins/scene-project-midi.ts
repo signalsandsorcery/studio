@@ -358,9 +358,9 @@ export function SceneProjectMidiMethods<TBase extends GConstructor<EngineClientC
     return this.callMethod<unknown>('project.open', { path: packagePath }, 0, PROJECT_IO_TIMEOUT_MS);
   }
 
-  /** `project.new {name, path}`: the core creates the package and opens it. */
-  async coreProjectNew(packagePath: string, name: string): Promise<BridgeResult<unknown>> {
-    return this.callMethod<unknown>('project.new', { name, path: packagePath }, 0, PROJECT_IO_TIMEOUT_MS);
+  /** `project.new {name, path, scene?}`: the core creates the package, with its first scene in it, and opens it. */
+  async coreProjectNew(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<BridgeResult<unknown>> {
+    return this.callMethod<unknown>('project.new', { name, path: packagePath, ...(scene ? { scene } : {}) }, 0, PROJECT_IO_TIMEOUT_MS);
   }
 
   /** `project.save {}`: one commit (`{success:false, errorCode:'SAVE_NOTHING_TO_SAVE'}` counts as success). */

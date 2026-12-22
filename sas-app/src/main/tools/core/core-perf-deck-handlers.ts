@@ -217,7 +217,7 @@ const playScene: CorePerfDeckToolHandler = async (params) => {
   if (freezeGate) return freezeGate;
   const renderGate = await requireTransitionNotRendering(action);
   if (!renderGate.ok) return renderGate.errorResult;
-  const t = await playTarget(action, params.sceneName);
+  const t = await playTarget(action, params.sceneId ?? params.sceneName);
   if (!t.ok) return t.fail;
   if (t.tracks === 0) return emptyScene(action, t.name);
   const deck = 'preview';

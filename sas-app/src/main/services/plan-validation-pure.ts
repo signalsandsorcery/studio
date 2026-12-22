@@ -191,7 +191,7 @@ export async function validatePlanPure(plan: Plan, stateInput: PlanValidationSta
           path: `$.steps[${idx}].inputs`,
           code: 'unknown_output_key',
           message: `Step '${step.id}' references '${refStepId}.outputs.${outputKey}' but '${refStep.type}' declares only: ${available}`,
-          suggestedFix: { tool: 'sas_help', args: { action: refStep.type } },
+          suggestedFix: { tool: 'tool_search', args: { query: refStep.type } },
         });
       }
     }

@@ -252,12 +252,12 @@ export function buildTransitionCreatePlan(
   const id = newPlanId('transition_create');
   const steps: PlanStep[] = [
     {
-      id: `${id}.0.create_transition`,
-      type: 'create_transition',
+      id: `${id}.0.create_transition_scene`,
+      type: 'create_transition_scene',
       inputs: {
-        fromSceneId: input.fromSceneId,
-        toSceneId: input.toSceneId,
-        bars: input.bars ?? 4,
+        fromScene: input.fromSceneId,
+        toScene: input.toSceneId,
+        barLength: input.bars ?? 4,
       },
       label: `Create transition (${input.bars ?? 4} bars)`,
       status: 'pending',
@@ -347,7 +347,7 @@ export function buildPlanFromIntent(
       case 'make_beat':
         type = 'scene_create';
         break;
-      case 'create_transition':
+      case 'create_transition_scene':
         type = 'transition_create';
         break;
       case 'revise_track':

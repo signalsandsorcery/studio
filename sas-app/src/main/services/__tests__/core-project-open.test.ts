@@ -117,8 +117,8 @@ class TranscriptEngine implements CoreProjectEngine {
   coreProjectOpen(p: string): Promise<BridgeResult<unknown>> {
     return this.answer('project.open', { path: p });
   }
-  coreProjectNew(p: string, name: string): Promise<BridgeResult<unknown>> {
-    return this.answer('project.new', { name, path: p });
+  coreProjectNew(p: string, name: string, scene?: Record<string, unknown>): Promise<BridgeResult<unknown>> {
+    return this.answer('project.new', { name, path: p, ...(scene ? { scene } : {}) });
   }
   coreProjectSave(): Promise<BridgeResult<unknown>> {
     return this.answer('project.save', {});
@@ -1163,6 +1163,15 @@ describe('Trial 1: a New gets its default scene (seedNewProject)', () => {
     expect(await newCoreProject()).toMatchObject({ success: true, projectId: `core:${target}` });
     expect(h.calls.slice(-3)).toEqual(['projectLoaded', `switched:core:${target}`, 'seed']);
     expect(seededWith).toBe(`core:${target}`);
+  });
+
+  it('the project is created with its first scene in it', async () => {
+    const target = path.join(folder(), 'Untitled.sasproject');
+    const scene = { id: 's-1', name: 'Scene 1' };
+    const [first, , last] = newSteps(target);
+    h = harness([first as Step, { method: 'project.new', params: { name: 'Untitled', path: target, scene }, reply: openReply(target) }, last as Step]);
+    h.deps.firstScene = () => scene;
+    expect(await newCoreProject()).toMatchObject({ success: true, projectId: `core:${target}` });
   });
 
   it('a throwing seed never fails the New', async () => {
