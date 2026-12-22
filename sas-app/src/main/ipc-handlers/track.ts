@@ -124,10 +124,10 @@ export function registerTrackHandlers(): void {
    * @param trackId - Track identifier
    * @param volume - Volume from 0-1 (will be converted to dB)
    */
-  ipcMain.handle('track:setVolume', toolBackedIpcHandler('track:setVolume', async (_, { trackId, volume }: { trackId: string; volume: number }) => {
+  ipcMain.handle('track:setVolume', toolBackedIpcHandler('track:setVolume', async (_, { trackId, volume, undoStep }: { trackId: string; volume: number; undoStep?: string }) => {
     try {
       // J17 (S-871): on a core project the fader is dsl_track_volume's core body (one mix.setLevel; no DB)
-      if (isCoreProjectOpen()) return await coreIpcTrackSlider('vol', trackId, volume, userExecuteOptions());
+      if (isCoreProjectOpen()) return await coreIpcTrackSlider('vol', trackId, volume, userExecuteOptions(), undoStep);
       console.log(`[IPC] track:setVolume called - trackId: "${trackId}", volume: ${volume}`);
 
       const resolvedEngineId = await resolveTrackIdToEngineId(trackId);
@@ -164,10 +164,10 @@ export function registerTrackHandlers(): void {
    * @param trackId - Track identifier
    * @param pan - Pan from -1 (left) to 1 (right), 0 = center
    */
-  ipcMain.handle('track:setPan', toolBackedIpcHandler('track:setPan', async (_, { trackId, pan }: { trackId: string; pan: number }) => {
+  ipcMain.handle('track:setPan', toolBackedIpcHandler('track:setPan', async (_, { trackId, pan, undoStep }: { trackId: string; pan: number; undoStep?: string }) => {
     try {
       // J17 (S-871): on a core project the pan knob is dsl_track_pan's core body (one mix.setPan; no DB)
-      if (isCoreProjectOpen()) return await coreIpcTrackSlider('pan', trackId, pan, userExecuteOptions());
+      if (isCoreProjectOpen()) return await coreIpcTrackSlider('pan', trackId, pan, userExecuteOptions(), undoStep);
       console.log(`[IPC] track:setPan called - trackId: ${trackId}, pan: ${pan}`);
 
       const resolvedEngineId = await resolveTrackIdToEngineId(trackId);

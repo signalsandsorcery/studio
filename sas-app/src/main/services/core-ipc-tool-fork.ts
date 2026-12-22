@@ -15,6 +15,7 @@
 import { ToolRegistry } from './tool-registry';
 import { coalesceFaderTick } from './core-fader-coalescer';
 import { coreGestureGroup } from './core-host-methods';
+import { pageUndoStep } from './core-write-context';
 import { getCurrentExecuteContext } from './execute-context';
 import { getCurrentCoreProject } from './core-project-state';
 import type { Provenance } from '../../shared/types/domain-events';
@@ -53,20 +54,22 @@ export async function coreIpcTrackSlider(
   kind: 'vol' | 'pan',
   trackId: string,
   value: number,
-  options: CoreIpcExecuteOptions
+  options: CoreIpcExecuteOptions,
+  undoStep?: unknown
 ): Promise<CoreIpcToolReply> {
+  const named = pageUndoStep(undoStep);
   const project = getCurrentCoreProject()?.id;
   const context = getCurrentExecuteContext()?.intentId ?? 'page';
-  const send = async (latest: unknown[], drag: number): Promise<CoreIpcToolReply> => {
+  const send = async (latest: unknown[], drag: number, step?: string): Promise<CoreIpcToolReply> => {
     if (getCurrentCoreProject()?.id !== project) {
       return { success: false, error: 'The project changed before this was sent; nothing was written' };
     }
     const [v, opts] = latest as [number, CoreIpcExecuteOptions];
-    const group = coreGestureGroup(kind, trackId, drag);
+    const group = step ?? coreGestureGroup(kind, trackId, drag);
     const [tool, params] = kind === 'vol' ? ['dsl_track_volume', { trackId, volume: v }] as const : ['dsl_track_pan', { trackId, pan: v }] as const;
     return coreIpcViaTool(tool, params, { ...opts, ...(group !== undefined ? { coreGroup: group } : {}) });
   };
-  return (await coalesceFaderTick(`page\u0000${kind}\u0000${trackId}`, context, [value, options], send)) as CoreIpcToolReply;
+  return (await coalesceFaderTick(`page\u0000${kind}\u0000${trackId}`, context, [value, options], send, named)) as CoreIpcToolReply;
 }
 
 /** A deck's output on a core project: the one output pair (audio_set_output_device's core body); Deck B is retired. */

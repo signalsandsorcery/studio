@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures/electron-fixture';
+import { expect, restartApp, test } from './fixtures/electron-fixture';
 import type { Page } from '@playwright/test';
 import { exerciseMetronome, type MetronomeHost } from '../flows/metronome';
 
@@ -59,5 +59,32 @@ test.describe('the metronome on Desktop', () => {
     )).toMatchObject({ kind: 'core', projectId: created.projectId });
 
     await exerciseMetronome(page, host(page));
+  });
+
+  test('the switch is kept when the app is quit and started again, on and off', async ({ page, electronApp }) => {
+    // Two restarts of the whole app, each with its own engine.
+    const created = await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject());
+    expect(created.success).toBe(true);
+    test.skip(!(await host(page).supported()), 'this engine has no click to keep');
+    expect(await host(page).set(true), 'switched on').toMatchObject({ ok: true });
+
+    let app = electronApp;
+    for (const kept of [true, false]) {
+      const next = await restartApp(app);
+      app = next.newApp;
+      try {
+        await apiReady(next.newPage);
+        const again = host(next.newPage);
+        await expect.poll(() => again.supported(), 'the new engine is up').toBe(true);
+        // `metronome_get` answers with the engine's own state, and the engine is a new process: off unless it was told.
+        expect(await again.enabled(), `the engine is ${kept ? 'on' : 'off'} after a restart`).toBe(kept);
+        await expect(again.toggle(), 'the button agrees').toHaveAttribute('aria-pressed', String(kept));
+        if (kept) expect(await again.set(false), 'switched off').toMatchObject({ ok: true });
+      } catch (error) {
+        await app.close();
+        throw error;
+      }
+    }
+    await app.close();
   });
 });

@@ -1171,10 +1171,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setSolo: (params: { trackId: string; solo: boolean; deckContext?: 'loop-a' | 'loop-b' }) =>
       ipcRenderer.invoke('track:setSolo', params) as Promise<{ success: boolean; error?: string; blocked?: boolean; reason?: string }>,
     /** Set track volume (0-1 range, converted to dB in engine) */
-    setVolume: (params: { trackId: string; volume: number }) =>
+    setVolume: (params: { trackId: string; volume: number; undoStep?: string }) =>
       ipcRenderer.invoke('track:setVolume', params) as Promise<{ success: boolean; error?: string }>,
     /** Set track pan (-1 = left, 0 = center, 1 = right) */
-    setPan: (params: { trackId: string; pan: number }) =>
+    setPan: (params: { trackId: string; pan: number; undoStep?: string }) =>
       ipcRenderer.invoke('track:setPan', params) as Promise<{ success: boolean; error?: string }>,
   },
 
@@ -1999,8 +1999,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
         error?: string;
       }>,
 
-    setLevel: (sceneId: string, levelDb: number) =>
-      ipcRenderer.invoke('scene:setLevel', sceneId, levelDb) as Promise<{
+    setLevel: (sceneId: string, levelDb: number, undoStep?: string) =>
+      ipcRenderer.invoke('scene:setLevel', sceneId, levelDb, ...stepArg(undoStep)) as Promise<{
         success: boolean;
         levelDb?: number;
         error?: string;
@@ -2147,8 +2147,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Plugin Host Bridge — IPC proxy for PluginHost calls from renderer
   pluginHost: {
     /** Invoke a PluginHost method and return the result */
-    invoke: (pluginId: string, method: string, args: unknown[], activeSceneId?: string | null) =>
-      ipcRenderer.invoke('pluginHost:invoke', pluginId, method, args, activeSceneId),
+    invoke: (pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: string) =>
+      ipcRenderer.invoke('pluginHost:invoke', pluginId, method, args, activeSceneId, ...stepArg(undoStep)),
     /** Subscribe to plugin host events (trackStateChange, etc.) */
     subscribe: (pluginId: string, eventName: string, callback: (...args: unknown[]) => void) => {
       const channel = `pluginHost:event:${pluginId}:${eventName}`;
@@ -2757,8 +2757,8 @@ export interface ElectronAPI {
   trackControl: {
     setMute: (params: { trackId: string; muted: boolean; deckContext?: 'loop-a' | 'loop-b' }) => Promise<{ success: boolean; error?: string; blocked?: boolean; reason?: string }>;
     setSolo: (params: { trackId: string; solo: boolean; deckContext?: 'loop-a' | 'loop-b' }) => Promise<{ success: boolean; error?: string; blocked?: boolean; reason?: string }>;
-    setVolume: (params: { trackId: string; volume: number }) => Promise<{ success: boolean; error?: string }>;
-    setPan: (params: { trackId: string; pan: number }) => Promise<{ success: boolean; error?: string }>;
+    setVolume: (params: { trackId: string; volume: number; undoStep?: string }) => Promise<{ success: boolean; error?: string }>;
+    setPan: (params: { trackId: string; pan: number; undoStep?: string }) => Promise<{ success: boolean; error?: string }>;
   };
   audioDevice: {
     list: () => Promise<{
@@ -3258,7 +3258,7 @@ export interface ElectronAPI {
       gains?: Record<string, SceneGain>;
       error?: string;
     }>;
-    setLevel: (sceneId: string, levelDb: number) => Promise<{ success: boolean; levelDb?: number; error?: string }>;
+    setLevel: (sceneId: string, levelDb: number, undoStep?: string) => Promise<{ success: boolean; levelDb?: number; error?: string }>;
     acquireLevelStream: () => Promise<{ success: boolean }>;
     releaseLevelStream: () => Promise<{ success: boolean }>;
     onLevels: (
@@ -3334,7 +3334,7 @@ export interface ElectronAPI {
 
   // Plugin Host Bridge — IPC proxy for PluginHost methods from renderer
   pluginHost: {
-    invoke: (pluginId: string, method: string, args: unknown[], activeSceneId?: string | null) => Promise<unknown>;
+    invoke: (pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: string) => Promise<unknown>;
     subscribe: (pluginId: string, eventName: string, callback: (...args: unknown[]) => void) => () => void;
   };
 

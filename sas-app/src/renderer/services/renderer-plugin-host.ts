@@ -9,6 +9,7 @@
  */
 
 import { asReadMidiResult } from './read-midi-result';
+import { hostSliderStep } from './slider-press';
 import type {
   PluginHost,
   CreateTrackOptions,
@@ -270,7 +271,8 @@ export class RendererPluginHost implements PluginHost {
   private async invoke<T = unknown>(method: string, ...args: unknown[]): Promise<T> {
     let result: unknown;
     try {
-      result = await window.electronAPI.pluginHost.invoke(this.pluginId, method, args, this._activeSceneId);
+      const step = hostSliderStep(this.pluginId, method, args);
+      result = await window.electronAPI.pluginHost.invoke(this.pluginId, method, args, this._activeSceneId, ...(step === undefined ? [] : [step]));
     } catch (error: unknown) {
       this.handlePlatformError(error);
       throw error;

@@ -54,17 +54,20 @@ import { _setCoreHostingEngineForTests } from '../services/core-plugin-hosting';
 import { _resetFaderCoalescerForTests, FADER_GESTURE_IDLE_MS } from '../services/core-fader-coalescer';
 import { installFakeCore, uninstallFakeCore } from '../services/__tests__/fixtures/core-s4-fake-core';
 import { FakeHostingCore } from '../services/__tests__/fixtures/core-hosting-fake';
+import { newPageUndoStep } from '../../shared/utils/page-undo-step';
 import { IDS } from '../services/__tests__/fixtures/core-s3-transcripts';
 import type { ToolDefinition } from '../../shared/types/tool-registry.types';
 
 let fake: FakeHostingCore;
 let clock = 0;
+/** The step the page named for the press in progress, sent with every value (undefined: no pointer, as the keyboard). */
+let press: string | undefined;
 const host = async (method: string, ...args: unknown[]): Promise<void> => {
-  const r = await ipcHandlers['pluginHost:invoke']!({ sender: { id: 1 } }, 'sas-bass', method, args, IDS.verse);
+  const r = await ipcHandlers['pluginHost:invoke']!({ sender: { id: 1 } }, 'sas-bass', method, args, IDS.verse, ...(press === undefined ? [] : [press]));
   expect(r).toBeFalsy(); // a void method: an error would come back as an envelope
 };
 const ipc = async (channel: string, params: Record<string, unknown>): Promise<void> => {
-  expect(await ipcHandlers[channel]!({ sender: { id: 1 } }, params)).toMatchObject({ success: true });
+  expect(await ipcHandlers[channel]!({ sender: { id: 1 } }, press === undefined ? params : { ...params, undoStep: press })).toMatchObject({ success: true });
 };
 /** The ticks of one drag, 200 ms apart (the coalescer's clock and the core's move together). */
 async function drag(values: number[], send: (v: number) => Promise<void>): Promise<void> {
@@ -91,6 +94,7 @@ beforeEach(() => {
   (mockHost.getActiveSceneId as MockFn).mockReturnValue(IDS.verse);
   IntentLog.resetForTests();
   clock = 1_000_000;
+  press = undefined;
   _resetFaderCoalescerForTests(() => clock);
   const registry = ToolRegistry.getInstance();
   registry.clear();
@@ -122,7 +126,51 @@ const SLIDERS: Array<[string, number[], (v: number) => Promise<void>]> = [
   ['the track pan channel', [0.2, 0.3, 0.4], (v) => ipc('track:setPan', { trackId: IDS.bass, pan: v })],
 ];
 
-describe('one drag is one Undo step', () => {
+describe('one press of a slider, to its release, is one Undo step', () => {
+  it.each(SLIDERS)('%s: a press that rests ten seconds is one step, and the next press straight after it is a second one', async (_name, values, send) => {
+    const start = await steps();
+    press = newPageUndoStep();
+    for (const v of values) {
+      await drag([v], send);
+      clock += 10_000;
+      fake.now += 10_000;
+    }
+    expect(await steps()).toBe(start + 1);
+    press = newPageUndoStep();
+    await drag(values.map((v) => v / 2), send);
+    expect(await steps()).toBe(start + 2);
+  });
+
+  it('two presses straight after each other stay two steps, also while the first is still being sent', async () => {
+    const start = await steps();
+    const sent: Array<Promise<void>> = [];
+    for (const v of [-1, -2]) {
+      press = newPageUndoStep();
+      sent.push(host('setPanelBusVolume', IDS.verse, v));
+    }
+    await Promise.all(sent);
+    expect(await steps()).toBe(start + 2);
+  });
+
+  it('quick changes without a press after one are not part of it', async () => {
+    const start = await steps();
+    press = newPageUndoStep();
+    await drag([-1, -2], (v) => host('setPanelBusVolume', IDS.verse, v));
+    press = undefined;
+    await drag([-3, -4], (v) => host('setPanelBusVolume', IDS.verse, v));
+    expect(await steps()).toBe(start + 2);
+  });
+
+  it('a step the page may not name is refused and nothing is written', async () => {
+    const start = await steps();
+    press = 'plan:run-1';
+    await expect(host('setPanelBusVolume', IDS.verse, -1)).rejects.toThrow('nothing was written');
+    expect(await ipcHandlers['track:setVolume']!({ sender: { id: 1 } }, { trackId: IDS.bass, volume: 0.2, undoStep: press })).toMatchObject({ success: false });
+    expect(await steps()).toBe(start);
+  });
+});
+
+describe('one drag without a named press is one Undo step', () => {
   it.each(SLIDERS)('%s: a drag is one step, and a second drag after a pause is a second one', async (_name, values, send) => {
     const start = await steps();
     await drag(values, send);
