@@ -31,7 +31,7 @@ describe('#608: a stock folder pack installs on core', () => {
   });
 
   it('the user-pack writers stay refused, saying what to do instead', () => {
-    for (const ch of ['user-samples:commit', 'sample-library:import-directory', 'sample-pack:start-download']) {
+    for (const ch of ['sample-library:sync', 'sample-library:import-directory', 'sample-pack:start-download']) {
       const r = coreIpcRefusal(ch);
       expect(r).toMatchObject({ errorCode: 'library_import_not_on_new_engine' });
       expect(r?.message).toMatch(/isn't available yet; add the file to a track directly \(drag it onto a track, or use the import button\)/);

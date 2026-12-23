@@ -188,7 +188,7 @@ describe('the ledger', () => {
     expect(classifyHostMethodForCore('importSamples')).toEqual({ core: 'route' });
     // #608: the stock folder packs install on core; the user-pack import wizard stays held
     expect(classifyHostMethodForCore('startSamplePackDownload')).toEqual({ core: 'as-is', why: 'machine' });
-    expect(classifyHostMethodForCore('openSampleImportWizard')).toEqual(expect.objectContaining({ core: 'unsupported', family: 'samples', deferred: 'core-gap' }));
+    expect(classifyHostMethodForCore('openSampleImportWizard')).toEqual({ core: 'as-is', why: 'ui' });
     for (const m of ['setAudioOffsetSamples', 'setCuePoints', 'setTrimWindow', 'replaceTrackAudio']) expect(classifyHostMethodForCore(m).core).toBe('route');
   });
 });
