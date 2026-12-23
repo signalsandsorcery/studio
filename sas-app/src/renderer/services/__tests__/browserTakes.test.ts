@@ -27,6 +27,20 @@ describe('takes cut from one recording', () => {
     expect([...takes[0].samples, ...takes[1].samples]).toEqual(Array.from({ length: 2548 }, (_, i) => i));
   });
 
+  it('begins the first take where the loop began: silence until the microphone opened, and nothing from before', () => {
+    const from = (start: number | null, first: number): Take => {
+      const out: Take[] = [];
+      const takes = new BrowserTakes(RATE, (take) => out.push(take), () => start);
+      takes.add(block(first, 4));
+      takes.add(block(first + 4, 4));
+      takes.end();
+      return out[0];
+    };
+    expect([...from(1000, 1003).samples]).toEqual([0, 0, 0, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect([...from(1006, 1000).samples]).toEqual([6, 7]);
+    expect([...from(null, 1003).samples]).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
   it('names every frame right, although a time in nanoseconds is seldom a whole number', () => {
     const wrong = Array.from({ length: 2000 }, (_, i) => i + 1).filter((length) =>
       record((t) => { t.add(block(1000, 2048)); t.cutAt(ns(1000 + length)); })[0]?.end !== length);

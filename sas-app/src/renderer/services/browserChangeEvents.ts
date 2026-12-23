@@ -133,10 +133,13 @@ export class BrowserChangeEvents {
   }
 
   /** A finished take, to the panel that records. */
-  takeFinished(pluginId: string, event: object): void {
-    for (const entry of [...(this.host.get(`${pluginId}:recordingChunkFinalized`) ?? [])]) {
-      deliver('recorded take', () => entry.callback(event));
-    }
+  takeFinished(pluginId: string, event: object): void { this.recording(pluginId, 'recordingChunkFinalized', event); }
+
+  /** Its recording ended by itself. */
+  recordingEnded(pluginId: string, event: object): void { this.recording(pluginId, 'recordingEnded', event); }
+
+  private recording(pluginId: string, name: string, event: object): void {
+    for (const entry of [...(this.host.get(`${pluginId}:${name}`) ?? [])]) deliver(name, () => entry.callback(event));
   }
 
   /** The song's words changed: the Lyrics tab reads them again, and every panel that asked gets the document. */

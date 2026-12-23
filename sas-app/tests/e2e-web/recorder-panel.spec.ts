@@ -26,6 +26,7 @@ async function simulateMicrophone(page: Page): Promise<void> {
         const out = ctx.createMediaStreamDestination();
         tone.connect(level).connect(out);
         tone.start();
+        Object.assign(window, { unplug: () => { const [track] = out.stream.getAudioTracks(); track.stop(); track.dispatchEvent(new Event('ended')); } });
         return out.stream;
       },
     });
@@ -189,4 +190,34 @@ test('recorder panel: takes whose scene was left while recording come back in th
   await next.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
   await next.waitForTimeout(1000);
   expect(await takes(first)).toBe(left);
+});
+
+test('recorder panel: a microphone that is pulled out ends the recording, and its take is there once @web', async ({ page }) => {
+  test.setTimeout(60_000);
+  await simulateMicrophone(page);
+  await bootstrapWorkstation(page);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'Manage Plugins' } })));
+  await page.locator('label').filter({ has: page.getByTestId(`plugin-toggle-${RECORDER}`) }).click();
+  await page.getByTestId('settings-done').click();
+  let section = await openRecorder(page);
+  await section.getByTestId('recorder-open-audio-settings').click();
+  await page.getByTestId('web-microphone-select').selectOption('desk');
+  await page.getByTestId('settings-done').click();
+  section = await openRecorder(page);
+  const unplug = () => page.evaluate(() => (window as unknown as { unplug: () => void }).unplug());
+  await section.getByTestId('recorder-record-button').click();
+  await expect(section.getByTestId('recorder-stop-button')).toBeVisible();
+  await page.waitForTimeout(1500);
+  await unplug();
+  await expect(page.getByText('Recording stopped')).toBeVisible();
+  await expect(section.getByTestId('recorder-record-button')).toBeVisible();
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(1);
+  await expect(section.getByTestId('recorder-error')).toHaveCount(0);
+  // The next recording works, and nothing is added a second time.
+  await section.getByTestId('recorder-record-button').click();
+  await page.waitForTimeout(1500);
+  await section.getByTestId('recorder-stop-button').click();
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
+  await page.waitForTimeout(500);
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
 });

@@ -10,6 +10,15 @@ export interface LoopWrap {
   at: number;
 }
 
+/** When the pass that sounds at `now` began, or when the first one will. */
+export function passStart(stretches: readonly TempoStretch[], loopBeats: number, now: number): number | null {
+  const held = [...stretches].reverse().find(({ from }) => from <= now) ?? stretches[0];
+  const perSecond = (held?.bpm ?? 0) / 60;
+  if (!(perSecond > 0) || !(loopBeats > 0)) return null;
+  const pass = Math.max(0, Math.floor((held.beat + (now - held.at) * perSecond) / loopBeats));
+  return held.at + (pass * loopBeats - held.beat) / perSecond;
+}
+
 /** Every wrap after `since`, up to and with `now`. The times come from the tempo, never from when this is asked. */
 export function wrapsBetween(stretches: readonly TempoStretch[], loopBeats: number, since: number, now: number): LoopWrap[] {
   const wraps: LoopWrap[] = [];

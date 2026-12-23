@@ -4,7 +4,7 @@
  * The microphone is open only while somebody looks at its level or a recording runs, never because the page loaded.
  * It is taken as it is: the browser's echo, noise and level processing are off, as they would change the sound.
  */
-import { PluginError, type AudioInputDevice, type RecordingChunkFinalizedEvent } from '../../shared/types/plugin-sdk.types';
+import { PluginError, type AudioInputDevice, type RecordingChunkFinalizedEvent, type RecordingEndedEvent } from '../../shared/types/plugin-sdk.types';
 import { BrowserTakes, takeWav, type MicrophoneBlock, type Take } from './browserTakes';
 
 const INPUT_KEY = 'sas-web-audio-input';
@@ -19,6 +19,8 @@ export interface RecorderHost {
   context(): AudioContext | null;
   /** Keeps a finished file and answers the name a clip can be made from. */
   save(wav: Uint8Array<ArrayBuffer>): Promise<string>;
+  /** The context time at which the loop that plays began, or null. */
+  loopStartedAt?(): number | null;
   /** Why no recording can start now, or null. */
   refusal(): string | null;
 }
@@ -38,7 +40,12 @@ interface Session {
   kept: RecordingChunkFinalizedEvent[];
   frames: number;
   failure: unknown;
+  finishing: Promise<void> | null;
+  stopped: boolean;
 }
+
+interface Stopped { finalChunkPath: string; durationMs: number }
+type Interrupted = (pluginId: string, event: RecordingEndedEvent, failure: unknown) => void;
 
 /** The browser asks before it closes or reloads the page: what is being recorded is nowhere else yet. */
 export const askBeforeLeaving = (event: BeforeUnloadEvent): void => {
@@ -47,6 +54,8 @@ export const askBeforeLeaving = (event: BeforeUnloadEvent): void => {
 };
 
 const denied = (message: string): PluginError => new PluginError('AUDIO_CAPTURE_DENIED', message);
+
+const unplugged = (): PluginError => denied('The microphone was disconnected. Connect it again, or choose another one.');
 
 function openFailure(error: unknown): PluginError {
   const name = error instanceof DOMException ? error.name : '';
@@ -62,6 +71,8 @@ export class BrowserRecorder {
   private microphone: Microphone | null = null;
   private session: Session | null = null;
   private starting = false;
+  /** The answer for a panel that stops a recording which has just ended by itself. */
+  private over: Stopped | null = null;
   /** Of the last microphone that was open: a panel asks after the take, when it is closed again. */
   private inputLatency = 0;
   private peak = 0;
@@ -69,6 +80,7 @@ export class BrowserRecorder {
   private lastAsked = 0;
   private lease: ReturnType<typeof setInterval> | null = null;
   private readonly changed = new Set<(deviceId: string) => void>();
+  private readonly interrupted = new Set<Interrupted>();
   private readonly began = new Set<() => void>();
   private readonly ended = new Set<(takes: readonly RecordingChunkFinalizedEvent[]) => void>();
   private readonly finished = new Set<(pluginId: string, event: RecordingChunkFinalizedEvent) => void>();
@@ -81,6 +93,12 @@ export class BrowserRecorder {
   onTakeFinished(listener: (pluginId: string, event: RecordingChunkFinalizedEvent) => void): () => void {
     this.finished.add(listener);
     return () => { this.finished.delete(listener); };
+  }
+
+  /** A recording ended by itself, after its takes were told. */
+  onInterrupted(listener: Interrupted): () => void {
+    this.interrupted.add(listener);
+    return () => { this.interrupted.delete(listener); };
   }
 
   /** A recording has begun. */
@@ -175,11 +193,17 @@ export class BrowserRecorder {
       // The meter may be opening its own microphone at this moment.
       await this.opening?.catch(() => undefined);
       if (this.microphone && this.microphone.deviceId !== chosen) await this.close();
-      const { tap } = await this.open(chosen);
+      const mic = await this.open(chosen);
+      if (this.microphone !== mic) throw unplugged();
+      const { tap } = mic;
+      this.over = null;
       const rate = tap.context.sampleRate;
       const session: Session = {
-        pluginId, rate, saving: Promise.resolve(), kept: [], frames: 0, failure: null,
-        takes: new BrowserTakes(rate, (take) => this.keep(session, take)),
+        pluginId, rate, saving: Promise.resolve(), kept: [], frames: 0, failure: null, finishing: null, stopped: false,
+        takes: new BrowserTakes(rate, (take) => this.keep(session, take), () => {
+          const at = this.host.loopStartedAt?.() ?? null;
+          return at === null ? null : Math.round(at * rate);
+        }),
       };
       this.session = session;
       for (const listener of [...this.began]) listener();
@@ -195,22 +219,44 @@ export class BrowserRecorder {
     this.session?.takes.cutAt(typeof ns === 'number' && ns >= 0 ? ns : now);
   }
 
-  async stop(): Promise<{ finalChunkPath: string; durationMs: number }> {
-    const { session } = this;
-    if (!session) throw new PluginError('VALIDATION_ERROR', 'No recording is running.');
-    await this.drain();
-    // Another Stop finished this recording while the last sound was on its way.
-    if (this.session !== session) throw new PluginError('VALIDATION_ERROR', 'No recording is running.');
-    this.session = null;
-    session.takes.end();
-    await session.saving;
-    // A new recording may have started while the last take was saved.
-    if (!this.session) window.removeEventListener('beforeunload', askBeforeLeaving);
-    for (const listener of [...this.ended]) listener(session.kept);
+  async stop(): Promise<Stopped> {
+    const { session, over } = this;
+    this.over = null;
+    // It ended by itself a moment ago, and the panel closes it now.
+    if (!session && over) return over;
+    if (!session || session.stopped) throw new PluginError('VALIDATION_ERROR', 'No recording is running.');
+    session.stopped = true;
+    await this.finish(session);
     if (session.failure) throw session.failure;
-    const last = session.kept.at(-1);
-    if (!last) throw denied('The microphone gave no sound.');
-    return { finalChunkPath: last.filePath, durationMs: Math.round((session.frames / session.rate) * 1000) };
+    if (session.kept.length === 0) throw denied('The microphone gave no sound.');
+    return this.answer(session);
+  }
+
+  private answer({ kept, frames, rate }: Session): Stopped {
+    return { finalChunkPath: kept.at(-1)?.filePath ?? '', durationMs: Math.round((frames / rate) * 1000) };
+  }
+
+  /** Once for each recording, whoever ends it. */
+  private finish(session: Session): Promise<void> {
+    session.finishing ??= (async () => {
+      await this.drain();
+      this.session = null;
+      session.takes.end();
+      await session.saving;
+      // A new recording may have started while the last take was saved.
+      if (!this.session) window.removeEventListener('beforeunload', askBeforeLeaving);
+      for (const listener of [...this.ended]) listener(session.kept);
+    })();
+    return session.finishing;
+  }
+
+  /** The recording cannot go on. What was heard until now is kept, as with Stop. */
+  private async interrupt(session: Session, reason: string): Promise<void> {
+    if (session.finishing) return;
+    await this.finish(session);
+    if (!session.stopped && !this.session && !this.starting) this.over = this.answer(session);
+    const event = { reason, empty: session.kept.length === 0 };
+    for (const listener of [...this.interrupted]) listener(session.pluginId, event, session.failure);
   }
 
   /** The microphone's last block, then a new tap for whoever still looks at the level. */
@@ -240,7 +286,10 @@ export class BrowserRecorder {
       };
       session.kept.push(event);
       for (const listener of [...this.finished]) listener(session.pluginId, event);
-    }).catch((error: unknown) => { session.failure ??= error; });
+    }).catch((error: unknown) => {
+      session.failure ??= error;
+      void this.interrupt(session, 'noSpace');
+    });
   }
 
   private open(deviceId: string): Promise<Microphone> {
@@ -269,6 +318,8 @@ export class BrowserRecorder {
       throw openFailure(error);
     }
     const [track] = stream.getAudioTracks();
+    // It went while it was opened: its 'ended' has come and gone.
+    if (track.readyState === 'ended') throw unplugged();
     const source = ctx.createMediaStreamSource(stream);
     const tap = new AudioWorkletNode(ctx, 'microphone-tap', {
       numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit',
@@ -285,7 +336,8 @@ export class BrowserRecorder {
     tap.connect(ctx.destination);
     track.addEventListener('ended', () => {
       if (this.microphone !== mic) return;
-      void this.close();
+      if (this.session) void this.interrupt(this.session, 'deviceLost');
+      else void this.close();
       this.tellChanged();
     });
     this.microphone = mic;
