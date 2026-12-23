@@ -120,6 +120,28 @@ const recording_start: Handler = async (params) => {
   }
 };
 
+/** How long a stop waits for the engine to have written the take, and how often it asks. */
+const TAKE_WRITTEN_MS = 5_000;
+const ASK_AGAIN_MS = 100;
+
+/** The stopped take as the store has it, once it is written; `written: false`: not within the time. Null: the store does not know it. */
+async function takeOnceWritten(sid: string): Promise<{ written: boolean; chunks: number; durationMs: number | null; projectId: unknown } | null> {
+  const engine = await getSharedEngine();
+  for (const until = Date.now() + TAKE_WRITTEN_MS; ; await new Promise((next) => setTimeout(next, ASK_AGAIN_MS))) {
+    const r = await engine.recStoreCall<Record<string, unknown>>('recStore.readSession', { sid });
+    if (!r.ok || typeof r.data?.state !== 'string') return null;
+    const { state, lastChunkIndex, projectId } = r.data;
+    const frames = (r.data.timing as { frames?: unknown } | null | undefined)?.frames, rate = (r.data.snapshot as { rate?: unknown } | undefined)?.rate;
+    const written = state === 'stopped';
+    if (written || Date.now() >= until) {
+      return {
+        written, projectId, chunks: typeof lastChunkIndex === 'number' ? lastChunkIndex : 0,
+        durationMs: typeof frames === 'number' && typeof rate === 'number' && rate > 0 ? Math.round((frames / rate) * 1000) : null,
+      };
+    }
+  }
+}
+
 const recording_stop: Handler = async () => {
   const action = 'recording_stop';
   const sid = liveStoreSession();
@@ -128,14 +150,19 @@ const recording_stop: Handler = async () => {
   const raw = r.sessionId ?? sid;
   const sessionId = typeof raw === 'string' && SID.test(raw) ? raw : null;
   const { chunkIndex, durationMs } = r.data;
-  const chunks = Number.isSafeInteger(chunkIndex) && chunkIndex >= 0 ? chunkIndex : null;
-  const ms = Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null;
+  // Only a tool waits here: its next call reads or attaches the take. The page's Stop is answered at once.
+  const take = sessionId ? await takeOnceWritten(sessionId) : null;
+  const chunks = take?.written ? take.chunks : Number.isSafeInteger(chunkIndex) && chunkIndex >= 0 ? chunkIndex : null;
+  // The engine's reply is the length of the last chunk; the store has the whole take's.
+  const ms = take?.durationMs ?? (Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null);
   const count = chunks === null ? 'Chunk count unknown' : chunks === 0 ? 'No chunks reported' : `Reported chunks: ${chunks}`;
   const result: OperationResult = {
     success: true,
     action,
-    message: `Recording stopped${ms === null ? '' : ' (' + ms + ' ms)'}. ${count}. Review the recording store for available audio.`,
-    changes: { sessionId, chunks, durationMs: ms },
+    message: `Recording stopped${ms === null ? '' : ' (' + ms + ' ms)'}. ${count}. ${take && !take.written
+      ? `The take is still being written after ${TAKE_WRITTEN_MS / 1000} seconds: ask recording_sessions with sessionId ${sessionId} until its state is "stopped", then attach it.`
+      : 'Review the recording store for available audio.'}`,
+    changes: { sessionId, chunks, durationMs: ms, ...(take ? { finished: take.written } : {}) },
     nextSteps: [{
       description: 'Review recording sessions and available chunks',
       cli: sessionId ? `sas run recording_sessions -p sessionId=${sessionId}` : 'sas run recording_sessions',
@@ -143,8 +170,9 @@ const recording_stop: Handler = async () => {
       priority: 'primary',
     }],
   };
-  if (sessionId && (!sid || sid === sessionId) && chunks !== null && chunks > 0 &&
-      r.confirmedChunk?.index === chunks && r.confirmedChunk.projectId === getCurrentCoreProject()?.id) {
+  const open = getCurrentCoreProject()?.id;
+  if (sessionId && (!sid || sid === sessionId) && chunks !== null && chunks > 0 && open !== undefined &&
+      (take?.written ? take.projectId === open : r.confirmedChunk?.index === chunks && r.confirmedChunk.projectId === open)) {
     result.nextSteps?.push({
       description: 'Choose a track for the confirmed final chunk after reviewing the take',
       cli: `sas run recording_attach -p sessionId=${sessionId} -p chunkIndex=${chunks} -p trackId=<track id>`,

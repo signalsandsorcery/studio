@@ -132,8 +132,32 @@ describe('the handlers', () => {
     if (mode === 'unknown' || mode === 'invalid ID') expect(r.nextSteps?.[0]?.cli).toBe('sas run recording_sessions');
     expect(r.message).toContain('1.25 ms');
     expect(mockStore.attach).toHaveLength(0);
-    expect(mockEngine.sent).toHaveLength(0);
+    expect(mockEngine.sent.filter(({ method }) => method !== 'recStore.readSession')).toHaveLength(0);
   });
+
+  const taken = (state: string, more: object = {}) => ({ ok: true as const, data: { state, projectId: coreState().id, lastChunkIndex: null, timing: { frames: null }, snapshot: { rate: 48_000 }, ...more } });
+
+  it('recording_stop answers when the take is written, with all of it', async () => {
+    setCurrentCoreProject(coreState());
+    mockStop = { sessionId: SID, count: 0, durationMs: 0 };
+    const began = Date.now();
+    mockEngine.answer = () => (Date.now() - began < 1000 ? taken('stopping') : taken('stopped', { lastChunkIndex: 3, timing: { frames: 144_000 } }));
+    const r = await H.recording_stop!({});
+    expect(Date.now() - began).toBeGreaterThanOrEqual(1000);
+    expect(Date.now() - began).toBeLessThan(2000);
+    expect(r).toMatchObject({ success: true, changes: { sessionId: SID, chunks: 3, durationMs: 3000, finished: true } });
+    expect(r.nextSteps?.[1]?.mcp).toEqual({ tool: 'recording_attach', args: { sessionId: SID, chunkIndex: 3 } });
+  });
+
+  it('recording_stop says so when the take is not written in time, and how to ask again', async () => {
+    setCurrentCoreProject(coreState());
+    mockStop = { sessionId: SID, count: 1, durationMs: 500 };
+    mockEngine.answer = () => taken('stopping');
+    const r = await H.recording_stop!({});
+    expect(r).toMatchObject({ success: true, changes: { sessionId: SID, finished: false } });
+    expect(r.message).toContain(`still being written after 5 seconds: ask recording_sessions with sessionId ${SID}`);
+    expect(r.nextSteps?.map(s => s.mcp?.tool)).toEqual(['recording_sessions']);
+  }, 10_000);
 
   it('recording_attach checks its params, then attaches the chunk', async () => {
     expect(await H.recording_attach!({ sessionId: 'nope', chunkIndex: 1, trackId: TRACK })).toMatchObject({ success: false, error: 'INVALID_PARAMS' });
