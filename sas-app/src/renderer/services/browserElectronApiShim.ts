@@ -1469,6 +1469,16 @@ function createBrowserElectronAPI() {
     if (!last || !('track' in last) || last.track.id !== before.track.id || !last.track.after || !sameTrackState(last.track.after, before)) return;
     last.track.after = plugins.captureTrack(before.track.pluginId, before.track.id, before.track.sceneId);
   };
+  /**
+   * A panel saves the place of a fade's fader after the curves, with the same page step: what the step holds of that track
+   * gets it too, or Redo would bring back the curve and not the fader.
+   */
+  const joinPanelData = (pluginId: string, key: unknown, step: unknown): void => {
+    const last = undoStack.at(-1);
+    if (!last || !('tracks' in last) || !isPageUndoStep(step) || last.step !== step || last.projectId !== currentId()) return;
+    const held = last.tracks.find((one) => one.pluginId === pluginId && typeof key === 'string' && key.startsWith(`track:${one.id}:`));
+    if (held?.after) held.after = plugins.captureTrack(pluginId, held.id, held.sceneId);
+  };
   /** Put several tracks back to one side of their steps: all of them, or none. */
   const setTracks = (steps: readonly TrackStep[], side: 'before' | 'after'): boolean => {
     const put = (step: TrackStep, to: 'before' | 'after'): boolean => plugins.setTrackState(step.pluginId, step.id, step.sceneId, step[to]);
@@ -2771,6 +2781,7 @@ function createBrowserElectronAPI() {
             }
           }
           if (handled.handled && sounding) trackSound.recordChange(sounding);
+          if (handled.handled && method === 'setSceneData') joinPanelData(pluginId, args?.[1], undoStep);
           const mixed = handled.handled && mixing ? afterTrackMix(plugins, method, mixing) : null;
           if (mixed) recordTrackMix(mixed.label, mixed.step, undoStep);
           if (handled.handled && placedFile) lostTakes.placed(placedFile);

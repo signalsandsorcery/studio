@@ -243,6 +243,10 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['web-actions', 'master effects: a saved chain put back is heard at the output, and still after a reload @web', [
     'masterMonitor.applyPersisted',
   ]],
+  ['crossfade-fader', 'crossfade fader: one drag moves both parts and is one Undo step, also after a reload @web', [
+    'pluginHost:asOneUndoStep',
+  ]],
+  ['track-order', 'track-order: a row dragged to the top stays there after a reload @web', ['pluginHost:adoptSceneTracks']],
   ['web-actions', "a panel's raw sound state changes what a track plays, undoes, and is saved @web", ['pluginHost:setRawPluginState']],
   ['midi-generation', 'midi-generation: generator Create across 6 panels persists tracks & MIDI clips across reload @web', [
     'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools', 'pluginHost:postProcessMidi',
@@ -255,8 +259,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'masterMonitor.captureState',
   ],
   'the saved project, and no test opens it again': [
-    'pluginHost:adoptSceneTracks',
-    'pluginHost:asOneUndoStep', 'pluginHost:loadSynthPlugin',
+    'pluginHost:loadSynthPlugin',
     'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
     'projectBinding.saveSceneExtractionAudit',
   ],
@@ -281,7 +284,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 35;
+const UNSEEN_COUNT = 33;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {
