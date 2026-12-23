@@ -12,7 +12,7 @@ export type Studio = { electronAPI: {
   pluginHost: { invoke(plugin: string, method: string, args: unknown[], sceneId: string): Promise<unknown> };
   tools: { execute(method: string, params: Record<string, unknown>): Promise<{ error?: string; result?: Result }> };
   masterMonitor: { getLevels(): Promise<{ leftDb: number; rightDb: number; active: boolean }> };
-  undo: { undo(): Promise<{ ok: boolean; error?: string }> };
+  undo: { undo(): Promise<{ ok: boolean; label?: string; error?: string }> };
 } };
 const RATE = 48_000;
 

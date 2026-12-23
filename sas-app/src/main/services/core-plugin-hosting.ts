@@ -58,6 +58,7 @@ import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import { TICKS_PER_QUARTER, coreTracks, findCoreScene, findCoreTrack, type CoreBus, type CoreDocument, type CoreScene, type CoreSlot, type CoreTrack } from './core-document';
 import { getCurrentCoreProject, isCoreProjectClosing } from './core-project-state';
+import { nameCorePanelEdit } from './core-step-labels';
 import { AUDIO_CLASSIFYING_MESSAGE, PROJECT_CLOSING, isAudioClassifyingBusy, readOnlyRefusal, type CoreWriteFailure, type CoreWriteResult } from './core-intents';
 import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, noteCoreWrite, runInCoreWrite, submitCoreIntents } from './core-write-context';
 import { CORE_FREEZE_META_KEY, isCoreTrackFrozen, liftCoreFreezeAfterEdit, unrestorableEditRefusal } from './core-track-freeze';
@@ -687,7 +688,8 @@ async function facade(call: CoreHostingCall, method: string, params: Record<stri
   if (r.ok && !refused) noteCoreWrite();
   if (structural && !refused && (r.ok || maybeApplied(r))) {
     const caughtUp = r.ok ? await awaitCoreSeq(before + 1) : false;
-    if (!caughtUp) await resyncStore();
+    if (caughtUp) nameCorePanelEdit(before + 1, method);
+    else await resyncStore();
   }
   return r;
 }

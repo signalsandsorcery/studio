@@ -207,7 +207,7 @@ test('mixer: the faders, buttons and meters on the page act on the sound @web', 
       const { peakLeft, peakRight } = (window as unknown as Lab).__SAS_BROWSER_AUDIO__.getLevels();
       return 20 * Math.log10(Math.max(peakLeft, peakRight, 1e-6));
     }),
-    undo: () => page.evaluate(() => (window as unknown as Lab).electronAPI.undo.undo()),
+    undo: () => page.evaluate(async () => (await (window as unknown as Lab).electronAPI.undo.undo()).label),
   });
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });

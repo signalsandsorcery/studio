@@ -20,6 +20,7 @@ test.describe('The mixer in a disposable desktop profile', () => {
       undo: async () => {
         const undone = await page.evaluate(() => (window as unknown as Studio).electronAPI.undo.undo());
         expect(undone, undone.error).toMatchObject({ ok: true });
+        return undone.label;
       },
     });
   });

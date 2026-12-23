@@ -7,7 +7,8 @@ export interface MixerHost {
   compose(): Promise<{ sceneId: string }>;
   /** What the master output reads now, in dB; silence is -100 or less. */
   master(): Promise<number>;
-  undo(): Promise<unknown>;
+  /** Undo one step; answers what the step is called. */
+  undo(): Promise<string | undefined>;
 }
 
 const SILENCE = -90;
@@ -71,7 +72,7 @@ export async function exerciseMixer(page: Page, host: MixerHost): Promise<void> 
 
   await pull(page, panel.getByTestId('sdk-track-row').first().locator('[title^="Volume:"] input[type=range]'), 0.25);
   expect(alone - await heard(page, host), 'the track slider turns the sound down').toBeGreaterThan(6);
-  await host.undo();
+  expect(await host.undo()).toBe('Change track volume');
   await same('one Undo gives the track its level back', alone);
 
   await pull(page, strip.locator('input[type=range]').first(), 0.4);
@@ -79,7 +80,7 @@ export async function exerciseMixer(page: Page, host: MixerHost): Promise<void> 
   const down = (await bus(page, sceneId)).volume;
   expect(down, 'the panel fader moved').toBeLessThan(-6);
   expect(Math.abs(alone + down - turned), `the panel fader says ${down} dB, the sound went from ${alone} to ${turned} dB`).toBeLessThan(1.5);
-  await host.undo();
+  expect(await host.undo()).toBe('Change panel volume');
   await same('one Undo gives the panel its level back', alone);
 
   const scenes = page.getByTestId('accordion-header-scenes');
@@ -90,7 +91,7 @@ export async function exerciseMixer(page: Page, host: MixerHost): Promise<void> 
   const said = Number.parseFloat((await level.getByTestId('vertical-scene-nav-level-value').innerText()).replace('−', '-'));
   expect(said, 'the scene fader moved').toBeLessThan(-6);
   await same('the scene fader turns the sound down by what it says', alone + said);
-  await host.undo();
+  expect(await host.undo()).toBe('Change scene level');
   await same('one Undo gives the scene its level back', alone);
 
   await openPanel(page, 'synths'); // opening Scenes closed it
