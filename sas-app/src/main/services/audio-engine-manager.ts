@@ -99,6 +99,8 @@ export const LOOP_STALL_EXCUSE_MS = 1_000;
 export const RENDER_SILENCE_RESTART_MS = 60_000;
 /** The one health timer's cadence (S-327: the only periodic engine ping in the app). */
 export const HEALTH_CHECK_INTERVAL_MS = 10_000;
+/** Between the misses that show an engine to be hung, when a restart would cut off a recording. */
+export const HUNG_ASK_AGAIN_MS = 1_500;
 /** A ping's budget, on the shared link and on a fresh socket alike. */
 const PING_TIMEOUT_MS = 2000;
 /** S-327: a status read accepts the health timer's last ping when it is at most this old (one tick + slack). */
@@ -350,6 +352,27 @@ export class AudioEngineManager {
   /** Settles once the project of the newest restart is open again; false when it did not open. */
   projectReopened(): Promise<boolean> {
     return this.reopened;
+  }
+
+  /**
+   * Whether the engine is gone or hung, so that a restart cuts nothing off. One missed ping on a busy machine is not
+   * enough: as many in a row as the health timer wants, each newly asked, with no word from the engine meanwhile; and
+   * while something renders also its silence. An engine that is starting is not hung.
+   */
+  async noLongerAnswers(): Promise<boolean> {
+    const begun = Date.now();
+    for (let missed = 0; missed < this.profile.healthPolicy.failuresBeforeRestart; missed++) {
+      if (missed > 0) await new Promise((next) => setTimeout(next, HUNG_ASK_AGAIN_MS));
+      if (this.isStarting || this.lastStatus.status === 'starting') return false;
+      if (!this.isRunning()) return true;
+      if ((await this.pingDetailed({ sharedLink: true })).alive) return false;
+      const silentMs = msSinceEngineMessage();
+      if (silentMs !== null && silentMs < Date.now() - begun) return false;
+    }
+    if (this.isStarting) return false;
+    if (!(await import('./transition-render-lock')).isTransitionRenderInProgress()) return true;
+    const silentMs = msSinceEngineMessage();
+    return silentMs !== null && silentMs >= RENDER_SILENCE_RESTART_MS;
   }
 
   /**

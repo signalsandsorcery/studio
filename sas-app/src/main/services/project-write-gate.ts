@@ -492,9 +492,23 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'uninstallVocalModel',
 ]);
 
+/**
+ * Channels that change something, but nothing of a project: the log, the fault report, the engine process and its first
+ * plug-in scan. The gate never holds them: their buttons have to work with any project open, and while one opens (the
+ * scan runs just then, and an engine that hangs is restarted just then). Their agent tools do the same.
+ */
+export const NO_PROJECT_IPC_CHANNELS: ReadonlySet<string> = new Set([
+  'logging:enable',
+  'logging:disable',
+  'logging:clear',
+  'diagnostics:save-bundle',
+  'pluginScan:cancel',
+  'setup:restart-audio-engine',
+]);
+
 /** Whether a renderer IPC channel's handler waits out an in-flight transition. */
 export function shouldGateIpcChannel(channel: string): boolean {
-  if (TRANSITION_STARTER_CHANNELS.has(channel)) return false;
+  if (TRANSITION_STARTER_CHANNELS.has(channel) || NO_PROJECT_IPC_CHANNELS.has(channel)) return false;
   const mapped = CHANNEL_TOOL_MAP[channel];
   if (mapped) return mapped.kind === 'mutating';
   // The per-item repairs the user approves in the app (S-037) write project state too.
