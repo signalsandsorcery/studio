@@ -54,7 +54,9 @@ import { invalidateEngineSampleRateCache } from '../services/engine-sample-rate'
 import { isEngineFeatureAbsent } from '../../audio-engine/engine-feature-absent';
 import {
   forgetPickedOutputDevice,
+  notePickedOutputDeviceName,
   readPickedOutputDevice,
+  readPickedOutputDeviceName,
   savePickedOutputDevice,
 } from '../services/output-device-choice';
 
@@ -843,13 +845,16 @@ PREREQUISITES: none. Needs the new engine (the classic engine has no device list
       }
       const { devices, current } = result.data;
       const saved = await readPickedOutputDevice();
-      const savedMissing = saved !== null && !devices.some((d) => d.id === saved);
+      const savedDevice = devices.find((d) => d.id === saved);
+      const savedMissing = saved !== null && !savedDevice;
+      if (savedDevice) await notePickedOutputDeviceName(savedDevice.name);
+      const savedName = saved === null ? null : (savedDevice?.name ?? (await readPickedOutputDeviceName()));
       const playing = devices.find((d) => d.id === current);
       return {
         success: true,
         action,
-        message: `${devices.length} output device${devices.length === 1 ? '' : 's'}; playing on ${playing ? `'${playing.name}'` : 'the virtual device'}${savedMissing ? ` (the saved device '${saved}' is not connected)` : ''}`,
-        changes: { devices, current, saved, savedMissing },
+        message: `${devices.length} output device${devices.length === 1 ? '' : 's'}; playing on ${playing ? `'${playing.name}'` : 'the virtual device'}${savedMissing ? ` (the saved device '${savedName ?? saved}' is not connected)` : ''}`,
+        changes: { devices, current, saved, savedMissing, ...(savedName ? { savedName } : {}) },
       };
     } catch (err) {
       return { success: false, action, message: 'Failed to list the output devices', error: err instanceof Error ? err.message : String(err) };
@@ -900,7 +905,8 @@ PREREQUISITES: none. Needs the new engine. Refused while recording, on the virtu
       }
       if (!result.ok || !result.data?.success) {
         const reason = result.ok ? (result.data as { reason?: string } | undefined)?.reason : undefined;
-        const error = (!result.ok ? result.error : result.data?.error) ?? 'Engine refused the device switch';
+        const pickedName = reason === 'noSuchDevice' && id === (await readPickedOutputDevice()) ? await readPickedOutputDeviceName() : null;
+        const error = pickedName ? `"${pickedName}" is not connected` : ((!result.ok ? result.error : result.data?.error) ?? 'Engine refused the device switch');
         const remediation =
           reason === 'noSuchDevice'
             ? mkRemediation('validation_failed', {
@@ -919,7 +925,7 @@ PREREQUISITES: none. Needs the new engine. Refused while recording, on the virtu
       // Saved only once the engine took it, so a refused id never becomes the launch choice. A pick stops
       // follow-system-default; the default forgets the pick (output-device-choice.ts: one rule).
       if (toDefault) await forgetPickedOutputDevice();
-      else await savePickedOutputDevice(id);
+      else await savePickedOutputDevice(id, result.data.deviceName);
       const switched = result.data.switched ?? false;
       if (switched) invalidateEngineSampleRateCache();
       const deviceName = result.data.deviceName;

@@ -74,6 +74,19 @@ describe('OutputDevicePicker (D-825)', () => {
     expect(screen.getByTestId('audio-routing-output-device-missing').textContent).toContain('the default output plays');
   });
 
+  const WINDOWS_ID = 'wasapi:{0.0.0.00000000}.{ed48db04-3676-4fa8-a061-e7c571064943}';
+  it.each([
+    ['by its name', { savedName: 'Headphones (USB Audio)' }, 'Headphones (USB Audio) (not connected)'],
+    ['never by its id when no name is known', {}, 'The chosen output (not connected)'],
+  ])('names an unplugged Windows output %s', async (_what, known, shown) => {
+    mockExecute.mockResolvedValue(listing({ saved: WINDOWS_ID, savedMissing: true, ...known }));
+    await renderPicker();
+    const select = screen.getByTestId('audio-routing-output-device-select') as HTMLSelectElement;
+    expect(select.value).toBe(WINDOWS_ID);
+    expect(select.options[select.selectedIndex].textContent).toBe(shown);
+    expect(screen.getByTestId('audio-routing-output-device').textContent).not.toContain('wasapi');
+  });
+
   // The dropdown cannot pick what it already shows, so after a lost output the button does.
   it.each([
     ['the followed system default', null, 'default'],

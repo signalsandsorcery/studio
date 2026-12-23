@@ -84,6 +84,8 @@ import { panelBusLabel, pluginIdOfBusKey } from '../../shared/utils/panel-bus-la
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import * as fs from 'fs';
 import { SYSTEM_WORDS } from '../../shared/system-words';
+import { lastPathPart } from '../../shared/path-name';
+import { isOpaqueDeviceId } from '../../shared/constants/audio-buffer';
 
 /** E12 (Steve, D-861): the memory-lock limit the Linux .deb's install writes for the audio group. */
 export const LINUX_INSTALLED_LIMITS = '/etc/security/limits.d/95-signals-and-sorcery.conf';
@@ -446,7 +448,7 @@ export function applyPlaybackNotice(prev: readonly CorePlaybackIssue[], n: CoreP
 function audioFile(path: unknown): string {
   const p = str(path);
   if (!p) return 'an audio file';
-  const base = p.split('/').pop() ?? p;
+  const base = lastPathPart(p);
   const stem = base.replace(/\.[A-Za-z0-9]{1,5}$/, '');
   return base === '' || /^(sha256[:-])?[0-9a-f]{32,}$/i.test(stem) ? 'an audio file' : `the audio file "${base}"`;
 }
@@ -1087,7 +1089,8 @@ function capitalise(s: string): string {
 /** The audio output a device notice names, for a sentence. */
 function deviceName(device: unknown): string {
   const d = str(device);
-  return !d || d === 'default' ? 'the default audio output' : `the audio output "${d}"`;
+  if (!d || d === 'default') return 'the default audio output';
+  return isOpaqueDeviceId(d) ? 'the audio output you chose' : `the audio output "${d}"`;
 }
 
 /** The engine notices' audio advice for a platform: macOS's own settings, or the Linux sound settings. */
@@ -1150,7 +1153,7 @@ function seconds(ms: unknown): string | null {
 export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platform = 'darwin'): CoreProjectBanner | null {
   const file = (p: unknown): string => {
     const v = str(p);
-    const base = v ? (v.split('/').pop() ?? '') : '';
+    const base = v ? lastPathPart(v) : '';
     return base !== '' ? `"${base}"` : 'its file';
   };
   switch (n.kind) {

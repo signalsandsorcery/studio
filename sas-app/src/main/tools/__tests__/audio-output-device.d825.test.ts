@@ -83,6 +83,17 @@ describe('audio_list_output_devices', () => {
     expect(r.message).toContain('is not connected');
   });
 
+  it('a pick keeps its name for the day it is unplugged, also one that was saved without a name', async () => {
+    mockStore.set(OUTPUT_DEVICE_STORE_KEY, USB.id); // saved by an earlier version: the id alone
+    expect((await audio_list_output_devices.handler({})).changes).toMatchObject({ savedMissing: false, savedName: USB.name });
+    mockListOutputDevices.mockResolvedValue({ ok: true, data: { devices: [SPEAKERS], current: null } });
+    const gone = await audio_list_output_devices.handler({});
+    expect(gone.changes).toMatchObject({ saved: USB.id, savedMissing: true, savedName: USB.name });
+    expect(gone.message).toContain(`the saved device '${USB.name}' is not connected`);
+    mockUseOutputDevice.mockResolvedValue({ ok: true, data: { success: false, error: `No output device "${USB.id}"`, reason: 'noSuchDevice' } });
+    expect((await audio_use_output_device.handler({ id: USB.id })).error).toBe(`"${USB.name}" is not connected`);
+  });
+
   it('tells the classic engine apart (METHOD_NOT_FOUND)', async () => {
     mockListOutputDevices.mockResolvedValue({ ok: false, error: 'Method not found', errorCode: 'METHOD_NOT_FOUND' });
     const r = await audio_list_output_devices.handler({});

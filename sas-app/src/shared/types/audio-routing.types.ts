@@ -238,6 +238,8 @@ export interface OutputDeviceListing {
   current: string | null;
   saved: string | null;
   savedMissing: boolean;
+  /** The pick's name, also while it is not connected; absent when it was never seen connected. */
+  savedName?: string;
 }
 
 function isRecordValue(v: unknown): v is Record<string, unknown> {
@@ -266,5 +268,6 @@ export function parseOutputDeviceListing(changes: unknown): OutputDeviceListing 
     current: typeof changes.current === 'string' ? changes.current : null,
     saved: typeof changes.saved === 'string' ? changes.saved : null,
     savedMissing: changes.savedMissing === true,
+    ...(typeof changes.savedName === 'string' && changes.savedName !== '' ? { savedName: changes.savedName } : {}),
   };
 }

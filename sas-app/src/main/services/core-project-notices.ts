@@ -33,6 +33,7 @@ import { IDENTITY_NOTICE_KINDS, identityNoticeBanner } from './core-identity';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isDiskFullText } from '../../shared/disk-space-message';
 import type { CoreNoticeNames } from './core-playback-notices';
+import { lastPathPart } from '../../shared/path-name';
 
 export type CoreBannerSeverity = 'error' | 'warning' | 'info';
 
@@ -67,7 +68,7 @@ function setAsideWhere(saved: unknown): string {
 /** A missing file's name for the user: the last path part, unless it is only a content hash. */
 function fileLabel(ref: unknown): string {
   if (typeof ref !== 'string' || ref === '') return '';
-  const base = ref.split('/').pop() ?? ref;
+  const base = lastPathPart(ref);
   const stem = base.replace(/\.[A-Za-z0-9]{1,5}$/, '');
   return /^(sha256[:-])?[0-9a-f]{32,}$/i.test(stem) ? '' : ` (${base})`;
 }
@@ -80,7 +81,7 @@ function megabytes(bytes: unknown): string {
 /** S-563: the last part of a path, quoted for a sentence (`"take-3.wav"`), or null. */
 export function quotedFileName(ref: unknown): string | null {
   if (typeof ref !== 'string' || ref === '') return null;
-  const base = ref.split('/').pop() ?? '';
+  const base = lastPathPart(ref);
   return base === '' ? null : `"${base}"`;
 }
 

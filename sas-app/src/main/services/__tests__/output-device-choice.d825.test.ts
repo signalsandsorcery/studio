@@ -27,6 +27,7 @@ import {
   followBlockedByPick,
   forgetPickedOutputDevice,
   readPickedOutputDevice,
+  readPickedOutputDeviceName,
   savePickedOutputDevice,
 } from '../output-device-choice';
 import { AUDIO_ROUTING_STORE_KEY } from '../audio-routing-service';
@@ -53,6 +54,16 @@ describe('the picked output device and follow-system-default', () => {
     await savePickedOutputDevice('usb');
     mockMainStore.set(AUDIO_ROUTING_STORE_KEY, { ...(mockMainStore.get(AUDIO_ROUTING_STORE_KEY) as object), followSystemDefault: true });
     expect(await followBlockedByPick()).toBe(false);
+  });
+
+  it('the name goes with its pick, never with the next one', async () => {
+    await savePickedOutputDevice('usb', 'USB Audio');
+    expect(await readPickedOutputDeviceName()).toBe('USB Audio');
+    await savePickedOutputDevice('other');
+    expect(await readPickedOutputDeviceName()).toBeNull();
+    await savePickedOutputDevice('usb', 'USB Audio');
+    await forgetPickedOutputDevice();
+    expect(await readPickedOutputDeviceName()).toBeNull();
   });
 
   it('forgetting the pick follows the default again', async () => {

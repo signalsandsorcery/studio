@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAudioRouting } from '../contexts/AudioRoutingContext';
 import { runTool } from '../utils/run-tool';
+import { isOpaqueDeviceId } from '../../shared/constants/audio-buffer';
 import { parseOutputDeviceListing, type OutputDeviceListing } from '../../shared/types/audio-routing.types';
 
 /** The select's value for following the system default. */
@@ -85,7 +86,7 @@ export function OutputDevicePicker(): JSX.Element | null {
         ))}
         {listing.savedMissing && listing.saved && (
           <option value={listing.saved} disabled>
-            {listing.saved} (not connected)
+            {listing.savedName ?? (isOpaqueDeviceId(listing.saved) ? 'The chosen output' : listing.saved)} (not connected)
           </option>
         )}
       </select>
