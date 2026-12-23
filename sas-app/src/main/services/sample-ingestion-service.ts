@@ -23,7 +23,7 @@ import {
 import { extractAudioFeatures } from './audio-feature-service';
 import { computeSilenceSnap, chopWavToDuration } from './wav-loop-trim';
 import { readSasExportMark } from './sas-export-mark';
-import { parseLabeledBpm } from './loop-bpm-label';
+import { parseLabeledBpm } from '../../shared/audio/loop-bpm-label';
 import { guessCategoryFromPath } from './sample-category';
 import { isPackSourcePath } from '../../shared/utils/sample-origin';
 import type { DbSample, SampleCategory } from '../../shared/types/sample-library.types';
