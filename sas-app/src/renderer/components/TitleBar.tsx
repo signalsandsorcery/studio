@@ -4,6 +4,7 @@ import { loginWithClerk, logoutFromClerk } from '../store/slices/authSlice';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { BrowserDiagnosticsToggle } from './BrowserDiagnosticsToggle';
+import { AppMenuButton } from './AppMenuButton';
 
 const TitleBar: React.FC = () => {
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
@@ -61,6 +62,7 @@ const TitleBar: React.FC = () => {
 
   return (
     <div className="relative z-40 h-9 w-full max-w-full bg-sas-panel border-b border-sas-border text-sas-text flex items-center drag-region">
+      {!isMac && !isBrowserMode && <AppMenuButton />}
       {/* Wordmark - left side */}
       <div
         className="flex items-center px-2 sm:px-4 min-w-0 flex-shrink"

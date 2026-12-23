@@ -1,4 +1,4 @@
-import { ipcMain, type BrowserWindow } from 'electron';
+import { ipcMain, Menu, type BrowserWindow } from 'electron';
 
 /**
  * Window control IPC handlers (minimize / maximize / close). Extracted verbatim
@@ -17,6 +17,17 @@ export function registerWindowHandlers(mainWindow: BrowserWindow): void {
     } else {
       mainWindow.maximize();
     }
+  });
+
+  // The application menu as a pop-up, for the title bar's own menu button. Answers when the menu is closed.
+  ipcMain.handle('window:menu', (_event, left: unknown, top: unknown): Promise<void> => {
+    if (typeof left !== 'number' || typeof top !== 'number' || !Number.isFinite(left + top)) throw new Error('window:menu needs a position');
+    const zoom = mainWindow.webContents.getZoomFactor();
+    return new Promise((resolve) => {
+      const menu = Menu.getApplicationMenu();
+      if (!menu) return resolve();
+      menu.popup({ window: mainWindow, x: Math.round(left * zoom), y: Math.round(top * zoom), callback: () => resolve() });
+    });
   });
 
   ipcMain.handle('window:close', () => {

@@ -507,6 +507,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'window:minimize': { reason: 'window-chrome' },
   'window:maximize': { reason: 'window-chrome' },
   'window:close': { reason: 'window-chrome' },
+  'window:menu': { reason: 'window-chrome' },
   'app:edit-native': { reason: 'window-chrome', note: "the Edit menu's standard text editing (copy/paste in a field), S-099" },
 
   // ── analytics / telemetry (user decision) ──────────────────────────────

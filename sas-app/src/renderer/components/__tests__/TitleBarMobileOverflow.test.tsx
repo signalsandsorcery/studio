@@ -51,8 +51,9 @@ describe('TitleBar & WorkstationPage 390px mobile overflow fix', () => {
         <TitleBar />
       </Provider>,
     );
-    // 1 auth button + 3 window control buttons
-    expect(container.querySelectorAll('button').length).toBe(4);
+    // the menu (Windows and Linux) + 1 auth button + 3 window control buttons
+    expect(container.querySelectorAll('button').length).toBe(5);
+    expect(container.querySelector('button')!.getAttribute('aria-label')).toBe('Menu');
   });
 
   it('makes WorkstationPage status bar flex-wrap with compact <sm labels so ConnectionStatus fits 390px', () => {

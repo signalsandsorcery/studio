@@ -265,7 +265,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   window: {
     minimize: () => ipcRenderer.invoke('window:minimize'),
     maximize: () => ipcRenderer.invoke('window:maximize'),
-    close: () => ipcRenderer.invoke('window:close')
+    close: () => ipcRenderer.invoke('window:close'),
+    showMenu: (left: number, top: number) => ipcRenderer.invoke('window:menu', left, top)
   },
 
   // The Edit menu (S-099): commands the menu sends, and the standard editing fallback.
@@ -2297,6 +2298,8 @@ export interface ElectronAPI {
     minimize: () => Promise<void>;
     maximize: () => Promise<void>;
     close: () => Promise<void>;
+    /** Windows and Linux: the application menu under the title bar's button; answers when it is closed. */
+    showMenu: (left: number, top: number) => Promise<void>;
   };
   /** The Edit menu (S-099): its commands, and the standard editing fallback. */
   editMenu: {
