@@ -109,6 +109,7 @@ import { CHORDS_CLEARED } from '../orchestration/handlers/scene-handlers';
 import { UnownedTracksSection } from './UnownedTracksSection';
 import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
+import { plainError } from '../../shared/plain-error';
 
 /**
  * Props for LoopWorkstation component
@@ -2788,7 +2789,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       } else if (isUnsupportedOnWeb(result)) {
         showToast({ type: 'info', title: 'Ableton export is in the desktop app', message: result.error });
       } else {
-        showToast({ type: 'error', title: 'Ableton export failed', message: result.error || 'Unknown error' });
+        showToast({ type: 'error', title: 'Ableton export failed', message: result.error || '' });
       }
     } catch (err) {
       showToast({
@@ -2816,7 +2817,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const filename = result.filePath.split(/[\\/]/).pop() || result.filePath;
         showToast({ type: 'success', title: 'Audio exported', message: filename });
       } else {
-        showToast({ type: 'error', title: 'Export failed', message: result.error || 'Unknown error' });
+        showToast({ type: 'error', title: 'Export failed', message: result.error || '' });
       }
     } catch (err) {
       showToast({
@@ -2852,7 +2853,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             ((result.skipped?.length ?? 0) > 0 ? ` · ${result.skipped!.length} already done` : '')
         );
       } else {
-        const detail = result.failed?.length ? result.failed.join(' · ') : result.error || 'Freeze failed';
+        const detail = result.failed?.length ? result.failed.join(' · ') : result.error || 'The track was not frozen. Try again.';
         const frozenAfter = (sceneFreezeStates[sceneId]?.frozen ?? 0) + outcome.done;
         showFreezeFailureToast(
           unfreeze ? 'Unfreeze Failed' : 'Freeze Failed',
@@ -2965,7 +2966,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     const result = await window.electronAPI.projectBinding.anchorMixApply(params);
     if (!result.success) {
       const failures = (result.failed ?? []).join(' · ');
-      throw new Error(result.error || failures || 'Failed to anchor the mix');
+      throw new Error(result.error || failures || 'The mix was not anchored. Try again.');
     }
     setAnchorMixTargetDb(params.targetPeakDb);
     const delta = result.plan?.deltaDb ?? 0;
@@ -3010,7 +3011,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             result.dbScene.displayName ?? 'New scene created'
           );
         } else {
-          const msg = result.error || 'Could not duplicate scene';
+          const msg = result.error || 'The scene was not duplicated. Try again.';
           console.error('[LoopWorkstation] Failed to duplicate scene:', msg);
           window.toast?.error('Duplicate Failed', msg);
         }
@@ -3213,7 +3214,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           }
           console.error('[LoopWorkstation] Bar-change regen failed:', genResult.error);
           if (window.toast && !isAuthRelatedError(genResult.error || '')) {
-            window.toast.error('Set Bars Failed', genResult.error || 'Could not regenerate chords for new length');
+            window.toast.error('Set Bars Failed', genResult.error || 'The chords for the new length were not made. Try again.');
           }
           return; // bars unchanged
         }
@@ -3237,7 +3238,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const setBarsResult = await window.electronAPI.scene.setBars(scene.id, newBars);
         if (!current()) return;
         if (!setBarsResult.success) {
-          window.toast?.error('Set Bars Failed', setBarsResult.error || 'Could not update bars');
+          window.toast?.error('Set Bars Failed', setBarsResult.error || 'The number of bars was not changed. Try again.');
           return;
         }
         // Keep the service's in-memory model in sync so a later project-updated
@@ -3326,7 +3327,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (!current()) return;
       if (!result.success) {
         applyBarsToState(scene.id, prevBars);
-        window.toast?.error('Set Bars Failed', result.error || 'Could not update bars');
+        window.toast?.error('Set Bars Failed', result.error || 'The number of bars was not changed. Try again.');
         return;
       }
       // Mirror the persisted length into the service so a later project-updated
@@ -3531,7 +3532,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     } catch (dbError) {
       console.error('[LoopWorkstation] Failed to save tempo to database:', dbError);
       if (window.toast) {
-        window.toast.error('Tempo Save Failed', 'Could not save tempo to database');
+        window.toast.error('Tempo not changed', 'The tempo was not saved. Set it again.');
       }
       throw dbError;
     }
@@ -3629,9 +3630,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if ((!result.success && !result.usedDefaults) || !result.parameters || !result.chords) {
         console.error('[LoopWorkstation] Contract generation failed:', result.error);
         if (window.toast && !isAuthRelatedError(result.error || '')) {
-          window.toast.error('Generation Failed', result.error || 'Could not generate contract');
+          window.toast.error('Generation Failed', result.error || 'Nothing was made from the description. Try again.');
         }
-        showContractFailure(result.error || 'Could not generate the contract. Press Enter to try again.');
+        showContractFailure(plainError(result.error, 'Nothing was made from the description. Press Enter to try again.'));
         return;
       }
 
@@ -3672,7 +3673,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         if (!setBarsResult.success) {
           console.error('[LoopWorkstation] Could not apply prompt bars:', setBarsResult.error);
           if (window.toast) {
-            window.toast.error('Bars Update Failed', setBarsResult.error || 'Could not apply prompt bar count');
+            window.toast.error('Bars Update Failed', setBarsResult.error || 'The number of bars was not changed. Set it in the scene.');
           }
           return;
         }
@@ -3719,7 +3720,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           if (window.toast) {
             window.toast.error(
               'Time Signature Update Failed',
-              setTsResult.error || 'Could not apply prompt time signature'
+              setTsResult.error || 'The time signature was not changed. Set it in the scene.'
             );
           }
           return;
@@ -3827,7 +3828,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           ? `The contract was not saved and the scene is as it was. ${written.error}`
           : `The contract description was not saved, and its key and chords could not be taken back: press Undo. ${written.error}`;
         if (window.toast && !isAuthRelatedError(written.error)) window.toast.error('Contract Not Saved', message);
-        showContractFailure(message);
+        showContractFailure(plainError(message));
         return;
       }
       console.log('[LoopWorkstation] Contract written:', { key: contractKey, genre: contractGenre, prompt });
@@ -3917,7 +3918,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (window.toast && !isAuthRelatedError(errMsg)) {
         window.toast.error('Generation Failed', errMsg);
       }
-      showContractFailure(errMsg);
+      showContractFailure(plainError(errMsg));
     } finally {
       if (current()) {
         request.running = false;

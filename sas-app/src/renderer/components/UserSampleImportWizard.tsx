@@ -28,6 +28,7 @@ import type {
   UserSampleImportCommit,
   UserSampleImportResult,
 } from '../../shared/types/user-samples.types';
+import { plainError } from '../../shared/plain-error';
 
 type WizardStep = 'scanning' | 'review' | 'committing' | 'done' | 'error';
 
@@ -109,7 +110,7 @@ export const UserSampleImportWizard: React.FC = () => {
       busyRef.current = false;
 
       if (!res.success || !res.result) {
-        setError(res.error ?? 'Scan failed.');
+        setError(plainError(res.error, 'The folder could not be read. Try again, or choose another one.'));
         setStep('error');
         return;
       }
@@ -126,7 +127,7 @@ export const UserSampleImportWizard: React.FC = () => {
       }
     } catch (err) {
       busyRef.current = false;
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err));
       setStep('error');
       setOpen(true);
     }
@@ -178,11 +179,11 @@ export const UserSampleImportWizard: React.FC = () => {
         setProgress(100);
         setStep('done');
       } else {
-        setError(res.error ?? 'Import failed.');
+        setError(plainError(res.error, 'Nothing was imported. Try again.'));
         setStep('error');
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(plainError(err));
       setStep('error');
     } finally {
       unsub();

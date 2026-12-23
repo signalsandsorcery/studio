@@ -1303,7 +1303,10 @@ function allowConfigWith(warn: (line: string) => void): TrialAllowConfig | null 
   if (allowCache && allowCache.key === key) return allowCache.cfg;
   const parsed = parseTrialAllow(allow, unfreeze, packaged);
   for (const line of parsed.ignored) warn(`[TrialCoreGuards] ${line}`);
-  const editParsed = parseTrialEdit(editAllow, editPackage, parsed.cfg !== null, packaged, realpathOrNull, realHomeOrNull(), statIdentity);
+  const editParsed =
+    process.platform === 'win32' && parsed.cfg !== null && !blank(editAllow)
+      ? { edit: null, ignored: [TRIAL_EDIT_UNPROTECTED_ON_WINDOWS] }
+      : parseTrialEdit(editAllow, editPackage, parsed.cfg !== null, packaged, realpathOrNull, realHomeOrNull(), statIdentity);
   for (const line of editParsed.ignored) warn(`[TrialCoreGuards] ${line}`);
   const renderParsed = parseTrialRender(renderAllow, renderOut, parsed.cfg ? editParsed.edit : null, packaged, realpathOrNull, realHomeOrNull(), statIdentity, renderExternals);
   for (const line of renderParsed.ignored) warn(`[TrialCoreGuards] ${line}`);
@@ -1318,6 +1321,13 @@ function allowConfigWith(warn: (line: string) => void): TrialAllowConfig | null 
   allowCache = { key, cfg };
   return cfg;
 }
+
+/**
+ * Edit mode (and render mode, which needs it) stays off on Windows: {@link trialProtectedRoots} names only the macOS
+ * folders of the live data, so a trial could write into the live ones under AppData unnoticed. It goes once that list
+ * names them, tested by real path, letter case and 8.3 short name.
+ */
+export const TRIAL_EDIT_UNPROTECTED_ON_WINDOWS = `${TRIAL_CORE_EDIT_ALLOW_ENV}: on Windows the live S&S folders are not protected from a trial yet: edit mode stays off`;
 
 /** S-704: edit mode's boot line (a trial driver asserts on it). */
 export function trialEditBootLine(edit: TrialEditConfig): string {

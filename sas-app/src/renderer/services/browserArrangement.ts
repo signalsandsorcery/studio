@@ -85,12 +85,20 @@ class BrowserArrangement {
   private projectId: string | undefined;
   private arrangeMode = false;
   private player: ArrangementPlayback | null = null;
+  /** The one that ended last: its effects may still ring. */
+  private ended: ArrangementPlayback | null = null;
   private pending?: AbortController;
   private seconds = 0;
   private streaming = false;
   private meterTimer?: ReturnType<typeof setInterval>;
 
-  constructor(private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine) {}
+  constructor(private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine) {
+    // The system took the audio away: the song waits where it was, and no tail comes out later, when the audio is back.
+    engine.setArranger({
+      plays: () => this.plays(),
+      cut: () => { this.halt(false); this.cutTail(); },
+    });
+  }
 
   private activeProject(): string { return this.session.id(); }
 
@@ -110,6 +118,7 @@ class BrowserArrangement {
 
   reset(): void {
     this.halt(true);
+    this.cutTail();
     this.projectId = undefined;
     this.past.length = this.future.length = 0;
     if (this.arrangeMode) this.mode(false);
@@ -286,6 +295,7 @@ class BrowserArrangement {
     const from = fromSeconds ?? this.position();
     if (!Number.isFinite(from) || from < 0) return fail('Invalid arrangement position.');
     this.halt(false);
+    this.cutTail();
     this.engine.stop();
     const request = this.pending = new AbortController();
     try {
@@ -308,6 +318,7 @@ class BrowserArrangement {
         return cancelled();
       }
       this.player = player;
+      this.engine.arrangerStarted();
       this.mode(true);
       this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });
       this.emit('engine:arrangementStateChanged', { property: 'playing', value: true });
@@ -325,11 +336,20 @@ class BrowserArrangement {
     this.pending = undefined;
     this.seconds = rewind ? 0 : this.position();
     if (!this.player) return;
-    this.player.stop();
+    // As on Desktop, the effects ring out; no tail of one song rings into the next.
+    this.cutTail();
+    const song = this.activeProject();
+    this.ended = this.player;
+    this.ended.end(() => this.activeProject() === song);
     this.player = null;
     this.updateMeters();
     this.emit('engine:arrangementStateChanged', { property: 'playing', value: false });
     this.emit('engine:playbackOwnerChanged', { owner: null });
+  }
+
+  private cutTail(): void {
+    this.ended?.stop();
+    this.ended = null;
   }
 
   /** The arrangement is what plays now. */

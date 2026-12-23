@@ -379,6 +379,8 @@ export function duplicateScene(
   sceneId: string,
   newSceneId?: string,
   storage?: StorageLike,
+  /** What Animate does in the copy. Without it the copy keeps its source's, which name the source's tracks. */
+  animations?: readonly AnimationSpec[],
 ): PersistResult {
   if (!isSafeProjectId(projectId)) {
     return { success: false, error: 'invalid projectId' };
@@ -407,6 +409,7 @@ export function duplicateScene(
     chords: src?.chords?.length === 0 ? [] : normalizeSceneChords(src?.chords, bars, timeSignature),
     id: copyId,
     name: dupName,
+    ...(animations ? { animations: [...animations] } : {}),
     updatedAt: new Date().toISOString(),
   };
   // One call, one effect, as on Desktop: the copy is added and the active scene stays; the Duplicate control
@@ -579,13 +582,14 @@ export function performBrowserSaveProjectAs(opts: SaveProjectAsOptions): {
   projectName?: string;
   filePath?: string;
 } {
-  const writeRes = opts.persistProjects();
-  if (!writeRes.ok) {
-    return { success: false, error: writeRes.error ?? 'Failed to persist project' };
-  }
+  // Listed last: a page that dies on the way has no copy in its list that is not whole.
   const activeRes = opts.persistActiveProject();
   if (!activeRes.ok) {
     return { success: false, error: activeRes.error ?? 'Failed to persist active project' };
+  }
+  const writeRes = opts.persistProjects();
+  if (!writeRes.ok) {
+    return { success: false, error: writeRes.error ?? 'Failed to persist project' };
   }
   const persistedState = loadProjectState(opts.sourceProjectId ?? opts.projectId, opts.storage);
   const zip = opts.buildZip({

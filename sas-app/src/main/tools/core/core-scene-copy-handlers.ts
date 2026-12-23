@@ -11,6 +11,7 @@
  * No handler here reads or writes the music DB or calls the legacy engine (D-452).
  */
 
+import { nameCorePanelEdit } from '../../services/core-step-labels';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import { buildAudioSceneCopy } from '../../services/core-audio-scene-copy';
 import { coreOperationBindingKey } from '../../services/core-operation-guard';
@@ -96,7 +97,8 @@ async function duplicateCall(params: Record<string, unknown>): Promise<CoreWrite
     await resyncIfUncertain(r);
     return r;
   }
-  if (!(await awaitCoreSeq(before + 1))) await peekCoreDocumentStore()?.resync().catch((): undefined => undefined);
+  if (await awaitCoreSeq(before + 1)) nameCorePanelEdit(before + 1, 'scene.duplicate');
+  else await peekCoreDocumentStore()?.resync().catch((): undefined => undefined);
   return r;
 }
 

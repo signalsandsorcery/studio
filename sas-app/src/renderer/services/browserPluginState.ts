@@ -124,9 +124,9 @@ function readStorage(): PersistedPluginState & { unread?: string } {
   }
 }
 
-function writeStorage(state: PersistedPluginState): void {
+function writeStorage(state: PersistedPluginState, projectId = activeId()): void {
   if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, projectId: activeId() }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, projectId }));
 }
 
 /** A transition that its own step refused, as opposed to one that threw. */
@@ -210,18 +210,22 @@ export class BrowserPluginStateStore {
     if (this.unreadText(projectId) !== null || unreadableProjectText(projectId) !== null) throw new Error(PROJECT_UNREADABLE);
   }
 
-  replaceSnapshot(snapshot: PluginSnapshot): { success: boolean; error?: string } {
+  /**
+   * Without a project: the open one's tracks. For a project that opens next, its tracks are written before anything else
+   * names it: a page that dies here still has the open project, whose tracks were archived.
+   */
+  replaceSnapshot(snapshot: PluginSnapshot, projectId = activeId()): { success: boolean; error?: string } {
     try {
-      this.assertReadable(activeId());
+      this.assertReadable(projectId);
     } catch (err) {
       return { success: false, error: storageErrorWords(err) };
     }
-    return this.show(snapshot);
+    return this.show(snapshot, projectId);
   }
 
-  private show(snapshot: PluginSnapshot): { success: boolean; error?: string } {
+  private show(snapshot: PluginSnapshot, projectId = activeId()): { success: boolean; error?: string } {
     try {
-      writeStorage({ ...snapshot, settings: this.settings });
+      writeStorage({ ...snapshot, settings: this.settings }, projectId);
     } catch (err) {
       return { success: false, error: storageErrorWords(err) };
     }

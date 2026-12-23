@@ -14,7 +14,7 @@ describe('what an Undo step is called', () => {
 
   it.each([
     ['mix.setLevel', 'track', 'Change track volume'], ['mix.setPan', 'track', 'Change track pan'], ['mix.setMute', 'track', 'Mute track'],
-    ['mix.setSolo', 'track', 'Solo track'], ['mix.setLevel', 'scene', 'Change scene level'], ['mix.setMute', 'scene', null], ['mix.setLevel', 'a-bus', null],
+    ['mix.setSolo', 'track', 'Solo track'], ['mix.setLevel', 'scene', 'Change scene level'], ['mix.setMute', 'scene', 'Mute scene'], ['mix.setLevel', 'a-bus', null],
   ])('%s of %s is %s', (command, strip, name) => {
     expect(nameOfIntents([write(command, { strip })], project)).toBe(name);
   });
@@ -25,17 +25,28 @@ describe('what an Undo step is called', () => {
     expect(nameOfIntents([write('meta.patch')], project)).toBeNull();
   });
 
+  it('a new thing with what belongs to it is called by it, in one write or in several, but never hides a deletion', () => {
+    expect(nameOfIntents([write('track.insert'), write('clip.editNotes'), write('mix.setLevel', { strip: 'track' })], project)).toBe('Add track');
+    expect(nameOfIntents([write('scene.insert'), write('track.insert'), write('arrangement.unheardOf')], project)).toBe('Add scene');
+    expect(nameOfIntents([write('scene.insert'), write('track.remove')], project)).toBeNull();
+    expect(nameOfIntents([write('audioClip.remove'), write('slot.setEnabled'), write('track.setDormant'), write('audioClip.insert')], project)).toBe('Unfreeze track');
+    nameCorePanelEdit(4, 'track.copyToScene');
+    nameCoreEdit(5, [write('track.move')]);
+    nameCorePanelEdit(6, 'plugin.load');
+    expect([coreStepLabel({ steps: [4, 5] }), coreStepLabel({ steps: [5, 6] }), coreStepLabel({ steps: [6] })]).toEqual(['Copy track', '2 changes', 'Add plug-in']);
+  });
+
   it('one press of a slider is one name, a mixed step the count, and a given name wins', () => {
     const volume = [write('mix.setLevel', { strip: 'track' })];
     for (const seq of [4, 5, 6]) nameCoreEdit(seq, volume);
-    expect(coreStepLabel({ steps: [4, 5, 6], target: 3 })).toBe('Change track volume');
+    expect(coreStepLabel({ steps: [4, 5, 6] })).toBe('Change track volume');
     nameCoreEdit(7, [write('mix.setMute', { strip: 'track' })]);
-    expect(coreStepLabel({ steps: [6, 7], target: 5 })).toBe('2 changes');
-    expect(coreStepLabel({ steps: [7, 8], target: 6 })).toBe('2 changes');
-    expect(coreStepLabel({ steps: [9], target: 8 })).toBe('change 8');
+    expect(coreStepLabel({ steps: [6, 7] })).toBe('2 changes');
+    expect(coreStepLabel({ steps: [7, 8] })).toBe('2 changes');
+    expect(coreStepLabel({ steps: [9] })).toBe('1 change');
     nameCoreStep(8, 'Describe scene');
     nameCoreEdit(8, volume);
-    expect(coreStepLabel({ steps: [6, 7, 8], target: 5 })).toBe('Describe scene');
+    expect(coreStepLabel({ steps: [6, 7, 8] })).toBe('Describe scene');
   });
 
   it('a step can get its name once its writes are done, by its group, and no other step gets it', () => {
@@ -47,20 +58,31 @@ describe('what an Undo step is called', () => {
     noteCoreGroupWrite('plan:page-two', 6);
     nameCoreGroup('plan:page-one', 'Record takes');
     nameCoreGroup('plan:page-unknown', 'Another');
-    expect([coreStepLabel({ steps: [4, 5, 7], target: 3 }), coreStepLabel({ steps: [6], target: 5 })]).toEqual(['Record takes', 'Add track']);
+    expect([coreStepLabel({ steps: [4, 5, 7] }), coreStepLabel({ steps: [6] })]).toEqual(['Record takes', 'Add track']);
   });
 
   it('the panel strip has names too, and making the strip or its bookkeeping changes none', () => {
     nameCorePanelEdit(4, 'panelBus.create');
     nameCoreEdit(5, [write('meta.patch')]);
     nameCorePanelEdit(6, 'panelBus.setVolume');
-    expect(coreStepLabel({ steps: [4, 5, 6], target: 3 })).toBe('Change panel volume');
-    expect(coreStepLabel({ steps: [4], target: 3 })).toBe('change 3');
+    expect(coreStepLabel({ steps: [4, 5, 6] })).toBe('Change panel volume');
+    expect(coreStepLabel({ steps: [4] })).toBe('1 change');
+  });
+
+  it('up to three changes of a step are all named, and a mark is named only when it is alone', () => {
+    const context = [write('project.setTempo'), write('scene.setKey'), write('scene.setChords'), write('meta.patch', { set: { 'app.genre': 'techno' } })];
+    nameCoreEdit(4, context);
+    nameCoreEdit(5, [write('meta.patch', { set: { 'app.role': 'lead' } })]);
+    nameCoreEdit(6, [write('track.rename')]);
+    expect([4, 5, 6].map((seq) => coreStepLabel({ steps: [seq] }))).toEqual(['Change tempo, key and chords', 'Change role', 'Rename track']);
+    expect(coreStepLabel({ steps: [5, 6] })).toBe('Rename track');
+    nameCorePanelEdit(7, 'panelBus.setMotion');
+    expect(coreStepLabel({ steps: [7] })).toBe('Change panel movement');
   });
 
   it('an edit without a name does not borrow one left on its number', () => {
     nameCorePanelEdit(4, 'panelBus.setMute');
     nameCoreEdit(4, [write('slot.insert')]);
-    expect(coreStepLabel({ steps: [4], target: 3 })).toBe('change 3');
+    expect(coreStepLabel({ steps: [4] })).toBe('1 change');
   });
 });

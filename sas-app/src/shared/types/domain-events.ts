@@ -134,6 +134,7 @@ export type PluginHostChangedEvent = BaseDomainEvent<
     pid: number | null;
     attempts: number;
     restartHelps: boolean;
+    lostChanges: Array<{ slotId: string; plugin: string; track: string | null; count: number }>;
     severity: 'error' | 'warning' | 'info' | null;
     title: string | null;
     message: string | null;

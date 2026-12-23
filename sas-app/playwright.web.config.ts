@@ -5,13 +5,16 @@
  * while skipping desktop-only CLI HTTP door, native VST3, and OS filesystem specs via tags.
  *
  * Run with:
- *   WEB_LAB_URL=http://127.0.0.1:12865/studio/ npx playwright test -c playwright.web.config.ts
+ *   WEB_STUDIO_SAMPLER=1 WEB_LAB_URL=http://127.0.0.1:12865/studio/ npx playwright test -c playwright.web.config.ts
+ * The page needs the Grimoire engine: see tests/e2e-web/require-engine.ts.
  */
 
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/e2e-web',
+  // Stops the run, with words, when the page has no real audio engine.
+  globalSetup: './tests/e2e-web/require-engine.ts',
   timeout: 60000,
   expect: {
     timeout: 15000,

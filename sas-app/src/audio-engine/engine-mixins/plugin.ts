@@ -34,6 +34,8 @@ export interface CorePluginHostState {
   pid: number | null;
   attempts: number;
   restartHelps: boolean;
+  /** Unsaved changes of plugins that a crash of the host cost, counted since the project was opened (a later engine). */
+  droppedEdits?: Array<{ slotId: string; plugin: string; count: number }>;
 }
 
 /**

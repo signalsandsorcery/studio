@@ -53,6 +53,11 @@ import {
   _resetTrialCoreGuardsForTests,
 } from '../../main/services/trial-core-guards';
 
+// Edit mode is refused on Windows (trial-core-guards.windows.test.ts): its own rules run here as on macOS.
+const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+beforeAll(() => Object.defineProperty(process, 'platform', { ...realPlatform, value: 'darwin' }));
+afterAll(() => Object.defineProperty(process, 'platform', realPlatform));
+
 const ENVS = [TRIAL_CORE_METHOD_ALLOW_ENV, TRIAL_CORE_EDIT_ALLOW_ENV, TRIAL_CORE_EDIT_PACKAGE_ENV];
 type Reply = { result?: unknown; error?: { data?: { errorCode?: string } } };
 type Pending = Map<number, { resolve(r: unknown): void; timeout: ReturnType<typeof setTimeout> }>;

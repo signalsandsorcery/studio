@@ -12,6 +12,7 @@ import { songShapes, songTrackShapes, type SongLayer } from './browserArrangemen
 import type { BrowserAudioEngine } from './browserAudioEngine';
 import { renderTrackStem, stemInputs } from './browserFreezeRender';
 import { clipLength } from './browserLoopWindow';
+import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 import { BrowserMixer, type StereoDb } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
@@ -24,8 +25,9 @@ interface Layer {
 }
 
 interface ActiveLayer {
-  level: GainNode;
+  fader: CoreFader;
   volume: number;
+  pan: number;
   tap: AnalyserNode;
   meterKey: string;
 }
@@ -34,8 +36,19 @@ export interface ArrangementPlayback {
   position(): number;
   levels(): ArrangementLevelsEvent;
   mix(silent: ReadonlySet<string>): void;
+  /** Ends the notes. What the effects still hold rings on until it is silent, or until `wanted` says no. */
+  end(wanted: () => boolean): void;
+  /** Ends all of it at once, without a click. */
   stop(): void;
 }
+
+/** Sound that is cut fades out first, as long as the Core's fade at 48 kHz: a step to silence is a click. */
+const CUT_SECONDS = 0.003;
+/** By then the fade has been played. */
+const CUT_MS = 50;
+
+/** A tail is over once it stayed under this level for as long; none rings longer than the last. */
+const [TAIL_FLOOR_DB, TAIL_QUIET_MS, TAIL_MOST_MS, TAIL_STEP_MS] = [-90, 1000, 20_000, 100];
 
 // Schedule each span once using the contract's absolute frame positions. The
 // browser loops a dry Grimoire render between those edges, even with a busy UI.
@@ -146,16 +159,35 @@ export async function playArrangement(
   });
   const sources: AudioScheduledSourceNode[] = [];
   const mix = (silent: ReadonlySet<string>): void => {
-    for (const [id, row] of rows) row.level.gain.value = silent.has(id) ? 0 : row.volume;
+    for (const [id, row] of rows) setCoreFader(ctx, row.fader, row.volume, row.pan, !silent.has(id), true);
     for (const [sceneId, mixer] of mixers) mixer.setShapes(songShapes(sceneId, mixer.busStates(), parts, lowered, geometry, silent));
   };
-  const stop = (): void => {
+  /** One for each layer, before its effects. */
+  const gates: GainNode[] = [];
+  const fadeOut = ({ gain }: GainNode): void => {
+    gain.setValueAtTime(1, ctx.currentTime);
+    gain.linearRampToValueAtTime(0, ctx.currentTime + CUT_SECONDS);
+  };
+  const endNotes = (): void => {
+    gates.forEach(fadeOut);
     for (const source of sources) {
       source.onended = null;
-      source.stop();
-      source.disconnect();
+      source.stop(ctx.currentTime + CUT_SECONDS);
     }
-    sources.length = 0;
+    sources.length = gates.length = 0;
+  };
+  let ringing: ReturnType<typeof setInterval> | undefined;
+  let stopped = false;
+  const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(ringing);
+    endNotes();
+    fadeOut(bus);
+    setTimeout(close, CUT_MS);
+  };
+  const close = (): void => {
+    for (const { fader } of rows.values()) disconnectCoreFader(fader);
     for (const mixer of mixers.values()) mixer.dispose();
     bus.disconnect();
     splitter.disconnect();
@@ -168,18 +200,19 @@ export async function playArrangement(
   try {
     const inserts: AudioNode[] = [];
     for (const { track } of layers) {
-      const level = ctx.createGain();
-      const pan = ctx.createStereoPanner();
-      pan.pan.value = track.pan;
+      const fader = createCoreFader(ctx);
       const meter = tap(ctx);
       const mixer = mixers.get(track.sceneId);
       const insert = mixer?.trackInsert(track.id, 'live');
       const input = mixer?.trackInput(track.id, track.pluginId);
       if (!insert || !input) throw Error('Master output unavailable.');
-      insert.routeTo(level);
-      level.connect(pan).connect(meter).connect(input);
-      rows.set(track.id, { level, volume: sliderToGain(track.volume), tap: meter, meterKey: `${track.sceneId}|${track.id}` });
-      inserts.push(insert.input);
+      insert.routeTo(fader.input);
+      fader.output.connect(meter).connect(input);
+      rows.set(track.id, { fader, volume: sliderToGain(track.volume), pan: track.pan, tap: meter, meterKey: `${track.sceneId}|${track.id}` });
+      const gate = ctx.createGain();
+      gate.connect(insert.input);
+      gates.push(gate);
+      inserts.push(gate);
     }
     // A compressor holds its scene back a little: the others wait as long, so the sections stay in time.
     const slowest = Math.max(...Array.from(mixers.values(), (mixer) => mixer.latency()));
@@ -240,5 +273,15 @@ export async function playArrangement(
     }
     return { master: { leftDb: peak(left), rightDb: peak(right) }, tracks, buses, scenes, positionSeconds: position() };
   };
-  return { position, levels, mix, stop };
+  const end = (wanted: () => boolean): void => {
+    endNotes();
+    const since = performance.now();
+    let loud = since;
+    ringing = setInterval(() => {
+      const now = performance.now();
+      if (Math.max(peak(left), peak(right)) > TAIL_FLOOR_DB) loud = now;
+      if (!wanted() || now - loud > TAIL_QUIET_MS || now - since > TAIL_MOST_MS) stop();
+    }, TAIL_STEP_MS);
+  };
+  return { position, levels, mix, end, stop };
 }

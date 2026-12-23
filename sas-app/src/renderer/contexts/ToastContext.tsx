@@ -2,6 +2,7 @@
  * Toast context for global toast notification management
  */
 import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import { plainError } from '../../shared/plain-error';
 import { Toast, ToastOptions } from '../types/toast';
 
 interface ToastContextType {
@@ -28,11 +29,15 @@ export function ToastProvider({ children }: ToastProviderProps): JSX.Element {
 
   const showToast = useCallback((options: ToastOptions): string => {
     const id = `toast-${++toastIdCounter}`;
+    // Whatever failed says it in a musician's words; the log keeps the original.
+    const failed = (options.type === 'error' || options.type === 'warning') && options.message !== undefined;
+    const words = failed ? plainError(options.message) : options.message;
+    if (words !== options.message) console.warn(`[Toast] ${options.title}: ${options.message}`);
     const toast: Toast = {
       id,
       type: options.type || 'info',
       title: options.title,
-      message: options.message,
+      message: words,
       duration: options.duration !== undefined ? options.duration : 5000, // Default 5s
       action: options.action,
       ...(options.secondaryAction ? { secondaryAction: options.secondaryAction } : {})

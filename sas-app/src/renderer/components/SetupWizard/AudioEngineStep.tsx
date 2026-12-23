@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { CheckCircle, Loader2, Volume2, AlertCircle, RefreshCw } from 'lucide-react';
 import { WizardStepProps } from './types';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
+import { plainError } from '../../../shared/plain-error';
 
 export const AudioEngineStep: React.FC<WizardStepProps> = ({
   onNext,
@@ -20,7 +21,7 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
       if (result) {
         setStatus(result.status);
         if (result.error) {
-          setError(result.error);
+          setError(plainError(result.error));
         }
       } else {
         setStatus('error');
@@ -28,7 +29,7 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
       }
     } catch (err) {
       setStatus('error');
-      setError(err instanceof Error ? err.message : 'Failed to check audio engine');
+      setError(plainError(err, 'The audio engine could not be checked. Try again.'));
     }
   };
 
@@ -42,14 +43,14 @@ export const AudioEngineStep: React.FC<WizardStepProps> = ({
       if (result) {
         setStatus(result.status);
         if (result.error) {
-          setError(result.error);
+          setError(plainError(result.error));
         }
         // Refresh parent status
         await refreshStatus();
       }
     } catch (err) {
       setStatus('error');
-      setError(err instanceof Error ? err.message : 'Failed to start audio engine');
+      setError(plainError(err, 'The audio engine did not start. Try again, or quit the app and open it again.'));
     }
   };
 

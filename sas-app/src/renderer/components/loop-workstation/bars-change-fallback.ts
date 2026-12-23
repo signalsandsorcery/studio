@@ -34,7 +34,7 @@ export interface LocalBarsChangeDeps {
 export async function applyLocalBarsChange(deps: LocalBarsChangeDeps): Promise<boolean> {
   const result = await deps.setBars(deps.sceneId, deps.bars);
   if (!result.success) {
-    deps.onErrorToast?.('Set Bars Failed', result.error || 'Could not update bars');
+    deps.onErrorToast?.('Set Bars Failed', result.error || 'The number of bars was not changed. Try again.');
     return false;
   }
   const chordsCleared = result.chordProgressionCleared === true;

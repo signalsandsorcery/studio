@@ -483,11 +483,18 @@ function readLocalProjects(): BrowserProjectRecord[] {
   }
 }
 
+/** The song read last and its timing: an edit finds the song as the one before left it, and a long one takes a moment to parse. */
+let timed: { text: string; timing: string } | null = null;
+
 /** What a render depends on besides its own track: the song's tempo, and each scene's length and meter. */
 function timingOf(projectId: string): string {
   try {
-    const { bpm, scenes } = JSON.parse(localStorage.getItem(projectStateKey(projectId)) ?? '{}') as { bpm?: number; scenes?: Record<string, { bars?: number; timeSignature?: string }> };
-    return JSON.stringify([bpm, Object.entries(scenes ?? {}).map(([id, { bars, timeSignature }]) => [id, bars, timeSignature])]);
+    const text = localStorage.getItem(projectStateKey(projectId)) ?? '{}';
+    if (timed?.text === text) return timed.timing;
+    const { bpm, scenes } = JSON.parse(text) as { bpm?: number; scenes?: Record<string, { bars?: number; timeSignature?: string }> };
+    const timing = JSON.stringify([bpm, Object.entries(scenes ?? {}).map(([id, { bars, timeSignature }]) => [id, bars, timeSignature])]);
+    timed = { text, timing };
+    return timing;
   } catch { return ''; }
 }
 
@@ -1004,6 +1011,17 @@ function createBrowserElectronAPI() {
     ? session.write(() => restoreLateWrites(currentId(),
       late => plugins.get(late.pluginId, late.key, late.sceneId),
       late => { plugins.save(late.pluginId, late.key, late.value, late.sceneId); })).catch(() => undefined)
+    : null;
+  /** The open song is stored and the list does not name it: a page died while it was being added or removed. */
+  const unlisted = (): boolean => {
+    const id = readActiveProjectId();
+    try { return !!id && id === currentId() && localStorage.getItem(projectStateKey(id)) !== null && !checkedProjects().some(p => p.id === id); } catch { return false; }
+  };
+  // Unlisted it would count as no open song, and be out of reach once another one is opened.
+  const relisted = unlisted()
+    ? session.write(() => (unlisted()
+      ? writeLocalProjects([{ id: currentId(), name: 'Recovered song', kind: 'core', updatedAt: new Date().toISOString() }, ...checkedProjects()])
+      : { ok: true })).catch(() => undefined)
     : null;
   session.beforeEdit = () => {
     try {
@@ -1955,11 +1973,15 @@ function createBrowserElectronAPI() {
       [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(oldId), leftUnreadKey(oldId)],
       () => {
         if (oldId !== id) plugins.leave(oldId);
-        const list = writeLocalProjects([rec, ...checkedProjects().filter(p => p.id !== id)]);
-        if (!list.ok) return { success: false, error: list.error };
-        const pointer = writeActiveProjectId(id);
-        if (!pointer.ok) return { success: false, error: pointer.error };
-        const tracks = imported ? imported() : plugins.openSnapshot(id);
+        // The page can die between two writes. A song from a file is written whole before anything names it.
+        const file = imported?.();
+        if (file && !file.success) return file;
+        const list = (): { ok: boolean; error?: string } => writeLocalProjects([rec, ...checkedProjects().filter(p => p.id !== id)]);
+        for (const write of file ? [() => writeActiveProjectId(id), list] : [list, () => writeActiveProjectId(id)]) {
+          const written = write();
+          if (!written.ok) return { success: false, error: written.error };
+        }
+        const tracks = file ?? plugins.openSnapshot(id);
         if (!tracks.success) return tracks;
         // Not the engine's tempo: that is still the tempo of the project being left.
         ensureDefaultBrowserScene(id, DEFAULT_ENGINE_BPM, true);
@@ -2120,6 +2142,7 @@ function createBrowserElectronAPI() {
     },
     binding: {
       getState: async () => {
+        await relisted;
         const projects = readLocalProjects();
         const activeId = currentId();
         const active = activeId ? projects.find((p) => p.id === activeId) ?? null : null;
@@ -2144,6 +2167,7 @@ function createBrowserElectronAPI() {
         };
       },
       listProjects: async () => {
+        await relisted;
         const hdr = await getAuthHeader();
         if (hdr.Authorization) {
           try {
@@ -2328,10 +2352,8 @@ function createBrowserElectronAPI() {
                 tracks,
                 persistProjects: () => writeLocalProjects([rec, ...existing]),
                 persistActiveProject: () => {
-                  const result = writeActiveProjectId(id);
-                  if (!result.ok) return result;
-                  const copiedTracks = plugins.replaceSnapshot(plugins.snapshot());
-                  return { ok: copiedTracks.success, error: copiedTracks.error };
+                  const copiedTracks = plugins.replaceSnapshot(plugins.snapshot(), id);
+                  return copiedTracks.success ? writeActiveProjectId(id) : { ok: false, error: copiedTracks.error };
                 },
                 buildZip: input => buildSasplayZip({ ...input, arrangement: copied }),
               });
@@ -2377,11 +2399,14 @@ function createBrowserElectronAPI() {
             if (!saved.ok) return { success: false, error: saved.error };
             localStorage.removeItem(pluginSnapshotKey(projectId));
             localStorage.removeItem(leftUnreadKey(projectId));
-            if (!deleteBrowserProjectState(projectId).success) return { success: false, error: 'Could not remove project' };
-            if (!active) return { success: true };
-            const pointer = writeActiveProjectId(remaining[0]?.id ?? null);
-            if (!pointer.ok) return { success: false, error: pointer.error };
-            return plugins.openSnapshot(nextId);
+            // The open song keeps its scenes until another one is open: a page that dies here finds it whole.
+            if (active) {
+              const pointer = writeActiveProjectId(remaining[0]?.id ?? null);
+              if (!pointer.ok) return { success: false, error: pointer.error };
+              const opened = plugins.openSnapshot(nextId);
+              if (!opened.success) return opened;
+            }
+            return deleteBrowserProjectState(projectId).success ? { success: true } : { success: false, error: 'Could not remove project' };
           },
         );
         if (active && removed.success) changedDocument(nextId);
@@ -2580,17 +2605,13 @@ function createBrowserElectronAPI() {
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
         if (pid !== currentId()) return superseded;
         const res = plugins.transition([projectStateKey(pid)], () => {
-          const copy = persistDuplicateScene(pid, sid);
-          if (copy.success && copy.sceneId) {
-            const ids = plugins.listAllTracks().filter((t) => t.sceneId === sid).map((t) => t.id);
-            const copies = plugins.cloneSceneTracks(sid, copy.sceneId);
-            const held = copy.state?.scenes[sid]?.animations;
-            if (held) {
-              const moved = persistSceneAnimations(pid, copy.sceneId, animationsOnCopy(held, new Map(ids.map((id, i) => [id, copies[i]?.id ?? ''])), newBrowserEntityId));
-              return { ...moved, sceneId: copy.sceneId };
-            }
-          }
-          return copy;
+          // The scene itself is written last, with all it holds: a page that dies before that shows no copy without its tracks.
+          const copyId = newBrowserEntityId();
+          const ids = plugins.listAllTracks().filter((t) => t.sceneId === sid).map((t) => t.id);
+          const copies = plugins.cloneSceneTracks(sid, copyId);
+          const held = loadBrowserProjectState(pid).scenes[sid]?.animations;
+          return persistDuplicateScene(pid, sid, copyId, undefined,
+            held && animationsOnCopy(held, new Map(ids.map((id, i) => [id, copies[i]?.id ?? ''])), newBrowserEntityId));
         });
         if (!res.success) return res;
         let tracksCopied = 0;

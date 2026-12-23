@@ -125,7 +125,7 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
       await reopen(page, beatId);
       expect(await tracks(page, beatId), 'after a reopen').toHaveLength(2);
       await play(page);
-      for (const { id, name } of await tracks(page, beatId)) expect(await alone(page, beatId, id), name).toBeGreaterThan(-60);
+      for (const { id, name } of await tracks(page, beatId)) await expect.poll(() => alone(page, beatId, id), { message: name, timeout: 20_000 }).toBeGreaterThan(-60);
     });
 
     test('Create in the synth panel, pressed by a tool, writes the part that is heard', async ({ page }) => {

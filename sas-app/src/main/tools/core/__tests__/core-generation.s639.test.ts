@@ -25,6 +25,9 @@ jest.mock('../../../ipc-plugin-host', () => ({ invokePluginHostMethod: async (ow
 const mockKinds = new Map<string, { kind: 'other'; name: string }>();
 // Classification uses synthetic instruments; never reads a real installed plugin or scan cache.
 jest.mock('../../../services/core-plugin-hosting', () => ({ ...jest.requireActual<typeof import('../../../services/core-plugin-hosting')>('../../../services/core-plugin-hosting'), coreTrackInstrumentKind: async (id: string) => mockKinds.get(id) ?? { kind: 'none' } }));
+import { MidiProcessor } from '../../../../services/midi/post-processing/midi-processor';
+import * as patterns from '../../../../music-engine/fills/fill-patterns';
+import * as stutter from '../../../../music-engine/fills/midi-stutter';
 import * as prerequisites from '../../lib/prerequisites';
 import { ToolRegistry } from '../../../services/tool-registry';
 import { JobManager } from '../../../services/job-manager';
@@ -213,6 +216,19 @@ describe('B5 actual public definitions, core routing', () => {
     });
     const done = await terminal(await run('generate_scene_midi_bulk', { sceneId: IDS.verse }));
     expect(done).toMatchObject({ status: 'completed', result: { changes: { generated: [expect.objectContaining({ success: true }), expect.objectContaining({ success: false, error: 'synthetic timeout' }), expect.objectContaining({ success: true })] } } });
+  });
+  it.each([['dsl_generate_midi', IDS.bass], ['dsl_generate_drums', IDS.drums], ['dsl_midi_stutter', IDS.bass], ['dsl_midi_reverse', IDS.bass], ['dsl_generate_fill', null]])('%s without a note left says that nothing was written, and leaves everything as it was', async (name, track) => {
+    jest.spyOn(MidiProcessor, 'sortNotes').mockImplementation((made) => ({ ...made, notes: [] }));
+    jest.spyOn(stutter, 'stutterNotes').mockReturnValue([]);
+    jest.spyOn(stutter, 'reverseNotes').mockReturnValue([]);
+    const build = patterns.buildFillMidi;
+    jest.spyOn(patterns, 'buildFillMidi').mockImplementation((wanted) => ({ ...build(wanted), notes: [] }));
+    const before = JSON.stringify([...fake.clips]);
+    const reply = await run(name, track ? { track, windowBeats: 1 } : { seed: 'b5', bars: 4 });
+    const done = reply.changes?.jobId ? await terminal(reply) : { ...reply, status: reply.success ? 'completed' : 'failed' };
+    expect(done).toMatchObject({ status: 'failed', error: 'no_notes', remediation: { reason: expect.stringMatching(/as it was|No track was added/) } });
+    expect(JSON.stringify([...fake.clips])).toBe(before);
+    expect([fake.submits(), mockHost.calls.filter(({ method }) => method !== 'getGenerationContext')]).toEqual([[], []]);
   });
   it('rejects invalid fill options with the public typed remediation', async () => {
     for (const params of [{ family: 'invalid' }, { density: 'invalid' }, { bars: 3 }]) {

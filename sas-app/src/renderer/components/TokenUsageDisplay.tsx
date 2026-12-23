@@ -5,6 +5,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { getUsage, TokenUsageInfo } from '../services/api/gateway-client';
+import { plainError } from '../../shared/plain-error';
 
 interface TokenUsageDisplayProps {
   className?: string;
@@ -24,11 +25,11 @@ export const TokenUsageDisplay: React.FC<TokenUsageDisplayProps> = ({ className 
       if (result.success && result.data) {
         setUsage(result.data);
       } else {
-        setError(result.error || 'Failed to load usage information');
+        setError(plainError(result.error, 'Your usage could not be read. Try again later.'));
       }
     } catch (err: any) {
       console.error('[TokenUsageDisplay] Error fetching usage:', err);
-      setError(err.message || 'Failed to load usage information');
+      setError(plainError(err.message, 'Your usage could not be read. Try again later.'));
     } finally {
       setLoading(false);
     }

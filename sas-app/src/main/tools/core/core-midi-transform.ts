@@ -16,6 +16,7 @@ import { mkRemediation, remediationToSuggestion } from '../../services/next-step
 import { activeCoreDocument, peekCoreDocumentStore } from '../../services/core-document-runtime';
 import { TICKS_PER_QUARTER, findCoreTrack } from '../../services/core-document';
 import { normalizeHistory, soundHistoryKey, withAppended } from '../../services/sound-history-store';
+import { NO_NOTES_LEFT, noNotes, NOTHING_TO_REPEAT, WINDOW_AGAIN } from '../lib/no-notes';
 import { familyFromPluginId } from '../lib/track-sound-context';
 import { hostErrorText, invokeOwnerHost } from './core-panel-route';
 
@@ -54,6 +55,7 @@ export async function coreApplyRatchet(
   }
   const { stutterNotes, reverseNotes } = await import('../../../music-engine/fills/midi-stutter');
   const transformed = mode === 'stutter' ? stutterNotes(notes, windowBeats, repeats) : reverseNotes(notes, windowBeats);
+  if (transformed.length === 0) return noNotes(action, mode === 'stutter' ? NOTHING_TO_REPEAT : NO_NOTES_LEFT, WINDOW_AGAIN);
   const engineNotes = transformed.map((n) => ({ pitch: n.pitch, startBeat: n.startBeat, durationBeats: n.durationBeats, velocity: n.velocity, channel: n.channel ?? 0 }));
 
   const { CORE_TOOL_HANDLERS } = await import('./core-tool-handlers');

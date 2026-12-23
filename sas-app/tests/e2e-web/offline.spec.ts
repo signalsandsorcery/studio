@@ -31,13 +31,14 @@ async function song(page: Page) {
   const fade = () => plugin('setTrackVolumeAutomation', [id, [{ time: 0, db: -60 }, { time: 8, db: -60 }]]);
   return { plugin, play, loudest, fade };
 }
-/** Requests for audio code pass by `page.route` in some browsers, so the load itself is refused here. */
+/** Requests for audio code pass by `page.route` in some browsers, so the load itself is refused here. Not the sound engine's: without it nothing plays at all. */
 async function connection(page: Page, here: boolean) {
   await page.addInitScript((offline) => {
     const load = AudioWorklet.prototype.addModule;
     (window as unknown as Lab).sasOffline = offline;
     AudioWorklet.prototype.addModule = function addModule(this: AudioWorklet, ...args: Parameters<typeof load>) {
-      return (window as unknown as Lab).sasOffline ? Promise.reject(new DOMException("Unable to load a worklet's module.", 'AbortError')) : load.apply(this, args);
+      const refused = (window as unknown as Lab).sasOffline && !String(args[0]).includes('/sampler/');
+      return refused ? Promise.reject(new DOMException("Unable to load a worklet's module.", 'AbortError')) : load.apply(this, args);
     };
   }, !here);
   return (now: boolean) => page.evaluate((offline) => { (window as unknown as Lab).sasOffline = offline; }, !now);

@@ -10,6 +10,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { GiMusicSpell } from 'react-icons/gi';
 import type { DbSample, SampleCategory } from '../../shared/types/sample-library.types';
+import { plainError } from '../../shared/plain-error';
 
 export interface SampleFilter {
   bpm?: number;
@@ -85,10 +86,10 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
       if (result.success && result.samples) {
         setSamples(result.samples);
       } else {
-        setError(result.error || 'Failed to load samples');
+        setError(plainError(result.error, 'The samples could not be read. Try again.'));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load samples');
+      setError(plainError(err, 'The samples could not be read. Try again.'));
     } finally {
       setIsLoading(false);
     }
