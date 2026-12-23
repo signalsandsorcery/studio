@@ -131,6 +131,19 @@ export function unreadableProjectText(projectId: string, storage?: StorageLike):
   }
 }
 
+let activeSeen: { raw: string; id: string | null } = { raw: '', id: null };
+/** The stored project's active scene. Every panel call and every meter asks: the project is read again only when it changed. */
+export function activeSceneOf(projectId: string, storage?: StorageLike): string | null {
+  let raw: string | null = null;
+  try {
+    raw = resolveStorage(storage)?.getItem(projectStateKey(projectId)) ?? null;
+  } catch {
+    // Storage that cannot be read has no active scene, as below.
+  }
+  if (raw === null || raw !== activeSeen.raw) activeSeen = { raw: raw ?? '', id: loadProjectState(projectId, storage).activeSceneId };
+  return activeSeen.id;
+}
+
 /** The stored project. One with nothing stored, or nothing that can be read, has no scenes; only the first can be saved. */
 export function loadProjectState(
   projectId: string,

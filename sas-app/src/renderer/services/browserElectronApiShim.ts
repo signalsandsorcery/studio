@@ -52,6 +52,7 @@ import {
   deleteScene as persistDeleteScene,
   duplicateScene as persistDuplicateScene,
   projectStateKey,
+  activeSceneOf,
   loadProjectState as loadBrowserProjectState,
   performBrowserSaveProjectAs,
   saveProjectState as saveBrowserProjectState,
@@ -1173,7 +1174,7 @@ function createBrowserElectronAPI() {
   /** The scene cards' meters: only the playing scene has sound, and a frame is sent only when it changed. */
   const sceneMeters = { listeners: new Set<(push: { levels: Record<string, StereoDb> }) => void>(), wanted: 0, timer: 0, last: '' };
   const pushSceneMeter = (): void => {
-    const sceneId = loadBrowserProjectState(currentId()).activeSceneId;
+    const sceneId = activeSceneOf(currentId());
     if (!sceneId) return;
     const levels = { [sceneId]: audioEngine.getSceneLevel() };
     const frame = JSON.stringify(levels);
@@ -1186,10 +1187,10 @@ function createBrowserElectronAPI() {
     pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown,
   ): Promise<unknown> => {
     const sceneId = typeof args[0] === 'string' && args[0] ? args[0] : activeSceneId ?? '';
-    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
     if (method === 'getPanelBusLevels') {
-      return loadBrowserProjectState(currentId()).activeSceneId === sceneId ? audioEngine.getPanelBusLevels(pluginId) : null;
+      return activeSceneOf(currentId()) === sceneId ? audioEngine.getPanelBusLevels(pluginId) : null;
     }
+    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
     if (method === 'getPanelBusState') {
       const bus = toPanelBus(scene?.panelBuses?.[pluginId]);
       const engaged = scene?.panelBuses?.[pluginId] !== undefined || plugins.listSceneTracks(sceneId).some((t) => t.pluginId === pluginId);
@@ -2429,7 +2430,7 @@ function createBrowserElectronAPI() {
         if (pluginId && method) {
           activeSceneId =
             activeSceneId ||
-            loadBrowserProjectState(currentId()).activeSceneId ||
+            activeSceneOf(currentId()) ||
             activeSceneId;
           // Scene data saved as the page goes (the last words typed in a prompt) is noted at once: the lock may come too late.
           let noted: (() => void) | null = null;
