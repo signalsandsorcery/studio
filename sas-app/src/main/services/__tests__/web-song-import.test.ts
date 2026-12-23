@@ -147,6 +147,15 @@ describe('a Web song as a new desktop project', () => {
     expect(plan(read({ tracks: [] })).left).toEqual([]);
   });
 
+  it('names the tracks and the panels that had effects', () => {
+    const fx = [{ pluginId: 'web-reverb', enabled: true, params: { mix: 0.5, decaySec: 3 } }];
+    const bus = { volumeDb: 0, muted: false, soloed: false, fx };
+    const p = plan(read({ scenes: [{ ...verse, panelBuses: { [SYNTH]: bus, [BASS]: bus } }], tracks: [track('Lead', { meta: { fx } }), track('Pad', { meta: { fx: [] } })] }));
+    // The bass panel has no tracks, so its effects were heard by nobody.
+    expect(p.left.find((l) => l.kind === 'effects')?.names).toEqual(['Verse: synth-generator', 'Lead']);
+    expect(opened(p).scenes[0].buses).toEqual([]);
+  });
+
   it('keeps the meter of the song and of each scene, and one chord a bar in the short form', () => {
     const p = plan(read({ beatsPerBar: 3, scenes: [{ ...verse, timeSignature: '6/8', chords: ['A:min', 'F:maj'] }, { ...verse, id: 'two', name: undefined, timeSignature: undefined, chords: [] }] }));
     expect(p.setup[1]).toEqual({ command: 'project.setMeter', params: { num: 3, den: 4 } });
