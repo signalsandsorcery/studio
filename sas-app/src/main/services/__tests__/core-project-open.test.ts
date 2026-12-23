@@ -456,7 +456,7 @@ describe('modes, notices and banners (S2, S3)', () => {
     expect(h.engine.remaining()).toBe(0);
   });
 
-  it('writeFailed: read-only from then on, no banner promises a Save As, and Save As is refused', async () => {
+  it('writeFailed: read-only from then on; the banner names the cause and Save As as the way out; a refused Save As is told', async () => {
     const [picked, real] = pkg('W.sasproject', 'u-w');
     // S-572: the Save As is asked of the core (l2-package 7642c50 refuses a copy after a failed write)
     h = harness([
@@ -470,9 +470,9 @@ describe('modes, notices and banners (S2, S3)', () => {
     const cur = getCurrentCoreProject()!;
     expect(cur.readOnly).toBe(true);
     const last = h.toasts[h.toasts.length - 1];
-    expect(last).toMatchObject({ type: 'error', title: "Changes can't be saved", message: expect.stringMatching(/^1 edit is only in memory/) });
-    expect(last.message).not.toMatch(/Save As/);
-    expect(coreBindingState(cur, true).boundProject.banner?.message).not.toMatch(/Save As/);
+    expect(last).toMatchObject({ type: 'error', title: "Changes can't be saved", message: expect.stringMatching(/^The disk is full\. Your last change is still here, but not saved\. Before you close this project, use Save As…/) });
+    expect(last.message).not.toMatch(/reopen/);
+    expect(coreBindingState(cur, true).boundProject.banner?.message).toBe(last.message);
     expect(await saveCoreProjectAs(path.join(scratch, 'X.sasproject'))).toMatchObject({ errorCode: 'READ_ONLY' });
   });
 

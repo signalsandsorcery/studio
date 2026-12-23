@@ -52,12 +52,13 @@ export function diskSpaceMessage(what: string, need?: number | null, free?: numb
 }
 
 /**
- * An OS "disk full" error in text (ENOSPC; Rust's io::Error says "No space left on device (os error 28)"). For the
+ * An OS "disk full" error in text (ENOSPC; Rust's io::Error says "No space left on device (os error 28)", on Windows
+ * the system's own words in the user's language, then "(os error 112)"). For the
  * stem splitter (an external tool with no typed code). For the engine core it is a FALLBACK ONLY, for a core older
  * than S-579 (which answered a full disk without a code): read `coreDiskSpace` first.
  */
 export function isDiskFullText(text: unknown): boolean {
-  return typeof text === 'string' && /\bENOSPC\b|no space left on device|os error 28\b/i.test(text);
+  return typeof text === 'string' && /\bENOSPC\b|no space left on device|not enough space on the disk|os error (28|112)\b/i.test(text);
 }
 
 /** The engine's `RENDER_DISK_SPACE` text ("Not enough disk space to render: <need> bytes needed, <free> free") as numbers. */

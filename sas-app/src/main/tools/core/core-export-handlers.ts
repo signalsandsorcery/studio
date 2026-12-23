@@ -115,7 +115,8 @@ function renderWarningsSuffix(warnings: readonly string[] | undefined): string {
 }
 
 function writeFailure(msg: string, writable: string): string {
-  return /permission|EACCES/i.test(msg)
+  // Windows words a refused write in the user's language; its number is 5 (on macOS and Linux 5 is another error).
+  return /permission|EACCES/i.test(msg) || (process.platform === 'win32' && /os error 5\b/.test(msg))
     ? `Failed to write output file: ${msg}. Check that the destination is writable${writable}.`
     : `Failed to write output file: ${msg}. Check the output path and retry.`;
 }
