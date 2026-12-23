@@ -59,12 +59,24 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     const levels: number[] = [];
     for (const take of [0, 1]) {
       await previews.nth(take).click();
-      levels.push((await heard(page, 2)).level);
-      await previews.nth(take).click();
-      expect((await heard(page, 1)).level, '■ ends it').toBeLessThan(-90);
+      levels.push((await heard(page, 0.5)).level); // a take is two seconds long
+      await expect(previews.nth(take), 'it is heard once').toHaveText('▶');
+      expect((await heard(page, 0.5)).level, 'then it is silent').toBeLessThan(-90);
     }
     expect(levels[0]).toBeGreaterThan(-25);
     expect(levels[0]! - levels[1]!, `the second take is not the first: ${levels}`).toBeCloseTo(6, 0);
+
+    // And in the scene, each on its own track.
+    await play(page);
+    const inScene: number[] = [];
+    for (const trackId of THREE.slice(0, 2)) {
+      await tool(page, 'dsl_track_mute', { trackId, mute: false });
+      inScene.push((await heard(page, 3)).level);
+      await tool(page, 'dsl_track_mute', { trackId, mute: true });
+    }
+    await play(page);
+    expect(inScene[0]).toBeGreaterThan(-25);
+    expect(inScene[0]! - inScene[1]!, `in the scene: ${inScene}`).toBeCloseTo(6, 0);
 
     await tool(page, 'scene_activate', { sceneId: other });
     await expect.poll(() => takes(page), 'another scene has its own takes').toEqual([]);
@@ -84,8 +96,9 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     // A take that was listened to is no step of its own.
     const listen = recorder(page).getByTestId('recorder-take-preview').first();
     await listen.click();
-    expect((await heard(page, 1)).level).toBeGreaterThan(-25);
+    expect((await heard(page, 0.1)).level).toBeGreaterThan(-25);
     await listen.click();
+    expect((await heard(page, 0.1)).level, '■ ends it').toBeLessThan(-90);
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
     await expect.poll(() => takes(page), { message: 'one Undo' }).toEqual(THREE.slice(0, 2));
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.redo())).ok).toBe(true);
@@ -130,7 +143,7 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     const scene = (await heard(page)).level;
     expect(scene, 'the scene is heard').toBeGreaterThan(-40);
     await recorder(page).getByTestId('recorder-take-preview').first().click();
-    expect((await heard(page)).level - scene, 'the take alone, louder than the scene').toBeGreaterThan(3);
+    expect((await heard(page, 0.5)).level - scene, 'the take alone, louder than the scene').toBeGreaterThan(3);
     await play(page);
     expect((await heard(page)).level, 'the scene again').toBeCloseTo(scene, 0);
   });

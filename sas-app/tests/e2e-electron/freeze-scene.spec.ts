@@ -24,6 +24,18 @@ async function level(page: Page): Promise<number> {
   return level;
 }
 
+/** From now on the second track that is frozen waits for ever for its sound: its call does not reach the engine. */
+const holdSecondRender = (app: ElectronApplication): Promise<void> => app.evaluate(() => {
+  const { Socket } = process.getBuiltinModule('node:net');
+  const { write } = Socket.prototype;
+  let renders = 0;
+  Socket.prototype.write = function (this: InstanceType<typeof Socket>, data: unknown, ...rest: unknown[]) {
+    const through = typeof data === 'string' && data.includes('"scene.renderOnly"')
+      ? data.split('\n').filter(line => !line.includes('"scene.renderOnly"') || ++renders < 2).join('\n') : data;
+    return through === '' ? true : (write as (...all: unknown[]) => boolean).call(this, through, ...rest);
+  } as typeof write;
+});
+
 test.describe('A frozen scene in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(175_000);
@@ -48,10 +60,10 @@ test.describe('A frozen scene in a disposable desktop profile', () => {
     const plain = await level(page);
     let app: ElectronApplication = electronApp, window = page;
     try {
-      // At once, and a little later, when the first track may be done.
-      for (const wait of [0, 250, 700]) {
+      for (const between of [false, true]) {
+        if (between) await holdSecondRender(app);
         await tool(window, 'scene_freeze', { scene: sceneId, unfreeze: false });
-        await window.waitForTimeout(wait);
+        if (between) await expect.poll(() => frozen(window, song), { intervals: [100] }).toEqual([true, false]);
         const gone = new Promise(resolve => app.process().once('exit', resolve));
         app.process().kill('SIGKILL');
         await gone;
@@ -59,8 +71,8 @@ test.describe('A frozen scene in a disposable desktop profile', () => {
         await apiReady(window);
         await tool(window, 'project_open', { path });
         await tool(window, 'scene_activate', { sceneId });
-        console.log('MEASURED', JSON.stringify({ wait, frozen: await frozen(window, song) }));
-        expect(await level(window), `ended ${wait} ms into the freeze`).toBeCloseTo(plain, 0);
+        expect(await frozen(window, song)).toEqual([between, false]);
+        expect(await level(window), between ? 'ended between the two tracks' : 'ended at once').toBeCloseTo(plain, 0);
         // It can be frozen to the end now, and taken back.
         expect((await freeze(window, sceneId)).failed ?? []).toEqual([]);
         expect(await frozen(window, song)).toEqual([true, true]);
