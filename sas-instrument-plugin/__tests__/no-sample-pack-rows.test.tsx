@@ -23,6 +23,18 @@ const mockSoundHistory = {
 };
 const mockReorder = { dragPropsFor: () => ({}) };
 
+// Stable across renders, as the real hook's: loadTracks lists it in its deps. Nothing is unsaved here.
+const mockSoundEdits = {
+  run: (_dbId: string, work: () => Promise<unknown>) => work(),
+  beginLoad: () => () => false,
+};
+const mockPromptDrafts = {
+  type: jest.fn(),
+  beginLoad: () => (_dbId: string, loaded: string) => loaded,
+  flush: jest.fn(),
+  forget: jest.fn(),
+};
+
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   TrackRow: (props: Record<string, any>) => {
     mockRowProps.push(props);
@@ -36,6 +48,8 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   SamplePackCTACard: () => require('react').createElement('div', { 'data-testid': 'sample-pack-cta' }),
   usePanelBus: () => mockPanelBus,
   useAnySolo: () => false,
+  usePromptDrafts: () => mockPromptDrafts,
+  useSoundEdits: () => mockSoundEdits,
   useSoundHistory: () => mockSoundHistory,
   useTrackReorder: () => mockReorder,
   useTrackLevels: () => null,

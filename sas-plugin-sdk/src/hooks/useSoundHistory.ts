@@ -21,6 +21,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { SoundHistoryEntry } from '../types/plugin-sdk.types';
+import { readSoundHistory, SOUND_HISTORY_MAX, withSound } from '../utils/sound-history';
 
 export type { SoundHistoryEntry };
 
@@ -67,20 +68,11 @@ export interface UseSoundHistoryResult {
 
 const EMPTY: TrackSoundHistory = { entries: [], cursor: -1 };
 
-function sameDescriptor(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  try {
-    return JSON.stringify(a) === JSON.stringify(b);
-  } catch {
-    return false;
-  }
-}
-
 export function useSoundHistory(
   applySound: (trackId: string, descriptor: unknown) => Promise<void>,
   opts: UseSoundHistoryOptions = {},
 ): UseSoundHistoryResult {
-  const max = Math.max(2, opts.max ?? 24);
+  const max = Math.max(2, opts.max ?? SOUND_HISTORY_MAX);
 
   // Read callbacks through refs so the returned API stays referentially stable
   // even if the caller passes a fresh closure each render.
@@ -106,18 +98,10 @@ export function useSoundHistory(
 
   const record = useCallback(
     (trackId: string, descriptor: unknown, label: string): void => {
-      const h = dataRef.current[trackId];
-      const current = h && h.cursor >= 0 ? h.entries[h.cursor] : undefined;
-      // Ignore re-applying the same sound (no-op shuffles, scene re-seeds).
-      if (current && sameDescriptor(current.descriptor, descriptor)) return;
-      const entries: SoundHistoryEntry[] = [...(h ? h.entries : []), { descriptor, label }];
-      // Cap: evict the OLDEST NON-FAVORITED entry when over the limit (favorites survive).
-      while (entries.length > max) {
-        const victim = entries.findIndex((e) => !e.favorite);
-        if (victim === -1) break; // everything is favorited — keep it all
-        entries.splice(victim, 1);
-      }
-      commit(trackId, { entries, cursor: entries.length - 1 }, true);
+      const h = dataRef.current[trackId] ?? EMPTY;
+      // The same sound again (no-op shuffles, scene re-seeds) changes nothing.
+      const next = withSound(h, descriptor, label, max);
+      if (next !== h) commit(trackId, next, true);
     },
     [max, commit],
   );
@@ -159,10 +143,7 @@ export function useSoundHistory(
       trackId: string,
       state: { entries?: readonly SoundHistoryEntry[]; cursor?: number } | null | undefined,
     ): void => {
-      const entries: SoundHistoryEntry[] = Array.isArray(state?.entries) ? [...state!.entries] : [];
-      const raw = typeof state?.cursor === 'number' ? state!.cursor : entries.length - 1;
-      const cursor = entries.length === 0 ? -1 : Math.min(Math.max(raw, 0), entries.length - 1);
-      commit(trackId, { entries, cursor }, false);
+      commit(trackId, readSoundHistory(state), false);
     },
     [commit],
   );

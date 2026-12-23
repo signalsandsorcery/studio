@@ -146,7 +146,7 @@ export function registerSetupSystemHandlers(): void {
     const status = await StemSplitterInstallerService.installModel();
     if (status.state === 'ready' && status.source === 'installed') {
       const { broadcastMutation } = await import('../services/mutation-broadcaster');
-      broadcastMutation('mutations:tool-executed', { action: 'setup:install-stem-model', success: true });
+      broadcastMutation('tool-executed', { action: 'setup:install-stem-model', success: true });
     }
     return status;
   });

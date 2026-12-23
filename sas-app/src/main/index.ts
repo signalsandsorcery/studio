@@ -806,13 +806,7 @@ async function createWindow() {
     // docs/chat-cli-architecture.md — used to be wired only on the api-server
     // surface, so any mutation through executeAppTool would silently fail to
     // refresh the UI.)
-    import('./services/mutation-broadcaster').then(({ setMutationBroadcaster }) => {
-      setMutationBroadcaster((event: string, data: unknown) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send(`mutations:${event}`, data);
-        }
-      });
-    });
+    import('./services/mutation-broadcaster').then(({ broadcastMutationsTo }) => broadcastMutationsTo(() => mainWindow));
 
     // Wire alt-track round-robin: subscribe to the engine's per-loop-cycle
     // `deckBoundary` push so grouped alternatives rotate one member per loop

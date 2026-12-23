@@ -36,6 +36,9 @@ export interface SasplayImportedTrack {
   pan: number;
   muted: boolean;
   soloed: boolean;
+  /** The track's place in a group of alternatives. */
+  altGroupId?: string;
+  altGroupOrder?: number;
   meta?: Record<string, unknown>;
   midiClip?: SasplayMidiClip;
 }
@@ -116,6 +119,9 @@ function sanitizeChords(raw: unknown): string[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+/** The scene colours a file may set: #rgb or #rrggbb. */
+const HEX_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
 function sanitizeScene(raw: unknown): BrowserSceneRecord | null {
   if (!isPlainObject(raw) || !isSafeKey(raw.id)) return null;
   const out: BrowserSceneRecord = {
@@ -123,6 +129,7 @@ function sanitizeScene(raw: unknown): BrowserSceneRecord | null {
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
   };
   if (typeof raw.name === 'string') out.name = raw.name;
+  if (typeof raw.color === 'string' && HEX_COLOR_RE.test(raw.color.trim())) out.color = raw.color.trim();
   if (typeof raw.genre === 'string') out.genre = raw.genre;
   if (typeof raw.contractPrompt === 'string') out.contractPrompt = raw.contractPrompt;
   const key = sanitizeKey(raw.key);
@@ -164,7 +171,26 @@ function sanitizeTrack(raw: unknown, fallbackSceneId: string): SasplayImportedTr
     soloed: raw.soloed === true,
   };
   if (isPlainObject(raw.meta)) track.meta = raw.meta;
+  if (isSafeKey(raw.altGroupId) && Number.isSafeInteger(raw.altGroupOrder) && (raw.altGroupOrder as number) >= 0) {
+    track.altGroupId = raw.altGroupId.trim();
+    track.altGroupOrder = raw.altGroupOrder as number;
+  }
   return track;
+}
+
+/** A group belongs to one panel in one scene and has two alternatives or more. What is left of any other is ungrouped. */
+function dropBrokenAltGroups(tracks: SasplayImportedTrack[]): void {
+  const groupOf = (t: SasplayImportedTrack): string => JSON.stringify([t.pluginId, t.sceneId, t.altGroupId]);
+  const orders = new Map<string, Set<number>>();
+  for (const t of tracks) {
+    if (t.altGroupId === undefined || t.altGroupOrder === undefined) continue;
+    orders.set(groupOf(t), (orders.get(groupOf(t)) ?? new Set()).add(t.altGroupOrder));
+  }
+  for (const t of tracks) {
+    if (t.altGroupId === undefined || (orders.get(groupOf(t))?.size ?? 0) >= 2) continue;
+    delete t.altGroupId;
+    delete t.altGroupOrder;
+  }
 }
 
 function readStoreEntries(bytes: Uint8Array): { ok: true; entries: Map<string, string> } | { ok: false; error: string } {
@@ -319,6 +345,8 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
     }
   }
 
+  dropBrokenAltGroups(tracks);
+
   const { arrangement } = parsedProject;
   if (arrangement != null && !isProjectArrangement(arrangement, projectId)) {
     return { ok: false, error: 'Invalid arrangement for this project' };
@@ -383,7 +411,7 @@ export function restoreSasplayProject(
     const kv: Record<string, unknown> = Object.create(null);
     for (const { midiClip, ...track } of project.tracks) {
       tracks.push({
-        ...track, dbId: track.id, altGroupId: null, altGroupOrder: null,
+        ...track, dbId: track.id, altGroupId: track.altGroupId ?? null, altGroupOrder: track.altGroupOrder ?? null,
         createdAt: state.updatedAt, updatedAt: state.updatedAt,
       });
       if (midiClip) kv[store.kvKey(track.pluginId, track.sceneId, `track:${track.id}:midi`)] = midiClip;

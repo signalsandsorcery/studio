@@ -610,7 +610,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   getRawPluginState: { reason: 'plugin-runtime' },
   setRawPluginState: { reason: 'plugin-runtime' },
   persistTrackPresetState: { reason: 'plugin-runtime' },
-  getPluginPresets: { reason: 'plugin-runtime', note: 'plugin-private preset KV (plugin_presets table)' },
+  getPluginPresets: { reason: 'plugin-runtime', note: 'the panel own presets, one file each (plugin-preset-service.ts)' },
   savePluginPreset: { reason: 'plugin-runtime' },
   deletePluginPreset: { reason: 'plugin-runtime' },
   classifyPresetCategory: { reason: 'plugin-runtime' },

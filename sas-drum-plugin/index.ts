@@ -28,7 +28,7 @@ export { drumManifest };
 export { buildDrumSystemPrompt } from './src/drum-system-prompt';
 export { buildDrumUserPrompt } from './src/drum-user-prompt';
 export type { DrumUserPromptOptions } from './src/drum-user-prompt';
-export { createKitResolver } from './src/kit-resolver';
+export { createKitResolver, pickNextSample, sampleNameForDisplay } from './src/kit-resolver';
 export { parseLLMDrumResponse } from './src/parse-llm-response';
 
 // Hat interplay — open/closed hats act as one physical hi-hat. Same

@@ -2594,7 +2594,10 @@ export interface PluginHost {
   /** Get presets for this plugin, optionally filtered by category. */
   getPluginPresets(category?: string): Promise<PluginPresetInfo[]>;
 
-  /** Save a new preset for this plugin. */
+  /**
+   * Save a preset for this plugin. A name is one preset: saving it again
+   * replaces that preset, which keeps its id.
+   */
   savePluginPreset(options: SavePluginPresetOptions): Promise<PluginPresetInfo>;
 
   /** Delete a plugin preset by ID. */

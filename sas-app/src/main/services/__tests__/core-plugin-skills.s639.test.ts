@@ -211,6 +211,76 @@ describe('the skills on a core project, through the panel door', () => {
     expect(mockDoor.calls.find((c) => c.method === 'setTrackInstrumentSampler')).toMatchObject({ pluginId: INSTRUMENT, args: [IDS.lead2, expect.objectContaining({ zones: expect.any(Array) })] });
   });
 
+  /** The panel's scene data, kept between calls; the kick folder holds `kicks`. */
+  function keepSceneData(kicks: string[]): Map<string, unknown> {
+    const data = new Map<string, unknown>();
+    const base = panelAnswer({ content: DRUM_LLM });
+    mockDoor.answer = (method, args): unknown => {
+      const key = `${String(args[0])}/${String(args[1])}`;
+      if (method === 'listAudioFiles') return [...kicks, ...[1, 2, 3].map((n) => `/fake/plucks3/plucks/p${n}.wav`)];
+      if (method === 'getActiveSceneId') return IDS.verse;
+      if (method === 'getSamplePackRoot') return '/fake/plucks3';
+      if (method === 'getSceneData') return data.get(key) ?? null;
+      if (method === 'setSceneData') { data.set(key, args[2]); return undefined; }
+      if (method === 'setTrackDrumKit') data.set(`${IDS.verse}/track:${String(args[0])}:samplePath`, (args[1] as { samplePath: string }).samplePath);
+      return base(method, args);
+    };
+    return data;
+  }
+  type Saved = { entries: { descriptor: unknown; label: string }[]; cursor: number };
+
+  it('shuffle_drum_sample: never the sample that plays, every other one before a repeat, each in the panel\'s history', async () => {
+    const kicks = ['/fake/root/kick/k_1.wav', '/fake/root/kick/k2.wav', '/fake/root/kick/k3.wav'];
+    const data = keepSceneData(kicks);
+    data.set(`${IDS.verse}/track:${IDS.lead}:samplePath`, kicks[0]);
+    const heard = [kicks[0]];
+    for (let i = 0; i < 12; i++) {
+      const r = await run(tool(DRUM, 'shuffle_drum_sample'), { track: IDS.lead });
+      expect(r.success).toBe(true);
+      const now = String(r.changes?.samplePath);
+      expect(now).not.toBe(heard[heard.length - 1]);
+      heard.push(now);
+    }
+    expect(new Set(heard.slice(0, 3))).toEqual(new Set(kicks));
+    const saved = data.get(`${IDS.verse}/track:${IDS.lead}:soundHistory`) as Saved;
+    expect(saved.entries.map((e) => e.descriptor)).toEqual(heard);
+    expect(saved.entries[0].label).toBe('k 1');
+    expect(saved.cursor).toBe(12);
+  });
+
+  it('shuffle_drum_sample: the only sample stays and the reply says so', async () => {
+    const data = keepSceneData(['/fake/root/kick/k1.wav']);
+    data.set(`${IDS.verse}/track:${IDS.lead}:samplePath`, '/fake/root/kick/k1.wav');
+    const r = await run(tool(DRUM, 'shuffle_drum_sample'), { track: IDS.lead });
+    expect(r).toMatchObject({ success: false, remediation: { category: 'unsupported_value' } });
+    expect(methods()).not.toContain('setTrackDrumKit');
+  });
+
+  it('shuffle_instrument: never the instrument that plays, and its zones are in the panel\'s history', async () => {
+    const data = keepSceneData([]);
+    const heard: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const r = await run(tool(INSTRUMENT, 'shuffle_instrument'), { track: IDS.lead2 });
+      expect(r.success).toBe(true);
+      const saved = data.get(`${IDS.verse}/track:${IDS.lead2}:soundHistory`) as Saved;
+      const now = saved.entries[saved.cursor].descriptor as { instrumentId: string; zones: unknown[] };
+      expect(now.zones.length).toBeGreaterThan(0);
+      expect(now.instrumentId).not.toBe(heard[heard.length - 1]);
+      heard.push(now.instrumentId);
+    }
+    expect(new Set(heard.slice(0, 3)).size).toBe(3);
+  });
+
+  it('generate_instrument: saves which instrument plays, so the next shuffle leaves it out', async () => {
+    const data = keepSceneData([]);
+    const answer = mockDoor.answer;
+    mockDoor.answer = (method, args): unknown => (method === 'generateWithLLM' ? { content: INSTRUMENT_LLM } : answer(method, args));
+    const r = await run(tool(INSTRUMENT, 'generate_instrument'), { prompt: 'a pluck arp' });
+    expect(r.success).toBe(true);
+    const saved = data.get(`${IDS.verse}/track:core-new:soundHistory`) as Saved;
+    expect(saved.entries.map((e) => e.label)).toEqual([r.changes?.instrument]);
+  });
+
   it('an ambiguous selector answers the resolver\'s clarification from the document (no door write)', async () => {
     // 'Lead' is in two names ('Synth Lead', 'Synth Lead 2') and is neither's exact name.
     const r = await run(tool(DRUM, 'shuffle_drum_sample'), { track: 'Lead' });

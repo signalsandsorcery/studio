@@ -3,6 +3,7 @@ import {
   applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, seedDoc, validateDoc,
   type ArrangementClipboard, type ArrangementDoc, type Op, type SceneCatalog,
 } from '@signalsandsorcery/arranger-contract';
+import { freezePlayRefusal } from '../../shared/freeze/freeze-operation-state';
 import type {
   ArrangementClipboardChangedEvent, ArrangementDocChangedEvent, ArrangementEditResult,
   ArrangementEngineStateEvent, ArrangementIpcReply, ArrangementLevelsEvent, ArrangementModeChangedEvent,
@@ -260,6 +261,8 @@ class BrowserArrangement {
     if (!read.ok) return read;
     const state = read.data;
     if (!state.arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+    const refusal = freezePlayRefusal();
+    if (refusal) return fail(refusal.message, refusal.code);
     const from = fromSeconds ?? this.position();
     if (!Number.isFinite(from) || from < 0) return fail('Invalid arrangement position.');
     this.halt(false);

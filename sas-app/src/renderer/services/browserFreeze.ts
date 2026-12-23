@@ -1,3 +1,4 @@
+import { lazyFreezeOperation } from '../../shared/freeze/freeze-operation-state';
 import type { TrackFreezeState } from '../../shared/types/plugin-sdk.types';
 import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
@@ -147,15 +148,23 @@ export class BrowserFreeze {
     const force = !!options && typeof options === 'object' && 'force' in options && options.force === true;
     if (this.busy) throw Error('Freeze already in progress');
     this.busy = true;
+    // Play waits for a freeze, as on Desktop. Unfreeze renders nothing, so Play need not wait.
+    const operation = lazyFreezeOperation();
     try {
+      if (method === 'freezeTrack') {
+        operation.begin(source.track.name || source.track.id, 1);
+        operation.startItem(source.track.name || source.track.id);
+      }
       this.stop();
       return await this.swap(pid, source, method === 'freezeTrack', force);
     } finally {
       this.busy = false;
+      operation.end();
     }
   }
 
-  async scene(pid: string, sceneId: string, frozen: boolean): Promise<Batch> {
+  /** `operationId`: the Freeze all this scene is part of. */
+  async scene(pid: string, sceneId: string, frozen: boolean, operationId?: string): Promise<Batch> {
     try { this.session.assertCurrent(); } catch (error) { return { success: false, error: toErrorMessage(error) }; }
     if (pid !== this.projectId()) return { success: false, error: 'Scene not found in the active project' };
     if (!sceneId || !Object.hasOwn(loadProjectState(pid).scenes, sceneId)) {
@@ -166,10 +175,13 @@ export class BrowserFreeze {
     if (!members.length) return { success: false, error: 'Scene has no tracks' };
     const done: string[] = [], skipped: string[] = [], failed: string[] = [];
     this.busy = true;
+    const operation = lazyFreezeOperation(operationId);
     try {
+      if (frozen) operation.begin(loadProjectState(pid).scenes[sceneId].name || 'scene', members.length);
       this.stop();
       for (const member of members) {
         const name = member.name || member.id;
+        operation.startItem(name);
         try {
           const source = this.source(pid, sceneId, member.pluginId, member.id);
           if (!canFreeze(source.track) || frozen === !!(await fresh(source))) {
@@ -185,6 +197,7 @@ export class BrowserFreeze {
       return { success: !failed.length, done, skipped, failed };
     } finally {
       this.busy = false;
+      operation.end();
     }
   }
 

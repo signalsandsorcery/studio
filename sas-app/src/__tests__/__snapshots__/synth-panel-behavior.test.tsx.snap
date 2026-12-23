@@ -139,7 +139,7 @@ exports[`load + TrackRow props pin renders both tracks, hydrates prompts (scene-
   "externalFxHost": "[host]",
   "generationProgress": 0,
   "generationStep": null,
-  "hasMidi": true,
+  "hasMidi": false,
   "importSoundLabel": "Import Preset",
   "instrumentMissing": false,
   "instrumentName": null,

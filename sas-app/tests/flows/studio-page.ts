@@ -77,11 +77,16 @@ export async function standsStill(control: Locator): Promise<void> {
 export async function openPanel(page: Page, id: string): Promise<void> {
   const panel = page.getByTestId(`accordion-section-${id}`);
   const header = panel.locator('[aria-expanded]').first();
-  if ((await header.getAttribute('aria-expanded')) === 'false') await header.click();
-  let last = '';
-  await expect.poll(async () => {
-    const was = last;
-    last = JSON.stringify(await panel.boundingBox());
-    return last !== 'null' && last === was;
-  }, { message: `${id} is open and still`, intervals: [150] }).toBe(true);
+  // Just after a load the page still moves: a press can go down on the header and come up beside it, and a scene without
+  // chords opens its Contract panel in place of the one that was open. So: open, still, and still open.
+  await expect(async () => {
+    if ((await header.getAttribute('aria-expanded')) === 'false') await header.click();
+    let last = '';
+    await expect.poll(async () => {
+      const was = last;
+      last = JSON.stringify(await panel.boundingBox());
+      return last !== 'null' && last === was;
+    }, { message: `${id} is still`, intervals: [150] }).toBe(true);
+    expect(await header.getAttribute('aria-expanded'), `${id} is open`).toBe('true');
+  }).toPass({ timeout: 15_000 });
 }

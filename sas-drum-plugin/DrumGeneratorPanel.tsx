@@ -20,7 +20,7 @@ import type {
   BulkAddPlaceholderTrack,
   InstrumentDescriptor,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, PanelMasterStrip, usePanelBus, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildDrumSystemPrompt } from './src/drum-system-prompt';
 import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // Phase 0.8: role taxonomy is FS-discovered via kitResolver.getDiscoveredRoles()
@@ -28,7 +28,7 @@ import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // tombstone module). The drum panel fetches the live role list at mount and
 // passes it to buildDrumSystemPrompt so the LLM is constrained to whatever
 // folders actually exist under the library root.
-import { createKitResolver } from './src/kit-resolver';
+import { createKitResolver, pickNextSample, sampleNameForDisplay } from './src/kit-resolver';
 import { parseLLMDrumResponse } from './src/parse-llm-response';
 // Hat interplay: open/closed hat tracks act as ONE physical hi-hat. The
 // authored pattern ("source") persists in scene data; clips hold the resolved
@@ -232,6 +232,7 @@ export function DrumGeneratorPanel({
   const [isComposing, , setIsComposingForScene] = useSceneState(activeSceneId, false);
   const [placeholders, , setPlaceholdersForScene] = useSceneState<BulkAddPlaceholderTrack[]>(activeSceneId, EMPTY_PLACEHOLDERS);
   const saveTimeoutRefs = useRef<Record<string, NodeJS.Timeout>>({});
+  const promptDrafts = usePromptDrafts(host, activeSceneId);
   // Tracks whose Edit-tab MIDI has been fetched (or seeded by a generation),
   // so re-opening the tab doesn't re-fetch and clobber unsaved edits. A ref,
   // not state — toggling it must never trigger a re-render.
@@ -272,29 +273,30 @@ export function DrumGeneratorPanel({
   // --- Sound history (↩ back-arrow + drawer "History" tab) --------------
   // A drum "sound" is its sample path. Re-applying loads it into the sampler
   // and re-persists it so a scene reopen keeps the restored sound.
+  const soundEdits = useSoundEdits();
   const applyDrumSound = useCallback(
     async (trackId: string, descriptor: unknown): Promise<void> => {
       const samplePath = descriptor as string;
-      await host.setTrackDrumKit(trackId, { samplePath });
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
+      await soundEdits.run(dbId, () => host.setTrackDrumKit(trackId, { samplePath }));
       if (activeSceneId) {
-        host.setSceneData(activeSceneId, `track:${dbId}:samplePath`, samplePath).catch(() => {});
+        soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:samplePath`, samplePath)).catch(() => {});
         // Fills borrowing this track's sound follow it (fire-and-forget —
         // the primary swap never waits on a fill).
         void applyFillSoundFollow(host, activeSceneId, dbId, samplePath);
       }
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, samplePath } : t)));
     },
-    [host, activeSceneId],
+    [host, activeSceneId, soundEdits],
   );
   // Persist the per-track history to project scene-data so it survives reopen.
   const persistSoundHistory = useCallback(
     (trackId: string, state: TrackSoundHistory): void => {
       if (!activeSceneId) return;
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      host.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state).catch(() => {});
+      soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state)).catch(() => {});
     },
-    [host, activeSceneId],
+    [host, activeSceneId, soundEdits],
   );
   const soundHistory = useSoundHistory(applyDrumSound, { onChange: persistSoundHistory });
   // Cross-panel: dim non-soloed rows when ANY track (any panel) is soloed.
@@ -466,14 +468,17 @@ export function DrumGeneratorPanel({
 
     if (!incremental && tracksLoadedForSceneRef.current !== sceneAtStart) {
       setTracks([]);
+      // A reload of this scene keeps the histories: a Shuffle pressed while it runs would else save a history that
+      // holds only the new sound.
+      soundHistory.reset();
     }
     tracksLoadedForSceneRef.current = sceneAtStart;
-    // Reset sound-history on a full (re)load so history resets per scene/reopen.
-    if (!incremental) soundHistory.reset();
 
     const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
 
     if (!incremental) setIsLoadingTracks(true);
+    const promptShown = promptDrafts.beginLoad();
+    const soundChanged = soundEdits.beginLoad();
     try {
       await host.adoptSceneTracks();
       if (isStale()) return;
@@ -524,10 +529,6 @@ export function DrumGeneratorPanel({
         // Old subRole rows in scene data are left in place harmlessly; they'll be
         // garbage-collected when the track is deleted (deleteTrack drops the row).
 
-        if (!hasMidi && handle.role) {
-          hasMidi = true;
-        }
-
         let instrumentMissing = false;
         if (handle.instrumentPluginId) {
           try {
@@ -546,7 +547,7 @@ export function DrumGeneratorPanel({
         // `restore: true` marks this as a replay, NOT a sound edit — without
         // it, every scene switch auto-unfroze frozen drum tracks (the host's
         // freeze gate treats a kit set as an audible edit).
-        if (samplePath) {
+        if (samplePath && !soundChanged(handle.dbId)) {
           drumRearm.request(handle.id, samplePath, (path: string) =>
             host.setTrackDrumKit(handle.id, { samplePath: path, restore: true }),
           );
@@ -644,6 +645,7 @@ export function DrumGeneratorPanel({
       // matched by stable DB UUID. A reload is a data refresh, not a UI reset —
       // an agent mutation fired while the Edit-tab piano roll was open must
       // not slam every drawer shut.
+      for (const ts of grooveStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
       setTracks(prev => {
         const prevByDbId = new Map(prev.map(p => [p.handle.dbId, p]));
         return grooveStates.map(ts => {
@@ -660,6 +662,7 @@ export function DrumGeneratorPanel({
                 editorStage: carry.editorStage,
                 // The samples Shuffle already gave: it goes through them all before any repeat.
                 shuffleHistory: carry.shuffleHistory,
+                samplePath: soundChanged(ts.handle.dbId) ? carry.samplePath : ts.samplePath,
               }
             : ts;
         });
@@ -667,6 +670,7 @@ export function DrumGeneratorPanel({
       // Restore persisted history (survives reopen); else seed the loaded sample
       // so the first shuffle's "previous" sound + the History tab have a baseline.
       for (const ts of grooveStates) {
+        if (soundChanged(ts.handle.dbId)) continue;
         const persisted = sceneData[`track:${ts.handle.dbId}:soundHistory`];
         if (persisted && typeof persisted === 'object') {
           soundHistory.restore(ts.handle.id, persisted as TrackSoundHistory);
@@ -727,7 +731,7 @@ export function DrumGeneratorPanel({
         setIsLoadingTracks(false);
       }
     }
-  }, [host, activeSceneId, soundHistory, panelBus.notifyTracksChanged, drumRearm]);
+  }, [host, activeSceneId, soundHistory, panelBus.notifyTracksChanged, drumRearm, promptDrafts, soundEdits]);
 
   useEffect(() => {
     loadTracks();
@@ -1490,6 +1494,7 @@ export function DrumGeneratorPanel({
       const wasTom = tomDepthForRole(roleByEngineIdRef.current.get(trackId)) !== null;
       await host.deleteTrack(trackId);
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
+      promptDrafts.forget(dbId);
       if (activeSceneId) {
         await host.deleteSceneData(activeSceneId, `track:${dbId}:prompt`);
         // Drop any legacy subRole row left over from pre-Phase 0.8 tracks.
@@ -1508,7 +1513,7 @@ export function DrumGeneratorPanel({
       const msg = error instanceof Error ? error.message : 'Unknown error';
       host.showToast('error', 'Failed to delete track', msg);
     }
-  }, [host, activeSceneId, runHatInterplay, runTomInterplay]);
+  }, [host, activeSceneId, runHatInterplay, runTomInterplay, promptDrafts]);
 
   // --- Drum fills: generate / regenerate / delete -----------------------
   // Take-it-or-leave-it: a fill is kept, regenerated whole (optional
@@ -1756,16 +1761,8 @@ export function DrumGeneratorPanel({
     setTracks(prev => prev.map(t =>
       t.handle.id === trackId ? { ...t, prompt } : t
     ));
-    const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-    if (saveTimeoutRefs.current[trackId]) {
-      clearTimeout(saveTimeoutRefs.current[trackId]);
-    }
-    saveTimeoutRefs.current[trackId] = setTimeout(() => {
-      if (activeSceneId) {
-        host.setSceneData(activeSceneId, `track:${dbId}:prompt`, prompt).catch(() => {});
-      }
-    }, 500);
-  }, [host, activeSceneId]);
+    if (activeSceneId) promptDrafts.type(activeSceneId, engineToDbIdRef.current.get(trackId) ?? trackId, prompt);
+  }, [activeSceneId, promptDrafts]);
 
   // --- Generate drum-pattern MIDI ---------------------------------------
   const handleGenerate = useCallback(async (trackId: string): Promise<void> => {
@@ -1887,10 +1884,10 @@ export function DrumGeneratorPanel({
         if (picked) {
           newSamplePath = picked;
           if (activeSceneId) {
-            host.setSceneData(activeSceneId, `track:${genDbId}:samplePath`, picked).catch(() => {});
+            soundEdits.run(genDbId, () => host.setSceneData(activeSceneId, `track:${genDbId}:samplePath`, picked)).catch(() => {});
           }
           try {
-            await host.setTrackDrumKit(trackId, { samplePath: picked });
+            await soundEdits.run(genDbId, () => host.setTrackDrumKit(trackId, { samplePath: picked }));
             // Fills borrowing this track's sound follow the fresh pick.
             if (activeSceneId) {
               void applyFillSoundFollow(host, activeSceneId, genDbId, picked);
@@ -1974,7 +1971,7 @@ export function DrumGeneratorPanel({
       ));
       host.showToast('error', 'Generation failed', msg);
     }
-  }, [host, tracks, isAuthenticated, activeSceneId, availableRoles, kitResolver, soundHistory, isTransitionScene, runHatInterplay, runTomInterplay]);
+  }, [host, tracks, isAuthenticated, activeSceneId, availableRoles, kitResolver, soundHistory, isTransitionScene, runHatInterplay, runTomInterplay, soundEdits]);
 
   // --- Mute/Solo/Volume/Pan -----------------------------------------------
   const handleMuteToggle = useCallback((trackId: string): void => {
@@ -2044,29 +2041,18 @@ export function DrumGeneratorPanel({
       return;
     }
     try {
-      // The sample playing now is never picked, also when the list starts again.
-      const playing = track.samplePath ? [track.samplePath] : [];
-      const history = new Set([...track.shuffleHistory, ...playing]);
-      let picked = await kitResolver.pick(role, history);
-      let nextHistory: Set<string>;
-      if (!picked) {
-        // Every other sample was tried: start the list again
-        nextHistory = new Set<string>(playing);
-        picked = await kitResolver.pick(role, nextHistory);
-      } else {
-        nextHistory = new Set(history);
-      }
-      if (!picked) {
+      const next = await pickNextSample(kitResolver, role, track.shuffleHistory, track.samplePath);
+      if (!next) {
         host.showToast('warning', 'Shuffle skipped', 'No other samples available for this role');
         return;
       }
-      nextHistory.add(picked);
+      const { picked, tried: nextHistory } = next;
 
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       if (activeSceneId) {
-        host.setSceneData(activeSceneId, `track:${dbId}:samplePath`, picked).catch(() => {});
+        soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:samplePath`, picked)).catch(() => {});
       }
-      await host.setTrackDrumKit(trackId, { samplePath: picked });
+      await soundEdits.run(dbId, () => host.setTrackDrumKit(trackId, { samplePath: picked }));
       // Fills borrowing this track's sound follow the shuffle.
       if (activeSceneId) {
         void applyFillSoundFollow(host, activeSceneId, dbId, picked);
@@ -2080,7 +2066,7 @@ export function DrumGeneratorPanel({
       const msg = error instanceof Error ? error.message : 'Shuffle failed';
       host.showToast('error', 'Shuffle failed', msg);
     }
-  }, [host, tracks, activeSceneId, kitResolver, soundHistory]);
+  }, [host, tracks, activeSceneId, kitResolver, soundHistory, soundEdits]);
 
   // --- Duplicate track --------------------------------------------------
   const handleCopy = useCallback(async (trackId: string): Promise<void> => {
@@ -2882,9 +2868,4 @@ export function DrumGeneratorPanel({
 // ============================================================================
 
 /** Pretty filename for display in the TrackRow ("kick-12345.wav" → "kick 12345"). */
-function sampleNameForDisplay(samplePath: string): string {
-  const base = samplePath.split('/').pop() ?? samplePath;
-  return base.replace(/\.[^.]+$/, '').replace(/[-_]/g, ' ');
-}
-
 export default DrumGeneratorPanel;

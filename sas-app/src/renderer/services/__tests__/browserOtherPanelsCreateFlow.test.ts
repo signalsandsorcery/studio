@@ -63,7 +63,7 @@ describe('Browser-mode Add + Create flow for Bass, Ensemble, Arpeggiator, and Pa
         [`track:${track.dbId}:prompt`]: 'warm groove',
       });
       expect(reloaded.invoke(panel.pluginId, 'getTrackInfo', [track.id], sceneId).result).toEqual(
-        expect.objectContaining({ id: track.id, role: panel.role, hasMidi: true }),
+        expect.objectContaining({ id: track.id, role: panel.role, hasMidi: false }),
       );
 
       expect(reloaded.invoke(panel.pluginId, 'deleteTrack', [track.id], sceneId)).toEqual({

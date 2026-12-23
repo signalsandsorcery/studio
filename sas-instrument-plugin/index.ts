@@ -31,7 +31,7 @@ export { instrumentManifest };
 // (plugin-skill-handlers) can drive the `generate_instrument` skill without
 // reaching into the plugin's internals. Same modules the panel uses.
 export { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
-export { loadLibrary, pickInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
+export { loadLibrary, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 export { parseLLMInstrumentResponse } from './src/parse-llm-response';
 
 export class InstrumentGeneratorPlugin implements GeneratorPlugin {

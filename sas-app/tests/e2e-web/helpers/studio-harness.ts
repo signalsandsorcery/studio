@@ -207,21 +207,14 @@ export async function still(control: Locator): Promise<void> {
 }
 
 /**
- * Type a new track's prompt and press Create, also through the question about replacing MIDI. The panel loads itself again about half a second
- * after a track is added and drops a prompt that is not saved yet, so type it again when that happens.
+ * Type a new track's prompt and press Create. The panel loads itself again about half a second after a track is added:
+ * the words must stay. Create asks no question on a new track; if it did, no part would be made and the caller fails.
  */
-export async function createTrackPart(page: Page, field: Locator, create: Locator, prompt: string): Promise<void> {
-  await expect(async () => {
-    await field.fill(prompt);
-    await still(create);
-    await expect(field).toHaveValue(prompt, { timeout: 100 });
-    await expect(create).toBeEnabled({ timeout: 100 });
-  }).toPass({ timeout: 15000 });
+export async function createTrackPart(field: Locator, create: Locator, prompt: string): Promise<void> {
+  await field.fill(prompt);
+  await still(create);
+  await expect(field, 'the typed words stay').toHaveValue(prompt);
   await create.click();
-  const confirm = page.locator('[data-testid*=regenerate-confirm][data-testid$=overlay]').first();
-  if (await confirm.waitFor({ timeout: 700 }).then(() => true).catch(() => false)) {
-    await confirm.getByRole('button', { name: /confirm|replace|continue|yes|ok|create|regenerate/i }).first().click();
-  }
 }
 
 export async function assertNoErrorBoundary(page: Page): Promise<void> {

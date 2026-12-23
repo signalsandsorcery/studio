@@ -24,8 +24,13 @@ import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampl
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
+import {
+  beginFreezeOperation, endFreezeOperation, freezePlayRefusal, getFreezeOperationSnapshot, setFreezeOperationPush,
+} from '../../shared/freeze/freeze-operation-state';
+import type { FreezeOperationSnapshot } from '../../shared/types/freeze-operation.types';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
+import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
@@ -343,6 +348,8 @@ function createBrowserDeck(
       if (typeof deckId === 'string') {
         phaseController.setActiveDeckId(deckId);
       }
+      const refusal = freezePlayRefusal();
+      if (refusal) return { success: false, error: refusal.message, code: refusal.code };
       beforePlay();
       return audio.play();
     },
@@ -926,6 +933,12 @@ function createBrowserElectronAPI() {
     });
   };
   const plugins = getBrowserPluginStateStore();
+  // What a closed page noted is put back before any panel reads. A refusal leaves the notes for the next load.
+  const lateWrites = hasLateWrites()
+    ? session.write(() => restoreLateWrites(currentId(),
+      late => plugins.get(late.pluginId, late.key, late.sceneId),
+      late => { plugins.save(late.pluginId, late.key, late.value, late.sceneId); })).catch(() => undefined)
+    : null;
   const arrangement = createBrowserArrangement(session, audioEngine);
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
@@ -933,6 +946,8 @@ function createBrowserElectronAPI() {
     void arrangement.stop(true);
     audioEngine.stop();
   });
+  const freezeOperationListeners = new Set<(snapshot: FreezeOperationSnapshot) => void>();
+  setFreezeOperationPush(snapshot => { for (const listener of freezeOperationListeners) listener(snapshot); });
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
   /** The scenes' loop markers. Playback only: never saved, copied or undone, as on Desktop. */
@@ -2040,10 +2055,19 @@ function createBrowserElectronAPI() {
         const frozen = isLegacy3
           ? (typeof maybeFrozenOrOpId === 'boolean' ? maybeFrozenOrOpId : true)
           : unfreezeOrSceneId !== true;
-        return freeze.scene(pid, sid, frozen);
+        return freeze.scene(pid, sid, frozen, !isLegacy3 && typeof maybeFrozenOrOpId === 'string' ? maybeFrozenOrOpId : undefined);
       },
-      beginFreezeOperation: async () => ({ success: true }),
-      endFreezeOperation: async () => ({ success: true }),
+      beginFreezeOperation: async (params?: { label?: unknown; total?: unknown }) => {
+        const total = typeof params?.total === 'number' && Number.isFinite(params.total) ? params.total : 0;
+        const label = typeof params?.label === 'string' && params.label ? params.label : 'Freeze all';
+        return { success: true, operationId: beginFreezeOperation({ label, total, heldBy: 'renderer' }).id };
+      },
+      endFreezeOperation: async (operationId?: unknown) => ({ success: typeof operationId === 'string' && endFreezeOperation(operationId) }),
+      getFreezeOperation: async () => getFreezeOperationSnapshot(),
+      onFreezeOperation: (listener: (snapshot: FreezeOperationSnapshot) => void): Unsub => {
+        freezeOperationListeners.add(listener);
+        return () => { freezeOperationListeners.delete(listener); };
+      },
       getSceneFreezeStates: (projectId?: string) => freeze.states(projectId),
       anchorMixPlan: (request: AnchorMixRequest) => anchorMix.plan(request),
       anchorMixApply: (request: AnchorMixRequest) => anchorMix.apply(request),
@@ -2150,6 +2174,13 @@ function createBrowserElectronAPI() {
             activeSceneId ||
             loadBrowserProjectState(currentId()).activeSceneId ||
             activeSceneId;
+          // Scene data saved as the page goes (the last words typed in a prompt) is noted at once: the lock may come too late.
+          let noted: (() => void) | null = null;
+          if (method === 'setSceneData' && pageIsLeaving() && typeof args?.[1] === 'string') {
+            const sceneId = typeof args[0] === 'string' ? args[0] : activeSceneId ?? null;
+            noted = noteLateWrite({ projectId: currentId(), pluginId, sceneId, key: args[1], before: plugins.get(pluginId, args[1], sceneId), value: args[2] });
+          }
+          if (lateWrites) await lateWrites;
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
@@ -2170,6 +2201,7 @@ function createBrowserElectronAPI() {
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
+          noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
           if (missing) return missing;
           if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
@@ -2773,6 +2805,7 @@ function createBrowserElectronAPI() {
 }
 
 if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unknown }).electronAPI) {
+  watchPageLeaving();
   (window as unknown as { electronAPI: unknown }).electronAPI = createBrowserElectronAPI();
   const packCache = getBrowserSamplePackCache();
   (window as unknown as { __SAS_PHASE3__?: unknown }).__SAS_PHASE3__ = {

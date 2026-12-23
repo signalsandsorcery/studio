@@ -66,8 +66,8 @@ describe('InstrumentGeneratorPanel setTrackInstrumentSampler restore discipline'
   });
 
   it('finds the panel call sites (extraction sanity)', () => {
-    // applyInstrumentSound (generate/history/import), shuffle paths, re-arm.
-    expect(calls.length).toBeGreaterThanOrEqual(3);
+    // loadSampler (every sound the musician picks) and the re-arm.
+    expect(calls.length).toBeGreaterThanOrEqual(2);
   });
 
   it('exactly ONE call passes restore: true — the re-arm-on-load replay', () => {

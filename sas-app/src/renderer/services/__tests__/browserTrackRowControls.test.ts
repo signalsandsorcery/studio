@@ -55,7 +55,7 @@ describe('Browser track row controls (M/S/Vol/Pan/Delete)', () => {
         soloed: true,
         volume: 0.42,
         pan: -0.35,
-        hasMidi: true,
+        hasMidi: false,
         hasAudio: false,
         plugins: [],
       }),

@@ -445,19 +445,23 @@ export class BrowserPluginStateStore {
     return this.tracks.map((t) => ({ ...t }));
   }
 
+  /** Whether the track holds notes. A new track of the MIDI kind holds none. */
+  private hasNotes(track: BrowserPluginTrack): boolean {
+    const saved = this.get(track.pluginId, `track:${track.id}:midi`, track.sceneId) as { notes?: unknown[] } | null;
+    return Array.isArray(saved?.notes) && saved.notes.length > 0;
+  }
+
   listSceneTracks(activeSceneId?: string | null): Array<BrowserPluginTrack & { dbId: string; hasMidi: boolean }> {
     const sceneId = this.sceneKey(activeSceneId);
     return this.tracks
       .filter((t) => t.sceneId === sceneId)
       .map((t) => {
-        const savedMidi = this.get(t.pluginId, `track:${t.id}:midi`, t.sceneId) as { notes?: unknown[] } | null;
-        const hasMidi = t.contentType === 'midi' || (Array.isArray(savedMidi?.notes) && savedMidi.notes.length > 0);
         return {
           ...t,
           dbId: t.dbId ?? t.id,
           altGroupId: t.altGroupId ?? null,
           altGroupOrder: t.altGroupOrder ?? null,
-          hasMidi,
+          hasMidi: this.hasNotes(t),
         };
       });
   }
@@ -590,7 +594,7 @@ export class BrowserPluginStateStore {
       ...track,
       dbId: track.dbId ?? track.id,
       plugins: [],
-      hasMidi: track.contentType === 'midi',
+      hasMidi: this.hasNotes(track),
       hasAudio: track.contentType === 'audio' || track.contentType === 'sample',
     };
   }

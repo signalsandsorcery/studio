@@ -70,7 +70,7 @@ mirror is `src/shared/types/plugin-sdk.types.ts`. LLM calls name a ROLE (`LLM_MO
 | `src/main/services/plugin-host-impl.ts` + `plugin-host-mixins/*` | the host |
 | `src/main/services/plugin-registry.ts` | lifecycle, version gate, plugin skills |
 | `src/main/services/plugin-data-service.ts` | scoped KV (`plugin_data`) |
-| `src/main/services/plugin-preset-service.ts` | presets (`plugin_presets`) |
+| `src/main/services/plugin-preset-service.ts` | presets (`<userData>/plugin-presets`, one JSON file each) |
 | `src/main/services/plugin-sort-order-store.ts` | panel order from `plugin_panel_order` (renderer fallback `DEFAULT_BUILTIN_PANEL_ORDER` in `LoopWorkstation.tsx`) |
 | `src/main/ipc-plugin-management.ts` | enable/disable/order IPC |
 | `src/renderer/components/PluginAccordionSection.tsx`, `PluginManagerPanel.tsx` | error boundary per panel; settings UI |
