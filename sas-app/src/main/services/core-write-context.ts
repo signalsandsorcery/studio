@@ -40,6 +40,7 @@ import {
   type CoreWriteResult,
 } from './core-intents';
 import { peekCoreDocumentStore, whenCoreDocumentAt } from './core-document-runtime';
+import { nameCoreEdit } from './core-step-labels';
 import { epochMismatch, inCoreWriteLane, submitIntentBatch } from './core-intent-inflight';
 import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject } from './core-project-state';
@@ -281,6 +282,7 @@ export async function submitCoreIntents(
   }
   learnReply(r.data.seq, r.data.openEpoch);
   if (!r.data.changed) return { ok: true, data: { ...r.data, caughtUp: true } };
+  nameCoreEdit(r.data.seq, intents);
   note(r.data.seq);
   return { ok: true, data: { ...r.data, caughtUp: await awaitCoreSeq(r.data.seq) } };
 }
