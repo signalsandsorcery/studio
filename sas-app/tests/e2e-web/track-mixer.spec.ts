@@ -199,6 +199,7 @@ test('mixer: the faders, buttons and meters on the page act on the sound @web', 
     await expect(lit(meter)).not.toHaveCSS('width', '0px');
   }
 
+  await call(page, BASS, 'setPanelBusVolume', sceneId, -12); // the flow asks for a bass quieter than the synth
   await page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.stop());
   await exerciseMixer(page, {
     compose: async () => ({ sceneId }),

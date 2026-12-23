@@ -18,14 +18,15 @@ const SILENCE = -90;
  */
 export async function heard(page: Page, host: Pick<MixerHost, 'master'>): Promise<number> {
   await page.waitForTimeout(1000); // the change itself is on its way
-  let last = Infinity;
+  const peaks: number[] = [];
   for (let second = 0; second < 15; second += 1) {
     let peak = -Infinity;
     for (const until = Date.now() + 1000; Date.now() < until; await page.waitForTimeout(40)) peak = Math.max(peak, await host.master());
+    const last = peaks.at(-1) ?? Infinity;
     if (Math.abs(peak - last) < 0.2 || (peak < SILENCE && last < SILENCE)) return peak;
-    last = peak;
+    peaks.push(peak);
   }
-  throw new Error(`The level at the master does not settle; it is ${last} dB`);
+  throw new Error(`The level at the master does not settle; each second's loudest, in dB: ${peaks.map(p => p.toFixed(1)).join(', ')}`);
 }
 
 /** Pull a slider with the hand to a fraction of its travel. */
@@ -53,6 +54,7 @@ const bus = (page: Page, sceneId: string) => page.evaluate(([plugin, scene]) =>
  */
 export async function exerciseMixer(page: Page, host: MixerHost): Promise<void> {
   const { sceneId } = await host.compose();
+  page.setDefaultTimeout(15_000); // a control out of reach fails here, not at the end of the test
   const panel = page.getByTestId('accordion-section-synths');
   const strip = panel.getByTestId('panel-master-strip');
   await page.getByTestId('deck-play-button').first().click();
@@ -60,10 +62,9 @@ export async function exerciseMixer(page: Page, host: MixerHost): Promise<void> 
   await openPanel(page, 'synths');
   await expect(strip).toBeVisible();
 
-  const both = await heard(page, host);
   const same = async (what: string, level: number) => expect(Math.abs(level - await heard(page, host)), what).toBeLessThan(1.5);
 
-  // The bass is quieter than the synth and would hide the last of a pull, so the synth plays alone from here.
+  // Two tones at once beat, so their level never rests, and the bass would hide the last of a pull: the synth plays alone.
   await strip.getByTestId('bus-solo-button').click();
   const alone = await heard(page, host);
   expect(alone, 'the synth is heard alone').toBeGreaterThan(-40);
@@ -81,12 +82,6 @@ export async function exerciseMixer(page: Page, host: MixerHost): Promise<void> 
   await host.undo();
   await same('one Undo gives the panel its level back', alone);
 
-  await strip.getByTestId('bus-mute-button').click();
-  expect(await heard(page, host), 'the panel mute with the panel soloed is silence').toBeLessThan(SILENCE);
-  await strip.getByTestId('bus-mute-button').click();
-  await strip.getByTestId('bus-solo-button').click();
-  await same('Mute and Solo off: the sound of the start', both);
-
   const scenes = page.getByTestId('accordion-header-scenes');
   if ((await scenes.getAttribute('aria-expanded')) === 'false') await scenes.click();
   const card = page.locator(`[data-testid="vertical-scene-nav-scene"][data-scene-id="${sceneId}"]`);
@@ -94,9 +89,18 @@ export async function exerciseMixer(page: Page, host: MixerHost): Promise<void> 
   await pull(page, level.locator('input[type=range]'), 0.4);
   const said = Number.parseFloat((await level.getByTestId('vertical-scene-nav-level-value').innerText()).replace('−', '-'));
   expect(said, 'the scene fader moved').toBeLessThan(-6);
-  await same('the scene fader turns the sound down by what it says', both + said);
+  await same('the scene fader turns the sound down by what it says', alone + said);
   await host.undo();
-  await same('one Undo gives the scene its level back', both);
+  await same('one Undo gives the scene its level back', alone);
+
+  await openPanel(page, 'synths'); // opening Scenes closed it
+  await strip.getByTestId('bus-mute-button').click();
+  expect(await heard(page, host), 'the panel mute with the panel soloed is silence').toBeLessThan(SILENCE);
+  await strip.getByTestId('bus-solo-button').click();
+  await expect.poll(host.master, { message: 'Solo off: the bass is heard again', timeout: 15_000 }).toBeGreaterThan(-60);
+  expect(alone - await heard(page, host), 'and the synth is still muted').toBeGreaterThan(6);
+  await strip.getByTestId('bus-mute-button').click();
+  await expect.poll(host.master, { message: 'Mute off: the synth is heard again', timeout: 15_000 }).toBeGreaterThan(alone - 1.5);
 
   await page.getByTestId('deck-play-button').first().click();
   await expect.poll(host.master, { message: 'Stop is silence', timeout: 15_000 }).toBeLessThan(SILENCE);
