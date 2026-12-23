@@ -1,6 +1,6 @@
 /**
- * The Arranger plays each layer through its own scene's mix, as Desktop does: the track's effects, its panel's effects and
- * level, and the scene's level. A panel muted in Compose stays heard: the Arranger's rows have their own Mute.
+ * The Arranger plays each layer through its own scene's mix, as Desktop does: the track's effects, its panel's effects,
+ * ducking, Motion and level, and the scene's level. A panel muted in Compose stays heard: the Arranger's rows have their own Mute.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
@@ -72,6 +72,15 @@ test("the Arranger plays the track's effects, the panel's effects and level, and
   await call(page, 'setPanelBusMute', sceneId, false);
   await call(page, 'setPanelBusVolume', sceneId, 0);
   await page.evaluate((scene) => (window as unknown as Lab).electronAPI.scene.setLevel(scene, 0), sceneId);
+
+  await call(page, 'setPanelBusSidechain', sceneId, 1, 'hard', 'eighths');
+  expect(await heard(page), "the panel's ducking").toBeLessThan(plain - 3);
+  await call(page, 'setPanelBusSidechain', sceneId, 0, 'hard', 'eighths');
+  // Closed for the first two bars of each cycle and open for the next two: at first nothing is heard.
+  await call(page, 'setPanelBusMotion', sceneId, { amount: 1, target: 'amp', shape: 'square', rateQn: 16, phase01: 0.5 });
+  expect(await heard(page), "the panel's Motion").toBeLessThan(plain - 20);
+  await call(page, 'setPanelBusMotion', sceneId, { amount: 0 });
+  await near(0, 'without ducking or Motion');
 
   // Play is pressed at once after each change: it waits until the song has the change.
   // The bass is almost all low, so one closed band is heard whichever chain holds it.
