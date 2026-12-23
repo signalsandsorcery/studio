@@ -824,4 +824,15 @@ button:not(:disabled):active {
   [data-testid="bus-fx-add-button"] {
     min-height: 32px;
   }
+
+  /* The Arranger's bar goes on in a second line: Undo, Redo, Export and the button that closes it stay on the screen */
+  [data-testid="arrangement-header"],
+  [data-testid="arrangement-header"] > div {
+    flex-wrap: wrap;
+  }
+
+  [data-testid="arrangement-header"] {
+    height: auto;
+    padding-block: 6px;
+  }
 }

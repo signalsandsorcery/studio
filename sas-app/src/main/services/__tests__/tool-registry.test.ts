@@ -53,6 +53,14 @@ describe('ToolRegistry', () => {
     expect(a).toBe(b);
   });
 
+  it('a tool that trips over a value it was not given names that value', async () => {
+    const tool = makeTool('needs_track', async (params) => ({ success: true, action: 'needs_track', message: (params.track as string).trim() }));
+    tool.inputSchema.required = ['track'];
+    registry.register(tool);
+    expect(await registry.execute('needs_track', {})).toMatchObject({ success: false, message: 'needs_track needs `track`.', error: 'missing_required_input' });
+    expect(await registry.execute('needs_track', { track: 'Bass' })).toMatchObject({ success: true, message: 'Bass' });
+  });
+
   // --- register / has ---
 
   it('register() adds a tool and has() returns true', () => {

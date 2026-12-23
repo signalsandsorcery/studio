@@ -14,7 +14,7 @@ const mockHandlers = new Map<string, () => unknown>();
 jest.mock('electron', () => ({
   app: { isPackaged: true },
   ipcMain: { handle: (channel: string, handler: () => unknown): void => { mockHandlers.set(channel, handler); } },
-  ipcRenderer: {
+  ipcRenderer: { on: jest.fn(),
     send: jest.fn(),
     invoke: (channel: string): Promise<unknown> => Promise.resolve(mockHandlers.get(channel)?.()),
   },

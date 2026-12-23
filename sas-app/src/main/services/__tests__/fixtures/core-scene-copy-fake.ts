@@ -3,7 +3,7 @@
  * for the scene tools:
  *   - `scene.duplicate {sourceSceneId, newName, targetDeckId, index, actor, group}` (`facade.rs` build_scene_duplicate):
  *     ONE `scene.insert` of a copy with fresh ids (each track "<name> (copy)", its meta kept) at `index` among the
- *     deck's user scenes (absent: 0), as the request's actor and group; `{sceneId, name}`. An index past the deck is
+ *     deck's user scenes (absent: 0), as the request's actor and group, without its recordings; `{sceneId, name}`. An index past the deck is
  *     the model's `/index` refusal;
  *   - D34(f): a `track.move` to another scene of a track in `layered` (an arrangement layer names it) is `TRACK_IN_USE
  *     {layers}`, nothing applied.
@@ -40,6 +40,12 @@ export class FakeSceneCopyCore extends FakeHostingCore {
         });
       }
     }
+    if (command === 'audioClip.insert') {
+      const at = this.track(String(p.trackId));
+      if (!at) return fail('NOT_FOUND', `NOT_FOUND ${String(p.trackId)}`);
+      (at.track.audioClips as Json[]).splice(Number(p.index), 0, p.clip as Json);
+      return { scope: [String(p.trackId)], result: { clipId: (p.clip as Json).id } };
+    }
     return super.apply(command, p);
   }
 
@@ -59,7 +65,7 @@ export class FakeSceneCopyCore extends FakeHostingCore {
     const index = params.index === undefined ? 0 : Number(params.index);
     if (!Number.isInteger(index) || index < 0 || index > users) return fail('INVALID_PARAMS', `Invalid params: /index: ${index} > ${users} scenes`, { pointer: '/index' });
     const id = this.fresh();
-    const tracks = (src.tracks as Json[]).map((t) => ({ ...JSON.parse(JSON.stringify(t)) as Json, id: this.fresh(), name: `${String(t.name)} (copy)`, clipId: this.fresh() }));
+    const tracks = (src.tracks as Json[]).map((t) => ({ ...JSON.parse(JSON.stringify(t)) as Json, id: this.fresh(), name: `${String(t.name)} (copy)`, clipId: this.fresh(), audioClips: [] }));
     const scene = { ...JSON.parse(JSON.stringify(src)) as Json, id, name: String(params.newName), tracks, buses: [] };
     const r = await this.coreIntentSubmit({
       command: 'scene.insert',
@@ -68,6 +74,10 @@ export class FakeSceneCopyCore extends FakeHostingCore {
       ...(typeof params.group === 'string' ? { group: params.group } : {}),
     });
     if (!r.ok) return r;
+    if (this.failAfterCopy) {
+      this.failNext = this.failAfterCopy;
+      this.failAfterCopy = null;
+    }
     return { ok: true, data: { sceneId: id, name: params.newName } };
   }
 }

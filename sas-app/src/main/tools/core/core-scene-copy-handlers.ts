@@ -14,6 +14,7 @@
 import { nameCorePanelEdit } from '../../services/core-step-labels';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import { buildAudioSceneCopy } from '../../services/core-audio-scene-copy';
+import { copyAudioIntents } from '../../services/core-copy-audio';
 import { coreOperationBindingKey } from '../../services/core-operation-guard';
 import { corePanelDataPort } from '../../services/core-panel-data-port';
 import { captureSceneContractForCopy } from '../../services/core-scene-contract-service';
@@ -179,6 +180,47 @@ async function insertMixedScene(doc: CoreDocument, scene: CoreScene, deckId: str
   return { ok: true, data: written.data.result };
 }
 
+/** Whether only Core can copy this scene: panel data, frozen tracks, layers and derived lanes name what must be renewed. */
+function needsCoreCopy(scene: CoreScene): boolean {
+  return Object.keys(scene.data).length > 0 || scene.tracks.some((t) =>
+    Object.keys(t.data).length > 0 || t.altGroupId !== undefined || 'app.freeze' in t.meta || 'app.sasLaneDerived' in t.meta);
+}
+
+/**
+ * A scene with recordings that only Core can copy: Core's own copy, then the recordings on its tracks, in one undo
+ * step (the call's group). Core leaves recordings out of its copy, but not those a frozen track keeps. If they cannot be
+ * placed the copy is taken out again.
+ */
+async function copyThenAudio(source: CoreScene, deckId: string, index: number, newName: string): Promise<CoreWriteResult<Record<string, unknown>>> {
+  const ready = corePanelDataPort()?.captureSceneCopy?.(source.id, source.tracks.map((t) => t.id));
+  const contractReady = captureSceneContractForCopy(source.id);
+  if (!contractReady() || (ready && !ready())) {
+    return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Resolve unsaved panel changes before copying this scene.', retryable: false };
+  }
+  const r = await duplicateCall({ sourceSceneId: source.id, newName, targetDeckId: deckId, index });
+  if (!r.ok) return r;
+  const sceneId = String(r.data.sceneId ?? '');
+  const project = activeCoreDocument()?.doc.project;
+  const from = project && findCoreScene(project, source.id)?.scene;
+  const copy = project && findCoreScene(project, sceneId)?.scene;
+  // Core keeps the order of the tracks.
+  const paired = from !== undefined && copy !== undefined && from.tracks.length === copy.tracks.length &&
+    from.tracks.every((t, i) => t.role === copy.tracks[i].role && t.chain.length === copy.tracks[i].chain.length);
+  const placed = paired
+    ? await submitCoreIntents(from.tracks.flatMap((t, i) => copyAudioIntents(t, copy.tracks[i].id)))
+    : { ok: false as const, errorCode: 'UNCERTAIN', error: 'Scene copy could not be confirmed. Refresh before retrying.', retryable: false };
+  if (placed.ok) {
+    if (!placed.data.caughtUp) await peekCoreDocumentStore()?.resync().catch((): undefined => undefined);
+    return r;
+  }
+  await resyncIfUncertain(placed);
+  if (copy) {
+    const out = await submitCoreIntents([{ command: 'scene.remove', params: { sceneId } }]);
+    if (!out.ok) console.warn(`[scene_duplicate] the copy ${sceneId} could not be taken out again: ${out.error}`);
+  }
+  return placed;
+}
+
 const sceneDuplicate: Handler = async (params) => {
   const action = 'scene_duplicate';
   const opening = coreOperationBindingKey();
@@ -205,7 +247,8 @@ const sceneDuplicate: Handler = async (params) => {
     return coreFailureResult(action, { ok: false, errorCode: 'INVALID_PARAMS', error: 'Song changed during scene selection.', retryable: false }, 'scene');
   }
   const r = ordinaryAudio
-    ? await insertMixedScene(d.doc, source, deck.deckId, deck.userScenes.length, newName)
+    ? await (needsCoreCopy(source) ? copyThenAudio(source, deck.deckId, deck.userScenes.length, newName)
+      : insertMixedScene(d.doc, source, deck.deckId, deck.userScenes.length, newName))
     : await duplicateCall({ sourceSceneId: source.id, newName, targetDeckId: deck.deckId, index: deck.userScenes.length });
   if (!r.ok) return coreFailureResult(action, r as CoreWriteFailure, 'scene');
   if (ordinaryAudio && (opening !== coreOperationBindingKey() || activeCoreDocument()?.doc.openEpoch !== d.doc.openEpoch)) {

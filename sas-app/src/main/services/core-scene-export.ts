@@ -44,7 +44,7 @@ import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runti
 import { TICKS_PER_QUARTER, findCoreScene, findCoreTrack, type CoreDocument, type CoreScene, type CoreTrack } from './core-document';
 import { coreTrackRole } from './core-meta';
 import { coreAltGroupsForScene } from './core-alt-groups';
-import { noticeNamesOf, parseRenderPluginNotices, renderNoticeWarnings, renderPluginWarnings, type CoreRenderPluginNotice } from './core-playback-notices';
+import { noticeNamesOf, parseRenderPluginNotices, renderNoticeWarnings, renderPluginWarnings, type CoreRenderPluginNotice, type RenderPurpose } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Declared differences from the legacy path (pinned by name: core-export-handlers.s638.test.ts)
@@ -196,11 +196,16 @@ export interface CoreRender {
   renderWarnings?: string[];
 }
 
+/** Warnings (`CODE: words`) as one text for a person: the words alone. */
+export function warningWords(warnings: readonly string[]): string {
+  return warnings.map((w) => w.replace(/^[A-Z_]+: /, '')).join(' ');
+}
+
 /** S-821: a render reply's `pluginNotices` as `CODE: words` warnings, named from the document. */
-export async function coreRenderNoticeWarnings(doc: CoreDocument, notices: readonly CoreRenderPluginNotice[]): Promise<string[]> {
+export async function coreRenderNoticeWarnings(doc: CoreDocument, notices: readonly CoreRenderPluginNotice[], purpose: RenderPurpose = 'export'): Promise<string[]> {
   if (notices.length === 0) return [];
   const { defaultSlotName } = await import('../tools/lib/resolver-source');
-  return renderPluginWarnings(notices, noticeNamesOf(doc.project, (slot) => defaultSlotName(slot)));
+  return renderPluginWarnings(notices, noticeNamesOf(doc.project, (slot) => defaultSlotName(slot)), purpose);
 }
 
 async function render(scene: CoreScene, doc: CoreDocument, options: PerformanceDeckRenderOptions, what: string): Promise<CoreRender> {
@@ -370,7 +375,9 @@ export class CoreExportFileError extends Error {
   constructor(
     public readonly code: 'write_failed' | 'level_failed',
     message: string,
-    public readonly levelDb: number = 0
+    public readonly levelDb: number = 0,
+    /** What the render named, when the file was written all the same. */
+    public readonly renderWarnings?: readonly string[]
   ) {
     super(message);
     this.name = 'CoreExportFileError';
@@ -403,7 +410,7 @@ export async function coreExportSceneToFile(
         const { applySceneLevelToFile } = await import('./scene-level-service');
         await applySceneLevelToFile(staged, r.levelDb);
       } catch (err: unknown) {
-        levelFailed = new CoreExportFileError('level_failed', err instanceof Error ? err.message : String(err), r.levelDb);
+        levelFailed = new CoreExportFileError('level_failed', err instanceof Error ? err.message : String(err), r.levelDb, r.renderWarnings);
       }
     }, beforeCommit);
   } catch (err: unknown) {
@@ -435,17 +442,18 @@ export async function coreExportSceneIpc(
     const { isInsideCorePackage } = await import('./core-package-guard');
     owner();
     if (isInsideCorePackage(filePath)) return { success: false, error: 'Choose a destination outside the project package: the package holds the project itself.' };
-    let warning: string | undefined;
+    let warnings: string[] = [];
     try {
-      await runInCoreOperationGuard(owner, () => coreExportSceneToFile(sceneId, filePath, [], undefined, () => {
+      const done = await runInCoreOperationGuard(owner, () => coreExportSceneToFile(sceneId, filePath, [], undefined, () => {
         owner();
         if (isInsideCorePackage(filePath)) throw new Error('Destination is inside a project package.');
       }));
+      warnings = done.renderWarnings ?? [];
     } catch (err: unknown) {
       if (!(err instanceof CoreExportFileError) || err.code !== 'level_failed') throw err;
-      warning = `Exported without the scene level (${err.levelDb} dB): ${err.message}`;
+      warnings = [`Exported without the scene level (${err.levelDb} dB): ${err.message}`, ...(err.renderWarnings ?? [])];
     }
-    return { success: true, filePath, ...(warning ? { warning } : {}) };
+    return { success: true, filePath, ...(warnings.length > 0 ? { warning: warningWords(warnings) } : {}) };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }

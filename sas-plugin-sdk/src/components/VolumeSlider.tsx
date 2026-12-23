@@ -7,6 +7,7 @@
 
 import React, { useCallback, useState, useRef, useEffect } from 'react';
 import { sliderToDb } from '../utils/volume-conversion';
+import { storeSoon, type StoreSoon } from '../store-soon';
 
 interface VolumeSliderProps {
   /** Volume value from 0 to 1 */
@@ -38,7 +39,7 @@ function useDebouncedCallback<T extends (...args: never[]) => void>(
   callback: T,
   delay: number
 ): T {
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const waiting = useRef<StoreSoon | null>(null);
   const callbackRef = useRef(callback);
 
   // Update callback ref when callback changes
@@ -48,23 +49,17 @@ function useDebouncedCallback<T extends (...args: never[]) => void>(
 
   const debouncedCallback = useCallback(
     (...args: Parameters<T>) => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = setTimeout(() => {
+      waiting.current?.drop();
+      waiting.current = storeSoon(() => {
         callbackRef.current(...args);
       }, delay);
     },
     [delay]
   ) as T;
 
-  // Cleanup on unmount
+  // The last value is stored, not dropped, when the slider goes.
   useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
+    return () => waiting.current?.now();
   }, []);
 
   return debouncedCallback;

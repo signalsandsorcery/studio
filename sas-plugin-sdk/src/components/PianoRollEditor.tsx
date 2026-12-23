@@ -10,6 +10,8 @@
  *   - resize  : drag a note's right-edge handle (snap-quantised, ≥ one step)
  *   - octave  : shift the whole clip ±12 (toolbar) — no velocity lane
  *               / marquee yet.
+ *   - keyboard: the grid takes the focus and has a cursor. Arrows move it, Enter adds a note there or removes the one
+ *               it stands on, Alt + arrows move that note, Shift + left/right change its length.
  * On load the viewport auto-scrolls to vertically center the note cluster, so a
  * low melody isn't stranded off-screen at the bottom of the pitch range.
  *
@@ -23,7 +25,7 @@
  * The pure helpers (`cellToPx` / `pxToCell` / `transposeNotes`) and layout
  * constants are exported so coordinate math can be unit-tested without a DOM.
  */
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PluginMidiNote } from '../types/plugin-sdk.types';
 
 // ============================================================================
@@ -179,6 +181,19 @@ export function transposeNotes(
   return notes.map((n) => ({ ...n, pitch: clamp(n.pitch + semitones, 0, 127) }));
 }
 
+/** The note that sounds at a cell, or -1. Of two that overlap, the one drawn on top. */
+export function noteAt(notes: readonly PluginMidiNote[], pitch: number, beat: number): number {
+  for (let i = notes.length - 1; i >= 0; i -= 1) {
+    const { pitch: own, startBeat, durationBeats } = notes[i];
+    if (own === pitch && beat > startBeat - 1e-6 && beat < startBeat + durationBeats - 1e-6) return i;
+  }
+  return -1;
+}
+
+const ARROWS: Record<string, [beats: number, semitones: number]> = {
+  ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
+};
+
 // ============================================================================
 // Props
 // ============================================================================
@@ -317,6 +332,69 @@ export function PianoRollEditor({
     notes, onChange, snapState, hi, bars, beatsPerBar, defaultVelocity, bpm, onAuditionNote, disabled, pxPerBeat,
   };
 
+  // The keyboard's place in the grid; null while the grid is used with a pointer.
+  const [cursor, setCursor] = useState<{ pitch: number; beat: number } | null>(null);
+  const hintId = useId();
+
+  const handleFocus = useCallback((e: React.FocusEvent<HTMLDivElement>): void => {
+    if (e.target !== e.currentTarget || dragRef.current) return;
+    const { notes: all } = stateRef.current;
+    const first = all.reduce<PluginMidiNote | null>((a, b) => (a && a.startBeat <= b.startBeat ? a : b), null);
+    setCursor((was) => was ?? { pitch: first?.pitch ?? 60, beat: first?.startBeat ?? 0 });
+  }, []);
+
+  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>): void => {
+    const s = stateRef.current;
+    const arrow = ARROWS[e.key];
+    if (s.disabled || !cursor || e.ctrlKey || e.metaKey || !(arrow || e.key === 'Enter')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const step = s.snapState;
+    const total = s.bars * s.beatsPerBar;
+    const at = noteAt(s.notes, cursor.pitch, cursor.beat);
+    const hear = (pitch: number, velocity: number, beats: number): void =>
+      s.onAuditionNote?.(pitch, velocity, Math.max(1, beats * (60 / s.bpm) * 1000));
+    if (!arrow) {
+      if (e.repeat) return;
+      if (at >= 0) {
+        s.onChange(s.notes.filter((_, i) => i !== at));
+        return;
+      }
+      s.onChange([...s.notes, { pitch: cursor.pitch, startBeat: cursor.beat, durationBeats: step, velocity: s.defaultVelocity, channel: 0 }]);
+      hear(cursor.pitch, s.defaultVelocity, step);
+      return;
+    }
+    const [beats, semitones] = arrow;
+    if (!e.altKey && !(e.shiftKey && beats)) {
+      setCursor({
+        pitch: clamp(cursor.pitch + semitones * (e.shiftKey ? 12 : 1), lo, hi),
+        beat: clamp(Math.round(cursor.beat / step + beats) * step, 0, Math.max(0, total - step)),
+      });
+      return;
+    }
+    const note = s.notes[at];
+    if (!note) return;
+    const next = e.altKey
+      ? { ...note, pitch: clamp(note.pitch + semitones, 0, 127), startBeat: clamp(note.startBeat + beats * step, 0, Math.max(0, total - step)) }
+      : { ...note, durationBeats: clamp(note.durationBeats + beats * step, Math.min(step, note.durationBeats), Math.max(step, total - note.startBeat)) };
+    if (next.pitch === note.pitch && next.startBeat === note.startBeat && next.durationBeats === note.durationBeats) return;
+    s.onChange(s.notes.map((n, i) => (i === at ? next : n)));
+    setCursor({ pitch: next.pitch, beat: next.startBeat });
+    if (next.pitch !== note.pitch) hear(next.pitch, note.velocity, note.durationBeats);
+  }, [cursor, lo, hi]);
+
+  // The cursor stays in sight, beside the keys that cover the grid's left edge.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !cursor) return;
+    const { left, top } = cellToPx(cursor.pitch, cursor.beat, hi, pxPerBeat);
+    if (top < el.scrollTop) el.scrollTop = top;
+    else if (top + ROW_HEIGHT > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_HEIGHT - el.clientHeight;
+    const right = GUTTER_W + left + snapState * pxPerBeat;
+    if (left < el.scrollLeft) el.scrollLeft = left;
+    else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - el.clientWidth;
+  }, [cursor, hi, pxPerBeat, snapState]);
+
   const localCoords = useCallback((clientX: number, clientY: number): { x: number; y: number } => {
     const rect = gridRef.current?.getBoundingClientRect();
     return { x: clientX - (rect?.left ?? 0), y: clientY - (rect?.top ?? 0) };
@@ -324,6 +402,7 @@ export function PianoRollEditor({
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>): void => {
     if (stateRef.current.disabled) return;
+    setCursor(null);
     const target = e.target as HTMLElement;
     const noteEl = target.closest('[data-testid="sdk-pr-note"]') as HTMLElement | null;
     const idxAttr = noteEl?.getAttribute('data-index');
@@ -464,6 +543,7 @@ export function PianoRollEditor({
   }, [beatsPerBar, pxPerBeat]);
 
   const octaveDisabled = disabled || notes.length === 0;
+  const under = cursor ? notes[noteAt(notes, cursor.pitch, cursor.beat)] : undefined;
 
   return (
     <div className={`flex flex-col gap-1 ${className ?? ''}`} data-testid={testId}>
@@ -545,7 +625,14 @@ export function PianoRollEditor({
           <div
             ref={gridRef}
             data-testid="sdk-pr-grid"
-            className="relative flex-shrink-0"
+            className="relative flex-shrink-0 outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-sas-accent"
+            role="application"
+            tabIndex={disabled ? -1 : 0}
+            aria-label="Notes"
+            aria-describedby={hintId}
+            onFocus={handleFocus}
+            onBlur={() => setCursor(null)}
+            onKeyDown={handleKeyDown}
             style={{
               width: gridWidth,
               height: gridHeight,
@@ -587,6 +674,13 @@ export function PianoRollEditor({
                 </div>
               );
             })}
+            {cursor && (
+              <div
+                data-testid="sdk-pr-cursor"
+                className="absolute border border-white pointer-events-none"
+                style={{ ...cellToPx(cursor.pitch, cursor.beat, hi, pxPerBeat), width: Math.max(3, snapState * pxPerBeat), height: ROW_HEIGHT }}
+              />
+            )}
             {notes.length === 0 && (
               <div
                 data-testid="sdk-pr-empty"
@@ -598,6 +692,12 @@ export function PianoRollEditor({
           </div>
         </div>
       </div>
+      <span id={hintId} className="sr-only">
+        Arrow keys move the cursor, Enter adds or removes a note. Alt and arrows move the note, Shift and left or right change its length.
+      </span>
+      <span className="sr-only" role="status" data-testid="sdk-pr-cursor-text">
+        {cursor ? `${pitchToName(cursor.pitch)}, beat ${cursor.beat + 1}${under ? `, note, ${under.durationBeats} long` : ''}` : ''}
+      </span>
     </div>
   );
 }

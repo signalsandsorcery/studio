@@ -46,7 +46,7 @@ export function FreezeMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
     this.assertOwned(trackId);
     const { freezeTrackByEngineId } = await import('../track-freeze-service');
     try {
-      const { state, rendered } = await freezeTrackByEngineId(trackId, {
+      const { state, rendered, warnings } = await freezeTrackByEngineId(trackId, {
         force: options?.force === true,
       });
       // Document-dirty + agent observers see drawer freezes like tool freezes.
@@ -55,6 +55,11 @@ export function FreezeMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
           makeDomainEvent('track:frozen', { trackId, rendered }, userEventOptions())
         );
       });
+      // The state has no place for what the render named: the musician is told in a toast.
+      if (warnings && warnings.length > 0) {
+        const [{ toast }, { warningWords }] = await Promise.all([import('../../toast-helper'), import('../core-scene-export')]);
+        toast.warning('Track frozen', warningWords(warnings), 12_000);
+      }
       return state;
     } catch (e) {
       throw new PluginError('ENGINE_ERROR', e instanceof Error ? e.message : String(e));

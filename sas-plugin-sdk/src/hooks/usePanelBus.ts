@@ -26,6 +26,7 @@
  * strip hidden until the next scene change. See `recovering-read.ts`.
  */
 
+import { storeSoon, type StoreSoon } from '../store-soon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   InstrumentDescriptor,
@@ -194,8 +195,8 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
   const busReaderRef = useRef<SceneReader | null>(null);
   const sidechainReaderRef = useRef<SceneReader | null>(null);
   const motionReaderRef = useRef<SceneReader | null>(null);
-  const sidechainDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const motionDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sidechainDebounceRef = useRef<StoreSoon | null>(null);
+  const motionDebounceRef = useRef<StoreSoon | null>(null);
 
   const reload = useCallback(async (): Promise<void> => {
     if (!supported || !activeSceneId || !host.getPanelBusState) {
@@ -321,18 +322,11 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
     };
   }, [host, anySurface]);
 
-  // Flush guard: never leave a pending debounced amount pointing at a stale
-  // scene or an unmounted panel.
+  // The last amount goes to the scene it was set for, when the scene changes or the panel closes.
   useEffect(() => {
     return () => {
-      if (sidechainDebounceRef.current) {
-        clearTimeout(sidechainDebounceRef.current);
-        sidechainDebounceRef.current = null;
-      }
-      if (motionDebounceRef.current) {
-        clearTimeout(motionDebounceRef.current);
-        motionDebounceRef.current = null;
-      }
+      sidechainDebounceRef.current?.now();
+      motionDebounceRef.current?.now();
     };
   }, [activeSceneId]);
 
@@ -549,8 +543,8 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
               kickOnsetCount: 0,
             }
       );
-      if (sidechainDebounceRef.current) clearTimeout(sidechainDebounceRef.current);
-      sidechainDebounceRef.current = setTimeout(() => {
+      sidechainDebounceRef.current?.drop();
+      sidechainDebounceRef.current = storeSoon(() => {
         sidechainDebounceRef.current = null;
         void (async () => {
           try {
@@ -614,8 +608,8 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null, opti
       const clamped = Math.max(0, Math.min(1, amount));
       // Local echo so the slider tracks the drag; the host write debounces.
       setMotion((prev) => (prev ? { ...prev, amount: clamped, engaged: true } : prev));
-      if (motionDebounceRef.current) clearTimeout(motionDebounceRef.current);
-      motionDebounceRef.current = setTimeout(() => {
+      motionDebounceRef.current?.drop();
+      motionDebounceRef.current = storeSoon(() => {
         motionDebounceRef.current = null;
         void (async () => {
           try {

@@ -44,7 +44,7 @@ import {
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
-import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, type CoreNoticeNames } from '../../services/core-playback-notices';
+import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
 import { defaultSlotName } from '../lib/resolver-source';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
@@ -300,7 +300,8 @@ export async function startCoreArrangementStems(
   if (!r.ok) return { ok: false, error: r.error, remediation: remediationFor(r.errorCode, r.error, r.retryable) };
   const { counts } = r.data;
   const warnings = [...r.data.failed.map((f) => `The stem of track ${f.trackId} was not rendered: ${f.error}`), ...bypassedWarnings(tgt.t.doc, r.data.pluginNotices)];
-  const bypassed = r.data.pluginNotices.map((n) => ({ sceneId: n.sceneId, trackId: n.trackId, slotId: n.slotId, code: n.code, reason: n.reason }));
+  // Only the plugins the render passed through; what else it named is in the warnings.
+  const bypassed = r.data.pluginNotices.filter((n) => UNRESOLVED_PLUGIN_CODES.has(n.code ?? '')).map((n) => ({ sceneId: n.sceneId, trackId: n.trackId, slotId: n.slotId, code: n.code, reason: n.reason }));
   // r2 (red team S-3): every stem it tried failed → the job fails, naming the first error; some → partial.
   if (r.data.failed.length > 0 && r.data.rendered === 0) {
     const first = r.data.failed[0];
@@ -1020,7 +1021,10 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             ...cleanupWarnings,
           ];
           if (done.data.status !== 'done') {
-            const error = `The render ${done.data.status}: ${done.data.error ?? done.data.status}. Kept ${files.length} completed file(s).`;
+            const kept = files.length === 1 ? '1 finished file was' : `${files.length} finished files were`;
+            const error = done.data.status === 'cancelled'
+              ? `CANCELLED: the export was cancelled; ${kept} kept in ${folder}.`
+              : `The render ${done.data.status}: ${done.data.error ?? done.data.status}. ${kept} kept in ${folder}.`;
             return { ok: false, error, data: { success: false, action, error, changes: { folder, files, warnings, pluginNotices: done.data.pluginNotices, partial: true, status: done.data.status } } };
           }
           // J10: the master, `sas-audio-tool master` on the mix just rendered (resampled first for another delivery rate);

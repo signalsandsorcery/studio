@@ -143,6 +143,13 @@ describe('Transport Controls', () => {
       expect(result.error).toBe('BPM out of range');
     });
 
+    it('without a tempo, or without a project, nothing is set and the answer says so', async () => {
+      expect(await dsl_set_tempo.handler({})).toMatchObject({ success: false, message: expect.stringContaining('none was given') });
+      mockProjectBindingService.getCurrentProject.mockReturnValue(null as never);
+      expect(await dsl_set_tempo.handler({ bpm: 90 })).toMatchObject({ success: false, message: expect.stringMatching(/project/i) });
+      expect(mockEngine.transportSetBPM).not.toHaveBeenCalled();
+    });
+
     it('calls transportGetBPM then transportSetBPM, returns old and new tempo', async () => {
       mockEngine.transportGetBPM.mockResolvedValue({ ok: true, data: 120 });
       mockEngine.transportSetBPM.mockResolvedValue({ ok: true });

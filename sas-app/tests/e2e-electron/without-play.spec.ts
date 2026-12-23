@@ -38,6 +38,7 @@ test.describe('A song changed and saved without a Play, in a disposable desktop 
       ['a track\'s volume', synths, () => pull(page, slider, 0.4), async () => Number(await slider.inputValue()).toFixed(2)],
       ['a track\'s mute', synths, () => row.getByRole('button', { name: /^Mute / }).click(), () => row.getByRole('button', { name: /^Mute / }).getAttribute('title')],
       ['a panel\'s volume', synths, () => pull(page, strip, 0.6), async () => Number(await strip.inputValue()).toFixed(1)],
+      ['how far a panel moves with the beat', synths, () => pull(page, section.getByTestId('bus-motion-amount'), 0.7), () => section.getByTestId('bus-motion-amount').inputValue()],
       ['a scene\'s level', () => openPanel(page, 'scenes'), () => pull(page, card.locator('input[type=range]'), 0.6), () => card.getByTestId('vertical-scene-nav-level-value').innerText()],
       ['the tempo', () => openPanel(page, 'chords'), async () => { const bpm = page.getByTestId('bpm-display'); await bpm.getByRole('button').click(); await bpm.locator('input').fill('96'); await bpm.locator('input').press('Enter'); }, () => page.getByTestId('bpm-display').getAttribute('data-bpm')],
     ];
