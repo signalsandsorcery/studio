@@ -32,7 +32,7 @@ test.describe('The Contract field in a disposable desktop profile', () => {
     try {
       await expect(field(window)).toBeEnabled();
       await field(window).pressSequentially('slow and blue, with a cello');
-      await window.waitForTimeout(Number(process.env.ZZ_WAIT ?? 0));
+      await window.waitForTimeout(1500); // a short pause, and they are on the disk
       ({ app, page: window } = await endedByForce(app, path, sceneId));
       await expect(field(window)).toHaveValue('slow and blue, with a cello');
 
@@ -45,6 +45,7 @@ test.describe('The Contract field in a disposable desktop profile', () => {
       await expect.poll(() => window.evaluate(() => localStorage.getItem('sas-contract-draft'))).toBeNull();
       await window.evaluate(id => (window as unknown as { electronAPI: { projectBinding: { saveSceneContractPrompt(id: string, words: string): Promise<unknown> } } }).electronAPI.projectBinding.saveSceneContractPrompt(id, 'bright and quick'), sceneId);
       await expect(field(window)).toHaveValue('bright and quick');
+      await window.waitForTimeout(7000); // that the words are over reaches the disk with the browser's own next write
       ({ app, page: window } = await endedByForce(app, path, sceneId));
       await expect(field(window), 'the scene as it is, not the words sent before').toHaveValue('bright and quick');
     } finally {

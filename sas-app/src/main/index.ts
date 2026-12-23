@@ -650,6 +650,18 @@ async function createWindow() {
     console.error('[Main] Engine boot notice could not be shown:', err);
   }
 
+  // Words typed and not sent are kept in the page's storage, which reaches the disk only every few seconds. After a short
+  // pause in typing it is written at once, so that they outlive a crash.
+  {
+    const { webContents } = mainWindow;
+    let pause: ReturnType<typeof setTimeout> | undefined;
+    webContents.on('input-event', (_event, { type }) => {
+      if (type !== 'keyDown' && type !== 'rawKeyDown' && type !== 'char') return;
+      clearTimeout(pause);
+      pause = setTimeout(() => { if (!webContents.isDestroyed()) webContents.session.flushStorageData(); }, 500);
+    });
+  }
+
   // The last quit could not do a project's last save: said now, once.
   try {
     const { takeLastSaveNote } = await import('./services/last-save-note');
