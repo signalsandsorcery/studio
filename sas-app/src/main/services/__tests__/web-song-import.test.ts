@@ -112,7 +112,9 @@ describe('a Web song as a new desktop project', () => {
     const doc = seedDoc({ scenes: [{ id: 'verse', name: 'Verse', loopBars: 2, meter: '4/4' }], tracks: names.map(home) } as never, null,
       { arrangementId: asArrangementId('arr'), projectId: 'web-1', name: 'Arrangement' });
     const instances = Object.fromEntries(Object.entries(doc.instances).map(([id, i]) => [id, { ...i, altPicks: { g: 1 } }]));
-    const arrangement = { ...doc, instances, layout: { sceneOrder: ['verse'], trackOrder: { verse: ['Loop', 'Lead', 'Other'] } } } as unknown as ArrangementDoc;
+    // Every track has a lane of its own, 3 dB down.
+    const variants = Object.fromEntries(Object.entries(doc.variants).map(([id, v]) => [id, { ...v, layers: Object.fromEntries(names.map((n) => [n, { gainDb: -3 }])) }]));
+    const arrangement = { ...doc, instances, variants, layout: { sceneOrder: ['verse'], trackOrder: { verse: ['Loop', 'Lead', 'Other'] } } } as unknown as ArrangementDoc;
     const p = plan(read({ tracks: [
       track('Lead', { altGroupId: 'g', altGroupOrder: 0 }), track('Other', { altGroupId: 'g', altGroupOrder: 1 }),
       track('Loop', { pluginId: LOOPS, contentType: 'sample' }),
@@ -124,6 +126,7 @@ describe('a Web song as a new desktop project', () => {
     expect(Object.values(made.variants).map((v) => v.sceneId)).toEqual([scene.id]);
     expect(made.layout?.trackOrder).toEqual({ [scene.id]: scene.tracks.map((t) => t.id) });
     expect(Object.values(made.variants).flatMap((v) => Object.keys(v.layers)).sort()).toEqual(scene.tracks.map((t) => t.id).sort());
+    expect(Object.values(made.variants).flatMap((v) => Object.values(v.layers))).toEqual([{ gainDb: -3 }, { gainDb: -3 }]);
     expect(JSON.stringify(made)).not.toMatch(/"(Loop|Lead|Other|verse|web-1|arr)"/);
   });
 
