@@ -17,12 +17,15 @@ test.describe('A panel by keyboard in a disposable desktop profile', () => {
     await panel(page, SYNTH, sceneId, 'createTrack', { name: 'other', role: 'pads' });
     const order = async () => (await panel(page, SYNTH, sceneId, 'getPluginTracks') as { name: string }[]).map(({ name }) => name);
     expect(await order()).toEqual(['synth', 'other']);
+    await reopen(page, sceneId); // the panel is told of tracks that a tool or its own buttons make, not of this call
     await openPanel(page, 'synths');
     const rows = page.getByTestId('accordion-section-synths');
     await expect(rows.getByTestId('sdk-track-row')).toHaveCount(2);
     const press = async (name: string | RegExp, key: string, times = 1, role: 'button' | 'slider' = 'button') => {
       const control = rows.getByRole(role, { name });
       await control.focus();
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Tab'); // reached by a key: after a click Space is Play and Stop, wherever the focus is
       for (let i = 0; i < times; i++) await page.keyboard.press(key);
       await expect(control, 'the control keeps the focus').toBeFocused();
     };

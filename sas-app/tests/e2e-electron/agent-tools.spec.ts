@@ -4,7 +4,7 @@ import { expect, test } from './fixtures/electron-fixture';
 import { apiReady, openPanel, project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
-import { allow, compose, heard, panel, PARTS, play, reopen, tone, tool } from './tones';
+import { allow, compose, heard, panel, PARTS, play, reopen, tone, tool, type Studio } from './tones';
 
 /** What an agent does with tracks, samples, projects and the page's own buttons on Desktop: heard, or read from the page or the reopened project. */
 
@@ -61,12 +61,27 @@ test.describe('Agent tools in a disposable desktop profile', () => {
 
   test('the Arranger\'s Play and Stop, pressed by tools, are heard', async ({ page }, info) => {
     await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
-    const loudest = async () => { let most = -120; for (let i = 0; i < 3; i++) most = Math.max(most, (await heard(page, 0.3)).level); return most; };
-    for (const [on, off] of [['ui_arrangement_play', 'ui_arrangement_stop'], ['ui_arrangement_toggle', 'ui_arrangement_toggle']] as const) {
+    // The song is four seconds long: it is listened to from the press on, and stopped as soon as it is heard. A short
+    // silence is the gap between two notes, so the loudest of most of a second counts.
+    const loudest = () => page.evaluate(async () => {
+      let most = -120;
+      for (let i = 0; i < 16; i++) {
+        const { leftDb, rightDb } = await (window as unknown as Studio).electronAPI.masterMonitor.getLevels();
+        most = Math.max(most, leftDb, rightDb);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      return most;
+    });
+    const until = (sounds: boolean, by: string) =>
+      expect.poll(loudest, { intervals: [50], timeout: 15_000, message: by })[sounds ? 'toBeGreaterThan' : 'toBeLessThan'](sounds ? -40 : -90);
+    for (const [on, off] of [['ui_arrangement_play', 'ui_arrangement_toggle'], ['ui_arrangement_toggle', 'ui_arrangement_stop']] as const) {
+      const pressed = Date.now();
       await tool(page, on, {});
-      await expect.poll(loudest, { timeout: 15_000, message: on }).toBeGreaterThan(-40);
+      await until(true, on);
       await tool(page, off, {});
-      await expect.poll(loudest, { timeout: 15_000, message: off }).toBeLessThan(-90);
+      await until(false, off);
+      expect(Date.now() - pressed, `${off} ended it, not the song's own end`).toBeLessThan(4_000);
+      await page.waitForTimeout(5_000); // the same tool again within five seconds gets its first answer, and nothing is pressed
     }
   });
 
