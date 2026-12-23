@@ -114,3 +114,37 @@ test("scene-export: an agent's export_audio makes the button's file and answers 
   expect(apart(without.file.samples, file.samples), 'the track left out').toBeGreaterThan(0.05);
   expect(await tool({ output: 'x', excludeTrackIds: [id, second.id] })).toMatchObject({ success: false, error: 'export_failed' });
 });
+
+test('scene-export: every panel\'s note begins on its beat in the file, whatever plays it @web', async ({ page }) => {
+  await bootstrapWorkstation(page);
+  const beat = 60 / ((await page.evaluate(() => (window as unknown as Lab).electronAPI.projectBinding.getCurrentProject())).project.bpm ?? 120);
+  const beats = [0, 4, 8, 12];
+  let last: { plugin: string; id: string } | undefined;
+  for (const [plugin, pitch, options] of [
+    [BASS, 40, { role: 'bass' }],
+    ['@signalsandsorcery/synth-generator', 72, { role: 'lead', meta: { presetId: 'lead-bright-square' } }],
+    ['@signalsandsorcery/instrument-generator', 60, { role: 'piano' }],
+  ] as const) {
+    const { id, sceneId } = await page.evaluate(async ([p, options, notes, before]) => {
+      const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
+      if (before) await invoke(before.plugin, 'deleteTrack', [before.id]);
+      const track = (await invoke(p, 'createTrack', [{ name: 'One', ...options }])) as { id: string; sceneId: string };
+      await invoke(p, 'writeMidiClip', [track.id, { notes }]);
+      return track;
+    }, [plugin, options, beats.map((startBeat) => ({ pitch, velocity: 110, startBeat, durationBeats: 1 })), last] as const);
+    last = { plugin, id };
+    const file = await exported(page, sceneId);
+    expect(file.frames).toBe(Math.round(16 * beat * RATE));
+    const peak = file.samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+    const starts = beats.map((b) => {
+      const at = Math.round(b * beat * RATE);
+      const from = Math.max(0, at - RATE / 20);
+      return file.samples.subarray(from * 2, (at + RATE / 5) * 2).findIndex((x) => Math.abs(x) > peak / 10) / 2 + from - at;
+    });
+    // Two milliseconds, the time a sound takes to rise; and the same on every beat.
+    for (const start of starts) {
+      expect(Math.abs(start), `${plugin}: frames from the beat, ${starts}`).toBeLessThan(96);
+      expect(Math.abs(start - starts[0])).toBeLessThanOrEqual(2);
+    }
+  }
+});
