@@ -460,6 +460,12 @@ export function projectSamplesToolCall(): CoreHostingCall {
   return { pluginId: PROJECT_SAMPLES_OWNER, activeSceneId: null, projectRef: getCurrentCoreProject()?.id ?? '' };
 }
 
+/** The open project's imported files as a tool's sample selector reads them. */
+export async function projectSampleCandidates(): Promise<Array<{ id: string; filename: string; category: null; bpm: number | null; keyTonic: null; keyMode: null; tags: null }>> {
+  const imported = await readCoreProjectSamples(projectSamplesToolCall());
+  return imported.map(({ id, filename, bpm }) => ({ id, filename, category: null, bpm: bpm ?? null, keyTonic: null, keyMode: null, tags: null }));
+}
+
 /** Test seam: forget the index write chain. */
 export function _resetCoreProjectSamplesForTests(): void {
   indexChain = Promise.resolve();
