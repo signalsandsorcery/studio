@@ -5,6 +5,8 @@
  * on projects of the Rust core (sas-engine-core `parity-1` 01e82e6 + `parity-2` 3e6c031), against the S4 fake core
  * (the document) and the S-522 fake transport (the core's arrangement/render/output wire). No engine, no DB.
  */
+import { openWav } from '../arranger/wav-stream';
+import { writeFloatWavSync } from '../arranger/__tests__/stempack-fixtures';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
 const ipcHandlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
@@ -440,7 +442,7 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 's522-export-'));
     fake.onOutputWritten = (outputPath): void => {
       expect(path.resolve(outputPath).startsWith(path.resolve(dir) + path.sep)).toBe(true);
-      fs.writeFileSync(outputPath, 'completed mock output');
+      writeFloatWavSync(outputPath, new Float32Array(2), 2, 48_000);
     };
   });
   afterEach(() => {
@@ -497,6 +499,26 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect(await H.arrangement_export({ path: dir, outputs: ['ableton'] })).toMatchObject({
       success: false, error: 'UNSUPPORTED', message: expect.stringContaining('cannot make it yet: the Ableton hand-off.'),
     });
+  });
+
+  it('the automatic tail: rendered on, and every file cut where the mix is silent, never before the song ends', async () => {
+    const lengthOf = async (params: Record<string, unknown>, heardFor: number): Promise<{ seconds: number; frames: number[]; asked: unknown }> => {
+      fake.onOutputWritten = (outputPath: string): void => {
+        const samples = new Float32Array(2 * 48_000 * 40);
+        // The stems ring as long as the mix; far below the floor there is still something, as in a real reverb.
+        samples.fill(1e-6).fill(0.1, 0, 2 * Math.round(48_000 * heardFor));
+        writeFloatWavSync(outputPath, samples, 2, 48_000);
+      };
+      const r = await H.arrangement_export({ path: dir, name: 'Tail', outputs: ['mix', 'stems'], ...params });
+      const done = await job((r.changes as { jobId?: string }).jobId);
+      const ch = (done.result as { changes: { lengthSeconds: number; files: { path: string }[] } }).changes;
+      const starts = fake.calls.filter((c) => c.method === 'arrangement.renderStart');
+      return { seconds: ch.lengthSeconds, frames: [...new Set(ch.files.map((f) => openWav(f.path).frames))], asked: starts[starts.length - 1]!.params.tailSeconds };
+    };
+    const song = (await lengthOf({ tail: '0' }, 1)).seconds;
+    expect(await lengthOf({}, song + 2)).toEqual({ seconds: song + 2, frames: [Math.round((song + 2) * 48_000)], asked: 10 });
+    expect(await lengthOf({ tail: 'auto' }, 0.5)).toEqual({ seconds: song, frames: [Math.round(song * 48_000)], asked: 10 });
+    expect(await lengthOf({ tail: '3' }, song)).toMatchObject({ seconds: song + 3, asked: 3 });
   });
 
   it('editable stems: each layer alone, before its bus when it has one (preBus)', async () => {
@@ -791,7 +813,7 @@ describe('r2 S-1 (BLOCKING) + S-2 + S-6: the export\'s destination and honesty',
     expect(fake.methods()).not.toContain('arrangement.renderStart');
 
     fake.failRenderOf = null;
-    fake.onOutputWritten = (file) => fs.writeFileSync(file, 'audio');
+    fake.onOutputWritten = (file) => writeFloatWavSync(file, new Float32Array(2), 2, 48_000);
     const done = await exported();
     expect(done.error).toBeUndefined();
     const outputs = fake.calls.filter((c) => c.method === 'arrangement.renderStart').flatMap((c) => c.params.outputs as { trackKeys?: string[] }[]);
@@ -884,7 +906,7 @@ describe('S844 completed output retention', () => {
     let folder = '';
     jest.spyOn(fake, 'arrangementRenderStatus').mockImplementation(async (jobId) => {
       const paths = fake.calls.filter((c) => c.method === 'arrangement.renderStart').flatMap((c) => ((c.params as { outputs: { path: string }[] }).outputs ?? []).map((o) => o.path));
-      for (const p of paths) fs.writeFileSync(p, 'whole');
+      for (const p of paths) writeFloatWavSync(p, new Float32Array(2), 2, 48_000);
       folder = path.dirname(paths[0]);
       expect(await H.arrangement_export_cancel({})).toMatchObject({ success: true, changes: { cancelled: true } });
       return { ok: true, data: { jobId, status: 'done', results: paths.map((p) => receipt(p)), pluginNotices: [] } };

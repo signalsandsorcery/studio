@@ -33,6 +33,8 @@ import { corePackageWriteRefusal } from '../../services/core-package-guard';
 import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, trialRenderFolderRefusal } from '../../services/trial-core-guards';
 import { findTrackBySelector } from '../lib/prerequisites';
 import type { ArrangementExportMaster, ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
+import { TAIL_CAP_SECONDS, TAIL_FLOOR_DBFS } from '../../services/arranger/arrangement-export-plan';
+import { lastAudibleFrame, truncateWav } from '../../services/arranger/wav-stream';
 import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
 import { findCoreTrack, type CoreDocument } from '../../services/core-document';
 import {
@@ -770,8 +772,10 @@ const exportTool: CoreTransportToolHandler = async (params) => {
     if (activeCoreExport === run) activeCoreExport = null;
   };
   try {
-    const tail = typeof params.tail === 'string' && params.tail !== 'auto' ? Number(params.tail) : NaN;
-    const tailSeconds = Number.isFinite(tail) && tail >= 0 && tail <= 30 ? tail : 0;
+    // "auto", the default: what rings on after the last bar is rendered and cut where it is silent. Else exactly that long.
+    const autoTail = params.tail === undefined || params.tail === null || params.tail === '' || params.tail === 'auto';
+    const tail = autoTail ? NaN : Number(params.tail);
+    const tailSeconds = autoTail ? TAIL_CAP_SECONDS : Number.isFinite(tail) && tail >= 0 && tail <= 30 ? tail : 0;
     // S-711 r2 (red team HIGH): a trial run checks the folder BEFORE any filesystem effect (no stems, no folder): only
     // the scratch root of render mode (or a folder its guard made); the default folder (the real ~/Music) is refused.
     const given = typeof params.path === 'string' && params.path !== '' ? params.path : null;
@@ -1047,6 +1051,15 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               : `The render ${done.data.status}: ${done.data.error ?? done.data.status}. ${kept} kept in ${folder}.`;
             return { ok: false, error, data: { success: false, action, error, changes: { folder, files, warnings, pluginNotices: done.data.pluginNotices, partial: true, status: done.data.status } } };
           }
+          let lengthSeconds = s.data.lengthSeconds + tailSeconds;
+          if (autoTail) {
+            // One length for all, so that the stems still add up to the mix; never shorter than the song.
+            const heard = files.filter((f) => f.kind === 'mix');
+            const rate = files[0]?.sampleRate ?? s.data.sampleRate;
+            const end = Math.max(Math.round(s.data.lengthSeconds * rate), ...(heard.length > 0 ? heard : files).map((f) => lastAudibleFrame(f.path, TAIL_FLOOR_DBFS)));
+            for (const f of files) truncateWav(f.path, end);
+            lengthSeconds = end / rate;
+          }
           // J10: the master, `sas-audio-tool master` on the mix just rendered (resampled first for another delivery rate);
           // a failed or cancelled master fails the export and leaves no folder, as on the legacy engine.
           let master: ArrangementExportMaster | null = null;
@@ -1181,7 +1194,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 folder,
                 files,
                 pluginNotices: done.data.pluginNotices,
-                lengthSeconds: s.data.lengthSeconds,
+                lengthSeconds,
                 sampleRate: s.data.sampleRate,
                 master,
                 stempack,

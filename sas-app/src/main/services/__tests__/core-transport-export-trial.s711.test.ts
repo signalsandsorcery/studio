@@ -6,6 +6,7 @@
  * mode admits only `SAS_TRIAL_RENDER_OUT` itself (the folder it then makes is the guard's, one level). The D-452 paths
  * are refused by their string: nothing under the real home is stat'ed, opened or made here.
  */
+import { writeFloatWavSync } from '../arranger/__tests__/stempack-fixtures';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
 jest.mock('electron', () => ({
@@ -97,7 +98,7 @@ beforeEach(() => {
   fake.arrangements.add(ARR);
   fake.onOutputWritten = (outputPath): void => {
     expect(path.resolve(outputPath).startsWith(path.resolve(OUT) + path.sep)).toBe(true);
-    fs.writeFileSync(outputPath, 'completed mock output');
+    writeFloatWavSync(outputPath, new Float32Array(2), 2, 48_000);
   };
   _setCoreTransportEngineForTests(fake);
 });
