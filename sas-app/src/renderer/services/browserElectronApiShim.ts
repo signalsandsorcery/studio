@@ -1234,8 +1234,9 @@ function createBrowserElectronAPI() {
         plugins.setProjectData(pluginId, key, direction === 'undo' ? before : after);
       } else if ('sound' in entry) {
         // Only the preset: the panel's own data on the track, such as its sound history, stays as it is.
-        const { pluginId, sceneId, trackId, before, after } = entry.sound;
-        if (!plugins.setTrackPreset(trackId, sceneId, direction === 'undo' ? before : after)) throw new Error('Missing track');
+        const { pluginId, sceneId, trackId, before, after, samplePaths } = entry.sound;
+        const sample = samplePaths && { path: samplePaths[direction === 'undo' ? 'before' : 'after'] };
+        if (!plugins.setTrackPreset(trackId, sceneId, direction === 'undo' ? before : after, sample)) throw new Error('Missing track');
         notifyTracks(pluginId, sceneId);
       } else if ('removed' in entry) {
         const { pluginId, sceneId, id } = entry.removed.track;
@@ -2140,7 +2141,7 @@ function createBrowserElectronAPI() {
           const renameLabel = trackRenameLabel(method, args);
           const renaming = renameLabel && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
-          const shuffling = method === 'shufflePreset' ? trackSound.beforeShuffle(pluginId, args?.[0]) : undefined;
+          const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
@@ -2155,7 +2156,7 @@ function createBrowserElectronAPI() {
               recordTrackStep('Add track', pluginId, added.sceneId, added.id, null);
             }
           }
-          if (handled.handled && shuffling) trackSound.recordShuffle(shuffling);
+          if (handled.handled && sounding) trackSound.recordChange(sounding);
           if (handled.handled && renameLabel && renaming) {
             recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
           }

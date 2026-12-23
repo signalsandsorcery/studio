@@ -308,6 +308,21 @@ export class BrowserPluginStateStore {
     return this.replaceSnapshot(next).success;
   }
 
+  /**
+   * A panel that loads its rows replays the sound it remembers (`restore: true`). A track that has a sound keeps it, as
+   * on Desktop: the panel's memory may be of a sound that Undo took back.
+   */
+  private holdsSound(pluginId: string, [trackId, sound]: unknown[]): boolean {
+    if ((sound as { restore?: unknown } | null | undefined)?.restore !== true) return false;
+    return this.tracks.some(t => t.id === trackId && t.pluginId === pluginId && typeof t.meta?.presetId === 'string');
+  }
+
+  /** The drum panel reads its row's sample from here, so the two never differ. */
+  private savePanelSamplePath(pluginId: string, trackId: string, path: unknown): void {
+    const track = this.tracks.find(t => t.id === trackId && t.pluginId === pluginId);
+    if (track && track.meta?.samplePath === path) this.save(pluginId, `track:${track.dbId ?? track.id}:samplePath`, path, track.sceneId);
+  }
+
   removeTrack(pluginId: string, trackId: string, activeSceneId?: string | null): { success: boolean; removed: boolean } {
     const sceneId = this.sceneKey(activeSceneId);
     const removedScenes = new Set<string>();
@@ -498,11 +513,25 @@ export class BrowserPluginStateStore {
     return { ...next };
   }
 
-  /** Set the preset a track plays, or take it off (undefined: the panel's default). False when the track is gone. */
-  setTrackPreset(trackId: string, sceneId: string, presetId: string | undefined): boolean {
+  /**
+   * Set the preset a track plays, or take it off (undefined: the panel's default). `sample` also sets a drum track's
+   * sample path, on the track and where its panel reads it. False when the track is gone.
+   */
+  setTrackPreset(trackId: string, sceneId: string, presetId: string | undefined, sample?: { path: string | undefined }): boolean {
     const at = this.tracks.findIndex((t) => t.id === trackId && t.sceneId === sceneId);
     if (at === -1) return false;
     const { presetId: _old, ...meta } = this.tracks[at].meta ?? {};
+    if (sample) {
+      const { id, dbId, pluginId } = this.tracks[at];
+      const key = this.kvKey(pluginId, sceneId, `track:${dbId ?? id}:samplePath`);
+      if (sample.path === undefined) {
+        delete meta.samplePath;
+        this.kv.delete(key);
+      } else {
+        meta.samplePath = sample.path;
+        this.kv.set(key, sample.path);
+      }
+    }
     this.tracks[at] = {
       ...this.tracks[at],
       meta: presetId === undefined ? meta : { ...meta, presetId },
@@ -882,12 +911,14 @@ export class BrowserPluginStateStore {
         return { handled: true, result: { presetName: next.name, presetCategory: next.category } };
       }
       case 'setTrackDrumKit': {
+        if (this.holdsSound(pluginId, args)) return { handled: true, result: { success: true } };
         const path = (args[1] as {samplePath?: unknown} | undefined)?.samplePath;
         const sample = typeof path === 'string' && presetForSample(path, 'drums');
         if (sample && pluginId === '@signalsandsorcery/drum-generator') {
           this.updateTrack(pluginId, String(args[0]), {
             meta: { presetId: sample, samplePath: path },
           }, activeSceneId);
+          this.savePanelSamplePath(pluginId, String(args[0]), path);
           return { handled: true, result: { success: true } };
         }
         const hit = typeof path === 'string' && /^web-synth:\/\/drums\/(kick|snare|hat|tom)\/\1(-deep|-bright)?\.wav$/.exec(path);
@@ -895,6 +926,7 @@ export class BrowserPluginStateStore {
           this.updateTrack(pluginId, String(args[0]), {
             meta: { presetId: 'web-drum-kit' + (hit[2] ?? ''), samplePath: path },
           }, activeSceneId);
+          this.savePanelSamplePath(pluginId, String(args[0]), path);
           return { handled: true, result: { success: true } };
         }
         return { handled: false, result: undefined };
@@ -925,6 +957,7 @@ export class BrowserPluginStateStore {
         return { handled: true, result: { root: safeRoot, version: '', flat: [], folders: [] } };
       }
       case 'setTrackInstrumentSampler': {
+        if (this.holdsSound(pluginId, args)) return { handled: true, result: { success: true } };
         const instrument = args[1] as { zones?: Array<{ samplePath?: string }> } | undefined;
         const path = instrument?.zones?.[0]?.samplePath;
         if (pluginId === '@signalsandsorcery/instrument-generator' && typeof args[0] === 'string' &&

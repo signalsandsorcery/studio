@@ -105,6 +105,50 @@ describe('Web: a track names its instrument and its sound', () => {
     expect(await label()).toBe(second);
   });
 
+  it('a new drum sample is one Undo step, on the track and where the panel reads it', async () => {
+    const { api, call, add, preset } = open();
+    const id = await add(DRUMS);
+    const kit = (tone: string) => `web-synth://drums/kick/kick${tone}.wav`;
+    const panelPath = () => call('getSceneData', ['scene-1', `track:${id}:samplePath`], DRUMS);
+    await call('setTrackDrumKit', [id, { samplePath: kit('') }], DRUMS);
+    // The panel's Shuffle: its own data first, then the sound.
+    await call('setSceneData', ['scene-1', `track:${id}:samplePath`, kit('-deep')], DRUMS);
+    await call('setTrackDrumKit', [id, { samplePath: kit('-deep') }], DRUMS);
+    // The sample that already plays is no step.
+    await call('setTrackDrumKit', [id, { samplePath: kit('-deep') }], DRUMS);
+    expect(await api.undo.undo()).toMatchObject({ label: 'Change sound' });
+    expect([preset(id), await panelPath()]).toEqual(['web-drum-kit', kit('')]);
+    expect(await api.undo.redo()).toMatchObject({ label: 'Change sound' });
+    expect([preset(id), await panelPath()]).toEqual(['web-drum-kit-deep', kit('-deep')]);
+    await api.undo.undo();
+    expect(await api.undo.undo()).toMatchObject({ label: 'Change sound' });
+    expect([preset(id), await panelPath()]).toEqual([undefined, null]);
+    expect(await api.undo.undo()).toMatchObject({ label: 'Add track' });
+  });
+
+  it('a new instrument is one Undo step, and the replay of a panel that loads does not bring it back', async () => {
+    const { api, call, add, preset } = open();
+    const id = await add(INSTRUMENTS);
+    const zones = (name: string) => ({ name, zones: [{ samplePath: `web/${name}.wav`, rootKey: 60, minKey: 0, maxKey: 127 }] });
+    await call('setTrackInstrumentSampler', [id, zones('lead-soft-sine')], INSTRUMENTS);
+    await call('setTrackInstrumentSampler', [id, zones('keys-glass-fm')], INSTRUMENTS);
+    expect(await api.undo.undo()).toMatchObject({ label: 'Change sound' });
+    expect(preset(id)).toBe('lead-soft-sine');
+    // The panel's history still points at the later sound.
+    await call('setTrackInstrumentSampler', [id, { ...zones('keys-glass-fm'), restore: true }], INSTRUMENTS);
+    expect(preset(id)).toBe('lead-soft-sine');
+    expect(await api.undo.redo()).toMatchObject({ label: 'Change sound' });
+    expect(preset(id)).toBe('keys-glass-fm');
+  });
+
+  it('a replay heals a track without a sound, and is no Undo step', async () => {
+    const { api, call, add, preset } = open();
+    const id = await add(DRUMS);
+    await call('setTrackDrumKit', [id, { samplePath: 'web-synth://drums/snare/snare.wav', restore: true }], DRUMS);
+    expect(preset(id)).toBe('web-drum-kit');
+    expect(await api.undo.undo()).toMatchObject({ label: 'Add track' });
+  });
+
   it('refuses by name what a browser cannot do, and never answers it with a value', async () => {
     const { api, call, add } = open();
     const id = await add();

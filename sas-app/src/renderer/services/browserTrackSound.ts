@@ -60,7 +60,12 @@ export interface SoundStep {
   trackId: string;
   before: string | undefined;
   after: string | undefined;
+  /** A drum track's sample path, which its panel reads too. */
+  samplePaths?: { before: string | undefined; after: string | undefined };
 }
+
+/** The calls by which a panel gives a track a new sound, Shuffle among them. */
+const SOUND_WRITES = new Set(['shufflePreset', 'setTrackDrumKit', 'setTrackInstrumentSampler']);
 
 interface TrackSoundHost {
   store: BrowserPluginStateStore;
@@ -126,18 +131,29 @@ export class BrowserTrackSound {
     }
   }
 
-  /** The track as it is before a Shuffle, for `recordShuffle`. */
-  beforeShuffle(pluginId: string, trackId: unknown): BrowserPluginTrack | undefined {
-    const track = this.track(trackId);
+  /** The track as it is before a call that gives it a new sound, for `recordChange`. Not for a panel's replay. */
+  beforeChange(pluginId: string, method: string, args: readonly unknown[]): BrowserPluginTrack | undefined {
+    if (!SOUND_WRITES.has(method) || (isRecord(args[1]) && args[1].restore === true)) return undefined;
+    const track = this.track(args[0]);
     return track?.pluginId === pluginId ? track : undefined;
   }
 
-  /** A Shuffle that changed the sound is one Undo step, as on Desktop. */
-  recordShuffle(was: BrowserPluginTrack): void {
+  /** A new sound is one Undo step, as on Desktop. The sound that was already playing is none. */
+  recordChange(was: BrowserPluginTrack): void {
     const now = this.track(was.id);
-    if (!now || presetOf(now).id === presetOf(was).id) return;
-    const saved = (t: BrowserPluginTrack): string | undefined => (typeof t.meta?.presetId === 'string' ? t.meta.presetId : undefined);
-    this.host.record({ pluginId: was.pluginId, sceneId: was.sceneId, trackId: was.id, before: saved(was), after: saved(now) });
+    if (!now) return;
+    const text = (t: BrowserPluginTrack, key: string): string | undefined => {
+      const value = t.meta?.[key];
+      return typeof value === 'string' ? value : undefined;
+    };
+    const [before, after] = [text(was, 'presetId'), text(now, 'presetId')];
+    const step = { pluginId: was.pluginId, sceneId: was.sceneId, trackId: was.id, before, after };
+    if (soundFamily(was.pluginId) === 'drum') {
+      const samplePaths = { before: text(was, 'samplePath'), after: text(now, 'samplePath') };
+      if (before !== after || samplePaths.before !== samplePaths.after) this.host.record({ ...step, samplePaths });
+    } else if (soundFamily(was.pluginId) === 'synth' ? presetOf(now).id !== presetOf(was).id : before !== after) {
+      this.host.record(step);
+    }
   }
 
   private track(trackId: unknown): BrowserPluginTrack | undefined {

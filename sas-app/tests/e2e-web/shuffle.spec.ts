@@ -66,3 +66,38 @@ for (const { panel, plugin, prompt } of PANELS) {
     await errors.assertClean();
   });
 }
+
+for (const { panel, plugin, prompt } of PANELS) {
+  test(`Undo after a Shuffle in ${panel}: the sound before it comes back and stays @web`, async ({ page }) => {
+    const errors = await launchStudio(page, { e2eTestMode: true });
+    await page.getByTestId('contract-description-input').fill('4 bars minor funk 120 bpm');
+    await page.getByTestId('contract-description-submit').click();
+    await expect(page.getByTestId('chord-display')).toBeVisible({ timeout: 30000 });
+    const section = await open(page, panel);
+    await section.getByRole('button', { name: /^add\b/i }).first().click();
+    const create = section.getByRole('button', { name: /^(create|generate)$/i }).first();
+    await createTrackPart(page, section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first(), create, prompt);
+
+    const shuffle = section.getByTestId('sdk-shuffle-button').first();
+    await expect.poll(() => sound(page, plugin), { timeout: 15000 }).toBeTruthy();
+    await expect(shuffle).toBeEnabled({ timeout: 15000 });
+    await still(shuffle);
+    const before = await sound(page, plugin);
+    await shuffle.click();
+    await expect.poll(() => sound(page, plugin)).not.toBe(before);
+    const after = await sound(page, plugin);
+    // The panel saves its sound history a moment later. Undo must hold against it.
+    await still(shuffle);
+
+    const step = (direction: 'undo' | 'redo') => page.evaluate(d =>
+      (window as unknown as { electronAPI: { undo: Record<string, () => Promise<{ label?: string }>> } }).electronAPI.undo[d](), direction);
+    for (const [direction, expected] of [['undo', before], ['redo', after], ['undo', before]] as const) {
+      expect(await step(direction)).toMatchObject({ label: 'Change sound' });
+      // The panel loads its rows again and replays the sound it remembers: give it the time to be wrong.
+      await page.waitForTimeout(1500);
+      expect(await sound(page, plugin), direction).toBe(expected);
+    }
+    await assertNoErrorBoundary(page);
+    await errors.assertClean();
+  });
+}
