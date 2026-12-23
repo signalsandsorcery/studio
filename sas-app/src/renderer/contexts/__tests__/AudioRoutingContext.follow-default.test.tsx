@@ -40,6 +40,7 @@ const TWO_CHANNEL_CAPS = {
 
 describe('AudioRoutingContext follow-system-default', () => {
   let latestSystemDefaultCb: SystemDefaultChangedCb | null;
+  let latestDevicesCb: ((data: unknown) => void) | null = null;
   // Typed loosely on purpose: this mirrors only the slice of electronAPI
   // the provider touches, mirroring AudioRoutingContext.test.tsx.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -90,7 +91,10 @@ describe('AudioRoutingContext follow-system-default', () => {
             if (latestSystemDefaultCb === cb) latestSystemDefaultCb = null;
           };
         }),
-        onAudioDevicesChanged: jest.fn(() => () => {}),
+        onAudioDevicesChanged: jest.fn((cb: (data: unknown) => void) => {
+          latestDevicesCb = cb;
+          return () => {};
+        }),
       },
       toast: {
         show: jest.fn().mockResolvedValue(undefined),
@@ -225,6 +229,16 @@ describe('AudioRoutingContext follow-system-default', () => {
     });
   });
 
+  it.each([{ reason: 'outputsChanged' }, { reason: 'inputDeviceLost', deviceId: 'mic' }])('says nothing about the output when the engine names no outputs (%j)', async (event) => {
+    buildApi({});
+    const { result } = await renderLoaded();
+    api.audioRouting.applyConfig.mockClear();
+    await act(async () => latestDevicesCb?.(event));
+    expect(api.toast.show).not.toHaveBeenCalled();
+    expect(api.audioRouting.applyConfig).not.toHaveBeenCalled();
+    expect(result.current.config.outputDeviceId).toBe('pair-1-2');
+  });
+
   describe('setFollowSystemDefault', () => {
     it('persists the disabled flag', async () => {
       buildApi({});
@@ -266,6 +280,29 @@ describe('AudioRoutingContext follow-system-default', () => {
       const applyCalls = api.audioRouting.applyConfig.mock.calls as Array<[AudioRoutingConfig]>;
       const lastApply = applyCalls[applyCalls.length - 1][0];
       expect(lastApply.followSystemDefault).toBe(true);
+    });
+  });
+
+  describe('choosing an output', () => {
+    it('is taken when the engine moved, and following stops', async () => {
+      buildApi({ followSystemDefault: true });
+      api.tools = { execute: jest.fn().mockResolvedValue({ success: true, result: { success: true, changes: {} } }) };
+      const { result } = await renderLoaded();
+      let answer: unknown;
+      await act(async () => { answer = await result.current.pickOutputDevice('usb'); });
+      expect(api.tools.execute).toHaveBeenCalledWith('audio_use_output_device', { id: 'usb' });
+      expect(answer).toEqual({ success: true });
+      expect(result.current.config.followSystemDefault).toBe(false);
+    });
+
+    it('a refused one says why, and the old choice stands', async () => {
+      buildApi({ followSystemDefault: true });
+      api.tools = { execute: jest.fn().mockResolvedValue({ success: true, result: { success: false, error: 'USB does not support 48000 Hz' } }) };
+      const { result } = await renderLoaded();
+      let answer: unknown;
+      await act(async () => { answer = await result.current.pickOutputDevice('usb'); });
+      expect(answer).toEqual({ success: false, error: 'USB does not support 48000 Hz' });
+      expect(result.current.config.followSystemDefault).toBe(true);
     });
   });
 });

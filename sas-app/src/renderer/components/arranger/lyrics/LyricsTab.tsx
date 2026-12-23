@@ -6,6 +6,7 @@
  */
 import React, { useCallback, useEffect, useReducer } from 'react';
 import { isBrowserShimActive } from '../../../services/browserModeAuth';
+import { runTool } from '../../../utils/run-tool';
 import {
   hintAppended,
   INITIAL_LYRICS_TAB_STATE,
@@ -32,20 +33,10 @@ export interface LyricsTabProps {
   selection: readonly string[];
 }
 
-type ToolsApi = { execute(method: string, params?: Record<string, unknown>): Promise<unknown> };
 type EventsApi = { onDomainEvent(type: string, cb: (event: unknown) => void): () => void };
-
-function isToolsApi(v: unknown): v is ToolsApi {
-  return typeof v === 'object' && v !== null && 'execute' in v && typeof v.execute === 'function';
-}
 
 function isEventsApi(v: unknown): v is EventsApi {
   return typeof v === 'object' && v !== null && 'onDomainEvent' in v && typeof v.onDomainEvent === 'function';
-}
-
-function toolsApi(): ToolsApi | null {
-  const api: unknown = (window as unknown as { electronAPI?: { tools?: unknown } }).electronAPI?.tools;
-  return isToolsApi(api) ? api : null;
 }
 
 function eventsApi(): EventsApi | null {
@@ -53,15 +44,7 @@ function eventsApi(): EventsApi | null {
   return isEventsApi(api) ? api : null;
 }
 
-async function run(tool: string, params: Record<string, unknown> = {}): Promise<ToolReply> {
-  const api = toolsApi();
-  if (!api) return { success: false, message: 'The app cannot run tools here.', error: 'no_tools', changes: {} };
-  try {
-    return readToolReply(await api.execute(tool, params));
-  } catch (err: unknown) {
-    return { success: false, message: err instanceof Error ? err.message : String(err), error: 'ipc', changes: {} };
-  }
-}
+const run = async (tool: string, params: Record<string, unknown> = {}): Promise<ToolReply> => readToolReply(await runTool(tool, params));
 
 const btn = 'px-2 py-0.5 rounded text-[11px] border border-sas-border text-sas-text hover:border-sas-accent disabled:opacity-40 disabled:hover:border-sas-border';
 
