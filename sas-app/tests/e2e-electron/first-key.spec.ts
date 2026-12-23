@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { apiReady } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { compose, PARTS, reopen, tool } from './tones';
+import { compose, reopen, tool } from './tones';
 
 /** While a song opens, the page shows no key or tempo that is not the song's. */
 
@@ -14,7 +14,8 @@ test.describe('The first key a song shows, in a disposable desktop profile', () 
   test.setTimeout(150_000);
 
   test('from the first picture on, the key and tempo shown are the song\'s', async ({ page }, info) => {
-    const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    // Without a track: a scene's key is locked once it has one.
+    const { sceneId } = await compose(page, name => info.outputPath(name), []);
     await tool(page, 'set_musical_context', { bpm: 97, key: 'D minor', chords: 'Dm - Gm', genre: 'house' });
     await page.addInitScript(() => {
       const keys = new Set<string>();
