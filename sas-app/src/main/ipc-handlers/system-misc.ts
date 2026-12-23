@@ -151,7 +151,7 @@ export function registerSystemMiscHandlers(mainWindow: BrowserWindow): void {
     } catch (error) {
       console.error('[IPC] audioEngine:getStatus error:', error);
       return {
-        status: 'error',
+        status: 'error' as const,
         error: error instanceof Error ? error.message : String(error)
       };
     }
