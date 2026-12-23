@@ -182,7 +182,6 @@ const AUTO_BIND_SCENE_ID = new Set<string>([
   'scene_get_tracks',
   'scene_add_track',
   'scene_set_mute',
-  'scene_set_collapsed',
   'export_audio',
   'play_scene',
   // Phase 5: textures belong to the scene the user is looking at — the

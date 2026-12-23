@@ -1,5 +1,5 @@
 /**
- * S-639 B7 (D-499 headless parity): `track_alternatives` and `scene_set_collapsed` on a project of the engine core.
+ * `track_alternatives` on a project of the engine core.
  * `CORE_TOOL_HANDLERS` (core-tool-handlers.ts) takes these; the registry runs them instead of the legacy handlers when
  * a core project is open (tool-core-classification.ts routes them). A legacy-engine project never reaches this module.
  *
@@ -11,8 +11,6 @@
  *     `status` reads `altGroups.getState` per scene: the unit sounding now (`activeDbId` / `activeOrder`), the pin and
  *     why the rotor is held (`held`: `loopRange` / `solo` on deck A's scene, `pin`). v1's in-memory pin store
  *     (alt-track-playback-service) is never read or written here.
- *   - `scene_set_collapsed`: the legacy tool is a no-op that stores nothing (an old-DAW bridge relic); the core handler
- *     answers the same words and writes nothing.
  */
 
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
@@ -316,19 +314,6 @@ const trackAlternatives: CoreAltToolHandler = async (params) => {
   }
 };
 
-/** The legacy reply (scene-operations.ts `scene_set_collapsed`): a no-op that stores nothing, on either engine. */
-const sceneSetCollapsed: CoreAltToolHandler = async (params) => {
-  const collapsedState = (params.collapsed as number) ?? 0;
-  const stateNames = ['open', 'small', 'closed'];
-  return {
-    success: true,
-    action: 'scene_set_collapsed',
-    message: `Scene collapse state set to ${stateNames[collapsedState] || 'open'} (no-op for Tracktion)`,
-    changes: { collapsed: collapsedState },
-  };
-};
-
 export const CORE_ALT_TRACK_TOOL_HANDLERS: Readonly<Record<string, CoreAltToolHandler>> = {
   track_alternatives: trackAlternatives,
-  scene_set_collapsed: sceneSetCollapsed,
 };

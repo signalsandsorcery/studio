@@ -61,7 +61,7 @@ const KNOWN_PENDING = new Set<string>([
   //     scene_get_tracks, scene_find_by_name, dsl_list_tracks,
   //     dsl_get_track_fx (since removed), dsl_generate_drums, dsl_load_fx_chain
   //   - Phase 1d sweep #3 (9 final, 2026-04-14): scene_move_track,
-  //     scene_set_collapsed, scene_queue, dsl_get_random_fx_chain,
+  //     scene_queue, dsl_get_random_fx_chain,
   //     dsl_get_preset_categories, rack_set_instrument, rack_apply_random_fx,
   //     CheckSurgeXTLoadable, export_audio (shipped with template)
   //

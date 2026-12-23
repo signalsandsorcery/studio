@@ -132,6 +132,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'dsl_saved_sound_list',
   'dsl_saved_sound_save',
   'dsl_saved_sound_apply',
+  'dsl_saved_sound_rename',
   'dsl_saved_sound_delete',
   // S-642 (D-499): deck A's load, the global BPM, the transport tools and the deck reads (core-perf-deck-handlers.ts);
   // D-674 retired deck B's tools (RETIRED_TOOLS) and refuses loop-b on these with DECK_B_RETIRED
@@ -221,6 +222,8 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'arrangement_duplicate_instance',
   'arrangement_delete_instance',
   'arrangement_resize_instance',
+  'arrangement_set_instance',
+  'arrangement_move_row',
   'arrangement_set_layer',
   'arrangement_fade_section',
   'arrangement_place_treatment',
@@ -322,7 +325,6 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   // pins on the core arrangement (core/core-lyrics-handlers.ts) and the collapsed-scene no-op
   'track_alternatives',
   'lyrics_pin_takes',
-  'scene_set_collapsed',
   // S-577 (D-475): the loops panel's add, the preview, the sample and audio track lists and deletes, and placing audio
   // on a panel's track, through the panels' own paths (core/core-sample-handlers.ts)
   'add_sample_track',
@@ -739,6 +741,7 @@ export const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   sas_history_undo: CHECKPOINT_TOOLS_RETIRED,
   sas_history_prune: CHECKPOINT_TOOLS_RETIRED,
   sas_history_delete: CHECKPOINT_TOOLS_RETIRED,
+  scene_set_collapsed: 'it changed nothing and stored nothing: a scene has no folded state in the project',
 };
 
 /** Why a tool was retired, in words for an agent: the reason above without its decision number. */

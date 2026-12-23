@@ -1277,7 +1277,7 @@ export const CORE_TOOL_HANDLERS: Readonly<Record<string, CoreToolHandler>> = {
   // J4 (S-871): sas_apply_plan, the steps through the registry as ONE undo step (core-plan-apply-handler.ts)
   ...CORE_PLAN_APPLY_HANDLERS,
   ...CORE_ROLE_SAMPLE_TOOL_HANDLERS,
-  // S-639 B7: track_alternatives over the document's alt groups, scene_set_collapsed (the legacy no-op)
+  // track_alternatives over the document's alt groups
   ...CORE_ALT_TRACK_TOOL_HANDLERS,
   // S-903 (review MED-1): the input level and input monitoring are refused in the preview (isPreviewRecordingTool)
   audio_list_input_devices: CORE_RECORDING_READ_HANDLERS.audio_list_input_devices,

@@ -65,7 +65,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   // ── ipc-handlers/arrangement.ts (S-061 local arrangement editor) ───────
   'arrangement:getView': { tools: ['arrangement_get', 'arrangement_status'], kind: 'read' },
   'arrangement:applyOps': {
-    tools: ['arrangement_insert_instance', 'arrangement_move_instance', 'arrangement_duplicate_instance', 'arrangement_delete_instance', 'arrangement_resize_instance', 'arrangement_set_layer', 'arrangement_fade_section', 'arrangement_split', 'arrangement_join', 'arrangement_trim_clip', 'arrangement_set_clip', 'arrangement_set_pickup'],
+    tools: ['arrangement_insert_instance', 'arrangement_move_instance', 'arrangement_duplicate_instance', 'arrangement_delete_instance', 'arrangement_resize_instance', 'arrangement_set_instance', 'arrangement_move_row', 'arrangement_set_layer', 'arrangement_fade_section', 'arrangement_split', 'arrangement_join', 'arrangement_trim_clip', 'arrangement_set_clip', 'arrangement_set_pickup'],
     kind: 'mutating',
     note: 'the editor sends raw contract op batches; agents use the high-level edit tools (same workspace op log)',
   },

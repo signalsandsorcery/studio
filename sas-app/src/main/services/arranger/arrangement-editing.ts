@@ -16,6 +16,8 @@
  */
 import {
   asInstanceId,
+  asSceneId,
+  asTrackId,
   asVariantId,
   altGroupUnits,
   barsOn,
@@ -27,6 +29,8 @@ import {
   isTreatmentType,
   keyForIndex,
   MISSING_SCENE_METER,
+  moveSceneOps,
+  moveTrackOps,
   normTreatmentParams,
   orderedInstances,
   overlappingTreatments,
@@ -44,6 +48,7 @@ import {
   type FadeCurve,
   type GainPoint,
   type Instance,
+  type LayerPhase,
   type LayerPlay,
   type Op,
   type SceneCatalog,
@@ -254,6 +259,53 @@ export function deleteInstance(doc: ArrangementDoc, catalog: SceneCatalog, ref: 
 }
 
 /**
+ * What a section is called, whether it still shares its layers with its linked copies, and whether they are kept in the
+ * library under a name: the editor's Rename, Make unique and Save to library, one Undo step for a call.
+ */
+export function setInstance(
+  doc: ArrangementDoc,
+  catalog: SceneCatalog,
+  ref: InstanceRef,
+  opts: { label?: string | null; unlink?: boolean; saveAs?: string },
+  newId: () => string
+): EditOutcome {
+  const inst = resolveInstance(doc, catalog, ref);
+  if (isError(inst)) return inst;
+  const name = instanceLabels(doc, catalog).get(String(inst.id));
+  const ops: Op[] = [];
+  const said: string[] = [];
+  let variantId = inst.variantId;
+  if (opts.label !== undefined) {
+    const label = opts.label?.trim() || null;
+    ops.push({ op: 'set_instance_label', instanceId: inst.id, label });
+    said.push(label ? `Rename ${name} to ${label}` : `Give ${name} its scene's name`);
+  }
+  if (opts.unlink) {
+    if ((variantUsage(doc).get(inst.variantId) ?? []).length < 2) return fail('invalid', `${name} has no linked copy: it is on its own already.`);
+    variantId = asVariantId(newId());
+    ops.push({ op: 'make_unique', instanceId: inst.id, newVariantId: variantId });
+    said.push(`Make ${name} unique`);
+  }
+  if (opts.saveAs !== undefined) {
+    const kept = opts.saveAs.trim();
+    if (!kept) return fail('invalid', 'saveAs needs a name.');
+    ops.push({ op: 'save_variant_to_library', variantId, name: kept });
+    said.push(`Keep ${name} in the library as ${kept}`);
+  }
+  if (ops.length === 0) return fail('invalid', 'Nothing to change: give label, unlink or saveAs.');
+  return { ok: true, ops, label: said.join('; '), ...(opts.unlink ? { created: { variantId: String(variantId) } } : {}) };
+}
+
+/** Where a row, or a scene's whole group of rows, stands in the Arranger: 0 is the top. The sound does not change. */
+export function moveRow(doc: ArrangementDoc, catalog: SceneCatalog, what: { trackId: string } | { sceneId: string }, toIndex: number): EditOutcome {
+  if (!Number.isInteger(toIndex) || toIndex < 0) return fail('invalid', 'toIndex must be a whole number, 0 for the top.');
+  const ops = 'trackId' in what ? moveTrackOps(doc, catalog, asTrackId(what.trackId), toIndex) : moveSceneOps(doc, catalog, asSceneId(what.sceneId), toIndex);
+  const name = 'trackId' in what ? catalog.tracks.find((t) => String(t.id) === what.trackId)?.name ?? what.trackId : sceneName(catalog, what.sceneId);
+  if (ops.length === 0) return fail('invalid', `${name} stands there already.`);
+  return { ok: true, ops, label: `Move ${name}` };
+}
+
+/**
  * Resize = the instance's VARIANT length. Linked copies share it: with
  * `unlink`, the instance first gets its own copy (make_unique); without it,
  * the linked copies resize too (reported in `alsoAffects`).
@@ -316,6 +368,10 @@ export function setLayer(
     gainDb?: number | null;
     /** S-104: the whole gain envelope; null / [] clears it. */
     gainEnvelope?: GainPoint[] | null;
+    /** Where the loop starts from: with the section, or where the layer comes in; null = the default. */
+    phase?: LayerPhase | null;
+    /** Everything set on this layer here goes first. */
+    reset?: boolean;
   }
 ): EditOutcome {
   let variant: Variant | undefined;
@@ -340,6 +396,8 @@ export function setLayer(
   }
 
   const ops: Op[] = [];
+  if (opts.reset) ops.push({ op: 'clear_layer', variantId: variant.id, trackId: track.id });
+  if (opts.phase !== undefined) ops.push({ op: 'set_layer_phase', variantId: variant.id, trackId: track.id, phase: opts.phase });
   const hasRange = opts.fromBar !== undefined || opts.toBar !== undefined;
   if (hasRange) {
     const from = opts.fromBar ?? 1;
@@ -387,7 +445,7 @@ export function setLayer(
     ops.push({ op: 'set_layer_gain_envelope', variantId: variant.id, trackId: track.id, points });
   }
   if (ops.length === 0) {
-    return fail('invalid', 'Nothing to change: give play, fromBar/toBar, fadeInBeats, fadeOutBeats, fadeInCurve, fadeOutCurve, gainDb or gainEnvelope.');
+    return fail('invalid', 'Nothing to change: give play, fromBar/toBar, fadeInBeats, fadeOutBeats, fadeInCurve, fadeOutCurve, gainDb, gainEnvelope, phase or reset.');
   }
   return {
     ok: true,

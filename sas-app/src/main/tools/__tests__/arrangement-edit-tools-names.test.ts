@@ -12,6 +12,7 @@
  *  - ambiguity → a clarification envelope (never first-match-wins); a miss →
  *    not-found with what exists; ids keep working.
  */
+import { orderedInstances } from '@signalsandsorcery/arranger-contract';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 
 jest.mock('../lib/prerequisites', () => ({ ...jest.requireActual('../lib/prerequisites'), requireProjectAsync: jest.fn() }));
@@ -32,7 +33,9 @@ import {
   arrangement_get,
   arrangement_insert_instance,
   arrangement_move_instance,
+  arrangement_move_row,
   arrangement_resize_instance,
+  arrangement_set_instance,
   arrangement_set_layer,
 } from '../arrangement-edit-tools';
 
@@ -145,5 +148,51 @@ describe('set_layer by track name', () => {
 
     expect(await run(arrangement_set_layer, { index: 0, trackId: p.tracks.a2, play: 'off' })).toMatchObject({ success: true });
     expect(await run(arrangement_set_layer, { index: 0, play: 'off' })).toMatchObject({ success: false, error: 'missing_track' });
+  });
+});
+
+describe('what the editor\'s section, layer and row menus do', () => {
+  const doc = () => fx.workspace.load(p.projectId, fx.workspace.getOrCreateProjectArrangement(p.projectId))!;
+  const instance = (index: number) => orderedInstances(doc())[index]!;
+
+  it('a section takes a name and gives it back', async () => {
+    expect(timelineOf(await run(arrangement_set_instance, { index: 0, label: ' Opening ' }))[0]).toBe('#0 Opening (4 bars)');
+    expect(timelineOf(await run(arrangement_set_instance, { instance: 'Opening', label: '' }))[0]).toBe('#0 Verse (4 bars)');
+    expect(await run(arrangement_set_instance, { index: 0 })).toMatchObject({ success: false, message: 'Nothing to change: give label, unlink or saveAs.' });
+  });
+
+  it('a linked copy made unique is no longer changed with the other one', async () => {
+    await run(arrangement_duplicate_instance, { index: 0, linked: true });
+    expect(instance(0).variantId).toBe(instance(1).variantId);
+    expect((await run(arrangement_set_instance, { index: 1, unlink: true })).success).toBe(true);
+    expect(instance(0).variantId).not.toBe(instance(1).variantId);
+    expect(timelineOf(await run(arrangement_resize_instance, { index: 1, lengthBars: 8 })).slice(0, 2)).toEqual(['#0 Verse (1) (4 bars)', '#1 Verse (2) (8 bars)']);
+    expect(await run(arrangement_set_instance, { index: 1, unlink: true })).toMatchObject({ success: false, message: expect.stringContaining('no linked copy') });
+  });
+
+  it('a section kept in the library outlives its last place in the song', async () => {
+    const { variantId } = instance(0);
+    expect((await run(arrangement_set_instance, { index: 0, saveAs: 'Sparse' })).success).toBe(true);
+    await run(arrangement_delete_instance, { index: 0 });
+    expect(doc().variants[variantId]).toBeDefined();
+    expect((await run(arrangement_insert_instance, { variantId, index: 0 })).success).toBe(true);
+    expect(instance(0).variantId).toBe(variantId);
+  });
+
+  it('a layer takes a loop start, and reset puts it back as the scene has it', async () => {
+    const layers = () => doc().variants[instance(0).variantId]!.layers;
+    const id = String(fx.workspace.catalog(p.projectId).tracks[0]!.id);
+    await run(arrangement_set_layer, { index: 0, trackId: id, phase: 'entry', gainDb: -6 });
+    expect(layers()[id as never]).toMatchObject({ phase: 'run', gainDb: -6 });
+    expect(await run(arrangement_set_layer, { index: 0, trackId: id, phase: 'late' })).toMatchObject({ success: false, error: 'invalid_phase' });
+    await run(arrangement_set_layer, { index: 0, trackId: id, reset: true });
+    expect(layers()[id as never]).toBeUndefined();
+  });
+
+  it('a row and a scene\'s group of rows move, and stay when they are there already', async () => {
+    expect((await run(arrangement_move_row, { scene: 'Hook', toIndex: 0 })).success).toBe(true);
+    expect(doc().layout?.sceneOrder).toHaveLength(2);
+    expect(await run(arrangement_move_row, { scene: 'Hook', toIndex: 0 })).toMatchObject({ success: false, message: 'Hook stands there already.' });
+    expect(await run(arrangement_move_row, { scene: 'Hook', toIndex: -1 })).toMatchObject({ success: false });
   });
 });
