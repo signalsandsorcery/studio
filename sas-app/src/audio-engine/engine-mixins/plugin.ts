@@ -145,6 +145,8 @@ export const CORE_HOSTING_WIRE_METHODS: ReadonlySet<string> = new Set([
   'track.unfreezeSwap',
   // S-647 (ADR 0006 S-633 amendment CF1-CF9): another track's external effects copied onto a track as ONE batch
   'track.copyFxFrom',
+  // a drawn note played once with the track's own sound: no intent, nothing written
+  'track.auditionNote',
   // S-592: the Animate panel's three mechanisms on a target track (crates/core/src/builtins.rs find-or-create of the
   // Motion filter and the Ducker; facade.rs the fader's volume lane), each an intent in the request's group
   'plugin.setMotion',
