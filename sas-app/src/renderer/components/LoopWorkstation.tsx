@@ -43,6 +43,7 @@ import { getSceneBarsButtonState, type SceneBarOption } from './loop-workstation
 import {
   CONTRACT_INPUT_UNSEEN, contractInputRestore, type ContractInputSeen,
 } from './loop-workstation/contract-input-restore';
+import { contractDraftOf, keepContractDraft } from './loop-workstation/contract-draft';
 import { getTransitionButtonState, hostSupportsTransitions } from './loop-workstation/transition-button';
 import { resolveEffectiveAuth } from '../services/browserModeAuth';
 import { useAccordionState, AccordionSectionId } from '../hooks/useAccordionState';
@@ -1234,12 +1235,17 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const storedContractPrompt = project?.scenes.find((s: Scene) => s.id === effectiveSceneId)?.contractPrompt ?? '';
   const contractInputSeenRef = useRef<ContractInputSeen>(CONTRACT_INPUT_UNSEEN);
   useEffect(() => {
+    const sceneChanged = contractInputSeenRef.current.sceneId !== (effectiveSceneId ?? null);
     const step = contractInputRestore(
       contractInputSeenRef.current, effectiveSceneId ?? null, coreContractIdentity, storedContractPrompt,
     );
     contractInputSeenRef.current = step.seen;
-    if (step.restore) setContractDescription(effectiveSceneId ? storedContractPrompt : '');
-  }, [effectiveSceneId, storedContractPrompt, coreContractIdentity]);
+    if (!step.restore) return;
+    const draft = sceneChanged ? contractDraftOf(openedProjectId, effectiveSceneId) : null;
+    // The scene has a new description (sent here, or by an agent): a draft for the old one is over.
+    if (!sceneChanged && effectiveSceneId) keepContractDraft(openedProjectId, effectiveSceneId, '');
+    setContractDescription(draft ?? (effectiveSceneId ? storedContractPrompt : ''));
+  }, [effectiveSceneId, openedProjectId, storedContractPrompt, coreContractIdentity]);
 
   // Check if sample library is empty on mount
   useEffect(() => {
@@ -4137,11 +4143,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 type="text"
                 enterKeyHint="send"
                 value={contractDescription}
-                onChange={(e) => setContractDescription(e.target.value)}
+                onChange={(e) => {
+                  setContractDescription(e.target.value);
+                  keepContractDraft(openedProjectId, effectiveSceneId, e.target.value);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     e.stopPropagation();
                     setContractDescription('');
+                    keepContractDraft(openedProjectId, effectiveSceneId, '');
                     setContractFailure(null);
                   }
                   if (e.key === 'Enter' && !e.repeat && contractDescription.trim()) {

@@ -82,6 +82,8 @@ export class BrowserRecorder {
     return () => { this.finished.delete(listener); };
   }
 
+  isRecording(): boolean { return this.session !== null; }
+
   /** A recording was stopped: all its takes, in order. */
   onEnded(listener: (takes: readonly RecordingChunkFinalizedEvent[]) => void): () => void {
     this.ended.add(listener);

@@ -38,7 +38,8 @@ import {
 } from '../../main/services/project-save-progress';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, changedInAnotherTab } from './browserProjectSession';
-import { holdUnplacedRecording } from './browserUnplacedRecording';
+import { BrowserLostTakes } from './browserLostTakes';
+import { hasUnplacedRecording, holdUnplacedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
@@ -84,7 +85,7 @@ import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
 import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserRecorder } from './browserRecorder';
-import { BrowserRecordingCalls } from './browserRecordingCalls';
+import { BrowserRecordingCalls, type RecordingScene } from './browserRecordingCalls';
 import { BrowserTrackCopies } from './browserTrackCopies';
 import { animateToolsOf } from '../../main/tools/animate-tool-handlers';
 import { assembleGenerationContext } from '../../main/services/generation-context-service';
@@ -1563,11 +1564,27 @@ function createBrowserElectronAPI() {
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
   recorder.onEnded(holdUnplacedRecording);
+  const lostTakes = new BrowserLostTakes({
+    place: () => {
+      const { sceneId, bars, bpm, timeSignature } = recordedScene();
+      return { projectId: currentId(), sceneId, bars: bars ?? 4, bpm, timeSignature, latency: recorder.latencySamples() };
+    },
+    hasScene: sceneId => Object.hasOwn(loadBrowserProjectState(currentId()).scenes, sceneId),
+    invoke: async (...call) => (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<unknown> } } }).electronAPI.pluginHost.invoke(...call),
+    unfinished: () => recorder.isRecording() || hasUnplacedRecording(),
+    tell: (count) => {
+      changes.toolExecuted('recording:recovered', undefined);
+      warnMusician('A recording was cut short', `${count === 1 ? 'Its finished take is' : `Its ${count} finished takes are`} back in the Recorder panel, muted.`);
+    },
+  });
+  recorder.onTakeFinished((pluginId, take) => lostTakes.keep(pluginId, take));
+  window.addEventListener('sas:project-switched', () => { void lostTakes.recover(); });
+  setTimeout(() => { void lostTakes.recover(); }, 0);
   tellWhenAnotherTabPlays(audioEngine);
   audioEngine.onLoopWrapped(({ loop, at }) => changes.deckBoundary({
     deckId: 'loop-a', bar: 1, beat: 1, loopCount: loop, boundaryHostTimeNs: at * 1e9,
   }));
-  const recording = new BrowserRecordingCalls(recorder, () => {
+  const recordedScene = (): RecordingScene => {
     const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
     const scene = activeSceneId ? scenes[activeSceneId] : undefined;
     const meter = tryParseTimeSignature(scene?.timeSignature);
@@ -1576,7 +1593,8 @@ function createBrowserElectronAPI() {
       timeSignature: meter ? formatMeter(meter) : DEFAULT_TIME_SIGNATURE,
       sampleRate: audioEngine.ensureContext()?.sampleRate ?? 48000,
     };
-  });
+  };
+  const recording = new BrowserRecordingCalls(recorder, recordedScene);
   /** Desktop's deck event, for the one deck Web has. */
   const onDeckPlaying = (cb: (event: { deckId: string; property: string; value: unknown }) => void): Unsub => {
     let { playing } = audioEngine.getState();
@@ -2639,6 +2657,7 @@ function createBrowserElectronAPI() {
           }
           // Audio on a track is a change of that track, and one Undo step.
           let audioLabel: string | null = null;
+          const placedFile = method === 'writeAudioClip' ? args?.[1] : null;
           if (method === 'writeAudioClip' || method === 'setAudioOffsetSamples') {
             const projectId = currentId();
             const placing = method === 'writeAudioClip';
@@ -2681,6 +2700,7 @@ function createBrowserElectronAPI() {
           if (handled.handled && sounding) trackSound.recordChange(sounding);
           const mixed = handled.handled && mixing ? afterTrackMix(plugins, method, mixing) : null;
           if (mixed) recordTrackMix(mixed.label, mixed.step, undoStep);
+          if (handled.handled && placedFile) lostTakes.placed(placedFile);
           if (handled.handled && renameLabel && renaming) {
             recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
           }

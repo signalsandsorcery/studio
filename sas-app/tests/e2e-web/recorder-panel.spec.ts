@@ -5,6 +5,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
+import { launchStudio } from './helpers/studio-harness';
 
 const RECORDER = '@signalsandsorcery/recorder';
 type Lab = {
@@ -94,4 +95,51 @@ test('recorder panel: turned on in Settings it records takes that are heard, and
   section = await openRecorder(page);
   await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
   await expect(section.getByTestId('recorder-take-peak')).toHaveCount(2);
+});
+
+test('recorder panel: a crash in the middle of a recording leaves its finished takes @web', async ({ webContext, webLabUrl }) => {
+  test.setTimeout(100000);
+  const page = await webContext.newPage();
+  await simulateMicrophone(page);
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  await page.getByTestId('contract-description-input').fill('slow and blue');
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'Manage Plugins' } })));
+  await page.locator('label').filter({ has: page.getByTestId(`plugin-toggle-${RECORDER}`) }).click();
+  await page.getByTestId('settings-done').click();
+  let section = await openRecorder(page);
+  await section.getByTestId('recorder-open-audio-settings').click();
+  await page.getByTestId('web-microphone-select').selectOption('desk');
+  await page.getByTestId('settings-done').click();
+  section = await openRecorder(page);
+  await section.getByTestId('recorder-record-button').click();
+  const noted = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sas-recording:'))
+    .flatMap((key) => (JSON.parse(localStorage.getItem(key)!) as { takes: { offset: number }[] }).takes.map(({ offset }) => offset)));
+  await expect.poll(async () => (await noted()).length, { timeout: 60_000 }).toBe(2);
+  const offsets = await noted();
+  // The page is gone without a word: no Stop, no pagehide.
+  (await webContext.newCDPSession(page)).send('Page.crash').catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+
+  const next = await webContext.newPage();
+  await simulateMicrophone(next);
+  await launchStudio(next, { url: webLabUrl, e2eTestMode: true });
+  await expect(next.getByText('A recording was cut short')).toBeVisible();
+  await expect(next.getByTestId('contract-description-input')).toHaveValue('slow and blue');
+  section = await openRecorder(next);
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
+  const back = () => next.evaluate(async (plugin) => {
+    const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
+    const tracks = (await invoke(plugin, 'getPluginTracks')) as { id: string; muted: boolean }[];
+    return Promise.all(tracks.map(({ id }) => invoke(plugin, 'getAudioOffsetSamples', [id])));
+  }, RECORDER);
+  expect(await back()).toEqual(offsets);
+  await next.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.setMuted(false));
+  await section.getByTestId('recorder-take-preview').first().click();
+  expect(await loudest(next)).toBeGreaterThan(-30);
+  // They are placed once.
+  await next.reload();
+  await next.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
+  await openRecorder(next);
+  expect(await back()).toHaveLength(2);
+  expect(await next.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sas-recording:')))).toEqual([]);
 });

@@ -197,6 +197,23 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
     return () => { cancelled = true; };
   }, [host, activeSceneId]);
 
+  // Takes that come or go without this panel's buttons (an agent, a recording brought back after a crash).
+  useEffect(() => {
+    if (!activeSceneId || typeof host.onAfterAgentMutation !== 'function') return undefined;
+    let last = 0;
+    const stop = host.onAfterAgentMutation(() => {
+      const mine = ++last;
+      keptTakes(host).then((kept) => {
+        if (mine !== last) return;
+        setTakes((prev) => kept.map((k) => {
+          const shown = prev.find((t) => t.trackId === k.trackId);
+          return shown ? { ...k, drawerOpen: shown.drawerOpen, peak: shown.peak } : k;
+        }));
+      }).catch((err: unknown) => console.warn('[RecorderPanel] the scene\'s takes could not be listed:', err));
+    });
+    return () => { last = -1; stop(); };
+  }, [host, activeSceneId]);
+
   // Phase 8.10 — poll the engine input level at ~30Hz to drive the
   // panel-local meter + scrolling waveform. We can't share the
   // AudioRoutingContext loop from a plugin (plugin-scoped, no
@@ -311,7 +328,8 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
       }
 
       if (newTakes.length > 0) {
-        setTakes((prev) => [...prev, ...newTakes]);
+        // A list read while these were placed may hold some of them already.
+        setTakes((prev) => [...prev.filter((t) => !newTakes.some((n) => n.trackId === t.trackId)), ...newTakes]);
 
         // Phase 8.10 — kick off peak analysis for each new take so the
         // row can render a peak/clip badge. Best-effort: rows render
