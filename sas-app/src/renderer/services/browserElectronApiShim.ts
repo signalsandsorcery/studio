@@ -2803,19 +2803,26 @@ function createBrowserElectronAPI() {
             audioLabel = clipEdit ? clipEdit.label ?? 'Audio details' : placing ? 'Place audio' : 'Move audio';
             method = 'updateTrack';
           }
-          const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
-            ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const renameLabel = audioLabel ?? trackRenameLabel(method, args);
-          const renaming = renameLabel && typeof args?.[0] === 'string'
-            ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
-          const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
-          const mixing = beforeTrackMix(plugins, method, args?.[0]);
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const edit = method;
-          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
+          const trackAsIs = () => (typeof callArgs[0] === 'string' ? plugins.captureTrack(pluginId, callArgs[0], activeSceneId) : null);
+          /** What Undo puts back: read when the edit's turn has come, so it holds what the edits before it left. */
+          const readBefore = () => ({
+            removal: edit === 'deleteTrack' || edit === 'removeTrack' ? trackAsIs() : null,
+            renaming: renameLabel ? trackAsIs() : null,
+            sounding: trackSound.beforeChange(pluginId, edit, callArgs),
+            mixing: beforeTrackMix(plugins, edit, callArgs[0]),
+          });
+          let before: ReturnType<typeof readBefore> | undefined;
+          const invoke = () => {
+            before = readBefore();
+            return getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
+          };
           const dragged = method === 'setTrackVolume' || method === 'setTrackPan';
           const handled = dragged ? await session.writeStep(() => plugins.step(invoke))
             : pluginEdits.has(method) ? await session.write(invoke) : invoke();
+          const { removal, renaming, sounding, mixing } = before ?? readBefore();
           noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
           if (missing) return missing;

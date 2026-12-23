@@ -18,6 +18,7 @@ type Lab = { electronAPI: {
   setup: { restartAudioEngine(): Promise<Reply>; startAudioEngine(): Promise<Reply> };
   shell: { openExternal(url: string): Promise<Reply> };
   store: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete(key: string): Promise<void>; clear(): Promise<void> };
+  undo: { undo(): Promise<unknown> };
   toast: { show(toast: { type: string; title: string; message: string }): Promise<Reply> };
 } };
 
@@ -309,6 +310,21 @@ test("a scene's own meter on the page moves while the scene plays, and rests whe
   expect(await pushes()).toBe(0);
   await api(page, async ({ electronAPI: { scene } }) => scene.acquireLevelStream());
   expect(await pushes()).toBeGreaterThan(2);
+});
+
+test('a track deleted while its notes are still being saved comes back with them @web', async ({ page }) => {
+  await openNewProject(page, 'Turns');
+  const id = await tone(page);
+  const pitches = () => api(page, async ({ electronAPI: { pluginHost } }, [synth, track]) =>
+    ((await pluginHost.invoke(synth, 'readMidiNotes', [track])) as { notes: { pitch: number }[] }).notes.map(({ pitch }) => pitch), [SYNTH, id]);
+  await api(page, async ({ electronAPI: { pluginHost } }, [synth, track]) => {
+    const notes = [{ pitch: 72, velocity: 100, startBeat: 0, durationBeats: 1 }];
+    await Promise.all([pluginHost.invoke(synth, 'writeMidiClip', [track, { notes }]), pluginHost.invoke(synth, 'deleteTrack', [track])]);
+  }, [SYNTH, id]);
+  await expect.poll(async () => (await rows(page)).length).toBe(0);
+  await api(page, async ({ electronAPI: { undo } }) => undo.undo());
+  await expect.poll(async () => (await rows(page)).length).toBe(1);
+  expect(await pitches()).toEqual([72]);
 });
 
 test("a panel's raw sound state changes what a track plays, undoes, and is saved @web", async ({ page }) => {
