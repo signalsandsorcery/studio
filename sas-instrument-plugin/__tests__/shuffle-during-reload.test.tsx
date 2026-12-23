@@ -42,6 +42,7 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   TrackRow: (props: { onShuffle: () => Promise<void>; instrumentName: string | null }) => { mockRow = props; return null; },
   useSoundEdits: () => mockSoundEdits,
   PanelMasterStrip: () => null,
+  mySoundsPort: () => undefined,
   ImportTrackModal: () => null,
   CrossfadeTrackRow: () => null,
   TransitionDesigner: () => null,

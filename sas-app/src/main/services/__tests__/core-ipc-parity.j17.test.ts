@@ -270,9 +270,9 @@ describe('J17 forks: the deck output', () => {
 
 describe('J17: a refused channel names its twin\'s reason', () => {
   it("an arrangement channel says the arrangement family's words", () => {
-    const r = coreIpcRefusal('arrangement:assignTakes');
+    const r = coreIpcRefusal('arrangement:normalizeKickLevels');
     expect(r).toMatchObject({ errorCode: 'unsupported_in_core_project' });
-    expect(r?.message).toBe('arrangement:assignTakes is not available on projects made with the new engine yet: the arrangement is not served by the new engine yet');
+    expect(r?.message).toBe('arrangement:normalizeKickLevels is not available on projects made with the new engine yet: the arrangement is not served by the new engine yet');
   });
 
   it("S-871 P12: the recording channels say the preview's words; the routing setup says its own, without codes", () => {

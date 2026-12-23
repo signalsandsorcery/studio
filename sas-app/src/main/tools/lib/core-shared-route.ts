@@ -40,6 +40,7 @@ export const CORE_SHARED_HANDLER_TOOLS: ReadonlySet<string> = new Set([
   'arrangement_set_track_mute',
   'arrangement_set_track_solo',
   'arrangement_restore_track',
+  'arrangement_assign_takes',
   // the cloud arranger's draft tools (arranger-tools.ts): a draft id and the gateway, no project truth
   'arranger_feedback',
   'arranger_remix',

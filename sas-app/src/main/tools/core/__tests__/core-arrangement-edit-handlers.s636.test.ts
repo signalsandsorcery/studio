@@ -120,7 +120,6 @@ describe('the ledger', () => {
     expect(CORE_ROUTED_DOC_FREE.has('arranger_feedback')).toBe(true);
     const refused = [
       'arrangement_place_treatment',
-      'arrangement_assign_takes',
       'arrangement_normalize_kick_levels',
       'arranger_push',
       'arranger_create_draft',
@@ -414,7 +413,7 @@ describe('the scene level and the cloud drafts', () => {
   });
 
   it('the rest of the row is refused before any handler runs', async () => {
-    for (const n of ['arrangement_place_treatment', 'arrangement_assign_takes', 'arranger_push', 'arrangement_normalize_kick_levels']) {
+    for (const n of ['arrangement_place_treatment', 'arranger_push', 'arrangement_normalize_kick_levels']) {
       const r = await run(n, {});
       expect(r.error).toBe('unsupported_in_core_project');
     }

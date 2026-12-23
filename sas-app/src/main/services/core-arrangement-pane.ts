@@ -24,6 +24,7 @@
  * Nothing here reads or writes the music DB.
  */
 
+import type { AssignTakesOutcome, AssignTakesRequest } from '../../shared/types/assign-takes.types';
 import type { Op } from '@signalsandsorcery/arranger-contract';
 
 import type { ArrangementEditResult, ArrangementIpcReply, ArrangementStemsStatusEvent, ArrangementViewState, ViewStemStatus } from '../../shared/types/arrangement-editor.types';
@@ -444,6 +445,17 @@ export async function coreIpcSetLoopRange(loop: { startBeat: number; endBeat: nu
 export async function coreIpcSetHearWithout(on: boolean): Promise<Reply<true>> {
   const r = await toolRunner('arrangement_set_hear_without', { on });
   return r.success ? { ok: true, data: true } : failOf(r);
+}
+
+/** "Takes in order", and one section's take: `arrangement_assign_takes`, its reply in the button's shape. */
+export async function coreIpcAssignTakes(req: AssignTakesRequest): Promise<Reply<AssignTakesOutcome>> {
+  const { apply, sceneId, instanceId, take } = req;
+  const r = await toolRunner('arrangement_assign_takes', { apply, scene: sceneId, instanceId, take });
+  if (!r.success) return failOf(r);
+  const { status, assignments, applied, dropped, pruned, summary } = r.changes as unknown as Omit<AssignTakesOutcome, 'groups'> & {
+    assignments: AssignTakesOutcome['groups'];
+  };
+  return { ok: true, data: { status, groups: assignments, applied, dropped, pruned, summary } };
 }
 
 /** `arrangement:setSceneGain` on a core project: arrangement_set_scene_gain's core handler (the scene strip). */

@@ -406,7 +406,7 @@ describe('S-593: "Hear without" on a core project', () => {
 });
 
 describe('S-661: the gate on a core project', () => {
-  const EDITS = ['arrangement:applyOps', 'arrangement:undo', 'arrangement:redo', 'arrangement:undoRemote', 'arrangement:enterMode', 'arrangement:renderStale', 'arrangement:setSceneGain'];
+  const EDITS = ['arrangement:applyOps', 'arrangement:undo', 'arrangement:redo', 'arrangement:undoRemote', 'arrangement:enterMode', 'arrangement:renderStale', 'arrangement:setSceneGain', 'arrangement:assignTakes'];
   const SESSION = ['arrangement:clipboardSet', 'arrangement:leaveMode', 'arrangement:setLoopRange'];
 
   it('every pane door is core-aware', () => {

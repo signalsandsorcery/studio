@@ -1,9 +1,9 @@
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { heard } from '../flows/mixer';
 import { openPanel, rows, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, master, panel, tool } from './tones';
+import { compose, master, panel, pitchOf, tool, type Studio } from './tones';
 
 /*
  * Alternatives on Desktop: the dot beside each one follows the engine's turns and the sound at the master output. Three
@@ -19,6 +19,25 @@ type Status = { scenes: { groups: { activeOrder: number | null; members: { track
 async function playing(page: Page): Promise<{ order: number | null; ids: string[] }> {
   const [group] = ((await tool(page, 'track_alternatives', { action: 'status' })) as Status).scenes[0]!.groups;
   return { order: group!.activeOrder, ids: group!.members.filter(m => m.order === group!.activeOrder && !m.userMuted).map(m => m.trackId) };
+}
+
+/** The exported song's pitch in each section after the first, `seconds` long. The export's sheet is answered. */
+async function songPitches(page: Page, app: ElectronApplication, folder: string, sections: number, seconds: number): Promise<number[]> {
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const { buttons = [] } = args[args.length - 1] as { buttons?: string[] };
+      return { response: buttons.indexOf('Allow'), checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+  const { jobId } = await tool(page, 'arrangement_export', { outputs: ['mix'], path: folder, name: 'song', tail: '0' });
+  type Job = { status: string; error?: string; result?: { changes?: { files?: { kind: string; path: string }[] } } };
+  let job = { status: 'running' } as Job;
+  await expect.poll(async () => {
+    job = (await tool(page, 'wait_for_job', { jobId, timeoutSeconds: 5 })) as Job;
+    return job.error ?? job.status;
+  }, { timeout: 60_000, message: 'the song is exported' }).toBe('completed');
+  const mix = job.result!.changes!.files!.find(f => f.kind === 'mix')!.path;
+  return Array.from({ length: sections }, (_, i) => pitchOf(mix, (i + 1) * seconds));
 }
 
 test.describe('Alternatives in a disposable desktop profile', () => {
@@ -87,5 +106,33 @@ test.describe('Alternatives in a disposable desktop profile', () => {
     await expect.poll(order, { intervals: [50], timeout: 8_000, message: 'then the next by order' }).toBe(2);
     await expect.poll(() => master(page), { message: 'which is heard' }).toBeGreaterThan(-60);
     await expect.poll(() => dots(page), { intervals: [50], timeout: 1_000, message: 'and has the dot' }).toEqual([ids[3]]);
+  });
+
+  test('a song plays the take chosen for a section, also after the project is opened again', async ({ page, electronApp }, info) => {
+    let file = 0;
+    const { sceneId, ids } = await compose(page, () => info.outputPath(`${file++}.wav`),
+      [['synth', 480, 0.1], ['synth', 600, 0.1], ['synth', 720, 0.1]]);
+    await tool(page, 'track_alternatives', { action: 'group', units: ids.map(id => [id]) });
+    // Start arrangement places each scene once: the new project's empty one, then this one.
+    await page.getByRole('button', { name: 'Show arranger' }).click();
+    await page.getByTestId('arrangement-start').click();
+    await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
+    for (let n = 0; n < 2; n += 1) await tool(page, 'arrangement_insert_instance', { scene: sceneId, lengthBars: 4 });
+    const listen = (name: string) => songPitches(page, electronApp, info.outputPath(name), 3, 8);
+    expect(await listen('in-order'), 'take 1, 2, 3 by position').toEqual([480, 600, 720]);
+
+    await tool(page, 'arrangement_assign_takes', { index: 2, take: 3 });
+    const { path } = (await page.evaluate(() => (window as unknown as Studio).electronAPI.projectBinding.getCurrentProject())).project;
+    await tool(page, 'project_close', {});
+    await tool(page, 'project_open', { path });
+    expect(await listen('chosen'), 'its second section plays take 3').toEqual([480, 720, 720]);
+
+    // The musician's own button puts them back, as one step of the arranger's Undo.
+    const button = page.getByTestId('assign-takes-run');
+    await button.click();
+    await expect(button, 'nothing is left to put in order').toBeDisabled();
+    expect(await listen('button'), 'in order again').toEqual([480, 600, 720]);
+    await tool(page, 'arrangement_undo', {});
+    expect(await listen('undone'), 'Undo gives the choice back').toEqual([480, 720, 720]);
   });
 });

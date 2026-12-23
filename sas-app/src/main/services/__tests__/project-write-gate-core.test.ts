@@ -29,15 +29,15 @@ afterEach(() => {
 describe('the IPC write gate on core projects', () => {
   it('legacy pin: with no core project open, every gated channel runs its handler synchronously', () => {
     const handler = jest.fn((): string => 'ran');
-    expect(gateIpcListener('arrangement:assignTakes', handler)(EVENT)).toBe('ran');
-    expect(coreIpcRefusal('arrangement:assignTakes')).toBeNull();
+    expect(gateIpcListener('arrangement:normalizeKickLevels', handler)(EVENT)).toBe('ran');
+    expect(coreIpcRefusal('arrangement:normalizeKickLevels')).toBeNull();
   });
 
   it('refuses a DB-writing channel before its handler runs', async () => {
     setCurrentCoreProject(coreState());
-    expect(shouldGateIpcChannel('arrangement:assignTakes')).toBe(true);
+    expect(shouldGateIpcChannel('arrangement:normalizeKickLevels')).toBe(true);
     const handler = jest.fn((): string => 'ran');
-    await expect(gateIpcListener('arrangement:assignTakes', handler)(EVENT)).resolves.toEqual(
+    await expect(gateIpcListener('arrangement:normalizeKickLevels', handler)(EVENT)).resolves.toEqual(
       expect.objectContaining({ success: false, errorCode: 'unsupported_in_core_project' })
     );
     expect(handler).not.toHaveBeenCalled();
@@ -92,7 +92,7 @@ describe('the IPC write gate on core projects', () => {
     let finish: () => void = () => undefined;
     const opening = runExclusiveProjectTransition('open-file', 't', () => new Promise<void>((r) => (finish = r)));
     const handler = jest.fn((): string => 'ran');
-    const waiting = gateIpcListener('arrangement:assignTakes', handler)(EVENT) as Promise<unknown>;
+    const waiting = gateIpcListener('arrangement:normalizeKickLevels', handler)(EVENT) as Promise<unknown>;
     setCurrentCoreProject(coreState());
     finish();
     await opening;

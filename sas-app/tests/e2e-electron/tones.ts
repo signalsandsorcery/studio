@@ -8,7 +8,7 @@ import { apiReady } from '../flows/studio-page';
 type Result = { success: boolean; changes?: Record<string, unknown>; error?: string; message?: string };
 export type Studio = { electronAPI: {
   binding: { newProject(): Promise<{ success: boolean }> };
-  projectBinding: { getCurrentProject(): Promise<{ project: { active_scene_id: string | null } }> };
+  projectBinding: { getCurrentProject(): Promise<{ project: { active_scene_id: string | null; path: string } }> };
   pluginHost: { invoke(plugin: string, method: string, args: unknown[], sceneId: string): Promise<unknown> };
   tools: { execute(method: string, params: Record<string, unknown>): Promise<{ error?: string; result?: Result }> };
   masterMonitor: { getLevels(): Promise<{ leftDb: number; rightDb: number; active: boolean }> };
@@ -71,8 +71,8 @@ export const master = async (page: Page): Promise<number> => {
   return Math.max(leftDb, rightDb);
 };
 
-/** The pitch of a rendered tone, from the zero crossings of the second after 0.2 s (left channel). */
-export function pitchOf(path: string): number {
+/** The pitch of a rendered tone, from the zero crossings of the second that starts 0.2 s after `start` (left channel). */
+export function pitchOf(path: string, start = 0): number {
   const b = readFileSync(path);
   let at = 12, format = 0, channels = 0, rate = 0, bits = 0;
   while (at + 8 <= b.length) {
@@ -85,7 +85,7 @@ export function pitchOf(path: string): number {
         const o = body + i * channels * (bits / 8);
         return format === 3 ? b.readFloatLE(o) : bits === 24 ? b.readIntLE(o, 3) / 2 ** 23 : b.readInt16LE(o) / 2 ** 15;
       };
-      const from = Math.round(rate * 0.2);
+      const from = Math.round(rate * (start + 0.2));
       let rises = 0, peak = 0;
       for (let i = from; i < from + rate; i++) {
         peak = Math.max(peak, Math.abs(sample(i)));

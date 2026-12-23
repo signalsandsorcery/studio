@@ -272,13 +272,15 @@ export function TrackRow({
   // freeze badge/FX/▾), so no fixed reservation fits every panel. Measure the
   // grid's left edge inside the row and size the overlay to it; until measured
   // (first paint, jsdom) fall back to the legacy fixed right-44 reservation.
+  // Only while the overlay shows: the first read lays out the whole page, and a
+  // scene switch mounts every row at once.
   const rowRef = React.useRef<HTMLDivElement | null>(null);
   const controlsRef = React.useRef<HTMLDivElement | null>(null);
   const [controlsLeft, setControlsLeft] = React.useState<number | null>(null);
 
   React.useLayoutEffect(() => {
     const controls = controlsRef.current;
-    if (!controls) return undefined;
+    if (!isGenerating || !controls) return undefined;
     const measure = (): void => {
       const left = controls.offsetLeft;
       setControlsLeft(left > 0 ? left : null);
@@ -289,7 +291,7 @@ export function TrackRow({
     observer.observe(controls);
     if (rowRef.current) observer.observe(rowRef.current);
     return () => observer.disconnect();
-  }, []);
+  }, [isGenerating]);
 
   // Freeze state lives HERE (the row never unmounts while its drawer does) —
   // shared by the ❄ button below and the drawer's Freeze tab (@since 2.47.0).

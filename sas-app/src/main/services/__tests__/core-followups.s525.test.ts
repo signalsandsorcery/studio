@@ -53,6 +53,7 @@ import {
 } from '../core-arrangement-ipc';
 import { PLAY_CANCELLED } from '../play-cancelled';
 import { JobManager } from '../job-manager';
+import { configureTransitionRenderLock, resetTransitionRenderLockForTests } from '../transition-render-lock';
 
 const ARR = '77777777-7777-4777-8777-777777777777';
 const H = CORE_TRANSPORT_TOOL_HANDLERS;
@@ -151,6 +152,39 @@ describe('S-4: one core export at a time, a marker per job', () => {
     const b = await second;
     expect(b.ok && b.data.status).toBe('cancelled');
     expect(runningCoreRenderJobId()).toBeNull();
+  });
+});
+
+describe('an export while the arranger still renders its layers in the background', () => {
+  let release: () => void = () => undefined;
+  let background: Promise<void>;
+  beforeEach(() => {
+    const lock = configureTransitionRenderLock({
+      deckController: { stopCueDeck: async () => undefined, stopMainDeck: async () => undefined },
+    });
+    background = lock.withLock(() => new Promise<void>((resolve) => (release = resolve)), { kind: 'arrangement-prep', silent: true });
+  });
+  afterEach(async () => {
+    release();
+    await background;
+    resetTransitionRenderLockForTests();
+  });
+
+  it('waits for them, then exports', async () => {
+    const id = jobIdOf(await H.arrangement_export({ path: outDir, outputs: ['mix'] }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(JobManager.getInstance().getJob(id)?.status).toBe('running');
+    expect(fake.methods()).not.toContain('scene.renderOnly');
+    release();
+    expect((await job(id)).status).toBe('completed');
+  });
+
+  it('can be cancelled while it waits', async () => {
+    const id = jobIdOf(await H.arrangement_export({ path: outDir, outputs: ['mix'] }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await H.arrangement_export_cancel({})).success).toBe(true);
+    expect((await job(id)).error).toMatch(/^CANCELLED/);
+    expect(fake.methods()).not.toContain('arrangement.renderStart');
   });
 });
 

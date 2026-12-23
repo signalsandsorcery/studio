@@ -872,13 +872,13 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
     const tracks = this.currentProject.currentLoop.tracks;
 
     // Always log for debugging the lock issue
-    console.log(`[LoopProjectService] 🔒 recalculateSceneLockedStates() called:`);
-    console.log(`[LoopProjectService] 🔒   Total tracks: ${tracks.length}`);
-    console.log(`[LoopProjectService] 🔒   Scene count: ${this.currentProject.scenes.length}`);
-    console.log(`[LoopProjectService] 🔒   Active scene ID: ${this.currentProject.activeSceneId}`);
+    DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒 recalculateSceneLockedStates() called:`);
+    DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Total tracks: ${tracks.length}`);
+    DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Scene count: ${this.currentProject.scenes.length}`);
+    DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Active scene ID: ${this.currentProject.activeSceneId}`);
     if (tracks.length > 0) {
-      console.log(`[LoopProjectService] 🔒   Track IDs: ${tracks.map(t => t.id).join(', ')}`);
-      console.log(`[LoopProjectService] 🔒   Track sceneIds: ${tracks.map(t => t.sceneId).join(', ')}`);
+      DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Track IDs: ${tracks.map(t => t.id).join(', ')}`);
+      DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Track sceneIds: ${tracks.map(t => t.sceneId).join(', ')}`);
     }
 
     // Update each scene's locked state based on its track count
@@ -890,9 +890,9 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         const wasLocked = scene.chordProgression.locked;
         scene.chordProgression.locked = shouldBeLocked;
 
-        console.log(`[LoopProjectService] 🔒   Scene "${scene.name}" (${scene.id}): ${wasLocked} → ${shouldBeLocked} (${sceneTracks.length} tracks)`);
+        DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Scene "${scene.name}" (${scene.id}): ${wasLocked} → ${shouldBeLocked} (${sceneTracks.length} tracks)`);
       } else {
-        console.log(`[LoopProjectService] 🔒   Scene "${scene.name}" (${scene.id}): NO chordProgression object!`);
+        DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Scene "${scene.name}" (${scene.id}): NO chordProgression object!`);
       }
     }
 
@@ -903,13 +903,13 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
       const activeSceneShouldBeLocked = activeSceneTracks.length > 0;
       const wasCurrLoopLocked = this.currentProject.currentLoop.chordProgression.locked;
       this.currentProject.currentLoop.chordProgression.locked = activeSceneShouldBeLocked;
-      console.log(`[LoopProjectService] 🔒   currentLoop.locked: ${wasCurrLoopLocked} → ${activeSceneShouldBeLocked} (${activeSceneTracks.length} tracks in active scene)`);
+      DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   currentLoop.locked: ${wasCurrLoopLocked} → ${activeSceneShouldBeLocked} (${activeSceneTracks.length} tracks in active scene)`);
     } else {
       // No active scene - check all tracks
       const allTracksLocked = tracks.length > 0;
       const wasCurrLoopLocked = this.currentProject.currentLoop.chordProgression.locked;
       this.currentProject.currentLoop.chordProgression.locked = allTracksLocked;
-      console.log(`[LoopProjectService] 🔒   No active scene, currentLoop.locked: ${wasCurrLoopLocked} → ${allTracksLocked} (${tracks.length} total tracks)`);
+      DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   No active scene, currentLoop.locked: ${wasCurrLoopLocked} → ${allTracksLocked} (${tracks.length} total tracks)`);
     }
   }
 
@@ -958,7 +958,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         });
 
         if (projectData?.success && projectData.project?.tracks) {
-          console.log(`[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: Raw tracks from DB: ${projectData.project.tracks.length} total`);
+          DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: Raw tracks from DB: ${projectData.project.tracks.length} total`);
 
           // CRITICAL: Detect if we switched to a different project
           // If project ID changed, clear in-memory tracks to avoid merging with wrong project's data
@@ -967,7 +967,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
           const freshOpening = this.replaceOnReload;
           if (dbProjectId && (freshOpening || dbProjectId !== currentProjectId)) {
             console.log(`[LoopProjectService] 🔄 PROJECT SWITCH DETECTED: ${currentProjectId} → ${dbProjectId}`);
-            console.log(`[LoopProjectService] 🔄 Clearing in-memory tracks for clean load from database`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔄 Clearing in-memory tracks for clean load from database`);
 
             // Update project metadata
             this.currentProject.id = dbProjectId;
@@ -1001,7 +1001,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               }));
             }
 
-            console.log(`[LoopProjectService] 🔄 Project switch complete - ready to load ${projectData.project.tracks.length} tracks`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔄 Project switch complete - ready to load ${projectData.project.tracks.length} tracks`);
           }
 
           // Sync tempo from database - ensures UI reflects current engine tempo
@@ -1016,7 +1016,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
           }
 
           projectData.project.tracks.forEach((t: { id: string; displayName?: string; name?: string; bindingStatus?: string; sceneId?: string; parentFolderGuid?: string; createdAt?: string; errorMessage?: string }, idx: number) => {
-            console.log(`[LoopProjectService] 🎨 TRACK ${idx} FROM IPC:`, {
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🎨 TRACK ${idx} FROM IPC:`, {
               id: t.id,
               name: t.displayName || t.name,
               bindingStatus: t.bindingStatus,
@@ -1042,18 +1042,18 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               const createdTime = new Date(t.createdAt).getTime();
               const ageInSeconds = (now - createdTime) / 1000;
               if (ageInSeconds < 60) {
-                console.log(`[LoopProjectService] 🛡️ UI GRACE PERIOD: Including track "${t.displayName}" despite status "${t.bindingStatus}" (age: ${ageInSeconds.toFixed(1)}s)`);
+                DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🛡️ UI GRACE PERIOD: Including track "${t.displayName}" despite status "${t.bindingStatus}" (age: ${ageInSeconds.toFixed(1)}s)`);
                 return true;
               }
             }
 
             return false;
           });
-          console.log(`[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: After filtering: ${boundTracks.length} tracks out of ${projectData.project.tracks.length} total`);
+          DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: After filtering: ${boundTracks.length} tracks out of ${projectData.project.tracks.length} total`);
 
           // Log each bound track with full details
           boundTracks.forEach((t: any, i: number) => {
-            console.log(`[LoopProjectService] Bound track ${i}: id=${t.id}, name=${t.displayName}, index=${t.index}, guid=${t.guid}`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Bound track ${i}: id=${t.id}, name=${t.displayName}, index=${t.index}, guid=${t.guid}`);
           });
 
           // CRITICAL: Merge DB data with existing in-memory tracks
@@ -1070,14 +1070,14 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
             // If track still exists in DB, merge it
             if (dbTrack) {
-              console.log(`[LoopProjectService] Merging DB data into existing track ${dbTrack.id}`);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Merging DB data into existing track ${dbTrack.id}`);
 
               // CRITICAL: Only update fields from DB if DB version is newer
               const dbUpdatedAt = dbTrack.updated_at ? new Date(dbTrack.updated_at) : new Date(0);
               const memUpdatedAt = existingTrack.updatedAt || new Date(0);
               const useDbData = dbUpdatedAt >= memUpdatedAt;
 
-              console.log(`[LoopProjectService] Track ${dbTrack.id} timestamp comparison:`, {
+              DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Track ${dbTrack.id} timestamp comparison:`, {
                 dbUpdatedAt: dbUpdatedAt.toISOString(),
                 memUpdatedAt: memUpdatedAt.toISOString(),
                 useDbData,
@@ -1138,16 +1138,16 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
                 updatedAt: useDbData ? dbUpdatedAt : memUpdatedAt
               };
 
-              console.log('🔄 [DB MERGE DEBUG] ==========================================');
-              console.log('🔄 [DB MERGE DEBUG] Merging track from DB:');
-              console.log('🔄 [DB MERGE DEBUG]   Track ID:', dbTrack.id);
-              console.log('🔄 [DB MERGE DEBUG]   Track name:', dbTrack.name);
-              console.log('🔄 [DB MERGE DEBUG]   DB sceneId:', dbTrack.sceneId);
-              console.log('🔄 [DB MERGE DEBUG]   Memory sceneId:', existingTrack.sceneId);
-              console.log('🔄 [DB MERGE DEBUG]   Final sceneId:', mergedTrack.sceneId);
-              console.log('🔄 [DB MERGE DEBUG] ==========================================');
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG] ==========================================');
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG] Merging track from DB:');
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   Track ID:', dbTrack.id);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   Track name:', dbTrack.name);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   DB sceneId:', dbTrack.sceneId);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   Memory sceneId:', existingTrack.sceneId);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   Final sceneId:', mergedTrack.sceneId);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG] ==========================================');
 
-              console.log(`[LoopProjectService] 🎨 ROLE DEBUG - Merged track ${dbTrack.id}:`, {
+              DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🎨 ROLE DEBUG - Merged track ${dbTrack.id}:`, {
                 dbRole: dbTrack.role,
                 existingRole: existingTrack.role,
                 finalRole: mergedTrack.role,
@@ -1164,7 +1164,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
           // Then, add any NEW tracks from DB that weren't in memory
           for (const [trackId, dbTrack] of dbTracksMap.entries()) {
-            console.log(`[LoopProjectService] Adding new track from DB: ${trackId}`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Adding new track from DB: ${trackId}`);
 
             // Restore preset info from preset_state JSON
             const parsedPreset = dbTrack.presetState ? JSON.parse(dbTrack.presetState) : null;
@@ -1200,7 +1200,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               updatedAt: dbTrack.updated_at ? new Date(dbTrack.updated_at) : new Date()
             };
 
-            console.log(`[LoopProjectService] 🎨 ROLE DEBUG - Created new track: id=${loopTrack.id}, name=${loopTrack.name}, role=${loopTrack.role}, dbTrack.role=${dbTrack.role}`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🎨 ROLE DEBUG - Created new track: id=${loopTrack.id}, name=${loopTrack.name}, role=${loopTrack.role}, dbTrack.role=${dbTrack.role}`);
             mergedTracks.push(loopTrack);
           }
 
@@ -1211,7 +1211,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
           // Update scenes list if available from IPC (Migration 005)
           if (projectData.project.scenes) {
-            console.log(`[LoopProjectService] Updating scenes: ${projectData.project.scenes.length} scenes`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Updating scenes: ${projectData.project.scenes.length} scenes`);
 
             // Create a map of existing in-memory scenes for merging
             const existingScenesMap = new Map(
@@ -1219,10 +1219,10 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
             );
 
             // DEBUG: Log what chord progressions are coming from DB vs in-memory
-            console.log('[LoopProjectService] 🎹🎹🎹 RELOAD SCENES - CHORD PROGRESSION DEBUG:');
+            DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] 🎹🎹🎹 RELOAD SCENES - CHORD PROGRESSION DEBUG:');
             projectData.project.scenes.forEach((dbScene: { id: string; name: string; chord_progression: unknown }) => {
               const existingScene = existingScenesMap.get(dbScene.id);
-              console.log(`[LoopProjectService] 🎹   Scene ${dbScene.id}:`, {
+              DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🎹   Scene ${dbScene.id}:`, {
                 dbChords: dbScene.chord_progression,
                 memoryChords: existingScene?.chordProgression,
                 willUse: dbScene.chord_progression || null
@@ -1240,7 +1240,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               const engineFolderId = existingScene?.engineFolderId || scene.engine_item_id || scene.engine_folder_id || null;
 
               if (existingScene?.engineFolderId && !scene.engine_folder_id) {
-                console.log(`[LoopProjectService] ⚠️ Preserving in-memory engineFolderId for scene ${scene.id}: ${existingScene.engineFolderId} (DB was null)`);
+                DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] ⚠️ Preserving in-memory engineFolderId for scene ${scene.id}: ${existingScene.engineFolderId} (DB was null)`);
               }
 
               // The document's chords are the truth: an undo, an agent, another tab or window may have changed them.
@@ -1273,7 +1273,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
           // Update active scene ID if available (IPC uses snake_case: active_scene_id)
           if (projectData.project.active_scene_id !== undefined && projectData.project.active_scene_id !== null) {
-            console.log(`[LoopProjectService] Updating active scene ID from DB: ${projectData.project.active_scene_id}`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Updating active scene ID from DB: ${projectData.project.active_scene_id}`);
             this.currentProject.activeSceneId = projectData.project.active_scene_id;
           }
 
