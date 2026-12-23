@@ -84,6 +84,7 @@ function PadVoiceGroupRow({
 
   const [config, setConfig] = useState<PadConfig>(DEFAULT_PAD_CONFIG);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const isGenerating = group.members.some((m) => m.track.isGenerating);
 
   useEffect(() => {
     let cancelled = false;
@@ -103,7 +104,9 @@ function PadVoiceGroupRow({
     return () => {
       cancelled = true;
     };
-  }, [host, scene, configKey]);
+    // Read again when a run ends: it stores what the words asked for ("3 patches", "half notes"), and a control
+    // that still shows the old value would write that back with the next change.
+  }, [host, scene, configKey, group.members.length, isGenerating]);
 
   const updateConfig = (patch: Partial<PadConfig>): void => {
     const next = { ...config, ...patch };
@@ -156,7 +159,6 @@ function PadVoiceGroupRow({
   const memberEngineIds = group.members.map((m) => m.track.handle.id);
   const allMuted = group.members.every((m) => m.track.runtimeState.muted);
   const anySolo = group.members.some((m) => m.track.runtimeState.solo);
-  const isGenerating = group.members.some((m) => m.track.isGenerating);
   const generateDisabled = isGenerating || !anchorTrack.prompt.trim();
 
   // The group Generate drives the anchor directly (never through TrackRow), so
