@@ -29,6 +29,18 @@ export async function panel(page: Page, plugin: string, sceneId: string, method:
   return reply;
 }
 
+/** The Recorder on, with the engine's own simulated input chosen as in Settings (engine-profile.ts says how it is asked for). */
+export const recordTheEngine = async (page: Page): Promise<void> => {
+  const answers = await page.evaluate(async () => {
+    const api = (window as unknown as { electronAPI: {
+      pluginManager: { setEnabled(id: string, on: boolean): Promise<{ success: boolean }> };
+      audioDevice: { setInput(id: string): Promise<{ success: boolean; error?: string }> };
+    } }).electronAPI;
+    return [await api.pluginManager.setEnabled('@signalsandsorcery/recorder', true), await api.audioDevice.setInput('simulated-input')];
+  });
+  for (const answer of answers) expect(answer, JSON.stringify(answers)).toMatchObject({ success: true });
+};
+
 /** Deleting, and writing outside the project, ask first, in a native sheet that no test can press: only that call is answered here. */
 export const allow = (app: ElectronApplication): Promise<void> => app.evaluate(({ dialog }) => {
   dialog.showMessageBox = (async (...args: unknown[]) => {
