@@ -4,6 +4,7 @@ import {
 import type { ArrangementLevelsEvent } from '../../shared/types/arrangement-editor.types';
 import { dbToLinear, linearToDbFloored } from '../../shared/utils/db-linear';
 import type { BrowserAudioEngine } from './browserAudioEngine';
+import { sliderToGain } from '../../shared/utils/volume-conversion';
 import { renderTrackStem, stemInputs } from './browserFreezeRender';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
@@ -135,7 +136,7 @@ export async function playArrangement(
       pan.pan.value = track.pan;
       const meter = tap(ctx);
       level.connect(pan).connect(meter).connect(bus);
-      rows.set(track.id, { level, volume: track.volume, tap: meter, meterKey: `${track.sceneId}|${track.id}` });
+      rows.set(track.id, { level, volume: sliderToGain(track.volume), tap: meter, meterKey: `${track.sceneId}|${track.id}` });
       for (const run of runs) scheduleRun(ctx, buffer, level, run, origin, from, sources);
     }
     mix(new Set(lowered.silentStems));

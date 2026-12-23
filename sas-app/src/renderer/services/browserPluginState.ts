@@ -1,3 +1,4 @@
+import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { browserStorageKey } from './browserClerkLoader';
 import { activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
@@ -259,7 +260,7 @@ export class BrowserPluginStateStore {
       name: typeof opts.name === 'string' && opts.name.trim() ? opts.name.trim() : 'Track',
       role: typeof opts.role === 'string' ? opts.role : null,
       contentType,
-      volume: typeof opts.volume === 'number' && Number.isFinite(opts.volume) ? Math.max(0, Math.min(2, opts.volume)) : 0.8,
+      volume: typeof opts.volume === 'number' && Number.isFinite(opts.volume) ? Math.max(0, Math.min(1, opts.volume)) : SLIDER_UNITY,
       pan: typeof opts.pan === 'number' && Number.isFinite(opts.pan) ? Math.max(-1, Math.min(1, opts.pan)) : 0,
       muted: opts.muted === true,
       soloed: opts.soloed === true,
@@ -483,7 +484,7 @@ export class BrowserPluginStateStore {
       ...cur,
       ...(typeof patch.name === 'string' ? { name: patch.name } : {}),
       ...(typeof patch.role === 'string' || patch.role === null ? { role: patch.role as string | null } : {}),
-      ...(typeof patch.volume === 'number' && Number.isFinite(patch.volume) ? { volume: Math.max(0, Math.min(2, patch.volume)) } : {}),
+      ...(typeof patch.volume === 'number' && Number.isFinite(patch.volume) ? { volume: Math.max(0, Math.min(1, patch.volume)) } : {}),
       ...(typeof patch.pan === 'number' && Number.isFinite(patch.pan) ? { pan: Math.max(-1, Math.min(1, patch.pan)) } : {}),
       ...(mutedVal !== undefined ? { muted: mutedVal } : {}),
       ...(soloedVal !== undefined ? { soloed: soloedVal } : {}),
