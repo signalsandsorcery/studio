@@ -120,13 +120,14 @@ export function AnimatePanel(props: PluginUIProps): React.ReactElement {
   const pushSpec = useCallback(
     (spec: AnimationSpec): void => {
       if (!activeSceneId) return;
+      const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
       setPending((prev) => ({ ...prev, [spec.id]: spec }));
       if (timers.current[spec.id]) clearTimeout(timers.current[spec.id]);
       timers.current[spec.id] = setTimeout(() => {
         delete timers.current[spec.id];
         void (async () => {
           try {
-            const next = await host.setAnimation!(activeSceneId, spec);
+            const next = await edit.setAnimation!(activeSceneId, spec);
             setState(next);
             setDrafts((prev) => prev.filter((d) => d.id !== spec.id));
             setPending((prev) => {

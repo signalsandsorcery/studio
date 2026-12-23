@@ -808,7 +808,7 @@ function dataCaller(call: CoreHostCall): CorePanelDataCaller {
   const inCall = currentCoreWrite();
   if (inCall) return { pluginId: call.pluginId, actor: inCall.actor, ...(inCall.group !== undefined ? { group: inCall.group } : {}), projectRef: call.projectRef };
   const exec = getCurrentExecuteContext();
-  const ctx = coreWriteContextFor(exec?.actor ?? corePanelActor(call.pluginId), exec?.intentId ?? randomUUID());
+  const ctx = coreWriteContextFor(exec?.actor ?? corePanelActor(call.pluginId), exec?.intentId ?? randomUUID(), call.gesture);
   return { pluginId: call.pluginId, actor: ctx.actor, ...(ctx.group !== undefined ? { group: ctx.group } : {}), projectRef: call.projectRef };
 }
 
