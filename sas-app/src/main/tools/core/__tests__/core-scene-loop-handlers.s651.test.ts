@@ -217,7 +217,7 @@ describe('clip_launcher_* on a core project', () => {
     expect(legacyEngine.clipLauncherSetEnabled).toHaveBeenCalledWith(true);
     const q = await run('clip_launcher_set_quantisation', { type: 'fourBar' });
     expect(q.success).toBe(true);
-    expect(q.changes).toEqual({ quantisation: 'fourBar' });
-    expect(legacyEngine.clipLauncherSetQuantisation).toHaveBeenCalledWith('fourBar');
+    expect(q.message).toMatch(/^Nothing was changed:/);
+    expect(legacyEngine.clipLauncherSetQuantisation).not.toHaveBeenCalled();
   });
 });

@@ -37,16 +37,15 @@ beforeEach(() => {
 });
 
 describe('clipLauncherTools array', () => {
-  it('exports the clip-launcher pair, project-scoped + deferred (D-674: the queue tools are gone)', () => {
+  it('exports the clip-launcher pair, project-scoped, of which only the first is offered', () => {
     expect(clipLauncherTools.map((t) => t.name)).toEqual([
       'clip_launcher_set_enabled',
       'clip_launcher_set_quantisation',
     ]);
-    for (const tool of clipLauncherTools) {
-      expect(tool.scope).toBe('project');
-      expect(tool.deferLoading).toBe(true);
-      expect(tool.emits?.length).toBeGreaterThan(0);
-    }
+    for (const tool of clipLauncherTools) expect(tool.scope).toBe('project');
+    expect(clip_launcher_set_enabled.deferLoading).toBe(true);
+    expect(clip_launcher_set_enabled.emits?.length).toBeGreaterThan(0);
+    expect(clip_launcher_set_quantisation.notOffered).toBe(true);
   });
 });
 
@@ -102,19 +101,12 @@ describe('clip_launcher_set_enabled', () => {
 });
 
 describe('clip_launcher_set_quantisation', () => {
-  it('sets the quantisation grid and emits clip-launcher:quantisation-changed', async () => {
-    mockClipLauncherSetQuantisation.mockResolvedValue({
-      ok: true,
-      data: { success: true, quantisation: 'fourBar' },
-    });
+  it('says that nothing was changed, and sends the engine nothing', async () => {
     const result = await clip_launcher_set_quantisation.handler({ type: 'fourBar' });
-    expect(result.success).toBe(true);
-    expect(mockClipLauncherSetQuantisation).toHaveBeenCalledWith('fourBar');
-    expect(result.changes).toEqual({ quantisation: 'fourBar' });
-    expect(result.events?.[0]).toMatchObject({
-      type: 'clip-launcher:quantisation-changed',
-      payload: { quantisation: 'fourBar' },
-    });
+    expect(result).toMatchObject({ success: true, changes: {} });
+    expect(result.message).toMatch(/^Nothing was changed: no deck reads this setting/);
+    expect(result.events).toBeUndefined();
+    expect(mockClipLauncherSetQuantisation).not.toHaveBeenCalled();
   });
 
   it('schema enum covers every LaunchQuantisationType literal', () => {
@@ -135,13 +127,5 @@ describe('clip_launcher_set_quantisation', () => {
     expect(result.remediation?.reason).toContain('bar');
     expect(result.remediation?.reason).toContain('thirtysecond');
     expect(mockClipLauncherSetQuantisation).not.toHaveBeenCalled();
-  });
-
-  it('engine refusal returns retryable engine_unreachable', async () => {
-    mockClipLauncherSetQuantisation.mockResolvedValue({ ok: false, error: 'boom' });
-    const result = await clip_launcher_set_quantisation.handler({ type: 'bar' });
-    expect(result.success).toBe(false);
-    expect(result.remediation?.category).toBe('engine_unreachable');
-    expect(result.remediation?.retryable).toBe(true);
   });
 });

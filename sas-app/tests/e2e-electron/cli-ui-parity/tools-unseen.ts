@@ -77,8 +77,8 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'recording_stop', 'recording_store_resolve',
   ],
   'starts, stops or sets what is heard, and no test listens': [
-    'clip_launcher_set_enabled', 'clip_launcher_set_quantisation', 'deck_load_scene', 'deck_play', 'deck_set_bpm',
-    'deck_set_global_bpm', 'deck_set_loop_bars', 'deck_set_mute', 'deck_stop', 'deck_stop_all', 'deck_unload',
+    'clip_launcher_set_enabled', 'deck_load_scene', 'deck_play', 'deck_set_bpm',
+    'deck_set_global_bpm', 'deck_set_loop_bars', 'deck_set_mute', 'deck_stop', 'deck_stop_all',
     'master_monitor_set_fx', 'sample_preview', 'sample_preview_stop', 'sas_audition',
   ],
   'changes a track, its sound or its effects, and no test hears it or reads it back': [

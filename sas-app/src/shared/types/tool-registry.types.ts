@@ -196,6 +196,11 @@ export interface ToolDefinition extends ToolUxMetadata {
    */
   deferLoading?: boolean;
   /**
+   * The tool changes nothing that is heard. No list and no search offers it to an agent; it stays registered so that a
+   * direct call still gets a clear answer (see `nothingHeard`).
+   */
+  notOffered?: true;
+  /**
    * Scope tag used to gate tools exposed through the PluginHost
    * `listAppTools` bridge. See `ToolScope` docs.
    */
