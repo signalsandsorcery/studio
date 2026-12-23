@@ -467,6 +467,8 @@ test('A freeze says why playback stopped, and a render that fails is reported as
   expect(await trackFreezeState(page, first, 'unfreezeTrack')).toMatchObject({ frozen: false });
   expect(await renders()).toEqual([]);
 
+  // The real engine does not render through the browser's offline audio, so only the default build can be broken this way.
+  if (process.env.WEB_STUDIO_SAMPLER === '1') return errors.assertClean();
   await page.evaluate(() => {
     const real = OfflineAudioContext.prototype.startRendering;
     OfflineAudioContext.prototype.startRendering = function () {

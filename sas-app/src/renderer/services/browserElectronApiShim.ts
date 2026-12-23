@@ -963,10 +963,12 @@ function createBrowserElectronAPI() {
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
   /** The scenes' loop markers. Playback only: never saved, copied or undone, as on Desktop. */
+  // Every project's first scene has the same id, so the project is part of the key.
   const loopRanges = new Map<string, SceneLoopRange>();
+  const loopRangeKey = (sceneId: string): string => JSON.stringify([currentId(), sceneId]);
   /** The markers of a scene as it is now: a scene made shorter pulls them in, or loses them. */
   const loopRangeOf = (sceneId: string): SceneLoopRange | null => {
-    const range = loopRanges.get(sceneId);
+    const range = loopRanges.get(loopRangeKey(sceneId));
     const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
     if (!range || !scene) return null;
     const bars = scene.bars ?? 4;
@@ -986,8 +988,8 @@ function createBrowserElectronAPI() {
     const sceneBars = scene.bars ?? 4;
     const asked = range === null ? { kind: 'full' as const } : normalizeLoopRange(range.startBar, range.endBar, sceneBars);
     if (asked.kind === 'invalid') return { success: false, error: asked.error };
-    if (asked.kind === 'range') loopRanges.set(sceneId, asked.range);
-    else loopRanges.delete(sceneId);
+    if (asked.kind === 'range') loopRanges.set(loopRangeKey(sceneId), asked.range);
+    else loopRanges.delete(loopRangeKey(sceneId));
     if (state.activeSceneId === sceneId) audioEngine.syncTracks(plugins.listAllTracks());
     return { success: true, range: asked.kind === 'range' ? asked.range : null, sceneBars };
   };

@@ -166,7 +166,7 @@ test('alternatives: the dot follows the sound, and Mute on a waiting row mutes i
   await mute(ids[0]).click();
   await expect(mute(ids[0])).toHaveAttribute('title', 'Unmute track');
   await expect(dots.nth(0)).toHaveAttribute('title', 'Muted — takes no turn');
-  expect(await call(page, 'getTrackInfo', ids[0])).toMatchObject({ muted: true });
+  await expect.poll(() => call(page, 'getTrackInfo', ids[0])).toMatchObject({ muted: true });
   await page.waitForTimeout(2500);
   const alone = await watch();
   expect(alone.lit[0]).toBe(0);
