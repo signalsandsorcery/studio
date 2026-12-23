@@ -2,9 +2,8 @@
  * The loops panel's "From disk" button. Only the native file dialog is substituted; the import, the fit and the sound
  * are the real ones. The steps and assertions are the shared flow; this file is Desktop's adapter.
  */
-import { writeFile } from 'node:fs/promises';
-import * as path from 'node:path';
 import { test, expect } from './_harness';
+import { answerOpenDialog } from './open-dialog';
 import { exerciseSampleTrack } from '../../flows/sample-track';
 import { apiReady, project } from '../../flows/studio-page';
 
@@ -20,21 +19,7 @@ test.describe('CLI ↔ UI parity · sample track', () => {
     await apiReady(page);
     await exerciseSampleTrack(page, {
       listsImports: false,
-      answerDialog: async (files, press) => {
-        const filePaths = await Promise.all(files.map(async file => {
-          const at = info.outputPath(path.basename(file.name));
-          await writeFile(at, file.bytes);
-          return at;
-        }));
-        await electronApp.evaluate(({ dialog }, filePaths) => {
-          const original = dialog.showOpenDialog;
-          dialog.showOpenDialog = async () => {
-            dialog.showOpenDialog = original;
-            return { canceled: false, filePaths };
-          };
-        }, filePaths);
-        await press();
-      },
+      answerDialog: answerOpenDialog(electronApp, info),
     });
   });
 });

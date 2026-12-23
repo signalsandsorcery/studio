@@ -39,6 +39,7 @@ describe('PluginAccordionSection Drums pack status badge', () => {
         host={mockHost}
         isExpanded={true}
         onToggle={() => {}}
+        onExpand={() => {}}
         activeSceneId="scene-1"
         isAuthenticated={false}
         isConnected={true}
@@ -55,6 +56,7 @@ describe('PluginAccordionSection Drums pack status badge', () => {
         host={mockHost}
         isExpanded={true}
         onToggle={() => {}}
+        onExpand={() => {}}
         activeSceneId="scene-1"
         isAuthenticated={false}
         isConnected={true}
@@ -73,6 +75,7 @@ describe('PluginAccordionSection Drums pack status badge', () => {
         host={mockHost}
         isExpanded={true}
         onToggle={() => {}}
+        onExpand={() => {}}
         activeSceneId="scene-1"
         isAuthenticated={false}
         isConnected={true}
@@ -88,6 +91,7 @@ describe('PluginAccordionSection Drums pack status badge', () => {
         host={mockHost}
         isExpanded={true}
         onToggle={() => {}}
+        onExpand={() => {}}
         activeSceneId="scene-1"
         isAuthenticated={false}
         isConnected={true}

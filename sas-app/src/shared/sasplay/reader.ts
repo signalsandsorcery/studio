@@ -14,6 +14,7 @@ import { readSasplayMidi, type SasplayMidiClip } from './midi';
 import { toPanelBus, toSceneLevelDb, type BrowserPanelBus } from './panel-bus';
 import { toPanelFxChain } from './panel-fx';
 import { readRowFields, type SasplayRowFields } from './rows';
+import { openedAudio } from './track-audio';
 
 export interface BrowserSceneRecord {
   id: string;
@@ -188,7 +189,7 @@ function sanitizeTrack(raw: unknown, fallbackSceneId: string): SasplayImportedTr
   if (isPlainObject(raw.meta)) {
     const { fx: rawFx, ...meta } = raw.meta;
     const fx = toPanelFxChain(rawFx);
-    track.meta = fx.length > 0 ? { ...meta, fx } : meta;
+    track.meta = { ...meta, ...(fx.length > 0 ? { fx } : {}), ...(meta.audio === undefined ? {} : { audio: openedAudio(meta.audio) }) };
   }
   if (isSafeKey(raw.altGroupId) && Number.isSafeInteger(raw.altGroupOrder) && (raw.altGroupOrder as number) >= 0) {
     track.altGroupId = raw.altGroupId.trim();

@@ -3,6 +3,7 @@ import type { BrowserPluginTrack } from '../browserPluginState';
 
 const mockFiles = new Map<string, ArrayBuffer>();
 let mockFull = false;
+const mockWritten = new Map<string, number>();
 jest.mock('../browserByteStore', () => ({
   createByteStore: () => ({
     write: async (name: string, bytes: ArrayBuffer) => {
@@ -17,6 +18,7 @@ jest.mock('../browserByteStore', () => ({
     },
     has: async (name: string, storage: string) => storage === 'opfs' && mockFiles.has(name),
     remove: async (name: string) => { mockFiles.delete(name); },
+    written: async () => [...mockWritten].map(([name, at]) => ({ name, at })),
   }),
 }));
 jest.mock('../browserWavImport', () => ({
@@ -24,7 +26,7 @@ jest.mock('../browserWavImport', () => ({
     .createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
 }));
 
-import { BrowserSamples, keepAudio, readAudioPath, readTrackAudio, secondsToNextBar, trackAudioOf, type SampleHost } from '../browserSamples';
+import { BrowserSamples, keepAudio, openedAudio, readAudioPath, readTrackAudio, secondsToNextBar, sweepAudio, trackAudioOf, type SampleHost } from '../browserSamples';
 
 const LOOPS = '@signalsandsorcery/loops';
 
@@ -74,7 +76,7 @@ function setup(scene: { bars: number; bpm: number; timeSignature?: string } = { 
   return { samples, call, add, engine, warn, sources, decode, setTracks: (t: BrowserPluginTrack[]) => { tracks = t; } };
 }
 
-beforeEach(() => { localStorage.clear(); mockFiles.clear(); mockFull = false; });
+beforeEach(() => { localStorage.clear(); mockFiles.clear(); mockWritten.clear(); mockFull = false; });
 
 it('lists an imported loop with the tempo in its name, else the one heard', async () => {
   const { add, call, engine } = setup();
@@ -208,4 +210,102 @@ it('a preview waits for the next bar only while the scene plays', () => {
   expect(at(5)).toBeCloseTo(1.5);
   expect(at(4.01)).toBe(0);
   expect(at(3, false)).toBe(0);
+});
+
+describe('the sweep of audio nothing names', () => {
+  const NOW = 10 * 24 * 60 * 60 * 1000;
+  const digest = (letter: string): string => letter.repeat(64);
+  const put = (letter: string, ageHours: number): void => {
+    mockFiles.set(digest(letter), new ArrayBuffer(100));
+    mockWritten.set(digest(letter), NOW - ageHours * 60 * 60 * 1000);
+  };
+  let otherPage = false;
+  beforeEach(() => {
+    otherPage = false;
+    const request = async (_name: string, options: LockOptions, run: (lock: unknown) => unknown): Promise<unknown> =>
+      options.ifAvailable ? run(otherPage ? null : {}) : run({});
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+  });
+  afterEach(() => { Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }); });
+
+  it('removes a file only when no stored text names it and it is a day old', async () => {
+    put('a', 48); put('b', 48); put('c', 48); put('d', 23); put('e', 48);
+    localStorage.setItem('studio:v2:someone-else:project', JSON.stringify({ audio: { sha256: digest('a') } }));
+    localStorage.setItem('damaged', `{"tracks":[{"meta":{"audio":{"sha256":"${digest('b')}`);
+    localStorage.setItem('list', digest('c'));
+    expect(await sweepAudio(NOW)).toBe(1);
+    expect([...mockFiles.keys()]).toEqual(['a', 'b', 'c', 'd'].map(digest));
+  });
+
+  it('removes nothing while another Studio page is open: its Undo may hold a deleted track', async () => {
+    put('e', 48);
+    otherPage = true;
+    expect(await sweepAudio(NOW)).toBe(0);
+    expect(mockFiles.size).toBe(1);
+  });
+
+  it('removes nothing when the storage cannot be read', async () => {
+    put('e', 48);
+    localStorage.setItem('project', digest('e'));
+    const read = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await sweepAudio(NOW)).toBe(0);
+    read.mockRestore();
+    warn.mockRestore();
+    expect(mockFiles.size).toBe(1);
+  });
+});
+
+it('hears a tempo at the fit when the engine did not load at the import, and says so in words when it still does not', async () => {
+  const { add, call, engine } = setup();
+  const quiet = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  engine.bpm.mockRejectedValueOnce(new Error('the part of Studio that fits loops could not be loaded'))
+    .mockRejectedValueOnce(new Error('the part of Studio that fits loops could not be loaded'));
+  const { samples: [{ id }] } = await add(file('groove.wav', wav(2)));
+  await expect(call('fitSampleToScene', id)).rejects.toThrow('The loop was not fitted: the part of Studio that fits loops could not be loaded.');
+  await call('fitSampleToScene', id);
+  expect(await call('getSamples')).toMatchObject([{ bpm: 98 }]);
+  quiet.mockRestore();
+});
+
+describe('audio on a track', () => {
+  const track = (audio?: unknown): BrowserPluginTrack =>
+    ({ id: 't1', name: 'Take', volume: 1, pan: 0, contentType: 'midi', meta: audio ? { audio } : {} }) as unknown as BrowserPluginTrack;
+
+  it('names the kept file with its rate and length, and a place in frames of that rate', async () => {
+    const { samples, setTracks, call } = setup();
+    setTracks([track()]);
+    const path = await keepAudio(wav(1));
+    const change = await samples.clipChange(LOOPS, 'scene-1', ['t1', path, 0.25]);
+    expect(change).toStrictEqual({ contentType: 'audio', meta: { audio: { sha256: path.split('/').pop(), storage: 'opfs', rate: 8000, frames: 8000, offset: 2000 }, sample: undefined } });
+    expect(await call('getAudioFileInfo', path)).toEqual({ durationSeconds: 1, sampleRate: 8000, channels: 1 });
+    expect(new Uint8Array(await call<ArrayBuffer>('getAudioFileBytes', path))).toEqual(wav(1));
+  });
+
+  it('drops a damaged place when a song file is opened, and keeps the sound', () => {
+    const file = { sha256: 'a'.repeat(64), storage: 'opfs' };
+    const good = { ...file, rate: 8000, frames: 100, offset: -99 };
+    expect(openedAudio(file)).toBe(file);
+    expect(openedAudio(good)).toBe(good);
+    for (const bad of [{ offset: -100 }, { offset: 1.5 }, { offset: '4' }, { rate: 0 }, { rate: 768_001 }, { rate: undefined }, { frames: 0 }, { frames: undefined }]) {
+      expect(openedAudio({ ...good, ...bad })).toEqual(file);
+    }
+    expect(openedAudio('nothing')).toBe('nothing');
+  });
+
+  it('moves it by whole frames, never past its end, and refuses what it cannot do', async () => {
+    const { samples, setTracks, call } = setup();
+    const [storage, sha256] = (await keepAudio(wav(1))).slice('browser-audio://'.length).split('/');
+    setTracks([track({ sha256, storage })]);
+    expect(await call('getAudioOffsetSamples', 't1')).toBe(0);
+    expect(await samples.offsetChange(LOOPS, 'scene-1', ['t1', 0])).toBeNull();
+    expect(await samples.offsetChange(LOOPS, 'scene-1', ['t1', -7999])).toEqual({ meta: { audio: { sha256, storage, rate: 8000, frames: 8000, offset: -7999 } } });
+    await expect(samples.offsetChange(LOOPS, 'scene-1', ['t1', -8000])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(samples.offsetChange(LOOPS, 'scene-1', ['t1', 1.5])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(samples.clipChange(LOOPS, 'scene-1', ['t1', 'gone.wav'])).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
+    await expect(samples.clipChange(LOOPS, 'scene-1', ['t1', 'x', NaN])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(samples.clipChange(LOOPS, 'scene-1', ['other', 'x'])).rejects.toMatchObject({ code: 'TRACK_NOT_FOUND' });
+    setTracks([track()]);
+    await expect(samples.offsetChange(LOOPS, 'scene-1', ['t1', 5])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
 });

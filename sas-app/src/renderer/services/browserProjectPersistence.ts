@@ -1,5 +1,6 @@
 import { browserStorageKey } from './browserClerkLoader';
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import type { BrowserSceneRecord } from '../../shared/sasplay/reader';
 // localStorage-backed persistence for browser-mode projectBinding & scene state.
 
 export interface StorageLike {
@@ -8,7 +9,7 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-export type { BrowserSceneRecord } from '../../shared/sasplay/reader';
+export type { BrowserSceneRecord };
 
 export interface BrowserProjectState {
   projectId: string;
@@ -30,7 +31,6 @@ export interface PersistResult {
 }
 
 import { toPanelBus, type BrowserPanelBus, toSceneLevelDb } from './browserMixer';
-import type { BrowserSceneRecord } from '../../shared/sasplay/reader';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';

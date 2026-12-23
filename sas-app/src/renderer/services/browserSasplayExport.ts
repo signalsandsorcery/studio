@@ -41,7 +41,7 @@ function writeU32(view: DataView, offset: number, val: number): void {
   view.setUint32(offset, val >>> 0, true);
 }
 
-function buildStoreZip(entries: Array<{ name: string; data: Uint8Array }>): Uint8Array {
+export function buildStoreZip(entries: Array<{ name: string; data: Uint8Array }>): Uint8Array {
   const enc = new TextEncoder();
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
