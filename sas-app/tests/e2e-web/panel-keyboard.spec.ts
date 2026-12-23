@@ -39,7 +39,8 @@ test('a panel works by keyboard alone, and each of its controls has a name @web'
 
   await header.focus();
   // Safari on a Mac goes past buttons with Tab alone, unless its settings say otherwise; with Option it stops at each.
-  const reached = await stops(page, browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
+  const next = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  const reached = await stops(page, next);
   const own = reached.filter(({ section }) => section === 'accordion-section-synths');
   expect(own.filter(({ name }) => name.length < 2), 'controls without a name').toEqual([]);
   expect(own.map(({ name }) => name)).toEqual(expect.arrayContaining([
@@ -95,7 +96,7 @@ test('a panel works by keyboard alone, and each of its controls has a name @web'
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Cancel' })).toBeFocused();
   // Tab stays in the dialog: past its last button comes its first.
   for (const name of ['Delete', 'Cancel']) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(next);
     await expect(page.getByRole('dialog').getByRole('button', { name })).toBeFocused();
   }
   await page.keyboard.press('Escape');
