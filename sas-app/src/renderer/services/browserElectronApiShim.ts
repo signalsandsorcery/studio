@@ -67,10 +67,12 @@ import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
+  barsToQn,
   DEFAULT_TIME_SIGNATURE,
   formatMeter,
   tryParseTimeSignature,
 } from '../../shared/utils/time-signature';
+import { normalizeLoopRange, type SceneLoopRange } from '../../shared/utils/scene-loop-range';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
 import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
@@ -932,6 +934,35 @@ function createBrowserElectronAPI() {
   });
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
+  /** The scenes' loop markers. Playback only: never saved, copied or undone, as on Desktop. */
+  const loopRanges = new Map<string, SceneLoopRange>();
+  /** The markers of a scene as it is now: a scene made shorter pulls them in, or loses them. */
+  const loopRangeOf = (sceneId: string): SceneLoopRange | null => {
+    const range = loopRanges.get(sceneId);
+    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
+    if (!range || !scene) return null;
+    const bars = scene.bars ?? 4;
+    const fitted = normalizeLoopRange(Math.min(range.startBar, bars - 1), Math.min(range.endBar, bars), bars);
+    return fitted.kind === 'range' ? fitted.range : null;
+  };
+  audioEngine.bindLoopWindows((sceneId) => {
+    const range = loopRangeOf(sceneId);
+    if (!range) return null;
+    const meter = loadBrowserProjectState(currentId()).scenes[sceneId]?.timeSignature ?? DEFAULT_TIME_SIGNATURE;
+    return { startBeat: barsToQn(range.startBar, meter), beats: barsToQn(range.endBar - range.startBar, meter) };
+  });
+  const setLoopRange = async (sceneId: string, range: SceneLoopRange | null) => {
+    const state = loadBrowserProjectState(currentId());
+    const scene = state.scenes[sceneId];
+    if (!scene) return { success: false, error: 'Scene not found' };
+    const sceneBars = scene.bars ?? 4;
+    const asked = range === null ? { kind: 'full' as const } : normalizeLoopRange(range.startBar, range.endBar, sceneBars);
+    if (asked.kind === 'invalid') return { success: false, error: asked.error };
+    if (asked.kind === 'range') loopRanges.set(sceneId, asked.range);
+    else loopRanges.delete(sceneId);
+    if (state.activeSceneId === sceneId) audioEngine.syncTracks(plugins.listAllTracks());
+    return { success: true, range: asked.kind === 'range' ? asked.range : null, sceneBars };
+  };
   audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(currentId()));
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
   const initialPid = currentId();
@@ -2553,6 +2584,10 @@ function createBrowserElectronAPI() {
           .flatMap(([id, scene]) => (scene.levelDb ? [[id, scene.levelDb]] : []))),
       }),
       setLevel: setSceneLevel,
+      setLoopRange,
+      getLoopRanges: async (sceneIds: string[]) => ({
+        success: true, ranges: Object.fromEntries(sceneIds.map((id) => [id, loopRangeOf(id)])),
+      }),
       acquireLevelStream: async () => {
         sceneMeters.wanted += 1;
         if (!sceneMeters.timer) sceneMeters.timer = window.setInterval(pushSceneMeter, 66);

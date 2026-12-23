@@ -1,3 +1,4 @@
+import { clipLength, windowNotes } from './browserLoopWindow';
 import { fetchWebSamplePackIndex, type WebSamplePackManifest, type SamplePackSlice } from '../../shared/audio/webSamplePackManifest';
 import { fetchAndCacheSamplePack } from './browserSamplePackCache';
 import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine';
@@ -338,7 +339,10 @@ export class BrowserSamplers {
         continue;
       }
       jobKeys.push(key);
-      jobs.push(stage(key, voiceId(track), { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: track.midiNotes }));
+      const { window, midiNotes } = track;
+      jobs.push(stage(key, voiceId(track), window
+        ? { bpm, barBeats, loopBeats: window.beats, notes: windowNotes(midiNotes, clipLength(midiNotes, track.loopBeats, barBeats), window) }
+        : { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: midiNotes }));
     }
     if (metronome) {
       const notes = Array.from({ length: Math.round(barBeats / clickStep) }, (_, i) => ({
