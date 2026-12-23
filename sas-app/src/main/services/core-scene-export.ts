@@ -379,7 +379,7 @@ export class CoreExportFileError extends Error {
 
 /**
  * S-658 (D-499, one implementation): a scene's export to `outputPath` on a core project, as heard: the render
- * (coreRenderSceneForExport), the copy, then the scene's level on top (S-374; the render stays level-free), all beside
+ * (coreRenderSceneForExport), the copy, then the scene's level on top (the render stays level-free), all beside
  * `outputPath` (writeExportBeside). When only the level fails, the file is written without it and `level_failed` thrown.
  * The `export_audio` tool and the Scenes list's Export (`audio:exportScene`) both run this.
  */
