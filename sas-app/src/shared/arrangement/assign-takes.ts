@@ -1,5 +1,6 @@
 /**
- * Which take each section plays: the plan behind `arrangement_assign_takes` and the arranger's "Takes in order" (pure).
+ * Which take each section plays: the plan behind `arrangement_assign_takes` and the arranger's "Takes in order", on Desktop and
+ * on Web (pure).
  *
  * Takes play by position (the k-th section of a scene plays take k). An instance's `altPicks` change that: this plan
  * pins one section's take, or clears the pins of its scope, and drops pins of a group that has fewer than 2 takes.
@@ -13,12 +14,12 @@ import {
   type Op,
   type SceneCatalog,
 } from '@signalsandsorcery/arranger-contract';
-import type { AssignTakesGroup, AssignTakesInstance, AssignTakesOutcome, AssignTakesRequest } from '../../../shared/types/assign-takes.types';
-import { instanceTakes, summarizeArrangement } from './arrangement-editing';
+import type { AssignTakesGroup, AssignTakesInstance, AssignTakesOutcome, AssignTakesRequest } from '../types/assign-takes.types';
+import { instanceTakes, summarizeArrangement } from '../../main/services/arranger/arrangement-editing';
 
 export type AssignTakesPlan =
   | { ok: true; ops: Op[]; groups: AssignTakesGroup[]; pruned: number; label: string; summary: string }
-  | { ok: false; error: 'not_a_take' | 'several_groups' | 'take_out_of_range'; message: string };
+  | { ok: false; error: 'missing_instance' | 'unknown_instance' | 'not_a_take' | 'several_groups' | 'take_out_of_range'; message: string };
 
 const refuse = (error: Extract<AssignTakesPlan, { ok: false }>['error'], message: string): AssignTakesPlan => ({ ok: false, error, message });
 
@@ -34,6 +35,8 @@ export function planAssignTakes(doc: ArrangementDoc, catalog: SceneCatalog, req:
   const covered = orderedInstances(doc).filter(
     (i) => (req.instanceId === undefined || String(i.id) === req.instanceId) && (req.sceneId === undefined || sceneOf(i) === req.sceneId)
   );
+  if (req.instanceId !== undefined && covered.length === 0) return refuse('unknown_instance', 'The arrangement has no such section.');
+  if (typeof req.take === 'number' && req.instanceId === undefined) return refuse('missing_instance', 'Name the section to pin a take for.');
   /** The scene's groups of 2 or more takes. */
   const liveGroups = (sceneId: string): string[] =>
     [...new Set(catalog.tracks.filter((t) => String(t.homeSceneId) === sceneId).flatMap((t) => (t.altGroupId ? [t.altGroupId] : [])))].filter(

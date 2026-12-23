@@ -509,6 +509,7 @@ export function DrumGeneratorPanel({
             solo: info.soloed,
             volume: info.volume,
             pan: info.pan,
+            ...(info.soundNotice ? { soundNotice: info.soundNotice } : {}),
           };
           hasMidi = info.hasMidi;
         } catch {
@@ -2815,6 +2816,7 @@ export function DrumGeneratorPanel({
           solo: track.runtimeState.solo,
           volume: track.runtimeState.volume,
           pan: track.runtimeState.pan,
+          ...(track.runtimeState.soundNotice ? { soundNotice: track.runtimeState.soundNotice } : {}),
         }}
         soloedOut={anySolo && !track.runtimeState.solo}
         drawerOpen={track.drawerOpen}

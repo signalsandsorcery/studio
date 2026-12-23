@@ -16,7 +16,7 @@ import { TrackDrawer, type DrawerTab, type TrackDrawerProps } from './TrackDrawe
 import { ConfirmDialog } from './ConfirmDialog';
 import { TrackMeterStrip } from './TrackMeterStrip';
 import type { TrackLevelsHandle } from '../hooks/useTrackLevels';
-import type { InstrumentDescriptor, PluginHost, SoundHistoryEntry, PluginMidiNote } from '../types/plugin-sdk.types';
+import type { InstrumentDescriptor, PluginHost, SoundHistoryEntry, PluginMidiNote, TrackSoundNotice } from '../types/plugin-sdk.types';
 import type { TrackRowDragProps } from '../hooks/useTrackReorder';
 import { useTrackFreeze } from '../hooks/useTrackFreeze';
 import { useRegenerateGuard } from '../hooks/useRegenerateGuard';
@@ -39,7 +39,7 @@ export interface SDKTrackRowProps {
   /** Current prompt text (optional — omit when using contentSlot) */
   prompt?: string;
   /** Playback state */
-  runtimeState: { muted: boolean; solo: boolean; volume: number; pan: number };
+  runtimeState: { muted: boolean; solo: boolean; volume: number; pan: number; soundNotice?: TrackSoundNotice };
   /** True when ANOTHER track is soloed, so this (non-soloed) track is currently
    *  silenced. Renders the row dimmed while leaving its Mute button UNLIT — the
    *  engine's effective-mute model silences it without touching user-mute. Purely
@@ -261,7 +261,7 @@ export function TrackRow({
   drag,
   levels,
 }: SDKTrackRowProps): React.ReactElement {
-  const { muted: isMuted, solo: isSoloed, volume: currentVolume, pan: currentPan } = runtimeState;
+  const { muted: isMuted, solo: isSoloed, volume: currentVolume, pan: currentPan, soundNotice } = runtimeState;
 
   // Guard the (irreversible) delete behind a confirmation modal — the bare "x"
   // was one stray click away from losing a track's MIDI + sound.
@@ -684,6 +684,17 @@ export function TrackRow({
           </div>
         </div>
       </div>
+
+      {soundNotice && (
+        <div
+          data-testid="sdk-track-sound-notice"
+          role="status"
+          title={soundNotice.message}
+          className="px-2 py-0.5 text-[10px] truncate border-x border-sas-border bg-sas-panel-alt text-amber-400"
+        >
+          {soundNotice.title}: {soundNotice.message}
+        </div>
+      )}
 
       {/* Thin per-track peak meter, welded to the bottom of the row (cosmetic).
           Isolated in TrackMeterStrip so its ~30Hz updates re-render only the

@@ -30,7 +30,7 @@ const NOT_BUILT: Record<string, string> = {
   'Stem splitting': 'splitStems isStemSplitterAvailable',
   'Audio processing': 'processAudio',
   'Signing in to other services': 'oauth2Authorize oauth2CompleteWithCode oauth2GetAccessToken oauth2Disconnect',
-  'Drum sounds from your own files': 'setTrackDrumKit',
+  'This drum sound': 'setTrackDrumKit',
   'This confirmation': 'confirmAction',
 };
 
@@ -79,11 +79,9 @@ export const WEB_CALLS_REFUSED_BY_THEIR_FAMILY: readonly string[] = [
   'removePlugin',
   'savePluginPreset',
   'setAnimation',
-  'setSectionLyrics',
-  'setSongDescription',
 ];
 
-/** The host's list of what it does not support: all of these, less the one that works for the built-in kits. */
+/** The host's list of what it does not support: all of these, less the one that works for every drum sound the page has. */
 export const WEB_UNSUPPORTED_CALLS: readonly string[] = [...WEB_REFUSED_CALLS, ...WEB_CALLS_REFUSED_BY_THEIR_FAMILY]
   .filter((call) => call !== 'setTrackDrumKit')
   .sort();

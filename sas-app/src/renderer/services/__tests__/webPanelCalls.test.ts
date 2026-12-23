@@ -43,7 +43,7 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getArrangementOutline: 'The project has no arrangement yet.',
   getProjectData: 'Nothing was saved under this key.',
   setProjectData: 'It saves and promises no answer; browserSongCalls.test.ts reads the value back.',
-  getSongLyrics: 'Web stores no lyrics, as Desktop answers for a song without any.',
+  getSongLyrics: 'The song has no words yet.',
   refreshAnimations: 'Web animates nothing, so there is nothing to send again.',
   getCurrentInputDevice: 'No microphone is chosen.',
   markRecordingChunkBoundary: 'No recording is running, so there is no take to cut.',
@@ -131,7 +131,8 @@ describe('a panel call Web has not built', () => {
 
   it('is not offered to a panel that shows a button for it', () => {
     const host = new RendererPluginHost(PLUGIN) as unknown as Record<string, unknown>;
-    expect(['openSampleImportWizard', 'startSamplePackDownload', 'renamePluginPreset'].filter((name) => host[name] !== undefined)).toEqual([]);
+    expect(['startSamplePackDownload', 'renamePluginPreset'].filter((name) => host[name] !== undefined)).toEqual([]);
+    expect(typeof host.openSampleImportWizard).toBe('function');
     expect(typeof host.listImportableTracks).toBe('function');
   });
 

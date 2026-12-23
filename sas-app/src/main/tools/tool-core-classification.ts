@@ -223,6 +223,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'arrangement_resize_instance',
   'arrangement_set_layer',
   'arrangement_fade_section',
+  'arrangement_place_treatment',
   'arrangement_remove_treatment',
   'arrangement_copy',
   'arrangement_paste',
@@ -646,10 +647,8 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   ),
   ...each(
     [
-      // Placing a treatment (the core's plan plays none), Match
-      // (its measurement inputs read the music DB), and the cloud sync / push / share / status / Ableton hand-off (no
+      // Match (its measurement inputs read the music DB), and the cloud sync / push / share / status / Ableton hand-off (no
       // sync or push pipeline on core projects yet) stay refused; the rest of the row is routed (CORE_ROUTED_TOOLS)
-      'arrangement_place_treatment',
       'arrangement_normalize_kick_levels',
       'arranger_push',
       'arranger_create_draft',

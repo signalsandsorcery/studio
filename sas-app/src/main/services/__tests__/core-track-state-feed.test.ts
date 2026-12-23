@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import type { PluginTrackRuntimeState } from '../../../shared/types/plugin-sdk.types';
+import type { PluginTrackRuntimeState, TrackSoundNotice } from '../../../shared/types/plugin-sdk.types';
 import { coreWaiting, type CoreAltRead } from '../core-alt-rotation';
 import type { CoreProjectModel } from '../core-document';
 import { META_REGISTRY } from '../core-meta';
@@ -19,12 +19,13 @@ const turn = (current: number | null, rows: Row[]): CoreAltRead => ({
 
 function rig(rows: Row[]) {
   const pushes: [string, PluginTrackRuntimeState][] = [];
-  const at = { rows, read: turn(0, rows) as CoreAltRead, reads: 0 };
+  const at = { rows, read: turn(0, rows) as CoreAltRead, reads: 0, notice: null as TrackSoundNotice | null };
   const feed = new CoreTrackStateFeed({
     pluginId: PANEL,
     project: () => ({ decks: [{ id: 'loop-a', scenes: [{ id: 's', tracks: at.rows }] }] }) as unknown as CoreProjectModel,
     sceneId: () => 's',
     readAltGroups: async () => { at.reads += 1; return at.read; },
+    soundNotice: () => at.notice,
     push: (id, state) => { pushes.push([id, state]); },
   });
   return { at, feed, pushes, take: () => pushes.splice(0) };
@@ -41,6 +42,19 @@ describe('what a panel is told about its tracks', () => {
     await feed.refresh();
     expect(take()).toEqual([['a', { id: 'a', muted: true, solo: false, volume: 0.75, pan: -0.5 }]]);
     expect(at.reads).toBe(0); // no group: the engine is not asked
+  });
+
+  it('says once why a track is silent, and once that it sounds again', async () => {
+    const { at, feed, take } = rig([track('a')]);
+    await feed.refresh();
+    take();
+    at.notice = { title: 'Plugin restarting', message: 'silent' };
+    await feed.refresh();
+    await feed.refresh();
+    expect(take().map(([, s]) => s.soundNotice)).toEqual([at.notice]);
+    at.notice = null;
+    await feed.refresh();
+    expect(take().map(([, s]) => 'soundNotice' in s)).toEqual([false]);
   });
 
   it('says who waits, at each turn, and leaves Mute alone', async () => {

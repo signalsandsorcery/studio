@@ -4,6 +4,7 @@
  * that digest (`meta.audio`), so the sound stays on this computer and the project says when it is missing.
  */
 import { loopEffectProblem, renderLoopEffect, type LoopEffect } from '../../shared/audio/loop-effects';
+import { ownSoundDigest } from '../../shared/audio/own-sounds';
 import { fitLoop } from '../../shared/audio/loop-fit';
 import { parseFilenameBpm } from '../../shared/audio/loop-bpm-label';
 import { buildWav, encodeSamples, parseWavHeader, type WavFmt } from '../../shared/audio/loop-wav';
@@ -83,7 +84,8 @@ export async function keepAudio(wav: Uint8Array): Promise<string> {
 
 /** The bytes behind such a path. */
 export async function readAudioPath(path: string): Promise<ArrayBuffer> {
-  const [storage, sha256] = path.startsWith(AUDIO) ? path.slice(AUDIO.length).split('/') : [];
+  const own = ownSoundDigest(path);
+  const [storage, sha256] = own ? ['opfs', own] : path.startsWith(AUDIO) ? path.slice(AUDIO.length).split('/') : [];
   const audio = { storage, sha256 };
   if (!isTrackAudio(audio)) throw new SampleError('FILE_NOT_FOUND', path ? `Audio file not found: ${path}` : 'filePath is required');
   return readTrackAudio(audio);
@@ -155,7 +157,7 @@ async function keep(wav: Uint8Array): Promise<KeptAudio> {
 }
 
 /** A WAV stays as it is; any other file the browser can decode becomes a 32-bit float WAV. */
-async function asWav(bytes: Uint8Array): Promise<Uint8Array> {
+export async function asWav(bytes: Uint8Array): Promise<Uint8Array> {
   let fmt: WavFmt | undefined;
   try { fmt = parseWavHeader(bytes); } catch { /* not a WAV */ }
   if (fmt && fmt.channels > 0 && fmt.sampleRate > 0 &&

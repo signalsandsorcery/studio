@@ -5,6 +5,8 @@ import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine
 
 import { grimoireModule, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
 import { BrowserFreezePlayback } from './browserFreezePlayback';
+import { parseOwnSound } from '../../shared/audio/own-sounds';
+import { readTrackAudio } from './browserSamples';
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
 import type { BrowserFxInsert, TrackInsertOf } from './browserFxInsert';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
@@ -12,8 +14,13 @@ import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } fr
 const base = '/studio/sampler/';
 const prefix = 'grimoire:';
 type Zone = SamplePackSlice & { root: number; low: number; high: number };
-type Sound = { pack: WebSamplePackManifest; zones: Zone[] };
-const sounds = new Map<string, Sound>();
+/** A sound of a stock pack, or (without one) of the musician's own file, named by its digest. */
+type Sound = { pack: WebSamplePackManifest; own?: undefined; zones: Zone[] } | { pack?: undefined; own: string; root: number | null };
+const stock = new Map<string, Sound>();
+function soundOf(id: string | undefined): Sound | undefined {
+  const own = parseOwnSound(id);
+  return own ? { own: own.sha256, root: own.root } : stock.get(id ?? '');
+}
 const drums: string[] = [];
 const instruments: Array<{ categoryId: string; subdir: string; manifest: Record<string, unknown> }> = [];
 
@@ -21,7 +28,7 @@ export function drumFiles() { return drums.slice(); }
 export function instrumentFolders() { return instruments.slice(); }
 export function presetForSample(path: string, category: WebSamplePackManifest['category']) {
   const id = prefix + path.split('/').pop()?.replace(/\.wav$/i, '').replace(/-root-\d+$/, '');
-  return sounds.get(id)?.pack.category === category ? id : undefined;
+  return stock.get(id)?.pack?.category === category ? id : undefined;
 }
 
 // Same folder/role and ordered zone contracts as the desktop plug-in resolvers.
@@ -38,7 +45,7 @@ export async function initSamplerCatalog() {
         if (!slice.label || !/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(slice.label)) continue;
         const role = slice.label === 'snare-standard' ? 'snare' : slice.label === 'hat-closed' ? 'hat' : slice.label;
         drums.push('opfs://browser-packs/' + role + '/' + id + '.wav');
-        sounds.set(prefix + id, { pack, zones: [{ ...slice, low: 0, high: 127, root: 60 }] });
+        stock.set(prefix + id, { pack, zones: [{ ...slice, low: 0, high: 127, root: 60 }] });
       }
     } else {
       const notes = Object.values(pack.notes ?? {}).filter(n => n.rootMidi !== undefined)
@@ -50,7 +57,7 @@ export async function initSamplerCatalog() {
         low: i ? Math.floor((notes[i-1].rootMidi! + n.rootMidi!) / 2) + 1 : 0,
         high: i+1 < notes.length ? Math.floor((notes[i+1].rootMidi! + n.rootMidi!) / 2) : 127,
       }));
-      sounds.set(prefix + pack.packId, { pack, zones });
+      stock.set(prefix + pack.packId, { pack, zones });
       instruments.push({ categoryId, subdir: pack.packId, manifest: {
         schema_version: 1, instrument_id: pack.packId, category_id: categoryId,
         category_display: categoryId, prompt: pack.packId, open_ended: false,
@@ -68,7 +75,7 @@ const askAgain = () => loading ??= initSamplerCatalog().finally(() => { loading 
 /** The list of sounds never came, and this track needs it. */
 function lacksSound(track: TrackControlState): boolean {
   const id = voiceId(track);
-  return usesGrimoire() && !sounds.size && !(id && getWebSynthPresetById(id));
+  return usesGrimoire() && !stock.size && !(id && (getWebSynthPresetById(id) || parseOwnSound(id)));
 }
 /** The page asks for the list of sounds once, as it loads. If that failed, Play, a freeze and a drawn note ask again. */
 async function findSound(track: TrackControlState): Promise<string | undefined> {
@@ -120,7 +127,7 @@ type Slot = {
 };
 
 function voiceId(t: TrackControlState) {
-  if (t.presetId?.startsWith(prefix)) return t.presetId;
+  if (t.presetId?.startsWith(prefix) || parseOwnSound(t.presetId)) return t.presetId;
   if (t.pluginId?.includes('drum') || t.presetId?.startsWith('web-drum-kit')) {
     // Older single-hit projects store a kit name and a role instead of a pack ID.
     const role = (t.role ?? 'kick').toLowerCase();
@@ -151,17 +158,21 @@ function close(v: Voice) {
 }
 
 async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset) {
-  const bytes = sound ? await bytesFor(sound.pack) : undefined;
-  const zones = sound && bytes ? sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
+  if (sound?.own) {
+    const bytes = await readTrackAudio({ sha256: sound.own, storage: 'opfs' });
+    return { synth, drums: sound.root === null, zones: [{ low: 0, high: 127, root: sound.root ?? 60, bytes }] };
+  }
+  const bytes = sound?.pack ? await bytesFor(sound.pack) : undefined;
+  const zones = sound?.pack && bytes ? sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
     ({ low, high, root, bytes: bytes.slice(offsetBytes, offsetBytes + lengthBytes).buffer })) : [];
-  return { synth, drums: sound?.pack.category === 'drums', zones };
+  return { synth, drums: sound?.pack?.category === 'drums', zones };
 }
 
 // Offline rendering uses exactly the live preset resolver and sample slices.
 export async function offlineVoice(track: TrackControlState): ReturnType<typeof voiceOptions> {
   const id = await findSound(track);
   const preset = getWebSynthPresetById(id);
-  const sound = id ? sounds.get(id) : undefined;
+  const sound = soundOf(id);
   if (!sound && !preset) throw soundMissing();
   return voiceOptions(sound, preset ?? undefined);
 }
@@ -202,7 +213,7 @@ export async function trackVoiceId(track: TrackControlState): Promise<string> {
 
 /** A voice beside the scene's own, for the sound `id` of trackVoiceId. The caller connects its fader and closes it. */
 export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
-  const sound = sounds.get(id);
+  const sound = soundOf(id);
   const patch = getWebSynthPresetById(id);
   if (!sound && !patch) throw soundMissing();
   const voice = await createVoice(ctx, sound, patch ?? undefined);
@@ -294,7 +305,7 @@ export class BrowserSamplers {
   private async connect(key: SlotKey, id: string, ctx: AudioContext, bus: () => AudioNode | null) {
     let slot = this.slots.get(key);
     if (!slot) {
-      const sound = sounds.get(id);
+      const sound = soundOf(id);
       const patch = key === clickId ? clickPatch : getWebSynthPresetById(id);
       if (!sound && !patch) throw soundMissing();
       const next: Slot = { id, ctx, ready: Promise.resolve() };
@@ -340,7 +351,7 @@ export class BrowserSamplers {
     if (late.length) {
       const asked = askAgain();
       // The other tracks start now, and these join them. A scene with nothing else to play waits for its sounds.
-      if (late.length < heard.length) void asked.then(() => { if (sounds.size) this.onSoundsLoaded(); });
+      if (late.length < heard.length) void asked.then(() => { if (stock.size) this.onSoundsLoaded(); });
       else await asked;
       if (revision !== this.revision) return;
     }

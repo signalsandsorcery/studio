@@ -6,6 +6,8 @@ import { dbToLinear, linearToDbFloored } from '../../shared/utils/db-linear';
 import type { BrowserAudioEngine } from './browserAudioEngine';
 import { sliderToGain } from '../../shared/utils/volume-conversion';
 import { renderTrackStem, stemInputs } from './browserFreezeRender';
+import { BrowserMixer, type StereoDb } from './browserMixer';
+import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
 
@@ -110,6 +112,19 @@ export async function playArrangement(
   splitter.connect(left, 0);
   splitter.connect(right, 1);
   const rows = new Map<string, ActiveLayer>();
+  // Each layer goes through its own scene's mix, as in Compose: its effects, its panel's effects and level, and the
+  // scene's level. As on Desktop, a panel's Mute and Solo are Compose's alone; the arrangement has its own on its rows.
+  const mixers = new Map<string, BrowserMixer>();
+  for (const sceneId of new Set(layers.map(({ track }) => track.sceneId))) {
+    const scene = project.scenes[sceneId];
+    const mixer = new BrowserMixer();
+    mixer.attach(ctx, bus);
+    mixer.setBuses(scene.panelBuses);
+    mixer.setSceneLevel(scene.levelDb);
+    mixer.setTrackFx(new Map(layers.filter(({ track }) => track.sceneId === sceneId)
+      .map(({ track }) => [track.id, { pluginId: track.pluginId, fx: toPanelFxChain(track.meta?.fx) }])));
+    mixers.set(sceneId, mixer);
+  }
   const sources: AudioScheduledSourceNode[] = [];
   const mix = (silent: ReadonlySet<string>): void => {
     for (const [id, row] of rows) row.level.gain.value = silent.has(id) ? 0 : row.volume;
@@ -121,6 +136,7 @@ export async function playArrangement(
       source.disconnect();
     }
     sources.length = 0;
+    for (const mixer of mixers.values()) mixer.dispose();
     bus.disconnect();
     splitter.disconnect();
     rows.clear();
@@ -135,10 +151,18 @@ export async function playArrangement(
       const pan = ctx.createStereoPanner();
       pan.pan.value = track.pan;
       const meter = tap(ctx);
-      level.connect(pan).connect(meter).connect(bus);
+      const mixer = mixers.get(track.sceneId);
+      const insert = mixer?.trackInsert(track.id, 'live');
+      const input = mixer?.trackInput(track.id, track.pluginId);
+      if (!insert || !input) throw Error('Master output unavailable.');
+      insert.routeTo(level);
+      level.connect(pan).connect(meter).connect(input);
       rows.set(track.id, { level, volume: sliderToGain(track.volume), tap: meter, meterKey: `${track.sceneId}|${track.id}` });
-      for (const run of runs) scheduleRun(ctx, buffer, level, run, origin, from, sources);
+      for (const run of runs) scheduleRun(ctx, buffer, insert.input, run, origin, from, sources);
     }
+    // A compressor holds its scene back a little: the others wait as long, so the sections stay in time.
+    const slowest = Math.max(...Array.from(mixers.values(), (mixer) => mixer.latency()));
+    for (const mixer of mixers.values()) mixer.waitAtLeast(slowest);
     mix(new Set(lowered.silentStems));
     // An audio-clock completion event includes trailing silence and never
     // drives note timing or retriggers a layer.
@@ -171,7 +195,13 @@ export async function playArrangement(
       const peakDb = peak(meter);
       tracks[meterKey] = { peakDb, clipped: peakDb >= 0 };
     }
-    return { master: { leftDb: peak(left), rightDb: peak(right) }, tracks, buses: {}, positionSeconds: position() };
+    const buses: Record<string, StereoDb> = {};
+    const scenes: Record<string, StereoDb> = {};
+    for (const [sceneId, mixer] of mixers) {
+      scenes[sceneId] = mixer.sceneLevel();
+      for (const pluginId of mixer.busStates().keys()) buses[`${sceneId}|${pluginId}`] = mixer.busLevels(pluginId);
+    }
+    return { master: { leftDb: peak(left), rightDb: peak(right) }, tracks, buses, scenes, positionSeconds: position() };
   };
   return { position, levels, mix, stop };
 }

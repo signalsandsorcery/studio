@@ -147,13 +147,18 @@ describe('a Web song as a new desktop project', () => {
     expect(plan(read({ tracks: [] })).left).toEqual([]);
   });
 
-  it('names the panels that had ducking or Motion switched on', () => {
-    const bus = { volumeDb: 0, muted: false, soloed: false };
-    const duck = (amount: number) => ({ ...bus, duck: { amount, presetId: 'classic' as const, source: 'kicks' as const, length: 'preset' as const } });
-    const left = (panelBuses: Record<string, ReturnType<typeof duck>>) =>
-      plan(read({ scenes: [{ ...verse, panelBuses }], tracks: [track('Lead')] })).left.find((l) => l.kind === 'shape')?.names;
-    expect(left({ [SYNTH]: duck(0.6) })).toEqual(['Verse: synth-generator']);
-    expect(left({ [SYNTH]: duck(0) })).toBeUndefined();
+  it('makes a call only for ducking, Motion and curves that are heard, and names what it cannot read', () => {
+    const song = read({ scenes: [verse], tracks: [track('Lead'), track('Pad')] });
+    const with_ = (bus: Record<string, unknown>, volumeLane?: unknown) => {
+      const p = plan({ ...song,
+        scenes: song.scenes.map((s) => ({ ...s, panelBuses: { [SYNTH]: { volumeDb: 0, muted: false, soloed: false, ...bus } } })),
+        tracks: song.tracks.map((t, i) => (i === 0 && volumeLane !== undefined ? { ...t, meta: { volumeLane } } : t)) });
+      return [p.panelCalls.map((c) => c.method), p.left.find((l) => l.kind === 'shape')?.names ?? []];
+    };
+    expect(with_({})).toEqual([[], []]);
+    expect(with_({ duck: { amount: 0, presetId: 'classic' }, motion: { amount: 0 } }, [])).toEqual([[], []]);
+    expect(with_({ duck: { amount: 0.5, presetId: 'classic' } }, [{ time: 0, db: -6 }])).toEqual([['setPanelBusSidechain', 'setTrackVolumeAutomation'], []]);
+    expect(with_({ duck: { amount: 0.5, presetId: 'unheard of' }, motion: 'x' }, 'y')).toEqual([[], ['Verse: synth-generator', 'Lead']]);
   });
 
   it('names the tracks and the panels that had effects', () => {

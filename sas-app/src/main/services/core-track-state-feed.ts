@@ -1,25 +1,26 @@
 /**
- * What a panel is told about its tracks while a project is open: Mute, Solo, volume, pan, and whose turn it is among
- * alternatives. The project document is the source, so an edit reaches the row whoever made it: the musician, an agent
+ * What a panel is told about its tracks while a project is open: Mute, Solo, volume, pan, whose turn it is among
+ * alternatives, and why a track is silent when its plugin stopped. The project document is the source, so an edit reaches the row whoever made it: the musician, an agent
  * or Undo. A push is always the whole state, because a panel replaces a row's state with it.
  *
  * Turns are the engine's: read when a loop begins and after each change of the document, only when the scene has a
  * group of this panel's tracks.
  */
-import type { PluginTrackRuntimeState } from '../../shared/types/plugin-sdk.types';
+import type { PluginTrackRuntimeState, TrackSoundNotice } from '../../shared/types/plugin-sdk.types';
 import { dbToSlider } from '../../shared/utils/volume-conversion';
 import { coreAltMembership, coreSceneById } from './core-alt-groups';
 import { coreWaiting, type CoreAltRead } from './core-alt-rotation';
 import type { CoreProjectModel, CoreTrack } from './core-document';
 import { coreTrackOwner } from './core-host-methods';
 
-const stateOf = (track: CoreTrack, waiting: boolean | undefined): PluginTrackRuntimeState => ({
+const stateOf = (track: CoreTrack, waiting: boolean | undefined, soundNotice: TrackSoundNotice | null): PluginTrackRuntimeState => ({
   id: track.id,
   muted: track.muted,
   solo: track.soloed,
   volume: dbToSlider(track.levelDb),
   pan: track.pan,
   ...(waiting === undefined ? {} : { waiting }),
+  ...(soundNotice ? { soundNotice } : {}),
 });
 
 export interface CoreTrackStateFeedDeps {
@@ -27,6 +28,8 @@ export interface CoreTrackStateFeedDeps {
   project(): CoreProjectModel | null;
   sceneId(): string | null;
   readAltGroups(sceneId: string): Promise<CoreAltRead>;
+  /** What a track says about its own sound (core-plugin-host.ts `trackSoundNotice`). */
+  soundNotice(track: CoreTrack): TrackSoundNotice | null;
   push(trackId: string, state: PluginTrackRuntimeState): void;
 }
 
@@ -70,7 +73,7 @@ export class CoreTrackStateFeed {
       // Read again: the document may have moved while the engine answered.
       const told = new Map<string, string>();
       for (const track of this.tracks()) {
-        const state = stateOf(track, coreAltMembership(track) ? this.turns.get(track.id) : undefined);
+        const state = stateOf(track, coreAltMembership(track) ? this.turns.get(track.id) : undefined, this.deps.soundNotice(track));
         const text = JSON.stringify(state);
         told.set(track.id, text);
         if (this.told.get(track.id) !== text) this.deps.push(track.id, state);

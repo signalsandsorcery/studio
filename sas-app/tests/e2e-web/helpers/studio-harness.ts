@@ -62,7 +62,12 @@ export async function dismissProjectModal(page: Page): Promise<void> {
 
   const newBtn = modal.getByRole('button', { name: /\+?\s*new project/i }).first();
   if (await newBtn.isVisible().catch(() => false)) {
-    await newBtn.click();
+    // The window closes by itself when the last project has opened meanwhile.
+    const pressed = await newBtn.click({ timeout: 5000 }).then(() => true, () => false);
+    if (!pressed) {
+      await modal.waitFor({ state: 'hidden', timeout: 8000 });
+      return;
+    }
     const nameInput = modal.locator('input[type="text"]').first();
     if (
       await nameInput

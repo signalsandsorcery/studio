@@ -331,6 +331,7 @@ export function LoopsPanel({
             solo: info.soloed,
             volume: info.volume,
             pan: info.pan,
+            ...(info.soundNotice ? { soundNotice: info.soundNotice } : {}),
           };
         } catch {
           // Use defaults from sampleTrack info
@@ -1809,6 +1810,7 @@ export function LoopsPanel({
               solo: track.runtimeState.solo,
               volume: track.runtimeState.volume,
               pan: track.runtimeState.pan,
+              ...(track.runtimeState.soundNotice ? { soundNotice: track.runtimeState.soundNotice } : {}),
             }}
             soloedOut={anySolo && !track.runtimeState.solo}
             drawerOpen={track.drawerOpen}

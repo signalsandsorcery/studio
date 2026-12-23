@@ -9,6 +9,8 @@
  * Web cannot tell the page's own controls from another caller of the same API, so its own edits send them too. The
  * listeners debounce: a burst of edits is one re-read.
  */
+import type { SongLyrics, SongLyricsChange } from '../../shared/types/song-lyrics.types';
+
 export type Unsubscribe = () => void;
 
 export interface DomainEventMessage {
@@ -134,6 +136,20 @@ export class BrowserChangeEvents {
   takeFinished(pluginId: string, event: object): void {
     for (const entry of [...(this.host.get(`${pluginId}:recordingChunkFinalized`) ?? [])]) {
       deliver('recorded take', () => entry.callback(event));
+    }
+  }
+
+  /** The song's words changed: the Lyrics tab reads them again, and every panel that asked gets the document. */
+  lyricsChanged(projectId: string, arrangementId: string, doc: SongLyrics, change: SongLyricsChange): void {
+    this.send({ type: 'lyrics:changed', timestamp: Date.now(), payload: { projectId, arrangementId, ...change } });
+    this.tellLyrics(doc, change);
+  }
+
+  /** `change` is left out when another project was opened. */
+  tellLyrics(doc: SongLyrics | null, change?: SongLyricsChange): void {
+    for (const [key, entries] of [...this.host]) {
+      if (!key.endsWith(':songLyricsChanged')) continue;
+      for (const entry of [...entries]) deliver('song lyrics', () => entry.callback(structuredClone(doc), change));
     }
   }
 

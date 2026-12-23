@@ -15,6 +15,8 @@
 
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import type { CorePluginHostState } from '../../audio-engine/engine-mixins/plugin';
+import type { TrackSoundNotice } from '../../shared/types/plugin-sdk.types';
+import type { CoreTrack } from './core-document';
 
 /** The engine seam: the core's two plugin host methods (the shared engine's mixin; a fake in the tests). */
 export interface CorePluginHostEngine {
@@ -126,6 +128,22 @@ export function viewOf(s: CorePluginHostState): PluginHostView {
 /** The last known state (null before any event or read): the project header's line reads it. */
 export function currentPluginHostView(): PluginHostView | null {
   return last;
+}
+
+/**
+ * What a track says while the plugin host is restarting or stopped, or null. All hosted plugins share that one process,
+ * and the engine keeps a chain that holds one silent (its timing kept) until the host is back; every other track plays on.
+ */
+export function trackSoundNotice(track: Pick<CoreTrack, 'chain'>): TrackSoundNotice | null {
+  if (last?.state !== 'backoff' && last?.state !== 'down') return null;
+  if (!track.chain.some((slot) => slot.type === 'external' && slot.enabled)) return null;
+  if (last.state === 'backoff') return { title: 'Plugin restarting', message: 'this track is silent until it is back.' };
+  return {
+    title: 'Plugin stopped',
+    message: last.restartHelps
+      ? 'this track is silent. Restart the plugins from the project menu.'
+      : 'this track is silent. The project menu says what helps.',
+  };
 }
 
 /** The core's `event.pluginHostChanged` as the app's `plugin-host:changed`. */

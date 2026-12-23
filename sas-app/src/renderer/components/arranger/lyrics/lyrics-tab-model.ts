@@ -195,8 +195,8 @@ function docOfView(view: SongLyricsView): SongLyrics {
   return { version: 1, arrangementId: view.arrangementId, description: view.description, sections, spare: [], updatedAt: view.updatedAt ?? 0 };
 }
 
-/** The cards in song order. */
-export function lyricsCards(state: LyricsTabState): LyricsCard[] {
+/** The cards in song order. Where no voice can sing (`voices` false), every section takes words. */
+export function lyricsCards(state: LyricsTabState, voices = true): LyricsCard[] {
   const view = state.view;
   if (!view) return [];
   const label = new Map(view.sections.map((s) => [s.instanceId, s.label]));
@@ -220,7 +220,7 @@ export function lyricsCards(state: LyricsTabState): LyricsCard[] {
       repeatTarget: target ? { instanceId: target, label: label.get(target) ?? target } : null,
       status: s.status,
       statusText: STATUS_TEXT[s.status],
-      instrumental: s.voiceTrackDbId === null && !written,
+      instrumental: voices && s.voiceTrackDbId === null && !written,
     };
   });
 }

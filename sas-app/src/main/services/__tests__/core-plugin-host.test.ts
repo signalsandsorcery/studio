@@ -17,6 +17,7 @@ import {
   parsePluginHostState,
   relayCorePluginHostEvent,
   restartCorePluginHost,
+  trackSoundNotice,
   restartPluginHostForUser,
   clearCorePluginHostView,
   viewOf,
@@ -212,5 +213,29 @@ describe("the project menu's Restart (S-533)", () => {
     expect(currentPluginHostView()).not.toBeNull();
     clearCorePluginHostView();
     expect(currentPluginHostView()).toBeNull();
+  });
+});
+
+describe('what a track says while its plugin is gone', () => {
+  const track = (...slots: Array<[type: string, enabled: boolean]>) =>
+    ({ chain: slots.map(([type, enabled], i) => ({ type, enabled, id: `s${i}`, fields: {} })) });
+  const hosted = track(['external', true]), effectOnly = track(['sampler', true], ['external', true]);
+  const own = track(['sampler', true]), off = track(['external', false]);
+  const tell = (state: string, restartHelps = true) =>
+    relayCorePluginHostEvent({ state, reason: state === 'down' ? 'crashLoop' : null, pid: null, attempts: 1, restartHelps });
+
+  it('restarting, then stopped, on the tracks that hold a hosted plugin and on no other', async () => {
+    await tell('backoff');
+    expect([hosted, effectOnly, own, off].map((t) => trackSoundNotice(t)?.title ?? null)).toEqual(['Plugin restarting', 'Plugin restarting', null, null]);
+    await tell('down');
+    expect(trackSoundNotice(hosted)).toEqual({ title: 'Plugin stopped', message: expect.stringContaining('Restart') });
+    await tell('down', false);
+    expect(trackSoundNotice(hosted)?.message).not.toContain('Restart');
+  });
+
+  it('nothing while the host starts, runs, or was never heard of', async () => {
+    for (const state of ['none', 'starting', 'up']) { await tell(state); expect(trackSoundNotice(hosted)).toBeNull(); }
+    clearCorePluginHostView();
+    expect(trackSoundNotice(hosted)).toBeNull();
   });
 });

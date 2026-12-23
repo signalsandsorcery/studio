@@ -52,6 +52,7 @@ function deps(over: Partial<WebSongOpenDeps> = {}): WebSongOpenDeps {
     },
     writePrompt: async (_scene, prompt) => { calls.push(`prompt ${prompt}`); return { ok: true }; },
     setPanelData: async (_plugin, _scene, key) => { calls.push(`panel ${key}`); return { ok: true }; },
+    asPanel: async (_plugin, _scene, method, args) => { calls.push(`${method} ${JSON.stringify(args.slice(1))}`); return { ok: true }; },
     loadDefaultSound: async (pluginId) => { calls.push(`sound ${pluginId}`); return { ok: true }; },
     activate: async () => { calls.push('activate'); return { ok: true }; },
     asOneStep: async (_projectId, fn) => { calls.push('step['); try { return await fn(); } finally { calls.push(']'); } },
@@ -75,6 +76,35 @@ describe('a Web song file opened on Desktop', () => {
       'panel panelTrackOrder', `sound ${SYNTH}`, `sound ${SYNTH}`, ']', 'activate']);
     expect(Buffer.compare(fs.readFileSync(file), Buffer.from(bytes))).toBe(0);
     expect(fs.readdirSync(dir)).toEqual(['My song.sasplay']);
+  });
+
+  const DUCK = { amount: 0.8, presetId: 'hard', source: 'four-floor', length: '1/4' };
+  const shaped = (): Uint8Array => write({
+    scenes: [{ ...verse, panelBuses: { [SYNTH]: { volumeDb: 0, muted: false, soloed: false, duck: DUCK, motion: { amount: 0.5, rateQn: 1 } } } }, chorus],
+    tracks: [track('Lead', { meta: { volumeLane: [{ time: 0, db: 0 }, { time: 2, db: -30 }] } })],
+  });
+
+  it('sets ducking, Motion and a volume curve by the panels\' own calls, after the scenes and inside the same step', async () => {
+    shaped();
+    await openWebSong(file, undefined, deps());
+    const at = (start: string) => calls.findIndex((call) => call.startsWith(start));
+    expect(calls).toContain('setPanelBusSidechain [0.8,"hard","four-floor","1/4"]');
+    expect(calls).toContain('setTrackVolumeAutomation [[{"time":0,"db":0},{"time":2,"db":-30}]]');
+    expect(calls[at('setPanelBusMotion')]).toContain('"amount":0.5');
+    for (const call of ['setPanelBusSidechain', 'setPanelBusMotion', 'setTrackVolumeAutomation']) {
+      expect(at(call)).toBeGreaterThan(at('scene Chorus'));
+      expect(at(call)).toBeLessThan(at(']'));
+    }
+  });
+
+  it('names what of them the project refused, and keeps the song', async () => {
+    shaped();
+    const r = await openWebSong(file, undefined, deps({ asPanel: async (_p, _s, method) => (method === 'setPanelBusMotion' ? { ok: true } : { ok: false, error: 'refused' }) }));
+    expect(r).toMatchObject({ success: true });
+    const said = (r as { warnings: string[] }).warnings;
+    expect(said).toContain('The volume curve of Lead did not come across: refused');
+    expect(said).toContain('Ducking (Verse: synth-generator) did not come across: refused');
+    expect(said.join()).not.toContain('Motion');
   });
 
   it('gives the arrangement the new project\'s own id', async () => {

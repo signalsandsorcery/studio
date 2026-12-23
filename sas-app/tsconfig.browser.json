@@ -11,6 +11,7 @@
       "@main/*": ["src/main/*"],
       "@renderer/*": ["src/renderer/*"],
       "@shared/*": ["src/shared/*"],
+      "@signalsandsorcery/plugin-sdk/song-lyrics": ["../sas-plugin-sdk/src/utils/song-lyrics.ts"],
       "midi-writer-js": ["node_modules/midi-writer-js/build/types/main.d.ts"]
     }
   },

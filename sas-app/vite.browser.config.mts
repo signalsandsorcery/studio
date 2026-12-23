@@ -52,6 +52,7 @@ export default defineConfig({
       '@main': resolve(__dirname, './src/main'),
       '@renderer': resolve(__dirname, './src/renderer'),
       '@shared': resolve(__dirname, './src/shared'),
+      '@signalsandsorcery/plugin-sdk/song-lyrics': resolve(__dirname, '../sas-plugin-sdk/src/utils/song-lyrics.ts'),
       '@signalsandsorcery/plugin-sdk': resolve(__dirname, '../sas-plugin-sdk/src/index.ts'),
       '@signalsandsorcery/arranger-ui': resolve(__dirname, '../sas-arranger/packages/ui/src/index.ts'),
       '@signalsandsorcery/arranger-contract': resolve(__dirname, '../sas-arranger/packages/contract/src/index.ts'),

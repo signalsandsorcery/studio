@@ -210,6 +210,13 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
     'auth.clerkLogin',
   ]],
   ['loop-effects', 'loop effects: a filtered copy of a loop fades out of the lows, is undone, and plays again after a reload @web', ['pluginHost:renderSampleEffect']],
+  ['song-lyrics', 'song lyrics: words typed for a section are kept, repeat with their role, and come back with a deleted section @web', [
+    'pluginHost:setSectionLyrics', 'pluginHost:setSongDescription',
+  ]],
+  ['arranger-takes', 'arranger takes: the take chosen for a section is heard, saved, and put back in order in one step @web', ['arrangement.assignTakes']],
+  ['own-samples', 'own samples: an instrument takes its key from the file name and plays; one whose file is gone is named @web', [
+    'pluginHost:openSampleImportWizard', 'pluginHost:scanInstrumentLibrary',
+  ]],
 ];
 
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
@@ -226,7 +233,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'a page, a message or a link, and no test looks': [
     'connection.reconnect', 'diagnostics.setMode', 'gateway.geminiChatCompletion',
     'pluginHost:classifyPresetCategory', 'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools',
-    'pluginHost:openSampleImportWizard', 'pluginHost:scanInstrumentLibrary', 'pluginHost:setProgress',
+    'pluginHost:setProgress',
     'pluginHost:setStatusMessage', 'pluginHost:showToast', 'pluginHost:startSamplePackDownload',
     'pluginManager.refresh', 'pluginManager.reorder', 'reconcile.setAutoHeal',
     'setup.restartAudioEngine', 'setup.startAudioEngine', 'shell.openExternal', 'toast.show',
@@ -244,7 +251,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 52;
+const UNSEEN_COUNT = 50;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {
@@ -255,7 +262,7 @@ function kind(call: unknown): 'refuses' | 'fixed' | 'other' {
 
 /** The panel calls that Web refuses or that have nothing to do; webPanelCalls.test.ts holds them to it. */
 const PANEL_REFUSED = new Set([...WEB_REFUSED_CALLS, ...WEB_CALLS_REFUSED_BY_THEIR_FAMILY, ...Object.keys(WEB_CALLS_THAT_MAY_BE_EMPTY)]
-  .filter((name) => name !== 'setTrackDrumKit') // Works for the built-in kits.
+  .filter((name) => name !== 'setTrackDrumKit') // Works for every drum sound the page has.
   .map((name) => `pluginHost:${name}`));
 
 describe('every action on Web has a test that sees its effect, or is listed as unseen', () => {

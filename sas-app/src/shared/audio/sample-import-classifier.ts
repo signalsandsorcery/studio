@@ -5,7 +5,7 @@
  * which canonical S&S drum role each folder maps to and synthesize the `.txt`
  * prompt sidecar the kit-resolver's semantic pick reads. Everything here is a
  * deterministic string transform so it is exhaustively unit-testable and can run
- * on either process; the import service (main) is the only caller today.
+ * on either host: Desktop's import service and the Web page's.
  *
  * Role-suggestion strategy (first hit wins):
  *   1. the user's learned `_alias-overrides.json` (exact normalized token)
@@ -18,9 +18,9 @@
 import {
   DRUM_FOLDER_ALIASES,
   INSTRUMENT_FOLDER_ALIASES,
-} from '../../shared/constants/user-sample-import';
+} from '../constants/user-sample-import';
 import type { WavChunks } from './wav-chunk-reader';
-import type { RootNoteSource } from '../../shared/types/user-samples.types';
+import type { RootNoteSource } from '../types/user-samples.types';
 
 /** Where a suggested role came from — surfaced in the wizard + manifest. */
 export type RoleSuggestionSource = 'learned' | 'alias' | 'plural-fold' | 'substring' | 'none';
