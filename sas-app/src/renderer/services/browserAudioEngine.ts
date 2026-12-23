@@ -188,6 +188,9 @@ function errorWords(error: unknown): string {
   return text.trim() || 'the audio engine failed';
 }
 
+/** How long after Stop the voices are let go: the longest effect tail has rung out by then. */
+const REST_AFTER_MS = 20_000;
+
 /** A failed Play, with words for every state but `cancelled` (a newer Play or Stop superseded it: nothing to show). */
 export function playFailure(state: 'unsupported' | 'engine-unavailable' | 'transport-unavailable', cause?: unknown): PlayResult {
   switch (state) {
@@ -960,8 +963,14 @@ export class BrowserAudioEngine {
     return { success: true, state: ctx.state };
   }
 
+  private restTimer: ReturnType<typeof setTimeout> | undefined;
+
   public pause(): { success: boolean } {
-    this.transportVersion++;
+    const version = ++this.transportVersion;
+    clearTimeout(this.restTimer);
+    this.restTimer = setTimeout(() => {
+      if (version === this.transportVersion) this.samplers.rest();
+    }, REST_AFTER_MS);
     this.syncRevision++;
     this.tellWraps();
     this.positionBeats = this.position();
