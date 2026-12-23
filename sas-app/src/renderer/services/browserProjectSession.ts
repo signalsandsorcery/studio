@@ -48,6 +48,10 @@ function rejected(result: unknown): boolean {
     (('success' in result && result.success === false) || ('ok' in result && result.ok === false)));
 }
 
+let opened: BrowserProjectSession | null = null;
+/** Another tab saved or switched the project since this one read it: every edit here is refused until a reload. */
+export const changedInAnotherTab = (): boolean => !!opened && !opened.isCurrent();
+
 /** A tab owns the revision it opened, never the last pointer another tab wrote. */
 export class BrowserProjectSession {
   private revision = localStorage.getItem(revisionKey);
@@ -56,9 +60,14 @@ export class BrowserProjectSession {
 
   id = (): string => this.bound;
 
+  constructor() { opened = this; }
+
+  isCurrent(): boolean {
+    return this.revision === localStorage.getItem(revisionKey) && this.bound === activeProjectId();
+  }
+
   assertCurrent(): void {
-    if (this.revision !== localStorage.getItem(revisionKey) ||
-        this.bound !== activeProjectId()) throw Error(stale);
+    if (!this.isCurrent()) throw Error(stale);
   }
 
   // Protect a delayed edit even across A → B → A in the same tab. The

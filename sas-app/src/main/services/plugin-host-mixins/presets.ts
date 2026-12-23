@@ -10,7 +10,7 @@ type GConstructor<T = object> = new (...args: any[]) => T;
 
 /**
  * Plugin-preset CRUD methods (getPluginPresets, savePluginPreset,
- * deletePluginPreset) for PluginHostImpl, extracted as a mixin from
+ * renamePluginPreset, deletePluginPreset) for PluginHostImpl, extracted as a mixin from
  * plugin-host-impl.ts (god-file split W8). Thin delegations to the protected
  * presetService on PluginHostImplCore.
  */
@@ -23,6 +23,10 @@ export function PresetMethods<TBase extends GConstructor<PluginHostImplCore>>(Ba
 
   async savePluginPreset(options: SavePluginPresetOptions): Promise<PluginPresetInfo> {
     return this.presetService.save(options);
+  }
+
+  async renamePluginPreset(id: string, name: string): Promise<PluginPresetInfo> {
+    return this.presetService.rename(id, name);
   }
 
   async deletePluginPreset(id: string): Promise<void> {

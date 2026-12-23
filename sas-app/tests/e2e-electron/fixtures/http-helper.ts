@@ -35,6 +35,8 @@ export interface ActionDescriptor {
   description?: string;
   inputSchema?: Record<string, unknown>;
   deferLoading?: boolean;
+  /** The app says this tool changes nothing. */
+  readOnly?: boolean;
 }
 
 /** What GET /api/v1/jobs/:id/wait answers. */

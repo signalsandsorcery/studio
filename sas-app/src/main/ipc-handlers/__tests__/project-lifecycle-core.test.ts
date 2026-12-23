@@ -15,6 +15,10 @@ import * as path from 'path';
 type Handler = (...args: unknown[]) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
 
+const mockOpenWebSong = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>();
+const mockToastWarning = jest.fn();
+jest.mock('../../services/web-song-open', () => ({ openWebSong: (...args: unknown[]) => mockOpenWebSong(...args) }));
+jest.mock('../../toast-helper', () => ({ toast: { warning: (...args: unknown[]) => mockToastWarning(...args) } }));
 jest.mock('electron', () => ({
   ipcMain: { handle: jest.fn((ch: string, fn: Handler) => handlers.set(ch, fn)) },
   dialog: { showOpenDialog: jest.fn(), showSaveDialog: jest.fn(), showMessageBox: jest.fn() },
@@ -270,16 +274,24 @@ describe('core projects', () => {
     expect(r).toMatchObject({ success: true, kind: 'core' });
   });
 
-  it.each(['Song.sasplay', 'Loud.SASPLAY'])('project:open: a Web song file (%s) is refused in its own words, unread and unchanged', async (name) => {
-    const { WEB_SONG_NOT_ON_DESKTOP } = await import('../../../shared/types/project-ref');
+  it.each(['Song.sasplay', 'Loud.SASPLAY'])('project:open: a song file from the Web (%s) becomes a new project, and what is missing is told', async (name) => {
+    emitted.length = 0;
     const file = path.join(scratch, name);
-    fs.writeFileSync(file, 'saved on the web');
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [file] } as never);
-    const r = (await call('project:open')) as { error: string };
-    expect(r).toMatchObject({ success: false, errorCode: 'WEB_SONG_FILE', error: WEB_SONG_NOT_ON_DESKTOP });
-    expect(r.error).not.toMatch(/retired|converted copy/);
+    mockOpenWebSong.mockResolvedValueOnce({ success: true, projectId: 'core:/m/Song.sasproject', projectName: 'Song', projectPath: '/m/Song.sasproject', warnings: ['Kick is silent.'] });
+    expect(await call('project:open')).toMatchObject({ success: true, kind: 'core', projectId: 'core:/m/Song.sasproject', outcome: 'imported', warnings: ['Kick is silent.'] });
+    expect(mockOpenWebSong).toHaveBeenCalledWith(file, expect.anything());
+    expect(win.webContents.send).toHaveBeenCalledWith('project:reset');
+    expect(emitted.map((e) => e.type)).toContain('project:created');
+    expect(mockToastWarning).toHaveBeenCalledWith('Opened as a new project', 'Kick is silent.', expect.any(Number));
     expect(switchToProjectById).not.toHaveBeenCalled();
-    expect(fs.readFileSync(file, 'utf8')).toBe('saved on the web');
+  });
+
+  it('project:open: a song file that cannot be read is refused in the reader\'s words', async () => {
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [path.join(scratch, 'Bad.sasplay')] } as never);
+    mockOpenWebSong.mockResolvedValueOnce({ success: false, errorCode: 'WEB_SONG_FILE', error: 'This file is not a song.' });
+    expect(await call('project:open')).toEqual({ success: false, errorCode: 'WEB_SONG_FILE', error: 'This file is not a song.', warnings: [] });
+    expect(win.webContents.send).not.toHaveBeenCalledWith('project:reset');
   });
 
   it('non-core folder refuses before any legacy document read', async () => {

@@ -35,7 +35,9 @@ import {
   beginProjectDocumentSave, configureProjectSaveProgressBroadcaster, type ProjectSaveProgressEvent,
 } from '../../main/services/project-save-progress';
 import { readSasplayMidi } from './browserSasplayMidi';
-import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
+import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, changedInAnotherTab } from './browserProjectSession';
+import { holdUnplacedRecording } from './browserUnplacedRecording';
+import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
@@ -52,6 +54,7 @@ import {
   deleteScene as persistDeleteScene,
   duplicateScene as persistDuplicateScene,
   projectStateKey,
+  activeSceneOf,
   loadProjectState as loadBrowserProjectState,
   performBrowserSaveProjectAs,
   saveProjectState as saveBrowserProjectState,
@@ -1176,7 +1179,7 @@ function createBrowserElectronAPI() {
   /** The scene cards' meters: only the playing scene has sound, and a frame is sent only when it changed. */
   const sceneMeters = { listeners: new Set<(push: { levels: Record<string, StereoDb> }) => void>(), wanted: 0, timer: 0, last: '' };
   const pushSceneMeter = (): void => {
-    const sceneId = loadBrowserProjectState(currentId()).activeSceneId;
+    const sceneId = activeSceneOf(currentId());
     if (!sceneId) return;
     const levels = { [sceneId]: audioEngine.getSceneLevel() };
     const frame = JSON.stringify(levels);
@@ -1189,10 +1192,10 @@ function createBrowserElectronAPI() {
     pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown,
   ): Promise<unknown> => {
     const sceneId = typeof args[0] === 'string' && args[0] ? args[0] : activeSceneId ?? '';
-    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
     if (method === 'getPanelBusLevels') {
-      return loadBrowserProjectState(currentId()).activeSceneId === sceneId ? audioEngine.getPanelBusLevels(pluginId) : null;
+      return activeSceneOf(currentId()) === sceneId ? audioEngine.getPanelBusLevels(pluginId) : null;
     }
+    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
     if (method === 'getPanelBusState') {
       const bus = toPanelBus(scene?.panelBuses?.[pluginId]);
       const engaged = scene?.panelBuses?.[pluginId] !== undefined || plugins.listSceneTracks(sceneId).some((t) => t.pluginId === pluginId);
@@ -1441,10 +1444,15 @@ function createBrowserElectronAPI() {
   const recorder = new BrowserRecorder({
     context: () => audioEngine.ensureContext(),
     save: keepAudio,
-    refusal: () => audioEngine.hasLoopMarkers()
-      ? 'Take the loop markers off the scene before you record: a take is placed by the whole scene.' : null,
+    refusal: () => {
+      if (changedInAnotherTab()) return 'This project changed in another tab. Load the latest version, then record.';
+      return audioEngine.hasLoopMarkers()
+        ? 'Take the loop markers off the scene before you record: a take is placed by the whole scene.' : null;
+    },
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
+  recorder.onEnded(holdUnplacedRecording);
+  tellWhenAnotherTabPlays(audioEngine);
   audioEngine.onLoopWrapped(({ loop, at }) => changes.deckBoundary({
     deckId: 'loop-a', bar: 1, beat: 1, loopCount: loop, boundaryHostTimeNs: at * 1e9,
   }));
@@ -2445,7 +2453,7 @@ function createBrowserElectronAPI() {
         if (pluginId && method) {
           activeSceneId =
             activeSceneId ||
-            loadBrowserProjectState(currentId()).activeSceneId ||
+            activeSceneOf(currentId()) ||
             activeSceneId;
           // Scene data saved as the page goes (the last words typed in a prompt) is noted at once: the lock may come too late.
           let noted: (() => void) | null = null;

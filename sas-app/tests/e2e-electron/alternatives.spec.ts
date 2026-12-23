@@ -65,4 +65,27 @@ test.describe('Alternatives in a disposable desktop profile', () => {
     expect((await playing(page)).order, 'the alternative keeps its turn').toBe(1);
     expect((await rows(page)).find(row => row.id === ids[1])?.muted, 'its Mute is lit').toBe(true);
   });
+
+  test('an alternative muted whole in its turn is silence without a dot until the next one by order', async ({ page }, info) => {
+    let file = 0;
+    const { sceneId, ids } = await compose(page, () => info.outputPath(`${file++}.wav`),
+      [['synth', 480, 0.03], ['synth', 480, 0.1], ['synth', 600, 0.1], ['synth', 480, 0.03]]);
+    await tool(page, 'track_alternatives', { action: 'group', units: [[ids[0]], [ids[1], ids[2]], [ids[3]]] });
+    await page.getByTestId('deck-play-button').first().click();
+    await openPanel(page, 'synths');
+    // The turn of the two layers has just begun: about eight seconds are left of it.
+    const order = async () => (await playing(page)).order;
+    await expect.poll(order, { intervals: [50], timeout: 20_000, message: 'the first alternative\'s turn' }).toBe(0);
+    await expect.poll(order, { intervals: [50], timeout: 12_000, message: 'the two layers\' turn' }).toBe(1);
+    for (const id of [ids[1], ids[2]]) await panel(page, SYNTH, sceneId, 'setTrackMute', id, true);
+
+    await page.waitForTimeout(1500); // the meter falls
+    for (const until = Date.now() + 3000; Date.now() < until; await page.waitForTimeout(50)) {
+      expect(await master(page), 'the rest of the turn is silence').toBeLessThan(-90);
+    }
+    expect(await dots(page), 'and no alternative shows a dot').toEqual([]);
+    await expect.poll(order, { intervals: [50], timeout: 8_000, message: 'then the next by order' }).toBe(2);
+    await expect.poll(() => master(page), { message: 'which is heard' }).toBeGreaterThan(-60);
+    await expect.poll(() => dots(page), { intervals: [50], timeout: 1_000, message: 'and has the dot' }).toEqual([ids[3]]);
+  });
 });

@@ -736,11 +736,10 @@ describe('unsupported methods are refused before any body runs', () => {
 
   it('plugin-hosting methods the core does not serve are refused; reads of unserved families too; as-is methods run', async () => {
     openCore();
-    // Plugin hosting is routed now (core-plugin-hosting.ts; S-639 B3/B4 the FXP and managed presets); a library writer
-    // (the user-pack import wizard) is a core gap (S-871 P3a: importSamples imports into the project, routed; #608: a
-    // stock folder pack's install runs as-is)
-    const load = errorOf(await invoke('sas-synth', 'openSampleImportWizard', ['drums']));
-    expect(load.details).toEqual(expect.objectContaining({ reason: 'UNSUPPORTED_IN_CORE_PROJECT', family: 'samples', deferred: 'core-gap' }));
+    // Plugin hosting is routed now (core-plugin-hosting.ts; so are the FXP and managed presets); importSamples
+    // imports into the project, a pack's install and the import wizard run as-is)
+    const load = errorOf(await invoke('sas-synth', 'markRecordingChunkBoundary', []));
+    expect(load.details).toEqual(expect.objectContaining({ reason: 'UNSUPPORTED_IN_CORE_PROJECT', family: 'recording' }));
     // S-578: a track's freeze is routed now (core-track-freeze.ts); J7/J8 routed the rest of the freeze-render family;
     // the recording family is still refused
     expect(errorOf(await invoke('sas-synth', 'startTrackRecording', [IDS.lead])).details?.family).toBe('recording');
@@ -754,7 +753,7 @@ describe('unsupported methods are refused before any body runs', () => {
     const hold = blocker();
     (mockHost.getValidRoles as MockFn).mockImplementationOnce(() => hold.promise);
     const first = invoke('sas-synth', 'getValidRoles', []);
-    expect(errorOf(await invoke('sas-synth', 'openSampleImportWizard', ['drums'])).code).toBe('NOT_IMPLEMENTED');
+    expect(errorOf(await invoke('sas-synth', 'startTrackRecording', [IDS.lead])).code).toBe('NOT_IMPLEMENTED');
     hold.release();
     await first;
   });

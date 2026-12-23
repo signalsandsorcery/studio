@@ -53,6 +53,10 @@ exports[`load + TrackRow props pin renders both tracks, hydrates prompts (scene-
   "isAuthenticated": true,
   "isGenerating": false,
   "levels": undefined,
+  "mySounds": {
+    "apply": "[fn]",
+    "capture": "[fn]",
+  },
   "onAuditionNote": "[fn]",
   "onBackToInstruments": "[fn]",
   "onCopy": "[fn]",
@@ -147,6 +151,10 @@ exports[`load + TrackRow props pin renders both tracks, hydrates prompts (scene-
   "isAuthenticated": true,
   "isGenerating": false,
   "levels": undefined,
+  "mySounds": {
+    "apply": "[fn]",
+    "capture": "[fn]",
+  },
   "onAuditionNote": "[fn]",
   "onBackToInstruments": "[fn]",
   "onCopy": "[fn]",

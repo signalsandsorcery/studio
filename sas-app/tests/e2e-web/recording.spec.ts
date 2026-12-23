@@ -200,3 +200,44 @@ test('the browser asks before a reload while a recording runs, and not before or
   expect(asks).toEqual({ before: false, during: true, after: false });
   await errors.assertClean();
 });
+
+test('a recording that ends after another tab changed the project is offered as a file @web', async ({ webContext, webLabUrl }) => {
+  const page = await webContext.newPage();
+  await simulateMicrophone(page);
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  await page.evaluate(async (plugin) => {
+    const { audioDevice, deck, pluginHost } = window.electronAPI;
+    await audioDevice.setInput('desk');
+    await deck.play();
+    await pluginHost.invoke(plugin, 'startTrackRecording', []);
+  }, RECORDER);
+  const other = await webContext.newPage();
+  await launchStudio(other, { url: webLabUrl, e2eTestMode: true });
+  await other.evaluate(() => window.electronAPI.pluginHost.invoke('@signalsandsorcery/synth-generator', 'createTrack', [{ name: 'New' }]));
+
+  const notice = page.getByTestId('other-tab-notice');
+  await expect(notice).toBeVisible();
+  const save = notice.getByRole('button', { name: 'Download the recording' });
+  await expect(save).toHaveCount(0);
+  await page.evaluate(async (plugin) => {
+    const { pluginHost } = window.electronAPI;
+    await pluginHost.invoke(plugin, 'stopTrackRecording', []);
+  }, RECORDER);
+  await expect(save).toBeVisible();
+  const again = await page.evaluate((plugin) => window.electronAPI.pluginHost.invoke(plugin, 'startTrackRecording', [])
+    .then(() => 'started', (error: Error) => error.message), RECORDER);
+  expect(again).toContain('Load the latest version, then record');
+
+  const given = await page.evaluate(async () => {
+    const link = new Promise<HTMLAnchorElement>((resolve) => {
+      HTMLAnchorElement.prototype.click = function () { resolve(this); };
+    });
+    const button = Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Download the recording')!;
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const { href, download } = await link;
+    return { download, bytes: (await (await fetch(href)).arrayBuffer()).byteLength };
+  });
+  expect(given.download).toBe('recording.wav');
+  // More than a tenth of a second of sound.
+  expect(given.bytes).toBeGreaterThan(9600);
+});

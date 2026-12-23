@@ -1856,13 +1856,20 @@ export function uniquePackagePath(folder: string, name: string): string {
   return path.join(folder, `${base} ${Date.now()}.${SASPROJECT_EXTENSION}`);
 }
 
+export interface NewCoreProjectOptions {
+  name?: string;
+  folder?: string;
+  /** Without "Scene 1": the caller brings the scenes (a song from the Web). */
+  empty?: boolean;
+}
+
 /** New core project (doc 12 §2.2 "New"): `project.new {path}` in the default folder, then the open's steps. */
-export async function newCoreProject(opts?: { name?: string; folder?: string }, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
+export async function newCoreProject(opts?: NewCoreProjectOptions, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
   const d = deps();
   return withRecordingGuard(d, () => newAdmitted(d, opts, hooks));
 }
 
-async function newAdmitted(d: CoreProjectSessionDeps, opts?: { name?: string; folder?: string }, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
+async function newAdmitted(d: CoreProjectSessionDeps, opts?: NewCoreProjectOptions, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
   stopBusyRetries();
   const name = opts?.name?.trim() || 'Untitled';
   const folder = opts?.folder ?? d.defaultProjectsFolder();
@@ -1870,13 +1877,13 @@ async function newAdmitted(d: CoreProjectSessionDeps, opts?: { name?: string; fo
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `New projects can't be made in a cloud-synced folder (${cloud}).` };
   // The folder is created by establish.
   return track(
-    establish(d, uniquePackagePath(folder, name), { create: true, name, ...(d.firstScene ? { scene: d.firstScene() } : {}) }, hooks).then(async (created) => {
+    establish(d, uniquePackagePath(folder, name), { create: true, name, ...(d.firstScene && !opts?.empty ? { scene: d.firstScene() } : {}) }, hooks).then(async (created) => {
       // Trial 1: the legacy New's default scene. It runs AFTER establish: adopt has already emitted the synthetic
       // projectLoaded, `project:switched` and the deck session, and the loading state is already cleared, so the
       // renderer may have read the project without its scene; the seed's own re-read (core-default-scene.ts `resync`)
       // brings it the scene.
       // Only this call's caller (the New IPC / tool) waits for the seed before it gets the result.
-      if (created.success && d.seedNewProject) {
+      if (created.success && d.seedNewProject && !opts?.empty) {
         try {
           await d.seedNewProject();
         } catch (err) {

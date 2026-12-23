@@ -69,6 +69,11 @@ const CORE_NO_DOCUMENT_IPC_CHANNELS: readonly string[] = [
   'pack:start-download', // #608: a stock folder pack's install (files under the app's sample-packs root)
   'pack:cancel-download',
   'sample-pack:cancel-download',
+  // A user's own drum and instrument packs: files under the app's data folder, no database row and no project
+  'user-samples:commit',
+  'user-samples:restore',
+  'user-samples:remove-pack',
+  'user-samples:disable-factory-pack',
   'audio:exportScene',
 ];
 
@@ -229,15 +234,10 @@ export function projectKindKey(): string {
 
 /**
  * S-577 AMEND (D-452, D-488: the v1 music database and its sample library stay as they are until the migration): the
- * renderer's sample-library writes (the import wizard's commit, a user pack's removal/restore, the factory-pack switch,
- * the library import and sync, the pack downloads, the time stretch). On a core project they are refused, as every
+ * renderer's sample-library writes (the library import and sync, the pack downloads). On a core project they are refused, as every
  * unlisted gated channel is, but in the words the agent tools and panels use (reads of the library stay allowed).
  */
 export const CORE_LIBRARY_WRITE_CHANNELS: ReadonlySet<string> = new Set([
-  'user-samples:commit',
-  'user-samples:remove-pack',
-  'user-samples:restore',
-  'user-samples:disable-factory-pack',
   'sample-library:import-directory',
   'sample-library:sync',
   // #608: pack:start-download left this list: the folder packs write no library (the service refuses a library pack)
@@ -292,7 +292,7 @@ export function coreIpcRefusal(channel: string): CoreIpcRefusal | null {
   if (storeRecordingLab() && STORE_RECORDING_IPC_CHANNELS.includes(channel)) return null;
   if (PREVIEW_RECORDING_IPC_CHANNELS.has(channel)) return refusalOf('unsupported_in_core_project', recordingRefusalMessage(channel));
   // S-903 AMEND 2: the sample-library writers refuse with or without a project (no project open = the welcome
-  // screen, where the legacy bodies would write the v1 user-samples library)
+  // screen, where the legacy bodies would write the retired database)
   if (CORE_LIBRARY_WRITE_CHANNELS.has(channel)) {
     const w = IMPORT_ON_HOLD.charAt(0).toUpperCase() + IMPORT_ON_HOLD.slice(1);
     return refusalOf('library_import_not_on_new_engine', w);
@@ -407,6 +407,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'credentialGetStatus',
   'credentialSetProfile',
   'deletePluginPreset',
+  'renamePluginPreset',
   'deleteSecret',
   'downloadFile',
   'generateWithLLM',

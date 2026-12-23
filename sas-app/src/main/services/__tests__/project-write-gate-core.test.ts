@@ -68,7 +68,7 @@ describe('the IPC write gate on core projects', () => {
 
   it('S-497: refuses a panel\'s unsupported host method (writes and reads); routed and as-is methods pass', async () => {
     setCurrentCoreProject(coreState());
-    await expect(gateHostMethod('sas-synth', 'openSampleImportWizard')).rejects.toMatchObject({ name: 'PluginError', code: 'NOT_IMPLEMENTED' });
+    await expect(gateHostMethod('sas-synth', 'startTrackRecording')).rejects.toMatchObject({ name: 'PluginError', code: 'NOT_IMPLEMENTED' });
     // #608: a stock folder pack's install runs on a core project (the service itself refuses a library pack)
     await expect(gateHostMethod('sas-synth', 'startSamplePackDownload')).resolves.toBe(false);
     // S-871 P3a: importSamples is routed (the import into the project)

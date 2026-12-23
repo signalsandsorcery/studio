@@ -131,7 +131,7 @@ describe('a panel call Web has not built', () => {
 
   it('is not offered to a panel that shows a button for it', () => {
     const host = new RendererPluginHost(PLUGIN) as unknown as Record<string, unknown>;
-    expect(['openSampleImportWizard', 'startSamplePackDownload'].filter((name) => host[name] !== undefined)).toEqual([]);
+    expect(['openSampleImportWizard', 'startSamplePackDownload', 'renamePluginPreset'].filter((name) => host[name] !== undefined)).toEqual([]);
     expect(typeof host.listImportableTracks).toBe('function');
   });
 

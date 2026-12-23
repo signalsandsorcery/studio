@@ -214,6 +214,7 @@ export class BrowserAudioEngine {
 
   constructor(createAudioContext?: () => AudioContext | null) {
     this.createAudioContext = createAudioContext;
+    this.samplers.onSoundsLoaded = () => this.refreshTransport();
   }
   private analyserL: AnalyserNode | null = null;
   private analyserR: AnalyserNode | null = null;

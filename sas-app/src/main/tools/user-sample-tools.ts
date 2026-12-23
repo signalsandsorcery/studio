@@ -464,9 +464,9 @@ export const user_sample_remove: ToolDefinition = {
     command: 'user-samples remove',
     examples: ['sas run user_sample_remove -p packId=user-drums-my-pack'],
   },
-  description: `Delete an imported user sample pack from disk (whole-pack granularity). IRREVERSIBLE — the pack folder is removed; tracks whose current sound came from it fall silent. Run user_sample_usage FIRST to see what will be affected.
+  description: `Delete an imported user sample pack from disk (whole-pack granularity). IRREVERSIBLE — the pack folder is removed. Projects keep their own copy of every sound they use, so no track falls silent; the pack's sounds can no longer be picked.
 
-WHEN TO USE: The user asks to delete one of their imported packs, AFTER user_sample_usage confirmed the blast radius.
+WHEN TO USE: The user asks to delete one of their imported packs, after they confirmed it.
 WHEN NOT TO USE: To silence the stock/factory content, use user_sample_disable_factory. To remove a single sample, v1 only supports whole packs.
 INPUTS: packId (required — from user_sample_list).
 OUTPUTS: success → { changes: { packId, removed: true } } and a pack:removed event. Unknown packId → failure listing the fix.`,

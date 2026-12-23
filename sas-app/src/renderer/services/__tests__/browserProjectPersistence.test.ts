@@ -1,6 +1,7 @@
 import { STORAGE_FULL } from '../browserStoredRecords';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
+  activeSceneOf,
   createSceneInBrowser,
   deleteScene,
   duplicateScene,
@@ -400,5 +401,22 @@ describe('browserProjectPersistence + Save As fixes', () => {
         delete (globalThis as Record<string, unknown>).localStorage;
       }
     }
+  });
+});
+
+describe('activeSceneOf', () => {
+  it('follows every change of the stored project and does not parse it again without one', () => {
+    const storage = new MemoryStorage();
+    seedScenes('song', ['verse', 'chorus'], storage);
+    seedScenes('other', ['intro'], storage);
+    expect(activeSceneOf('song', storage)).toBe('verse');
+    const parse = jest.spyOn(JSON, 'parse');
+    expect(activeSceneOf('song', storage)).toBe('verse');
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
+    expect(activeSceneOf('other', storage)).toBe('intro');
+    saveProjectState({ ...loadProjectState('song', storage), activeSceneId: 'chorus' }, storage);
+    expect(activeSceneOf('song', storage)).toBe('chorus');
+    expect(activeSceneOf('nothing', storage)).toBeNull();
   });
 });

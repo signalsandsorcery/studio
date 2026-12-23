@@ -35,13 +35,13 @@ interface Session {
   takes: BrowserTakes;
   rate: number;
   saving: Promise<unknown>;
-  last: RecordingChunkFinalizedEvent | null;
+  kept: RecordingChunkFinalizedEvent[];
   frames: number;
   failure: unknown;
 }
 
 /** The browser asks before it closes or reloads the page: what is being recorded is nowhere else yet. */
-const askBeforeLeaving = (event: BeforeUnloadEvent): void => {
+export const askBeforeLeaving = (event: BeforeUnloadEvent): void => {
   event.preventDefault();
   event.returnValue = '';
 };
@@ -69,6 +69,7 @@ export class BrowserRecorder {
   private lastAsked = 0;
   private lease: ReturnType<typeof setInterval> | null = null;
   private readonly changed = new Set<(deviceId: string) => void>();
+  private readonly ended = new Set<(takes: readonly RecordingChunkFinalizedEvent[]) => void>();
   private readonly finished = new Set<(pluginId: string, event: RecordingChunkFinalizedEvent) => void>();
 
   constructor(private readonly host: RecorderHost, private readonly workletUrl: string) {
@@ -79,6 +80,12 @@ export class BrowserRecorder {
   onTakeFinished(listener: (pluginId: string, event: RecordingChunkFinalizedEvent) => void): () => void {
     this.finished.add(listener);
     return () => { this.finished.delete(listener); };
+  }
+
+  /** A recording was stopped: all its takes, in order. */
+  onEnded(listener: (takes: readonly RecordingChunkFinalizedEvent[]) => void): () => void {
+    this.ended.add(listener);
+    return () => { this.ended.delete(listener); };
   }
 
   onInputChanged = (listener: (deviceId: string) => void): (() => void) => {
@@ -164,7 +171,7 @@ export class BrowserRecorder {
       const { tap } = await this.open(chosen);
       const rate = tap.context.sampleRate;
       const session: Session = {
-        pluginId, rate, saving: Promise.resolve(), last: null, frames: 0, failure: null,
+        pluginId, rate, saving: Promise.resolve(), kept: [], frames: 0, failure: null,
         takes: new BrowserTakes(rate, (take) => this.keep(session, take)),
       };
       this.session = session;
@@ -191,9 +198,11 @@ export class BrowserRecorder {
     await session.saving;
     // A new recording may have started while the last take was saved.
     if (!this.session) window.removeEventListener('beforeunload', askBeforeLeaving);
+    for (const listener of [...this.ended]) listener(session.kept);
     if (session.failure) throw session.failure;
-    if (!session.last) throw denied('The microphone gave no sound.');
-    return { finalChunkPath: session.last.filePath, durationMs: Math.round((session.frames / session.rate) * 1000) };
+    const last = session.kept.at(-1);
+    if (!last) throw denied('The microphone gave no sound.');
+    return { finalChunkPath: last.filePath, durationMs: Math.round((session.frames / session.rate) * 1000) };
   }
 
   /** The microphone's last block, then a new tap for whoever still looks at the level. */
@@ -221,7 +230,7 @@ export class BrowserRecorder {
         sampleRate: session.rate, channels: 1, recorderSampleStart: take.start, recorderSampleEnd: take.end,
         boundaryHostTimeNs: take.boundaryNs ?? -1,
       };
-      session.last = event;
+      session.kept.push(event);
       for (const listener of [...this.finished]) listener(session.pluginId, event);
     }).catch((error: unknown) => { session.failure ??= error; });
   }

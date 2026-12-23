@@ -20,6 +20,7 @@ import { CrossfadeTrackRow } from '../components/CrossfadeTrackRow';
 import { FadeTrackRow } from '../components/FadeTrackRow';
 import { GroupFadeTrackRow } from '../components/GroupFadeTrackRow';
 import { ImportTrackModal } from '../components/ImportTrackModal';
+import { mySoundsPort } from '../components/MySounds';
 import { TransitionDesigner } from '../components/TransitionDesigner';
 import { SorceryProgressBar } from '../components/SorceryProgressBar';
 import { PanelMasterStrip } from '../components/PanelMasterStrip';
@@ -213,6 +214,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
     setImportOpen,
     handleSoundImportPickFor,
     handleRestoreSound,
+    applySavedSound,
     handlePortTrack,
     handleImportedTrack,
     transition,
@@ -379,6 +381,12 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
         },
         onToggleFavorite: (i: number) => soundHistory.toggleFavorite(id, i),
         ...importSoundProps,
+        mySounds: mySoundsPort(
+          host,
+          track.handle.dbId,
+          (snap) => (snap.kind === adapter.sound.acceptedSnapshotKind ? adapter.sound.descriptorFromSnapshot(snap) : null),
+          (descriptor, label) => applySavedSound(id, descriptor, label),
+        ),
         editNotes: track.editNotes,
         onNotesChange: (notes) => handlers.notesChange(id, notes),
         editBars: track.editBars,
@@ -410,6 +418,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
       handleSoundImportPickFor,
       soundHistory,
       handleRestoreSound,
+      applySavedSound,
       onAuditionNote,
       altTracksEnabled,
       resolvedAltGroups,
