@@ -121,7 +121,6 @@ test.describe('A playing scene in a disposable desktop profile', () => {
     expect(moving.right, 'and right').toBeGreaterThan(3);
 
     const undone = await undo(page);
-    console.log('UNDO', JSON.stringify(undone));
     expect(undone.ok).toBe(true);
     const after = await swing();
     expect(after.loudest, 'the tone is still heard').toBeGreaterThan(-40);
@@ -155,9 +154,14 @@ test.describe('A playing scene in a disposable desktop profile', () => {
 
   test('the Arranger plays the arranged track: its playhead moves, the master hears it, and Stop is silence', async ({ page }, info) => {
     const { sceneId, ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    // Short notes: the engine tells the track meters only when a level changes, and one long tone never does.
+    await panel(page, SYNTH, sceneId, 'writeMidiClip', ids[0], { notes: Array.from({ length: 16 }, (_, startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.5, velocity: 100 })) });
     const { id: projectId, scenes } = await project(page);
     // The new project's own blank scene would come first in the arrangement, eight seconds of silence.
-    for (const { id } of scenes) if (id !== sceneId) await tool(page, 'scene_delete', { sceneId: id });
+    for (const { id } of scenes) if (id !== sceneId) {
+      expect(await page.evaluate(blank => (window as unknown as { electronAPI: { projectBinding: { deleteScene(id: string): Promise<{ success: boolean }> } } })
+        .electronAPI.projectBinding.deleteScene(blank), id)).toMatchObject({ success: true });
+    }
     await page.getByRole('button', { name: 'Show arranger' }).click();
     await page.getByTestId('arrangement-start').click();
     await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
