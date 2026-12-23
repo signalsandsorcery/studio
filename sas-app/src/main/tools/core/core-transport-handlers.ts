@@ -908,11 +908,11 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             }
           }
           // J10: editable stems, the legacy export's: each BUSSED layer alone, before its bus (fader and pan, no bus FX;
-          // the core's `preBus`). An unbussed layer's stem already is one, so it gets none.
+          // the core's `preBus`). An unbussed layer's stem already is one, so it gets none beside that stem.
           if (doing.includes('editableStems')) {
-            for (const tr of s.data.tracks.filter((x) => x.busKey !== null)) {
+            for (const tr of s.data.tracks.filter((x) => x.busKey !== null || !doing.includes('stems'))) {
               const label = labels.trackLabel(tr.trackKey);
-              outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], preBus: true, kind: 'editable', label });
+              outputs.push({ path: names.fileOf(`${label} (editable)`), trackKeys: [tr.trackKey], ...(tr.busKey !== null ? { preBus: true as const } : {}), kind: 'editable', label });
             }
           }
           const masterPath = masterSpec
@@ -1028,7 +1028,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }));
           if (done.data.status !== 'done') reportProgress(100, `Kept ${files.length} file(s)`);
           const warnings = [
-            ...(notDone.length > 0 ? [`Not written on the Rust core yet: ${notDone.join(', ')}.`] : []),
+            ...(notDone.length > 0 ? [`Not written, this export cannot make it yet: ${notDone.join(', ')}.`] : []),
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
             ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),

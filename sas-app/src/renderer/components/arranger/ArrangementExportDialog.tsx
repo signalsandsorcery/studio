@@ -3,7 +3,7 @@
  *
  *   form     Mix · Master (Streaming / Loud / Custom target + ceiling, bit
  *            depth, delivery rate) · panel stems · editable pre-bus stems ·
- *            Ableton hand-off · destination folder
+ *            destination folder
  *   running  the job's progress + Cancel
  *   done     the loudness report (in / out LUFS-I, LRA, true peak, PLR, gain
  *            reduction), warnings in plain words, the stems null test, the
@@ -245,17 +245,6 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                 <input type="checkbox" data-testid="export-editable" checked={form.editableStems} onChange={(e): void => set('editableStems', e.target.checked)} />
                 Editable stems (pre-bus)
               </label>
-              <label className={check} title="Full-length stems at 0 dB with a locator per section, for the S&S Live extension">
-                <input type="checkbox" data-testid="export-ableton" checked={form.ableton} onChange={(e): void => set('ableton', e.target.checked)} />
-                Ableton hand-off
-              </label>
-              <label
-                className={check}
-                title="export.json's score (tempo, bars, sections, where every layer plays) also lists the notes each layer plays — for visual and analysis tools"
-              >
-                <input type="checkbox" data-testid="export-score-notes" checked={form.scoreNotes} onChange={(e): void => set('scoreNotes', e.target.checked)} />
-                Include played notes (MIDI)
-              </label>
             </div>
             )}
 
@@ -306,7 +295,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               </div>
             )}
 
-            {!mixDownload && (form.stems || form.editableStems || form.ableton) && (
+            {!mixDownload && (form.stems || form.editableStems) && (
               <label className="block text-[11px] text-sas-muted mb-3">
                 Stem format
                 <select className={`${input} w-full`} data-testid="export-stem-bitdepth" value={form.stemBitDepth} onChange={(e): void => pick('stemBitDepth', Number(e.target.value))}>
@@ -484,7 +473,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal: ((pa
         <ul className="mb-2 space-y-1" data-testid="export-warnings">
           {warnings.map((w) => (
             <li key={`${w.code}|${w.text}`} className="text-[11px] text-yellow-300">
-              <span className="font-medium">{w.code.replace(/_/g, ' ').toLowerCase()}:</span> {w.text}
+              {w.code && <span className="font-medium">{w.code.replace(/_/g, ' ').toLowerCase()}: </span>}{w.text}
             </li>
           ))}
         </ul>

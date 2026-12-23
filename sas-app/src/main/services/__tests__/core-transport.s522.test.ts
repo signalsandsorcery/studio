@@ -488,7 +488,7 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect(ch.master).toMatchObject({ preset: 'Loud', resampled: { fromRate: expect.any(Number), toRate: 44100 } });
   });
 
-  it('editable stems: each bussed layer alone, before its bus (preBus)', async () => {
+  it('editable stems: each layer alone, before its bus when it has one (preBus)', async () => {
     const r = await H.arrangement_export({ path: dir, name: 'Ed', outputs: ['mix', 'editableStems'] });
     const j = await job((r.changes as { jobId?: string }).jobId);
     expect(j.status).toBe('completed');
@@ -503,7 +503,10 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     }
     expect(mastered).toEqual([]);
     const ch = (j.result as { changes: Record<string, unknown> }).changes;
-    expect((ch.files as Array<{ kind: string }>).filter((f) => f.kind === 'editable').length).toBe(editable.length);
+    // Without the stems, a layer that has no bus gets its file here too: none is left out.
+    const layers = outputs.filter((o) => o.trackKeys?.length === 1 && /\(editable\)\.wav$/.test(o.path));
+    expect(layers.length).toBeGreaterThan(editable.length);
+    expect((ch.files as Array<{ kind: string }>).filter((f) => f.kind === 'editable').length).toBe(layers.length);
   });
 
   it('a treatment the engine does not play yet: the export goes on and names it with its layer, section and bar', async () => {
