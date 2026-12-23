@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolatedWithPlugins } from './isolated-profile';
+import { arrangeSong } from './arranged';
 import { compose, heard, PARTS, play, reopen, tool } from './tones';
 
 /**
@@ -91,5 +92,28 @@ test.describe('Effect tools in a disposable desktop profile', () => {
     expect(await level(), 'and back on').toBeLessThan(-90);
     await bus('remove', { fx: name });
     expect(await level(), 'and removed').toBeCloseTo(plain, 0);
+  });
+
+  test('an effect changed under the running song of the open arranger is heard', async ({ page }, info) => {
+    await arrangeSong(page, name => info.outputPath(name), ['A'], 'tool');
+    const { pluginId } = await installed(page);
+    const loudest = () => page.evaluate(async () => {
+      const { masterMonitor } = (window as unknown as { electronAPI: { masterMonitor: { getLevels(): Promise<{ leftDb: number }> } } }).electronAPI;
+      await new Promise(next => setTimeout(next, 2500));
+      let level = -120;
+      for (const end = performance.now() + 2500; performance.now() < end; await new Promise(next => setTimeout(next, 20))) level = Math.max(level, (await masterMonitor.getLevels()).leftDb);
+      return level;
+    });
+    await page.getByTestId('arrangement-play').click();
+    await tool(page, 'arrangement_loop_instance', { index: 0 });
+    const plain = await loudest();
+    expect(plain, 'the song is heard').toBeGreaterThan(-40);
+    const place = { track: 'A' };
+    const pluginIndex = Number((await tool(page, 'fx_add_plugin', { ...place, pluginId })).pluginIndex);
+    expect(await loudest(), 'heard through the effect').toBeGreaterThan(plain - 6);
+    for (const paramIndex of [0, 1]) await tool(page, 'fx_set_param', { ...place, pluginIndex, paramIndex, value: 0 });
+    expect(await loudest(), 'both its levels down').toBeLessThan(-90);
+    await tool(page, 'fx_remove_plugin', { ...place, pluginIndex });
+    expect(await loudest(), 'removed').toBeCloseTo(plain, 0);
   });
 });

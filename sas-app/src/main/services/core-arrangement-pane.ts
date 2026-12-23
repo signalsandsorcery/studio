@@ -33,6 +33,7 @@ import { activeCoreDocument } from './core-document-runtime';
 import { findCoreTrack } from './core-document';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, coreSceneCatalog, readCoreArrangement } from './core-arrangement-doc';
 import { coreArrangementState, coreStemCounts, cueCoreArrangement, layersNeedingStems, type CoreArrangementState } from './core-arrangement-transport';
+import { refreshArrangedLayers, stopRefreshingLayers } from './core-arrangement-refresh';
 import { openCoreArrangementStore } from './core-arrangement-store';
 
 type Reply<T> = ArrangementIpcReply<T>;
@@ -103,10 +104,12 @@ export function _resetCorePaneForTests(): void {
   broadcaster = defaultBroadcast;
   stopListening?.();
   stopListening = null;
+  stopRefreshingLayers();
 }
 
 /** A core project closed or another opened: the pane's session state is that project's. */
 export function noteCorePaneSessionChanged(): void {
+  stopRefreshingLayers();
   arrangingProject = null;
   redoDepth.clear();
   sessionGen += 1;
@@ -161,10 +164,18 @@ let stopListening: (() => void) | null = null;
 export async function listenForCoreArrangementEdits(): Promise<void> {
   if (stopListening) return;
   const { DomainEventBus } = await import('./domain-event-bus');
-  stopListening = DomainEventBus.getInstance().subscribe('arrangement:edited', (): void => {
+  const bus = DomainEventBus.getInstance();
+  const offEdits = bus.subscribe('arrangement:edited', (): void => {
     if (!activeCoreDocument()) return;
     void pushDocChanged('agent').catch(() => undefined);
   });
+  const offChanges = bus.subscribe('core:document-changed', (event): void => {
+    refreshArrangedLayers(String((event.payload as { projectId?: unknown }).projectId), { arranging: () => arrangingProject, changed: pushCoreStemsChanged });
+  });
+  stopListening = (): void => {
+    offEdits();
+    offChanges();
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -388,6 +399,7 @@ export async function stopComposing(): Promise<void> {
 export function setArranging(projectId: string | null): void {
   if (arrangingProject === projectId) return;
   arrangingProject = projectId;
+  if (projectId === null) stopRefreshingLayers();
   broadcaster('arrangement:mode-changed', { projectId, arrangeMode: projectId !== null });
 }
 
