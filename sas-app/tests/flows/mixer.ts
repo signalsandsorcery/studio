@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { SYNTH, openPanel } from './studio-page';
+import { SYNTH, openPanel, standsStill } from './studio-page';
 
 /** How one host makes the sound and listens to it. */
 export interface MixerHost {
@@ -31,12 +31,7 @@ export async function heard(page: Page, host: Pick<MixerHost, 'master'>): Promis
 /** Pull a slider with the hand to a fraction of its travel. */
 async function pull(page: Page, slider: Locator, to: number): Promise<void> {
   await slider.scrollIntoViewIfNeeded();
-  let last = '';
-  await expect.poll(async () => {
-    const was = last;
-    last = JSON.stringify(await slider.boundingBox());
-    return last === was;
-  }, { message: 'the slider stands still', intervals: [300] }).toBe(true);
+  await standsStill(slider);
   const box = await slider.boundingBox();
   if (!box) throw new Error('The slider is not on the page');
   const [value, min, max] = [await slider.inputValue(), await slider.getAttribute('min'), await slider.getAttribute('max')].map(v => Number(v ?? 0));

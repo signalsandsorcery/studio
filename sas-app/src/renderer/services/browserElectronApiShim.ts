@@ -1,5 +1,6 @@
 import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models';
 import { isPageUndoStep } from '../../shared/utils/page-undo-step';
+import { afterTrackMix, beforeTrackMix, putTrackMix, sameTrackMix, type TrackMixStep } from './browserTrackMixUndo';
 import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
 import { browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
@@ -993,6 +994,7 @@ function createBrowserElectronAPI() {
     | { tracks: TrackStep[] }
     | { alternatives: AltGroupStep }
     | { sound: SoundStep }
+    | { mix: TrackMixStep }
     | { projectData: ProjectDataStep }
   );
   const MAX_BROWSER_UNDO = 50;
@@ -1060,6 +1062,23 @@ function createBrowserElectronAPI() {
     } else recordBrowserUndo(label, after.projectId, before, after);
     const entry = undoStack.at(-1);
     drag = dragKey !== undefined && entry ? { key: dragKey, at: Date.now(), entry } : null;
+  };
+  /** The same rules for a track's own fader, pan, mute and solo: a press is one step, quick changes without one join. */
+  const recordTrackMix = (label: string, mix: TrackMixStep, step?: unknown): void => {
+    const named = isPageUndoStep(step) ? step : undefined;
+    const last = undoStack.at(-1);
+    const quick = drag !== null && drag.entry === last && Date.now() - drag.at < FADER_DRAG_MS;
+    const joins = named ? last?.step === named : typeof mix.after === 'number' && quick;
+    if (last && 'mix' in last && last.projectId === currentId() && joins && sameTrackMix(last.mix, mix)) {
+      last.mix.after = mix.after;
+      if (last.mix.before === last.mix.after) undoStack.pop();
+      redoStack.length = 0;
+      emitUndoChanged();
+    } else if (mix.before !== mix.after) {
+      pushUndo({ label, projectId: currentId(), mix, ...(named ? { step: named } : {}) });
+    }
+    const entry = undoStack.at(-1);
+    drag = !named && entry && 'mix' in entry ? { key: '', at: Date.now(), entry } : null;
   };
   const setSceneLevel = async (sceneId: string, levelDb: number, step?: unknown) => {
     if (typeof levelDb !== 'number' || !Number.isFinite(levelDb)) return { success: false, error: 'invalid level' };
@@ -1229,6 +1248,11 @@ function createBrowserElectronAPI() {
         if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
         plugins.setAltMemberships(sceneId, direction === 'undo' ? before : after);
         notifyTracks(pluginId, sceneId);
+      } else if ('mix' in entry) {
+        if (!putTrackMix(plugins, entry.mix, direction === 'undo' ? 'before' : 'after')) throw new Error('Missing track');
+        notifyTracks(entry.mix.pluginId, entry.mix.sceneId);
+        audioEngine.syncTracks(plugins.listAllTracks());
+        tellTrackState(entry.mix.trackId);
       } else if ('projectData' in entry) {
         const { pluginId, key, before, after } = entry.projectData;
         plugins.setProjectData(pluginId, key, direction === 'undo' ? before : after);
@@ -2142,6 +2166,7 @@ function createBrowserElectronAPI() {
           const renaming = renameLabel && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
+          const mixing = beforeTrackMix(plugins, method, args?.[0]);
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
@@ -2157,6 +2182,8 @@ function createBrowserElectronAPI() {
             }
           }
           if (handled.handled && sounding) trackSound.recordChange(sounding);
+          const mixed = handled.handled && mixing ? afterTrackMix(plugins, method, mixing) : null;
+          if (mixed) recordTrackMix(mixed.label, mixed.step, undoStep);
           if (handled.handled && renameLabel && renaming) {
             recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
           }

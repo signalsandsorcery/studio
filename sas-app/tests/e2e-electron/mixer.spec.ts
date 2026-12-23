@@ -92,7 +92,7 @@ test.describe('The mixer in a disposable desktop profile', () => {
     });
   });
 
-  test('a track slider sounds as loud as its label says: 0.75 is 0 dB and 1.0 is +6 dB', async ({ page }, info) => {
+  test('a track slider sounds as loud as its label says: 0.75 is 0 dB, 1.0 is +6 dB, and the bottom is silence', async ({ page }, info) => {
     const { sceneId, ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     await tool(page, 'dsl_play', {});
     await expect.poll(() => master(page), { timeout: 15_000 }).toBeGreaterThan(-40);
@@ -107,5 +107,8 @@ test.describe('The mixer in a disposable desktop profile', () => {
     for (const [slider, db] of [[1, 6], [0.5, -8.46], [0.2, -27.56]] as const) {
       expect(Math.abs(measured[slider]! - db), `slider ${slider}: ${measured[slider]} dB, the label says ${db} dB`).toBeLessThan(0.5);
     }
+    const bottom = await at(0);
+    console.log('MEASURED bottom', bottom);
+    expect(bottom, 'the bottom of the slider').toBeLessThan(-80);
   });
 });
