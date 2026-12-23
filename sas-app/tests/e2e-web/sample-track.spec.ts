@@ -101,7 +101,7 @@ test('sample-track: without the loop engine the page says why no loop was added 
   await page.route('**/loop-web/loop_web.wasm*', route => route.fulfill({ contentType: 'text/html', body: '<title>Studio</title>' }));
   await openNewProject(page, 'No loop engine');
   await webDialog(page).answerDialog([{ name: 'pulse_90bpm.wav', bytes: pulseLoop(90, 1, 440) }], () => page.getByTestId('import-sample-button').click());
-  await expect(page.getByText(/part of Studio that fits loops could not be loaded/).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/part of Studio that reads and fits loops could not be loaded/).first()).toBeVisible({ timeout: 30_000 });
   expect(await sampleTracks(page)).toHaveLength(0);
 });
 
