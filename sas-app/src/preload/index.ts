@@ -508,6 +508,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     redo: () => ipcRenderer.invoke('undo:redo'),
     canUndo: () => ipcRenderer.invoke('undo:canUndo'),
     canRedo: () => ipcRenderer.invoke('undo:canRedo'),
+    olderStepsGone: () => ipcRenderer.invoke('undo:olderStepsGone'),
   },
 
   // Connection management
@@ -3338,6 +3339,8 @@ export interface ElectronAPI {
     redo: () => Promise<UndoResult>;
     canUndo: () => Promise<boolean>;
     canRedo: () => Promise<boolean>;
+    /** Why Undo has no step left although there were more; null otherwise. */
+    olderStepsGone?: () => Promise<string | null>;
   };
 
   // Document dirty-state (unsaved-changes indicator + Save-changes prompt).

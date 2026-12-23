@@ -1241,6 +1241,31 @@ describe('AudioEngineManager', () => {
       expect(manager['recoveryHandler']).toBe(handler);
     });
 
+    it('an engine that starts well and ends at once is started three times, not for ever; one that ran a minute counts anew', async () => {
+      const manager = await startRunningManager(async () => undefined);
+      let now = performance.now();
+      const clock = jest.spyOn(performance, 'now').mockImplementation(() => now);
+      jest.useFakeTimers({ doNotFake: ['performance'] });
+      try {
+        const end = async (afterMs: number): Promise<void> => {
+          now += afterMs;
+          mockProcess!.emit('exit', null, 'SIGSEGV');
+          await jest.advanceTimersByTimeAsync(3000);
+        };
+        const starts = childProcess.spawn as unknown as jest.Mock;
+        const from = starts.mock.calls.length;
+        for (let i = 0; i < 5; i++) await end(1_000);
+        expect(starts.mock.calls.length - from).toBe(3);
+        expect(manager['lastStatus'].error).toContain('gave up after 3 restarts');
+      } finally { clock.mockRestore(); jest.useRealTimers(); }
+
+      const steady = await startRunningManager(async () => undefined);
+      steady['restartAttempts'] = 3;
+      steady['runningSince'] = performance.now() - 61_000;
+      expect(steady['mayStartAgain']()).toBe(true);
+      expect(steady['restartAttempts']).toBe(0);
+    });
+
     it('invokes the recovery handler after an auto-restart following a crash', async () => {
       const recovery = jest.fn(async (): Promise<void> => {});
       const manager = await startRunningManager(recovery);

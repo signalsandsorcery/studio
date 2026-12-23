@@ -171,6 +171,8 @@ const CORE_REAP_GRACE_MS = 2000;
 
 /** S-481: transient handshake reads are tried this many times before the start counts as failed. */
 const HANDSHAKE_ATTEMPTS = 2;
+/** An engine that ran this long was no failed start: the next end is counted from none. */
+const STEADY_ENGINE_MS = 60_000;
 /** S-481: the delay before retry n of a transiently failed start (bounded by maxRestartAttempts). */
 const TRANSIENT_RETRY_BASE_MS = 2000;
 
@@ -289,6 +291,8 @@ export class AudioEngineManager {
   private startupPromise: Promise<AudioEngineStatus> | null = null; // Singleton lock for startup
   private restartAttempts: number = 0;
   private maxRestartAttempts: number = 3;
+  /** When the engine that runs now was ready (a clock that only goes forward); null once its end was counted. */
+  private runningSince: number | null = null;
   private healthCheckInterval: NodeJS.Timeout | null = null;
   private lastStatus: AudioEngineStatus = { status: 'stopped' };
   private startupAborted = false;
@@ -572,6 +576,21 @@ export class AudioEngineManager {
    * two timers on one budget); the returned promise settles on that restart's final outcome (its own retries
    * included), so a caller can await it. stop() cancels it.
    */
+  /**
+   * Whether the engine may be started again by itself. The count begins anew only after an engine that ran for a while:
+   * one that starts well and ends at once each time (a song that ends it) would else be started for ever.
+   */
+  private mayStartAgain(): boolean {
+    if (this.runningSince !== null && performance.now() - this.runningSince >= STEADY_ENGINE_MS) this.restartAttempts = 0;
+    this.runningSince = null;
+    return this.restartAttempts < this.maxRestartAttempts;
+  }
+
+  /** It is not started again: without a word every button would just do nothing. */
+  private sayGaveUp(): void {
+    void import('./engine-gone').then((gone) => gone.tellEngineGaveUp()).catch((err: unknown) => console.warn('[AudioEngineManager] gave up:', err));
+  }
+
   private scheduleRestart(delayMs: number): Promise<AudioEngineStatus> {
     if (this.startupAborted) return Promise.resolve({ status: 'stopped', error: 'Application startup was aborted' });
     if (this.pendingRestart) return this.pendingRestart.promise;
@@ -926,7 +945,7 @@ export class AudioEngineManager {
         // intentionalStop means stop() was called — don't restart (it handles its own restart if needed)
         const wasKilledBySignal = code === null && signal !== null;
         const crashedWithErrorCode = code !== null && code !== 0;
-        if (!this.intentionalStop && (wasKilledBySignal || crashedWithErrorCode) && this.restartAttempts < this.maxRestartAttempts) {
+        if (!this.intentionalStop && (wasKilledBySignal || crashedWithErrorCode) && this.mayStartAgain()) {
           // [Stage 0] Attribute the crash to a plugin when the engine's crash
           // log names an in-flight plugin operation (PluginCrashBreadcrumb).
           // Bounded sync read of a small per-PID file on this rare path.
@@ -950,6 +969,7 @@ export class AudioEngineManager {
           const error = `${this.describeCoreExit(profile, exitKind, code, signal, exitedPid)}; gave up after ${this.maxRestartAttempts} restarts`;
           console.error(`[AudioEngineManager] ${error}`);
           this.lastStatus = { status: 'error', error };
+          this.sayGaveUp();
         }
       };
 
@@ -986,7 +1006,7 @@ export class AudioEngineManager {
       setActiveEngineProfile(profile);
       this.isStarting = false;
       this.startupPromise = null; // Clear the startup lock
-      this.restartAttempts = 0;
+      this.runningSince = performance.now();
       this.consecutiveHealthCheckFailures = 0;
       this.lastStatus = {
         status: 'running',
@@ -1116,6 +1136,7 @@ export class AudioEngineManager {
       const error = `${reason}; gave up after ${this.maxRestartAttempts} restarts`;
       console.error(`[AudioEngineManager] ${error}`);
       this.lastStatus = { status: 'error', error };
+      this.sayGaveUp();
       return Promise.resolve(this.lastStatus);
     }
     this.restartAttempts++;
@@ -1573,7 +1594,7 @@ export class AudioEngineManager {
       if (pingResult.alive) {
         this.consecutiveHealthCheckFailures = 0;
 
-        if (action.kind === 'stall-restart' && this.restartAttempts < this.maxRestartAttempts) {
+        if (action.kind === 'stall-restart' && this.mayStartAgain()) {
           // Process alive but its message thread has been wedged far past
           // any legitimate plugin operation: a real deadlock. Controlled
           // restart, on the same attempt budget as crash restarts.
@@ -1659,7 +1680,7 @@ export class AudioEngineManager {
               pid,
               port: this.port,
             };
-            if (this.restartAttempts < this.maxRestartAttempts) {
+            if (this.mayStartAgain()) {
               this.restartAttempts++;
               console.error(
                 `[AudioEngineManager] Health check missed ${reason} and the engine has sent nothing for ${Math.round(silentMs / 1000)} s — ` +
@@ -1717,7 +1738,7 @@ export class AudioEngineManager {
 
         // Auto-restart only after consecutive failures (engine may just be busy with a heavy operation)
         if (this.consecutiveHealthCheckFailures >= this.profile.healthPolicy.failuresBeforeRestart
-            && this.restartAttempts < this.maxRestartAttempts) {
+            && this.mayStartAgain()) {
           this.restartAttempts++;
           this.consecutiveHealthCheckFailures = 0;
           console.log(`[AudioEngineManager] Auto-restarting after ${this.profile.healthPolicy.failuresBeforeRestart} consecutive health check failures (attempt ${this.restartAttempts}/${this.maxRestartAttempts})`);
@@ -2021,6 +2042,7 @@ export class AudioEngineManager {
   /** Restart the engine. */
   async restart(opts: { reloadProject?: boolean } = {}): Promise<AudioEngineStatus> {
     console.log('[AudioEngineManager] Restarting audio engine...');
+    this.restartAttempts = 0; // asked for: it gets all its attempts again
     await this.stop();
     await new Promise(resolve => setTimeout(resolve, 1000));
     // A manual restart otherwise brings the engine up with an empty Edit. When the caller

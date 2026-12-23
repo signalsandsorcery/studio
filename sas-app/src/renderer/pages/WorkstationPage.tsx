@@ -44,7 +44,7 @@ const WorkstationPage: React.FC = () => {
   // Undo/redo nav-button enabled state. Executed in LoopWorkstation; we just
   // reflect availability here and re-query whenever it changes.
   // The nav buttons follow the history whichever door made the edit (#683 row 83).
-  const { canUndo, canRedo } = useUndoAvailability();
+  const { canUndo, canRedo, olderGone } = useUndoAvailability();
   const { getBackgroundStyle } = useArcaneBackgrounds();
   const { canOperate, state, boundProject, refreshState } = useBinding();
   const isDocumentDirty = useDocumentDirty();
@@ -638,7 +638,7 @@ const WorkstationPage: React.FC = () => {
               onClick={() => window.dispatchEvent(new CustomEvent('edit:undo'))}
               disabled={!canUndo}
               className="px-1.5 sm:px-2 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors disabled:text-gray-700 disabled:hover:bg-transparent disabled:cursor-not-allowed"
-              title={`Undo (${MOD}Z)`}
+              title={canUndo ? `Undo (${MOD}Z)` : `Nothing to undo.${olderGone ? ` ${olderGone}` : ''}`}
               aria-label={`Undo (${MOD}Z)`}
             >
               ↶<span className="hidden sm:inline"> Undo</span>
@@ -647,7 +647,7 @@ const WorkstationPage: React.FC = () => {
               onClick={() => window.dispatchEvent(new CustomEvent('edit:redo'))}
               disabled={!canRedo}
               className="px-1.5 sm:px-2 py-1 text-sm text-gray-400 hover:text-gray-100 hover:bg-dark-surface-light rounded transition-colors disabled:text-gray-700 disabled:hover:bg-transparent disabled:cursor-not-allowed"
-              title={`Redo (${SHIFT_MOD}Z)`}
+              title={canRedo ? `Redo (${SHIFT_MOD}Z)` : 'Nothing to redo.'}
               aria-label={`Redo (${SHIFT_MOD}Z)`}
             >
               ↷<span className="hidden sm:inline"> Redo</span>

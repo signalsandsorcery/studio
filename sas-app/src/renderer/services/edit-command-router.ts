@@ -30,7 +30,7 @@ export type EditRoute = 'arrangement' | 'song' | 'native' | 'ignored';
 /** A handled keydown this close to the menu's command means the page already ran it. */
 export const DEDUPE_MS = 250;
 
-const ARRANGEMENT_PANE = '[data-own-shortcuts="arrangement"]';
+export const ARRANGEMENT_PANE = '[data-own-shortcuts="arrangement"]';
 const ARRANGEMENT_EDITOR = '[data-sas-part="arranger"]';
 /** A view of the pane without the editor, with an Undo of its own (the song's words). */
 const OWN_UNDO = '[data-own-undo]';

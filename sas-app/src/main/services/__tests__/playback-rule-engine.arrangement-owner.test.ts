@@ -11,6 +11,7 @@
  *   - getPlayingDeck / isPlaybackActive include the arrangement.
  */
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import { until } from './fixtures/until';
 import {
   getPlaybackRuleEngine,
   resetPlaybackRuleEngine,
@@ -134,7 +135,7 @@ describe('PlaybackRuleEngine — the arrangement owner (D-039 mirror)', () => {
     });
     let release: (() => void) | null = null;
     const held = lock.withLock(() => new Promise<void>((r) => { release = r; }), { kind: 'arrangement-prep' });
-    while (!release) await new Promise((r) => setTimeout(r, 0)); // the lock runs its callback after stopping decks
+    await until(() => release, () => 'the lock did not run its callback'); // the lock runs its callback after stopping decks
     expect(rules.prepareForArrangementPlayback()).toEqual({
       success: false,
       error: 'Arrangement stem render in progress',

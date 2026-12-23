@@ -309,6 +309,7 @@ async function startOwnedTake(
   sessions.set(sid, { sessionId: sid, projectId, chunks: new Map(), attached: new Set(), stopped: false, settling: false, startedAt: Date.now(), durationMs: null });
   live = sid;
   activeStart = request;
+  stoppedPanelTake = undefined;
   request.sent = false;
   return { ok: true, data: { sessionId: sid } };
 }
@@ -428,6 +429,7 @@ async function stopOwnedTake(owner: StoreSession | undefined): Promise<StopResul
     owner.durationMs = ranFor(owner, r.ok ? r.data : undefined);
     live = null;
     activeStart = undefined;
+    if (original?.panel) tellPanelTakeStopped(original.panel, r);
     void settle(owner);
     if (r.ok) emitStoreTakeStopped(owner.durationMs);
   }
@@ -444,6 +446,33 @@ function ranFor(session: StoreSession, last: { chunkIndex?: number; durationMs: 
   const before = [...session.chunks.values()].filter(chunk => chunk.chunkIndex !== last?.chunkIndex);
   if (!last && before.length === 0) return null;
   return before.reduce((sum, chunk) => sum + chunk.durationMs, last?.durationMs ?? 0);
+}
+
+/** The last take of a panel, until the next start: how its Stop was answered. */
+let stoppedPanelTake: { panel: string; result: StopResult } | undefined;
+const stoppedListeners = new Set<(panel: string) => void>();
+
+/**
+ * A panel's take is over, whoever stopped it: the panel itself, the menu, the question at a closed window or a tool.
+ * The panel must hear of it, or it goes on counting and never places what was played.
+ */
+function tellPanelTakeStopped(panel: string, result: StopResult): void {
+  stoppedPanelTake = { panel, result: result.ok ? result : { ok: true, data: { finalChunkPath: '', durationMs: 0, chunkIndex: 0, sampleRate: 0, channels: 1 } } };
+  for (const tell of [...stoppedListeners]) {
+    try { tell(panel); } catch (err) { console.warn('[CoreRecordingStore] a listener for a stopped take threw:', err); }
+  }
+}
+
+export function onPanelTakeStopped(listener: (panel: string) => void): () => void {
+  stoppedListeners.add(listener);
+  return () => { stoppedListeners.delete(listener); };
+}
+
+/** Stop as a panel asks for it: when its take is already stopped, the answer that stop had. */
+export function stopTakeForPanel(panel: string | undefined): Promise<StopResult> {
+  const over = stoppedPanelTake;
+  if (over && over.panel === panel && !live && !starting && !startUncertain) return Promise.resolve(over.result);
+  return stopStoreTake();
 }
 
 function emitStoreTakeStopped(durationMs: number | null): void {
@@ -636,4 +665,6 @@ export function _resetCoreRecordingStoreForTesting(): void {
   byPath.clear();
   live = null;
   endedWithEngine = undefined;
+  stoppedPanelTake = undefined;
+  stoppedListeners.clear();
 }

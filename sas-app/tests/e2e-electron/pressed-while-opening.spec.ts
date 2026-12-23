@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures/electron-fixture';
 import { project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, master, PARTS, tool } from './tones';
+import { compose, master, PARTS, silent, tool } from './tones';
 
 const OPENING = 'The project was still opening. Press Play again.';
 
@@ -19,7 +19,7 @@ test.describe('Buttons pressed while a project opens in a disposable desktop pro
     const reopenAndPress = async (selector: string, wait: number) => {
       await tool(page, 'deck_stop_all', { nonce: Math.random() });
       await tool(page, 'project_close', { nonce: Math.random() });
-      await expect.poll(() => master(page)).toBeLessThan(-60);
+      await silent(page);
       await page.evaluate(async ([p, target, ms]) => {
         const seen = (window as unknown as { __said: string[] }).__said = [];
         new MutationObserver(all => all.forEach(({ addedNodes }) => addedNodes.forEach(node => { if (node instanceof HTMLElement) seen.push(node.innerText); }))).observe(document.body, { childList: true, subtree: true });
