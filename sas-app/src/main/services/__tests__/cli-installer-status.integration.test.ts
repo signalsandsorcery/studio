@@ -29,7 +29,8 @@ const { copyFiles, getMainFileMatchers } = jest.requireActual<{
   ): FileMatcher[];
 }>('app-builder-lib/out/fileMatcher');
 
-const mockRoot = actualFs.mkdtempSync(path.join(actualOs.tmpdir(), 'sas-cli-status-'));
+// macOS answers with the real path of its temporary folder (/private/var for /var).
+const mockRoot = actualFs.realpathSync(actualFs.mkdtempSync(path.join(actualOs.tmpdir(), 'sas-cli-status-')));
 const mockHome = path.join(mockRoot, 'home');
 const mockSystem = path.join(mockRoot, 'system', 'sas');
 const mockUser = path.join(mockHome, '.local', 'bin', 'sas');
