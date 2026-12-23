@@ -8,8 +8,9 @@ import type { LoopWindow } from './browserLoopWindow';
 /** What the worklet plays. Places and lengths are in quarter notes. */
 export interface BusShape {
   duck: { amount: number; presetId: string; onsets: number[]; velocities: number[]; lengthQn: number } | null;
-  motion: (MotionSettings & { barQn: number }) | null;
-  /** A track's volume curve, in seconds from the scene's start. A bus has none. */
+  /** `anchors` are the places where Motion starts over; without them it runs on from the start. */
+  motion: (MotionSettings & { barQn: number; anchors?: number[] }) | null;
+  /** A track's volume curve, in seconds from the start of the scene, or of the song where a song plays. A bus has none. */
   lane?: Array<{ time: number; place: number }>;
   loopQn: number;
 }
@@ -19,8 +20,9 @@ export interface BusClock { parts: Array<{ frame: number; qn: number; bpm: numbe
 /** A track as its ducking neighbours see it. `velocity` is 0 to 1; `loopQn` is how long the part is before it repeats. */
 export interface KickTrack { pluginId?: string; role?: string | null; notes: ReadonlyArray<{ pitch: number; startBeat: number; velocity: number }>; loopQn: number }
 
-/** Every kick a panel hears in one pass of the scene. A shorter part repeats, as it does when it plays. */
-export function sceneKicks(tracks: Iterable<KickTrack>, exceptPlugin: string, sceneQn: number): KickOnsetResult {
+/** Every kick a panel hears in one pass of the scene. A shorter part repeats, as it does when it plays. Velocities are
+ * against the hardest hit, or as they are when `relative` is false. */
+export function sceneKicks(tracks: Iterable<KickTrack>, exceptPlugin: string, sceneQn: number, relative = true): KickOnsetResult {
   const hits: RawOnset[] = [];
   let count = 0;
   for (const track of tracks) {
@@ -35,10 +37,15 @@ export function sceneKicks(tracks: Iterable<KickTrack>, exceptPlugin: string, sc
       }
     }
   }
-  return finalizeOnsets(hits, count);
+  const kicks = finalizeOnsets(hits, count);
+  if (relative) return kicks;
+  const peak = hits.reduce((most, hit) => Math.max(most, hit.velocity), 0);
+  return { ...kicks, onsetVels: kicks.onsetVels.map((velocity) => velocity * peak) };
 }
 
 const LENGTH_QN: Readonly<Record<DuckSettings['length'], number>> = { preset: 0, '1/8': 0.5, '1/4': 1, '1/2': 2, bar: 0 };
+
+export const duckLengthQn = (duck: DuckSettings, barQn: number): number => (duck.length === 'bar' ? barQn : LENGTH_QN[duck.length]);
 
 /** What a panel's saved ducking and Motion come to in this scene, or null when it has neither. */
 export function busShape(bus: BrowserPanelBus | undefined, kicks: () => KickOnsetResult, barQn: number, sceneQn: number): BusShape | null {
@@ -47,7 +54,7 @@ export function busShape(bus: BrowserPanelBus | undefined, kicks: () => KickOnse
   const heard = duck?.source === 'kicks' ? kicks() : null;
   return {
     duck: duck ? {
-      amount: duck.amount, presetId: duck.presetId, lengthQn: duck.length === 'bar' ? barQn : LENGTH_QN[duck.length],
+      amount: duck.amount, presetId: duck.presetId, lengthQn: duckLengthQn(duck, barQn),
       onsets: heard?.onsetsQn ?? deriveGhostOnsets(sceneQn, duck.source === 'eighths' ? 0.5 : 1),
       velocities: heard?.onsetVels ?? [],
     } : null,
