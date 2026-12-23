@@ -35,7 +35,8 @@ import {
   beginProjectDocumentSave, configureProjectSaveProgressBroadcaster, type ProjectSaveProgressEvent,
 } from '../../main/services/project-save-progress';
 import { readSasplayMidi } from './browserSasplayMidi';
-import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
+import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, changedInAnotherTab } from './browserProjectSession';
+import { holdUnplacedRecording } from './browserUnplacedRecording';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
@@ -1426,10 +1427,14 @@ function createBrowserElectronAPI() {
   const recorder = new BrowserRecorder({
     context: () => audioEngine.ensureContext(),
     save: keepAudio,
-    refusal: () => audioEngine.hasLoopMarkers()
-      ? 'Take the loop markers off the scene before you record: a take is placed by the whole scene.' : null,
+    refusal: () => {
+      if (changedInAnotherTab()) return 'This project changed in another tab. Load the latest version, then record.';
+      return audioEngine.hasLoopMarkers()
+        ? 'Take the loop markers off the scene before you record: a take is placed by the whole scene.' : null;
+    },
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
+  recorder.onEnded(holdUnplacedRecording);
   audioEngine.onLoopWrapped(({ loop, at }) => changes.deckBoundary({
     deckId: 'loop-a', bar: 1, beat: 1, loopCount: loop, boundaryHostTimeNs: at * 1e9,
   }));
