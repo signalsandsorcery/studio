@@ -13,6 +13,8 @@ const sound = (page: Page, id: string) => page.evaluate(async ({ plugin, id }) =
 test('sound-history: a sound from before Shuffle is put back from the History tab, and Undo takes that back @web', async ({ page }) => {
   const web = await openNewProject(page, 'Sounds');
   const { id } = await web.plugin<{ id: string }>('createTrack', [{ name: 'Lead', role: 'lead' }]);
+  // Shuffle opens once the track has notes.
+  await web.plugin('writeMidiClip', [id, { startTime: 0, endTime: 8, tempo: 120, notes: [{ pitch: 60, startBeat: 0, durationBeats: 4, velocity: 100 }] }]);
   const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${id}"]`);
   await openPanel(page, 'synths');
   await expect(row).toBeVisible();
