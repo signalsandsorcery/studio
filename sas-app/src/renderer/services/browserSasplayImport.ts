@@ -5,6 +5,7 @@
 
 import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { toPanelBus, toSceneLevelDb } from './browserMixer';
+import { toPanelFxChain } from './browserPanelFx';
 import { validateDoc, type ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import { crc32 } from '../../shared/utils/crc32';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
@@ -171,7 +172,11 @@ function sanitizeTrack(raw: unknown, fallbackSceneId: string): SasplayImportedTr
     muted: raw.muted === true,
     soloed: raw.soloed === true,
   };
-  if (isPlainObject(raw.meta)) track.meta = raw.meta;
+  if (isPlainObject(raw.meta)) {
+    const { fx: rawFx, ...meta } = raw.meta;
+    const fx = toPanelFxChain(rawFx);
+    track.meta = fx.length > 0 ? { ...meta, fx } : meta;
+  }
   if (isSafeKey(raw.altGroupId) && Number.isSafeInteger(raw.altGroupOrder) && (raw.altGroupOrder as number) >= 0) {
     track.altGroupId = raw.altGroupId.trim();
     track.altGroupOrder = raw.altGroupOrder as number;

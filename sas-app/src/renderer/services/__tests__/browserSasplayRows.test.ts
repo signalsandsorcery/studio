@@ -94,4 +94,28 @@ describe('the rows of a saved song', () => {
     expect(opened.listAllTracks()).toHaveLength(4);
     expect(opened.snapshot().kv).toEqual({});
   });
+
+  it('keep their effects, and so do the panels: made safe on the way in, and nothing written where there are none', () => {
+    const reverb = { pluginId: 'web-reverb', enabled: false, params: { mix: 0.5, decaySec: 3 } };
+    const eq = { pluginId: 'web-eq-3band', enabled: true, params: { lowGainDb: -24, midGainDb: 0, highGainDb: 6 } };
+    const bus = { volumeDb: -3, muted: false, soloed: false, fx: [eq, reverb] };
+    const file = (tracks: Record<string, unknown>[], fx: unknown) => {
+      const parsed = parseSasplayZip(buildSasplayZip({
+        projectId: 'p1', projectName: 'Rows', bpm: 120, activeSceneId: SCENE, scenes: [{ ...scenes[0], panelBuses: { [SYNTH]: { ...bus, fx } } }], tracks,
+      }).bytes);
+      if (!parsed.ok) throw new Error(parsed.error);
+      return parsed.project;
+    };
+    store.addTrack(SYNTH, { id: 'fx', name: 'fx', meta: { presetId: 'pad', fx: [reverb, eq] } }, SCENE);
+    const saved = file(store.listAllTracks().map((track) => exportSasplayTrack(track, store)), bus.fx);
+    expect(saved.scenes[0].panelBuses).toEqual({ [SYNTH]: bus });
+    expect(saved.tracks.find((t) => t.id === 'fx')?.meta).toEqual({ presetId: 'pad', fx: [reverb, eq] });
+
+    const row = (fx: unknown) => ({ id: 'a', pluginId: SYNTH, sceneId: SCENE, name: 'a', meta: { presetId: 'pad', fx } });
+    const wild = file([row([{ pluginId: 'a-vst' }, { ...reverb, params: { mix: 99, decaySec: 'long', code: 'x' } }])], 'loud');
+    expect(wild.tracks[0].meta).toEqual({ presetId: 'pad', fx: [{ ...reverb, params: { mix: 1, decaySec: 1.4 } }] });
+    expect(wild.scenes[0].panelBuses).toEqual({ [SYNTH]: { volumeDb: -3, muted: false, soloed: false } });
+    expect(file([row(Array.from({ length: 5000 }, () => reverb))], []).tracks[0].meta?.fx).toHaveLength(16);
+    expect(file([row({ length: 3 })], []).tracks[0].meta).toEqual({ presetId: 'pad' });
+  });
 });
