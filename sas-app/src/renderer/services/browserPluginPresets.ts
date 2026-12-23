@@ -42,7 +42,7 @@ export class BrowserPluginPresets {
     const presets = this.of(pluginId);
     if (method === 'savePluginPreset') return presets.save(args[0] as SavePluginPresetOptions);
     if (method === 'renamePluginPreset') return presets.rename(String(args[0]), args[1] as string);
-    presets.delete(String(args[0]));
+    if (!presets.delete(String(args[0]))) throw new PluginError('ENGINE_ERROR', 'That preset is no longer there.', { reason: 'PRESET_NOT_FOUND' });
     return undefined;
   }
 

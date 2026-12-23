@@ -32,7 +32,7 @@ it('replaces a sound of the same name, renames one, and deletes one', async () =
   await save('Air');
   await expect(open().invoke(SYNTH, 'renamePluginPreset', [id, 'Air'])).rejects.toMatchObject({ details: { reason: 'NAME_TAKEN' } });
   expect(await open().invoke(SYNTH, 'renamePluginPreset', [id, 'Warmer'])).toMatchObject({ id, name: 'Warmer', data: { descriptor: 2 } });
-  await open().invoke(BASS, 'deletePluginPreset', [id]);
+  await expect(open().invoke(BASS, 'deletePluginPreset', [id])).rejects.toMatchObject({ details: { reason: 'PRESET_NOT_FOUND' } });
   expect(names()).toEqual(['Air', 'Warmer']);
   await open().invoke(SYNTH, 'deletePluginPreset', [id]);
   expect(names()).toEqual(['Air']);
