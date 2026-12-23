@@ -4,6 +4,7 @@ import {
 } from './core-operation-guard';
 import * as path from 'path';
 import { retryOnBusy } from '../../shared/retry-fs';
+import { pathToFileUrl } from '../../shared/file-url';
 import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 /**
  * S-638 (D-499 "Signals & Sorcery must be able to operate 100% headless for 100% of functionality"): bounces, exports
@@ -514,6 +515,7 @@ const previewMemo = new Map<string, { path: string; durationSeconds: number; sam
 
 function fileUrl(p: string): string {
   if (p.startsWith('file://')) return p;
+  if (process.platform === 'win32') return pathToFileUrl(p);
   return `file://${p.split('/').map(encodeURIComponent).join('/')}`;
 }
 
