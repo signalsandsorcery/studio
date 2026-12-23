@@ -33,7 +33,7 @@ export function grimoireModule() {
       reject(Error(`the audio engine took longer than ${GRIMOIRE_LOAD_TIMEOUT_MS / 1000} s to load`));
     }, GRIMOIRE_LOAD_TIMEOUT_MS);
   });
-  const response = fetch('/studio/sampler/grimoire_web_sampler.wasm?v=4', { signal: abort.signal }).then(reply => {
+  const response = fetch('/studio/sampler/grimoire_web_sampler.wasm?v=5', { signal: abort.signal }).then(reply => {
     if (!reply.ok) throw Error(`the audio engine could not be downloaded (HTTP ${reply.status})`);
     // The gateway answers a missing file under /studio/ with the app's page and status 200, never 404. Say that in
     // the same words, before the compiler refuses the page for its type.
