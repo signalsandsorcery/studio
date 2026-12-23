@@ -73,8 +73,13 @@ test('page actions: a link in Settings opens its page in a new tab, and Studio s
   const context = page.context();
   await context.route('https://signalsandsorcery.com/**', route => route.fulfill({ contentType: 'text/html', body: 'the policy' }));
   await openNewProject(page, 'Links');
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'About' } })));
-  await page.getByRole('button', { name: 'About', exact: true }).click();
+  const about = page.getByRole('button', { name: 'About', exact: true });
+  // Right after the reload nobody may listen for this yet.
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'About' } })));
+    await expect(about).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 20000 });
+  await about.click();
   const opened = context.waitForEvent('page');
   await page.getByRole('button', { name: 'Privacy Policy' }).click();
   await expect(await opened).toHaveURL('https://signalsandsorcery.com/privacy-policy/');
