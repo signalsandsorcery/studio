@@ -218,6 +218,11 @@ export class GeneratorStudio {
     await this.settle();
   }
 
+  /** One event of the mouse or a key, just as it happens. */
+  async fire(it: HTMLElement, event: Event): Promise<void> {
+    await act(async () => { it.dispatchEvent(event); });
+  }
+
   /** Types into a field, or chooses in a list; `leave` also moves on to something else. */
   async enter(what: string | HTMLElement, value: string, leave = false): Promise<void> {
     const it = (typeof what === 'string' ? this.at(what) : what) as HTMLInputElement;

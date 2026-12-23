@@ -288,7 +288,8 @@ export function useGeneratorPanelCore({
     activeSceneId,
     EMPTY_PLACEHOLDERS,
   );
-  const saveTimeoutRefs = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  /** Notes that were drawn but not saved yet, by track: each is saved a moment after the last change. */
+  const unsavedNotes = useRef<Record<string, { timer: ReturnType<typeof setTimeout>; save: () => void }>>({});
   const promptDrafts = usePromptDrafts(host, activeSceneId);
   const soundEdits = useSoundEdits();
   // Tracks whose piano-roll notes have already been loaded (or seeded from a
@@ -603,12 +604,13 @@ export function useGeneratorPanelCore({
     return unsub;
   }, [host, setIsComposingForScene, setPlaceholdersForScene, features.bulkComposePlaceholders, logTag]);
 
-  // --- Cleanup save timeouts on unmount ---------------------------------
+  // Notes drawn just before the panel closes are saved, not dropped.
   useEffect(() => {
-    const refs = saveTimeoutRefs;
+    const unsaved = unsavedNotes;
     return () => {
-      for (const timeout of Object.values(refs.current)) {
-        clearTimeout(timeout);
+      for (const { timer, save } of Object.values(unsaved.current)) {
+        clearTimeout(timer);
+        save();
       }
     };
   }, []);
@@ -1668,10 +1670,9 @@ export function useGeneratorPanelCore({
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, editNotes: notes } : t)));
       const edit = editClockRef.current.edited(trackId);
       const key = `edit:${trackId}`;
-      if (saveTimeoutRefs.current[key]) {
-        clearTimeout(saveTimeoutRefs.current[key]);
-      }
-      saveTimeoutRefs.current[key] = setTimeout(() => {
+      clearTimeout(unsavedNotes.current[key]?.timer);
+      const save = (): void => {
+        delete unsavedNotes.current[key];
         void (async (): Promise<void> => {
           try {
             if (notes.length === 0) {
@@ -1693,7 +1694,8 @@ export function useGeneratorPanelCore({
             editClockRef.current.saved(trackId, edit);
           }
         })();
-      }, 300);
+      };
+      unsavedNotes.current[key] = { timer: setTimeout(save, 300), save };
     },
     [host],
   );

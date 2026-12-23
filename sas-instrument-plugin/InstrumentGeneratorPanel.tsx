@@ -190,8 +190,8 @@ export function InstrumentGeneratorPanel({
   // Stable engine-id → DB-id map (rebuilt on load + kept in sync with tracks).
   // Scene data is keyed by the DB id, which is stable across reloads.
   const engineToDbIdRef = useRef<Map<string, string>>(new Map());
-  // Per-track debounce handles for prompt saves.
-  const saveTimeoutRefs = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  /** Notes that were drawn but not saved yet, by track: each is saved a moment after the last change. */
+  const unsavedNotes = useRef<Record<string, { timer: ReturnType<typeof setTimeout>; save: () => void }>>({});
   const promptDrafts = usePromptDrafts(host, activeSceneId);
   // Tracks whose Edit-tab MIDI has been fetched (or seeded by a generation),
   // so re-opening the tab doesn't re-fetch and clobber unsaved edits. A ref,
@@ -616,10 +616,14 @@ export function InstrumentGeneratorPanel({
 
   // Clear any pending debounced saves (prompt + piano-roll edit) on unmount so
   // a timer can't fire host.setSceneData / writeMidiClip after we're gone.
+  // Notes drawn just before the panel closes are saved, not dropped.
   useEffect(() => {
-    const timers = saveTimeoutRefs.current;
+    const unsaved = unsavedNotes;
     return () => {
-      for (const id of Object.values(timers)) clearTimeout(id);
+      for (const { timer, save } of Object.values(unsaved.current)) {
+        clearTimeout(timer);
+        save();
+      }
     };
   }, []);
 
@@ -750,7 +754,9 @@ export function InstrumentGeneratorPanel({
         const chosenCategory = availableCategories.includes(requested) ? requested : (availableCategories[0] ?? '');
         if (chosenCategory) {
           try { await host.setTrackRole(handle.id, chosenCategory); } catch { /* non-fatal */ }
-          const dbId = engineToDbIdRef.current.get(handle.id) ?? handle.id;
+          // The rows are not loaded yet: without this the sound's history would be kept under the engine's id, and lost.
+          const dbId = handle.dbId;
+          engineToDbIdRef.current.set(handle.id, dbId);
           host.setSceneData(activeSceneId, `track:${dbId}:category`, chosenCategory).catch(() => {});
           const picked = library ? pickInstrument(library, chosenCategory) : null;
           if (picked) {
@@ -777,8 +783,8 @@ export function InstrumentGeneratorPanel({
     async (originTrackId: string, targetTrackId: string, bars: number, bpm: number, sliderPos: number, timeSignature?: string, writer: PluginHost = host): Promise<void> => {
       if (writer.setTrackVolumeAutomation) {
         const curves = buildCrossfadeVolumeCurves(bars, bpm, sliderPos, undefined, timeSignature);
-        await writer.setTrackVolumeAutomation(originTrackId, curves.origin).catch(() => {});
-        await writer.setTrackVolumeAutomation(targetTrackId, curves.target).catch(() => {});
+        await writer.setTrackVolumeAutomation(originTrackId, curves.origin);
+        await writer.setTrackVolumeAutomation(targetTrackId, curves.target);
       } else {
         await writer.setTrackVolume(originTrackId, EQUAL_POWER_GAIN).catch(() => {});
         await writer.setTrackVolume(targetTrackId, EQUAL_POWER_GAIN).catch(() => {});
@@ -802,7 +808,7 @@ export function InstrumentGeneratorPanel({
     ): Promise<void> => {
       if (!writer.setTrackVolumeAutomation) return;
       const points = buildFadeVolumeCurve(bars, bpm, direction, sliderPos, gesture, undefined, timeSignature);
-      await writer.setTrackVolumeAutomation(trackId, points).catch(() => {});
+      await writer.setTrackVolumeAutomation(trackId, points);
     },
     [host],
   );
@@ -1185,19 +1191,27 @@ export function InstrumentGeneratorPanel({
   // track fields); per-layer volume/pan reuse the normal handlers. Delete removes
   // the whole pair + its scene-data key.
   const handleCrossfadeMute = useCallback((pair: ResolvedCrossfadePair): void => {
-    const newMuted = !pair.origin.muted;
-    for (const id of [pair.origin.handle.id, pair.target.handle.id]) {
-      setTracks(prev => prev.map(t => (t.handle.id === id ? { ...t, muted: newMuted } : t)));
-      host.setTrackMute(id, newMuted).catch(() => {});
-    }
+    const ids = [pair.origin.handle.id, pair.target.handle.id];
+    const next = !pair.origin.muted;
+    const show = (on: boolean): void => setTracks(prev => prev.map(t => (ids.includes(t.handle.id) ? { ...t, muted: on } : t)));
+    show(next);
+    // Refused for one of them: both are as they were, and so is the button.
+    void Promise.all(ids.map((id) => host.setTrackMute(id, next))).catch(() => {
+      show(!next);
+      for (const id of ids) host.setTrackMute(id, !next).catch(() => {});
+    });
   }, [host]);
 
   const handleCrossfadeSolo = useCallback((pair: ResolvedCrossfadePair): void => {
-    const newSolo = !pair.origin.solo;
-    for (const id of [pair.origin.handle.id, pair.target.handle.id]) {
-      setTracks(prev => prev.map(t => (t.handle.id === id ? { ...t, solo: newSolo } : t)));
-      host.setTrackSolo(id, newSolo).catch(() => {});
-    }
+    const ids = [pair.origin.handle.id, pair.target.handle.id];
+    const next = !pair.origin.solo;
+    const show = (on: boolean): void => setTracks(prev => prev.map(t => (ids.includes(t.handle.id) ? { ...t, solo: on } : t)));
+    show(next);
+    // Refused for one of them: both are as they were, and so is the button.
+    void Promise.all(ids.map((id) => host.setTrackSolo(id, next))).catch(() => {
+      show(!next);
+      for (const id of ids) host.setTrackSolo(id, !next).catch(() => {});
+    });
   }, [host]);
 
   const handleCrossfadeDelete = useCallback(async (pair: ResolvedCrossfadePair): Promise<void> => {
@@ -1224,7 +1238,7 @@ export function InstrumentGeneratorPanel({
     crossfadeSliderTimers.current[pair.groupId] = setTimeout(() => {
       void (async () => {
         const mc = await host.getMusicalContext();
-        await applyCrossfadeAutomation(pair.origin.handle.id, pair.target.handle.id, mc.bars, mc.bpm, pos, panelMeter(mc), edit);
+        await applyCrossfadeAutomation(pair.origin.handle.id, pair.target.handle.id, mc.bars, mc.bpm, pos, panelMeter(mc), edit).catch(() => {});
         if (activeSceneId) {
           const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<string, unknown>;
           for (const dbId of [pair.originDbId, pair.targetDbId]) {
@@ -1259,7 +1273,7 @@ export function InstrumentGeneratorPanel({
     fadeSliderTimers.current[fade.dbId] = setTimeout(() => {
       void (async () => {
         const mc = await host.getMusicalContext();
-        await applyFadeAutomation(fade.track.handle.id, fade.meta.direction, mc.bars, mc.bpm, pos, fade.meta.gesture, panelMeter(mc), edit);
+        await applyFadeAutomation(fade.track.handle.id, fade.meta.direction, mc.bars, mc.bpm, pos, fade.meta.gesture, panelMeter(mc), edit).catch(() => {});
         if (activeSceneId) {
           const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<string, unknown>;
           const meta = asFadeMeta(sceneData[`track:${fade.dbId}:fade`]);
@@ -1274,7 +1288,7 @@ export function InstrumentGeneratorPanel({
     if (!t) return;
     const next = !t.muted;
     updateTrack(trackId, { muted: next });
-    try { await host.setTrackMute(trackId, next); } catch { /* leave UI optimistic */ }
+    try { await host.setTrackMute(trackId, next); } catch { updateTrack(trackId, { muted: !next }); }
   }, [host, tracks, updateTrack]);
 
   const handleSoloToggle = useCallback(async (trackId: string): Promise<void> => {
@@ -1282,7 +1296,7 @@ export function InstrumentGeneratorPanel({
     if (!t) return;
     const next = !t.solo;
     updateTrack(trackId, { solo: next });
-    try { await host.setTrackSolo(trackId, next); } catch { /* */ }
+    try { await host.setTrackSolo(trackId, next); } catch { updateTrack(trackId, { solo: !next }); }
   }, [host, tracks, updateTrack]);
 
   const handleVolumeChange = useCallback(async (trackId: string, volume: number): Promise<void> => {
@@ -1332,8 +1346,9 @@ export function InstrumentGeneratorPanel({
   const handleNotesChange = useCallback((trackId: string, notes: PluginMidiNote[]): void => {
     updateTrack(trackId, { editNotes: notes });
     const key = `edit:${trackId}`;
-    if (saveTimeoutRefs.current[key]) clearTimeout(saveTimeoutRefs.current[key]);
-    saveTimeoutRefs.current[key] = setTimeout(() => {
+    clearTimeout(unsavedNotes.current[key]?.timer);
+    const save = (): void => {
+      delete unsavedNotes.current[key];
       void (async (): Promise<void> => {
         try {
           if (notes.length === 0) {
@@ -1352,7 +1367,8 @@ export function InstrumentGeneratorPanel({
           host.showToast('error', 'Failed to save edit', msg);
         }
       })();
-    }, 300);
+    };
+    unsavedNotes.current[key] = { timer: setTimeout(save, 300), save };
   }, [host, updateTrack]);
 
   // Tab-strip clicks: switch the active tab, keeping the drawer open.
@@ -1683,7 +1699,7 @@ export function InstrumentGeneratorPanel({
         const id = fade.track.handle.id;
         if (appliedFadeAutomationRef.current.has(id)) continue;
         appliedFadeAutomationRef.current.add(id);
-        await applyFadeAutomation(id, fade.meta.direction, mc.bars, mc.bpm, fade.meta.sliderPos, fade.meta.gesture, panelMeter(mc));
+        await applyFadeAutomation(id, fade.meta.direction, mc.bars, mc.bpm, fade.meta.sliderPos, fade.meta.gesture, panelMeter(mc)).catch(() => {});
       }
     })();
   }, [resolvedFades, host, applyFadeAutomation]);

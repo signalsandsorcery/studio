@@ -231,7 +231,8 @@ export function DrumGeneratorPanel({
   const appliedFadeAutomationRef = useRef<Set<string>>(new Set());
   const [isComposing, , setIsComposingForScene] = useSceneState(activeSceneId, false);
   const [placeholders, , setPlaceholdersForScene] = useSceneState<BulkAddPlaceholderTrack[]>(activeSceneId, EMPTY_PLACEHOLDERS);
-  const saveTimeoutRefs = useRef<Record<string, NodeJS.Timeout>>({});
+  /** Notes that were drawn but not saved yet, by track: each is saved a moment after the last change. */
+  const unsavedNotes = useRef<Record<string, { timer: ReturnType<typeof setTimeout>; save: () => void }>>({});
   const promptDrafts = usePromptDrafts(host, activeSceneId);
   // Tracks whose Edit-tab MIDI has been fetched (or seeded by a generation),
   // so re-opening the tab doesn't re-fetch and clobber unsaved edits. A ref,
@@ -924,11 +925,13 @@ export function DrumGeneratorPanel({
     return unsub;
   }, [host, setIsComposingForScene, setPlaceholdersForScene]);
 
+  // Notes drawn just before the panel closes are saved, not dropped.
   useEffect(() => {
-    const refs = saveTimeoutRefs;
+    const unsaved = unsavedNotes;
     return () => {
-      for (const timeout of Object.values(refs.current)) {
-        clearTimeout(timeout);
+      for (const { timer, save } of Object.values(unsaved.current)) {
+        clearTimeout(timer);
+        save();
       }
     };
   }, []);
@@ -1060,8 +1063,8 @@ export function DrumGeneratorPanel({
     async (originTrackId: string, targetTrackId: string, bars: number, bpm: number, sliderPos: number, timeSignature?: string, writer: PluginHost = host): Promise<void> => {
       if (writer.setTrackVolumeAutomation) {
         const curves = buildCrossfadeVolumeCurves(bars, bpm, sliderPos, undefined, timeSignature);
-        await writer.setTrackVolumeAutomation(originTrackId, curves.origin).catch(() => {});
-        await writer.setTrackVolumeAutomation(targetTrackId, curves.target).catch(() => {});
+        await writer.setTrackVolumeAutomation(originTrackId, curves.origin);
+        await writer.setTrackVolumeAutomation(targetTrackId, curves.target);
       } else {
         await writer.setTrackVolume(originTrackId, EQUAL_POWER_GAIN).catch(() => {});
         await writer.setTrackVolume(targetTrackId, EQUAL_POWER_GAIN).catch(() => {});
@@ -1085,7 +1088,7 @@ export function DrumGeneratorPanel({
     ): Promise<void> => {
       if (!writer.setTrackVolumeAutomation) return;
       const points = buildFadeVolumeCurve(bars, bpm, direction, sliderPos, gesture, undefined, timeSignature);
-      await writer.setTrackVolumeAutomation(trackId, points).catch(() => {});
+      await writer.setTrackVolumeAutomation(trackId, points);
     },
     [host],
   );
@@ -1667,19 +1670,27 @@ export function DrumGeneratorPanel({
   // handlers (members are normal tracks in `tracks`). Delete removes the whole
   // pair + its scene-data keys (crossfade + samplePath).
   const handleCrossfadeMute = useCallback((pair: ResolvedCrossfadePair): void => {
-    const newMuted = !pair.origin.runtimeState.muted;
-    for (const id of [pair.origin.handle.id, pair.target.handle.id]) {
-      setTracks(prev => prev.map(t => (t.handle.id === id ? { ...t, runtimeState: { ...t.runtimeState, muted: newMuted } } : t)));
-      host.setTrackMute(id, newMuted).catch(() => {});
-    }
+    const ids = [pair.origin.handle.id, pair.target.handle.id];
+    const next = !pair.origin.runtimeState.muted;
+    const show = (on: boolean): void => setTracks(prev => prev.map(t => (ids.includes(t.handle.id) ? { ...t, runtimeState: { ...t.runtimeState, muted: on } } : t)));
+    show(next);
+    // Refused for one of them: both are as they were, and so is the button.
+    void Promise.all(ids.map((id) => host.setTrackMute(id, next))).catch(() => {
+      show(!next);
+      for (const id of ids) host.setTrackMute(id, !next).catch(() => {});
+    });
   }, [host]);
 
   const handleCrossfadeSolo = useCallback((pair: ResolvedCrossfadePair): void => {
-    const newSolo = !pair.origin.runtimeState.solo;
-    for (const id of [pair.origin.handle.id, pair.target.handle.id]) {
-      setTracks(prev => prev.map(t => (t.handle.id === id ? { ...t, runtimeState: { ...t.runtimeState, solo: newSolo } } : t)));
-      host.setTrackSolo(id, newSolo).catch(() => {});
-    }
+    const ids = [pair.origin.handle.id, pair.target.handle.id];
+    const next = !pair.origin.runtimeState.solo;
+    const show = (on: boolean): void => setTracks(prev => prev.map(t => (ids.includes(t.handle.id) ? { ...t, runtimeState: { ...t.runtimeState, solo: on } } : t)));
+    show(next);
+    // Refused for one of them: both are as they were, and so is the button.
+    void Promise.all(ids.map((id) => host.setTrackSolo(id, next))).catch(() => {
+      show(!next);
+      for (const id of ids) host.setTrackSolo(id, !next).catch(() => {});
+    });
   }, [host]);
 
   const handleCrossfadeDelete = useCallback(async (pair: ResolvedCrossfadePair): Promise<void> => {
@@ -1709,7 +1720,7 @@ export function DrumGeneratorPanel({
     crossfadeSliderTimers.current[pair.groupId] = setTimeout(() => {
       void (async () => {
         const mc = await host.getMusicalContext();
-        await applyCrossfadeAutomation(pair.origin.handle.id, pair.target.handle.id, mc.bars, mc.bpm, pos, panelMeter(mc), edit);
+        await applyCrossfadeAutomation(pair.origin.handle.id, pair.target.handle.id, mc.bars, mc.bpm, pos, panelMeter(mc), edit).catch(() => {});
         if (activeSceneId) {
           const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<string, unknown>;
           for (const dbId of [pair.originDbId, pair.targetDbId]) {
@@ -1747,7 +1758,7 @@ export function DrumGeneratorPanel({
     fadeSliderTimers.current[fade.dbId] = setTimeout(() => {
       void (async () => {
         const mc = await host.getMusicalContext();
-        await applyFadeAutomation(fade.track.handle.id, fade.meta.direction, mc.bars, mc.bpm, pos, fade.meta.gesture, panelMeter(mc), edit);
+        await applyFadeAutomation(fade.track.handle.id, fade.meta.direction, mc.bars, mc.bpm, pos, fade.meta.gesture, panelMeter(mc), edit).catch(() => {});
         if (activeSceneId) {
           const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<string, unknown>;
           const meta = asFadeMeta(sceneData[`track:${fade.dbId}:fade`]);
@@ -2151,8 +2162,9 @@ export function DrumGeneratorPanel({
       t.handle.id === trackId ? { ...t, editNotes: notes } : t
     ));
     const key = `edit:${trackId}`;
-    if (saveTimeoutRefs.current[key]) clearTimeout(saveTimeoutRefs.current[key]);
-    saveTimeoutRefs.current[key] = setTimeout(() => {
+    clearTimeout(unsavedNotes.current[key]?.timer);
+    const save = (): void => {
+      delete unsavedNotes.current[key];
       void (async (): Promise<void> => {
         try {
           // Hat tracks: the editor was showing the RESOLVED projection. Land
@@ -2206,7 +2218,8 @@ export function DrumGeneratorPanel({
           host.showToast('error', 'Failed to save edit', msg);
         }
       })();
-    }, 300);
+    };
+    unsavedNotes.current[key] = { timer: setTimeout(save, 300), save };
   }, [host, activeSceneId, isTransitionScene, runHatInterplay, runTomInterplay]);
 
   // Tab-strip clicks: switch the active tab, keeping the drawer open.
@@ -2392,7 +2405,7 @@ export function DrumGeneratorPanel({
         const id = fade.track.handle.id;
         if (appliedFadeAutomationRef.current.has(id)) continue;
         appliedFadeAutomationRef.current.add(id);
-        await applyFadeAutomation(id, fade.meta.direction, mc.bars, mc.bpm, fade.meta.sliderPos, fade.meta.gesture, panelMeter(mc));
+        await applyFadeAutomation(id, fade.meta.direction, mc.bars, mc.bpm, fade.meta.sliderPos, fade.meta.gesture, panelMeter(mc)).catch(() => {});
       }
     })();
   }, [resolvedFades, host, applyFadeAutomation]);
