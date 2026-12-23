@@ -117,6 +117,10 @@ PREREQUISITES: none — diagnostic, doesn't require a project.`,
 // pi_ai_export_conversation
 // ---------------------------------------------------------------------------
 
+const CHAT_PANEL = '@signalsandsorcery/chat-panel';
+/** The chat panel's own key for a project's conversation (sas-chat-plugin conversation-store.ts). */
+const CONVERSATION_KEY = 'chat.conversation.v1';
+
 export const pi_ai_export_conversation: ToolDefinition = {
   name: 'pi_ai_export_conversation',
   deferLoading: true,
@@ -124,51 +128,33 @@ export const pi_ai_export_conversation: ToolDefinition = {
     command: 'pi-ai export',
     examples: ['sas pi_ai_export_conversation'],
   },
-  description: `Export the current PI-Agent chat history as JSON.
+  description: `Export the open project's chat history as JSON.
 
-The PI-Agent's conversation lives in plugin_data under scope='global' for the @signalsandsorcery/chat-panel plugin. This tool reads that bag without going through the chat plugin itself, so it works even when the plugin is disabled.
+The conversation belongs to the open project: this reads what the chat panel has saved in it.
 
 WHEN TO USE: User asks for the chat history ("show me what we talked about", "export the conversation"). Also useful for friction-baseline diffs — you can see exactly what the user said when something went wrong.
 WHEN NOT TO USE: For per-tool execution history, use sas_inspect_history (it tracks ToolRegistry calls, not chat turns).
 INPUTS: none.
-OUTPUTS: success → { changes: { messages: [...] } }. Failure → soft fall-through with empty list when the chat plugin has never been activated.
+OUTPUTS: success → { changes: { messages: [{ role, parts }], savedAt } }, with an empty list when this project has no chat history. Failure → 'chat_history_unreadable' when the chat panel is off.
 PREREQUISITES: project_bound.`,
   scope: 'project',
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     const action = 'pi_ai_export_conversation';
-    let messages: unknown[] = [];
+    let saved: { contents?: unknown; savedAt?: unknown } | null;
     try {
-      const mod = (await import(
-        '../services/plugin-data-service'
-      )) as {
-        pluginDataService?: {
-          read?: (
-            pluginId: string,
-            scope: 'global' | 'project' | 'scene',
-            scopeId: string,
-            key: string,
-          ) => Promise<unknown>;
-        };
-      };
-      const svc = mod.pluginDataService;
-      if (svc?.read) {
-        const data = await svc.read(
-          '@signalsandsorcery/chat-panel',
-          'global',
-          '',
-          'conversation',
-        );
-        if (Array.isArray(data)) messages = data;
-      }
-    } catch {
-      // Plugin data service not available — return empty history.
+      const { invokePluginHostMethod } = await import('../ipc-plugin-host');
+      saved = (await invokePluginHostMethod(CHAT_PANEL, 'getProjectData', [CONVERSATION_KEY], undefined)) as typeof saved;
+    } catch (error: unknown) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return { success: false, action, message: `The chat history could not be read: ${reason}`, error: 'chat_history_unreadable', remediation: mkRemediation('unknown', { reason, fix: 'Turn the chat panel on in Settings > Plugins and open the project, then try again.' }) };
     }
+    const messages = Array.isArray(saved?.contents) ? (saved.contents as unknown[]) : [];
     return {
       success: true,
       action,
-      message: `Returned ${messages.length} chat message(s)`,
-      changes: { messages },
+      message: messages.length === 0 ? 'This project has no chat history' : `Returned ${messages.length} chat message(s)`,
+      changes: { messages, ...(typeof saved?.savedAt === 'number' ? { savedAt: saved.savedAt } : {}) },
     };
   },
 };
