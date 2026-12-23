@@ -12,6 +12,7 @@ jest.mock('../core-project-state', () => ({ getCurrentCoreProject: () => mockPro
 import { CORE_RECORDING_CLIP_HOST_HANDLERS } from '../core-recording-clip-clear';
 import { CORE_RECORDING_CLIP_TOOL_HANDLERS } from '../../tools/core/core-recording-clip-handlers';
 import type { CoreHostCall } from '../core-host-methods';
+import { until } from './fixtures/until';
 const tool = CORE_RECORDING_CLIP_TOOL_HANDLERS.recording_clear_input_clip_indicator;
 const host = CORE_RECORDING_CLIP_HOST_HANDLERS.clearRecordingInputClipIndicator;
 function caller(): CoreHostCall {
@@ -83,7 +84,7 @@ it.each(['switch', 'same-path-reopen'])('rejects stale acknowledgment after %s w
   const gate = deferred();
   mockClear.mockImplementationOnce(async () => { await gate.promise; return { ok: true, data: { success: true } }; });
   const result = tool({});
-  while (!mockClear.mock.calls.length) await Promise.resolve();
+  await until(() => mockClear.mock.calls.length, () => 'the clip light was not put out');
   mockProject = { id: mode === 'switch' ? 'core:other' : 'core:test', openedAt: 1, openEpoch: 2 };
   gate.release();
   expect(await result).toMatchObject({ success: false });
