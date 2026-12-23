@@ -74,7 +74,7 @@ export function buildAudioSceneCopy(snapshot: unknown, clipReply: unknown, expec
     for (const slot of rows(bus.chain)) renew(slot);
   }
   const busIds = new Set(buses.map(bus => bus.id));
-  const bodies = tracks.reverse().map(t => {
+  const bodies = tracks.map(t => {
     const body = notes.get(String(t.clipId));
     if (!body) throw new Error('Missing MIDI clip');
     renew(t);

@@ -346,6 +346,51 @@ describe('mixed audio scene duplication', () => {
     expect(r.events?.map(e => e.type)).toEqual(['scene:created']);
   });
 
+  it.each(['panel data', 'a frozen track', 'layers'])('copies a scene with a recording and %s: Core\'s copy, then the recording, one undo step', async (what) => {
+    const decks = fake.project.decks as Array<{ scenes: Array<{ id: string; data: object; tracks: Record<string, unknown>[] }> }>;
+    const chorus = decks[0].scenes.find((s) => s.id === IDS.chorus)!;
+    const pad = chorus.tracks[0];
+    if (what === 'panel data') chorus.data = { panel: { ref: 'opaque' } };
+    if (what === 'layers') Object.assign(pad, { altGroupId: 'g', altOrder: 0 });
+    if (what === 'a frozen track') {
+      chorus.tracks.push({ ...pad, id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1', name: 'Frozen', clipId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2',
+        audioClips: [{ ...(pad.audioClips as object[])[0], id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd3' }], meta: { 'app.freeze': {} } });
+    }
+    installFakeCore(fake, { openEpoch: epoch });
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r).toMatchObject({ success: true });
+    const copy = findCoreScene(doc().project, String(r.changes?.newSceneId))!.scene;
+    expect(copy.tracks[0].audioClips).toEqual([expect.objectContaining({ source, offsetFrames: 35, startFrames: 120, lengthFrames: 900, gainDb: -3 })]);
+    expect(copy.tracks[0].audioClips[0].id).not.toBe(audioId);
+    // a frozen track's own recordings come with Core's copy; its rendered stem never does
+    expect(copy.tracks.slice(1).flatMap((t) => t.audioClips)).toEqual([]);
+    expect(fake.duplicates).toHaveLength(1);
+    expect(fake.submits().map((x) => x.group)).toEqual(fake.submits().map(() => fake.duplicates[0].group));
+    expect(fake.duplicates[0].group).toEqual(expect.any(String));
+  });
+
+  it('keeps the order of the tracks', async () => {
+    const decks = fake.project.decks as Array<{ scenes: Array<{ id: string; tracks: Record<string, unknown>[] }> }>;
+    const chorus = decks[0].scenes.find((s) => s.id === IDS.chorus)!;
+    chorus.tracks.push({ ...chorus.tracks[0], id: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1', name: 'Last', clipId: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2', chain: [], audioClips: [] });
+    installFakeCore(fake, { openEpoch: epoch });
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(true);
+    const copy = findCoreScene(doc().project, String(r.changes?.newSceneId))!.scene;
+    expect(copy.tracks.map((t) => t.name)).toEqual([`${String(chorus.tracks[0].name)} (copy)`, 'Last (copy)']);
+  });
+
+  it('takes the copy out again when its recordings cannot be placed', async () => {
+    const decks = fake.project.decks as Array<{ scenes: Array<{ id: string; data: object }> }>;
+    decks[0].scenes.find((s) => s.id === IDS.chorus)!.data = { panel: { ref: 'opaque' } };
+    fake.failAfterCopy = { errorCode: 'ENGINE_BUSY', error: 'busy' };
+    installFakeCore(fake, { openEpoch: epoch });
+    const before = doc().project.decks[0].scenes.map((s) => s.id);
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(false);
+    expect(doc().project.decks[0].scenes.map((s) => s.id)).toEqual(before);
+  });
+
   it.each([IDS.verse, IDS.chorus])('accounts for contract upload on %s independently from the panel queue', async sceneId => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });

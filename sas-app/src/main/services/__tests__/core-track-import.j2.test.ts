@@ -73,6 +73,7 @@ jest.mock('../../ipc-plugin-host', () => ({
 
 import { ToolRegistry } from '../tool-registry';
 import { IntentLog } from '../intent-log';
+import { coreTrackImportKind } from '../core-track-import';
 import { dispatchCoreHostMethod, type CoreHostCall } from '../core-host-methods';
 import { _resetCoreHostingForTests, _setCoreHostingEngineForTests } from '../core-plugin-hosting';
 import { activeCoreDocument } from '../core-document-runtime';
@@ -382,6 +383,21 @@ describe('J2: importTrack and import_track_from_scene (one undo step)', () => {
     expect(t.audioClips[0].id).not.toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1');
     expect(t.meta['app.sample']).toEqual({ sampleId: 'lib-1', filename: 'break.wav' });
     expect(t.meta['app.importedFrom']).toBe(LOOP_ID);
+  });
+
+  it.each([
+    ['notes', [], 'midi'],
+    ['a recording', [{ id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1', source: 'audio/take.wav', rate: 48000, startFrames: 0, offsetFrames: 0, lengthFrames: 48000, gainDb: 0, meta: {} }], 'audio'],
+  ])('a frozen track with %s counts by its own part, and its stem never goes on the copy', async (_what, kept, kind) => {
+    const row = (sceneJson(IDS.verse).tracks as Json[]).find((t) => t.id === IDS.lead)!;
+    sceneJson(IDS.chorus).lengthBars = 4;
+    row.audioClips = [{ id: 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2', source: 'audio/stem.wav', rate: 48000, startFrames: 0, offsetFrames: 0, lengthFrames: 384000, gainDb: 0, meta: {} }];
+    row.meta = { ...(row.meta as Json), 'app.freeze': { freezeHash: 'f', wavSha: 'stem', clipGainDb: 0, frozenAt: 'now', snapshot: { disabled: [] } }, 'app.freezeClips': kept };
+    installFakeCore(fake);
+    expect(coreTrackImportKind(track(IDS.lead))).toBe(kind);
+    const r = await run('import_track_from_scene', { sourceSceneId: IDS.verse, trackId: IDS.lead, destSceneId: IDS.chorus });
+    expect(r.success).toBe(true);
+    expect(JSON.stringify(fake.submits())).not.toContain('audio/stem.wav');
   });
 
   it('a failed placement takes the copy out again (same group); the import fails and nothing is left', async () => {
