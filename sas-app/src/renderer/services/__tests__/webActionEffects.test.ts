@@ -158,6 +158,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['wasm-synth', 'Synth panel renders generated MIDI and shuffled presets through Grimoire WASM @web', [
     'pluginHost:persistTrackPresetState',
   ]],
+  ['web-login', 'Copy login link puts the sign-in address on the clipboard, and says so when it cannot @web', [
+    'auth.copyPendingAuthUrl',
+  ]],
   ['web-login', 'Web sign-in falls back to a new tab without claiming the pop-up was blocked @web', [
     'auth.clerkLogin',
   ]],
@@ -191,16 +194,13 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'pluginHost:reportProgress',
     'scene.acquireLevelStream', 'scene.releaseLevelStream',
   ],
-  'TO DO: gives a fixed answer that hides something: the sign-in link is not copied, Surge XT is "installed"': [
-    'auth.copyPendingAuthUrl', 'setup.rescanSurgeXt',
-  ],
   'gives a fixed answer: a browser has no log file, app menu, folder or sound settings to open': [
     'appPaths.reveal', 'editMenu.native', 'logging.disable', 'logging.enable', 'logging.openFolder',
     'setup.openSoundSettings',
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 59;
+const UNSEEN_COUNT = 57;
 
 /** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
 const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;

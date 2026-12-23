@@ -17,7 +17,7 @@ import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireCont
 import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
-import { openSignInTab } from './browserSignInTab';
+import { copySignInLink, openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
@@ -1532,7 +1532,7 @@ function createBrowserElectronAPI() {
         }
         return { success: true };
       },
-      copyPendingAuthUrl: async () => ({ success: false }),
+      copyPendingAuthUrl: async () => copySignInLink(getGatewayBase()),
       ...fallbacks.authExtensions,
     },
     invoke: unsupportedOnWeb('Desktop IPC'),

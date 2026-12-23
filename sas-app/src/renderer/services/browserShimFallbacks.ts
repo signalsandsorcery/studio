@@ -273,7 +273,7 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
     },
     setupExtensions: {
       platform: 'web' as const,
-      rescanSurgeXt: async () => ({ installed: true, loadable: true }),
+      rescanSurgeXt: async () => ({ ...unsupportedOnWebResult('Looking for Surge XT'), installed: false, loadable: false }),
       openSoundSettings: async () => ({
         opened: false,
         error: 'System sound settings are managed by your browser.',

@@ -187,16 +187,17 @@ const WorkstationPage: React.FC = () => {
   // "Copy login link" fallback for when the browser never opened. The URL is
   // copied by the main process; we only show feedback. Reset when the
   // authenticating state ends so the next attempt starts fresh.
-  const [loginLinkCopied, setLoginLinkCopied] = useState(false);
+  const [loginLinkCopied, setLoginLinkCopied] = useState<boolean | 'failed'>(false);
   useEffect(() => {
     if (!isAuthenticating) setLoginLinkCopied(false);
   }, [isAuthenticating]);
   const handleCopyLoginLink = async (): Promise<void> => {
     try {
       const result = await window.electronAPI.auth.copyPendingAuthUrl();
-      if (result?.success) setLoginLinkCopied(true);
+      setLoginLinkCopied(result?.success ? true : 'failed');
     } catch (error) {
       console.warn('[WorkstationPage] Copy login link failed:', error);
+      setLoginLinkCopied('failed');
     }
   };
 
@@ -774,16 +775,16 @@ const WorkstationPage: React.FC = () => {
                   >
                     Didn&apos;t see the browser? Open again
                   </button>
-                  {!isBrowserMode && (
-                    <button
-                      onClick={handleCopyLoginLink}
-                      className="text-sas-muted hover:text-sas-text text-xs underline transition-colors"
-                    >
-                      {loginLinkCopied
-                        ? 'Link copied — paste it into any browser'
-                        : 'Trouble opening the browser? Copy login link'}
-                    </button>
-                  )}
+                  <button
+                    onClick={handleCopyLoginLink}
+                    className="text-sas-muted hover:text-sas-text text-xs underline transition-colors"
+                  >
+                    {loginLinkCopied === 'failed'
+                      ? 'The link could not be copied. Try again'
+                      : loginLinkCopied
+                      ? 'Link copied — paste it into any browser'
+                      : 'Trouble opening the browser? Copy login link'}
+                  </button>
                   <button
                     onClick={async () => {
                       // Real cancel: tell the main process to close the

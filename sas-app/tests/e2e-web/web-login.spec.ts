@@ -88,3 +88,76 @@ test('Web sign-in falls back to a new tab without claiming the pop-up was blocke
   await expect(page.getByText('Waiting for browser login...')).toHaveCount(0);
   await expect(signIn).toBeVisible();
 });
+
+test('Copy login link puts the sign-in address on the clipboard, and says so when it cannot @web', async ({ webContext, webLabUrl }) => {
+  const page = await webContext.newPage();
+  const origin = new URL(webLabUrl).origin;
+  let stalled = false;
+  await page.addInitScript(() => {
+    const lab = window as unknown as { __copied: string[]; __refuseCopy?: boolean };
+    lab.__copied = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => {
+      if (lab.__refuseCopy) throw new DOMException('Write permission denied.', 'NotAllowedError');
+      lab.__copied.push(text);
+    } } });
+  });
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname === '/s/_/config.json') {
+      return route.fulfill({ json: { clerk: { scriptUrl: '/clerk-fixture.js', publishableKey: 'fixture' } } });
+    }
+    // The sign-in script fails at first, then stalls: its dialog does not come, so the page waits and offers the link.
+    if (url.pathname === '/clerk-fixture.js') return stalled ? undefined : route.abort();
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto(webLabUrl + '#/workstation');
+  const signIn = page.getByTestId('signup-gate-primary');
+  await expect(signIn).toBeVisible({ timeout: 8000 });
+  stalled = true;
+  await signIn.click();
+  await page.evaluate(() => { (window as unknown as { __refuseCopy?: boolean }).__refuseCopy = true; });
+  await page.getByRole('button', { name: 'Copy login link' }).click();
+  const failed = page.getByRole('button', { name: 'The link could not be copied. Try again' });
+  await expect(failed).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { __refuseCopy?: boolean }).__refuseCopy = false; });
+  await failed.click();
+  await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
+  const copied = await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied);
+  expect(copied).toHaveLength(1);
+  const address = new URL(copied[0]);
+  expect(address.origin + address.pathname).toBe(origin + '/sign-in');
+  expect(address.searchParams.get('redirect_url')).toBe(page.url());
+});
+
+test('A sign-in service that does not answer leaves words on the page, not a blank one, and Studio opens when it does @web', async ({ webContext, webLabUrl }) => {
+  const page = await webContext.newPage();
+  const origin = new URL(webLabUrl).origin;
+  let answer!: () => void;
+  const answered = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname.startsWith('/studio')) return route.continue();
+    if (url.pathname === '/s/_/config.json') {
+      return route.fulfill({ json: { clerk: { scriptUrl: '/clerk-fixture.js', publishableKey: 'fixture' } } });
+    }
+    if (url.pathname === '/clerk-fixture.js') {
+      await answered;
+      return route.fulfill({ contentType: 'application/javascript', body:
+        'window.Clerk = { async load() {}, addListener() {}, session: null, openSignIn() {} };' });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto(webLabUrl + '#/workstation', { waitUntil: 'commit' });
+  const slow = page.getByTestId('sign-in-slow');
+  await expect(slow).toBeVisible({ timeout: 8000 });
+  await expect(slow).toContainText('waiting for the sign-in service');
+  await expect(slow.getByRole('button', { name: 'Reload' })).toBeVisible();
+  // No project is opened before Studio knows whose it is.
+  await expect(page.getByTestId('signup-gate-primary')).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId('signup-gate-primary')).toBeVisible({ timeout: 8000 });
+  await expect(slow).toHaveCount(0);
+});
