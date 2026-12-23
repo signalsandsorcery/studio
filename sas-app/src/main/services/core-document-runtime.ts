@@ -211,7 +211,12 @@ export function coreDocumentHooksFor(client: CoreProjectClient): {
       return r.ok ? { ok: true } : { ok: false, error: r.error };
     },
     clear: (): void => { clearCoreSceneContracts(); store?.clear(); },
-    onEvent: (eventName: string, params: Record<string, unknown>): void => store?.handleEvent(eventName, params),
+    onEvent: (eventName: string, params: Record<string, unknown>): void => {
+      store?.handleEvent(eventName, params);
+      if (eventName !== 'intentApplied' || typeof params.seq !== 'number' || params.undoes !== undefined || params.redoes !== undefined) return;
+      const { nameCoreEvent } = require('./core-step-labels') as typeof import('./core-step-labels');
+      nameCoreEvent(params.seq, params.command, Array.isArray(params.scope) ? params.scope.filter((key): key is string => typeof key === 'string') : []);
+    },
     movedTo: (projectId: string, raw?: unknown): void => store?.movedTo(projectId, raw),
     savingAs: (): void => store?.savingAs(),
     saveAsRefused: (): void => store?.saveAsRefused(),

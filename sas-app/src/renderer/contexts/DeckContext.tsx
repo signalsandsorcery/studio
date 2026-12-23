@@ -386,7 +386,7 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
         const sceneId = deck.selectedSceneId;
 
         console.log(`[DeckContext] Playing ${deckId} with scene: ${sceneId}`);
-        const result = await window.electronAPI.deck.play(engineDeckId, sceneId || undefined, sceneId ? 'scene' : undefined);
+        const result = await window.electronAPI.deck.play(engineDeckId, sceneId || undefined, sceneId ? 'scene' : undefined, true);
         if (!current() || result.code === 'DECK_REQUEST_SUPERSEDED') return;
 
         // Only update UI state after engine confirms playback started
