@@ -1734,16 +1734,17 @@ async function prepareExit(restarting = false): Promise<boolean> {
         const { coreQuitDeps } = require('./services/core-project-session') as typeof import('./services/core-project-session');
         return coreQuitDeps().isCoreProject();
       },
-      closeCoreProject: async (): Promise<{ success: boolean; error?: string }> => {
+      closeCoreProject: async (): Promise<{ success: boolean; saved?: boolean; error?: string }> => {
         const { coreQuitDeps } = await import('./services/core-project-session');
         const { getCurrentCoreProject } = await import('./services/core-project-state');
         const name = getCurrentCoreProject()?.name;
         const closed = await coreQuitDeps().closeCoreProject();
-        if (name !== undefined && (!closed.success || closed.saved === false)) {
+        if (name !== undefined && closed.saved !== true) {
           try {
             const { noteQuitWithoutLastSave } = await import('./services/last-save-note');
             const { lastCoreProjectClose } = await import('./services/core-project-session');
-            noteQuitWithoutLastSave(store, name, !closed.success || lastCoreProjectClose()?.refused !== true);
+            // Only a refused save says that the changes are kept in the project's log.
+            noteQuitWithoutLastSave(store, name, closed.saved !== false || lastCoreProjectClose()?.refused !== true);
           } catch (err) {
             console.warn('[Main] The note about the missing last save could not be kept:', err);
           }

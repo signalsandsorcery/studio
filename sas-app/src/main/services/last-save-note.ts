@@ -10,7 +10,7 @@ export interface NoteStore {
   delete(key: string): void;
 }
 
-/** `failed`: a write to the disk failed, or the engine never answered, so the kept changes were not confirmed. */
+/** `failed`: a write to the disk failed, or the engine did not confirm the save, so nothing is promised about the changes. */
 export function noteQuitWithoutLastSave(store: NoteStore, projectName: string, failed: boolean): void {
   store.set(KEY, { projectName, failed });
 }

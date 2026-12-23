@@ -1,4 +1,4 @@
-import { chmodSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { apiReady, project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
@@ -18,6 +18,7 @@ test.describe('A quit without a last save in a disposable desktop profile', () =
     await tool(page, 'project_save', {});
     await tool(page, 'dsl_track_rename', { trackId: 'synth', name: 'Air' });
     let app = electronApp, window = page;
+    mkdirSync(`${path}/actions`, { recursive: true });
     chmodSync(path, 0o555); // the project's folder takes no new file, as on a disk that became read-only
     try {
       ({ newApp: app, newPage: window } = await restartApp(app));
