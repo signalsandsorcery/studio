@@ -617,14 +617,30 @@ export function useGeneratorPanelCore({
     return unsub;
   }, [host, setIsComposingForScene, setPlaceholdersForScene, features.bulkComposePlaceholders, logTag]);
 
-  // Notes drawn just before the panel closes are saved, not dropped.
+  // Notes drawn just before the panel closes are saved, not dropped. Nor do they wait once the musician turns to
+  // something else, which may be Save, Undo, Play or Quit: a click outside the notes, or a key held for a shortcut.
   useEffect(() => {
     const unsaved = unsavedNotes;
-    return () => {
+    const saveNow = (): void => {
       for (const { timer, save } of Object.values(unsaved.current)) {
         clearTimeout(timer);
         save();
       }
+    };
+    const onPointer = (event: Event): void => {
+      if (!(event.target instanceof Element && event.target.closest('[data-testid="sdk-pr-grid"]'))) saveNow();
+    };
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.metaKey || event.ctrlKey) saveNow();
+    };
+    window.addEventListener('pointerdown', onPointer, true);
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('pagehide', saveNow);
+    return () => {
+      window.removeEventListener('pointerdown', onPointer, true);
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pagehide', saveNow);
+      saveNow();
     };
   }, []);
 
