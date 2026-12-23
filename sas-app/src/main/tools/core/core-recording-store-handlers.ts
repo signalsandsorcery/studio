@@ -164,7 +164,7 @@ const recording_attach: Handler = async (params) => {
   const startFrames = params.startFrames ?? 0;
   if (typeof startFrames !== 'number' || !Number.isSafeInteger(startFrames) || startFrames < 0) return invalid(action, 'startFrames must be a non-negative integer.');
   if (params.crossProject !== undefined && typeof params.crossProject !== 'boolean') return invalid(action, 'crossProject must be a boolean.');
-  const chunk: StoreChunk = { sessionId, chunkIndex, filePath: '', sampleRate: 0, channels: 1 };
+  const chunk: StoreChunk = { sessionId, chunkIndex, filePath: '', sampleRate: 0, channels: 1, durationMs: 0 };
   const r = await attachStoreChunk(chunk, params.trackId, startFrames, params.crossProject === true);
   if (!r.ok && !r.uncertain) return engineFailure(action, { error: r.error, errorCode: r.errorCode ?? 'ATTACH_FAILED', retryable: r.retryable, details: r.why ? { why: r.why } : undefined });
   if (!r.ok) {

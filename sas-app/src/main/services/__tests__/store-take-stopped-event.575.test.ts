@@ -27,7 +27,8 @@ const engine = {
   recStoreCall: async () => ({ ok: true, data: {} }),
 };
 let acquire = async () => engine;
-jest.mock('../../../audio-engine/engine-client', () => ({ getSharedEngine: () => acquire(), peekSharedEngine: () => connected ? engine : null, onSharedEngineEvent: () => () => undefined }));
+let hear: (event: { eventName: string; params: Record<string, unknown> }) => void = () => undefined;
+jest.mock('../../../audio-engine/engine-client', () => ({ getSharedEngine: () => acquire(), peekSharedEngine: () => connected ? engine : null, onSharedEngineEvent: (listener: typeof hear) => { hear = listener; return () => undefined; } }));
 
 import { _resetCoreRecordingStoreForTesting, liveStoreSession, reserveRecordingProjectChange, startStoreTake, stopStoreTake, storeTakeTiming } from '../core-recording-store';
 
@@ -46,6 +47,29 @@ describe('#575: a store take that stops tells the UI', () => {
     await startStoreTake('p', 'alsa:default', {});
     await stopStoreTake();
     expect(emitted).toEqual([{ type: 'recording:stopped', payload: { durationMs: 4100 } }]);
+  });
+  const part = (chunkIndex: number, durationMs: number) => hear({ eventName: 'recording.chunkFinalized',
+    params: { filePath: `/store/${'a'.repeat(32)}/chunk-${chunkIndex}.wav`, chunkIndex, durationMs, sampleRate: 48_000, channels: 1 } });
+  it('a take the loop has cut is as long as all its parts, whether the last is told before the reply or after', async () => {
+    for (const toldFirst of [true, false]) {
+      _resetCoreRecordingStoreForTesting();
+      engine.stopRecording.mockImplementationOnce(async () => {
+        if (toldFirst) part(3, 341);
+        return { ok: true, data: { chunkIndex: 3, durationMs: 341 } };
+      });
+      await startStoreTake('p', 'alsa:default', {});
+      part(1, 2600);
+      part(2, 2000);
+      await stopStoreTake();
+      expect(storeTakeTiming('a'.repeat(32))?.durationMs).toBe(4941);
+    }
+  });
+  it('a take that ended by itself keeps the length of its parts', async () => {
+    engine.stopRecording.mockResolvedValueOnce({ ok: false, error: 'not recording', errorCode: 'NOT_RECORDING' });
+    await startStoreTake('p', 'alsa:default', {});
+    part(1, 2600);
+    await stopStoreTake();
+    expect(storeTakeTiming('a'.repeat(32))?.durationMs).toBe(2600);
   });
   it('a refused stop emits nothing', async () => {
     // NOT_RECORDING: the core says no take is live (this process's take ends, but nothing new is in the store)

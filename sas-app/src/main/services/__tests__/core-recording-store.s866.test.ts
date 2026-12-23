@@ -124,7 +124,7 @@ describe('a store take', () => {
     expect(liveStoreSession()).toBe(SID);
     chunk(SID, 1);
     chunk('f'.repeat(32), 1); // another session's (not this process's take)
-    expect(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)).toEqual({ sessionId: SID, chunkIndex: 1, filePath: `${BASE}/${SID}/chunk-1.wav`, sampleRate: 48_000, channels: 1 });
+    expect(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)).toEqual({ sessionId: SID, chunkIndex: 1, filePath: `${BASE}/${SID}/chunk-1.wav`, sampleRate: 48_000, channels: 1, durationMs: 1000 });
     expect(storeChunkFor(`${BASE}/${'f'.repeat(32)}/chunk-1.wav`)).toBeNull();
     expect(storeChunkFor('/elsewhere/take.wav')).toBeNull();
   });
@@ -231,7 +231,7 @@ describe('S-866 A3: what the takes view reads', () => {
     expect(storeTakeTiming(SID)).toEqual({ startedAt: 1_700_000_000_000, durationMs: null });
     chunk(SID, 1);
     await stopStoreTake();
-    expect(storeTakeTiming(SID)).toEqual({ startedAt: 1_700_000_000_000, durationMs: 1000 });
+    expect(storeTakeTiming(SID)).toEqual({ startedAt: 1_700_000_000_000, durationMs: 2000 }); // part 1, and part 2 from the reply
     expect(storeTakeTiming('f'.repeat(32))).toBeNull();
     now.mockRestore();
   });

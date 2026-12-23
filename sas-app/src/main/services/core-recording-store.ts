@@ -32,6 +32,7 @@ export interface StoreChunk {
   filePath: string;
   sampleRate: number;
   channels: number;
+  durationMs: number;
 }
 
 interface StoreSession {
@@ -81,6 +82,7 @@ function noteChunk(event: EngineEvent): void {
     filePath,
     sampleRate: typeof p.sampleRate === 'number' ? p.sampleRate : 0,
     channels: typeof p.channels === 'number' ? p.channels : 1,
+    durationMs: typeof p.durationMs === 'number' ? p.durationMs : 0,
   };
   s.chunks.set(chunkIndex, chunk);
   byPath.set(path.resolve(filePath), chunk);
@@ -394,7 +396,7 @@ async function stopOwnedTake(owner: StoreSession | undefined): Promise<StopResul
   if (!owner) return r;
   if (r.ok || r.errorCode === 'NOT_RECORDING') {
     owner.stopped = true;
-    owner.durationMs = r.ok && r.data ? r.data.durationMs : null;
+    owner.durationMs = ranFor(owner, r.ok ? r.data : undefined);
     live = null;
     activeStart = undefined;
     void settle(owner);
@@ -406,6 +408,13 @@ async function stopOwnedTake(owner: StoreSession | undefined): Promise<StopResul
   const confirmed = final && final.filePath === r.data?.finalChunkPath && !owner.attached.has(final.chunkIndex);
   return { ...r, sessionId: owner.sessionId,
     ...(confirmed ? { confirmedChunk: { projectId: owner.projectId, index: final.chunkIndex } } : {}) };
+}
+
+/** How long the whole take ran: a stop answers with its last part only, the parts before it told theirs. */
+function ranFor(session: StoreSession, last: { chunkIndex?: number; durationMs: number } | undefined): number | null {
+  const before = [...session.chunks.values()].filter(chunk => chunk.chunkIndex !== last?.chunkIndex);
+  if (!last && before.length === 0) return null;
+  return before.reduce((sum, chunk) => sum + chunk.durationMs, last?.durationMs ?? 0);
 }
 
 function emitStoreTakeStopped(durationMs: number | null): void {
