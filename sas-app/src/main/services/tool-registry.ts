@@ -735,6 +735,7 @@ export class ToolRegistry {
     // core project the unsupported tools are left out; elsewhere the core-only tools are.
     const coreOpen = isCoreProjectOpen();
     for (const tool of this.tools.values()) {
+      if (tool.notOffered) continue;
       if (!includeDeferred && tool.deferLoading === true) continue;
       let unavailable: string | undefined;
       // S-903 (review NIT): the preview's recording tools are refused with or without a project, so they are listed

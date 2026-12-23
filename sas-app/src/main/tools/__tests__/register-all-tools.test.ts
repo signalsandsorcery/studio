@@ -258,7 +258,7 @@ describe('register-all-tools', () => {
     expect(mockRegisterAll).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.objectContaining({ name: 'clip_launcher_set_enabled', scope: 'project', deferLoading: true }),
-        expect.objectContaining({ name: 'clip_launcher_set_quantisation', scope: 'project', deferLoading: true }),
+        expect.objectContaining({ name: 'clip_launcher_set_quantisation', scope: 'project', notOffered: true }),
       ]),
       expect.anything(),
     );
