@@ -90,6 +90,7 @@ import { animateToolsOf } from '../../main/tools/animate-tool-handlers';
 import type { PluginAppToolResult } from '../../shared/types/plugin-sdk.types';
 import { newBrowserEntityId } from '../../shared/utils/browser-ids';
 import { BrowserPluginPresets } from './browserPluginPresets';
+import { exportSceneFile } from './browserSceneExport';
 import { animationsOnCopy, BrowserAnimate } from './browserAnimations';
 import { animateToolScene, BrowserAppTools, type AppToolsHost } from './browserAppTools';
 import { BrowserPanels } from './browserPanels';
@@ -2528,7 +2529,14 @@ function createBrowserElectronAPI() {
     },
     audio: {
       getStoragePath: async () => ({ path: '', success: true }),
-      exportScene: unsupportedOnWeb('WAV export'),
+      exportScene: (params: { sceneId: string; defaultFilename?: string }) => exportSceneFile({
+        settled: () => session.settled(),
+        read: (sceneId) => {
+          const state = loadBrowserProjectState(currentId());
+          const scene = Object.hasOwn(state.scenes, sceneId) ? state.scenes[sceneId] : undefined;
+          return scene ? { scene, tracks: getBrowserPluginStateStore().listSceneTracks(sceneId), bpm: state.bpm } : null;
+        },
+      }, params),
     },
     audioTrack: {
       loadToEngine: async () => ({ success: true, tracksLoaded: 0 }),

@@ -25,10 +25,11 @@ import { BrowserAltRotor } from './browserAltRotor';
 import { wrapsBetween, type LoopWrap, type TempoStretch } from './browserLoopWraps';
 import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
 import { trackAudioOf, type TrackAudio } from './browserSamples';
-import { busShape, sceneKicks, type BusClock, type BusShape, type KickTrack } from './browserBusShape';
+import { type BusClock, type BusShape, type KickTrack } from './browserBusShape';
 import type { AnimationSpec } from '../../shared/types/plugin-sdk.types';
 import { toAnimations } from '../../shared/audio/animations';
 import { trackAnimations } from './browserAnimations';
+import { sceneShapes } from './browserSceneMix';
 import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
@@ -753,23 +754,11 @@ export class BrowserAudioEngine {
     this.planTurns(true);
   }
 
-  /** Ducking follows the kicks as they are now, so an edited kick moves the dip with it. */
   private applyShapes(): void {
-    const sceneQn = this.sceneBars * this.beatsPerBar;
-    const parts = Array.from(this.tracks.values(), (t) => ({
-      pluginId: t.pluginId, role: t.role, notes: t.midiNotes ?? [], loopQn: clipLength(t.midiNotes ?? [], t.loopBeats, this.beatsPerBar),
-    }));
-    const shapes = new Map<string, BusShape>();
-    for (const [id, bus] of this.mixer.busStates()) {
-      const shape = busShape(bus, () => sceneKicks(parts, id, sceneQn), this.beatsPerBar, sceneQn);
-      if (shape) shapes.set(id, shape);
-    }
-    this.mixer.setShapes(shapes);
-    const animated = this.animated(new Map(Array.from(this.tracks.keys(), (id, i) => [id, parts[i]])));
-    this.mixer.setLanes(new Map(Array.from(this.tracks).flatMap(([id, { lane }]) => {
-      const { duck = null, motion = null } = animated.get(id) ?? {};
-      return lane || duck || motion ? [[id, { duck, motion, ...(lane ? { lane } : {}), loopQn: sceneQn }] as const] : [];
-    })));
+    const time = { barQn: this.beatsPerBar, sceneQn: this.sceneBars * this.beatsPerBar, bpm: this.bpm };
+    const shapes = sceneShapes(this.tracks, this.mixer.busStates(), this.animations, time);
+    this.mixer.setShapes(shapes.panels);
+    this.mixer.setLanes(shapes.tracks);
   }
 
   private animations: AnimationSpec[] = [];

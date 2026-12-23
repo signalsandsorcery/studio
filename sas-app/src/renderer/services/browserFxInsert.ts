@@ -25,7 +25,7 @@ export class BrowserFxInsert {
   private builtAt = -Infinity;
   private later: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly ctx: AudioContext) {
+  constructor(private readonly ctx: BaseAudioContext) {
     this.input = ctx.createGain();
     this.output = ctx.createGain();
   }

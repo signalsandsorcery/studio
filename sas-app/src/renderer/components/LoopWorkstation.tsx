@@ -2819,8 +2819,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (result.success && result.filePath) {
         const filename = result.filePath.split(/[\\/]/).pop() || result.filePath;
         showToast({ type: 'success', title: 'Audio exported', message: filename });
-      } else if (isUnsupportedOnWeb(result)) {
-        showToast({ type: 'info', title: 'WAV export is in the desktop app', message: result.error });
       } else {
         showToast({ type: 'error', title: 'Export failed', message: result.error || 'Unknown error' });
       }
@@ -4009,9 +4007,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 sceneFreezeStates={sceneFreezeStates}
                 onSceneFreeze={handleSceneFreeze}
                 freezingSceneId={freezingSceneId}
-                // The desktop app writes these files; Web would only answer that it cannot.
+                // The desktop app writes these; Web would only answer that it cannot.
                 onExportSceneToAbleton={isBrowserShimActive(window.electronAPI) ? undefined : handleExportSceneToAbleton}
-                onExportSceneAudio={isBrowserShimActive(window.electronAPI) ? undefined : handleExportSceneAudio}
+                onExportSceneAudio={handleExportSceneAudio}
                 exportingSceneId={exportingSceneId}
                 onSceneDisplayNameChange={handleSceneDisplayNameChange}
                 pendingSceneId={pendingSceneId}
