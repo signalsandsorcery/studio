@@ -8,7 +8,7 @@ import { SYNTH } from '../flows/studio-page';
 
 type Host = { electronAPI: { pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> } } };
 
-test('panel-refusals: every panel opens quietly, and an unbuilt control says so @web', async ({ page }) => {
+test('panel-refusals: every panel opens quietly, and an unbuilt call says so @web', async ({ page }) => {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
   await bootstrapWorkstation(page);
@@ -35,8 +35,14 @@ test('panel-refusals: every panel opens quietly, and an unbuilt control says so 
 
   const loops = page.locator('[data-testid^="accordion-header-"]', { hasText: 'Loops' });
   if ((await loops.getAttribute('aria-expanded')) !== 'true') await loops.click();
+  // Importing a loop was refused here until Web could play one: now it asks for the file, with no message.
+  const asked = page.waitForEvent('filechooser');
   await page.getByTestId('import-sample-button').click();
-  await expect(toast).toHaveCount(1);
-  await expect(toast).toContainText('Importing a track or file: not available in Web Studio. Use the desktop app.');
+  await asked;
+  await expect(toast).toHaveCount(0);
+
+  // A call Web still refuses says so in words.
+  await page.evaluate((synth) => (window as unknown as Host).electronAPI.pluginHost.invoke(synth, 'setTrackVolumeAutomation', ['t', []]), SYNTH)
+    .then((answer) => expect(JSON.stringify(answer)).toContain('Volume automation: not available in Web Studio'));
   expect(problems).toEqual([]);
 });
