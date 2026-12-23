@@ -103,7 +103,7 @@ export async function runDeckPlay({ deckId, contentId, contentType }: DeckPlayRe
   // and drives the C++ engine's scene folders. The freeze and render refusals above apply to both.
   if (isCoreProjectOpen()) {
     const { coreDeckPlay } = await import('../services/core-deck-play');
-    const r = await coreDeckPlay({ deckId, ...(contentId ? { contentId } : {}) });
+    const r = await coreDeckPlay({ deckId, fromPage: true, ...(contentId ? { contentId } : {}) });
     if (r.success) {
       // The same user-provenance deck:play the legacy path emits on a confirmed start (SSE parity).
       const sceneId = r.sceneId ?? contentId;

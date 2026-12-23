@@ -79,7 +79,7 @@ const sceneActivate: Handler = async (params) => {
   const { shortId, traceSceneSwitchDecision } = await import('../../../audio-engine/scene-switch-trace');
   traceSceneSwitchDecision(`tool ${action} '${s.sceneName}' ${shortId(s.sceneId)}: loop-a's active scene through deck:setActiveScene's path`);
   const r = await coreDeckSetActiveScene({
-    deckId: 'loop-a', contentId: s.sceneId,
+    deckId: 'loop-a', contentId: s.sceneId, byTool: params.byPage !== true,
     ...(typeof params.playbackOwner === 'number' ? { playbackOwner: params.playbackOwner } : {}),
   });
   if (!r.success) return { success: false, action, message: `Could not select '${s.sceneName}' on loop-a${r.error ? `: ${r.error}` : ''}`, error: r.code ?? r.error ?? 'activate_failed' };

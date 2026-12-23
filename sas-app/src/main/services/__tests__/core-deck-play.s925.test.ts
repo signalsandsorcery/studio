@@ -6,7 +6,7 @@
  * during the first loop is then queued, as the core queues it. The fake engine pushes the core's events into the app's
  * tracker in the order the core publishes them (session.rs `scene_activate`, control.rs `deck_verb`).
  */
-import { describe, expect, it, beforeEach } from '@jest/globals';
+import { describe, expect, it, beforeEach, jest } from '@jest/globals';
 import { parseCoreSnapshot, type CoreDocument } from '../core-document';
 import { coreDeckPlay, coreDeckSetActiveScene, type CoreDeckDeps, type CoreDeckEngine } from '../core-deck-play';
 import { feedSceneQueueEvent, getSceneQueueTracker } from '../scene-queue-state';
@@ -104,5 +104,31 @@ describe('S-925 (c) Play on the active scene after a fresh open', () => {
     expect((await coreDeckPlay({ deckId: 'loop-a', contentId: IDS.chorus }, deps(f.engine, d))).success).toBe(true);
     expect(f.calls).toEqual([`scene.activate ${IDS.chorus}`, 'deck.play loop-a', 'transport.play']);
     expect(tracker.snapshot()).toMatchObject({ playing: true, playingSceneId: IDS.chorus, queuedSceneId: null });
+  });
+});
+
+describe('Play from a page that has not heard of a tool\'s choice yet', () => {
+  const playedAfter = async (between: (engine: CoreDeckEngine, d: CoreDocument) => Promise<unknown>, req: { contentId: string; fromPage?: boolean }): Promise<string> => {
+    const d = doc();
+    mockDoc = d;
+    const { engine } = fakeCore(d);
+    await coreDeckSetActiveScene({ deckId: 'loop-a', contentId: IDS.chorus, byTool: true }, deps(engine, d));
+    await between(engine, d);
+    expect(await coreDeckPlay({ deckId: 'loop-a', ...req }, deps(engine, d))).toMatchObject({ success: true });
+    return d.session.decks['loop-a'].activeSceneId!;
+  };
+  const nothing = async (): Promise<void> => undefined;
+
+  it('plays the scene the tool chose', async () => {
+    expect(await playedAfter(nothing, { contentId: IDS.verse, fromPage: true })).toBe(IDS.chorus);
+  });
+
+  it('plays the scene that is asked for when a tool asks, when the page chose since, and when the page had time to follow', async () => {
+    expect(await playedAfter(nothing, { contentId: IDS.verse })).toBe(IDS.verse);
+    expect(await playedAfter((engine, d) => coreDeckSetActiveScene({ deckId: 'loop-a', contentId: IDS.verse }, deps(engine, d)), { contentId: IDS.verse, fromPage: true })).toBe(IDS.verse);
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now');
+    expect(await playedAfter(async () => { clock.mockReturnValue(now + 60_000); }, { contentId: IDS.verse, fromPage: true })).toBe(IDS.verse);
+    clock.mockRestore();
   });
 });
