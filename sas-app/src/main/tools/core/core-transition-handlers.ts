@@ -228,6 +228,7 @@ function transitionJob(action: string, meta: Record<string, unknown>, label: str
   const exec = getCurrentExecuteContext();
   const projectRef = getCurrentCoreProject()?.id;
   if (!ctx || !exec || !projectRef) return { success: false, action, message: 'A transition needs the tool registry write context.', error: 'no_write_context' };
+  ctx.stepName = action === 'transition_add_fade' ? 'Add fade' : 'Add crossfade';
   return startAsyncJob(
     { toolName: action, metadata: { projectId: projectRef, ...meta }, etaSeconds: { min: 10, max: 120 }, blockingDownstream: ['play_scene', 'export_audio'], resultLabel: label, ...(dependsOn ? { dependsOn } : {}) },
     async (progress) =>
@@ -594,6 +595,8 @@ const transitionRemove: Handler = async (params) => {
   }
   const m = matched;
   try {
+    const write = currentCoreWrite();
+    if (write) write.stepName = m.kind === 'fade' ? 'Remove fade' : 'Remove crossfade';
     const removed = await coreRemoveTracks(m.memberDbIds);
     return {
       success: true,
