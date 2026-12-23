@@ -92,7 +92,13 @@ class BrowserArrangement {
   private streaming = false;
   private meterTimer?: ReturnType<typeof setInterval>;
 
-  constructor(private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine) {}
+  constructor(private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine) {
+    // The system took the audio away: the song waits where it was, and no tail comes out later, when the audio is back.
+    engine.setArranger({
+      plays: () => this.plays(),
+      cut: () => { this.halt(false); this.cutTail(); },
+    });
+  }
 
   private activeProject(): string { return this.session.id(); }
 
@@ -312,6 +318,7 @@ class BrowserArrangement {
         return cancelled();
       }
       this.player = player;
+      this.engine.arrangerStarted();
       this.mode(true);
       this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });
       this.emit('engine:arrangementStateChanged', { property: 'playing', value: true });

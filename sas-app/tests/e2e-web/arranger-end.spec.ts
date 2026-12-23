@@ -5,14 +5,11 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
+import { listenAtSpeakers, loudest, type Speakers } from './helpers/speakers';
 
 const BASS = '@signalsandsorcery/bass-generator';
 type Reply = { ok: boolean; error?: string };
-type Lab = {
-  /** What the page sends to the speakers. */
-  heard: () => [left: number, right: number];
-  /** The left side's samples from now on. */
-  record: () => { read(): number[]; close(): void };
+type Lab = Speakers & {
   electronAPI: {
     projectBinding: { getCurrentProject(): Promise<{ project: { id: string } }> };
     pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> };
@@ -26,43 +23,8 @@ type Lab = {
 const call = (page: Page, method: string, ...args: unknown[]): Promise<unknown> =>
   page.evaluate(([plugin, m, a]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(plugin, m, a), [BASS, method, args] as const);
 
-/** Listens at the page's output, whoever plays into it. */
 async function openArranger(page: Page): Promise<{ id: string; sceneId: string }> {
-  await page.addInitScript(() => {
-    const connect = AudioNode.prototype.connect;
-    const taps: AnalyserNode[] = [];
-    let split: ChannelSplitterNode | undefined;
-    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode & AudioParam, ...rest: number[]) {
-      if (to instanceof AudioDestinationNode && this.context instanceof AudioContext) {
-        if (split?.context !== this.context) {
-          split = this.context.createChannelSplitter(2);
-          taps.length = 0;
-          for (const side of [0, 1]) {
-            const tap = this.context.createAnalyser();
-            tap.fftSize = 8192;
-            connect.call(split, tap, side);
-            taps.push(tap);
-          }
-        }
-        connect.call(this, split);
-      }
-      return connect.call(this, to, ...rest);
-    } as typeof connect;
-    (window as unknown as Lab).record = () => {
-      const from = split!;
-      const recorder = (from.context as AudioContext).createScriptProcessor(1024, 1, 1);
-      const samples: number[] = [];
-      recorder.onaudioprocess = ({ inputBuffer }) => { samples.push(...inputBuffer.getChannelData(0)); };
-      connect.call(from, recorder, 0);
-      connect.call(recorder, from.context.destination);
-      return { read: () => samples, close: () => recorder.disconnect() };
-    };
-    (window as unknown as Lab).heard = () => taps.map((tap) => {
-      const samples = new Float32Array(tap.fftSize);
-      tap.getFloatTimeDomainData(samples);
-      return 20 * Math.log10(Math.max(1e-6, samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0)));
-    }) as [number, number];
-  });
+  await listenAtSpeakers(page);
   await bootstrapWorkstation(page);
   const track = (await call(page, 'createTrack', { name: 'Low' })) as { id: string; sceneId: string };
   await call(page, 'writeMidiClip', track.id, { notes: Array.from({ length: 16 }, (_, i) => ({ pitch: 45, velocity: 110, startBeat: i, durationBeats: 0.95 })) });
@@ -79,15 +41,6 @@ const play = (page: Page): Promise<void> => page.evaluate(async () => {
   const answer = await (window as unknown as Lab).electronAPI.arrangement.play();
   if (!answer.ok) throw new Error(answer.error);
 });
-
-/** The loudest of each side over a while, in dB. */
-const loudest = (page: Page, ms: number): Promise<[number, number]> => page.evaluate(async (time) => {
-  const most: [number, number] = [-120, -120];
-  for (const end = performance.now() + time; performance.now() < end; await new Promise((resolve) => setTimeout(resolve, 50))) {
-    (window as unknown as Lab).heard().forEach((db, side) => { most[side] = Math.max(most[side]!, db); });
-  }
-  return most;
-}, ms);
 
 test('the Arranger pans as Compose does: the sides keep their balance @web', async ({ page }) => {
   test.setTimeout(120_000);
