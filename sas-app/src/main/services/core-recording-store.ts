@@ -24,6 +24,7 @@ import { inputOpenFailure, noInputDeviceMessage, offeredInputDevices } from './i
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { getSharedEngine, peekSharedEngine, onSharedEngineEvent, type EngineEvent } from '../../audio-engine/engine-client';
 import type { RecStoreMethod } from '../../audio-engine/engine-mixins/audio';
+import { recordingEnded } from './recording-cut-notice';
 
 /** A chunk of a store take this process started, as its `recording.chunkFinalized` told it. */
 export interface StoreChunk {
@@ -86,8 +87,23 @@ function noteChunk(event: EngineEvent): void {
   byPath.set(path.resolve(filePath), chunk);
 }
 
+/**
+ * The engine ended the live take by itself. Whoever started it, also a tool with no Recorder open, it is over: Stop
+ * settles it here, and a panel's own Stop joins that one. Otherwise closing Studio asks about a take that no longer runs.
+ */
+function noteEnd(event: EngineEvent): void {
+  const ended = recordingEnded(event);
+  if (!ended) return;
+  // A moment later: a start that the engine has answered in the same breath is taken in first.
+  setImmediate(() => {
+    if (!live) return;
+    if (!ended.empty && path.basename(path.dirname(String(event.params?.filePath))) !== live) return; // an earlier take's file
+    void stopStoreTake().catch(() => undefined);
+  });
+}
+
 function listen(): void {
-  if (!unsubscribe) unsubscribe = onSharedEngineEvent(noteChunk);
+  if (!unsubscribe) unsubscribe = onSharedEngineEvent((event) => { noteChunk(event); noteEnd(event); });
 }
 
 /** The live store take's session id, or null. */

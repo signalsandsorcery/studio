@@ -129,6 +129,23 @@ describe('a store take', () => {
     expect(storeChunkFor('/elsewhere/take.wav')).toBeNull();
   });
 
+  it.each<[string, string, Record<string, unknown>, string, number]>([
+    ['with a last file', 'recording.chunkFinalized', { filePath: `${BASE}/${SID}/chunk-1.wav`, chunkIndex: 1, interrupted: 'deviceLost' }, 'idle', 1],
+    ['before its first sound', 'projectNotice', { kind: 'takeEndedEmpty', why: 'deviceLost' }, 'idle', 1],
+    ['of an earlier recording', 'recording.chunkFinalized', { filePath: `${BASE}/${'f'.repeat(32)}/chunk-1.wav`, chunkIndex: 1, interrupted: 'deviceLost' }, 'live', 0],
+  ])('an end by the engine itself, %s, is known with no panel open', async (_what, eventName, params, phase, stops) => {
+    await startStoreTake('core:/p', '', {});
+    for (const l of mockEngine.listeners) l({ eventName, params });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([recordingControl.read().phase, methods().filter((m) => m === 'audio.stopRecording').length]).toEqual([phase, stops]);
+    // The next recording is not touched by it.
+    if (phase === 'idle') {
+      await stopStoreTake();
+      await startStoreTake('core:/p', '', {});
+      expect(recordingControl.read().phase).toBe('live');
+    }
+  });
+
   it('refuses a start reply with no session id', async () => {
     happyCore({ 'audio.startRecording': () => ({ ok: true, data: { success: true } }) });
     const r = await startStoreTake('core:/p', '', {});
