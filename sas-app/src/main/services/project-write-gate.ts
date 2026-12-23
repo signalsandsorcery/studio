@@ -407,6 +407,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'credentialGetStatus',
   'credentialSetProfile',
   'deletePluginPreset',
+  'renamePluginPreset',
   'deleteSecret',
   'downloadFile',
   'generateWithLLM',

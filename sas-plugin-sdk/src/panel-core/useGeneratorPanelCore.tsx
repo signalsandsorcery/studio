@@ -195,6 +195,8 @@ export interface GeneratorPanelCore {
    * soundHistory.restoreTo for panels without broadcastTargets.
    */
   handleRestoreSound(trackId: string, index: number): Promise<void>;
+  /** Put a sound the user saved on a track, into its history and on its linked siblings. Throws why it can't. */
+  applySavedSound(trackId: string, descriptor: unknown, label: string): Promise<void>;
   /**
    * One-shot linked sync (@since SDK 2.48.0): capture the track's CURRENT
    * sound and broadcast it to its linked siblings — for edits made inside a
@@ -1359,6 +1361,15 @@ export function useGeneratorPanelCore({
     [adapter.sound, soundHistory, broadcastSoundFromTrack, host, restoreHistorySound],
   );
 
+  const applySavedSound = useCallback(
+    async (trackId: string, descriptor: unknown, label: string): Promise<void> => {
+      await restoreHistorySound(trackId, descriptor);
+      soundHistory.record(trackId, descriptor, label);
+      await broadcastSoundFromTrack(trackId, descriptor, label, restoreHistorySound);
+    },
+    [soundHistory, broadcastSoundFromTrack, restoreHistorySound],
+  );
+
   // --- Sound import (drawer Import tab) -----------------------------------
   // The destination arrives as an argument: the tab's inline browser lives on
   // the row that owns it, so there is no "which track did they click?" state
@@ -2055,6 +2066,7 @@ export function useGeneratorPanelCore({
     handleGenerate,
     handleShuffle,
     handleRestoreSound,
+    applySavedSound,
     handleSyncSoundToGroup,
     handleAddTrack,
     handleDeleteTrack,

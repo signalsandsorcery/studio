@@ -249,6 +249,7 @@ export {
   type ImportTrackBrowserProps,
   type ImportTrackBrowserSelection,
 } from './components/ImportTrackBrowser';
+export { mySoundsPort, SAVED_SOUNDS_CATEGORY, type MySoundsPort } from './components/MySounds';
 export {
   CrossfadeModal,
   type CrossfadeModalProps,

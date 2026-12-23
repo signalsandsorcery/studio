@@ -101,6 +101,18 @@ export class PluginPresetService {
     return infoOf(kept);
   }
 
+  /** Another name for the preset, which keeps its id, its data and its date. A name another one has is refused. */
+  rename(id: string, name: string): PluginPresetInfo {
+    if (typeof name !== 'string' || name.trim() === '') throw new PluginError('VALIDATION_ERROR', 'A preset needs a name.');
+    const all = this.read();
+    const old = all.find((p) => p.id === id);
+    if (!old) throw new PluginError('ENGINE_ERROR', 'That preset is no longer there.', { reason: 'PRESET_NOT_FOUND' });
+    if (all.some((p) => p.name === name && p.id !== id)) throw new PluginError('VALIDATION_ERROR', `"${name}" is already the name of another preset.`, { reason: 'NAME_TAKEN' });
+    const renamed: PresetFile = { ...old, name, updatedAt: new Date().toISOString() };
+    this.write(id, JSON.stringify(renamed));
+    return infoOf(renamed);
+  }
+
   /** Whether the preset was there. The id is looked up among this panel's presets, never made into a path. */
   delete(id: string): boolean {
     const found = this.read().find((p) => p.id === id);
