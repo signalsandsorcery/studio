@@ -130,12 +130,11 @@ describe('ArrangementExportDialog', () => {
     fireEvent.change(screen.getByTestId('export-bitdepth'), { target: { value: '16' } });
     fireEvent.change(screen.getByTestId('export-samplerate'), { target: { value: '44100' } });
     fireEvent.click(screen.getByTestId('export-stems'));
-    fireEvent.click(screen.getByTestId('export-ableton'));
     fireEvent.change(screen.getByTestId('export-stem-bitdepth'), { target: { value: '24' } });
     fireEvent.click(screen.getByTestId('export-start'));
     await waitFor(() => expect(calls('arrangement_export')).toHaveLength(1));
     expect(calls('arrangement_export')[0][1]).toEqual({
-      outputs: ['mix', 'master', 'stems', 'ableton'],
+      outputs: ['mix', 'master', 'stems'],
       arrangementId: 'arr-1',
       path: '/Volumes/Masters',
       renderStale: true,

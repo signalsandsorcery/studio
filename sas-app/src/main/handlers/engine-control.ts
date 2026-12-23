@@ -29,7 +29,7 @@ export function registerEngineControlHandlers(): void {
       };
     } catch (error) {
       return {
-        status: 'error',
+        status: 'error' as const,
         running: false,
         error: error instanceof Error ? error.message : String(error)
       };
@@ -52,7 +52,7 @@ export function registerEngineControlHandlers(): void {
     } catch (error) {
       return {
         success: false,
-        status: 'error',
+        status: 'error' as const,
         error: error instanceof Error ? error.message : String(error)
       };
     }
@@ -77,7 +77,7 @@ export function registerEngineControlHandlers(): void {
   ipcMain.handle('setup:restart-audio-engine', async () => {
     const { audio_engine_restart } = await import('../tools/app-care-tools');
     const done = await audio_engine_restart.handler({});
-    return done.success ? { success: true, status: 'running' } : { success: false, status: 'error', error: done.message };
+    return done.success ? { success: true, status: 'running' as const } : { success: false, status: 'error' as const, error: done.message };
   });
 
   console.log('[Setup] ✓ audio-engine handlers registered');

@@ -517,7 +517,7 @@ export function ArrangerPanel({
         } else if (status === 'failed' || (result && !result.success)) {
           setPush({
             kind: 'failed',
-            detail: String(changes.progressMessage ?? result?.message ?? 'push failed'),
+            detail: String(changes.error ?? result?.message ?? 'push failed'),
           });
         } else if (status === 'running' || status === 'queued') {
           setPush({
@@ -575,7 +575,7 @@ export function ArrangerPanel({
         } else if (status === 'failed' || (result && !result.success)) {
           setExportState({
             kind: 'failed',
-            detail: String(changes.progressMessage ?? result?.message ?? 'export failed'),
+            detail: String(changes.error ?? result?.message ?? 'export failed'),
           });
         } else {
           setExportState({

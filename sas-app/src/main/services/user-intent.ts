@@ -185,13 +185,17 @@ function triggerContextFor(args: readonly unknown[]): ExecuteAsyncContext | unde
  * types they had unwrapped).
  */
 export type IpcInvokeHandler = Parameters<typeof ipcMain.handle>[1];
+/** The same with the types of its own handler: what the page is answered stays known to the compiler. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- as Electron types a listener's arguments
+type TypedHandler<A extends any[], R> = (event: IpcMainInvokeEvent, ...args: A) => R;
 
 /**
  * Wrap a mutating IPC handler: one user intent per call (the channel is the intent's tool), or — while the
  * renderer performs an agent's `ui.*` command — the command's intent and actor.
  */
-export function userIntentHandler(channel: string, handler: IpcInvokeHandler): IpcInvokeHandler {
-  return (event: IpcMainInvokeEvent, ...args: unknown[]): unknown => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see TypedHandler
+export function userIntentHandler<A extends any[], R>(channel: string, handler: TypedHandler<A, R>): TypedHandler<A, R> {
+  return (event, ...args) => {
     const viaUi = uiCommandContextFor(event) ?? triggerContextFor(args);
     if (viaUi) return runInExecuteContext(viaUi, () => handler(event, ...args));
     return withUserIntent(channel, args, () => handler(event, ...args));
@@ -202,8 +206,9 @@ export function userIntentHandler(channel: string, handler: IpcInvokeHandler): I
  * Wrap an IPC handler whose mutation is a `ToolRegistry.execute()` call (it opens its own intent): only the
  * passthrough — while the renderer performs an agent's `ui.*` command, the handler runs in that command's context.
  */
-export function toolBackedIpcHandler(_channel: string, handler: IpcInvokeHandler): IpcInvokeHandler {
-  return (event: IpcMainInvokeEvent, ...args: unknown[]): unknown => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see TypedHandler
+export function toolBackedIpcHandler<A extends any[], R>(_channel: string, handler: TypedHandler<A, R>): TypedHandler<A, R> {
+  return (event, ...args) => {
     const viaUi = uiCommandContextFor(event) ?? triggerContextFor(args);
     if (viaUi) return runInExecuteContext(viaUi, () => handler(event, ...args));
     return handler(event, ...args);

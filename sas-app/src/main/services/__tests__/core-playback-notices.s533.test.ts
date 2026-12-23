@@ -12,6 +12,7 @@
  * cleared when resolved. D-418: nothing here reaches a legacy-engine project (only the core session routes these kinds).
  * The fake core is the S4/S522 fixture plus a scripted lifecycle transcript (no engine, no DB, no real user data).
  */
+import { writeFloatWavSync } from '../arranger/__tests__/stempack-fixtures';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('../../../audio-engine/engine-client', () => ({
@@ -253,7 +254,7 @@ describe('a render that played a plugin bypassed names it in the result (D-425)'
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 's533-export-'));
     fake.onOutputWritten = (outputPath): void => {
       expect(path.resolve(outputPath).startsWith(path.resolve(dir) + path.sep)).toBe(true);
-      fs.writeFileSync(outputPath, 'completed mock output');
+      writeFloatWavSync(outputPath, new Float32Array(2), 2, 48_000);
     };
   });
   afterEach(() => {

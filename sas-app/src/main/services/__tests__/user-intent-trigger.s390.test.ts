@@ -32,7 +32,7 @@ beforeEach(() => {
 describe('IPC writes of a UI reaction ride the triggering intent', () => {
   it('a well-formed trigger: the handler runs as the agent in its intent; no owner intent is opened', async () => {
     let inside: ReturnType<typeof getCurrentExecuteContext>;
-    const handler = userIntentHandler('deck:setActiveScene', async () => {
+    const handler = userIntentHandler('deck:setActiveScene', async (_e, _req: unknown) => {
       inside = getCurrentExecuteContext();
       DomainEventBus.getInstance().emit(makeDomainEvent('scene:activated', { sceneId: 's1' }, userEventOptions()));
       return { success: true };
@@ -47,7 +47,7 @@ describe('IPC writes of a UI reaction ride the triggering intent', () => {
 
   it('tool-backed handlers honour it too', async () => {
     let inside: ReturnType<typeof getCurrentExecuteContext>;
-    const handler = toolBackedIpcHandler('track:setMute', async () => {
+    const handler = toolBackedIpcHandler('track:setMute', async (_e, _req: unknown) => {
       inside = getCurrentExecuteContext();
       return { success: true };
     });
@@ -62,7 +62,7 @@ describe('IPC writes of a UI reaction ride the triggering intent', () => {
     ['a non-object payload', 'loop-a'],
   ])('%s → the write is the local owner\'s own intent, as before', async (_label, payload) => {
     let inside: ReturnType<typeof getCurrentExecuteContext>;
-    const handler = userIntentHandler('deck:setActiveScene', async () => {
+    const handler = userIntentHandler('deck:setActiveScene', async (_e, _req: unknown) => {
       inside = getCurrentExecuteContext();
       return { success: true };
     });

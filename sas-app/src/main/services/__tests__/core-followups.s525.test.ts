@@ -12,6 +12,7 @@
  *   - NIT-2: a stem labelled "Mix" never takes the mix's file.
  * No engine, no DB.
  */
+import { writeFloatWavSync } from '../arranger/__tests__/stempack-fixtures';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
 jest.mock('electron', () => ({
@@ -99,7 +100,7 @@ beforeEach(() => {
   fake.arrangements.add(ARR);
   // S-844: an export reports only outputs whose completion receipt names a real file it planned; the fake core writes
   // each output when it answers `done`, as the core does.
-  fake.onOutputWritten = (p: string): void => fs.writeFileSync(p, 'rendered output fixture');
+  fake.onOutputWritten = (p: string): void => writeFloatWavSync(p, new Float32Array(2), 2, 48_000);
   _setCoreTransportEngineForTests(fake);
   outDir = fs.mkdtempSync(path.join(os.tmpdir(), 's525-out-'));
 });

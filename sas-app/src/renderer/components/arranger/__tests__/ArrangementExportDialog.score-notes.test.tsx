@@ -1,24 +1,18 @@
 /**
  * @jest-environment jsdom
  *
- * S-311 (D-131 "Notes, off by default"): the Export dialog's "Include played notes (MIDI)" — off by
- * default (the request carries no scoreNotes: the tool's default, off); ticked → scoreNotes: true; the
- * choice is remembered like the other options.
+ * The export writes neither a score file nor an Ableton hand-off, so the dialog offers neither. A choice that an
+ * older version saved is not sent.
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
 import { ArrangementExportDialog } from '../ArrangementExportDialog';
-import { DEFAULT_FORM, formToParams, validFormFields } from '../arrangement-export-form';
+import { warningText } from '../arrangement-export-form';
 
-describe('the form', () => {
-  it('off by default; scoreNotes only when ticked; a saved choice survives validation', () => {
-    expect(DEFAULT_FORM.scoreNotes).toBe(false);
-    expect(formToParams({ ...DEFAULT_FORM, destination: '/x' }, null)).not.toHaveProperty('scoreNotes');
-    expect(formToParams({ ...DEFAULT_FORM, destination: '/x', scoreNotes: true }, null)).toMatchObject({ scoreNotes: true });
-    expect(validFormFields({ scoreNotes: true })).toEqual({ scoreNotes: true });
-    expect(validFormFields({ scoreNotes: 'yes' })).toEqual({});
-  });
+it('a warning without a code is a plain sentence; one with a code keeps it', () => {
+  expect(warningText('The layer A: was left out.')).toEqual({ code: '', text: 'The layer A: was left out.' });
+  expect(warningText('TARGET_MISSED: 2 dB short')).toEqual({ code: 'TARGET_MISSED', text: 'Target missed — 2 dB short' });
 });
 
 describe('the dialog', () => {
@@ -44,17 +38,17 @@ describe('the dialog', () => {
 
   const exportCalls = (): unknown[][] => execute.mock.calls.filter((c: unknown[]) => c[0] === 'arrangement_export');
 
-  it('"Include played notes (MIDI)" is unticked by default; ticked, the export asks for the notes', async () => {
+  it('offers only what is written, also with a choice saved before', async () => {
+    window.localStorage.setItem('sas.arrangement-export.form.v1', JSON.stringify({ stems: true, ableton: true, scoreNotes: true }));
     render(<ArrangementExportDialog arrangementId="arr-1" arrangementName="Song" staleStems={0} onClose={jest.fn()} />);
     await waitFor(() => expect((screen.getByTestId('export-destination') as HTMLInputElement).value).toBe('/Exports'));
-    const box = screen.getByTestId('export-score-notes') as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    expect(box.closest('label')?.textContent).toContain('Include played notes (MIDI)');
-    fireEvent.click(box);
+    expect(screen.queryByTestId('export-ableton')).toBeNull();
+    expect(screen.queryByTestId('export-score-notes')).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getByTestId('export-start'));
     });
     await waitFor(() => expect(exportCalls()).toHaveLength(1));
-    expect(exportCalls()[0][1]).toMatchObject({ scoreNotes: true });
+    expect(exportCalls()[0][1]).toMatchObject({ outputs: ['mix', 'master', 'stems'] });
+    expect(exportCalls()[0][1]).not.toHaveProperty('scoreNotes');
   });
 });

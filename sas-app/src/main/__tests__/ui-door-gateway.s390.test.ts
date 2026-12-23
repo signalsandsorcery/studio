@@ -83,7 +83,7 @@ const fakeWindow: GatewayWindow = {
       const ev = { sender: { id: WINDOW_ID } } as unknown as IpcMainInvokeEvent;
       void (async (): Promise<void> => {
         if (req.kind === 'perform' && (req as UiPerformRequest).commandId === 'ui.scene.select') {
-          await switchActiveScene(ev, (req as UiPerformRequest).args.sceneId);
+          await switchActiveScene(ev, (req as UiPerformRequest).args.sceneId as string);
         }
         const reply = {
           correlationId: req.correlationId,

@@ -21,13 +21,13 @@ beforeEach(() => {
 
 describe('IPC channels declare their fields', () => {
   it('deck:setActiveScene records project.activeScene on its intent', async () => {
-    await userIntentHandler('deck:setActiveScene', async () => ({ success: true }))(ev, { deckId: 'loop-a', contentId: 's1', contentType: 'scene' });
+    await userIntentHandler('deck:setActiveScene', async (_e, _req: unknown) => ({ success: true }))(ev, { deckId: 'loop-a', contentId: 's1', contentType: 'scene' });
     const [rowOut] = IntentLog.getInstance().query({});
     expect(rowOut).toMatchObject({ tool: 'deck:setActiveScene', fieldKeys: { fields: ['project.activeScene'] } });
   });
 
   it('a channel without declared fields records none', async () => {
-    await userIntentHandler('scene:setBars', async () => ({ success: true }))(ev, {});
+    await userIntentHandler('scene:setBars', async (_e, _req: unknown) => ({ success: true }))(ev, {});
     const [rowOut] = IntentLog.getInstance().query({});
     expect(rowOut.fieldKeys).toBeUndefined();
   });
