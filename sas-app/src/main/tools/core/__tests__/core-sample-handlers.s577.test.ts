@@ -252,7 +252,7 @@ describe('scene_activate (S-577, D-475: the Scenes list click)', () => {
     expect(resync).toHaveBeenCalledTimes(1);
     expect(r).toMatchObject({ success: true, changes: { activatedId: IDS.chorus, mutedCount: 0 } });
     expect(r.events?.map((e) => [e.type, (e.payload as { sceneId: string }).sceneId])).toEqual([['scene:activated', IDS.chorus]]);
-    expect(mockActivations).toEqual([{ deckId: 'loop-a', contentId: IDS.chorus }]);
+    expect(mockActivations).toEqual([{ deckId: 'loop-a', contentId: IDS.chorus, byTool: true }]);
     expect(await run('scene_activate', {})).toMatchObject({ success: false, error: 'validation_failed' });
     expect(await run('scene_activate', { sceneId: 'no such scene anywhere' })).toMatchObject({ success: false });
     expect(mockActivations.length).toBe(1);
