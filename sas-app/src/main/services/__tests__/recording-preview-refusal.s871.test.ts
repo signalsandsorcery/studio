@@ -256,11 +256,10 @@ describe('HTTP /api/v1/execute (the sas CLIs and any HTTP agent)', () => {
 describe('sample-library writers refuse with no project open (preview "Sample library")', () => {
   const LIBRARY_TOOLS = [...PREVIEW_SAMPLE_LIBRARY_TOOLS];
 
-  it('names the library tools, the seven IPC channels and the one host method (#608: the stock folder packs install)', () => {
+  it('names the library tools and their three IPC channels; a pack that is only files is not among them', () => {
     expect(LIBRARY_TOOLS.sort()).toEqual([...CORE_LIBRARY_WRITE_REFUSED_TOOLS].sort());
-    expect(CORE_LIBRARY_WRITE_CHANNELS.size).toBe(7);
-    expect(CORE_LIBRARY_WRITE_CHANNELS.has('pack:start-download')).toBe(false);
-    expect([...PREVIEW_SAMPLE_LIBRARY_HOST_METHODS].sort()).toEqual(['openSampleImportWizard']);
+    expect([...CORE_LIBRARY_WRITE_CHANNELS].sort()).toEqual(['sample-library:import-directory', 'sample-library:sync', 'sample-pack:start-download']);
+    expect([...PREVIEW_SAMPLE_LIBRARY_HOST_METHODS]).toEqual([]);
   });
 
   it('tools: refused before the legacy handler runs, with the sample-library item', async () => {
@@ -287,10 +286,17 @@ describe('sample-library writers refuse with no project open (preview "Sample li
     expect(coreIpcRefusal('sample-library:get-all')).toBeNull();
   });
 
-  it('host methods: refused with no project open', async () => {
-    for (const method of PREVIEW_SAMPLE_LIBRARY_HOST_METHODS) {
-      await expect(gateHostMethod('@signalsandsorcery/loops', method)).rejects.toMatchObject({ details: { method } });
+  it('a user\'s own drum and instrument packs are imported, restored and removed with no project open', async () => {
+    for (const name of ['user_sample_import', 'user_sample_restore', 'user_sample_remove', 'user_sample_disable_factory']) {
+      const tool = legacyTool(name);
+      registry.register(tool);
+      await registry.execute(name, {}, { provenance: 'user' });
+      expect(tool.handler).toHaveBeenCalledTimes(1);
     }
+    for (const ch of ['user-samples:commit', 'user-samples:restore', 'user-samples:remove-pack', 'user-samples:disable-factory-pack']) {
+      expect(coreIpcRefusal(ch)).toBeNull();
+    }
+    await expect(gateHostMethod('@signalsandsorcery/drum-generator', 'openSampleImportWizard')).resolves.toBe(false);
   });
 });
 

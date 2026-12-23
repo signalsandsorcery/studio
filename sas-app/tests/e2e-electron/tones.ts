@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
 import { apiReady } from '../flows/studio-page';
@@ -30,7 +30,7 @@ export async function panel(page: Page, plugin: string, sceneId: string, method:
 }
 
 /** A steady sine, longer than the scene: a mono 16-bit WAV. */
-function tone(hertz: number, amplitude: number): Buffer {
+export function tone(hertz: number, amplitude: number): Buffer {
   const frames = RATE * 20;
   const b = Buffer.alloc(44 + frames * 2);
   b.write('RIFF', 0); b.writeUInt32LE(36 + frames * 2, 4); b.write('WAVEfmt ', 8);
@@ -70,3 +70,31 @@ export const master = async (page: Page): Promise<number> => {
   const { leftDb, rightDb } = await page.evaluate(() => (window as unknown as Studio).electronAPI.masterMonitor.getLevels());
   return Math.max(leftDb, rightDb);
 };
+
+/** The pitch of a rendered tone, from the zero crossings of the second after 0.2 s (left channel). */
+export function pitchOf(path: string): number {
+  const b = readFileSync(path);
+  let at = 12, format = 0, channels = 0, rate = 0, bits = 0;
+  while (at + 8 <= b.length) {
+    const id = b.toString('latin1', at, at + 4), size = b.readUInt32LE(at + 4), body = at + 8;
+    if (id === 'fmt ') {
+      format = b.readUInt16LE(body); channels = b.readUInt16LE(body + 2); rate = b.readUInt32LE(body + 4); bits = b.readUInt16LE(body + 14);
+      if (format === 0xfffe) format = b.readUInt16LE(body + 24);
+    } else if (id === 'data') {
+      const sample = (i: number) => {
+        const o = body + i * channels * (bits / 8);
+        return format === 3 ? b.readFloatLE(o) : bits === 24 ? b.readIntLE(o, 3) / 2 ** 23 : b.readInt16LE(o) / 2 ** 15;
+      };
+      const from = Math.round(rate * 0.2);
+      let rises = 0, peak = 0;
+      for (let i = from; i < from + rate; i++) {
+        peak = Math.max(peak, Math.abs(sample(i)));
+        if (sample(i - 1) < 0 && sample(i) >= 0) rises++;
+      }
+      expect(peak, 'the track is heard').toBeGreaterThan(0.01);
+      return rises;
+    }
+    at = body + size + (size % 2);
+  }
+  throw Error(`${path} holds no audio`);
+}

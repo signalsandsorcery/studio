@@ -326,8 +326,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'add_sample_track',
   // S-871 P3a (D-488, D-499): import_samples imports the files INTO THE PROJECT through the core's audio.import
   // (services/core-project-samples.ts). S-577 AMEND (D-452, D-488): every sample-LIBRARY writer stays refused in words
-  // on core (the v1 sample library stays untouched until the migration): the user packs, the library import/sync, the
-  // pack download
+  // on core (the v1 sample library stays untouched until the migration): the library import and sync
   'import_samples',
   // J6 (S-871): the legacy scan and filter (machine-level), then the matches INTO THE PROJECT through the same
   // audio.import path (core/core-sample-handlers.ts); never the v1 library (D-488)
@@ -335,10 +334,6 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   // D-688 (Steve: "A 'remove sample' command (Recommended)"): an explicit remove of a project sample, refused while a
   // track or clip uses it; the blob is left to the core's GC (core/core-sample-handlers.ts)
   'remove_project_sample',
-  'user_sample_import',
-  'user_sample_remove',
-  'user_sample_restore',
-  'user_sample_disable_factory',
   'library_import_directory',
   'library_sync',
   'pack_download',
@@ -590,6 +585,12 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
       'user_sample_list',
       'user_sample_usage',
       'user_sample_backup',
+      // A user's own packs are files under the app's data folder, with no database row; a project keeps its own copy
+      // of every sound it uses, so none of these changes a project.
+      'user_sample_import',
+      'user_sample_restore',
+      'user_sample_remove',
+      'user_sample_disable_factory',
       'scan_audio_directory',
       'pack_list_available',
       'pack_get_status',
