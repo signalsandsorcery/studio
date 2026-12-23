@@ -55,6 +55,8 @@ import {
   storeTakeTiming,
 } from '../core-recording-store';
 
+import { runInPageUndoStep } from '../core-write-context';
+
 const SID = '0123456789abcdef0123456789abcdef';
 const BASE = '/lab/home/Library/Application Support/signals-and-sorcery/recordings/audio';
 const TRACK = '0b5e0000-0000-4000-8000-00000000a001';
@@ -129,6 +131,23 @@ describe('a store take', () => {
     expect(storeChunkFor('/elsewhere/take.wav')).toBeNull();
   });
 
+  it.each<[string, string, Record<string, unknown>, string, number]>([
+    ['with a last file', 'recording.chunkFinalized', { filePath: `${BASE}/${SID}/chunk-1.wav`, chunkIndex: 1, interrupted: 'deviceLost' }, 'idle', 1],
+    ['before its first sound', 'projectNotice', { kind: 'takeEndedEmpty', why: 'deviceLost' }, 'idle', 1],
+    ['of an earlier recording', 'recording.chunkFinalized', { filePath: `${BASE}/${'f'.repeat(32)}/chunk-1.wav`, chunkIndex: 1, interrupted: 'deviceLost' }, 'live', 0],
+  ])('an end by the engine itself, %s, is known with no panel open', async (_what, eventName, params, phase, stops) => {
+    await startStoreTake('core:/p', '', {});
+    for (const l of mockEngine.listeners) l({ eventName, params });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([recordingControl.read().phase, methods().filter((m) => m === 'audio.stopRecording').length]).toEqual([phase, stops]);
+    // The next recording is not touched by it.
+    if (phase === 'idle') {
+      await stopStoreTake();
+      await startStoreTake('core:/p', '', {});
+      expect(recordingControl.read().phase).toBe('live');
+    }
+  });
+
   it('refuses a start reply with no session id', async () => {
     happyCore({ 'audio.startRecording': () => ({ ok: true, data: { success: true } }) });
     const r = await startStoreTake('core:/p', '', {});
@@ -155,6 +174,16 @@ describe('attach and settle', () => {
     await startStoreTake('core:/p', '', {});
     chunk(SID, 2);
     expect(await stopStoreTake()).toMatchObject({ confirmedChunk: { projectId: 'core:/p', index: 2 } });
+  });
+
+  it('an attach is in the undo step of the call that asked for it, and names none outside of one', async () => {
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    chunk(SID, 2);
+    await stopStoreTake();
+    await runInPageUndoStep('plan:page-one', () => attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0));
+    await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-2.wav`)!, TRACK, 0);
+    expect(mockEngine.sent.filter((s) => s.method === 'recStore.attach').map((s) => s.params.group)).toEqual(['plan:page-one', undefined]);
   });
 
   it('attaches each chunk; once stopped and all attached, retires (nothing discarded) and deletes the audio', async () => {

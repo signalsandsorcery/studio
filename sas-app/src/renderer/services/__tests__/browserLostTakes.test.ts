@@ -39,6 +39,9 @@ it('puts a take where the panel would: its end on the loop end, or its start on 
   expect(takeOffset(first, null, 8, 100)).toBe(RATE * 3 - 100);
   expect(takeOffset(take(1, RATE * 5, RATE * 13), first, 8, 100)).toBe(-100);
   expect(takeOffset(take(0, 0, 10, -1), null, 8, 0)).toBe(0);
+  // Where the recording said the take begins comes first.
+  expect(takeOffset({ ...first, deckPositionFrames: 0 }, null, 8, 100)).toBe(-100);
+  expect(takeOffset({ ...first, deckPositionFrames: RATE * 2 }, null, 8, 100)).toBe(RATE * 2 - 100);
 });
 
 it('places the takes of a page that is gone once, muted, and says so', async () => {

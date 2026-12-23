@@ -1655,12 +1655,8 @@ function createBrowserElectronAPI() {
   const recorder = new BrowserRecorder({
     context: () => audioEngine.ensureContext(),
     save: keepAudio,
-    loopStartedAt: () => audioEngine.passStartedAt(),
-    refusal: () => {
-      if (changedInAnotherTab()) return 'This project changed in another tab. Load the latest version, then record.';
-      return audioEngine.hasLoopMarkers()
-        ? 'Take the loop markers off the scene before you record: a take is placed by the whole scene.' : null;
-    },
+    pass: (wrapped) => audioEngine.pass(wrapped),
+    refusal: () => (changedInAnotherTab() ? 'This project changed in another tab. Load the latest version, then record.' : null),
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
   recorder.onEnded(holdUnplacedRecording);

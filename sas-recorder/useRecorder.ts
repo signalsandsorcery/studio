@@ -3,9 +3,9 @@
  *
  * State transitions:
  *
- *   idle ──Record──► arming ──onDeckBoundary──► recording (loop 0)
+ *   idle ──Record──► arming (the first pass, from where the input opened)
  *                       │
- *                       ├──onDeckBoundary──► markRecordingChunkBoundary
+ *                       ├──onDeckBoundary──► markRecordingChunkBoundary, at every wrap
  *                       │                     ↓ engine emits chunkFinalized
  *                       │                     hook BUFFERS the chunk
  *                       │                     ↓
@@ -33,6 +33,8 @@ import type {
   RecordingChunkFinalizedEvent,
 } from '@signalsandsorcery/plugin-sdk';
 
+/** The engine takes a mark that follows another one at once for a mistake, and drops it. */
+const MARK_GAP_MS = 10;
 const FINAL_CHUNK_WAIT_MS = 50;
 
 export type RecorderState = 'idle' | 'arming' | 'recording' | 'stopping' | 'error';
@@ -103,6 +105,8 @@ export function useRecorder(
 
   // Keep boundary listener subscribed only while we're actively recording.
   const boundaryUnsubRef = useRef<(() => void) | null>(null);
+  // The times of the wraps heard while the start is not answered yet; null once it is.
+  const earlyWrapsRef = useRef<number[] | null>(null);
 
   // Chunk-finalized listener subscribed for the lifetime of the hook.
   // Plugin host auto-cleans these on plugin deactivation.
@@ -121,31 +125,31 @@ export function useRecorder(
     };
   }, [host]);
 
+  const mark = useCallback((time: number | undefined): void => {
+    host
+      .markRecordingChunkBoundary(time)
+      .catch((err) => {
+        console.error('[useRecorder] markRecordingChunkBoundary failed:', err);
+      });
+  }, [host]);
+
   const subscribeBoundaryListener = useCallback(() => {
     if (boundaryUnsubRef.current) return;  // Already subscribed.
     boundaryUnsubRef.current = host.onDeckBoundary((event) => {
-      if (stateRef.current === 'recording') {
-        // Forward the audio-thread-captured host-time so the engine
-        // can split the chunk at the EXACT recorder-sample (Path 2 /
-        // sample-perfect take alignment). When the engine couldn't
-        // capture an anchor (probe unavailable, or this is a
-        // legacy-event path), boundaryHostTimeNs is undefined and we
-        // fall back to the legacy "split wherever the writer is"
-        // behavior — chunks still arrive but with ~5–50 ms of jitter.
-        host
-          .markRecordingChunkBoundary(event.boundaryHostTimeNs)
-          .catch((err) => {
-            console.error('[useRecorder] markRecordingChunkBoundary failed:', err);
-          });
-      } else if (stateRef.current === 'arming') {
-        // First boundary after arming → flip to recording. The engine's
-        // chunk 0 already started at the call to startTrackRecording;
-        // calling markBoundary here would split off an empty chunk 0
-        // and start chunk 1, so we just transition state.
-        setState('recording');
+      if (stateRef.current !== 'recording' && stateRef.current !== 'arming') return;
+      const early = earlyWrapsRef.current;
+      if (early) {
+        // Without its time nobody could say whether it lies in the take.
+        if (event.boundaryHostTimeNs !== undefined && event.boundaryHostTimeNs >= 0) early.push(event.boundaryHostTimeNs);
+        return;
       }
+      // Every wrap ends a take, the first one too: each pass is a take of its own, and none is hidden behind another.
+      if (stateRef.current === 'arming') { stateRef.current = 'recording'; setState('recording'); }
+      // The time at which the wrap was heard, when the engine says it: the cut is then exact. Without it the cut is
+      // where the recorder is when this call arrives, 5 to 50 ms later.
+      mark(event.boundaryHostTimeNs);
     });
-  }, [host]);
+  }, [host, mark]);
 
   const unsubscribeBoundaryListener = useCallback(() => {
     if (boundaryUnsubRef.current) {
@@ -168,8 +172,19 @@ export function useRecorder(
       // A Stop, or an end, that came while the start was on its way has the last word.
       const over = (): boolean => (stateRef.current as RecorderState) !== 'arming';
       try {
+        // From before the start is asked for: the input runs a little before the answer is here, and a wrap in between
+        // would leave two passes in one take.
+        const early: number[] = [];
+        earlyWrapsRef.current = early;
+        subscribeBoundaryListener();
         await host.startTrackRecording(deviceId);
-        if (!over()) subscribeBoundaryListener();
+        if (earlyWrapsRef.current === early) earlyWrapsRef.current = null;
+        // Each by its own time. One from before the take's first frame cuts nothing.
+        for (const [i, time] of early.entries()) {
+          if (i > 0) await new Promise<void>((resolve) => setTimeout(resolve, MARK_GAP_MS));
+          if (over() && (stateRef.current as RecorderState) !== 'recording') return;
+          mark(time);
+        }
       } catch (err: unknown) {
         if (over()) return;
         const msg = err instanceof Error ? err.message : String(err);
@@ -178,7 +193,7 @@ export function useRecorder(
         unsubscribeBoundaryListener();
       }
     },
-    [host, subscribeBoundaryListener, unsubscribeBoundaryListener]
+    [host, mark, subscribeBoundaryListener, unsubscribeBoundaryListener]
   );
 
   const endSession = useCallback(async (): Promise<void> => {

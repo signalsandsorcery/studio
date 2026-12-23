@@ -74,14 +74,14 @@ test('recorder panel: turned on in Settings it records takes that are heard, and
   await section.getByTestId('recorder-record-button').click();
   await expect(section.getByTestId('recorder-status')).toContainText('Recording');
   expect(await page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.getState().playing)).toBe(true);
-  // The first take is cut at the second loop start, as on Desktop: two passes, then a part of the third.
+  // A take for every pass, as on Desktop: two whole ones, then a part of the third.
   const seconds = await page.evaluate(async (plugin) => {
     const target = (await (window as unknown as Lab).electronAPI.pluginHost.invoke(plugin, 'getRecordingTargetInfo')) as { bars: number; bpm: number };
     return (target.bars * 4 * 60) / target.bpm;
   }, RECORDER);
   await page.waitForTimeout((2 * seconds + 2.5) * 1000);
   await section.getByTestId('recorder-stop-button').click();
-  await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(3);
   await expect(section.getByTestId('recorder-error')).toHaveCount(0);
 
   // It plays by its own button, though it is muted among the others.
@@ -90,8 +90,8 @@ test('recorder panel: turned on in Settings it records takes that are heard, and
   await page.reload();
   await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
   section = await openRecorder(page);
-  await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
-  await expect(section.getByTestId('recorder-take-peak')).toHaveCount(2);
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(3);
+  await expect(section.getByTestId('recorder-take-peak')).toHaveCount(3);
 });
 
 test('recorder panel: a crash in the middle of a recording leaves its finished takes @web', async ({ webContext, webLabUrl, browserName }) => {
@@ -114,6 +114,8 @@ test('recorder panel: a crash in the middle of a recording leaves its finished t
     .flatMap((key) => (JSON.parse(localStorage.getItem(key)!) as { takes: { offset: number }[] }).takes.map(({ offset }) => offset)));
   await expect.poll(async () => (await noted()).length, { timeout: 60_000 }).toBe(2);
   const offsets = await noted();
+  // Every pass lies on the scene's start, the first one too, though the microphone opened a little later.
+  expect(new Set(offsets).size, 'both passes begin at the same place').toBe(1);
   // The page is gone without a word: no Stop, no pagehide.
   (await webContext.newCDPSession(page)).send('Page.crash').catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -298,4 +300,82 @@ undo: { undo(): Promise<{ label?: string }>; redo(): Promise<{ label?: string }>
   expect(refused).toContain('not');
   expect(await kept()).toEqual(takes);
   expect(await step('undo')).toBe('Record takes');
+});
+
+test('recorder panel: takes recorded between loop markers are heard in the bars they were sung in, also when the markers move meanwhile @web', async ({ page }) => {
+  test.setTimeout(90_000);
+  await simulateMicrophone(page);
+  await bootstrapWorkstation(page);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'Manage Plugins' } })));
+  await page.locator('label').filter({ has: page.getByTestId(`plugin-toggle-${RECORDER}`) }).click();
+  await page.getByTestId('settings-done').click();
+  let section = await openRecorder(page);
+  await section.getByTestId('recorder-open-audio-settings').click();
+  await page.getByTestId('web-microphone-select').selectOption('desk');
+  await page.getByTestId('settings-done').click();
+  type Api = {
+    __SAS_BROWSER_AUDIO__: { getState(): { positionBeats: number }; setMuted(muted: boolean): unknown; play(): Promise<unknown>; stop(): unknown };
+    electronAPI: {
+      scene: { setLoopRange(id: string, range: { startBar: number; endBar: number } | null): Promise<{ success: boolean }> };
+      projectBinding: { getCurrentProject(): Promise<{ project: { active_scene_id: string } }> };
+      pluginHost: { invoke(p: string, m: string, a?: unknown[]): Promise<unknown> };
+    };
+  };
+  const markers = (range: { startBar: number; endBar: number } | null) => page.evaluate(async (range) => {
+    const { scene, projectBinding } = (window as unknown as Api).electronAPI;
+    return (await scene.setLoopRange((await projectBinding.getCurrentProject()).project.active_scene_id, range)).success;
+  }, range);
+  // The third bar of the scene.
+  expect(await markers({ startBar: 2, endBar: 3 })).toBe(true);
+  section = await openRecorder(page);
+  await section.getByTestId('recorder-record-button').click();
+  await expect(section.getByTestId('recorder-status')).toContainText('Recording');
+  const finished = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sas-recording:'))
+    .reduce((count, key) => count + (JSON.parse(localStorage.getItem(key)!) as { takes: unknown[] }).takes.length, 0));
+  // Two seconds a bar. In the middle of the second pass the markers go to the second bar, and two more passes follow.
+  await expect.poll(finished, { intervals: [50] }).toBe(1);
+  await page.waitForTimeout(500);
+  expect(await markers({ startBar: 1, endBar: 2 })).toBe(true);
+  await expect.poll(finished, { intervals: [50] }).toBe(3);
+  await page.waitForTimeout(700);
+  await section.getByTestId('recorder-stop-button').click();
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(4);
+  await expect(section.getByTestId('recorder-error')).toHaveCount(0);
+  expect(await markers(null)).toBe(true);
+  // Each lies where its own pass began, not where the markers were at Stop: two in bar three, two in bar two.
+  const places = await page.evaluate(async (plugin) => {
+    const { invoke } = (window as unknown as Api).electronAPI.pluginHost;
+    const tracks = (await invoke(plugin, 'getPluginTracks', [])) as { id: string }[];
+    const { engineSampleRate: rate } = (await invoke(plugin, 'getRecordingTargetInfo')) as { engineSampleRate: number };
+    const late = (await invoke(plugin, 'getRecordingLatencyOffsetSamples', [])) as number;
+    return Promise.all(tracks.map(async ({ id }) => (((await invoke(plugin, 'getAudioOffsetSamples', [id])) as number) + late) / rate));
+  }, RECORDER);
+  expect(places).toEqual([4, 4, 2, 2]);
+  /** The beats of the scene, played from end to end, in which this take alone is heard. */
+  const hear = (take: number) => page.evaluate(async ({ plugin, take }) => {
+    const { __SAS_BROWSER_AUDIO__: audio, electronAPI: { pluginHost } } = window as unknown as Api;
+    const tracks = (await pluginHost.invoke(plugin, 'getPluginTracks', [])) as { id: string }[];
+    audio.stop();
+    for (const [i, { id }] of tracks.entries()) await pluginHost.invoke(plugin, 'setTrackMute', [id, i !== take]);
+    audio.setMuted(false);
+    await audio.play();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const beats = { loud: [] as number[], all: [] as number[] };
+    for (const end = performance.now() + 9000; performance.now() < end; await new Promise((resolve) => setTimeout(resolve, 25))) {
+      const { positionBeats } = audio.getState();
+      beats.all.push(positionBeats);
+      if (((await pluginHost.invoke(plugin, 'getPanelBusLevels', [])) as { leftDb: number }).leftDb > -30) beats.loud.push(positionBeats);
+    }
+    return { from: Math.min(...beats.loud), to: Math.max(...beats.loud), count: beats.loud.length, end: Math.max(...beats.all) };
+  }, { plugin: RECORDER, take });
+  // The second and the third take are whole passes. The meter falls back slowly.
+  for (const [take, beat] of [[1, 8], [2, 4]]) {
+    const heard = await hear(take);
+    expect(heard.end, 'the whole scene played').toBeGreaterThan(14);
+    expect(heard.count).toBeGreaterThan(20);
+    expect(heard.from).toBeGreaterThan(beat - 0.5);
+    expect(heard.from).toBeLessThan(beat + 1);
+    expect(heard.to).toBeGreaterThan(beat + 3);
+    expect(heard.to).toBeLessThan(beat + 5.5);
+  }
 });

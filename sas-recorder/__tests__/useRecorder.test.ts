@@ -7,8 +7,8 @@
  *
  * Key Phase 8.1 invariants verified:
  *   1. The engine boundary RPC (`markRecordingChunkBoundary`) is called
- *      on every loop boundary AFTER the arming → recording transition,
- *      but NOT on the very first boundary (chunk 0 was opened at start).
+ *      on every loop boundary, the first one too: the pass that Record
+ *      opened ends there, and each pass is a take of its own.
  *   2. `onSessionFinalized` fires EXACTLY ONCE per stop, with the full
  *      ordered chunk list. No per-chunk callback fires during recording.
  *   3. `cancel` does NOT fire `onSessionFinalized` — buffered chunks
@@ -200,8 +200,8 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
       fireBoundary(state, 0);
     });
     expect(result.current.state).toBe('recording');
-    // First boundary must NOT mark a chunk — chunk 0 already open.
-    expect(state.markBoundaryCallCount).toBe(0);
+    // The first wrap ends the pass that Record opened.
+    expect(state.markBoundaryCallCount).toBe(1);
   });
 
   it('marks a boundary on each subsequent boundary while recording', async () => {
@@ -227,7 +227,7 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
       fireBoundary(state, 3);
     });
 
-    expect(state.markBoundaryCallCount).toBe(3);
+    expect(state.markBoundaryCallCount).toBe(4);
   });
 
   it('buffers chunks during recording — onSessionFinalized does NOT fire per chunk', async () => {
@@ -437,11 +437,10 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
     await act(async () => {
       await result.current.start('mic-1');
     });
-    // First boundary just transitions arming → recording.
     act(() => {
       fireBoundary(state, 0, 1_000_000_000);
     });
-    expect(state.markBoundaryCallCount).toBe(0);
+    expect(state.markBoundaryCallCount).toBe(1);
 
     // Subsequent boundaries each carry a distinct host-time. The
     // recorder must call markRecordingChunkBoundary with that exact
@@ -456,8 +455,9 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
       fireBoundary(state, 3, 5_750_123_456);
     });
 
-    expect(state.markBoundaryCallCount).toBe(3);
+    expect(state.markBoundaryCallCount).toBe(4);
     expect(state.markBoundaryHostTimes).toEqual([
+      1_000_000_000,
       2_000_000_000,
       3_500_000_001,
       5_750_123_456,
@@ -483,7 +483,50 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
       fireBoundary(state, 2);  // no host-time
     });
 
-    expect(state.markBoundaryCallCount).toBe(2);
-    expect(state.markBoundaryHostTimes).toEqual([undefined, undefined]);
+    expect(state.markBoundaryCallCount).toBe(3);
+    expect(state.markBoundaryHostTimes).toEqual([undefined, undefined, undefined]);
+  });
+
+  describe('a wrap between the question for a start and its answer', () => {
+    /** A start that is answered by hand. */
+    const slowStart = () => {
+      const { host, state } = createMockHost();
+      let answer: (refusal?: string) => void = () => undefined;
+      (host as { startTrackRecording: unknown }).startTrackRecording = () => new Promise<void>((resolve, reject) => {
+        answer = (refusal) => (refusal ? reject(new Error(refusal)) : resolve());
+      });
+      const { result } = renderHook(() => useRecorder(host, { onSessionFinalized: jest.fn() }));
+      act(() => { void result.current.start('mic-1'); });
+      return { state, result, answer: (refusal?: string) => act(async () => { answer(refusal); await new Promise((resolve) => setTimeout(resolve, 40)); }) };
+    };
+
+    it('cuts at its own time once the start is answered, each apart from the next; one without a time does not', async () => {
+      const { state, answer } = slowStart();
+      const at: number[] = [];
+      const plain = state.markBoundaryHostTimes.push.bind(state.markBoundaryHostTimes);
+      state.markBoundaryHostTimes.push = (...times) => { at.push(performance.now()); return plain(...times); };
+      act(() => { fireBoundary(state, 0, 1_000); fireBoundary(state, 1); fireBoundary(state, 2, 2_000); });
+      expect(Array.from(state.markBoundaryHostTimes)).toEqual([]);
+      await answer();
+      expect(Array.from(state.markBoundaryHostTimes)).toEqual([1_000, 2_000]);
+      expect(at[1] - at[0]).toBeGreaterThan(5);
+      act(() => fireBoundary(state, 3, 3_000));
+      expect(Array.from(state.markBoundaryHostTimes)).toEqual([1_000, 2_000, 3_000]);
+    });
+
+    it('cuts nothing when the start is refused, and nobody listens any more', async () => {
+      const { state, result, answer } = slowStart();
+      act(() => fireBoundary(state, 0, 1_000));
+      await answer('no input');
+      expect([result.current.state, state.markBoundaryHostTimes, state.boundaryListeners]).toEqual(['error', [], []]);
+    });
+
+    it('cuts nothing when Stop came first', async () => {
+      const { state, result, answer } = slowStart();
+      act(() => fireBoundary(state, 0, 1_000));
+      await act(async () => { await result.current.stop(); });
+      await answer();
+      expect([result.current.state, state.markBoundaryHostTimes, state.boundaryListeners]).toEqual(['idle', [], []]);
+    });
   });
 });

@@ -34,6 +34,10 @@ export interface LaunchSettings {
    * `dummyDevice`; null or absent = no flag.
    */
   simulatedInput?: number | null;
+  /** Beside `simulatedInput`: it goes away for good after this many seconds of use, as a microphone that is pulled out. */
+  simulatedInputLostAfter?: number | null;
+  /** Beside `simulatedInput`: its own sample rate in Hz, when that is not the output's. */
+  simulatedInputRate?: number | null;
   /**
    * D-825: the user's chosen hardware output device (Settings → Audio), passed to a production core as
    * `--audio-device <id>`; null or absent = the system default. Never with `dummyDevice`, never to a lab core.
@@ -284,6 +288,25 @@ export function simulatedInputFromEnv(raw: string | undefined, dummyDevice: bool
   return frames <= MAX_SIMULATED_INPUT_FRAMES ? frames : null;
 }
 
+/**
+ * `SAS_ENGINE_SIMULATED_INPUT_LOST_AFTER` (seconds) and `SAS_ENGINE_SIMULATED_INPUT_RATE` (Hz), as the engine takes them.
+ * Without a simulated input, or outside of the engine's limits, there is none: the engine would refuse to start.
+ */
+export function simulatedInputOptionsFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+  simulatedInput: number | null
+): Pick<LaunchSettings, 'simulatedInputLostAfter' | 'simulatedInputRate'> {
+  const within = (raw: string | undefined, form: RegExp, from: number, to: number): number | null => {
+    if (simulatedInput === null || raw === undefined || !form.test(raw)) return null;
+    const value = Number(raw);
+    return value >= from && value <= to ? value : null;
+  };
+  return {
+    simulatedInputLostAfter: within(env.SAS_ENGINE_SIMULATED_INPUT_LOST_AFTER, /^\d{1,4}(\.\d{1,3})?$/, 0.1, 3600),
+    simulatedInputRate: within(env.SAS_ENGINE_SIMULATED_INPUT_RATE, /^\d{4,6}$/, 8000, 192_000),
+  };
+}
+
 function classifyCommonExit(code: number | null, signal: NodeJS.Signals | string | null): EngineExitKind {
   if (code === null && signal !== null) return 'crash';
   if (code !== null && code !== 0) return 'crash';
@@ -303,7 +326,11 @@ export const CORE_PROFILE: EngineProfile = Object.freeze({
     }
     if (settings.dummyDevice) {
       args.push('--use-dummy-device');
-      if (typeof settings.simulatedInput === 'number') args.push(`--simulated-input=${settings.simulatedInput}`);
+      if (typeof settings.simulatedInput === 'number') {
+        args.push(`--simulated-input=${settings.simulatedInput}`);
+        if (typeof settings.simulatedInputLostAfter === 'number') args.push(`--simulated-input-lost-after=${settings.simulatedInputLostAfter}`);
+        if (typeof settings.simulatedInputRate === 'number') args.push(`--simulated-input-rate=${settings.simulatedInputRate}`);
+      }
     }
     // D-825: the chosen output device (a production core on a real device only; the core falls back to the default
     // with a notice when it is missing). `--audio-device=<id>` keeps an id glued to its flag.

@@ -8,7 +8,7 @@
  *  - `recorderSampleStart` / `End` are input-device frames counted from the
  *    take's first captured frame; `boundaryHostTimeNs` (>= 0) is the mark
  *    that CLOSED the chunk, -1 / undefined when stop (or a legacy mark) did.
- *  - Offsets are engine frames, relative to the loop start.
+ *  - Offsets are frames of the take's own file, from the scene's start.
  */
 import type { RecordingChunkFinalizedEvent } from '@signalsandsorcery/plugin-sdk';
 import { computeTakeOffsets, loopLengthEngineSamples, type PlacementTarget } from '../takePlacement';
@@ -60,9 +60,9 @@ describe('fallback branch (no sample-perfect fields: what the host sends today)'
   });
 
   it('converts the latency from input-device frames to engine frames', () => {
-    // Calibrated on a 44.1 kHz input: 441 input frames = 10 ms = 480 engine frames.
+    // Calibrated on a 44.1 kHz input: 441 of its frames are 10 ms, and the take is moved in its own frames.
     const offsets = computeTakeOffsets([chunk(0, { sampleRate: 44100 })], 441, T44);
-    expect(offsets).toEqual([-480]);
+    expect(offsets).toEqual([-441]);
   });
 
   it('treats -1 sentinels as absent fields', () => {
@@ -127,12 +127,11 @@ describe('sample-perfect branch (fields present)', () => {
 
   it('converts input-device frames to engine frames by the two rates (defect: mixed them)', () => {
     // 44.1 kHz input, 48 kHz engine. Chunk 0 is 7 s long and closed by the
-    // first wrap of an 8 s loop, so recording began 1 s (48000 engine frames) in.
+    // first wrap of an 8 s loop, so recording began 1 s (44100 frames of the take) in.
     const IN = 44100;
     const c0 = sp(0, 0, 7 * IN, true, IN);
     const c1 = sp(1, 7 * IN, 15 * IN, true, IN);
-    // Latency 441 input frames = 480 engine frames.
-    expect(computeTakeOffsets([c0, c1], 441, T44)).toEqual([48000 - 480, -480]);
+    expect(computeTakeOffsets([c0, c1], 441, T44)).toEqual([IN - 441, -441]);
   });
 
   it('reads the chunks by chunkIndex, not by arrival order', () => {
@@ -189,5 +188,32 @@ describe('loop length from the scene meter (defect: assumed 4/4)', () => {
     const t34: PlacementTarget = { ...T44, timeSignature: '3/4' };
     const c0 = sp(0, 0, 288000 - 5, true);
     expect(computeTakeOffsets([c0], 0, t34)).toEqual([5]);
+  });
+});
+
+describe('the engine says where the deck was at the first frame (deckPositionFrames)', () => {
+  const at = (deckPositionFrames: number, fields: Partial<RecordingChunkFinalizedEvent> = {}) =>
+    chunk(1, { deckPositionFrames, recorderSampleStart: -1, recorderSampleEnd: -1, boundaryHostTimeNs: -1, ...fields });
+  const only = (c: RecordingChunkFinalizedEvent, target: PlacementTarget | null = T44, latency = LAT) => computeTakeOffsets([c], latency, target)[0];
+
+  it.each([
+    ['a slow input, whatever the length of the take', at(17_760, { durationMs: 1500 }), 17_760 - LAT],
+    ['a start in the middle of a pass', at(200_000), 200_000 - LAT],
+    ['a start just before the wrap that ends the take: it is there, and the next pass is a take of its own', at(L - 960, { durationMs: 20 }), L - 960 - LAT],
+    ['a pass that a wrap opened', at(0), -LAT],
+    ['a loop range of bars 3 and 4: counted from the scene', at(192_000), 192_000 - LAT],
+  ])('%s', (_what, take, offset) => {
+    expect(only(take)).toBe(offset);
+    // Meter, tempo and length have no say in it.
+    expect([only(take, { ...T44, timeSignature: '3/4', bpm: 90 }), only(take, { ...T44, bars: null }), only(take, null)]).toEqual([offset, offset, offset]);
+  });
+
+  it('an input at another rate: the place is in the frames of the take, as its latency is', () => {
+    expect(only(at(192_000, { sampleRate: 44_100 }), T44, 441)).toBe(176_400 - 441); // four seconds
+  });
+
+  it('goes before the older rules, and a take without it keeps them', () => {
+    expect(only(at(5000, { recorderSampleStart: 0, recorderSampleEnd: L - 9000, boundaryHostTimeNs: 1 }))).toBe(5000 - LAT);
+    expect([only(at(-1)), only(at(NaN)), only(chunk(1))]).toEqual([-LAT, -LAT, -LAT]);
   });
 });

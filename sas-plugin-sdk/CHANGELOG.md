@@ -9,6 +9,9 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 - **`InstrumentDescriptor.isDefault?`**: what a track plays when no instrument is
   chosen. The picker's first entry has its name; when none says so, that is
   Surge XT, as before. `onInstrumentSelect` still gets the default's id.
+- **`RecordingChunkFinalizedEvent.deckPositionFrames?`**: where the deck was when
+  the chunk's first frame was captured, in engine frames from the scene's start.
+  A take starts there, less the latency. Absent on a host that does not say it.
 - **`PluginHost.onRecordingEnded?(listener)`** (`RecordingEndedEvent`: `reason`,
   `empty`): the recording ended and nobody pressed Stop. A panel ends its session
   as with Stop. Absent on a host that cannot tell.

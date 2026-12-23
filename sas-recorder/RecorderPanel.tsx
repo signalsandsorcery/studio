@@ -302,20 +302,21 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
 
       const firstNumber = nextTakeNumber(await keptTakes(host).catch((): Take[] => []));
       const newTakes: Take[] = [];
+      const edit = host.asOneUndoStep?.() ?? host; // one recording is one Undo step, with all its takes
 
       for (let i = from; i < chunks.length; i++) {
         if (elsewhere()) { wait(i); break; }
         const event = chunks[i];
         const label = buildTakeLabel(firstNumber + i - from, i); // engines count their chunks from 0 or from 1
         try {
-          const handle: PluginTrackHandle = await host.createTrack({ name: label });
-          // Muted before it has a sound: a new take is never heard by itself, and one Undo takes it away again.
-          await host.setTrackMute(handle.id, true);
+          const handle: PluginTrackHandle = await edit.createTrack({ name: label });
+          // Muted before it has a sound: a new take is never heard by itself.
+          await edit.setTrackMute(handle.id, true);
           try {
-            await host.writeAudioClip(handle.id, event.filePath);
+            await edit.writeAudioClip(handle.id, event.filePath);
           } catch (refused) {
             // No empty track in the take's place. When the answer never came, the take may be on it, so that one stays.
-            if ((refused as { code?: string } | null)?.code !== 'TIMEOUT') await host.deleteTrack(handle.id).catch(() => undefined);
+            if ((refused as { code?: string } | null)?.code !== 'TIMEOUT') await edit.deleteTrack(handle.id).catch(() => undefined);
             throw refused;
           }
 
@@ -325,7 +326,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
 
           if (takeOffset !== 0) {
             try {
-              await host.setAudioOffsetSamples(handle.id, takeOffset);
+              await edit.setAudioOffsetSamples(handle.id, takeOffset);
             } catch (offsetErr) {
               console.warn('[RecorderPanel] setAudioOffsetSamples failed:', offsetErr);
             }

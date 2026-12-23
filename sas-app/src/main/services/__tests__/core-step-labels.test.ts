@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import type { CoreProjectModel } from '../core-document';
-import { coreStepLabel, forgetCoreStepNames, nameCoreEdit, nameCorePanelEdit, nameCoreStep, nameOfIntents } from '../core-step-labels';
+import { coreStepLabel, forgetCoreStepNames, nameCoreEdit, nameCoreGroup, nameCorePanelEdit, nameCoreStep, nameOfIntents, noteCoreGroupWrite } from '../core-step-labels';
 
 const project = { decks: [{ id: 'loop-a', scenes: [{ id: 'scene', tracks: [{ id: 'track' }] }] }] } as unknown as CoreProjectModel;
 const mockDocument = { project };
@@ -36,6 +36,18 @@ describe('what an Undo step is called', () => {
     nameCoreStep(8, 'Describe scene');
     nameCoreEdit(8, volume);
     expect(coreStepLabel({ steps: [6, 7, 8], target: 5 })).toBe('Describe scene');
+  });
+
+  it('a step can get its name once its writes are done, by its group, and no other step gets it', () => {
+    nameCoreEdit(4, [write('track.insert')]);
+    noteCoreGroupWrite('plan:page-one', 4);
+    nameCoreEdit(5, [write('mix.setMute', { strip: 'track' })]);
+    noteCoreGroupWrite('plan:page-one', 5);
+    nameCoreEdit(6, [write('track.insert')]);
+    noteCoreGroupWrite('plan:page-two', 6);
+    nameCoreGroup('plan:page-one', 'Record takes');
+    nameCoreGroup('plan:page-unknown', 'Another');
+    expect([coreStepLabel({ steps: [4, 5, 7], target: 3 }), coreStepLabel({ steps: [6], target: 5 })]).toEqual(['Record takes', 'Add track']);
   });
 
   it('the panel strip has names too, and making the strip or its bookkeeping changes none', () => {

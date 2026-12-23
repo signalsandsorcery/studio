@@ -63,6 +63,8 @@ export class FakeCore implements CoreIntentEngine {
   failNext: { errorCode: string; error: string; details?: unknown } | null = null;
   /** The arrangement uses these scenes (`scene.remove` → SCENE_IN_USE). */
   readonly scenesInUse = new Set<string>();
+  /** The open the fake's seqs belong to, as `intent.history` names it. */
+  openEpoch = '00000000000000fa';
   /** When false, the fake publishes no intentApplied (the store then needs a forced re-read). */
   publishEvents = true;
   /** The fake's clock (ms) for the D26 gesture window. */
@@ -329,6 +331,8 @@ export class FakeCore implements CoreIntentEngine {
   async coreIntentStep(undo: boolean, params: Json): Promise<BridgeResult<unknown>> {
     this.calls.push({ method: undo ? 'intent.undo' : 'intent.redo', params: clone(params) });
     if (this.readOnly) return fail('READ_ONLY', 'read-only', { why: this.readOnly });
+    if (params.baseEpoch !== undefined && params.baseEpoch !== this.openEpoch) return fail('SEQ_CONFLICT', 'the base was read in another open', { seq: this.seq, openEpoch: this.openEpoch, reason: 'reopened' });
+    if (typeof params.baseSeq === 'number' && params.baseSeq !== this.seq) return fail('SEQ_CONFLICT', `baseSeq ${params.baseSeq} is not the document's seq ${this.seq}`, { seq: this.seq });
     const actor = typeof params.actor === 'string' ? params.actor : 'app';
     if (undo) {
       const step = this.lastStep();
@@ -403,7 +407,7 @@ export class FakeCore implements CoreIntentEngine {
         seq: this.seq,
         stackSeq: this.seq,
         firstSeq: 1,
-        openEpoch: 'epoch-fake',
+        openEpoch: this.openEpoch,
         readOnly: this.readOnly !== null,
         held: false,
         undoDepth: done.length,

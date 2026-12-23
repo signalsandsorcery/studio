@@ -12,7 +12,14 @@ import type { ElectronApplication } from '@playwright/test';
  */
 export interface StandIn { calls: string[]; sessions: { sid: string; state: string; chunks: number }[] }
 
-export const standInInput = (app: ElectronApplication, folder: string): Promise<void> => app.evaluate((_electron, dir) => {
+/**
+ * `slow`: how many ms the input takes to open. `clicks`: the input hears a click on every beat at 120, at the moment the
+ * deck plays it, in place of the tone; `loop` is the part of the scene that goes round then, in seconds. `tellsPlace`: a
+ * take says where the deck was at its first frame, as an engine does that knows it.
+ */
+export interface Hearing { slow?: number; clicks?: boolean; loop?: { from: number; length: number }; tellsPlace?: boolean }
+
+export const standInInput = (app: ElectronApplication, folder: string, hearing: Hearing = {}): Promise<void> => app.evaluate((_electron, [dir, { slow = 0, clicks = false, loop = { from: 0, length: 2 }, tellsPlace = false }]) => {
   type Message = { id?: unknown; method?: string; params?: Record<string, unknown>; result?: unknown };
   type Session = { sid: string; state: string; from: number; chunks: Map<number, { filePath: string; durationMs: number }> };
   const { Socket } = process.getBuiltinModule('node:net'), fs = process.getBuiltinModule('node:fs'), { join } = process.getBuiltinModule('node:path');
@@ -31,16 +38,23 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
   };
   Object.assign(globalThis, { endTake, refuseTakes: (on: boolean) => { refusing = on; }, standIn: () => ({ calls, sessions: [...sessions.values()].map(s => ({ sid: s.sid, state: s.state, chunks: s.chunks.size })) }) });
 
+  /** The moment at which the deck was at the scene's start (or would have been), and where it is at another, in frames. */
+  let began = 0;
+  const placeAt = (time: number) => {
+    const at = (time - began) / 1000;
+    return Math.round((at < loop.from + loop.length ? at : loop.from + (at - loop.from) % loop.length) * RATE);
+  };
   const cut = (session: Session) => {
     const now = performance.now(), frames = Math.max(1, Math.round((now - session.from) / 1000 * RATE)), chunkIndex = session.chunks.size + 1;
     const loud = 0.2 / 2 ** (chunkIndex - 1), wav = Buffer.alloc(44 + frames * 2);
     wav.write('RIFF', 0); wav.writeUInt32LE(36 + frames * 2, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
     wav.writeUInt32LE(RATE, 24); wav.writeUInt32LE(RATE * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(frames * 2, 40);
-    for (let i = 0; i < frames; i++) wav.writeInt16LE(Math.round(32767 * loud * Math.sin(2 * Math.PI * 480 * i / RATE)), 44 + i * 2);
+    const place = placeAt(session.from), hertz = clicks ? 2000 : 480;
+    for (let i = 0; i < frames; i++) if (!clicks || (place + i) % (RATE / 2) < 480) wav.writeInt16LE(Math.round(32767 * loud * Math.sin(2 * Math.PI * hertz * i / RATE)), 44 + i * 2);
     const filePath = join(dir, 'audio', session.sid, `chunk-${chunkIndex}.wav`);
     fs.writeFileSync(filePath, wav);
     session.from = now;
-    const chunk = { filePath, chunkIndex, durationMs: frames / RATE * 1000, sampleRate: RATE, channels: 1, recorderSampleStart: -1, recorderSampleEnd: -1, boundaryHostTimeNs: -1 };
+    const chunk = { filePath, chunkIndex, durationMs: frames / RATE * 1000, sampleRate: RATE, channels: 1, recorderSampleStart: -1, recorderSampleEnd: -1, boundaryHostTimeNs: -1, ...(tellsPlace ? { deckPositionFrames: place } : {}) };
     session.chunks.set(chunkIndex, chunk);
     return chunk;
   };
@@ -105,15 +119,20 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
         reply({ jsonrpc: '2.0', id, result: { operationId: params.operationId, outcome: { kind: 'refused', code: 'digestMismatch', retryable: false } } });
         return false;
       }
-      const answered = answer(method, params, (event, told) => reply({ jsonrpc: '2.0', method: `event.${event}`, params: told }));
+      const tell = (event: string, told: unknown) => reply({ jsonrpc: '2.0', method: `event.${event}`, params: told });
+      if (slow && method === 'audio.startRecording') {
+        setTimeout(() => reply({ jsonrpc: '2.0', id, ...answer(method, params, tell) }), slow);
+        return false;
+      }
+      const answered = answer(method, params, tell);
       if (answered) reply({ jsonrpc: '2.0', id, ...answered });
       return !answered;
     }).map(line => {
       const message = JSON.parse(line) as Message;
       if (message.method !== 'recStore.attach') return line;
-      const { operationId, sid, chunkIndex, target } = message.params as { operationId: string; sid: string; chunkIndex: number; target: { trackId: string; startFrames: number } };
+      const { operationId, sid, chunkIndex, target, group } = message.params as { group?: string; operationId: string; sid: string; chunkIndex: number; target: { trackId: string; startFrames: number } };
       attaching.set(message.id, { operationId });
-      return JSON.stringify({ ...message, method: 'audio.addClip', params: { trackId: target.trackId, filePath: sessions.get(sid)?.chunks.get(chunkIndex)?.filePath, position: target.startFrames / RATE, actor: 'app' } });
+      return JSON.stringify({ ...message, method: 'audio.addClip', params: { trackId: target.trackId, filePath: sessions.get(sid)?.chunks.get(chunkIndex)?.filePath, position: target.startFrames / RATE, actor: 'app', ...(group === undefined ? {} : { group }) } });
     });
     return onward.length ? send(`${onward.join('\n')}\n`) : true;
   } as typeof write;
@@ -121,6 +140,10 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
   const { emit } = Socket.prototype;
   const partial = new WeakMap<object, string>();
   Socket.prototype.emit = function (this: InstanceType<typeof Socket>, event: string | symbol, ...all: unknown[]) {
+    if (clicks && event === 'data' && this.remoteAddress === '127.0.0.1' && Buffer.isBuffer(all[0]) && all[0].includes('"event.transportAdvancing"')) {
+      const said = /"positionSeconds":([\d.]+)/.exec(all[0].toString('latin1'));
+      began = performance.now() - Number(said?.[1] ?? 0) * 1000;
+    }
     if (event === 'data' && this.remoteAddress === '127.0.0.1' && Buffer.isBuffer(all[0]) && (attaching.size || partial.has(this))) {
       const lines = ((partial.get(this) ?? '') + all[0].toString('latin1')).split('\n');
       const rest = lines.pop()!;
@@ -137,7 +160,7 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
     }
     return (emit as (...every: unknown[]) => boolean).call(this, event, ...all);
   } as typeof emit;
-}, folder);
+}, [folder, hearing] as const);
 
 /** The engine ends the running take by itself, as when the input is unplugged. `empty`: before its first sound. */
 export const endTake = (app: ElectronApplication, why: string, empty = false): Promise<void> => app.evaluate((_electron, [cause, nothing]) => (globalThis as unknown as { endTake(why: string, empty: boolean): void }).endTake(cause, nothing), [why, empty] as const);

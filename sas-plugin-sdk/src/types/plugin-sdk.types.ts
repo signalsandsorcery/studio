@@ -2699,7 +2699,8 @@ export interface PluginHost {
   getCuePoints(trackId: string): Promise<PluginCuePoints | null>;
 
   /**
-   * Set the manual sample-offset applied to the track's audio clip during
+   * Set the manual sample-offset (in frames of the clip's own file) applied to
+   * the track's audio clip, counted from the scene's start, during
    * playback. Positive shifts later, negative shifts earlier with head
    * silence. Throws OWNERSHIP_VIOLATION if not owned by this plugin.
    */
@@ -4383,6 +4384,12 @@ export interface RecordingChunkFinalizedEvent {
   recorderSampleStart?: number;
   recorderSampleEnd?: number;
   boundaryHostTimeNs?: number;
+  /**
+   * Where deck A was at the output when this chunk's own first frame was captured, in engine frames from the scene's
+   * start (not from a loop range's). No latency is taken off. Undefined when the deck did not play, for a take that was
+   * recovered after a crash, and on an engine that does not say it.
+   */
+  deckPositionFrames?: number;
 }
 
 // ============================================================================

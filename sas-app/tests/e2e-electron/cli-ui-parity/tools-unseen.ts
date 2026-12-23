@@ -79,6 +79,23 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     ['arrangement_export', 'arrangement_export_cancel']],
   ['export-tools', 'one track alone, and the notes of a scene, are in the files that the tools write', ['export_track_audio', 'export_midi_bundle']],
   ['freeze-scene', 'a frozen scene sounds the same, and is itself again when it is unfrozen', ['scene_freeze']],
+  ['agent-tools', 'the buttons of the page, pressed by tools, do what they do under a finger', [
+    'ui_deck_play', 'ui_deck_stop', 'ui_panel_prompt_type', 'ui_scene_create', 'ui_scene_play_toggle',
+    'ui_scene_select', 'ui_track_fader_set', 'ui_track_mute', 'ui_track_solo', 'ui_transport_toggle',
+  ]],
+  ['agent-tools', 'the Arranger\'s Play and Stop, pressed by tools, are heard', [
+    'ui_arrangement_play', 'ui_arrangement_stop', 'ui_arrangement_toggle',
+  ]],
+  ['agent-tools', 'a scene set to a level, a part taken into another scene, two parts that take turns, and a thaw, are heard and kept', [
+    'anchor_mix', 'import_track_from_scene', 'scene_add_track', 'track_alternatives', 'track_unfreeze',
+  ]],
+  ['agent-tools', 'a sample is edited, fitted, added, trimmed, put on a drum track and deleted by tools: heard so', [
+    'dsl_sample_add', 'dsl_set_drum_kit', 'edit_sample', 'fit_sample_to_scene', 'track_audio_trim',
+  ]],
+  ['agent-tools', 'projects made, saved, copied, checked and switched, notes and lyrics, by tools', [
+    'create_project', 'lyrics_set_description', 'lyrics_set_section', 'project_create_new_engine', 'project_export',
+    'project_save', 'project_switch', 'project_verify_backup', 'sas_project_notes_write',
+  ]],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
@@ -92,13 +109,8 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'revise_track', 'sas_apply_plan', 'sas_create_plan', 'sas_split_stems', 'scene_generate_contract',
     'summarize_project', 'ui_panel_generate_click',
   ],
-  'presses a button on the page, and no test looks at what the button does': [
-    'ui_arrangement_play', 'ui_arrangement_stop', 'ui_arrangement_toggle', 'ui_deck_play', 'ui_deck_stop',
-    'ui_panel_prompt_type', 'ui_scene_create', 'ui_scene_play_toggle', 'ui_scene_select', 'ui_track_fader_set',
-    'ui_track_mute', 'ui_track_solo', 'ui_transport_toggle',
-  ],
   'the arrangement: no test hears it or reads it back': [
-    'arrangement_set_pickup', 'import_track_from_scene',
+    'arrangement_set_pickup',
   ],
   'records, or needs an input or output device': [
     'audio_set_input_device', 'audio_set_output_device', 'audio_test_tone', 'audio_use_output_device',
@@ -107,25 +119,20 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'recording_stop', 'recording_store_resolve',
   ],
   'changes a track, its sound or its effects, and no test hears it or reads it back': [
-    'anchor_mix', 'audio_track_delete', 'dsl_import_sound', 'dsl_sample_add', 'dsl_set_drum_kit', 'dsl_set_preset',
-    'dsl_shuffle_preset', 'dsl_sound_favorite', 'dsl_sound_history', 'dsl_sound_restore', 'edit_sample',
-    'fit_sample_to_scene', 'fx_open_editor', 'instrument_close_editor', 'instrument_open_editor',
+    'audio_track_delete', 'dsl_import_sound', 'dsl_set_preset', 'dsl_shuffle_preset', 'dsl_sound_favorite',
+    'dsl_sound_history', 'dsl_sound_restore', 'fx_open_editor', 'instrument_close_editor', 'instrument_open_editor',
     'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample',
-    'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'track_alternatives', 'track_audio_cues',
-    'track_audio_trim', 'track_set_output', 'track_unfreeze',
+    'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'track_audio_cues', 'track_set_output',
   ],
   'changes a scene or a project, and no test reads it back': [
-    'create_project', 'lyrics_pin_takes', 'lyrics_set_description', 'lyrics_set_section', 'project_create_new_engine',
-    'project_dependencies', 'project_export', 'project_save', 'project_switch', 'project_verify_backup',
-    'render_cleanup_stale', 'render_ensure', 'render_mark_stale', 'sas_project_notes_write', 'scene_add_track',
+    'lyrics_pin_takes', 'project_dependencies', 'render_cleanup_stale', 'render_ensure', 'render_mark_stale',
     'scene_set_collapsed', 'scene_set_render_config',
   ],
   'writes, reads or removes files outside the open project': [
-    'fs_read_file', 'fs_search', 'fs_write_file',
-    'import_samples_by_criteria', 'library_import_directory', 'library_sync', 'pi_ai_export_conversation',
-    'remove_project_sample', 'scan_audio_directory', 'shell_exec', 'user_sample_backup',
-    'user_sample_disable_factory', 'user_sample_import', 'user_sample_remove', 'user_sample_restore',
-    'user_sample_scan',
+    'fs_read_file', 'fs_search', 'fs_write_file', 'import_samples_by_criteria', 'library_import_directory',
+    'library_sync', 'pi_ai_export_conversation', 'remove_project_sample', 'scan_audio_directory', 'shell_exec',
+    'user_sample_backup', 'user_sample_disable_factory', 'user_sample_import', 'user_sample_remove',
+    'user_sample_restore', 'user_sample_scan',
   ],
   'installs, removes or restarts something': [
     'plugin_disable', 'plugin_host_restart', 'plugin_install', 'plugin_list', 'plugin_remove', 'synth_engine_rescan',
@@ -136,6 +143,5 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'sas_history_list', 'sas_measure', 'sas_render_preview', 'sas_verify_outcome', 'settings_set',
   ],
 };
-
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 132;
+export const UNSEEN_COUNT = 100;

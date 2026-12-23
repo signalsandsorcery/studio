@@ -1,5 +1,5 @@
 import type { RecordingChunkFinalizedEvent } from '../../../shared/types/plugin-sdk.types';
-import { BrowserRecorder, type PlacedTake, type RecorderHost } from '../browserRecorder';
+import { BrowserRecorder, type RecorderHost } from '../browserRecorder';
 
 const RATE = 48000;
 
@@ -254,17 +254,38 @@ describe('recording in a browser', () => {
   });
 
   it('says where in the scene each take begins, and leaves it out when that is not known', async () => {
-    const places = async (loop: number | null): Promise<unknown[]> => {
-      const s = studio({ loopStartedAt: () => loop });
+    const asked: unknown[] = [];
+    const places = async (...from: (number | null)[]): Promise<unknown[]> => {
+      // The markers may be moved between one pass and the next.
+      const s = studio({ pass: (wrapped) => { asked.push(wrapped); const at = from.length > 1 ? from.shift()! : from[0]; return at === null ? null : { at: 0, from: at }; } });
       await s.recorder.start('panel', 'desk');
       s.hear(4800, 48000);
       s.recorder.boundary(0.5e9);
       s.hear(52800, 100);
       await s.recorder.stop();
-      return s.events.map(({ take }) => [take.recorderSampleStart, (take as PlacedTake).deckPositionFrames]);
+      return s.events.map(({ take }) => [take.recorderSampleStart, take.deckPositionFrames]);
     };
     expect(await places(0)).toEqual([[0, 0], [24000, 0]]);
+    // The pass that plays, then the one that began at the wrap.
+    expect(asked).toEqual([undefined, 0.5]);
+    expect(await places(2, 4)).toEqual([[0, 2 * RATE], [24000, 4 * RATE]]);
+    // Playback stopped just after the wrap: the last place holds.
+    expect(await places(2, null)).toEqual([[0, 2 * RATE], [24000, 2 * RATE]]);
     expect(await places(null)).toEqual([[0, undefined], [19200, undefined]]);
+  });
+
+  it('is not cut by a wrap from before its first frame, told before or after the first sound', async () => {
+    const s = studio({ pass: () => ({ at: 1, from: 2 }) });
+    await s.recorder.start('panel', 'desk');
+    s.recorder.boundary(0.5e9);
+    s.hear(52_800, RATE);
+    s.recorder.boundary(0.9e9);
+    s.recorder.boundary(1e9);
+    // This one lies in it, though it is told late.
+    s.recorder.boundary(1.5e9);
+    await s.recorder.stop();
+    expect(s.events.map(({ take }) => [take.recorderSampleStart, take.recorderSampleEnd, take.deckPositionFrames]))
+      .toEqual([[0, 0.5 * RATE, 2 * RATE], [0.5 * RATE, 52_800, 2 * RATE]]);
   });
 
   it('does not start on a microphone that went while it was opened', async () => {

@@ -19,8 +19,8 @@ export interface RecorderHost {
   context(): AudioContext | null;
   /** Keeps a finished file and answers the name a clip can be made from. */
   save(wav: Uint8Array<ArrayBuffer>): Promise<string>;
-  /** The context time at which the loop that plays began, or null. */
-  loopStartedAt?(): number | null;
+  /** The pass that plays, or the one that began at `wrapped`: its context time, and where in the scene it begins, in seconds. Null while nothing plays. */
+  pass?(wrapped?: number): { at: number; from: number } | null;
   /** Why no recording can start now, or null. */
   refusal(): string | null;
 }
@@ -44,12 +44,9 @@ interface Session {
   failure: unknown;
   finishing: Promise<void> | null;
   stopped: boolean;
-  /** Every take so far began where the loop did. False when nothing played, or after a cut that named no time. */
-  onLoop: boolean;
+  /** Where in the scene each take begins, in frames. Undefined when nothing played, or after a cut that named no time. */
+  places: (number | undefined)[];
 }
-
-/** `deckPositionFrames`: where in the scene the take's first frame lies, in frames, before the microphone's delay is taken off. */
-export type PlacedTake = RecordingChunkFinalizedEvent & { deckPositionFrames?: number };
 
 interface Stopped { finalChunkPath: string; durationMs: number }
 type Interrupted = (pluginId: string, event: RecordingEndedEvent, failure: unknown) => void;
@@ -213,11 +210,11 @@ export class BrowserRecorder {
       this.over = null;
       const rate = tap.context.sampleRate;
       const session: Session = {
-        pluginId, rate, saving: Promise.resolve(), kept: [], unsaved: [], frames: 0, failure: null, finishing: null, stopped: false, onLoop: false,
+        pluginId, rate, saving: Promise.resolve(), kept: [], unsaved: [], frames: 0, failure: null, finishing: null, stopped: false, places: [],
         takes: new BrowserTakes(rate, (take) => this.keep(session, take), () => {
-          const at = this.host.loopStartedAt?.() ?? null;
-          session.onLoop = at !== null;
-          return at === null ? null : Math.round(at * rate);
+          const pass = this.host.pass?.() ?? null;
+          session.places = [pass ? Math.round(pass.from * rate) : undefined];
+          return pass && Math.round(pass.at * rate);
         }),
       };
       this.session = session;
@@ -234,9 +231,10 @@ export class BrowserRecorder {
     const { session } = this;
     if (!session) return;
     const exact = typeof ns === 'number' && ns >= 0;
-    session.takes.cutAt(exact ? ns : now);
-    // The takes until this cut are told already, unless the cut lies ahead: then the last one loses its place too.
-    if (!exact) session.onLoop = false;
+    // Asked for this wrap: the loop markers may have been moved since the last one, or just after it.
+    const pass = exact ? this.host.pass?.(ns / 1e9) : null;
+    const place = !exact ? undefined : pass ? Math.round(pass.from * session.rate) : session.places.at(-1);
+    session.takes.cutAt(exact ? ns : now, () => session.places.push(place));
   }
 
   async stop(): Promise<Stopped> {
@@ -297,16 +295,15 @@ export class BrowserRecorder {
   private keep(session: Session, take: Take): void {
     session.frames += take.samples.length;
     const wav = takeWav(take.samples, session.rate);
-    const { onLoop } = session;
+    const deckPositionFrames = session.places[take.index];
     // One after the other: the panel hears of the takes in their order.
     session.saving = session.saving.then(async () => {
       const filePath = await this.host.save(wav);
-      const event: PlacedTake = {
+      const event: RecordingChunkFinalizedEvent = {
         filePath, chunkIndex: take.index, durationMs: Math.round((take.samples.length / session.rate) * 1000),
         sampleRate: session.rate, channels: 1, recorderSampleStart: take.start, recorderSampleEnd: take.end,
         boundaryHostTimeNs: take.boundaryNs ?? -1,
-        // The loop's start opened it: the first take by its silence, the others by the cut.
-        ...(onLoop ? { deckPositionFrames: 0 } : {}),
+        ...(deckPositionFrames === undefined ? {} : { deckPositionFrames }),
       };
       session.kept.push(event);
       for (const listener of [...this.finished]) listener(session.pluginId, event);

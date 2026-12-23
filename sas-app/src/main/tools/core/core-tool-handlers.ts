@@ -39,6 +39,7 @@ import { randomUUID } from 'crypto';
 import { META_REGISTRY, checkMetaValue } from '../../services/core-meta';
 import { CORE_HISTORY_LIMIT_MAX, coreIntentClient, INTENT_SKIPPED, type CoreHistoryStep, type CoreIntent, type CoreWriteFailure } from '../../services/core-intents';
 import { VIEW_MAY_LAG, currentCoreWrite, stepCore, submitCoreIntents } from '../../services/core-write-context';
+import { takeBackNewTrack } from '../../services/core-step-take-back';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { coreFailureResult, type CoreTargetKind } from '../lib/core-tool-result';
 import { findSceneBySelector, findTrackBySelector } from '../lib/prerequisites';
@@ -536,7 +537,8 @@ const trackDelete: CoreToolHandler = async (params) => {
   const t = await resolveTrack(action, params.trackId);
   if (!t.ok) return t.fail;
   const sceneId = findCoreTrack(t.doc.project, t.trackId)?.scene.id;
-  const w = await write(action, [{ command: 'track.remove', params: { trackId: t.trackId } }], 'track');
+  const back = await takeBackNewTrack(t.trackId);
+  const w = back ? { ok: true as const, ...back, changed: true, result: {} } : await write(action, [{ command: 'track.remove', params: { trackId: t.trackId } }], 'track');
   if (!w.ok) return w.fail;
   return ok(action, `Deleted track '${t.trackName}'`, { trackId: t.trackId, trackName: t.trackName }, [makeDomainEvent('track:deleted', { trackId: t.trackId, ...(sceneId ? { sceneId } : {}) })], w);
 };

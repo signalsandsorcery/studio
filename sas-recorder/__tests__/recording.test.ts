@@ -95,7 +95,6 @@ class RecordingStudio extends GeneratorStudio {
 
   async record(): Promise<void> {
     await this.press('recorder-record-button');
-    this.tell('boundary', {});
     await this.settle();
   }
 
@@ -124,6 +123,8 @@ beforeEach(async () => {
   await studio.open(Panel);
 });
 afterEach(async () => {
+  // A recording that still runs would be kept for the next test's scene.
+  if (studio.all('[data-testid="recorder-stop-button"]').length) await studio.stop();
   await studio.close();
   jest.restoreAllMocks();
 });
@@ -213,6 +214,34 @@ it('a recording that does not start says why, and can be tried again', async () 
   studio.refuse.clear();
   await studio.record();
   expect([studio.recording, studio.said()]).toEqual([true, '']);
+});
+
+it('every write of a recording is in one Undo step, with a take that is refused, and the next recording has its own', async () => {
+  const wrote: string[] = [];
+  let step = 0, steps = 0;
+  const host = studio.host as Record<string, (...args: unknown[]) => unknown>;
+  for (const name of ['createTrack', 'setTrackMute', 'writeAudioClip', 'setAudioOffsetSamples', 'deleteTrack']) {
+    const plain = host[name];
+    studio.instead(name, async (...args: never[]) => {
+      wrote.push(`${step} ${name}`);
+      if (name === 'writeAudioClip' && wrote.filter((w) => w.endsWith(name)).length === 2) throw new Error('refused');
+      return plain(...args);
+    });
+  }
+  studio.instead('asOneUndoStep', () => {
+    const mine = ++steps, inner = studio.host as Record<string, (...args: unknown[]) => unknown>;
+    return new Proxy({}, { get: (_, name: string) => (...args: unknown[]) => { step = mine; try { return inner[name](...args); } finally { step = 0; } } });
+  });
+  await studio.open(Panel);
+  await studio.record();
+  studio.tell('boundary', { boundaryHostTimeNs: 5 });
+  await studio.stop();
+  await studio.record();
+  await studio.stop();
+  const take = ['createTrack', 'setTrackMute', 'writeAudioClip', 'setAudioOffsetSamples'];
+  expect(wrote).toEqual([
+    ...take.map((w) => `1 ${w}`), '1 createTrack', '1 setTrackMute', '1 writeAudioClip', '1 deleteTrack', ...take.map((w) => `2 ${w}`),
+  ]);
 });
 
 it('says so when nothing was recorded, or a take could not be put into the scene', async () => {

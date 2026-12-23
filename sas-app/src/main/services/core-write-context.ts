@@ -25,7 +25,6 @@ import { assertCoreMutationContinuation, hasCoreMutationObserver } from './core-
  * model. A core that sends no epoch gets exactly the requests it got before.
  */
 
-import { AsyncLocalStorage } from 'async_hooks';
 import type { Actor } from '../../shared/types/actor';
 import {
   buildIntentBatchRequest,
@@ -41,44 +40,21 @@ import {
 } from './core-intents';
 import { peekCoreDocumentStore, whenCoreDocumentAt } from './core-document-runtime';
 import { fadesThatFollow } from './core-fade-timing';
-import { nameCoreEdit, nameCoreStep } from './core-step-labels';
+import { nameCoreEdit, nameCoreStep, noteCoreGroupWrite } from './core-step-labels';
 import { epochMismatch, inCoreWriteLane, submitIntentBatch } from './core-intent-inflight';
 import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject } from './core-project-state';
 import { RunRecorder } from './run-recorder';
 import { isPageUndoStep } from '../../shared/utils/page-undo-step';
+import { coreWriteStorage as storage, currentCoreWrite, type CoreWriteContext } from './core-write-store';
 
-export interface CoreWriteContext {
-  /** The C-9 actor string. */
-  actor: string;
-  /** The D26 group token (always set by `coreWriteContextFor`). */
-  group?: string;
-  /** The OPEN agent run this call belongs to, when it has one (an in-run `user_undo` is refused). */
-  runId?: string;
-  /** Re-read N9: the core project the call started on; a write after a switch to another one is refused. */
-  projectRef?: string;
-  /** Every seq this call's intents got, in order. */
-  seqs: number[];
-  /**
-   * S-578 (doc 12 R14): set once the call changed the document (an intent that changed something, or a façade write
-   * the core accepted), so a sound edit lifts a freeze only after it wrote.
-   */
-  wrote?: boolean;
-  /** What the musician calls the whole call: the name of its Undo step. */
-  stepName?: string;
-}
-
-const storage = new AsyncLocalStorage<CoreWriteContext>();
+export { currentCoreWrite, type CoreWriteContext };
 
 /** How long a write waits for the store to show it. */
 export const READ_YOUR_WRITES_BOUND_MS = 2_000;
 
 /** The note a reply carries when the store had not caught up within the bound. */
 export const VIEW_MAY_LAG = 'The change is applied; the project view may take a moment to show it.';
-
-export function currentCoreWrite(): CoreWriteContext | undefined {
-  return storage.getStore();
-}
 
 /** The context a top-level call opens (see the header for the group rule). */
 export function coreWriteContextFor(actor: Actor, intentId: string, gesture?: string): CoreWriteContext {
@@ -174,6 +150,7 @@ function note(seq: number): void {
   const ctx = storage.getStore();
   if (!ctx) return;
   ctx.seqs.push(seq);
+  if (ctx.group !== undefined) noteCoreGroupWrite(ctx.group, seq);
   ctx.wrote = true;
 }
 
@@ -295,13 +272,16 @@ export async function submitCoreIntents(
   return { ok: true, data: { ...r.data, caughtUp: await awaitCoreSeq(r.data.seq) } };
 }
 
-/** `intent.undo` / `intent.redo` in the current context; waits (bounded) for the store to show it. */
-export async function stepCore(undo: boolean): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
+/**
+ * `intent.undo` / `intent.redo` in the current context; waits (bounded) for the store to show it. With a `base` the
+ * engine refuses the step when anything was written since that point was read.
+ */
+export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: string }): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
   const moved = projectMoved<CoreStepReply & { caughtUp: boolean }>();
   if (moved) return moved;
   const current = captureReadbackOwner();
   const client = coreIntentClient();
-  const o = coreWriteOptions();
+  const o = coreWriteOptions(base?.seq, base?.openEpoch);
   const r = await inCoreWriteLane(() => (undo ? client.undo(o) : client.redo(o)));
   assertCoreMutationContinuation();
   if (!r.ok) {
