@@ -12,8 +12,8 @@ jest.mock('electron', () => ({ app: { getVersion: () => '1.0.0', isPackaged: fal
 jest.mock('electron-store', () => class { get(_key: string, other: unknown): unknown { return other; } set(): void { /* kept nowhere */ } });
 
 const mockRestart = jest.fn(), mockReopened = jest.fn();
-let mockStatus = 'running';
-jest.mock('../../services/audio-engine-manager', () => ({ getAudioEngineManager: () => ({ restart: mockRestart, projectReopened: mockReopened, getStatus: async () => ({ status: mockStatus }) }) }));
+let mockHung = false;
+jest.mock('../../services/audio-engine-manager', () => ({ getAudioEngineManager: () => ({ restart: mockRestart, projectReopened: mockReopened, noLongerAnswers: async () => mockHung }) }));
 let mockBusy = false;
 jest.mock('../../services/transition-render-lock', () => ({ isTransitionRenderInProgress: () => mockBusy }));
 let mockCancelled = false;
@@ -26,7 +26,7 @@ import { reserveRecordingProjectChange } from '../../services/core-recording-sto
 import { getLogPath, log } from '../../logger';
 import { audio_engine_restart, diagnostics_save_bundle, logs_clear, plugin_scan_cancel } from '../app-care-tools';
 
-beforeEach(() => { mockBusy = false; mockStatus = 'running'; mockRestart.mockReset(); mockReopened.mockReset().mockResolvedValue(true); });
+beforeEach(() => { mockBusy = false; mockHung = false; mockRestart.mockReset(); mockReopened.mockReset().mockResolvedValue(true); });
 afterAll(() => fs.rmSync(mockDir, { recursive: true, force: true }));
 
 describe('audio_engine_restart', () => {
@@ -70,7 +70,7 @@ describe('audio_engine_restart', () => {
   });
 
   it('is not refused for that when the engine no longer answers', async () => {
-    mockStatus = 'error';
+    mockHung = true;
     mockBusy = true;
     mockRestart.mockResolvedValue({ status: 'running' });
     expect((await audio_engine_restart.handler({})).success).toBe(true);

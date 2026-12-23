@@ -38,7 +38,7 @@ const mockEngine = { runs: 1, song: true };
 let mockBack = true;
 jest.mock('../../services/audio-engine-manager', () => ({
   getAudioEngineManager: () => ({
-    getStatus: async () => ({ status: 'running' }),
+    noLongerAnswers: async () => false,
     restart: async ({ reloadProject }: { reloadProject?: boolean }) => { mockEngine.runs += 1; mockEngine.song = reloadProject === true && mockBack; return { status: 'running' }; },
     projectReopened: async () => mockEngine.song,
   }),

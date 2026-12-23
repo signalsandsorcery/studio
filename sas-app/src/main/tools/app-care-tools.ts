@@ -28,17 +28,17 @@ OUTPUTS: { changes: { status: 'running' } } once the engine runs again and the p
   async handler(): Promise<OperationResult> {
     const action = 'audio_engine_restart';
     const manager = (await import('../services/audio-engine-manager')).getAudioEngineManager();
-    // An engine that no longer answers renders and records nothing: then nothing stands in the way.
-    const answers = await manager.getStatus().then(({ status }) => status === 'running', () => false);
-    const lock = answers ? await requireTransitionNotRendering(action) : null;
-    if (lock && !lock.ok) return lock.errorResult;
+    const lock = await requireTransitionNotRendering(action);
     // Asked, not held: the project that opens again with the engine asks the recorder too.
     const release = (await import('../services/core-recording-store')).reserveRecordingProjectChange();
-    if (!release && answers) {
+    release?.();
+    // An engine that is hung renders and records nothing: only then does neither stand in the way.
+    const hung = (!lock.ok || !release) && (await manager.noLongerAnswers());
+    if (!lock.ok && !hung) return lock.errorResult;
+    if (!release && !hung) {
       const reason = 'A recording is running or just starting: a restart would cut it off.';
       return { success: false, action, message: reason, error: 'recording_in_progress', remediation: mkRemediation('validation_failed', { reason, fix: 'Stop it first (recording_stop, or Stop in the Recorder).', retryable: true }) };
     }
-    release?.();
     try {
       const { status, error } = await manager.restart({ reloadProject: true });
       if (status !== 'running') throw new Error(error ?? `the engine is ${status}`);
