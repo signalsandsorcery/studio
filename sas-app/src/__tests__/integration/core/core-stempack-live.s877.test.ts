@@ -215,12 +215,13 @@ function readFlac(file: string): { rate: number; bits: number; frames: number; m
 }
 
 /** Every file under `dir`, relative, recursively (dot files included). */
+/** Everything under `dir`, relative to it, with `/` on every system, as a manifest writes it. */
 function filesUnder(dir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   const out: string[] = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
-    if (e.isDirectory()) out.push(`${path.relative(dir, p)}/`, ...filesUnder(p).map((f) => path.join(path.relative(dir, p), f)));
+    if (e.isDirectory()) out.push(`${path.relative(dir, p)}/`, ...filesUnder(p).map((f) => `${path.relative(dir, p)}/${f}`));
     else out.push(path.relative(dir, p));
   }
   return out;
@@ -662,7 +663,7 @@ describeCore('S-877 live proof on a lab sas-core: arrangement_export outputs ["s
       // phase moves over a real range (not 98-99 only)
       const files = (c.files ?? []) as Array<{ kind: string; path: string }>;
       note(`${tag} F6 files: ${JSON.stringify(files.map((f) => [f.kind, path.relative(packDir, f.path)]))}`);
-      expect(files.map((f) => path.relative(packDir, f.path)).sort()).toEqual(['manifest.json', ...m.files.map((f) => f.path)].sort());
+      expect(files.map((f) => path.relative(packDir, f.path).split(path.sep).join('/')).sort()).toEqual(['manifest.json', ...m.files.map((f) => f.path)].sort());
       const encodePcts = messages.filter((x) => /^\d+% Encoding /.test(x)).map((x) => Number(x.slice(0, x.indexOf('%'))));
       note(`${tag} F6 encode progress: ${JSON.stringify(encodePcts)}`);
       expect(encodePcts.length).toBe(m.stems.length + 1);
@@ -704,8 +705,8 @@ describeCore('S-877 live proof on a lab sas-core: arrangement_export outputs ["s
       const again = await exportPack(`S877 ${tag} after cancel`);
       note(`${tag} (f) export after the cancel -> ${JSON.stringify({ success: again.r.success, error: again.r.error, folder: (again.r.changes as { folder?: string } | undefined)?.folder })}`);
       expect(again.r.success).not.toBe(false);
-      const folder = String((again.r.changes as { folder?: string }).folder);
-      const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8')) as StempackManifest;
+      const { folder, stempack } = again.r.changes as { folder: string; stempack: { folder: string } };
+      const manifest = JSON.parse(fs.readFileSync(path.join(stempack.folder, 'manifest.json'), 'utf8')) as StempackManifest;
       const retried = audioToolChildren.drainedSince(again.childrenFrom, v.rate === PACK_RATE ? 0 : manifest.stems.length + 1);
       expect(retried.every(({ code, signal }) => code === 0 && signal === null)).toBe(true);
       labRm(folder);
