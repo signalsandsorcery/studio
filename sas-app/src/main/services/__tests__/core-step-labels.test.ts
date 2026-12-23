@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import type { CoreProjectModel } from '../core-document';
-import { coreStepLabel, forgetCoreStepNames, nameCoreEdit, nameCoreGroup, nameCorePanelEdit, nameCoreStep, nameOfIntents, noteCoreGroupWrite } from '../core-step-labels';
+import { coreStepLabel, forgetCoreStepNames, nameCoreEdit, nameCoreEvent, nameCoreGroup, nameCorePanelEdit, nameCoreStep, nameOfIntents, noteCoreGroupWrite, noteKnob } from '../core-step-labels';
 
 const project = { decks: [{ id: 'loop-a', scenes: [{ id: 'scene', tracks: [{ id: 'track' }] }] }] } as unknown as CoreProjectModel;
 const mockDocument = { project };
@@ -78,6 +78,23 @@ describe('what an Undo step is called', () => {
     expect(coreStepLabel({ steps: [5, 6] })).toBe('Rename track');
     nameCorePanelEdit(7, 'panelBus.setMotion');
     expect(coreStepLabel({ steps: [7] })).toBe('Change panel movement');
+  });
+
+  it('turned knobs give the step the engine makes for them their name, once; another sound is "Change sound"', () => {
+    const names = ['Cutoff', 'Resonance'];
+    const words = { plugin: 'Synth', on: 'Lead', nameOf: (index: number) => names[index] };
+    const step = (seq: number) => { nameCoreEvent(seq, 'plugin.setStateRef', ['slot:one:stateRef']); return coreStepLabel({ steps: [seq] }); };
+    noteKnob('one', 0, words);
+    noteKnob('one', 0, words);
+    expect(step(4)).toBe('Cutoff on Lead');
+    expect(step(5)).toBe('Change sound');
+    noteKnob('one', 0, words);
+    noteKnob('one', 1, words);
+    expect(step(6)).toBe('Synth on Lead');
+    noteKnob('two', 0, words);
+    expect(step(7)).toBe('Change sound');
+    noteKnob('one', 7, words);
+    expect(step(8)).toBe('Synth on Lead');
   });
 
   it('an edit without a name does not borrow one left on its number', () => {
