@@ -464,59 +464,49 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
     };
   }, [host]);
 
-  // Listening to one take: ▶ plays its own track in the scene, alone, so its effects, its offset and the loop are
-  // the real ones. A take is muted when it lands, and a muted track is silent even when it is soloed, so it is also
-  // unmuted. When the listening ends, both are put back as they were; otherwise the scene would stay silent.
+  // Listening to one take: ▶ stops the scene and plays the take's recording, once. Nothing in the project changes, so
+  // there is nothing to undo. In the scene, with its effects and its level, a take is heard when its M is off.
   const [previewingTrackId, setPreviewingTrackId] = useState<string | null>(null);
-  const preview = useRef<{ trackId: string; muted: boolean; solo: boolean; starting: boolean } | null>(null);
+  const preview = useRef<{ trackId: string; end?: ReturnType<typeof setTimeout> } | null>(null);
 
   const endPreview = useCallback(async (): Promise<void> => {
     const was = preview.current;
     if (!was) return;
+    clearTimeout(was.end);
     preview.current = null;
     setPreviewingTrackId(null);
-    // Muted first, so that the take is not heard in the full scene for a moment.
-    await host.setTrackMute(was.trackId, was.muted).catch((err) => console.warn('[RecorderPanel] preview mute failed:', err));
-    await host.setTrackSolo(was.trackId, was.solo).catch((err) => console.warn('[RecorderPanel] preview unsolo failed:', err));
+    await host.stopPreview().catch((err) => console.warn('[RecorderPanel] preview stop failed:', err));
   }, [host]);
 
   const togglePreviewTake = useCallback(
     async (take: Take): Promise<void> => {
       const same = preview.current?.trackId === take.trackId;
       await endPreview();
-      if (same) return; // the loop plays on: the user can keep listening or record another take
-      const mine = { trackId: take.trackId, muted: take.runtimeState.muted, solo: take.runtimeState.solo, starting: true };
+      if (same) return;
+      const mine: NonNullable<typeof preview.current> = { trackId: take.trackId };
       preview.current = mine;
       setPreviewingTrackId(take.trackId);
       try {
-        await host.setTrackSolo(take.trackId, true);
-        await host.setTrackMute(take.trackId, false);
-        // From the start of the loop.
-        if (activeSceneId) await host.deckPlay('loop-a', activeSceneId, 'scene');
-        mine.starting = false;
+        const [length] = await Promise.all([host.getAudioFileInfo?.(take.filePath).catch(() => undefined), host.deckStop('loop-a')]);
+        if (preview.current !== mine) return;
+        await host.previewSample(take.filePath);
+        // Ended while the file was read: it must not begin after that.
+        if (preview.current === null) await host.stopPreview();
+        else if (preview.current === mine && length) mine.end = setTimeout(() => void endPreview(), length.durationSeconds * 1000);
       } catch (err) {
         console.warn('[RecorderPanel] take preview failed:', err);
-        if (preview.current === mine) await endPreview();
+        if (preview.current !== mine) return;
+        await endPreview();
         setError('This take could not be played.');
       }
     },
-    [host, activeSceneId, endPreview]
+    [host, endPreview]
   );
 
-  // The deck stopped, or the panel closes, or another scene is opened: the listening is over.
-  useEffect(() => {
-    const over = (): void => {
-      if (preview.current && !preview.current.starting) void endPreview();
-    };
-    const unsubDeck = host.onDeckStateChanged((data) => {
-      if (data.deckId === 'loop-a' && data.property === 'playing' && data.value === false) over();
-    });
-    const unsubAll = host.onAllDecksStopped(over);
-    return () => {
-      unsubDeck();
-      unsubAll();
-    };
-  }, [host, endPreview]);
+  // The scene starts, the panel closes, or another scene is opened: the listening is over.
+  useEffect(() => host.onDeckStateChanged((data) => {
+    if (data.deckId === 'loop-a' && data.property === 'playing' && data.value === true) void endPreview();
+  }), [host, endPreview]);
   useEffect(() => () => void endPreview(), [activeSceneId, endPreview]);
 
   /**
@@ -532,7 +522,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
     if (!activeSceneId) return;
     setError(null);
     recorded.current = { projectId: projectOf(host), sceneId: activeSceneId, target: targetInfo };
-    // A take that is being listened to would silence the backing.
+    // The input would record the take that is being listened to.
     await endPreview();
     try {
       await host.deckPlay('loop-a', activeSceneId, 'scene');
@@ -875,7 +865,8 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
                       type="button"
                       data-testid="recorder-take-preview"
                       onClick={() => togglePreviewTake(take)}
-                      title={previewingTrackId === take.trackId ? 'Stop preview' : 'Preview take'}
+                      disabled={isRecording || recorder.state === 'stopping'}
+                      title={previewingTrackId === take.trackId ? 'Stop listening' : 'Listen to the recording by itself. To hear it in the scene, switch off its M.'}
                       className="shrink-0 w-6 h-6 rounded-full border border-sas-border flex items-center justify-center text-[11px] hover:border-sas-accent hover:text-sas-accent"
                     >
                       {previewingTrackId === take.trackId ? '■' : '▶'}
