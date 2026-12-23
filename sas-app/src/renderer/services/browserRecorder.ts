@@ -42,7 +42,12 @@ interface Session {
   failure: unknown;
   finishing: Promise<void> | null;
   stopped: boolean;
+  /** Every take so far began where the loop did. False when nothing played, or after a cut that named no time. */
+  onLoop: boolean;
 }
+
+/** `deckPositionFrames`: where in the scene the take's first frame lies, in frames, before the microphone's delay is taken off. */
+export type PlacedTake = RecordingChunkFinalizedEvent & { deckPositionFrames?: number };
 
 interface Stopped { finalChunkPath: string; durationMs: number }
 type Interrupted = (pluginId: string, event: RecordingEndedEvent, failure: unknown) => void;
@@ -199,9 +204,10 @@ export class BrowserRecorder {
       this.over = null;
       const rate = tap.context.sampleRate;
       const session: Session = {
-        pluginId, rate, saving: Promise.resolve(), kept: [], frames: 0, failure: null, finishing: null, stopped: false,
+        pluginId, rate, saving: Promise.resolve(), kept: [], frames: 0, failure: null, finishing: null, stopped: false, onLoop: false,
         takes: new BrowserTakes(rate, (take) => this.keep(session, take), () => {
           const at = this.host.loopStartedAt?.() ?? null;
+          session.onLoop = at !== null;
           return at === null ? null : Math.round(at * rate);
         }),
       };
@@ -216,7 +222,12 @@ export class BrowserRecorder {
   /** The loop wrapped at this context time. Without one, the take is cut where the sound is now. */
   boundary(ns?: number): void {
     const now = (this.host.context()?.currentTime ?? 0) * 1e9;
-    this.session?.takes.cutAt(typeof ns === 'number' && ns >= 0 ? ns : now);
+    const { session } = this;
+    if (!session) return;
+    const exact = typeof ns === 'number' && ns >= 0;
+    session.takes.cutAt(exact ? ns : now);
+    // The takes until this cut are told already, unless the cut lies ahead: then the last one loses its place too.
+    if (!exact) session.onLoop = false;
   }
 
   async stop(): Promise<Stopped> {
@@ -276,13 +287,16 @@ export class BrowserRecorder {
   private keep(session: Session, take: Take): void {
     session.frames += take.samples.length;
     const wav = takeWav(take.samples, session.rate);
+    const { onLoop } = session;
     // One after the other: the panel hears of the takes in their order.
     session.saving = session.saving.then(async () => {
       const filePath = await this.host.save(wav);
-      const event: RecordingChunkFinalizedEvent = {
+      const event: PlacedTake = {
         filePath, chunkIndex: take.index, durationMs: Math.round((take.samples.length / session.rate) * 1000),
         sampleRate: session.rate, channels: 1, recorderSampleStart: take.start, recorderSampleEnd: take.end,
         boundaryHostTimeNs: take.boundaryNs ?? -1,
+        // The loop's start opened it: the first take by its silence, the others by the cut.
+        ...(onLoop ? { deckPositionFrames: 0 } : {}),
       };
       session.kept.push(event);
       for (const listener of [...this.finished]) listener(session.pluginId, event);

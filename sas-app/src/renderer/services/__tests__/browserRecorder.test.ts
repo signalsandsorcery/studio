@@ -1,5 +1,5 @@
 import type { RecordingChunkFinalizedEvent } from '../../../shared/types/plugin-sdk.types';
-import { BrowserRecorder, type RecorderHost } from '../browserRecorder';
+import { BrowserRecorder, type PlacedTake, type RecorderHost } from '../browserRecorder';
 
 const RATE = 48000;
 
@@ -251,6 +251,20 @@ describe('recording in a browser', () => {
     await settle();
     expect(heard).toEqual(['first', ['panel', { reason: 'noSpace', empty: false }]]);
     expect(full.tracks[0].stopped).toBe(true);
+  });
+
+  it('says where in the scene each take begins, and leaves it out when that is not known', async () => {
+    const places = async (loop: number | null): Promise<unknown[]> => {
+      const s = studio({ loopStartedAt: () => loop });
+      await s.recorder.start('panel', 'desk');
+      s.hear(4800, 48000);
+      s.recorder.boundary(0.5e9);
+      s.hear(52800, 100);
+      await s.recorder.stop();
+      return s.events.map(({ take }) => [take.recorderSampleStart, (take as PlacedTake).deckPositionFrames]);
+    };
+    expect(await places(0)).toEqual([[0, 0], [24000, 0]]);
+    expect(await places(null)).toEqual([[0, undefined], [19200, undefined]]);
   });
 
   it('does not start on a microphone that went while it was opened', async () => {

@@ -127,6 +127,8 @@ test('a take begins on the frame the loop began, and the microphone closes after
   expect(takes[1].recorderSampleStart).toBe(takes[0].recorderSampleEnd);
   expect(takes[2].recorderSampleStart).toBe(takes[1].recorderSampleEnd);
   expect(takes[2].boundaryHostTimeNs).toBe(-1);
+  // Each begins where the scene does.
+  expect(takes.map((take) => (take as { deckPositionFrames?: number }).deckPositionFrames)).toEqual([0, 0, 0]);
   expect(result.stopped.finalChunkPath).toBe(takes[2].filePath);
 
   for (const i of [1, 2]) {
