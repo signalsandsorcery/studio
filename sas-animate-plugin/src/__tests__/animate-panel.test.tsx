@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import type {
   AnimateState,
   PluginHost,
@@ -204,5 +204,49 @@ describe('AnimatePanel', () => {
 
     fireEvent.click(screen.getByLabelText('remove Pumper'));
     await waitFor(() => expect(removeAnimation).toHaveBeenCalledWith('scene-1', 'a1'));
+  });
+
+  describe('when the musician goes to another scene', () => {
+    const saved = (id: string, type: string): AnimateState => ({
+      animations: [{ spec: { id, type, enabled: true, targets: ['t1'], params: {} }, targets: [{ dbId: 't1', name: 'Warm Pad', missing: false }], sources: [] }],
+    }) as unknown as AnimateState;
+    const page = (host: PluginHost, activeSceneId: string) => <AnimatePanel {...({ host, activeSceneId } as unknown as PluginUIProps)} />;
+    const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
+    it('a slow answer about the last scene is not shown in this one', async () => {
+      const { host, getAnimateState } = makeHost();
+      let answer!: (s: AnimateState) => void;
+      getAnimateState.mockImplementation((scene: string) => scene === 'verse' ? new Promise((r) => { answer = r; }) : Promise.resolve(saved('b', 'autopan')));
+      const view = render(page(host, 'verse'));
+      view.rerender(page(host, 'chorus'));
+      await settle();
+      answer(saved('a', 'pumper'));
+      await settle();
+      expect(screen.getByTestId('animation-card-autopan')).toBeInTheDocument();
+      expect(screen.queryByTestId('animation-card-pumper')).toBeNull();
+    });
+
+    it('a change made just before is saved where it was made, and not shown here', async () => {
+      const { host, getAnimateState, setAnimation } = makeHost();
+      getAnimateState.mockImplementation(async (scene: string) => scene === 'verse' ? saved('a', 'pumper') : saved('b', 'autopan'));
+      const view = render(page(host, 'verse'));
+      await settle();
+      fireEvent.click(screen.getByText('Kick'));
+      view.rerender(page(host, 'chorus'));
+      await act(async () => { await new Promise((r) => setTimeout(r, 200)); });
+      expect(setAnimation).toHaveBeenCalledWith('verse', expect.objectContaining({ id: 'a' }));
+      expect(screen.getByTestId('animation-card-autopan')).toBeInTheDocument();
+      expect(screen.queryByTestId('animation-card-pumper')).toBeNull();
+    });
+  });
+
+  it('an animation that cannot be removed stays, and says why', async () => {
+    const { host, removeAnimation } = makeHost({
+      animations: [{ spec: { id: 'a', type: 'autopan', enabled: true, targets: ['t1'], params: {} }, targets: [{ dbId: 't1', name: 'Warm Pad', missing: false }], sources: [] }],
+    } as unknown as AnimateState);
+    removeAnimation.mockRejectedValue(new Error('the disk is busy'));
+    renderPanel(host);
+    fireEvent.click(within(await screen.findByTestId('animation-card-autopan')).getByRole('button', { name: /remove/ }));
+    await waitFor(() => expect(screen.getByTestId('animation-card-autopan')).toHaveTextContent('the disk is busy'));
   });
 });
