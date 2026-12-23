@@ -225,6 +225,13 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
     'pluginHost:setSectionLyrics', 'pluginHost:setSongDescription',
   ]],
   ['arranger-takes', 'arranger takes: the take chosen for a section is heard, saved, and put back in order in one step @web', ['arrangement.assignTakes']],
+  ['page-actions', 'page actions: a project taken off the list is gone after a reload, and the open one keeps its tracks @web', ['binding.removeProject']],
+  ['page-actions', 'page actions: a panel moved up in Settings stands above its neighbour, also after a reload @web', ['pluginManager.reorder']],
+  ['page-actions', 'page actions: a section copied in the Arranger is one clipboard for the page and its API, and its paste is saved @web', [
+    'arrangement.clipboardGet', 'arrangement.clipboardSet',
+  ]],
+  ['page-actions', 'page actions: a link in Settings opens its page in a new tab, and Studio stays @web', ['shell.openExternal']],
+  ['page-actions', 'page actions: a panel says what it did in a message on the page @web', ['pluginHost:showToast']],
   ['own-samples', 'own samples: an instrument takes its key from the file name and plays; one whose file is gone is named @web', [
     'pluginHost:openSampleImportWizard', 'pluginHost:scanInstrumentLibrary',
   ]],
@@ -236,7 +243,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'masterMonitor.applyPersisted', 'masterMonitor.captureState',
   ],
   'the saved project, and no test opens it again': [
-    'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
+    'pluginHost:adoptSceneTracks',
     'pluginHost:asOneUndoStep', 'pluginHost:loadSynthPlugin', 'pluginHost:postProcessMidi',
     'pluginHost:setRawPluginState', 'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
     'projectBinding.saveSceneExtractionAudit', 'store.clear', 'store.delete',
@@ -245,9 +252,9 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'connection.reconnect', 'diagnostics.setMode', 'gateway.geminiChatCompletion',
     'pluginHost:classifyPresetCategory', 'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools',
     'pluginHost:setProgress',
-    'pluginHost:setStatusMessage', 'pluginHost:showToast', 'pluginHost:startSamplePackDownload',
-    'pluginManager.refresh', 'pluginManager.reorder', 'reconcile.setAutoHeal',
-    'setup.restartAudioEngine', 'setup.startAudioEngine', 'shell.openExternal', 'toast.show',
+    'pluginHost:setStatusMessage', 'pluginHost:startSamplePackDownload',
+    'pluginManager.refresh', 'reconcile.setAutoHeal',
+    'setup.restartAudioEngine', 'setup.startAudioEngine', 'toast.show',
   ],
   'works inside the app: nothing to hear, save or see by itself': [
     'analytics.signupBrowserAbandoned', 'analytics.signupGateShown', 'analytics.wizardCompleted',
@@ -262,7 +269,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 50;
+const UNSEEN_COUNT = 44;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {
