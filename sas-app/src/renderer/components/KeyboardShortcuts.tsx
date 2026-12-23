@@ -25,6 +25,7 @@ const editorKeys = (alt: string): ReadonlyArray<{ title: string; rows: ReadonlyA
     rows: [
       ['← →', 'Choose a section'],
       ['⇧ ← →', 'Choose more sections'],
+      ['Home End', 'Choose the first or last section'],
       [`${alt} ← →`, 'Move the chosen sections'],
       ['F2', 'Rename the section'],
       ['Delete', 'Remove the chosen sections'],
