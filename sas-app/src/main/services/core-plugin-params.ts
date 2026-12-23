@@ -29,7 +29,7 @@ import type { CoreHostHandler } from './core-host-methods';
 /** The engine slice (the shared engine's mixin methods; a fake in the tests). */
 export interface CoreParamEngine {
   listPluginParameters(trackId: string, pluginIndex: number): Promise<BridgeResult<PluginParameterInfo[]>>;
-  setPluginParameter(trackId: string, pluginIndex: number, paramIndex: number, value: number): Promise<BridgeResult<{ success: boolean }>>;
+  setPluginParameter(trackId: string, pluginIndex: number, paramIndex: number, value: number, group?: string): Promise<BridgeResult<{ success: boolean }>>;
 }
 
 async function defaultEngine(): Promise<CoreParamEngine> {
@@ -75,10 +75,17 @@ export async function coreParamEngine(): Promise<CoreParamEngine> {
     listPluginParameters: list,
     setPluginParameter: async (id, index, param, value) => {
       const place = placeOf(id, index);
-      const reply = await engine.setPluginParameter(id, index, param, value);
+      const [{ currentCoreWrite, groupOfSetValue }, { isCoreTrackFrozen }] = await Promise.all([import('./core-write-context'), import('./core-track-freeze')]);
+      const track = activeCoreDocument() ? findCoreTrack(activeCoreDocument()!.doc.project, id)?.track : undefined;
+      // A frozen track is unfrozen right after, by the same call: both are one step.
+      const group = groupOfSetValue(track !== undefined && isCoreTrackFrozen(track));
+      const reply = await (group === undefined ? engine.setPluginParameter(id, index, param, value) : engine.setPluginParameter(id, index, param, value, group));
       if (reply.ok && place) {
         const { noteKnob } = await import('./core-step-labels');
-        noteKnob(place.slotId, param, { plugin: place.plugin, on: place.on, nameOf: (at) => listed.get(place.slotId)?.[at] });
+        const seqs = currentCoreWrite()?.seqs;
+        noteKnob(place.slotId, param, {
+          plugin: place.plugin, on: place.on, nameOf: (at) => listed.get(place.slotId)?.[at], ...(group !== undefined && seqs ? { partOf: { group, seqs } } : {}),
+        });
         if (!listed.has(place.slotId)) void list(id, index).catch(() => undefined);
       }
       return reply;

@@ -28,7 +28,9 @@ jest.mock('../../../../music-engine/services/project-binding-service', () => ({
 }));
 /** S-578 R14's lift after a sound edit: a mock (true: a freeze was lifted; an Error: the lift failed). */
 const mockLift = jest.fn(async (_trackId: string, _label: string): Promise<boolean> => false);
+const mockFrozen = jest.fn(() => false);
 jest.mock('../../../services/core-track-freeze', () => ({
+  isCoreTrackFrozen: () => mockFrozen(),
   liftCoreFreezeAfterEdit: (trackId: string, label: string) => mockLift(trackId, label),
 }));
 const mockUserData: { dir: string } = { dir: '/nonexistent' };
@@ -45,6 +47,9 @@ jest.mock('electron', () => ({
 import type { BridgeResult, PluginParameterInfo } from '../../../../audio-engine/bridge-interface';
 import type { OperationResult, ToolDefinition } from '../../../../shared/types/tool-registry.types';
 import { ToolRegistry } from '../../../services/tool-registry';
+import { runInExecuteContext } from '../../../services/execute-context';
+import { coreWriteContextFor, runInCoreWrite } from '../../../services/core-write-context';
+import type { Actor } from '../../../../shared/types/actor';
 import { IntentLog } from '../../../services/intent-log';
 import { installFakeCore, uninstallFakeCore, FakeCore } from '../../../services/__tests__/fixtures/core-s4-fake-core';
 import { IDS, PROJECT_REF_ID } from '../../../services/__tests__/fixtures/core-s3-transcripts';
@@ -61,6 +66,8 @@ const SYNTH = '@signalsandsorcery/synth-generator';
 /** The core's External row for the Bass track's slot 0 (ext_params.rs: Dry, Wet, then the automatable, by the legacy engine's names). */
 class ParamFake extends FakeCore {
   readonly sets: Array<{ trackId: string; pluginIndex: number; paramIndex: number; value: number }> = [];
+  /** The Undo step each value was said to be part of. */
+  readonly groups: Array<string | undefined> = [];
   values = new Map<number, number>([[0, 0], [1, 1], [2, 0.5], [3, 0.2], [4, 0], [5, 0.7]]);
   /** 'live' | the core's not-live answers */
   mode: 'live' | 'notLive' | 'tooOld' = 'live';
@@ -85,7 +92,7 @@ class ParamFake extends FakeCore {
     return { ok: true, data: this.rows() };
   }
 
-  async setPluginParameter(trackId: string, pluginIndex: number, paramIndex: number, value: number): Promise<BridgeResult<{ success: boolean }>> {
+  async setPluginParameter(trackId: string, pluginIndex: number, paramIndex: number, value: number, group?: string): Promise<BridgeResult<{ success: boolean }>> {
     if (this.mode === 'notLive') return { ok: false, errorCode: 'ENGINE_BUSY', error: 'the slot is not live', details: { retryable: true, reason: 'slotNotLive' } };
     if (this.mode === 'tooOld' && paramIndex >= 2) {
       return { ok: false, errorCode: 'NOT_AVAILABLE', error: 'pluginParameters not available', details: { what: 'pluginParameters', reason: 'pluginHostTooOld', retryable: false } };
@@ -94,6 +101,7 @@ class ParamFake extends FakeCore {
     const v = Math.min(1, Math.max(0, value));
     this.values.set(paramIndex, v);
     this.sets.push({ trackId, pluginIndex, paramIndex, value: v });
+    this.groups.push(group);
     return { ok: true, data: { success: true } };
   }
 }
@@ -136,6 +144,7 @@ function host(method: string, args: unknown[], caps: string[] = ['requiresSurgeX
 }
 
 beforeEach(() => {
+  mockFrozen.mockReturnValue(false);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
   IntentLog.resetForTests();
@@ -201,6 +210,30 @@ describe('fx_list_params / fx_set_param', () => {
     expect(r).toMatchObject({ success: false, error: 'pluginHostTooOld' });
     expect(r.remediation).toMatchObject({ category: 'engine_feature_unavailable', retryable: false });
     expect(await run('fx_set_param', { track: 'Bass', pluginIndex: 0, paramIndex: 1, value: 0.4 })).toMatchObject({ success: true });
+  });
+});
+
+describe('the Undo step of a set value', () => {
+  const set = (value: number, options: Json = {}): Promise<OperationResult> =>
+    registry.execute('fx_set_param', { track: 'Bass', pluginIndex: 0, paramIndex: 2, value }, { provenance: 'agent', ...options });
+
+  it('a value on its own names no step, so one movement is one step however many calls it took', async () => {
+    for (const value of [0.1, 0.2, 0.3]) expect(await set(value)).toMatchObject({ success: true });
+    expect(fake.groups).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('on a frozen track it joins the step in which its call lifts the freeze', async () => {
+    mockFrozen.mockReturnValue(true);
+    expect(await set(0.1)).toMatchObject({ success: true });
+    expect(fake.groups).toEqual([expect.stringMatching(/^plan:call-/)]);
+  });
+
+  it('inside a plan it joins the step of the plan, each value the same', async () => {
+    const plan = coreWriteContextFor({ kind: 'agent', participantId: 'agent:test' } as Actor, 'int_plan');
+    await runInExecuteContext({ provenance: 'agent', actor: { kind: 'agent', participantId: 'agent:test' } as Actor, intentId: 'int_plan' }, () => runInCoreWrite(plan, async () => {
+      for (const value of [0.1, 0.2]) expect(await set(value)).toMatchObject({ success: true });
+    }));
+    expect(fake.groups).toEqual(['plan:call-int_plan', 'plan:call-int_plan']);
   });
 });
 
