@@ -77,3 +77,21 @@ async function trim(method: string, meta: Meta | undefined, [from, length]: read
     answer: { filePath: files.path(audio), cuePoints },
   };
 }
+
+type PanelInvoke = (pluginId?: string, method?: string, args?: unknown[], sceneId?: string | null, step?: unknown) => Promise<unknown>;
+const TAKES_TURNS = new Set([...CLIP_EDITS, 'writeAudioClip', 'setAudioOffsetSamples']);
+
+/**
+ * These edits read a file, or the clip as it is, before they save. Each waits for the one before it: a clip moved and trimmed
+ * in one moment is both, in the order it was asked. `sceneNow` is the scene a call without one means.
+ */
+export function clipEditsInTurn(invoke: PanelInvoke, sceneNow: () => string | null | undefined): PanelInvoke {
+  let last: Promise<unknown> = Promise.resolve();
+  return (pluginId, method, args, sceneId, step) => {
+    if (!method || !TAKES_TURNS.has(method)) return invoke(pluginId, method, args, sceneId, step);
+    const scene = sceneId || sceneNow();
+    const mine = last.then(() => invoke(pluginId, method, args, scene, step));
+    last = mine.catch(() => undefined);
+    return mine;
+  };
+}

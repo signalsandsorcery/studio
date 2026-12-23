@@ -38,7 +38,7 @@ import {
 } from '../../main/services/project-save-progress';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, changedInAnotherTab } from './browserProjectSession';
-import { CLIP_EDITS, type ClipEdit } from './browserClipEdits';
+import { CLIP_EDITS, clipEditsInTurn, type ClipEdit } from './browserClipEdits';
 import { refuseMissingCalls } from './webMissingCalls';
 import { BrowserLostTakes } from './browserLostTakes';
 import { hasUnplacedRecording, holdUnplacedRecording } from './browserUnplacedRecording';
@@ -3310,6 +3310,8 @@ if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unkn
   watchPageLeaving();
   const electronAPI = createBrowserElectronAPI();
   refuseMissingCalls(electronAPI);
+  const { pluginHost } = electronAPI;
+  pluginHost.invoke = clipEditsInTurn(pluginHost.invoke, () => loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId);
   (window as unknown as { electronAPI: unknown }).electronAPI = electronAPI;
   const packCache = getBrowserSamplePackCache();
   (window as unknown as { __SAS_PHASE3__?: unknown }).__SAS_PHASE3__ = {
