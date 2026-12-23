@@ -760,7 +760,7 @@ describe('AudioToolInstallerService', () => {
       const { app } = jest.requireMock('electron') as { app: { getPath: jest.Mock } };
       const usual = app.getPath.getMockImplementation();
       Object.defineProperty(process, 'platform', { value: platform, configurable: true });
-      app.getPath.mockImplementation((name: string) => folders[name]);
+      app.getPath.mockImplementation((name: unknown) => folders[String(name)]);
       try {
         jest.isolateModules(() => {
           const { AudioToolInstallerService: Fresh } = require('../audio-tool-installer') as typeof import('../audio-tool-installer');

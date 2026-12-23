@@ -37,6 +37,8 @@ export interface MockTrackInfo {
   volume: number;
   pan: number;
   hasMidi: boolean;
+  /** Only a host that knows turns sends it. */
+  waiting?: boolean;
 }
 
 export interface MockHostOptions {
