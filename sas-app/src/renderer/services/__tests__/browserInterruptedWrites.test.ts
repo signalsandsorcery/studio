@@ -164,5 +164,29 @@ describe('a page that dies between two writes', () => {
   }, 120_000);
 });
 
+describe('removing the open song when the next one cannot be opened', () => {
+  // The song's own list, the pointer and the tracks of the next song: each of them can be refused by a full storage.
+  it.each(['browser-projects', 'browser-active-project', 'web-plugin-state-v1'])('a refused write to %s leaves the song open, listed and whole', async (refused) => {
+    const { second } = await start();
+    await new Promise((resolve) => { setTimeout(resolve, 600); });
+    const before = await songs(open(storage()));
+    const again = open(storage());
+    if ((await again.projectBinding.getCurrentProject()).project.id !== second) await again.binding.openProject(second);
+    const set = Storage.prototype.setItem;
+    let refusals = 0;
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.endsWith(refused) && refusals === 0) { refusals += 1; throw new DOMException('full', 'QuotaExceededError'); }
+      set.call(this, key, value);
+    });
+    expect(await again.binding.removeProject(second)).toMatchObject({ success: false });
+    expect(refusals).toBe(1);
+    jest.restoreAllMocks();
+    expect((await again.projectBinding.getCurrentProject()).project.id).toBe(second);
+    expect(listed().map(({ id }) => id)).toContain(second);
+    expect(await songs(again)).toEqual(before);
+    expect(await songs(open(storage()))).toEqual(before);
+  }, 60_000);
+});
+
 // A module: without this the names above are global for every other test.
 export {};
