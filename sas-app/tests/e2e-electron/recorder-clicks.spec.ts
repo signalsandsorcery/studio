@@ -56,6 +56,8 @@ for (const rate of [48_000, 44_100]) {
   test.describe(`Takes of a click, from an input at ${rate} Hz`, () => {
     test.skip(!isolated, 'Dedicated isolated native runner required');
     test.setTimeout(150_000);
+  // The delay belongs to the profile, which the next spec of the run shares.
+  test.afterEach(({ page }) => page.evaluate(() => (window as unknown as Api).electronAPI.audioDevice.setRecordingLatencyOffset(0)));
     test.beforeAll(() => { Object.assign(process.env, { SAS_ENGINE_SIMULATED_INPUT: String(LATE), SAS_ENGINE_SIMULATED_INPUT_RATE: String(rate) }); });
     test.afterAll(() => { delete process.env.SAS_ENGINE_SIMULATED_INPUT; delete process.env.SAS_ENGINE_SIMULATED_INPUT_RATE; });
 
