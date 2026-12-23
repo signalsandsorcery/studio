@@ -3,11 +3,13 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, heard, panel, PARTS, play, reopen, tone, tool, type Studio } from './tones';
+import { allow, compose, heard, panel, PARTS, play, reopen, tone, tool, type Studio } from './tones';
 
 /** The agent's tools for scenes on Desktop, heard at the master output or read from the reopened project. */
 
 type Scene = { id: string; dbId?: string; displayName?: string; name: string; levelDb?: number };
+/** Two bars at 120 beats a minute, in ms. */
+const LOOP = 4000;
 /** Which quarters of the loop sound. */
 const quarters = async (page: Page, seconds: number): Promise<boolean[]> => (await heard(page, seconds)).quarters.map(level => level > -60);
 const level = async (page: Page): Promise<number> => (await heard(page)).level;
@@ -45,6 +47,7 @@ test.describe('Scene tools in a disposable desktop profile', () => {
 
     // Four bars, a sound in the first only.
     await panel(page, SYNTH, sceneId, 'writeMidiClip', id!, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 4, velocity: 100 }] });
+    await page.waitForTimeout(8000); // the long note before it sounds to the end of its loop
     expect(await quarters(page, 9)).toEqual([true, false, false, false]);
     await tool(page, 'scene_set_loop_range', { sceneId, startBar: 0, endBar: 1 });
     await page.waitForTimeout(8000); // from the next loop on
@@ -98,20 +101,22 @@ test.describe('Scene tools in a disposable desktop profile', () => {
     expect(silence, 'the longest time without sound').toBeLessThan(150);
   });
 
-  test('a scene copied, a track moved to it, a scene deleted and brought back, and a meter, by tools: heard and kept', async ({ page }, info) => {
+  test('a scene copied, a track moved to it, a scene deleted and brought back, and a meter, by tools: heard and kept', async ({ page, electronApp }, info) => {
+    await allow(electronApp);
     const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    await tool(page, 'scene_set_bars', { sceneId, barLength: 2 });
     await play(page);
     const one = await level(page);
     const copy = String((await tool(page, 'scene_duplicate', { sceneId })).newSceneId);
     writeFileSync(info.outputPath('more.wav'), tone(480, 0.1));
     const more = await part(page, sceneId, 'more', info.outputPath('more.wav'), { startBeat: 0, durationBeats: 16 });
-    await page.waitForTimeout(8000); // a new note starts at the top of the loop
+    await page.waitForTimeout(LOOP); // a new note starts at the top of the loop
     expect(await level(page) - one, 'two equal tracks').toBeGreaterThan(5);
-    const at = async (scene: string) => { await tool(page, 'scene_activate', { sceneId: scene }); await page.waitForTimeout(9000); return level(page); };
+    const at = async (scene: string) => { await tool(page, 'scene_activate', { sceneId: scene }); await page.waitForTimeout(LOOP); return level(page); };
     expect(await at(copy) - one, 'the copy is its own: one track').toBeCloseTo(0, 0);
 
     await tool(page, 'scene_move_track', { trackId: more, targetSceneId: copy });
-    await page.waitForTimeout(8000);
+    await page.waitForTimeout(LOOP);
     expect(await level(page) - one, 'moved here').toBeGreaterThan(5);
     expect(await at(sceneId) - one, 'gone there').toBeCloseTo(0, 0);
     expect([await trackNames(page, sceneId), (await trackNames(page, copy)).length]).toEqual([['synth'], 2]);

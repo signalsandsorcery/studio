@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
 import { apiReady, project } from '../flows/studio-page';
 
@@ -28,6 +28,14 @@ export async function panel(page: Page, plugin: string, sceneId: string, method:
   expect(JSON.stringify(reply ?? null), method).not.toContain('__sasPluginError');
   return reply;
 }
+
+/** Deleting, and writing outside the project, ask first, in a native sheet that no test can press: only that call is answered here. */
+export const allow = (app: ElectronApplication): Promise<void> => app.evaluate(({ dialog }) => {
+  dialog.showMessageBox = (async (...args: unknown[]) => {
+    const buttons = ((args.length > 1 ? args[1] : args[0]) as { buttons?: string[] }).buttons ?? [];
+    return { response: buttons.indexOf('Allow'), checkboxChecked: false };
+  }) as typeof dialog.showMessageBox;
+});
 
 /** A steady sine, longer than the scene: a mono 16-bit WAV. */
 export function tone(hertz: number, amplitude: number): Buffer {

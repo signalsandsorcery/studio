@@ -1,21 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import type { ElectronApplication, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
-import { compose, panel, PARTS, pitchOf, readWav, tool, type Studio } from './tones';
+import { allow, compose, panel, PARTS, pitchOf, readWav, tool, type Studio } from './tones';
 
 /** What a musician takes out of Studio on Desktop: the song, one track and the notes of a scene, read back from the files. */
-
-/** Writing outside the project asks first, in a native sheet that no test can press: only that call is answered here. */
-const allow = (app: ElectronApplication): Promise<void> => app.evaluate(({ dialog }) => {
-  dialog.showMessageBox = (async (...args: unknown[]) => {
-    const buttons = ((args.length > 1 ? args[1] : args[0]) as { buttons?: string[] }).buttons ?? [];
-    return { response: buttons.indexOf('Allow'), checkboxChecked: false };
-  }) as typeof dialog.showMessageBox;
-});
 
 type Job = { status: string; error?: string; result?: { success?: boolean; changes?: Record<string, unknown> } };
 async function finished(page: Page, jobId: unknown): Promise<Job> {
@@ -42,8 +34,12 @@ function notesOf(b: Buffer): { pitch: number; at: number }[] {
     while (i < end) {
       tick += length();
       if (b[i]! & 128) status = b[i++]!;
-      if (status === 0xff) { i++; i += length(); continue; }
-      if (status === 0xf0 || status === 0xf7) { i += length(); continue; }
+      if (status === 0xff || status === 0xf0 || status === 0xf7) {
+        if (status === 0xff) i++;
+        const size = length(); // it moves `i` itself
+        i += size;
+        continue;
+      }
       const kind = status >> 4;
       const [first, second] = [b[i++]!, kind === 0xc || kind === 0xd ? 0 : b[i++]!];
       if (kind === 9 && second > 0) notes.push({ pitch: first, at: tick / division });
