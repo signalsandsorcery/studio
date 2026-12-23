@@ -30,6 +30,8 @@ export const DEDUPE_MS = 250;
 
 const ARRANGEMENT_PANE = '[data-own-shortcuts="arrangement"]';
 const ARRANGEMENT_EDITOR = '[data-sas-part="arranger"]';
+/** A view of the pane without the editor, with an Undo of its own (the song's words). */
+const OWN_UNDO = '[data-own-undo]';
 
 interface KeySpec {
   key: string;
@@ -117,7 +119,8 @@ export class EditCommandRouter {
   route(command: EditCommand, wasJustHandled?: () => boolean): EditRoute {
     const active = this.doc.activeElement;
     const pane = active instanceof Element ? active.closest(ARRANGEMENT_PANE) : null;
-    const editor = pane && !isTextField(active) ? pane.querySelector<HTMLElement>(ARRANGEMENT_EDITOR) : null;
+    const editor = pane && !isTextField(active) ? pane.querySelector<HTMLElement>(ARRANGEMENT_EDITOR)
+      ?? (command === 'undo' || command === 'redo' ? pane.querySelector<HTMLElement>(OWN_UNDO) : null) : null;
     if (editor) {
       const last = this.lastHandled;
       const handled = wasJustHandled ? wasJustHandled() : last !== null && last.command === command && this.now() - last.at < DEDUPE_MS;

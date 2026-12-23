@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { ArrangementViewState } from '../../src/shared/types/arrangement-editor.types';
 import { expect } from './fixtures/electron-fixture';
 import { apiReady, project, SYNTH } from '../flows/studio-page';
@@ -151,4 +151,34 @@ export async function expectBars(page: Page, song: Song, what: string, wanted: s
   const told = bars.filter(({ quiet }) => quiet).map(({ bar, quiet }) => `\n  bar ${bar}: ${quiet}`).join('');
   expect(line, `${what}; bars without a level report:${told || ' none'}\n  device: ${device}`).toMatch(wanted);
   expect(line, what).toBe(wanted);
+}
+
+export const box = async (control: Locator) => (await control.boundingBox())!;
+
+export async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 });
+  await page.mouse.move(to.x, to.y, { steps: 5 });
+  await page.mouse.up();
+}
+
+/** Make one edit by hand: the arrangement changes, one Undo gives back what was there, and Redo the edit. */
+export async function edited(page: Page, what: string, edit: () => Promise<void>): Promise<void> {
+  const before = await arrangement(page);
+  await edit();
+  await expect.poll(() => arrangement(page), `${what} changes the arrangement`).not.toEqual(before);
+  const after = await arrangement(page);
+  await page.getByTestId('arrangement-undo').click();
+  await expect.poll(() => arrangement(page), `one Undo takes ${what} back`).toEqual(before);
+  await page.getByTestId('arrangement-redo').click();
+  await expect.poll(() => arrangement(page), `Redo makes ${what} again`).toEqual(after);
+}
+
+/** Close the project and open it again. */
+export async function reopen(page: Page): Promise<void> {
+  const { path } = await project(page) as unknown as { path: string };
+  await tool(page, 'project_close', {});
+  await tool(page, 'project_open', { path });
+  await expect.poll(async () => (await project(page).catch(() => null) as { path?: string } | null)?.path).toBe(path);
 }

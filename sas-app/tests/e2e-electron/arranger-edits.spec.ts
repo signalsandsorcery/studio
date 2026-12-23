@@ -1,9 +1,8 @@
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { project, standsStill } from '../flows/studio-page';
-import { arrangement, arrangeSong, expectBars } from './arranged';
+import { standsStill } from '../flows/studio-page';
+import { arrangement, arrangeSong, box, drag, edited, expectBars, reopen } from './arranged';
 import { isolated } from './isolated-profile';
-import { tool } from './tones';
 
 /*
  * Editing the arrangement by hand on Desktop: every edit is heard where it should be, is one Undo and one Redo, and is
@@ -11,27 +10,6 @@ import { tool } from './tones';
  */
 
 const sections = (page: Page) => page.getByTestId('arrangement-pane').locator('[data-sas-part="instance"]');
-const box = async (control: Locator) => (await control.boundingBox())!;
-
-async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }): Promise<void> {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 5 });
-  await page.mouse.move(to.x, to.y, { steps: 5 });
-  await page.mouse.up();
-}
-
-/** Make one edit by hand: the arrangement changes, one Undo gives back what was there, and Redo the edit. */
-async function edited(page: Page, what: string, edit: () => Promise<void>): Promise<void> {
-  const before = await arrangement(page);
-  await edit();
-  await expect.poll(() => arrangement(page), `${what} changes the arrangement`).not.toEqual(before);
-  const after = await arrangement(page);
-  await page.getByTestId('arrangement-undo').click();
-  await expect.poll(() => arrangement(page), `one Undo takes ${what} back`).toEqual(before);
-  await page.getByTestId('arrangement-redo').click();
-  await expect.poll(() => arrangement(page), `Redo makes ${what} again`).toEqual(after);
-}
 
 test.describe('Editing an arrangement in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
@@ -92,10 +70,7 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
 
     // Close the project and open it again.
     const kept = await arrangement(page);
-    const { path } = await project(page) as unknown as { path: string };
-    await tool(page, 'project_close', {});
-    await tool(page, 'project_open', { path });
-    await expect.poll(async () => (await project(page).catch(() => null) as { path?: string } | null)?.path).toBe(path);
+    await reopen(page);
     expect(await arrangement(page), 'the project kept every edit').toEqual(kept);
     if ((await page.getByTestId('arrangement-mode').textContent()) !== 'Arranging') await page.getByTestId('arrangement-mode').click();
     await expectBars(page, song, 'and sounds the same', '1B 2A 3-', { bars: 3 });
