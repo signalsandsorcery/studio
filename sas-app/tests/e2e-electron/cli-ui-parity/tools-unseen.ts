@@ -83,7 +83,7 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['export-tools', 'one track alone, and the notes of a scene, are in the files that the tools write', ['export_track_audio', 'export_midi_bundle']],
   ['freeze-scene', 'a frozen scene sounds the same, and is itself again when it is unfrozen', ['scene_freeze']],
   ['agent-tools', 'the buttons of the page, pressed by tools, do what they do under a finger', [
-    'ui_deck_play', 'ui_deck_stop', 'ui_panel_prompt_type', 'ui_scene_create', 'ui_scene_play_toggle',
+    'ui_chords_preview', 'ui_deck_play', 'ui_deck_stop', 'ui_panel_prompt_type', 'ui_scene_create', 'ui_scene_play_toggle',
     'ui_scene_select', 'ui_track_fader_set', 'ui_track_mute', 'ui_track_solo', 'ui_transport_toggle',
   ]],
   ['agent-tools', 'the Arranger\'s Play and Stop, pressed by tools, are heard', [

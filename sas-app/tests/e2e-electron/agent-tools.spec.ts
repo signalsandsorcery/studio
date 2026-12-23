@@ -46,6 +46,14 @@ test.describe('Agent tools in a disposable desktop profile', () => {
     await tool(page, 'ui_transport_toggle', {});
     expect(await level(page), 'and again').toBeLessThan(-90);
 
+    // The chords, on the page's own piano: Preview reads Stop while they sound.
+    const chords = page.getByTestId('chord-preview-button');
+    await tool(page, 'ui_chords_preview', { playing: true });
+    await expect(chords).toHaveText('Stop');
+    await tool(page, 'ui_chords_preview', { playing: false });
+    await expect(chords).toHaveText('Preview');
+    await expect(page.getByTestId('chord-preview-error')).toHaveCount(0);
+
     const count = (await project(page)).scenes.length;
     await tool(page, 'ui_scene_create', {});
     await expect.poll(async () => (await project(page)).scenes.length).toBe(count + 1);
