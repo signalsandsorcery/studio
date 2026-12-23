@@ -574,6 +574,7 @@ export class BrowserPluginStateStore {
     const next: BrowserPluginTrack = {
       ...cur,
       ...(typeof patch.name === 'string' ? { name: patch.name } : {}),
+      ...(patch.contentType === 'audio' ? { contentType: 'audio' as const } : {}),
       ...(typeof patch.role === 'string' || patch.role === null ? { role: patch.role as string | null } : {}),
       ...(typeof patch.volume === 'number' && Number.isFinite(patch.volume) ? { volume: Math.max(0, Math.min(1, patch.volume)) } : {}),
       ...(typeof patch.pan === 'number' && Number.isFinite(patch.pan) ? { pan: Math.max(-1, Math.min(1, patch.pan)) } : {}),

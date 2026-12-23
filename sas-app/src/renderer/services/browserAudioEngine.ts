@@ -691,7 +691,7 @@ export class BrowserAudioEngine {
         ...(t.altGroupId && typeof t.altGroupOrder === 'number' ? { altGroupId: t.altGroupId, altOrder: t.altGroupOrder } : {}),
         ...(midiNotes.length > 0 ? { midiNotes, loopBeats } : {}),
         ...(this.loopWindow ? { window: this.loopWindow } : {}),
-        ...(t.contentType === 'sample' && t.meta?.sample ? { audio: trackAudioOf(t.meta) ?? null } : {}),
+        ...(t.contentType !== 'midi' && (t.meta?.sample || t.meta?.audio) ? { audio: trackAudioOf(t.meta) ?? null } : {}),
       });
     }
     this.applyBuses();

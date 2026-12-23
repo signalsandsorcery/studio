@@ -25,6 +25,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['alternatives-sound', 'alternatives: one plays per loop, a pin holds it, and Undo brings both back @web', [
     'pluginHost:groupTrackAlternatives', 'pluginHost:setAltGroupPinned',
   ]],
+  ['audio-clip', 'audio-clip: a file placed on a track is heard, moved, saved and undone @web', [
+    'pluginHost:setAudioOffsetSamples', 'pluginHost:writeAudioClip',
+  ]],
   ['arranger-flow', 'play a real synth layer, follow its meter and playhead, then stop and leave Arrange', [
     'arrangement.leaveMode', 'arrangement.play', 'arrangement.stop',
   ]],

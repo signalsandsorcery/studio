@@ -16,15 +16,20 @@ import type { LoopEngine } from './browserLoopEngine';
 import type { BrowserPluginTrack } from './browserPluginState';
 import { sha256Hex } from './browserWavImport';
 
-/** What a track's `meta.audio` names: a WAV of this browser. */
-export interface TrackAudio { sha256: string; storage: 'opfs' | 'idb' }
+/** Where a WAV of this browser is. */
+interface KeptAudio { sha256: string; storage: 'opfs' | 'idb' }
+/**
+ * What a track's `meta.audio` names. `offset` moves the file against the scene's start, in frames of its own `rate`:
+ * later when it is positive, with that many first frames skipped when it is negative.
+ */
+export interface TrackAudio extends KeptAudio { rate?: number; frames?: number; offset?: number }
 
 interface StoredSample {
   id: string;
   /** The digest of the file as picked: the same file twice is one sample. */
   source: string;
   filename: string;
-  audio: TrackAudio;
+  audio: KeptAudio;
   bpm: number | null;
   seconds: number;
   bytes: number;
@@ -55,7 +60,19 @@ function isTrackAudio(value: unknown): value is TrackAudio {
   return typeof sha256 === 'string' && /^[a-f0-9]{64}$/.test(sha256) && (storage === 'opfs' || storage === 'idb');
 }
 
-async function whereKept(sha256: string): Promise<TrackAudio | undefined> {
+const MAX_RATE = 768_000;
+/**
+ * `meta.audio` of a song file. A place that is damaged or out of range is dropped, so the file plays from the scene's start.
+ */
+export function openedAudio(audio: unknown): unknown {
+  if (!isTrackAudio(audio)) return audio;
+  const { rate, frames, offset, ...file } = audio as unknown as Record<string, unknown>;
+  if (rate === undefined && frames === undefined && offset === undefined) return audio;
+  const whole = (n: unknown, from: number, to = Number.MAX_SAFE_INTEGER): n is number => Number.isSafeInteger(n) && Number(n) >= from && Number(n) <= to;
+  return whole(rate, 1, MAX_RATE) && whole(frames, 1) && (offset === undefined || whole(offset, 1 - frames)) ? audio : file;
+}
+
+async function whereKept(sha256: string): Promise<KeptAudio | undefined> {
   for (const storage of ['opfs', 'idb'] as const) {
     if (await store.has(sha256, storage).catch(() => false)) return { sha256, storage };
   }
@@ -78,7 +95,7 @@ export async function readTrackAudio(audio: TrackAudio | null): Promise<ArrayBuf
   }
 }
 
-const audioPath = (audio: TrackAudio): string => `${AUDIO}${audio.storage}/${audio.sha256}`;
+const audioPath = (audio: KeptAudio): string => `${AUDIO}${audio.storage}/${audio.sha256}`;
 
 /** Keeps a finished WAV in this browser, once per content, and gives the path the panels name it by. */
 export async function keepAudio(wav: Uint8Array): Promise<string> {
@@ -145,7 +162,7 @@ async function removeUnnamed(locks: LockManager, now: number): Promise<number> {
   });
 }
 
-async function keep(wav: Uint8Array): Promise<TrackAudio> {
+async function keep(wav: Uint8Array): Promise<KeptAudio> {
   await ready;
   const sha256 = await sha256Hex(wav);
   const kept = await whereKept(sha256);
@@ -240,7 +257,7 @@ export class BrowserSamples {
 
   readonly methods = new Set([
     'showOpenDialog', 'importSamples', 'getSamples', 'getSampleById', 'fitSampleToScene', 'previewSample', 'stopPreview',
-    'getPluginSampleTracks', 'getSampleTrackInfo',
+    'getPluginSampleTracks', 'getSampleTrackInfo', 'getAudioFileBytes', 'getAudioFileInfo', 'getAudioOffsetSamples',
   ]);
 
   async call(method: string, args: unknown[], pluginId: string, sceneId: string | null | undefined): Promise<unknown> {
@@ -255,8 +272,61 @@ export class BrowserSamples {
       case 'previewSample': return this.play(text);
       case 'stopPreview': return this.stop();
       case 'getPluginSampleTracks': return this.host.tracks(sceneId, pluginId).filter(t => t.contentType === 'sample').map(t => this.trackInfo(t));
+      case 'getAudioFileBytes': return readAudioPath(await this.keptPath(text));
+      case 'getAudioFileInfo': {
+        const fmt = parseWavHeader(new Uint8Array(await readAudioPath(await this.keptPath(text))));
+        return { durationSeconds: fmt.dataSize / fmt.byteRate, sampleRate: fmt.sampleRate, channels: fmt.channels };
+      }
+      case 'getAudioOffsetSamples': return trackAudioOf(this.trackOf(text, pluginId, sceneId).meta)?.offset ?? 0;
       default: return this.sampleOfTrack(this.host.tracks(null, pluginId).find(t => t.id === text));
     }
+  }
+
+  private trackOf(id: string, pluginId: string, sceneId: string | null | undefined): BrowserPluginTrack {
+    const track = this.host.tracks(sceneId, pluginId).find(t => t.id === id);
+    if (!track) throw new SampleError('TRACK_NOT_FOUND', `Track not found: ${id}`);
+    return track;
+  }
+
+  /** A file the user picked is kept first; any other path is one this browser gave. */
+  private async keptPath(path: string): Promise<string> {
+    const file = this.files.get(path);
+    return file ? keepAudio(await asWav(new Uint8Array(await file.arrayBuffer()))) : path;
+  }
+
+  /** The change of a track that plays the file at `path` from `position` seconds into the scene, in place of what it played. */
+  async clipChange(pluginId: string, sceneId: string | null | undefined, [id, path, position]: unknown[]): Promise<Record<string, unknown>> {
+    this.trackOf(String(id), pluginId, sceneId);
+    if (position !== undefined && position !== null && (typeof position !== 'number' || !Number.isFinite(position))) {
+      throw new SampleError('VALIDATION_ERROR', 'writeAudioClip: position must be a number of seconds');
+    }
+    const kept = await this.keptPath(typeof path === 'string' ? path : '');
+    const fmt = parseWavHeader(new Uint8Array(await readAudioPath(kept)));
+    const [storage, sha256] = kept.slice(AUDIO.length).split('/');
+    const audio = {
+      sha256, storage, rate: fmt.sampleRate, frames: Math.floor(fmt.dataSize / fmt.blockAlign),
+      offset: Math.round((position ?? 0) * fmt.sampleRate),
+    };
+    // It is no longer the loop it was, if it was one.
+    return { contentType: 'audio', meta: { audio, sample: undefined } };
+  }
+
+  /** The change of a track whose file moves by whole frames against the scene, or null when it stays. */
+  async offsetChange(pluginId: string, sceneId: string | null | undefined, [id, offset]: unknown[]): Promise<Record<string, unknown> | null> {
+    const track = this.trackOf(String(id), pluginId, sceneId);
+    if (!Number.isSafeInteger(offset)) throw new SampleError('VALIDATION_ERROR', `setAudioOffsetSamples: offset must be a finite integer, got ${String(offset)}`);
+    const audio = trackAudioOf(track.meta);
+    if ((audio?.offset ?? 0) === offset) return null;
+    if (!audio) throw new SampleError('VALIDATION_ERROR', 'setAudioOffsetSamples: the track has no audio');
+    let { rate, frames } = audio;
+    if (!rate || frames === undefined) {
+      const fmt = parseWavHeader(new Uint8Array(await readTrackAudio(audio)));
+      [rate, frames] = [fmt.sampleRate, Math.floor(fmt.dataSize / fmt.blockAlign)];
+    }
+    if (-Number(offset) >= frames) {
+      throw new SampleError('VALIDATION_ERROR', `setAudioOffsetSamples: an offset of ${String(offset)} skips the whole clip (${frames} frames)`);
+    }
+    return { meta: { audio: { ...audio, rate, frames, offset } } };
   }
 
   private find(id: string): StoredSample | undefined {

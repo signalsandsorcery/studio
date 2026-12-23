@@ -15,7 +15,7 @@ const NOT_BUILT: Record<string, string> = {
   'Sample tracks': 'timeStretchSample replaceTrackAudio',
   'Importing a track or file': 'listImportableTracks importTrack importFile',
   'Audio clips':
-    'writeAudioClip setTrimWindow commitTrimWindow setCuePoints setRawCuePoints setRawAudioFilePath setAudioOffsetSamples getAudioFileInfo getAudioFileBytes readTrackOnsets getCuePoints getRawCuePoints getRawAudioFilePath getAudioOffsetSamples getTrimWindow listSceneAudioTracks',
+    'setTrimWindow commitTrimWindow setCuePoints setRawCuePoints setRawAudioFilePath readTrackOnsets getCuePoints getRawCuePoints getRawAudioFilePath getTrimWindow listSceneAudioTracks',
   'Exporting tracks': 'exportTrackAudio exportTracksAsMidiBundle showSaveDialog',
   'Sounds and presets':
     'getPresetByName getRandomPreset prewarmPresetDescriptions isPluginAvailable',

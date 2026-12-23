@@ -3,6 +3,7 @@
 // validates schema/bounds safely (no prototype-pollution keys), and restores
 // project scenes + plugin tracks into browser storage.
 
+import { openedAudio } from './browserSamples';
 import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { toPanelBus, toSceneLevelDb } from './browserMixer';
 import { validateDoc, type ArrangementDoc } from '@signalsandsorcery/arranger-contract';
@@ -171,7 +172,7 @@ function sanitizeTrack(raw: unknown, fallbackSceneId: string): SasplayImportedTr
     muted: raw.muted === true,
     soloed: raw.soloed === true,
   };
-  if (isPlainObject(raw.meta)) track.meta = raw.meta;
+  if (isPlainObject(raw.meta)) track.meta = raw.meta.audio === undefined ? raw.meta : { ...raw.meta, audio: openedAudio(raw.meta.audio) };
   if (isSafeKey(raw.altGroupId) && Number.isSafeInteger(raw.altGroupOrder) && (raw.altGroupOrder as number) >= 0) {
     track.altGroupId = raw.altGroupId.trim();
     track.altGroupOrder = raw.altGroupOrder as number;

@@ -18,3 +18,13 @@ it('a panel holds as many tracks in one scene as on Desktop, and a refusal adds 
   store.invoke('bass', 'deleteTrack', [last.id], 'scene-1');
   expect(add().id).toBeTruthy();
 });
+
+it.each(['midi', 'sample'])('audio placed on a %s track makes it an audio track, saved', contentType => {
+  localStorage.clear();
+  const store = new BrowserPluginStateStore();
+  const { id } = store.invoke('bass', 'createTrack', [{ name: 'T', contentType, meta: { sample: { filename: 'old.wav' } } }], 'scene-1').result as { id: string };
+  store.invoke('bass', 'updateTrack', [id, { contentType: 'audio', meta: { audio: { sha256: 'a' }, sample: undefined } }], 'scene-1');
+  const [saved] = new BrowserPluginStateStore().listAllTracks();
+  expect(saved).toMatchObject({ id, contentType: 'audio', meta: { audio: { sha256: 'a' } } });
+  expect(saved.meta?.sample).toBeUndefined();
+});

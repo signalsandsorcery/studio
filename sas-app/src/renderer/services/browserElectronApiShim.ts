@@ -13,7 +13,7 @@ import {
   resolveDefaultWebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { auditionWebSynthPreset } from './browserPolySynth';
-import { createBrowserDeckPhaseController } from './browserDeckPhase';
+import { computeDeckPhaseSnapshot, createBrowserDeckPhaseController } from './browserDeckPhase';
 import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireControl';
 import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
@@ -331,7 +331,11 @@ function createBrowserDeck(
     },
     getPhase: async () => {
       const st = audio.getState();
-      return { playing: st.playing, beat: st.positionBeats, bar: Math.floor(st.positionBeats / st.beatsPerBar) + 1, bpm: st.bpm, sceneId: read().activeSceneId };
+      const { activeSceneId, scenes } = read();
+      const loopBars = (activeSceneId && scenes[activeSceneId]?.bars) || 4;
+      const { phase, currentBar, currentBeat } = computeDeckPhaseSnapshot({ ...st, deckId: 'loop-a', loopBars });
+      const loopCount = Math.floor(st.positionBeats / (loopBars * st.beatsPerBar));
+      return { success: true, data: { phase, currentBar, currentBeat, loopCount }, playing: st.playing };
     },
     getSceneQueue: async () => ({
       playingSceneId: read().activeSceneId,
@@ -1948,12 +1952,17 @@ function createBrowserElectronAPI() {
           );
           if (saved.success) {
             changedDocument(id);
-            const local = plugins.listAllTracks().filter(t => t.contentType === 'sample').map(t => t.name);
-            if (local.length) {
+            const named = (type: string): string => plugins.listAllTracks().filter(t => t.contentType === type).map(t => t.name).join(', ');
+            const loops = named('sample');
+            const audio = named('audio');
+            if (loops || audio) {
               window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
                 detail: {
-                  pluginId: 'studio', type: 'warning', title: 'The audio of your loops stays on this computer',
-                  message: `On another computer, import the files again to hear: ${local.join(', ')}.`,
+                  pluginId: 'studio', type: 'warning', title: 'The audio of this song stays on this computer',
+                  message: [
+                    loops && `On another computer, import the files again to hear: ${loops}.`,
+                    audio && `Only this browser can play: ${audio}.`,
+                  ].filter(Boolean).join(' '),
                 },
               }));
             }
@@ -2381,9 +2390,25 @@ function createBrowserElectronAPI() {
           } else if (method === 'deleteSampleTrack') {
             method = 'deleteTrack';
           }
+          // Audio on a track is a change of that track, and one Undo step.
+          let audioLabel: string | null = null;
+          if (method === 'writeAudioClip' || method === 'setAudioOffsetSamples') {
+            const projectId = currentId();
+            const placing = method === 'writeAudioClip';
+            try {
+              const change = await (placing ? samples.clipChange(pluginId, activeSceneId, args ?? []) : samples.offsetChange(pluginId, activeSceneId, args ?? []));
+              if (!change) return undefined;
+              if (projectId !== currentId()) throw new SampleError('NO_ACTIVE_SCENE', 'The project changed; the audio was not placed.');
+              args = [args?.[0], change];
+            } catch (error) {
+              return asPluginError(error);
+            }
+            audioLabel = placing ? 'Place audio' : 'Move audio';
+            method = 'updateTrack';
+          }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
-          const renameLabel = trackRenameLabel(method, args);
+          const renameLabel = audioLabel ?? trackRenameLabel(method, args);
           const renaming = renameLabel && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
@@ -2447,7 +2472,7 @@ function createBrowserElectronAPI() {
                 if (targetId) tellTrackState(targetId);
               }
             }
-            return handled.result;
+            return audioLabel ? undefined : handled.result;
           }
         }
         if (method === 'getUserSampleRoots') {

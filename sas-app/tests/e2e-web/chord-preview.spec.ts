@@ -71,3 +71,21 @@ for (const trailingSlash of [false, true]) {
     await page.close();
   });
 }
+
+test('chord-preview: the chord grid follows the bar that plays, and no bar is lit after Stop @web', async ({ page }) => {
+  await launchStudio(page, { e2eTestMode: true });
+  await page.getByTestId('contract-description-input').fill('4 bars minor funk in E minor 120 bpm');
+  await page.getByTestId('contract-description-submit').click();
+  await expect(page.locator('[data-testid^="chord-bar-"]')).toHaveCount(4);
+  const lit = page.locator('[data-bar-playing="true"]');
+  await expect(lit).toHaveCount(0);
+  const deck = (action: 'play' | 'stop') => page.evaluate(action => (window as unknown as { electronAPI: { deck: Record<string, (id: string) => Promise<unknown>> } })
+    .electronAPI.deck[action]('loop-a'), action);
+  await deck('play');
+  for (const bar of [1, 2, 3, 0]) {
+    await expect(page.getByTestId(`chord-bar-${bar}`), `bar ${bar + 1} is lit when it plays`).toHaveAttribute('data-bar-playing', 'true', { timeout: 12_000 });
+    await expect(lit).toHaveCount(1);
+  }
+  await deck('stop');
+  await expect(lit).toHaveCount(0);
+});

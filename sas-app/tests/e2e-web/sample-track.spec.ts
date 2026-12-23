@@ -4,17 +4,11 @@ import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { projectCommand } from '../flows/project-menu';
 import { deck, exerciseSampleTrack, listen, pulseLoop, sampleTracks, type PickedFile, type SampleHost } from '../flows/sample-track';
 import { apiReady, openPanel, project, type Studio } from '../flows/studio-page';
+import { answerFileChooser } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
 import { launchStudio } from './helpers/studio-harness';
 
-const webDialog = (page: Page): SampleHost => ({
-  listsImports: true,
-  answerDialog: async (files, press) => {
-    const chooser = page.waitForEvent('filechooser');
-    await press();
-    await (await chooser).setFiles(files.map(f => ({ name: f.name, mimeType: 'audio/wav', buffer: f.bytes })));
-  },
-});
+const webDialog = (page: Page): SampleHost => ({ listsImports: true, answerDialog: answerFileChooser(page) });
 
 /** The first loop's track as the project has it, without the times: opening a file sets them anew. */
 const loopTrack = async (page: Page) => {

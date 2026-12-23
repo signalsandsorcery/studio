@@ -26,10 +26,15 @@ type PreparedStem = { freezeId: string; buffer: AudioBuffer };
 type PlayingStem = PreparedStem & { loop: string; source: AudioBufferSourceNode; fader: CoreFader; ctx: BaseAudioContext; mixed?: boolean };
 type Tracks = Map<string, TrackControlState>;
 
-function ofLength(ctx: BaseAudioContext, audio: AudioBuffer, frames: number): AudioBuffer {
-  if (audio.length === frames) return audio;
+/** `audio` in a buffer of `frames`, from frame `at`; a negative `at` skips that many of its first frames. */
+export function placed(ctx: BaseAudioContext, audio: AudioBuffer, frames: number, at = 0): AudioBuffer {
+  if (audio.length === frames && at === 0) return audio;
   const out = ctx.createBuffer(audio.numberOfChannels, frames, audio.sampleRate);
-  for (let c = 0; c < audio.numberOfChannels; c++) out.copyToChannel(audio.getChannelData(c).subarray(0, frames), c);
+  if (at >= frames) return out;
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const from = Math.max(0, -at);
+    out.copyToChannel(audio.getChannelData(c).subarray(from, from + frames - Math.max(0, at)), c, Math.max(0, at));
+  }
   return out;
 }
 
@@ -82,11 +87,12 @@ export class BrowserFreezePlayback {
       if (track.audio !== undefined) {
         // The file plays from the scene's start and the loop is the scene's: a longer file is cut, a shorter one rests.
         const frames = Math.round(barsToSeconds(scene.bars ?? 4, bpm, scene.timeSignature) * ctx.sampleRate);
-        const freezeId = `audio:${track.audio?.sha256}:${frames}`;
+        const at = Math.round(((track.audio?.offset ?? 0) / (track.audio?.rate ?? ctx.sampleRate)) * ctx.sampleRate);
+        const freezeId = `audio:${track.audio?.sha256}:${frames}:${at}`;
         const current = this.playing.get(id);
         try {
           stems.set(id, current?.freezeId === freezeId ? current : {
-            freezeId, buffer: ofLength(ctx, await ctx.decodeAudioData(await readTrackAudio(track.audio)), frames),
+            freezeId, buffer: placed(ctx, await ctx.decodeAudioData(await readTrackAudio(track.audio)), frames, at),
           });
         } catch (error) {
           missing.push({ trackId: id, error: error instanceof Error ? error.message : String(error) });

@@ -26,7 +26,7 @@ jest.mock('../browserWavImport', () => ({
     .createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
 }));
 
-import { BrowserSamples, keepAudio, readAudioPath, readTrackAudio, secondsToNextBar, sweepAudio, trackAudioOf, type SampleHost } from '../browserSamples';
+import { BrowserSamples, keepAudio, openedAudio, readAudioPath, readTrackAudio, secondsToNextBar, sweepAudio, trackAudioOf, type SampleHost } from '../browserSamples';
 
 const LOOPS = '@signalsandsorcery/loops';
 
@@ -266,4 +266,46 @@ it('hears a tempo at the fit when the engine did not load at the import, and say
   await call('fitSampleToScene', id);
   expect(await call('getSamples')).toMatchObject([{ bpm: 98 }]);
   quiet.mockRestore();
+});
+
+describe('audio on a track', () => {
+  const track = (audio?: unknown): BrowserPluginTrack =>
+    ({ id: 't1', name: 'Take', volume: 1, pan: 0, contentType: 'midi', meta: audio ? { audio } : {} }) as unknown as BrowserPluginTrack;
+
+  it('names the kept file with its rate and length, and a place in frames of that rate', async () => {
+    const { samples, setTracks, call } = setup();
+    setTracks([track()]);
+    const path = await keepAudio(wav(1));
+    const change = await samples.clipChange(LOOPS, 'scene-1', ['t1', path, 0.25]);
+    expect(change).toStrictEqual({ contentType: 'audio', meta: { audio: { sha256: path.split('/').pop(), storage: 'opfs', rate: 8000, frames: 8000, offset: 2000 }, sample: undefined } });
+    expect(await call('getAudioFileInfo', path)).toEqual({ durationSeconds: 1, sampleRate: 8000, channels: 1 });
+    expect(new Uint8Array(await call<ArrayBuffer>('getAudioFileBytes', path))).toEqual(wav(1));
+  });
+
+  it('drops a damaged place when a song file is opened, and keeps the sound', () => {
+    const file = { sha256: 'a'.repeat(64), storage: 'opfs' };
+    const good = { ...file, rate: 8000, frames: 100, offset: -99 };
+    expect(openedAudio(file)).toBe(file);
+    expect(openedAudio(good)).toBe(good);
+    for (const bad of [{ offset: -100 }, { offset: 1.5 }, { offset: '4' }, { rate: 0 }, { rate: 768_001 }, { rate: undefined }, { frames: 0 }, { frames: undefined }]) {
+      expect(openedAudio({ ...good, ...bad })).toEqual(file);
+    }
+    expect(openedAudio('nothing')).toBe('nothing');
+  });
+
+  it('moves it by whole frames, never past its end, and refuses what it cannot do', async () => {
+    const { samples, setTracks, call } = setup();
+    const [storage, sha256] = (await keepAudio(wav(1))).slice('browser-audio://'.length).split('/');
+    setTracks([track({ sha256, storage })]);
+    expect(await call('getAudioOffsetSamples', 't1')).toBe(0);
+    expect(await samples.offsetChange(LOOPS, 'scene-1', ['t1', 0])).toBeNull();
+    expect(await samples.offsetChange(LOOPS, 'scene-1', ['t1', -7999])).toEqual({ meta: { audio: { sha256, storage, rate: 8000, frames: 8000, offset: -7999 } } });
+    await expect(samples.offsetChange(LOOPS, 'scene-1', ['t1', -8000])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(samples.offsetChange(LOOPS, 'scene-1', ['t1', 1.5])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(samples.clipChange(LOOPS, 'scene-1', ['t1', 'gone.wav'])).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
+    await expect(samples.clipChange(LOOPS, 'scene-1', ['t1', 'x', NaN])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+    await expect(samples.clipChange(LOOPS, 'scene-1', ['other', 'x'])).rejects.toMatchObject({ code: 'TRACK_NOT_FOUND' });
+    setTracks([track()]);
+    await expect(samples.offsetChange(LOOPS, 'scene-1', ['t1', 5])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
 });
