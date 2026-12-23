@@ -53,11 +53,16 @@ export function trackAnimations(specs: readonly AnimationSpec[], parts: Readonly
   return done;
 }
 
+export interface AnimationEdit { animations: AnimationSpec[]; label: string; dragKey?: string }
+
 export interface AnimateHost {
   /** A scene's animations, shape and tracks, or null when the project has no such scene. */
   scene(sceneId: string): { animations: unknown; shape: AnimateSceneShape; tracks: ReadonlyArray<Part & { id: string; name: string; volumeLane?: unknown }> } | null;
-  /** Keep the scene's new list: saved, heard at once and one Undo step. Quick changes with one `dragKey` are one step. */
-  save(sceneId: string, animations: AnimationSpec[], label: string, dragKey: string | undefined, step: unknown): Promise<{ success: boolean; error?: string }>;
+  /**
+   * One edit of the scene's list: saved, heard at once and one Undo step. Quick changes with one `dragKey` are one step.
+   * `change` runs when the edit's turn has come, so it reads what the edits before it left. Null changes nothing.
+   */
+  save(sceneId: string, change: () => AnimationEdit | null, step: unknown): Promise<{ success: boolean; error?: string }>;
 }
 
 const METHODS = new Set(['getAnimateState', 'setAnimation', 'removeAnimation', 'refreshAnimations']);
@@ -75,17 +80,18 @@ export class BrowserAnimate {
     if (method === 'refreshAnimations') return undefined;
     if (!sceneId) throw new PluginError('NO_ACTIVE_SCENE', 'Animate needs a scene id');
     if (activeSceneId && sceneId !== activeSceneId) refuse(`Animate edits target the active scene (${activeSceneId}), got ${sceneId}`);
-    return method === 'setAnimation' ? this.set(sceneId, args[1], step) : this.remove(sceneId, args[1], step);
+    if (method === 'removeAnimation') return this.keep(sceneId, () => this.without(sceneId, args[1]), step);
+    // A copy: the panel may go on changing its own object.
+    const spec = JSON.parse(JSON.stringify(args[1] ?? {})) as AnimationSpec;
+    validateAnimationSpec(spec);
+    return this.keep(sceneId, () => this.having(sceneId, spec), step);
   }
 
   private read(sceneId: string): NonNullable<ReturnType<AnimateHost['scene']>> {
     return this.host.scene(sceneId) ?? refuse(`Scene "${sceneId}" is not in the open project`, { reason: 'SCENE_NOT_IN_PROJECT', sceneId });
   }
 
-  private async set(sceneId: string, raw: unknown, step: unknown): Promise<AnimateState> {
-    // A copy: the panel may go on changing its own object.
-    const spec = JSON.parse(JSON.stringify(raw ?? {})) as AnimationSpec;
-    validateAnimationSpec(spec);
+  private having(sceneId: string, spec: AnimationSpec): AnimationEdit {
     const scene = this.read(sceneId);
     const tracks = new Map(scene.tracks.map((track) => [track.id, track]));
     const absent = (ids: readonly string[]): string => ids.filter((id) => !tracks.has(id)).join(', ');
@@ -108,18 +114,25 @@ export class BrowserAnimate {
         + 'Clear the track\'s volume automation to let Animate manage it.', { reason: 'LANE_OWNED_BY_USER', trackId: drawn });
     }
     const at = held.findIndex(({ id }) => id === spec.id);
-    const next = at < 0 ? [...held, spec] : held.map((one, i) => (i === at ? spec : one));
-    return this.keep(sceneId, next, at < 0 ? 'Add animation' : 'Change animation', at < 0 ? undefined : spec.id, step);
+    return at < 0 ? { animations: [...held, spec], label: 'Add animation' }
+      : { animations: held.map((one, i) => (i === at ? spec : one)), label: 'Change animation', dragKey: spec.id };
   }
 
-  private async remove(sceneId: string, id: unknown, step: unknown): Promise<AnimateState> {
+  private without(sceneId: string, id: unknown): AnimationEdit | null {
     const held = toAnimations(this.read(sceneId).animations);
-    const next = held.filter((one) => one.id !== id);
-    return next.length === held.length ? this.state(sceneId) : this.keep(sceneId, next, 'Remove animation', undefined, step);
+    const animations = held.filter((one) => one.id !== id);
+    return animations.length === held.length ? null : { animations, label: 'Remove animation' };
   }
 
-  private async keep(sceneId: string, next: AnimationSpec[], label: string, dragKey: string | undefined, step: unknown): Promise<AnimateState> {
-    const saved = await this.host.save(sceneId, next, label, dragKey, step);
+  private async keep(sceneId: string, change: () => AnimationEdit | null, step: unknown): Promise<AnimateState> {
+    let refusal: unknown;
+    const saved = await this.host.save(sceneId, () => {
+      try { return change(); } catch (error: unknown) {
+        refusal = error;
+        return null;
+      }
+    }, step);
+    if (refusal) throw refusal;
     if (!saved.success) throw new PluginError('ENGINE_ERROR', saved.error ?? 'The project could not be saved');
     return this.state(sceneId);
   }

@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
+import { openPanel } from '../flows/studio-page';
 
 const ANIMATE = '@signalsandsorcery/animate';
 const BASS = '@signalsandsorcery/bass-generator';
@@ -57,12 +58,13 @@ test('animate panel: turned on in Settings, a duck and a fade made by hand are h
   }, [BASS, DRUMS] as const);
 
   const section = page.getByTestId('accordion-section-animate');
+  // A page that starts opens the project's Contract panel, in place of the one that was open.
   const open = async () => {
-    const header = section.locator('[aria-expanded]').first();
-    if ((await header.getAttribute('aria-expanded')) === 'false') await header.click();
+    await expect(page.getByTestId('accordion-section-chords').locator('[aria-expanded]').first()).toHaveAttribute('aria-expanded', 'true');
+    await openPanel(page, 'animate');
     await expect(section.getByTestId('animate-panel')).toBeVisible();
   };
-  await open();
+  await openPanel(page, 'animate');
   // The tracks are other panels': the picker reads them as the panel opens.
   await page.reload();
   await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
@@ -131,4 +133,19 @@ test('animate panel: turned on in Settings, a duck and a fade made by hand are h
   await play();
   const [lastOn, lastOff] = await levels(page, sceneId, 2);
   expect(Math.abs(lastOn - lastOff)).toBeLessThan(2.5);
+});
+
+test('animate panel: two edits made in one moment are both kept @web', async ({ page }) => {
+  await bootstrapWorkstation(page);
+  const counts = await page.evaluate(async ([bass, animate]) => {
+    const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
+    const { id, sceneId } = (await invoke(bass, 'createTrack', [{ name: 'Low' }])) as { id: string; sceneId: string };
+    const count = async () => ((await invoke(animate, 'getAnimateState', [sceneId])) as { animations: unknown[] }).animations.length;
+    const set = (name: string, type: string, params: object) => invoke(animate, 'setAnimation', [sceneId, { id: name, type, enabled: true, targets: [id], params }]);
+    await Promise.all([set('a', 'pumper', { amount: 0.5 }), set('b', 'fade-out', { amount: 1, lengthBars: 1 })]);
+    const added = await count();
+    await Promise.all(['a', 'b'].map((name) => invoke(animate, 'removeAnimation', [sceneId, name])));
+    return { added, left: await count() };
+  }, [BASS, ANIMATE] as const);
+  expect(counts).toEqual({ added: 2, left: 0 });
 });

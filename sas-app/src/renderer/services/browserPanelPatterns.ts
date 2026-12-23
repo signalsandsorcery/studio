@@ -70,6 +70,21 @@ export function browserPattern(pluginId: string, prompt: string, scene?: Browser
   return { role: bass ? 'bass' : 'lead', category: flute ? 'flute' : 'keys', notes };
 }
 
+/** Without an account: a fill over the last bar with a sound of the groove, or null when `system` asks for no fill. */
+export function browserFill(system: string, user: string, scene?: BrowserSceneRecord) {
+  const roles = system.match(/role MUST be one of: ([^.\n]+)\./)?.[1].split(', ').filter((role) => role !== '(none)') ?? [];
+  if (roles.length === 0) return null;
+  const { bars, meter } = browserHarmony(scene);
+  // Each further fill takes another sound, and another rhythm once every sound has had a turn.
+  const before = user.split('Fills already generated')[1]?.match(/^- /gm)?.length ?? 0;
+  const [name, steps] = ([['Run', [0, 4, 6, 8, 10, 12, 13, 14]], ['Push', [6, 9, 12, 14]], ['Roll', [8, 9, 10, 11, 12, 13, 14]]] as const)[before % 3];
+  const step = meter.quarterNotesPerBar / 16;
+  const start = (bars - 1) * meter.quarterNotesPerBar;
+  return { name, lengthBars: 1, parts: [{
+    role: roles[before % roles.length], notes: steps.map((at) => note(60, start + at * step, Math.min(0.2, step), 58 + at * 4)),
+  }] };
+}
+
 // Electron consumes the SDK-only thinkingLevel extension through pi-ai.
 // The browser talks to the same gateway using the native Gemini wire format.
 export function browserToolBody(request: LLMToolUseRequest) {
