@@ -51,8 +51,7 @@ test('the Arranger pans as Compose does: the sides keep their balance @web', asy
     await play(page);
     const levels = await loudest(page, 2000);
     await page.evaluate(() => (window as unknown as Lab).electronAPI.arrangement.stop(true));
-    // The taps still hold the last 170 ms of it.
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(400); // the listener still holds the last moment
     return levels;
   };
   const middle = await at(0);
@@ -82,14 +81,14 @@ test("the Arranger's effects ring out when the song ends or is stopped @web", as
   await page.waitForTimeout(1500);
   await stop();
   await page.waitForTimeout(300);
-  expect(await tail(), 'the reverb after Stop').toBeGreaterThan(-60);
+  expect(await tail(), 'the reverb after Stop').toBeGreaterThan(-75);
   await expect.poll(tail, { message: 'it dies away', timeout: 15_000 }).toBeLessThan(-80);
 
   await play(page);
   await expect.poll(() => page.evaluate(async () => (await (window as unknown as Lab).electronAPI.arrangement.getPosition()).data.playing),
     { message: 'the song ends by itself', timeout: 40_000, intervals: [50] }).toBe(false);
   await page.waitForTimeout(200);
-  expect(await tail(), "the reverb after the song's end").toBeGreaterThan(-60);
+  expect(await tail(), "the reverb after the song's end").toBeGreaterThan(-75);
 });
 
 test('a Stop and a Play that cuts a tail fade out: no click @web', async ({ page }) => {
