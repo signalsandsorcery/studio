@@ -182,6 +182,17 @@ describe('getState as the app reads it', () => {
     expect(coreStemCounts(s)).toEqual({ total: 3, fresh: 1, stale: 1, missing: 1, upToDate: false });
     expect(s.loopRange).toEqual({ startFrame: 0, endFrame: 10 });
   });
+
+  it("reads the track a layer's placed treatments play on as that layer, never as one more stem to render", () => {
+    const track = (trackKey: string, stemFresh: boolean) => ({ trackKey, busKey: null, missingStem: false, stemFresh });
+    const s = parseCoreArrangementState({
+      tracks: [track('s|kick', true), track('s|kick#treatments', false), track('s|hit#treatments', false), track('s|riser#treatments', false)],
+      missingStems: [{ trackKey: 's|riser', stemPath: null }],
+    });
+    expect(s.tracks.map((t) => t.trackKey)).toEqual(['s|kick', 's|hit', 's|riser']);
+    expect(layersNeedingStems(s)).toEqual([{ sceneId: 's', trackId: 'riser', why: 'missing' }]);
+    expect(coreStemCounts(s)).toEqual({ total: 3, fresh: 2, stale: 0, missing: 1, upToDate: false });
+  });
 });
 
 describe('arrangement_start: the stems (D9 register), KI-8 closed', () => {
@@ -696,6 +707,29 @@ describe('r2 S-1 (BLOCKING) + S-2 + S-6: the export\'s destination and honesty',
     expect(j.error).toContain(IDS.bass);
     expect(fake.methods()).not.toContain('arrangement.renderStart');
     expect(fs.readdirSync(outDir)).toEqual([]);
+  });
+
+  it('a layer with a treatment is exported once, and still fails the export when its own stem cannot be rendered', async () => {
+    fake.treated.add(IDS.bass);
+    const exported = async (): ReturnType<typeof job> => {
+      const r = await H.arrangement_export({ path: outDir, stems: true, editableStems: true });
+      return job((r as { jobId?: string }).jobId ?? (r.changes as { jobId?: string }).jobId);
+    };
+    fake.failRenderOf = IDS.bass;
+    const refused = await exported();
+    expect(refused.status).toBe('failed');
+    expect(refused.error).toMatch(/^STEMS_FAILED: 1 layer stem/);
+    expect(refused.error).toContain(IDS.bass);
+    expect(fake.methods()).not.toContain('arrangement.renderStart');
+
+    fake.failRenderOf = null;
+    fake.onOutputWritten = (file) => fs.writeFileSync(file, 'audio');
+    const done = await exported();
+    expect(done.error).toBeUndefined();
+    const outputs = fake.calls.filter((c) => c.method === 'arrangement.renderStart').flatMap((c) => c.params.outputs as { trackKeys?: string[] }[]);
+    const layers = outputs.flatMap((o) => o.trackKeys ?? []);
+    expect(layers.filter((k) => k.includes(IDS.bass))).toHaveLength(1);
+    expect(layers.join()).not.toContain('#treatments');
   });
 
   it('S-6: a render that fails leaves no partial folder', async () => {
