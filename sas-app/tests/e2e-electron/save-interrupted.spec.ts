@@ -70,33 +70,33 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(180_000);
 
-  test('quit in the middle of a save: every part is one whole take, and no confirmed take is lost', async ({ page, electronApp }, info) => {
+  test('quit in the middle of many edits: every part is one whole take, and no confirmed take is lost', async ({ page, electronApp }) => {
     const { sceneId, ids, project } = await newSong(page);
-    const copies = info.outputPath('copies');
-    mkdirSync(copies);
     let app = electronApp;
     let window = page;
     let sent = 0;
+    let interrupted = 0;
     try {
-      for (const [round, wait] of [0, 400, 1500].entries()) {
-        const target = path.join(copies, `Copy ${round}${EXT}`);
-        await pick(app, target);
-        const first = sent + 1;
-        // Writes and a Save As are on their way, none of them waited for; the page notes each take the app confirms.
-        await window.evaluate(([plugin, scene, tracks, start, takes, id]) => {
-          const w = window as unknown as Studio & { confirmed: number[] };
+      for (const [round, enough] of [1, 5, 12].entries()) {
+        // Thirty-five takes are on their way, none of them waited for; the page notes each take the app confirms.
+        await window.evaluate(([plugin, scene, tracks, start, takes]) => {
+          const w = window as unknown as Studio & { confirmed: number[]; refused: string[] };
           w.confirmed = tracks.map(() => 0);
-          for (const [n, notes] of takes.entries()) {
-            for (const [t, track] of tracks.entries()) {
-              void w.electronAPI.pluginHost.invoke(plugin, 'writeMidiClip', [track, notes], scene)
-                .then(answer => { if (!JSON.stringify(answer ?? null).includes('__sasPluginError')) w.confirmed[t] = start + n; }, () => undefined);
-            }
-            if (n === 3) void w.electronAPI.binding.saveProjectAs(id).catch(() => undefined);
+          w.refused = [];
+          for (const [n, notes] of takes.entries()) for (const [t, track] of tracks.entries()) {
+            void w.electronAPI.pluginHost.invoke(plugin, 'writeMidiClip', [track, notes], scene).then(answer => {
+              const text = JSON.stringify(answer ?? null);
+              if (text.includes('__sasPluginError')) w.refused.push(text.slice(0, 200)); else w.confirmed[t] = start + n;
+            }, (error: unknown) => { w.refused.push(String(error).slice(0, 200)); });
           }
-        }, [SYNTH, sceneId, ids, first, Array.from({ length: 30 }, (_, n) => part(first + n)), project] as const);
-        sent += 30;
-        await window.waitForTimeout(wait);
-        const confirmed = await window.evaluate(() => [...(window as unknown as { confirmed: number[] }).confirmed]);
+        }, [SYNTH, sceneId, ids, sent + 1, Array.from({ length: 35 }, (_, n) => part(sent + 1 + n))] as const);
+        const start = sent;
+        sent += 35;
+        const state = () => window.evaluate(() => { const w = window as unknown as { confirmed: number[]; refused: string[] }; return { confirmed: [...w.confirmed], refused: [...w.refused] }; });
+        await expect.poll(async () => Math.min(...(await state()).confirmed), { intervals: [5] }).toBeGreaterThanOrEqual(start + enough);
+        const { confirmed, refused } = await state();
+        expect(refused, 'no take is refused').toEqual([]);
+        if (Math.min(...confirmed) < sent) interrupted++;
         const next = await restartApp(app);
         [app, window] = [next.newApp, next.newPage];
         await apiReady(window);
@@ -108,20 +108,57 @@ test.describe('A save that cannot finish, in a disposable desktop profile', () =
           expect(kept[t], `track ${t + 1}: a take the app had confirmed is kept`).toBeGreaterThanOrEqual(confirmed[t]!);
           expect(kept[t]).toBeLessThanOrEqual(sent);
         }
+        console.log('MEASURED', JSON.stringify({ round, confirmed, kept, sent }));
+        // The song can be edited on: the restart left nothing locked.
+        await invoke(window, sceneId, 'writeMidiClip', ids[0], part(sent));
+        await expect.poll(() => takeOf(window, sceneId, ids[0]!)).toBe(sent);
+      }
+      expect(interrupted, 'the app was quit while takes were still on their way').toBe(3);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('quit in the middle of Save As: the copy is whole or not there, and the song is as it was', async ({ page, electronApp }, info) => {
+    const { sceneId, ids, project } = await newSong(page);
+    const copies = info.outputPath('copies');
+    mkdirSync(copies);
+    let app = electronApp;
+    let window = page;
+    let interrupted = 0;
+    try {
+      for (const [round, wait] of [0, 10, 40].entries()) {
+        const target = path.join(copies, `Copy ${round}${EXT}`);
+        await pick(app, target);
+        await window.evaluate(id => {
+          const w = window as unknown as Studio & { answered: unknown };
+          w.answered = null;
+          void w.electronAPI.binding.saveProjectAs(id).then(answer => { w.answered = answer; }, (error: unknown) => { w.answered = String(error); });
+        }, project);
+        await window.waitForTimeout(wait);
+        const answered = await window.evaluate(() => (window as unknown as { answered: unknown }).answered);
+        if (answered === null) interrupted++;
+        const next = await restartApp(app);
+        [app, window] = [next.newApp, next.newPage];
+        await apiReady(window);
+
         const copied = existsSync(target);
         if (copied) {
           await open(window, `core:${target}`);
           const copyScene = await sceneOf(window);
           const tracks = await invoke(window, copyScene, 'getPluginTracks') as { id: string }[];
           expect(tracks, 'the copy has both tracks').toHaveLength(2);
-          for (const { id } of tracks) await takeOf(window, copyScene, id);
-          await open(window, project);
+          for (const { id } of tracks) expect(await takeOf(window, copyScene, id), 'the copy holds what the song holds').toBe(round);
         }
-        console.log('MEASURED', JSON.stringify({ round, wait, confirmed, kept, sent, copied, folder: readdirSync(copies) }));
-        // The song can be edited on: the restart left nothing locked.
-        await invoke(window, sceneId, 'writeMidiClip', ids[0], part(sent));
-        await expect.poll(() => takeOf(window, sceneId, ids[0]!)).toBe(sent);
+        console.log('MEASURED', JSON.stringify({ round, wait, answered, copied, folder: readdirSync(copies) }));
+        await open(window, project);
+        for (const id of ids) {
+          expect(await takeOf(window, sceneId, id), 'the song is as it was').toBe(round);
+          await invoke(window, sceneId, 'writeMidiClip', id, part(round + 1));
+          expect(await takeOf(window, sceneId, id), 'and can be edited on').toBe(round + 1);
+        }
       }
+      expect(interrupted, 'the app was quit before Save As had answered').toBeGreaterThan(0);
     } finally {
       await app.close();
     }

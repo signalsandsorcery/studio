@@ -60,14 +60,18 @@ export async function loadedOnce(page: Page): Promise<() => Promise<void>> {
   };
 }
 
-/** Wait until a control stands still: a hand that takes hold of it while its panel unfolds lands beside it. */
+/**
+ * Wait until a control has stayed in one place for a while. A panel moves its controls while it unfolds, and a hand that
+ * takes hold of one then lands beside it.
+ */
 export async function standsStill(control: Locator): Promise<void> {
-  let last = '';
+  let place = '';
+  let since = Date.now();
   await expect.poll(async () => {
-    const was = last;
-    last = JSON.stringify(await control.boundingBox());
-    return last !== 'null' && last === was;
-  }, { message: 'the control stands still', intervals: [300] }).toBe(true);
+    const now = JSON.stringify(await control.boundingBox());
+    if (now !== place) [place, since] = [now, Date.now()];
+    return now !== 'null' && Date.now() - since >= 600;
+  }, { message: 'the control stands still', intervals: [100] }).toBe(true);
 }
 
 /**
