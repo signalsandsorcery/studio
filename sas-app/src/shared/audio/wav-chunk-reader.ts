@@ -13,7 +13,7 @@
  *          and the loop's beat count, meter and tempo when the writer filled them in
  *   LIST/INFO/ISFT — the name of the software that wrote the file
  *
- * Pass a Buffer of (at least) the file head — 64 KB is plenty; these chunks sit
+ * Pass (at least) the file head — 64 KB is plenty; these chunks sit
  * near the top, before the `data` chunk's audio.
  */
 
@@ -58,16 +58,22 @@ export interface WavChunks {
 }
 
 /** Read a 4-char ASCII tag, or '' if out of range. */
-function tagAt(buf: Buffer, off: number): string {
+function tagAt(buf: Uint8Array, off: number): string {
   if (off + 4 > buf.length) return '';
-  return buf.toString('latin1', off, off + 4);
+  return latin1(buf, off, off + 4);
+}
+
+/** The bytes as text, one character a byte (a Node Buffer or a page's own bytes). */
+function latin1(buf: Uint8Array, from: number, to: number): string {
+  return String.fromCharCode(...buf.subarray(from, to));
 }
 
 /**
  * Walk a RIFF/WAVE buffer and pull out the smpl / inst / acid / fmt chunks.
  * Returns `{}` for anything that isn't a WAV or carries none of them.
  */
-export function readWavChunks(buf: Buffer): WavChunks {
+export function readWavChunks(buf: Uint8Array): WavChunks {
+  const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const out: WavChunks = {};
   // RIFF header: "RIFF" <uint32 size> "WAVE"
   if (buf.length < 12 || tagAt(buf, 0) !== 'RIFF' || tagAt(buf, 8) !== 'WAVE') {
@@ -78,41 +84,41 @@ export function readWavChunks(buf: Buffer): WavChunks {
   // Each chunk: <id:4><uint32 size><data:size>, data padded to even length.
   while (offset + 8 <= buf.length) {
     const id = tagAt(buf, offset);
-    const size = buf.readUInt32LE(offset + 4);
+    const size = view.getUint32(offset + 4, true);
     const dataStart = offset + 8;
     // Guard against a lying/truncated size — clamp to what we actually have.
     const avail = Math.max(0, Math.min(size, buf.length - dataStart));
 
     if (id === 'fmt ' && avail >= 4) {
       // fmt: wFormatTag(2) nChannels(2) nSamplesPerSec(4) ...
-      if (avail >= 8) out.sampleRate = buf.readUInt32LE(dataStart + 4);
+      if (avail >= 8) out.sampleRate = view.getUint32(dataStart + 4, true);
     } else if (id === 'smpl' && avail >= 36) {
-      const midiUnityNote = buf.readUInt32LE(dataStart + 12);
-      const numLoops = buf.readUInt32LE(dataStart + 28);
+      const midiUnityNote = view.getUint32(dataStart + 12, true);
+      const numLoops = view.getUint32(dataStart + 28, true);
       const loops: Array<{ start: number; end: number }> = [];
       // Each loop record is 24 bytes; start at dataStart + 36.
       for (let i = 0; i < numLoops; i += 1) {
         const lo = dataStart + 36 + i * 24;
         if (lo + 16 > dataStart + avail) break;
-        loops.push({ start: buf.readUInt32LE(lo + 8), end: buf.readUInt32LE(lo + 12) });
+        loops.push({ start: view.getUint32(lo + 8, true), end: view.getUint32(lo + 12, true) });
       }
       if (midiUnityNote <= 127) out.smpl = { midiUnityNote, loops };
     } else if (id === 'inst' && avail >= 7) {
-      const unshiftedNote = buf.readUInt8(dataStart + 0);
-      const lowNote = buf.readUInt8(dataStart + 3);
-      const highNote = buf.readUInt8(dataStart + 4);
+      const unshiftedNote = view.getUint8(dataStart + 0);
+      const lowNote = view.getUint8(dataStart + 3);
+      const highNote = view.getUint8(dataStart + 4);
       if (unshiftedNote <= 127) out.inst = { unshiftedNote, lowNote, highNote };
     } else if (id === 'acid' && avail >= 6) {
-      const flags = buf.readUInt32LE(dataStart + 0);
-      const rootNote = buf.readUInt16LE(dataStart + 4);
+      const flags = view.getUint32(dataStart + 0, true);
+      const rootNote = view.getUint16(dataStart + 4, true);
       out.acid = { oneShot: (flags & 0x01) !== 0, rootNote: rootNote <= 127 ? rootNote : 0 };
       // The full chunk is 24 bytes: ... beats(4) @12, meter denominator(2) @16, numerator(2) @18, tempo f32 @20.
       if (avail >= 24) {
         const timing: WavAcidTiming = {
-          beats: buf.readUInt32LE(dataStart + 12),
-          meterDenominator: buf.readUInt16LE(dataStart + 16),
-          meterNumerator: buf.readUInt16LE(dataStart + 18),
-          tempo: buf.readFloatLE(dataStart + 20),
+          beats: view.getUint32(dataStart + 12, true),
+          meterDenominator: view.getUint16(dataStart + 16, true),
+          meterNumerator: view.getUint16(dataStart + 18, true),
+          tempo: view.getFloat32(dataStart + 20, true),
         };
         const wholeNoteParts = [1, 2, 4, 8, 16, 32, 64];
         if (timing.beats > 0 && timing.meterNumerator > 0 && wholeNoteParts.includes(timing.meterDenominator)
@@ -125,10 +131,10 @@ export function readWavChunks(buf: Buffer): WavChunks {
       const end = dataStart + avail;
       let sub = dataStart + 4;
       while (sub + 8 <= end) {
-        const subSize = buf.readUInt32LE(sub + 4);
+        const subSize = view.getUint32(sub + 4, true);
         const subEnd = Math.min(sub + 8 + subSize, end);
         if (tagAt(buf, sub) === 'ISFT') {
-          const text = buf.toString('latin1', sub + 8, subEnd);
+          const text = latin1(buf, sub + 8, Math.min(subEnd, sub + 8 + 1024));
           const nul = text.indexOf('\0');
           out.software = (nul >= 0 ? text.slice(0, nul) : text).trim();
         }

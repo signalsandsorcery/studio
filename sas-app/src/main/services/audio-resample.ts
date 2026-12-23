@@ -24,7 +24,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getConsistentUserDataPath } from '../../shared/paths';
-import { readWavChunks } from './wav-chunk-reader';
+import { readWavChunks } from '../../shared/audio/wav-chunk-reader';
 
 /** Sidecar written next to every cache entry: `<hash>.json`. */
 export const RESAMPLED_SIDECAR_EXT = '.json';

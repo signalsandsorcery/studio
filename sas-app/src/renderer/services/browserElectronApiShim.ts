@@ -20,6 +20,8 @@ import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSce
 import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
 import { copySignInLink, openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
+import { isOwnSoundPath, parseOwnSound } from '../../shared/audio/own-sounds';
+import { BrowserOwnSamples } from './browserOwnSamples';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
@@ -1011,6 +1013,9 @@ function createBrowserElectronAPI() {
     (sceneId, bars) => setSceneLength(sceneId, bars));
   const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
   void sweepAudio();
+  const warnMusician = (title: string, message: string): void => {
+    window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: { pluginId: 'studio', type: 'warning', title, message } }));
+  };
   const samples = new BrowserSamples({
     engine: browserLoopEngine,
     audio: audioEngine,
@@ -1020,10 +1025,9 @@ function createBrowserElectronAPI() {
       return { bars: scene?.bars ?? 4, bpm: audioEngine.getState().bpm, timeSignature: scene?.timeSignature };
     },
     tracks: (sceneId, pluginId) => plugins.listAllTracks().filter(t => t.pluginId === pluginId && (sceneId == null || t.sceneId === sceneId)),
-    warn: (title, message) => window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
-      detail: { pluginId: 'studio', type: 'warning', title, message },
-    })),
+    warn: warnMusician,
   });
+  const ownSamples = new BrowserOwnSamples(warnMusician);
   /** A refusal with a code reaches the panel as the desktop's host sends it; anything else is thrown. */
   const asPluginError = (error: unknown): unknown => {
     const envelope = encodePluginErrorForIpc(error);
@@ -1813,7 +1817,8 @@ function createBrowserElectronAPI() {
       copyPendingAuthUrl: async () => copySignInLink(getGatewayBase()),
       ...fallbacks.authExtensions,
     },
-    invoke: unsupportedOnWeb('Desktop IPC'),
+    invoke: async (channel: string, ...args: unknown[]) =>
+      ownSamples.handles(channel) ? ownSamples.invoke(channel, args) : unsupportedOnWeb('Desktop IPC')(),
     gateway: {
       getUser: async () => {
         const hdr = await getAuthHeader();
@@ -2087,7 +2092,8 @@ function createBrowserElectronAPI() {
           );
           if (saved.success) {
             changedDocument(id);
-            const named = (type: string): string => plugins.listAllTracks().filter(t => t.contentType === type).map(t => t.name).join(', ');
+            const named = (type: string): string => plugins.listAllTracks()
+              .filter(t => t.contentType === type || (type === 'sample' && parseOwnSound(t.meta?.presetId))).map(t => t.name).join(', ');
             const loops = named('sample');
             const audio = named('audio');
             if (loops || audio) {
@@ -2396,7 +2402,8 @@ function createBrowserElectronAPI() {
         return { packs };
       },
       getInstalledInfo: async () => ({ installed: ['browser-web'], version: 'browser-web-1.0.0' }),
-      onProgress: () => noopUnsub,
+      // The musician's own packs are the only ones that change while the page is open.
+      onProgress: ownSamples.onProgress.bind(ownSamples),
       startDownload: unsupportedOnWeb('Sample pack downloads'),
     },
     connection: {
@@ -2510,6 +2517,11 @@ function createBrowserElectronAPI() {
             return answer;
           }
           if (trackCopies.handles(method)) return trackCopies.invoke(pluginId, method, args ?? [], activeSceneId).catch(asPluginError);
+          if (method === 'readTextFile') {
+            const words = ownSamples.words(args?.[0]);
+            if (words !== null) return words;
+          }
+          if (method === 'scanInstrumentLibrary' && isOwnSoundPath(args?.[0])) return ownSamples.library(args[0]);
           if (samples.methods.has(method)) {
             return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);
           }
@@ -2614,11 +2626,12 @@ function createBrowserElectronAPI() {
           }
         }
         if (method === 'getUserSampleRoots') {
-          return getBrowserUserSampleRoots(args?.[0], {
+          return [...getBrowserUserSampleRoots(args?.[0], {
             getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
-          });
+          }), ...ownSamples.roots(args?.[0])];
         }
         if (method === 'listAudioFiles') {
+          if (isOwnSoundPath(args?.[0])) return ownSamples.audioFiles(args[0]);
           if (pluginId?.includes('drum-generator') && args?.[0] === 'opfs://browser-packs') {
             const files = drumFiles();
             if (files.length) return files;

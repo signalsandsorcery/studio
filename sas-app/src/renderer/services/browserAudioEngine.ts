@@ -30,6 +30,8 @@ import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
+import { parseOwnSound } from '../../shared/audio/own-sounds';
+import { readTrackAudio } from './browserSamples';
 import {
   getWebSynthPresetById,
   resolveDefaultWebSynthPreset,
@@ -190,6 +192,27 @@ export function playFailure(state: 'unsupported' | 'engine-unavailable' | 'trans
     case 'transport-unavailable':
       return { success: false, state, error: `The scene could not start: ${errorWords(cause)}.` };
   }
+}
+
+/** The key a track's sample was recorded at. A drum of the musician's own sounds the same on every key. */
+function recordedKey(presetId: string | undefined, pitch: number): number {
+  const own = parseOwnSound(presetId);
+  return own ? own.root ?? pitch : 60;
+}
+
+/** Without the sampler, a track's own sound is decoded before its first note. Names the tracks whose file is gone. */
+async function loadOwnSounds(ctx: AudioContext, tracks: ReadonlyMap<string, TrackControlState>): Promise<FailedVoice[]> {
+  const failed: FailedVoice[] = [];
+  await Promise.all([...tracks].map(async ([trackId, { presetId }]) => {
+    const own = parseOwnSound(presetId);
+    if (!own || !presetId || getBrowserSampleBufferCache().get(presetId)) return;
+    try {
+      await getBrowserSampleBufferCache().decode(ctx, presetId, await readTrackAudio({ sha256: own.sha256, storage: 'opfs' }));
+    } catch (error) {
+      failed.push({ trackId, error: errorWords(error) });
+    }
+  }));
+  return failed;
 }
 
 export class BrowserAudioEngine {
@@ -815,9 +838,10 @@ export class BrowserAudioEngine {
     // In the development build without Grimoire, the same WAV player starts
     // on the first preview step. Skip its live MIDI in triggerStep below.
     if (!usesGrimoire()) {
+      const silent = await loadOwnSounds(ctx, this.tracks);
       const stems = await this.samplers.frozen.prepare(ctx, this.tracks, this.bpm, this.currentScene?.());
       if (revision !== this.syncRevision) return;
-      this.reportFailedVoices(this.samplers.frozen.missing);
+      this.reportFailedVoices([...silent, ...this.samplers.frozen.missing]);
       if (!this.playing || this.scenePending) this.nextStepTime = ctx.currentTime + 0.02;
       this.samplers.frozen.launch(ctx, stems, this.tracks,
         id => this.trackOutput(id, this.voiceBus ?? this.masterGain),
@@ -1280,6 +1304,7 @@ export class BrowserAudioEngine {
             const pitch = n.pitch === 60 ? drumVoicePitch(tr.role) : n.pitch;
             const roleKey = this.drumPitchRoleKey(pitch);
             const sampleBuf = this.resolveSampleBuffer([
+              tr.presetId,
               `${trackId}:${n.pitch}`,
               trackId,
               roleKey,
@@ -1319,13 +1344,15 @@ export class BrowserAudioEngine {
         if (n.startBeat >= beatInLoop && n.startBeat < stepEndBeat) {
           const offsetSec = (n.startBeat - beatInLoop) * beatSec;
           const durationSec = Math.max(0.05, n.durationBeats * beatSec);
+          const own = this.tracks.get(tr.id)?.presetId;
           const sampleBuf = this.resolveSampleBuffer([
+            own,
             `${tr.id}:${n.pitch}`,
             tr.id,
             tr.role,
           ]);
           if (sampleBuf) {
-            const playbackRate = Math.pow(2, (n.pitch - 60) / 12);
+            const playbackRate = Math.pow(2, (n.pitch - recordedKey(own, n.pitch)) / 12);
             playSample(this.ctx, this.voiceOutput(tr.id, this.voiceBus ?? this.masterGain), sampleBuf, {
               velocity: n.velocity,
               playbackRate,
@@ -1367,12 +1394,13 @@ export class BrowserAudioEngine {
     const bus = this.mixer.busInput(track.pluginId);
     const [note] = normalizeMidiNotes([{ pitch, velocity }]);
     if (!ctx || !bus || !note) return;
+    if (!usesGrimoire()) await loadOwnSounds(ctx, new Map([[trackId, track]]));
     await this.audition.play({
       ctx, bus, track, effects: this.mixer.trackInsert(trackId, 'drawn'), note: { ...note, seconds: durationMs / 1000 },
       playWithoutGrimoire: (out, when, durationSec) => {
-        const sample = this.resolveSampleBuffer([`${trackId}:${note.pitch}`, trackId, track.role]);
+        const sample = this.resolveSampleBuffer([track.presetId, `${trackId}:${note.pitch}`, trackId, track.role]);
         if (sample) {
-          playSample(ctx, out, sample, { velocity: note.velocity, playbackRate: Math.pow(2, (note.pitch - 60) / 12), when, durationSec });
+          playSample(ctx, out, sample, { velocity: note.velocity, playbackRate: Math.pow(2, (note.pitch - recordedKey(track.presetId, note.pitch)) / 12), when, durationSec });
         } else if (this.isDrumTrack(track)) {
           const drum = note.pitch === 60 ? drumVoicePitch(track.role) : note.pitch;
           this.triggerDrumMidiNote(drum, when, { trackId, audible: true, volume: track.volume * note.velocity, pan: track.pan });
