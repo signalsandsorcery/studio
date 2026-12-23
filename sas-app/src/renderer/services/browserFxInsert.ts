@@ -11,8 +11,10 @@ const FADE_SECONDS = 0.02;
 /** A knob sends a value for every pixel; the chain is rebuilt at most this often, and always for the last value. */
 const REBUILD_MS = 50;
 
-/** Finds a track's insert; a track's frozen sound and its live one each have their own. */
-export type TrackInsertOf = (trackId: string, source: 'live' | 'frozen') => BrowserFxInsert | null;
+/** A track's playing voice, its frozen stem, or a note heard as it is drawn. */
+export type TrackSound = 'live' | 'frozen' | 'drawn';
+/** Finds a track's insert; each of its sounds has its own. */
+export type TrackInsertOf = (trackId: string, source: TrackSound) => BrowserFxInsert | null;
 
 export class BrowserFxInsert {
   readonly input: GainNode;

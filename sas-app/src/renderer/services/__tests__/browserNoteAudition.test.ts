@@ -58,7 +58,7 @@ describe('the worklet voice of a drawn note', () => {
         fader: createCoreFader(ctx), close: () => { voice.closed = true; },
       };
     });
-    request = (pitch) => ({ ctx, bus, track, note: { pitch, velocity: 0.8, seconds: 4 }, playWithoutGrimoire: jest.fn() });
+    request = (pitch) => ({ ctx, bus, track, effects: null, note: { pitch, velocity: 0.8, seconds: 4 }, playWithoutGrimoire: jest.fn() });
   });
   afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 

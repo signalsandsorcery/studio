@@ -7,7 +7,7 @@
 import { rampGain } from './browserCoreFader';
 import { dbToLinear } from '../../shared/utils/db-linear';
 import type { TrackTurns } from './browserAltRotor';
-import { BrowserFxInsert } from './browserFxInsert';
+import { BrowserFxInsert, type TrackSound } from './browserFxInsert';
 import { panelFxLatency, toPanelFxChain, type PanelFx } from './browserPanelFx';
 
 export interface BrowserPanelBus {
@@ -122,8 +122,8 @@ export class BrowserMixer {
     this.applyFx();
   }
 
-  /** The effects between a track's source and its fader. `source` tells a track's frozen sound from its live one. */
-  trackInsert(id: string, source: 'live' | 'frozen'): BrowserFxInsert | null {
+  /** The effects between a track's source and its fader. Each `source` has its own. */
+  trackInsert(id: string, source: TrackSound): BrowserFxInsert | null {
     if (!this.ctx) return null;
     const key = JSON.stringify([source, id]);
     const held = this.inserts.get(key);
@@ -172,7 +172,7 @@ export class BrowserMixer {
       this.buses.set(busId, bus);
       this.applyFx();
     }
-    return bus;
+    return bus.insert.input;
   }
 
   /** Where a track's voices connect: one node per track, into its panel's bus. */
@@ -182,13 +182,14 @@ export class BrowserMixer {
     const existing = this.inputs.get(id);
     if (existing?.bus === busId) return existing.node;
     if (existing) { existing.node.disconnect(); existing.gate?.disconnect(); }
-    const bus = this.busInput(busId)!;
+    const bus = this.busInput(busId);
+    if (!bus) return null;
     const node = this.ctx.createGain();
     // Two channels always, so a mono voice reads on both sides of the meter.
     node.channelCount = 2;
     node.channelCountMode = 'explicit';
     node.gain.value = this.silent.has(id) ? 0 : 1;
-    node.connect(bus.insert.input);
+    node.connect(bus);
     this.inputs.set(id, { node, bus: busId });
     if (this.turns.has(id)) this.applyTurns(id);
     return node;

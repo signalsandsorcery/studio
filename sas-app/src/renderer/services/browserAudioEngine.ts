@@ -1324,7 +1324,7 @@ export class BrowserAudioEngine {
     const [note] = normalizeMidiNotes([{ pitch, velocity }]);
     if (!ctx || !bus || !note) return;
     await this.audition.play({
-      ctx, bus, track, note: { ...note, seconds: durationMs / 1000 },
+      ctx, bus, track, effects: this.mixer.trackInsert(trackId, 'drawn'), note: { ...note, seconds: durationMs / 1000 },
       playWithoutGrimoire: (out, when, durationSec) => {
         const sample = this.resolveSampleBuffer([`${trackId}:${note.pitch}`, trackId, track.role]);
         if (sample) {

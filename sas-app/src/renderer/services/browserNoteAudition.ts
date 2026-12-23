@@ -4,6 +4,7 @@
  */
 
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
+import type { BrowserFxInsert } from './browserFxInsert';
 import { usesGrimoire } from './browserGrimoireControl';
 import { openTrackVoice, trackVoiceId } from './browserGrimoireSampler';
 import type { TrackControlState } from './browserAudioEngine';
@@ -31,6 +32,8 @@ export interface AuditionRequest {
   /** The panel's bus: after the track's own fader and mute. */
   bus: AudioNode;
   track: TrackControlState;
+  /** The track's effects, before its fader. */
+  effects: BrowserFxInsert | null;
   note: AuditionedNote;
   /** Plays the note in the build without Grimoire. */
   playWithoutGrimoire: (out: AudioNode, when: number, seconds: number) => void;
@@ -50,7 +53,7 @@ export class BrowserNoteAudition {
   private channel: Channel | null = null;
   private timers: Array<ReturnType<typeof setTimeout>> = [];
 
-  async play({ ctx, bus, track, note, playWithoutGrimoire }: AuditionRequest): Promise<void> {
+  async play({ ctx, bus, track, effects, note, playWithoutGrimoire }: AuditionRequest): Promise<void> {
     const run = ++this.run;
     const asked = performance.now();
     this.hush();
@@ -61,6 +64,11 @@ export class BrowserNoteAudition {
     if (!channel || run !== this.run || performance.now() - asked > TOO_LATE_MS) return;
 
     setCoreFader(ctx, channel.fader, track.volume, track.pan, true, true);
+    if (effects) {
+      effects.routeTo(channel.fader.input);
+      channel.node?.disconnect();
+      channel.node?.connect(effects.input);
+    }
     channel.gate.disconnect();
     channel.gate.connect(bus);
     const when = ctx.currentTime + LEAD_SECONDS;
@@ -78,7 +86,7 @@ export class BrowserNoteAudition {
         { id: 1, key: note.pitch, velocity: note.velocity, frame, end: frame + Math.round(seconds * ctx.sampleRate) },
       ] });
     } else {
-      playWithoutGrimoire(channel.fader.input, when, seconds);
+      playWithoutGrimoire(effects?.input ?? channel.fader.input, when, seconds);
     }
     this.timers = [setTimeout(() => this.drop(channel), channel.node ? KEEP_VOICE_MS : 1000)];
   }

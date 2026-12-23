@@ -1243,7 +1243,10 @@ function createBrowserElectronAPI() {
       audioEngine.syncTracks(plugins.listAllTracks());
       return { success: true };
     });
-    if (method === 'getTrackExternalFx') return panelFxEntries(read() ?? []);
+    if (method === 'getTrackExternalFx') {
+      const own = read();
+      return own ? panelFxEntries(own) : refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
+    }
     if (method === 'copyTrackFxFrom') {
       const own = read();
       if (!own) return refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);

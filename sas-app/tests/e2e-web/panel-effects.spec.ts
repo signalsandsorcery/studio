@@ -166,6 +166,34 @@ test("panel effects: a track's own effects are heard, copied with the track, und
   await expect(page.getByTestId('web-fx-editor').getByRole('slider', { name: 'Mix' })).toHaveValue('1');
 });
 
+test("panel effects: a note heard as it is drawn goes through its track's effects @web", async ({ page }) => {
+  const sceneId = await bassPlaying(page, 1);
+  await page.evaluate(() => (window as unknown as { __SAS_BROWSER_AUDIO__: { stop: () => void } }).__SAS_BROWSER_AUDIO__.stop());
+  const [track] = (await call(page, 'getPluginTracks')) as { id: string }[];
+  const drawn = (): Promise<number> => page.evaluate(async ([plugin, scene, id]) => {
+    const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    await invoke(plugin, 'auditionNote', [id, 28, 110, 500]);
+    let peak = -120;
+    for (let i = 0; i < 20; i += 1) {
+      const { leftDb, rightDb } = (await invoke(plugin, 'getPanelBusLevels', [scene])) as { leftDb: number; rightDb: number };
+      peak = Math.max(peak, leftDb, rightDb);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return peak;
+  }, [BASS, sceneId, track.id] as const);
+  const plain = await drawn();
+  expect(plain).toBeGreaterThan(-50);
+  await call(page, 'loadTrackExternalFx', track.id, 'web-eq-3band');
+  await call(page, 'showTrackExternalFxEditor', track.id, 0);
+  for (const band of ['Low', 'Mid', 'High']) {
+    const knob = page.getByTestId('web-fx-editor').getByRole('slider', { name: band });
+    await knob.focus();
+    await knob.press('Home');
+  }
+  expect(await drawn()).toBeLessThan(plain - 15);
+});
+
 test('panel effects: this browser delays a compressor by exactly what the other panels wait @web', async ({ page }) => {
   await page.goto('about:blank');
   for (const rate of [44100, 48000]) {
