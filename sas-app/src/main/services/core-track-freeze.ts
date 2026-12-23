@@ -732,10 +732,20 @@ function unresolvedPluginRefusal(track: CoreTrack, label: string, notices: reado
   );
 }
 
+/**
+ * The stem among a frozen track's audio clips: the clip that plays the file its record names, else the first (a freeze
+ * puts it there, and a clip added later goes behind it). The engine's own unfreeze finds it the same way.
+ */
+function stemClipOf(track: CoreTrack): CoreAudioClip | undefined {
+  const sha = coreFreezeRecordOf(track)?.wavSha;
+  const named = sha ? track.audioClips.find((c) => path.posix.basename(c.source).split('.')[0] === sha) : undefined;
+  return named ?? track.audioClips[0];
+}
+
 /** The package path of the track's current stem (a re-render's rollback), or null. */
 function stemFileOf(track: CoreTrack): string | null {
   const state = getCurrentCoreProject();
-  const clip = track.audioClips[0];
+  const clip = stemClipOf(track);
   if (!state || !clip || !clip.source) return null;
   const file = path.isAbsolute(clip.source) ? clip.source : path.join(state.path, clip.source);
   return deps.fileExists(file) ? file : null;
@@ -901,19 +911,21 @@ async function preListAudioFreezeRefusal(track: CoreTrack, rec: CoreFreezeRecord
 }
 
 /**
- * The unfreeze write: `track.unfreezeSwap` when the freeze replaced no clips; else ONE batch that is that swap's
+ * The unfreeze write: `track.unfreezeSwap` when the freeze replaced no clips and none came to the frozen track; else ONE batch that is that swap's
  * members (the stem out, the chain back on except `keep`, not dormant, the records removed) plus the replaced clips
- * put back where they were, exactly (S-914): all or nothing, one undo step, so a clip is never lost between two writes.
+ * put back where they were, exactly: all or nothing, one undo step, so a clip is never lost between two writes. Only the
+ * stem goes: a clip added to the frozen track stays, behind the ones put back.
  */
 async function thawWrite(track: CoreTrack, keep: readonly string[]): Promise<CoreWriteResult<Record<string, unknown>>> {
-  const clips = coreFreezeClipsOf(track);
+  const clips = coreFreezeClipsOf(track) ?? [];
+  const stem = stemClipOf(track);
   const remove = [CORE_FREEZE_META_KEY, ...(track.meta[CORE_FREEZE_CLIPS_META_KEY] !== undefined ? [CORE_FREEZE_CLIPS_META_KEY] : [])];
-  if (!clips || clips.length === 0) return swapCall('track.unfreezeSwap', { trackId: track.id, keepDisabled: [...keep], meta: { remove } });
+  if (clips.length === 0 && track.audioClips.length < 2) return swapCall('track.unfreezeSwap', { trackId: track.id, keepDisabled: [...keep], meta: { remove } });
   const meta = metaPatchIntent({ kind: 'track', id: track.id }, {}, remove);
   if (!meta.ok) return { ok: false, errorCode: 'INVALID_PARAMS', error: meta.error, retryable: false };
   const kept = new Set(keep);
   const intents: CoreIntent[] = [
-    ...[...track.audioClips].reverse().map((c): CoreIntent => ({ command: 'audioClip.remove', params: { clipId: c.id } })),
+    ...(stem ? [{ command: 'audioClip.remove', params: { clipId: stem.id } } as CoreIntent] : []),
     ...track.chain.filter((s: CoreSlot) => s.enabled !== !kept.has(s.id)).map((s: CoreSlot): CoreIntent => ({ command: 'slot.setEnabled', params: { slotId: s.id, enabled: !kept.has(s.id) } })),
     { command: 'track.setDormant', params: { trackId: track.id, dormant: false } },
     ...clips.map((c, index): CoreIntent => ({ command: 'audioClip.insert', params: { trackId: track.id, index, clip: clipValue(c) } })),
