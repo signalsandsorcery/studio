@@ -274,6 +274,20 @@ describe('recording in a browser', () => {
     expect(await places(null)).toEqual([[0, undefined], [19200, undefined]]);
   });
 
+  it('is not cut by a wrap from before its first frame, told before or after the first sound', async () => {
+    const s = studio({ pass: () => ({ at: 1, from: 2 }) });
+    await s.recorder.start('panel', 'desk');
+    s.recorder.boundary(0.5e9);
+    s.hear(52_800, RATE);
+    s.recorder.boundary(0.9e9);
+    s.recorder.boundary(1e9);
+    // This one lies in it, though it is told late.
+    s.recorder.boundary(1.5e9);
+    await s.recorder.stop();
+    expect(s.events.map(({ take }) => [take.recorderSampleStart, take.recorderSampleEnd, take.deckPositionFrames]))
+      .toEqual([[0, 0.5 * RATE, 2 * RATE], [0.5 * RATE, 52_800, 2 * RATE]]);
+  });
+
   it('does not start on a microphone that went while it was opened', async () => {
     const s = studio();
     const { getUserMedia } = s.media;

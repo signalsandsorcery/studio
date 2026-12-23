@@ -486,4 +486,47 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
     expect(state.markBoundaryCallCount).toBe(3);
     expect(state.markBoundaryHostTimes).toEqual([undefined, undefined, undefined]);
   });
+
+  describe('a wrap between the question for a start and its answer', () => {
+    /** A start that is answered by hand. */
+    const slowStart = () => {
+      const { host, state } = createMockHost();
+      let answer: (refusal?: string) => void = () => undefined;
+      (host as { startTrackRecording: unknown }).startTrackRecording = () => new Promise<void>((resolve, reject) => {
+        answer = (refusal) => (refusal ? reject(new Error(refusal)) : resolve());
+      });
+      const { result } = renderHook(() => useRecorder(host, { onSessionFinalized: jest.fn() }));
+      act(() => { void result.current.start('mic-1'); });
+      return { state, result, answer: (refusal?: string) => act(async () => { answer(refusal); await new Promise((resolve) => setTimeout(resolve, 40)); }) };
+    };
+
+    it('cuts at its own time once the start is answered, each apart from the next; one without a time does not', async () => {
+      const { state, answer } = slowStart();
+      const at: number[] = [];
+      const plain = state.markBoundaryHostTimes.push.bind(state.markBoundaryHostTimes);
+      state.markBoundaryHostTimes.push = (...times) => { at.push(performance.now()); return plain(...times); };
+      act(() => { fireBoundary(state, 0, 1_000); fireBoundary(state, 1); fireBoundary(state, 2, 2_000); });
+      expect(Array.from(state.markBoundaryHostTimes)).toEqual([]);
+      await answer();
+      expect(Array.from(state.markBoundaryHostTimes)).toEqual([1_000, 2_000]);
+      expect(at[1] - at[0]).toBeGreaterThan(5);
+      act(() => fireBoundary(state, 3, 3_000));
+      expect(Array.from(state.markBoundaryHostTimes)).toEqual([1_000, 2_000, 3_000]);
+    });
+
+    it('cuts nothing when the start is refused, and nobody listens any more', async () => {
+      const { state, result, answer } = slowStart();
+      act(() => fireBoundary(state, 0, 1_000));
+      await answer('no input');
+      expect([result.current.state, state.markBoundaryHostTimes, state.boundaryListeners]).toEqual(['error', [], []]);
+    });
+
+    it('cuts nothing when Stop came first', async () => {
+      const { state, result, answer } = slowStart();
+      act(() => fireBoundary(state, 0, 1_000));
+      await act(async () => { await result.current.stop(); });
+      await answer();
+      expect([result.current.state, state.markBoundaryHostTimes, state.boundaryListeners]).toEqual(['idle', [], []]);
+    });
+  });
 });
