@@ -175,6 +175,8 @@ export interface CoreArrangementState {
   renderLock: { held: boolean; holders: number };
   /** `capabilities.seekRollIn` (S-632): a seek with `rollIn` respects the loop (C++'s seekRespectingLoop). */
   seekRollIn: boolean;
+  /** `capabilities.treatments`: the placed treatments this engine plays; an engine without the list plays bar loops only. */
+  treatments: readonly string[];
   /**
    * S-719 (core S-717): the bus effects the cued arrangement does not play: each enabled `buses[].fx` entry with
    * hosting `"notCompiled"` (the core hosts none yet; the bus plays without it), in bus and chain order.
@@ -240,8 +242,13 @@ export function parseCoreArrangementState(v: unknown): CoreArrangementState {
     stemsLoading: o.stemsLoading === true,
     renderLock: { held: lock?.held === true, holders: num(lock?.holders) },
     seekRollIn: rec(o.capabilities)?.seekRollIn === true,
+    treatments: playable(rec(o.capabilities)?.treatments),
     busFx,
   };
+}
+
+function playable(v: unknown): readonly string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : ['loop'];
 }
 
 export interface CoreArrangementPosition {

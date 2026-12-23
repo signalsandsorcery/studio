@@ -51,6 +51,8 @@ export interface ArrangementEditStore {
   undoState(): ArrangementUndoView;
   /** One op batch, one undoable step labelled `label`. */
   apply(action: string, ops: readonly Op[], label: string): Promise<ArrangementStoreApply>;
+  /** The placed treatments the engine plays; null: not known now (the engine did not answer). Absent: every one. */
+  playableTreatments?(): Promise<readonly string[] | null>;
 }
 
 export type CoreStoreOpen =
@@ -126,6 +128,12 @@ class CoreArrangementStore implements ArrangementEditStore {
   undoState(): ArrangementUndoView {
     const top = this.undoTop;
     return { canUndo: top !== null, canRedo: null, undoLabel: top?.label ?? null, redoLabel: null };
+  }
+
+  async playableTreatments(): Promise<readonly string[] | null> {
+    const { coreArrangementState } = await import('./core-arrangement-transport');
+    const s = await coreArrangementState();
+    return s.ok ? s.data.treatments : null;
   }
 
   private stillOpen(): boolean {

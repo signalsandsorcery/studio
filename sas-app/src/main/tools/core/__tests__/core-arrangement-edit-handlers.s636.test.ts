@@ -119,7 +119,6 @@ describe('the ledger', () => {
     expect(CORE_ROUTED_READS.has('arrangement_get')).toBe(true);
     expect(CORE_ROUTED_DOC_FREE.has('arranger_feedback')).toBe(true);
     const refused = [
-      'arrangement_place_treatment',
       'arrangement_normalize_kick_levels',
       'arranger_push',
       'arranger_create_draft',
@@ -412,8 +411,37 @@ describe('the scene level and the cloud drafts', () => {
     expect(fake.arrCalls).toHaveLength(0);
   });
 
+  describe('placing a treatment asks the engine what it plays', () => {
+    const engine = (capabilities: Record<string, unknown> | null): void =>
+      _setCoreTransportEngineForTests({
+        arrangementGetState: async () => (capabilities ? { ok: true, data: { capabilities } } : { ok: false, error: 'busy' }),
+      } as unknown as CoreTransportEngine);
+    const place = async (type: string): Promise<OperationResult> => {
+      const trackId = String(Object.keys(Object.values(docNow().variants)[0].layers)[0] ?? IDS.bass);
+      return run('arrangement_place_treatment', { index: 0, trackId, type, bar: 1 });
+    };
+
+    it('one it plays goes to the core as one edit', async () => {
+      engine({ seekRollIn: true, treatments: ['reverse_bar'] });
+      const r = await place('reverse_bar');
+      expect(r.success).toBe(true);
+      expect(applies()).toHaveLength(1);
+      expect(applies()[0].ops).toEqual([expect.objectContaining({ op: 'set_treatment', treatment: expect.objectContaining({ type: 'reverse_bar', bar: 1 }) })]);
+    });
+
+    it('one it does not play, an engine without the list, and an engine that does not answer: refused in words, nothing sent', async () => {
+      engine({ seekRollIn: true, treatments: ['reverse_bar'] });
+      expect(await place('crash_wash')).toMatchObject({ success: false, error: 'treatment_not_played', message: 'Crash wash is not available yet: this engine does not play it.' });
+      engine({ seekRollIn: true });
+      expect(await place('reverse_bar')).toMatchObject({ success: false, error: 'treatment_not_played' });
+      engine(null);
+      expect(await place('reverse_bar')).toMatchObject({ success: false, error: 'engine_error' });
+      expect(applies()).toHaveLength(0);
+    });
+  });
+
   it('the rest of the row is refused before any handler runs', async () => {
-    for (const n of ['arrangement_place_treatment', 'arranger_push', 'arrangement_normalize_kick_levels']) {
+    for (const n of ['arranger_push', 'arrangement_normalize_kick_levels']) {
       const r = await run(n, {});
       expect(r.error).toBe('unsupported_in_core_project');
     }
