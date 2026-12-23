@@ -535,11 +535,11 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     expect(coreIpcRefusal('deck:play')).toBeNull();
     // (J17: project-binding:delete-track, the example here before, forks to dsl_track_delete now; a refusal names its
     // twin's family words)
-    const r = coreIpcRefusal('arrangement:assignTakes');
+    const r = coreIpcRefusal('arrangement:normalizeKickLevels');
     expect(r).toMatchObject({
       ok: false,
       errorCode: 'unsupported_in_core_project',
-      userMessage: 'arrangement:assignTakes is not available on projects made with the new engine yet: the arrangement is not served by the new engine yet',
+      userMessage: 'arrangement:normalizeKickLevels is not available on projects made with the new engine yet: the arrangement is not served by the new engine yet',
     });
     setCurrentCoreProject(st);
   });

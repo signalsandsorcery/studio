@@ -235,12 +235,12 @@ describe('Trial 1 r4: the contract apply on a core project (through the IPC gate
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       // S-600: deck:setBPM (the example here before) is core-aware now; a DB-writing channel is still refused
-      const refusal = coreIpcRefusal('arrangement:assignTakes');
+      const refusal = coreIpcRefusal('arrangement:normalizeKickLevels');
       expect(refusal).not.toBeNull();
-      expect(logCoreIpcRefusal('arrangement:assignTakes', refusal!, 1_000)).toBe(true);
-      expect(logCoreIpcRefusal('arrangement:assignTakes', refusal!, 2_000)).toBe(false);
-      expect(logCoreIpcRefusal('arrangement:assignTakes', refusal!, 1_000 + CORE_IPC_REFUSAL_LOG_INTERVAL_MS)).toBe(true);
-      expect(warn.mock.calls[0]?.[0]).toMatch(/arrangement:assignTakes refused on a core project: unsupported_in_core_project/);
+      expect(logCoreIpcRefusal('arrangement:normalizeKickLevels', refusal!, 1_000)).toBe(true);
+      expect(logCoreIpcRefusal('arrangement:normalizeKickLevels', refusal!, 2_000)).toBe(false);
+      expect(logCoreIpcRefusal('arrangement:normalizeKickLevels', refusal!, 1_000 + CORE_IPC_REFUSAL_LOG_INTERVAL_MS)).toBe(true);
+      expect(warn.mock.calls[0]?.[0]).toMatch(/arrangement:normalizeKickLevels refused on a core project: unsupported_in_core_project/);
     } finally {
       warn.mockRestore();
     }

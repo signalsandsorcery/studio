@@ -191,6 +191,7 @@ export const CORE_AWARE_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'arrangement:enterMode',
   'arrangement:renderStale',
   'arrangement:setSceneGain',
+  'arrangement:assignTakes',
   // S-729: the scene card's level fader (the handler forks to core-scene-level-ipc.ts: coalesced scene_set_level, one
   // mix.setLevel per send). A document write, NOT read-only safe. It was refused here, so the card sent nothing.
   'scene:setLevel',

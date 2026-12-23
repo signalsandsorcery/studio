@@ -11,8 +11,7 @@
  *   - S-704: `scene_set_level` (the scene card's fader) shares that body, with its own `levelDb` parameter and result.
  *
  * Not routed here (listed in the S-636 report): placing a treatment (the core's arrangement plan plays none:
- * `arr_play.rs` plans with `PlanOptions::default()`, no treatment renders), assigning takes (takes groups have no
- * home on core projects), "Match scene levels" (its measurement inputs read the music DB), and the cloud sync / push /
+ * `arr_play.rs` plans with `PlanOptions::default()`, no treatment renders), "Match scene levels" (its measurement inputs read the music DB), and the cloud sync / push /
  * share / status / Ableton tools (no sync or push pipeline runs on core projects yet).
  */
 

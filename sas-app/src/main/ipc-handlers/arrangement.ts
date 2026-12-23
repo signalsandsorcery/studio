@@ -22,7 +22,7 @@ import type {
   ArrangementPeaksRequest,
 } from '../../shared/types/arrangement-editor.types';
 import type { KickLevelsOutcome } from '../../shared/types/kick-levels.types';
-import type { AssignTakesOutcome } from '../../shared/types/assign-takes.types';
+import type { AssignTakesOutcome, AssignTakesRequest } from '../../shared/types/assign-takes.types';
 import { arrangementClipboard, isArrangementClipboard } from '../services/arranger/arrangement-clipboard';
 import { userIntentHandler, userProvenance } from '../services/user-intent';
 import type { Provenance } from '../../shared/types/domain-events';
@@ -173,8 +173,9 @@ export function registerArrangementHandlers(): void {
   // (clears picks) or pins / unpins one section's take — the same runner as arrangement_assign_takes; one
   // undo step. `apply: false` plans only (the button asks it to know whether there is anything to reset).
   ipcMain.handle('arrangement:assignTakes', userIntentHandler('arrangement:assignTakes', async (_e, req: unknown): Promise<ArrangementIpcReply<AssignTakesOutcome>> => {
-    void req;
-    return noLegacyArrangement<AssignTakesOutcome>();
+    const pane = corePane();
+    if (!pane) return noLegacyArrangement<AssignTakesOutcome>();
+    return (await pane).coreIpcAssignTakes((typeof req === 'object' && req !== null ? req : {}) as AssignTakesRequest);
   }));
   ipcMain.handle('arrangement:setSceneGain', userIntentHandler('arrangement:setSceneGain', async (_e, sceneId: unknown, gainDb: unknown): Promise<ArrangementIpcReply<true>> => {
     const pane = corePane();

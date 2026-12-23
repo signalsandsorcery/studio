@@ -39,7 +39,7 @@
  * `target()` then opens the core's arrangement (core-arrangement-store.ts: `arrangement.getDoc`, one
  * `arrangement.applyOps` per edit, pinned to the head the plan was made on), so the replies are the same on both
  * kinds; the music DB and the legacy runtime are never touched there. Undo / redo (core-arrangement-handlers.ts),
- * placing a treatment (the core plays none yet) and assigning takes (no takes groups on core projects) are not shared.
+ * and placing a treatment (the core plays none yet) are not shared.
  */
 
 import {
@@ -2200,11 +2200,26 @@ OUTPUTS: { changes: { status: applied | already-assigned | planned | nothing-to-
       }
     }
 
-    // S-591C: assigning takes ran on the legacy runtime only (takes groups have no home on core projects).
-    void sceneId;
-    void groupId;
-    void instanceId;
-    return legacyOnly(action);
+    if (!doc) return noArrangement(action);
+    const { planAssignTakes, plannedStatus } = await import('../services/arranger/assign-takes');
+    const plan = planAssignTakes(doc, catalog, { sceneId, groupId, instanceId, take });
+    if (!plan.ok) {
+      const remediation = mkRemediation('unsupported_value', { reason: plan.message, cli: GET_STEP.cli, mcp: GET_STEP.mcp });
+      return { success: false, action, message: remediation.reason, error: plan.error, remediation };
+    }
+    const planned = { summary: plan.summary, pruned: plan.pruned, assignments: plan.groups };
+    if (params.apply === false || plan.ops.length === 0) {
+      return {
+        success: true,
+        action,
+        message: plan.summary,
+        // Nothing was edited: the label says so.
+        events: edited(t, null),
+        changes: { arrangementId: t.arrangementId, status: plannedStatus(plan), applied: 0, dropped: [], ...planned },
+      };
+    }
+    const result = await commit(action, t, plan.ops, plan.label, { status: 'applied', ...planned });
+    return result.success ? { ...result, message: `${result.message} ${plan.summary}` } : result;
   },
 };
 
