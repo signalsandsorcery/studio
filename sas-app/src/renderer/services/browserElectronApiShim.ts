@@ -483,11 +483,18 @@ function readLocalProjects(): BrowserProjectRecord[] {
   }
 }
 
+/** The song read last and its timing: an edit finds the song as the one before left it, and a long one takes a moment to parse. */
+let timed: { text: string; timing: string } | null = null;
+
 /** What a render depends on besides its own track: the song's tempo, and each scene's length and meter. */
 function timingOf(projectId: string): string {
   try {
-    const { bpm, scenes } = JSON.parse(localStorage.getItem(projectStateKey(projectId)) ?? '{}') as { bpm?: number; scenes?: Record<string, { bars?: number; timeSignature?: string }> };
-    return JSON.stringify([bpm, Object.entries(scenes ?? {}).map(([id, { bars, timeSignature }]) => [id, bars, timeSignature])]);
+    const text = localStorage.getItem(projectStateKey(projectId)) ?? '{}';
+    if (timed?.text === text) return timed.timing;
+    const { bpm, scenes } = JSON.parse(text) as { bpm?: number; scenes?: Record<string, { bars?: number; timeSignature?: string }> };
+    const timing = JSON.stringify([bpm, Object.entries(scenes ?? {}).map(([id, { bars, timeSignature }]) => [id, bars, timeSignature])]);
+    timed = { text, timing };
+    return timing;
   } catch { return ''; }
 }
 
