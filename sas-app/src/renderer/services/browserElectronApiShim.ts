@@ -39,6 +39,7 @@ import {
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, changedInAnotherTab } from './browserProjectSession';
 import { CLIP_EDITS, type ClipEdit } from './browserClipEdits';
+import { refuseMissingCalls } from './webMissingCalls';
 import { BrowserLostTakes } from './browserLostTakes';
 import { hasUnplacedRecording, holdUnplacedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
@@ -115,6 +116,7 @@ import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type Ste
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
   barsToQn,
+  barsToSeconds,
   DEFAULT_TIME_SIGNATURE,
   formatMeter,
   tryParseTimeSignature,
@@ -1588,6 +1590,19 @@ function createBrowserElectronAPI() {
   window.addEventListener('sas:project-switched', () => { void lostTakes.recover(); });
   setTimeout(() => { void lostTakes.recover(); }, 0);
   tellWhenAnotherTabPlays(audioEngine);
+  const sceneCalled = (id: string) => {
+    const { scenes } = loadBrowserProjectState(currentId());
+    return Object.hasOwn(scenes, id) ? scenes[id] : undefined;
+  };
+  /** Desktop's event for each new pass of the loop. The times are the sound card's, in seconds. */
+  const onDeckBoundary = (cb: (event: Record<string, unknown>) => void): Unsub => audioEngine.onLoopWrapped(({ loop, at }) => {
+    const { bars, bpm, timeSignature } = recordedScene();
+    const loopBars = clampSceneBars(bars ?? undefined);
+    cb({
+      deckId: 'loop-a', loopCount: loop, boundaryTime: at, nextBoundaryTime: at + barsToSeconds(loopBars, bpm, timeSignature),
+      loopBars, bpm, boundaryHostTimeNs: at * 1e9,
+    });
+  });
   audioEngine.onLoopWrapped(({ loop, at }) => changes.deckBoundary({
     deckId: 'loop-a', bar: 1, beat: 1, loopCount: loop, boundaryHostTimeNs: at * 1e9,
   }));
@@ -1602,6 +1617,8 @@ function createBrowserElectronAPI() {
     };
   };
   const recording = new BrowserRecordingCalls(recorder, recordedScene);
+  const onStalled = (cb: (data: { deckId: string; reason: string }) => void): Unsub =>
+    audioEngine.onStoppedItself((reason) => cb({ deckId: 'loop-a', reason }));
   /** Desktop's deck event, for the one deck Web has. */
   const onDeckPlaying = (cb: (event: { deckId: string; property: string; value: unknown }) => void): Unsub => {
     let { playing } = audioEngine.getState();
@@ -3032,6 +3049,7 @@ function createBrowserElectronAPI() {
         xruns: null,
         audioContextState: audioEngine.getState().contextState,
       }),
+      onDeckBoundary,
       onAllDecksStopped: (cb: () => void): Unsub => onDeckPlaying(({ value }) => { if (value === false) cb(); }),
       onAudioDevicesChanged: () => noopUnsub,
       onDeckStateChanged: onDeckPlaying,
@@ -3039,8 +3057,7 @@ function createBrowserElectronAPI() {
       onPerformanceDeckStateChanged: () => noopUnsub,
       // The Web engine stopping itself (a scene that can no longer be armed) reaches the deck as Electron's stall
       // does: the deck stops showing "playing" and the reason is shown.
-      onPlaybackStalled: (cb: (data: { deckId: string; reason: string }) => void): Unsub =>
-        audioEngine.onStoppedItself((reason) => cb({ deckId: 'loop-a', reason })),
+      onPlaybackStalled: onStalled,
       onProjectLoaded: onBrowserProjectLoaded,
       onSystemDefaultDeviceChanged: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
@@ -3072,6 +3089,9 @@ function createBrowserElectronAPI() {
       onStateChanged: (cb?: (st: unknown) => void) =>
         typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
       onDeckStateChanged: onDeckPlaying,
+      onGraphReady: () => noopUnsub,
+      onPerformanceDeckStateChanged: () => noopUnsub,
+      onPlaybackStalled: onStalled,
       onProjectLoaded: onBrowserProjectLoaded,
       onProjectLoadingState: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
@@ -3199,6 +3219,15 @@ function createBrowserElectronAPI() {
         sceneMeters.last = '';
         return () => { sceneMeters.listeners.delete(listener); };
       },
+      getBars: async (sceneId: string) => {
+        const scene = sceneCalled(sceneId);
+        return scene ? { success: true, bars: clampSceneBars(scene.bars) } : { success: false, error: 'Scene not found' };
+      },
+      getTimeSignature: async (sceneId: string) => {
+        const scene = sceneCalled(sceneId);
+        const meter = tryParseTimeSignature(scene?.timeSignature);
+        return scene ? { success: true, timeSignature: meter ? formatMeter(meter) : DEFAULT_TIME_SIGNATURE } : { success: false, error: 'Scene not found' };
+      },
       setBars: setSceneLength,
       setTimeSignature: async (sceneId: string, timeSignature: string, undoStep?: string) => edit('scenes', () => {
         const pid = currentId();
@@ -3279,7 +3308,9 @@ function createBrowserElectronAPI() {
 
 if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unknown }).electronAPI) {
   watchPageLeaving();
-  (window as unknown as { electronAPI: unknown }).electronAPI = createBrowserElectronAPI();
+  const electronAPI = createBrowserElectronAPI();
+  refuseMissingCalls(electronAPI);
+  (window as unknown as { electronAPI: unknown }).electronAPI = electronAPI;
   const packCache = getBrowserSamplePackCache();
   (window as unknown as { __SAS_PHASE3__?: unknown }).__SAS_PHASE3__ = {
     importAudioBytes: async (fileName: string, byteArray: number[]) =>
