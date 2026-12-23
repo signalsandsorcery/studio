@@ -63,6 +63,7 @@ import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
+import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
@@ -994,6 +995,7 @@ function createBrowserElectronAPI() {
     | { track: TrackStep }
     | { alternatives: AltGroupStep }
     | { sound: SoundStep }
+    | { projectData: ProjectDataStep }
   );
   const MAX_BROWSER_UNDO = 50;
   const undoStack: UndoEntry[] = [];
@@ -1151,6 +1153,13 @@ function createBrowserElectronAPI() {
       changes.toolExecuted(`pluginHost.${method}`, undefined);
     },
   });
+  const songCalls = new BrowserSongCalls({
+    store: plugins,
+    project: () => loadBrowserProjectState(currentId()),
+    transport: () => audioEngine.getState(),
+    write: apply => session.write(apply),
+    record: step => pushUndo({ label: 'Change panel data', projectId: currentId(), projectData: step }),
+  });
   const altGroups = new BrowserAltGroups({
     store: plugins,
     projectId: currentId,
@@ -1191,6 +1200,9 @@ function createBrowserElectronAPI() {
         if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
         plugins.setAltMemberships(sceneId, direction === 'undo' ? before : after);
         notifyTracks(pluginId, sceneId);
+      } else if ('projectData' in entry) {
+        const { pluginId, key, before, after } = entry.projectData;
+        plugins.setProjectData(pluginId, key, direction === 'undo' ? before : after);
       } else if ('sound' in entry) {
         // Only the preset: the panel's own data on the track, such as its sound history, stays as it is.
         const { pluginId, sceneId, trackId, before, after } = entry.sound;
@@ -2073,6 +2085,7 @@ function createBrowserElectronAPI() {
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
+          if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
           if (altGroups.handles(method)) {
             const answer = await altGroups.invoke(pluginId, method, args ?? [], activeSceneId);

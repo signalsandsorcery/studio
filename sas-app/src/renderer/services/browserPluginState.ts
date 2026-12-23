@@ -118,6 +118,9 @@ function writeStorage(state: PersistedPluginState): void {
 /** A transition that its own step refused, as opposed to one that threw. */
 class TransitionRefused extends Error {}
 
+/** Where a scene id would stand, for data of the whole project. No scene has this id. */
+const PROJECT_SCOPE = '__project__';
+
 export class BrowserPluginStateStore {
   private tracks: BrowserPluginTrack[] = [];
   private kv = new Map<string, unknown>();
@@ -612,6 +615,19 @@ export class BrowserPluginStateStore {
       }
     }
     return out;
+  }
+
+  /** A panel's data for the whole project. `undefined`: nothing is stored under the key. */
+  getProjectData(pluginId: string, key: string): unknown {
+    return this.kv.get(this.kvKey(pluginId, PROJECT_SCOPE, key));
+  }
+
+  /** `undefined` takes the key away. */
+  setProjectData(pluginId: string, key: string, value: unknown): void {
+    const at = this.kvKey(pluginId, PROJECT_SCOPE, key);
+    if (value === undefined) this.kv.delete(at);
+    else this.kv.set(at, value);
+    this.persist();
   }
 
   setSetting(pluginId: string, key: string, value: unknown): { success: boolean } {
