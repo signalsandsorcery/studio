@@ -3,9 +3,12 @@ import {
 } from '@signalsandsorcery/arranger-contract';
 import type { ArrangementLevelsEvent } from '../../shared/types/arrangement-editor.types';
 import { dbToLinear, linearToDbFloored } from '../../shared/utils/db-linear';
-import type { BrowserAudioEngine } from './browserAudioEngine';
+import { barsToQn } from '../../shared/utils/time-signature';
 import { sliderToGain } from '../../shared/utils/volume-conversion';
+import { songShapes, type SongLayer } from './browserArrangementShape';
+import type { BrowserAudioEngine } from './browserAudioEngine';
 import { renderTrackStem, stemInputs } from './browserFreezeRender';
+import { clipLength } from './browserLoopWindow';
 import { BrowserMixer, type StereoDb } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
@@ -112,8 +115,8 @@ export async function playArrangement(
   splitter.connect(left, 0);
   splitter.connect(right, 1);
   const rows = new Map<string, ActiveLayer>();
-  // Each layer goes through its own scene's mix, as in Compose: its effects, its panel's effects and level, and the
-  // scene's level. As on Desktop, a panel's Mute and Solo are Compose's alone; the arrangement has its own on its rows.
+  // Each layer goes through its own scene's mix, as in Compose: its effects, its panel's effects, ducking, Motion and
+  // level, and the scene's level. As on Desktop, a panel's Mute and Solo are Compose's alone; the arrangement has its own on its rows.
   const mixers = new Map<string, BrowserMixer>();
   for (const sceneId of new Set(layers.map(({ track }) => track.sceneId))) {
     const scene = project.scenes[sceneId];
@@ -125,9 +128,19 @@ export async function playArrangement(
       .map(({ track }) => [track.id, { pluginId: track.pluginId, fx: toPanelFxChain(track.meta?.fx) }])));
     mixers.set(sceneId, mixer);
   }
+  const parts = layers.map(({ track, runs }): SongLayer => {
+    const { timeSignature, bars } = project.scenes[track.sceneId];
+    const barQn = barsToQn(1, timeSignature);
+    const { midiNotes: notes = [], loopBeats } = stemInputs(track);
+    return {
+      trackId: track.id, sceneId: track.sceneId, runs, barQn, sceneQn: barsToQn(bars ?? 4, timeSignature),
+      kick: { pluginId: track.pluginId, role: track.role, notes, loopQn: clipLength(notes, loopBeats, barQn) },
+    };
+  });
   const sources: AudioScheduledSourceNode[] = [];
   const mix = (silent: ReadonlySet<string>): void => {
     for (const [id, row] of rows) row.level.gain.value = silent.has(id) ? 0 : row.volume;
+    for (const [sceneId, mixer] of mixers) mixer.setShapes(songShapes(sceneId, mixer.busStates(), parts, lowered, geometry, silent));
   };
   const stop = (): void => {
     for (const source of sources) {
@@ -144,9 +157,10 @@ export async function playArrangement(
 
   const requested = Math.round(fromSeconds * sampleRate);
   const from = requested >= total ? 0 : requested;
-  const origin = Math.ceil((ctx.currentTime + 0.05) * sampleRate) - from;
+  let origin = 0;
   try {
-    for (const { track, runs, buffer } of layers) {
+    const inserts: AudioNode[] = [];
+    for (const { track } of layers) {
       const level = ctx.createGain();
       const pan = ctx.createStereoPanner();
       pan.pan.value = track.pan;
@@ -158,12 +172,19 @@ export async function playArrangement(
       insert.routeTo(level);
       level.connect(pan).connect(meter).connect(input);
       rows.set(track.id, { level, volume: sliderToGain(track.volume), tap: meter, meterKey: `${track.sceneId}|${track.id}` });
-      for (const run of runs) scheduleRun(ctx, buffer, insert.input, run, origin, from, sources);
+      inserts.push(insert.input);
     }
     // A compressor holds its scene back a little: the others wait as long, so the sections stay in time.
     const slowest = Math.max(...Array.from(mixers.values(), (mixer) => mixer.latency()));
     for (const mixer of mixers.values()) mixer.waitAtLeast(slowest);
     mix(new Set(lowered.silentStems));
+    await Promise.all(Array.from(mixers.values(), (mixer) => mixer.shapesReady()));
+    signal.throwIfAborted();
+    origin = Math.ceil((ctx.currentTime + 0.05) * sampleRate) - from;
+    layers.forEach(({ runs, buffer }, i) => {
+      for (const run of runs) scheduleRun(ctx, buffer, inserts[i], run, origin, from, sources);
+    });
+    for (const mixer of mixers.values()) mixer.setClock({ parts: [{ frame: origin, qn: 0, bpm }], window: null });
     // An audio-clock completion event includes trailing silence and never
     // drives note timing or retriggers a layer.
     const end = ctx.createConstantSource();

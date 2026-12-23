@@ -219,6 +219,11 @@ export class BrowserMixer {
     }
   }
 
+  /** When every curve asked for so far is in the sound, or cannot be: before a song starts. */
+  async shapesReady(): Promise<void> {
+    await this.shaping?.catch(() => undefined);
+  }
+
   /** Hand `place` a node that shapes the sound, once its code is here. Until then, and if it cannot load, none. */
   private withShaper(place: (node: AudioWorkletNode) => boolean): void {
     const { ctx } = this;

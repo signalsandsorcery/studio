@@ -14,6 +14,18 @@ const MIN_QN = 0.001;
 const clamp = (low, high, value) => Math.min(high, Math.max(low, value));
 const wrap = (value, length) => (length > 0 ? ((value % length) + length) % length : value);
 
+/** How many of the sorted `places` are at or before `qn`. A song has thousands of kicks, so not one by one. */
+function passed(places, qn) {
+  let low = 0;
+  let high = places.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (places[middle] <= qn) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
 /** How ducked, 0 to 1, `elapsed` quarter notes after a kick. A set length stretches the hold and release to it. */
 function dip(elapsed, preset, bpm, lengthQn) {
   if (elapsed < 0) return 0;
@@ -32,8 +44,7 @@ function duckGain(duck, qn, loopQn, bpm) {
   const { onsets, velocities, lengthQn } = duck;
   const preset = PRESETS[duck.presetId] || PRESETS.classic;
   const count = onsets.length;
-  let next = 0;
-  while (next < count && onsets[next] <= qn) next++;
+  const next = passed(onsets, qn);
   let gain = 1;
   for (let back = 1; back <= Math.min(2, count); back++) {
     const place = next - back;
@@ -54,7 +65,9 @@ function randomLevel(cycle) {
 }
 
 /** How open Motion is at `qn` in the loop, 0 to 1. */
-function openness(motion, qn, loopQn, random) {
+function openness(motion, place, loopQn, random) {
+  const begun = motion.anchors ? passed(motion.anchors, place) : 0;
+  const qn = begun > 0 ? place - motion.anchors[begun - 1] : place;
   if (motion.mode === 'sweep') {
     const progress = loopQn > MIN_QN ? qn / loopQn : 0;
     return motion.sweepCurve === 'exp' ? progress * progress : progress;

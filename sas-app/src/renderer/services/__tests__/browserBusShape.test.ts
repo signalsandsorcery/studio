@@ -165,3 +165,21 @@ describe("a track's volume curve", () => {
     expect(db(play(curve([{ time: 0, db: -12 }]), null, 0.1)[0][at(0.05)])).toBeCloseTo(-12, 1);
   });
 });
+
+describe('in a song, which never comes round', () => {
+  it('Motion starts over at each anchor', () => {
+    const motion = { ...NO_MOTION, amount: 1, target: 'amp', shape: 'square', rateQn: 4, barQn: 4, anchors: [0, 3] } as const;
+    const [left] = play({ duck: null, motion: { ...motion, patternQn: [], anchors: [...motion.anchors] }, loopQn: 0 }, clock(), 3);
+    // Two quarter notes open, then closed, until the section at the third opens it again. A quarter note is half a second.
+    expect(left[at(0.9)]).toBeGreaterThan(0.99);
+    expect(left[at(1.4)]).toBeLessThan(0.01);
+    expect(left[at(2.4)]).toBeGreaterThan(0.99);
+    expect(left[at(2.7)]).toBeLessThan(0.01);
+  });
+  it('a kick late in the song does not duck its start', () => {
+    const [left] = play({ ...duck({ onsets: [0.5, 3.9] }), loopQn: 0 }, clock(), 2.2);
+    expect(left[at(0.2)]).toBeCloseTo(1, 5);
+    expect(left[at(0.3)]).toBeLessThan(0.6);
+    expect(left[at(2)]).toBeLessThan(0.6);
+  });
+});
