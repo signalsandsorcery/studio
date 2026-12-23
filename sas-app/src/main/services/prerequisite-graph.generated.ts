@@ -107,6 +107,7 @@ export const TOOL_PREREQUISITES: Readonly<Record<string, readonly PrereqId[]>> =
   "dsl_set_drum_kit": ['project_bound', 'sample_lib_indexed', 'track_exists'],
   "dsl_set_instrument_sampler": ['project_bound', 'track_exists'],
   "dsl_set_preset": ['project_bound', 'track_exists'],
+  "dsl_set_tempo": ['project_bound'],
   "dsl_shuffle_preset": ['project_bound', 'track_exists'],
   "dsl_sound_favorite": ['project_bound', 'track_exists'],
   "dsl_sound_history": ['project_bound', 'track_exists'],

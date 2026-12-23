@@ -552,6 +552,11 @@ export class ToolRegistry {
       } catch (error: unknown) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`[ToolRegistry] Tool "${name}" threw:`, message);
+        // A handler that trips over a value it was not given: the caller learns which one, not where the code stopped.
+        const missing = (tool.inputSchema?.required ?? []).filter((key: string) => handlerParams?.[key] === undefined || handlerParams[key] === null);
+        if (missing.length > 0) {
+          return { success: false, action: name, message: `${name} needs ${missing.map((key: string) => `\`${key}\``).join(' and ')}.`, error: 'missing_required_input' };
+        }
         return {
           success: false,
           action: name,

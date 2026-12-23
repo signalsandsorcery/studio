@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from 'react';
+import { storeSoon, type StoreSoon } from '../store-soon';
 import { trackDataKey } from './panel-helpers';
 
 /**
@@ -24,7 +25,7 @@ export interface PromptDrafts {
 interface Draft {
   sceneId: string;
   prompt: string;
-  timer: ReturnType<typeof setTimeout> | null;
+  waiting: StoreSoon | null;
   /** The step at which the save was done; null while it is not. */
   savedAt: number | null;
 }
@@ -38,8 +39,7 @@ export function createPromptDrafts(
   let step = 0;
 
   const saveNow = (dbId: string, draft: Draft): void => {
-    if (draft.timer) clearTimeout(draft.timer);
-    draft.timer = null;
+    draft.waiting = null;
     // A failed save leaves the draft unsaved, so the words stay on the screen.
     save(draft.sceneId, dbId, draft.prompt).then(
       () => { draft.savedAt = ++step; },
@@ -50,9 +50,9 @@ export function createPromptDrafts(
   return {
     type(sceneId, dbId, prompt) {
       const previous = drafts.get(dbId);
-      if (previous?.timer) clearTimeout(previous.timer);
-      const draft: Draft = { sceneId, prompt, timer: null, savedAt: null };
-      draft.timer = setTimeout(() => saveNow(dbId, draft), delayMs);
+      previous?.waiting?.drop();
+      const draft: Draft = { sceneId, prompt, waiting: null, savedAt: null };
+      draft.waiting = storeSoon(() => saveNow(dbId, draft), delayMs);
       drafts.set(dbId, draft);
     },
     beginLoad() {
@@ -64,11 +64,11 @@ export function createPromptDrafts(
       };
     },
     flush() {
-      for (const [dbId, draft] of drafts) if (draft.timer) saveNow(dbId, draft);
+      for (const draft of drafts.values()) draft.waiting?.now();
     },
     forget(dbId) {
       const draft = drafts.get(dbId);
-      if (draft?.timer) clearTimeout(draft.timer);
+      draft?.waiting?.drop();
       drafts.delete(dbId);
     },
   };

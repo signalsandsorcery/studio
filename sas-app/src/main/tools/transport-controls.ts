@@ -11,6 +11,7 @@ import type { OperationResult, ToolDefinition } from '../../shared/types/tool-re
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import {
   requireActiveScene,
+  requireProjectAsync,
   requireSceneHasTracks,
   requireTransitionNotRendering,
 } from './lib/prerequisites';
@@ -137,15 +138,17 @@ OUTPUTS: success → { changes: { old_tempo, new_tempo } } and emits bpm:changed
   async handler(params): Promise<OperationResult> {
     const bpm = params.bpm as number;
     try {
-      if (bpm < 20 || bpm > 960) {
+      if (typeof bpm !== 'number' || !(bpm >= 20 && bpm <= 960)) {
         return {
           success: false,
           action: 'transport_set_tempo',
-          message: `BPM must be between 20 and 960 (got ${bpm})`,
+          message: `BPM must be between 20 and 960 (${bpm === undefined ? 'none was given' : `got ${String(bpm)}`})`,
           error: 'BPM out of range',
           suggestion: 'Choose a BPM between 20 and 960. Typical music sits in 60–180 BPM.',
         };
       }
+      const projectGate = await requireProjectAsync('dsl_set_tempo');
+      if (!projectGate.ok) return projectGate.errorResult;
       const engine = await getSharedEngine();
       const getResult = await engine.transportGetBPM();
       const oldTempo = getResult.ok ? (getResult.data ?? 120) : 120;

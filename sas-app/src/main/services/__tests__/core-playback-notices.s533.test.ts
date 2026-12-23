@@ -309,6 +309,21 @@ describe('a render that played a plugin bypassed names it in the result (D-425)'
     expect(shown).toEqual(expect.arrayContaining([{ code: 'PLUGIN_BYPASSED', text: expect.stringMatching(/^"TAL-BassLine-101" on "Bass" isn't in this Mac's plugin list/) }]));
   });
 
+  it('a plugin that did not hand over its settings, and a code this app does not know, reach the Export dialog in words', async () => {
+    fake.pluginNoticesOf.set(IDS.bass, [
+      { slotId: IDS.slotBassSynth, ownerId: IDS.bass, code: 'pluginStateNotRead', reason: 'no answer in 5 s' },
+      { slotId: IDS.slotBassSynth, ownerId: IDS.bass, code: 'somethingNew', reason: 'it hums' },
+    ]);
+    const r = await CORE_TRANSPORT_TOOL_HANDLERS.arrangement_export({ path: dir, name: 'Song', outputs: ['mix', 'stems'] });
+    const j = await job((r as { jobId?: string }).jobId ?? (r.changes as { jobId?: string }).jobId);
+    const summary = readExportSummary(j.result);
+    if (!summary) throw new Error('no report');
+    expect(summaryWarnings(summary).map(({ text }) => text)).toEqual(expect.arrayContaining([
+      '"TAL-BassLine-101" on "Bass" did not answer in time, so the last change you made in it may be missing from the file. Export again to include it.',
+      expect.stringMatching(/"TAL-BassLine-101" on "Bass": plugin advisory \(somethingNew\): it hums/),
+    ]));
+  });
+
   it('an export whose stems are already fresh renders nothing and adds no plugin warning', async () => {
     fake.pluginNoticesOf.clear();
     const r = await CORE_TRANSPORT_TOOL_HANDLERS.arrangement_export({ path: dir, name: 'Song', outputs: ['mix'] }); // J10: no master (no audio tool here)

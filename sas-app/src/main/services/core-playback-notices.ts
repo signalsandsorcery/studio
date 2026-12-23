@@ -1392,9 +1392,10 @@ export function parseRenderPluginNotices(v: unknown): CoreRenderPluginNotice[] {
   for (const x of v) {
     if (x === null || typeof x !== 'object' || Array.isArray(x)) continue;
     const r = x as Record<string, unknown>;
-    const slotId = str(r.slotId);
-    if (!slotId) continue;
-    out.push({ slotId, ownerId: str(r.ownerId), code: str(r.code), reason: str(r.reason) });
+    const slotId = str(r.slotId) ?? '';
+    const code = str(r.code);
+    if (!slotId && !code) continue; // it names nothing
+    out.push({ slotId, ownerId: str(r.ownerId) ?? str(r.trackId), code, reason: str(r.reason) });
   }
   return out;
 }
@@ -1414,6 +1415,12 @@ export const BUILTIN_NOT_RENDERED_WARNING = 'BUILTIN_NOT_RENDERED';
 /** S-821: the warning code of a track whose audio clips the render did not hear (`clipsDropped`). */
 export const CLIPS_NOT_HEARD_WARNING = 'CLIPS_NOT_HEARD';
 
+/** The warning code of a plugin whose present settings the render did not get in time (`pluginStateNotRead`). */
+export const PLUGIN_STATE_NOT_READ_WARNING = 'PLUGIN_STATE_NOT_READ';
+const PLUGIN_STATE_NOT_READ_CODE = 'pluginStateNotRead';
+/** What the render was for, so the sentence can say what to do again. */
+export type RenderPurpose = 'export' | 'freeze';
+
 /**
  * A render's plugin notices as warnings, one per slot and code (several renders of one export may name the same
  * slot). None refuses the render:
@@ -1423,11 +1430,11 @@ export const CLIPS_NOT_HEARD_WARNING = 'CLIPS_NOT_HEARD';
  *     engine yet, so the render passed the sound through it, as live playback does. The result is approximate.`
  *   - S-821 `clipsDropped`: `CLIPS_NOT_HEARD: The audio on "Bass" isn't heard: its first plugin, ...`.
  */
-export function renderPluginWarnings(notices: readonly CoreRenderPluginNotice[], names: CoreNoticeNames | null): string[] {
+export function renderPluginWarnings(notices: readonly CoreRenderPluginNotice[], names: CoreNoticeNames | null, purpose: RenderPurpose = 'export'): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const n of notices) {
-    const key = `${n.slotId}\u0000${n.code ?? ''}`;
+    const key = `${n.slotId || (n.ownerId ?? '')}\u0000${n.code ?? ''}`;
     if (seen.has(key)) continue;
     seen.add(key);
     if (n.code === BUILTIN_NOT_RENDERED_CODE) {
@@ -1436,6 +1443,11 @@ export function renderPluginWarnings(notices: readonly CoreRenderPluginNotice[],
     }
     if (n.code === CLIPS_UNHEARD_KIND) {
       out.push(`${CLIPS_NOT_HEARD_WARNING}: ${clipsUnheardSentence(n.slotId, n.ownerId, names, 'render')}`);
+      continue;
+    }
+    if (n.code === PLUGIN_STATE_NOT_READ_CODE) {
+      const again = purpose === 'freeze' ? 'the frozen sound. Unfreeze the track and freeze it again to include it.' : 'the file. Export again to include it.';
+      out.push(`${PLUGIN_STATE_NOT_READ_WARNING}: ${capital(slotPhrase(n.slotId || null, n.ownerId, names))} did not answer in time, so the last change you made in it may be missing from ${again}`);
       continue;
     }
     if (!UNRESOLVED_PLUGIN_CODES.has(n.code ?? '')) {

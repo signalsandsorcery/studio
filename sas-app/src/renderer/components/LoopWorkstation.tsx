@@ -2829,7 +2829,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (result.canceled) return;
       if (result.success && result.filePath) {
         const filename = result.filePath.split(/[\\/]/).pop() || result.filePath;
-        showToast({ type: 'success', title: 'Audio exported', message: filename });
+        showToast(result.warning
+          ? { type: 'warning', title: 'Audio exported', message: `${filename}: ${result.warning}`, duration: 12_000 }
+          : { type: 'success', title: 'Audio exported', message: filename });
       } else {
         showToast({ type: 'error', title: 'Export failed', message: result.error || '' });
       }

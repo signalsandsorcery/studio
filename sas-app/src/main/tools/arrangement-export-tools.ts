@@ -233,7 +233,7 @@ export const arrangement_export_cancel: ToolDefinition = {
     command: 'arrangement export-cancel',
     examples: ['sas run arrangement_export_cancel', 'sas run arrangement_export_cancel -p jobId=<id>'],
   },
-  description: `Cancel the running arrangement export (arrangement_export). The engine render job is cancelled, mastering stops, and the half-written export folder is removed; the job ends failed with "CANCELLED". No-op error when nothing is exporting.
+  description: `Cancel the running arrangement export (arrangement_export). The engine render job is cancelled and mastering stops. The job ends failed with "CANCELLED": files that were already whole when the render stopped are kept and counted in its error; with none, or during mastering, the export folder is removed. No-op error when nothing is exporting.
 
 INPUTS: jobId (optional — the export's job id; default the running export).
 OUTPUTS: { changes: { cancelled: true, jobId, phase } } (phase, new engine only: what the export was doing — stems | loading | render | master | encode | package; the reply names it).`,
