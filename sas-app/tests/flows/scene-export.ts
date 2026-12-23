@@ -11,7 +11,8 @@ export interface ExportHost extends Pick<SampleHost, 'answerDialog'> {
   exported(sceneId: string): Promise<Uint8Array>;
 }
 
-const [LOOPS, STEMS] = ['@signalsandsorcery/loops', '@signalsandsorcery/stems'];
+// Two panels that are open to every host's scene. No instrument of theirs plays: their tracks hold files.
+const [LOOPS, BASS] = ['@signalsandsorcery/loops', '@signalsandsorcery/bass-generator'];
 const [LOW, HIGH] = [440, 1000];
 const RATE = 48000;
 type Api = { electronAPI: {
@@ -90,7 +91,7 @@ export async function exportMixes(page: Page, host: ExportHost): Promise<Record<
   const place = async (plugin: string, name: string, hz: number, level: number): Promise<string> => {
     let picked!: Promise<string[] | null>;
     await host.answerDialog([{ name: `${name}.wav`, bytes: pulses(hz, level, bar, bars) }], async () => {
-      picked = call(plugin, 'showOpenDialog', { filters: [{ name: 'Audio', extensions: ['wav'] }] });
+      picked = call(LOOPS, 'showOpenDialog', { filters: [{ name: 'Audio', extensions: ['wav'] }] });
     });
     const [file] = (await picked)!;
     const { id } = await call<{ id: string }>(plugin, 'createTrack', { name });
@@ -98,7 +99,7 @@ export async function exportMixes(page: Page, host: ExportHost): Promise<Record<
     return id;
   };
   const low = await place(LOOPS, 'low', LOW, 0.2);
-  await place(STEMS, 'high', HIGH, 0.1);
+  await place(BASS, 'high', HIGH, 0.1);
 
   const found: Record<string, Measured> = {};
   const mix = async (name: string, set?: () => Promise<unknown>, undo?: () => Promise<unknown>): Promise<void> => {
