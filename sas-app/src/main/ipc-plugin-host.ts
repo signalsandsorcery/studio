@@ -21,6 +21,8 @@ import { coalesceFaderTick, endFaderDrag } from './services/core-fader-coalescer
 import { pageUndoStep } from './services/core-write-context';
 import { getCurrentExecuteContext } from './services/execute-context';
 import { classifyHostMethodForCore } from './services/plugin-host-core-classification';
+import { onHostCapabilitiesChanged } from './services/host-capabilities';
+import { wirePanelBusStreamWindow } from './services/panel-bus-level-stream';
 
 /** S-497 r2 (red team S2): one log line per (plugin, method, code) per this many ms. */
 const HOST_FAILURE_LOG_INTERVAL_MS = 10_000;
@@ -657,7 +659,7 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
     async (_event, pluginId: string, eventName: string): Promise<void> => {
       const subKey = `${pluginId}:${eventName}`;
 
-      // Clean up existing subscription
+      // Clean up existing subscription. Nothing below may wait: an unsubscribe that arrived meanwhile would be lost.
       const existing = activeSubscriptions.get(subKey);
       if (existing) {
         existing();
@@ -751,9 +753,6 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
         // Engine-pushed strip meter stream (replaces the 15 Hz
         // getPanelBusLevels poll). Subscribing acquires one refcount on the
         // engine-side producer; wire the window so hide/minimize pauses it.
-        const { wirePanelBusStreamWindow } = await import(
-          './services/panel-bus-level-stream'
-        );
         wirePanelBusStreamWindow(mainWindow);
         unsub = host.onPanelBusLevels((updates) => {
           try {
@@ -765,7 +764,6 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
       } else if (eventName === 'hostCapabilitiesChanged') {
         // S-522 (SDK 3.26.0): the capability snapshot after a change of the bound project (open, close, switch, a
         // core project opening or adopted).
-        const { onHostCapabilitiesChanged } = await import('./services/host-capabilities');
         unsub = onHostCapabilitiesChanged((caps) => {
           try {
             mainWindow.webContents.send(channel, caps);
