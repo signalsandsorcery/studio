@@ -155,8 +155,10 @@ describe('Web: a track names its instrument and its sound', () => {
     expect(await call('loadSynthPlugin', [id, 'web-synth'])).toBe(0);
     expect(await call('setSynthParameters', [id, {}])).toBeUndefined();
     expect(await call('setSynthParameters', [id, { Cutoff: 1 }, 0, { skipUnknown: true }])).toBeUndefined();
+    for (const own of ['web-synth', 'Surge XT']) expect(await call('setTrackInstrument', [id, own])).toBeUndefined();
     const refused: [string, unknown[], string][] = [
       ['loadSynthPlugin', [id, 'Diva'], 'Loading a plugin'],
+      ['setTrackInstrument', [id, 'Diva'], 'Loading a plugin'],
       ['removePlugin', [id, 0], 'Removing the built-in synth'],
       ['setSynthParameters', [id, { Cutoff: 1 }], 'Setting a synth parameter by name'],
     ];
@@ -165,7 +167,7 @@ describe('Web: a track names its instrument and its sound', () => {
         name: 'PluginError', code: 'NOT_IMPLEMENTED', message: expect.stringContaining(`${feature}: not available in Web Studio`),
       });
     }
-    for (const method of ['loadSynthPlugin', 'removePlugin', 'setSynthParameters']) {
+    for (const method of ['loadSynthPlugin', 'removePlugin', 'setSynthParameters', 'setTrackInstrument']) {
       await expect(call(method, [id, 0], BASS)).rejects.toMatchObject({ code: 'NOT_OWNED' });
     }
     expect(await api.undo.undo()).toMatchObject({ label: 'Add track' });

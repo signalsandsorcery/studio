@@ -240,8 +240,14 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ]],
   ['web-actions', 'a message of the app and one of a panel are shown with their words @web', ['toast.show']],
   ['web-actions', 'a restart of the audio engine stops the song, and Play brings the sound back @web', ['setup.restartAudioEngine']],
+  ['web-actions', 'sound the browser stopped comes back when the page starts it or connects again @web', [
+    'connection.reconnect', 'setup.startAudioEngine',
+  ]],
+  ['web-actions', 'the instrument picker offers the one synth Web has, and another one is refused with the sound kept @web', [
+    'pluginHost:loadSynthPlugin', 'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
+  ]],
   ['web-actions', 'master effects: a saved chain put back is heard at the output, and still after a reload @web', [
-    'masterMonitor.applyPersisted',
+    'masterMonitor.applyPersisted', 'masterMonitor.captureState',
   ]],
   ['crossfade-fader', 'crossfade fader: one drag moves both parts and is one Undo step, also after a reload @web', [
     'pluginHost:asOneUndoStep',
@@ -255,21 +261,15 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
 
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
-  'sound and mixing, and no test listens': [
-    'masterMonitor.captureState',
-  ],
   'the saved project, and no test opens it again': [
-    'pluginHost:loadSynthPlugin',
-    'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
     'projectBinding.saveSceneExtractionAudit',
   ],
   'a page, a message or a link, and no test looks': [
-    'connection.reconnect', 'diagnostics.setMode', 'gateway.geminiChatCompletion',
+    'gateway.geminiChatCompletion',
     'pluginHost:classifyPresetCategory',
     'pluginHost:setProgress',
     'pluginHost:setStatusMessage', 'pluginHost:startSamplePackDownload',
-    'pluginManager.refresh', 'reconcile.setAutoHeal',
-    'setup.startAudioEngine',
+    'pluginManager.refresh',
   ],
   'works inside the app: nothing to hear, save or see by itself': [
     'analytics.signupBrowserAbandoned', 'analytics.signupGateShown', 'analytics.wizardCompleted',
@@ -284,7 +284,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 33;
+const UNSEEN_COUNT = 25;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {

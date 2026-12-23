@@ -68,7 +68,6 @@ describe('Generator plugins browser-mode invoke safety audit', () => {
     expect(scan.handled).toBe(true);
     expect(scan.result).toEqual({ root: '/', version: '', flat: [], folders: [] });
 
-    expect(store.invoke(pluginIds[2], 'setTrackInstrument', ['t1', 'surge'], sceneId).handled).toBe(true);
     expect(store.invoke(pluginIds[0], 'setTrackInstrumentSampler', ['t1', {}], sceneId).handled).toBe(true);
   });
 

@@ -233,6 +233,8 @@ export interface InstrumentDescriptor {
   version?: string;
   /** Whether this plugin is currently installed/available */
   missing?: boolean;
+  /** What a track plays when no instrument is chosen for it. When no instrument says so, that is Surge XT. */
+  isDefault?: boolean;
 }
 
 /**

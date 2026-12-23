@@ -67,6 +67,9 @@ export interface SoundStep {
 /** The calls by which a panel gives a track a new sound, Shuffle among them. */
 const SOUND_WRITES = new Set(['shufflePreset', 'setTrackDrumKit', 'setTrackInstrumentSampler']);
 
+/** What the instrument picker sends for its first entry, the default. */
+const DEFAULT_INSTRUMENT_ID = 'Surge XT';
+
 interface TrackSoundHost {
   store: BrowserPluginStateStore;
   write<T>(apply: () => T): Promise<T>;
@@ -76,7 +79,7 @@ interface TrackSoundHost {
 
 const METHODS = new Set([
   'getTrackPlugins', 'getPluginState', 'getRawPluginState', 'setPluginState', 'setRawPluginState', 'getTrackSound',
-  'loadSynthPlugin', 'removePlugin', 'setSynthParameters',
+  'loadSynthPlugin', 'removePlugin', 'setSynthParameters', 'setTrackInstrument',
 ]);
 
 function unavailable(feature: string): never {
@@ -115,6 +118,12 @@ export class BrowserTrackSound {
         if (typeof args[1] !== 'string' || !args[1]) throw new PluginError('VALIDATION_ERROR', 'pluginName is required');
         // The synth every synth track has answers its index, as the same instrument does on Desktop.
         return args[1] === WEB_SYNTH_ID && soundFamily(track.pluginId) === 'synth' ? 0 : unavailable('Loading a plugin');
+      }
+      case 'setTrackInstrument': {
+        const track = this.ownedTrack(pluginId, args[0]);
+        // Panels name the instrument a track has anyway by Desktop's name for it.
+        const own = args[1] === WEB_SYNTH_ID || args[1] === DEFAULT_INSTRUMENT_ID;
+        return own && soundFamily(track.pluginId) === 'synth' ? undefined : unavailable('Loading a plugin');
       }
       case 'removePlugin':
         this.synthTrack(pluginId, args[0], args[1]);

@@ -1,3 +1,4 @@
+import { isUnsupportedOnWeb } from '../unsupportedOnWeb';
 import assert from 'node:assert/strict';
 import { test } from '@jest/globals';
 import { createBrowserShimFallbacks } from '../browserShimFallbacks';
@@ -80,12 +81,8 @@ test('all missing namespaces exist and resolve safely without throwing', async (
   assert.equal(typeof namespaces.document.onDirtyChanged(), 'function');
 
   // reconcile.*
-  assert.equal(await namespaces.reconcile.getAutoHeal(), false);
-  assert.deepEqual(await namespaces.reconcile.setAutoHeal(true), {
-    success: true,
-    enabled: true,
-  });
-  assert.equal(await namespaces.reconcile.getAutoHeal(), true);
+  assert.equal(isUnsupportedOnWeb(await namespaces.reconcile.setAutoHeal(true)), true);
+  assert.deepEqual(await namespaces.reconcile.getAutoHeal(), { enabled: false });
   assert.equal(typeof namespaces.reconcile.onAutoHealed(), 'function');
 
   // uiCommands.* & editMenu.*
@@ -96,11 +93,8 @@ test('all missing namespaces exist and resolve safely without throwing', async (
   assert.equal(typeof namespaces.editMenu.onCommand(), 'function');
 
   // diagnostics.*
-  assert.equal((await namespaces.diagnostics.getState()).mode, 'normal');
-  assert.deepEqual(await namespaces.diagnostics.setMode('verbose'), {
-    success: true,
-    mode: 'verbose',
-  });
+  assert.equal(isUnsupportedOnWeb(await namespaces.diagnostics.setMode('verbose')), true);
+  assert.equal((await namespaces.diagnostics.getState()).mode, 'off');
   assert.equal((await namespaces.diagnostics.saveBundle()).success, false);
 
   // system.getTransportState

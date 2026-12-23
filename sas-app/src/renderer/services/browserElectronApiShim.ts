@@ -3046,6 +3046,7 @@ function createBrowserElectronAPI() {
               manufacturer: 'Signals & Sorcery',
               type: 'synth',
               format: usesGrimoire() ? 'wasm' : 'web-audio',
+              isDefault: true,
               defaultPresetId: defaultPreset.id,
               presetCount: getWebSynthPresets().length,
             },

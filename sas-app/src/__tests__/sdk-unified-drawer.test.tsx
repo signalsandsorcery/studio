@@ -156,3 +156,25 @@ describe('Unified track drawer — tab switching (controlled)', () => {
     expect(screen.queryByTestId('sdk-track-drawer')).toBeNull();
   });
 });
+
+describe('Unified track drawer — the default instrument', () => {
+  const synth = { pluginId: 'web-synth', name: 'Web Poly Synth', manufacturer: 'S&S', type: 'internal' as const, category: 'synth' };
+  const pick = (instruments: SDKTrackRowProps['availableInstruments']) => {
+    const onInstrumentSelect = jest.fn();
+    render(<TrackRow {...baseProps({ drawerTab: 'pick', currentInstrumentPluginId: null, onInstrumentSelect, availableInstruments: instruments })} />);
+    return onInstrumentSelect;
+  };
+
+  it('is Surge XT when no instrument says that it is the default', () => {
+    pick([synth]);
+    expect(screen.getByTitle('Surge XT — Default instrument')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Web Poly Synth/ })).toBeTruthy();
+  });
+
+  it('has the name of the one that says so, stands there once, and is chosen as the default', () => {
+    const chosen = pick([{ ...synth, isDefault: true }]);
+    expect(screen.queryByText(/Surge XT/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Web Poly Synth/ }));
+    expect(chosen).toHaveBeenCalledWith('Surge XT');
+  });
+});

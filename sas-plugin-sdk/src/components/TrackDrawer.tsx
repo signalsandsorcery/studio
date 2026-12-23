@@ -259,10 +259,12 @@ export function TrackDrawer({
   /** Sentinel pluginId for the default Surge XT entry */
   const SURGE_XT_DEFAULT_ID = 'Surge XT';
 
+  const defaultName = instruments.find((i) => i.isDefault)?.name ?? 'Surge XT';
+
   // Filter instruments by search query, with selected instrument always first.
   // Computed unconditionally so the hook order is stable across tab switches.
   const filtered = useMemo((): InstrumentDescriptor[] => {
-    let all = instruments.filter((i: InstrumentDescriptor) => i.name !== 'Surge XT');
+    let all = instruments.filter((i: InstrumentDescriptor) => i.name !== 'Surge XT' && !i.isDefault);
     if (search.trim()) {
       const q = search.toLowerCase();
       all = all.filter(
@@ -601,7 +603,7 @@ export function TrackDrawer({
         <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
-          {/* Permanent "Surge XT (Default)" entry — always available */}
+          {/* Permanent entry of the default instrument — always available */}
           <button
             key="__surge-xt-default__"
             onClick={() => onSelect?.(SURGE_XT_DEFAULT_ID)}
@@ -610,10 +612,10 @@ export function TrackDrawer({
                 ? 'border-sas-accent bg-sas-accent/20 text-sas-accent'
                 : 'border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent'
             }`}
-            title="Surge XT — Default instrument"
+            title={`${defaultName} — Default instrument`}
           >
             <span className="text-xs font-medium truncate w-full">
-              {isDefaultSelected && '✓ '}Surge XT
+              {isDefaultSelected && '✓ '}{defaultName}
             </span>
             <span className="text-[9px] text-sas-muted/50 truncate w-full">Default</span>
           </button>

@@ -154,8 +154,6 @@ export function createArrangementFallback(transport?: {
 }
 
 export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
-  let autoHeal = false;
-  let diagMode: 'off' | 'normal' | 'verbose' = 'normal';
   const analyticsBuffer: Array<{ event: string; payload?: unknown; ts: string }> = [];
   const recordAnalytics = (event: string, payload?: unknown) => {
     analyticsBuffer.push({ event, payload, ts: new Date().toISOString() });
@@ -189,11 +187,8 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
       reconcile: {
         scan: async () => ({ success: true, ghostTracks: [], missingTracks: [] }),
         surface: unsupportedOnWeb('Surfacing reconcile results'),
-        getAutoHeal: async () => autoHeal,
-        setAutoHeal: async (enabled: boolean) => {
-          autoHeal = Boolean(enabled);
-          return { success: true, enabled: autoHeal };
-        },
+        getAutoHeal: async () => ({ enabled: false }),
+        setAutoHeal: unsupportedOnWeb('Repairing tracks by itself'),
         onAutoHealed: (): FallbackUnsub => noopUnsub,
       },
       uiCommands: {
@@ -206,11 +201,8 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
         native: async () => false,
       },
       diagnostics: {
-        getState: async () => ({ mode: diagMode, verboseUntil: null }),
-        setMode: async (mode: 'off' | 'normal' | 'verbose') => {
-          diagMode = mode;
-          return { success: true, mode: diagMode };
-        },
+        getState: async () => ({ mode: 'off', verboseUntil: null }),
+        setMode: unsupportedOnWeb('A log of the sound engine'),
         saveBundle: async () => ({
           success: false,
           unsupported: true,

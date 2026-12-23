@@ -31,7 +31,6 @@ describe('Browser-mode Add + Create flow for Bass, Ensemble, Arpeggiator, and Pa
       expect(track.id).toBeTruthy();
 
       expect(store.invoke(panel.pluginId, 'setTrackRole', [track.id, panel.role], sceneId).handled).toBe(true);
-      expect(store.invoke(panel.pluginId, 'setTrackInstrument', [track.id, 'surge-xt'], sceneId).handled).toBe(true);
       expect(
         store.invoke(panel.pluginId, 'setSceneData', [sceneId, `track:${track.dbId}:prompt`, 'warm groove'], sceneId)
           .handled,

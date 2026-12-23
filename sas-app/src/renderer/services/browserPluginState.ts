@@ -1096,8 +1096,6 @@ export class BrowserPluginStateStore {
         }
         return { handled: true, result: { success: true } };
       }
-      case 'setTrackInstrument':
-        return { handled: true, result: { success: true } };
       case 'save': {
         const key = typeof args[0] === 'string' ? args[0] : 'default';
         return { handled: true, result: this.save(pluginId, key, args[1], activeSceneId) };

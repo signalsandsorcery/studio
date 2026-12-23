@@ -1,18 +1,19 @@
 /** Calls of the page's own API that had no test of what they change: judged by the page, by the sound, and after a reload. */
 import type { Page } from '@playwright/test';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
-import { apiReady, project, rows, SYNTH } from '../flows/studio-page';
+import { apiReady, openPanel, project, rows, SYNTH } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 
 type Reply = { success: boolean; error?: string };
 type Lab = { electronAPI: {
   arrangement: { clipboardGet(): Promise<unknown> };
   binding: { newProject(o: { name: string }): Promise<Reply & { projectId: string }>; listProjects(): Promise<unknown>; openProject(id: string): Promise<Reply>; removeProject(id: string): Promise<Reply> };
+  connection: { reconnect(): Promise<unknown> };
   deck: { play(): Promise<Reply>; unmute(): Promise<Reply> };
-  masterMonitor: { applyPersisted(snapshot?: unknown): Promise<Reply>; getLevels(): Promise<{ peakLeft: number; peakRight: number }> };
+  masterMonitor: { captureState(): Promise<{ fx: unknown[] }>; applyPersisted(snapshot?: unknown): Promise<Reply>; getLevels(): Promise<{ peakLeft: number; peakRight: number }> };
   pluginHost: { invoke(plugin: string, method: string, args?: unknown[]): Promise<unknown> };
   pluginManager: { list(): Promise<{ id: string }[]>; reorder(ids: string[]): Promise<Reply> };
-  setup: { restartAudioEngine(): Promise<Reply> };
+  setup: { restartAudioEngine(): Promise<Reply>; startAudioEngine(): Promise<Reply> };
   shell: { openExternal(url: string): Promise<Reply> };
   store: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete(key: string): Promise<void>; clear(): Promise<void> };
   toast: { show(toast: { type: string; title: string; message: string }): Promise<Reply> };
@@ -157,6 +158,59 @@ test('a restart of the audio engine stops the song, and Play brings the sound ba
   expect(await loudest(page)).toBeGreaterThan(0.01);
 });
 
+test('sound the browser stopped comes back when the page starts it or connects again @web', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = window.AudioContext;
+    window.AudioContext = class extends Real {
+      constructor(...args: ConstructorParameters<typeof AudioContext>) {
+        super(...args);
+        Object.assign(window, { sasContext: this });
+      }
+    };
+  });
+  await openNewProject(page, 'Stopped');
+  await tone(page);
+  await play(page);
+  const running = () => page.evaluate(async () => {
+    const { sasContext } = window as unknown as { sasContext: AudioContext };
+    const from = sasContext.currentTime;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    return sasContext.currentTime > from;
+  });
+  for (const start of [(lab: Lab) => lab.electronAPI.setup.startAudioEngine(), (lab: Lab) => lab.electronAPI.connection.reconnect()]) {
+    await page.evaluate(() => (window as unknown as { sasContext: AudioContext }).sasContext.suspend());
+    expect(await running()).toBe(false);
+    await api<unknown>(page, start);
+    expect(await running()).toBe(true);
+    await play(page);
+    expect(await loudest(page)).toBeGreaterThan(0.01);
+  }
+});
+
+test('the instrument picker offers the one synth Web has, and another one is refused with the sound kept @web', async ({ page }) => {
+  const { plugin } = await openNewProject(page, 'Picker');
+  const id = await tone(page);
+  await openPanel(page, 'synths');
+  const row = page.locator(`[data-track-id="${id}"]`).first();
+  await row.getByTestId('sdk-plugin-button').click();
+  await row.getByTestId('sdk-drawer-tab-pick').click();
+  const own = row.getByRole('button', { name: /Web Poly Synth/ });
+  await expect(own).toHaveText(/✓ Web Poly SynthDefault/);
+  await expect(row).not.toContainText('Surge XT');
+  await own.click();
+  await expect(row.getByText('Open Plugin Editor')).toHaveCount(0);
+  await expect(page.getByTestId('browser-toast-item')).toHaveCount(0);
+
+  const sound = () => plugin('getTrackSound', [id]);
+  const was = await sound();
+  for (const [method, args] of [['setTrackInstrument', ['Diva']], ['loadSynthPlugin', ['Diva']], ['setSynthParameters', [{ Cutoff: 1 }]]] as const) {
+    await expect(plugin(method, [id, ...args]), method).rejects.toThrow('not available in Web Studio');
+    expect(await sound(), method).toEqual(was);
+  }
+  await play(page);
+  expect(await loudest(page)).toBeGreaterThan(0.01);
+});
+
 test('master effects: a saved chain put back is heard at the output, and still after a reload @web', async ({ page }) => {
   // The master meter listens before these effects, on Desktop too: it shows the mix. So this listens where the speakers do.
   await page.addInitScript(() => {
@@ -193,6 +247,12 @@ test('master effects: a saved chain put back is heard at the output, and still a
   const chain = { version: 1, fx: [{ id: 'web-eq-3band', pluginId: 'web-eq-3band', enabled: true,
     params: { lowGainDb: -24, midGainDb: -24, highGainDb: -24 } }] };
   expect(await api(page, (lab, snapshot) => lab.electronAPI.masterMonitor.applyPersisted(snapshot), chain)).toMatchObject({ success: true, restored: 1 });
+  expect(await output()).toBeLessThan(plain * 0.5);
+  // What the page takes down of the chain is the chain: without it the sound is loud again, with it quiet.
+  const held = await api(page, (lab) => lab.electronAPI.masterMonitor.captureState());
+  expect(await api(page, (lab, snapshot) => lab.electronAPI.masterMonitor.applyPersisted(snapshot), { version: 1, fx: [] })).toMatchObject({ success: true });
+  expect(await output()).toBeGreaterThan(plain * 0.7);
+  expect(await api(page, (lab, snapshot) => lab.electronAPI.masterMonitor.applyPersisted(snapshot), held)).toMatchObject({ success: true, restored: 1 });
   expect(await output()).toBeLessThan(plain * 0.5);
   await page.reload();
   await apiReady(page);
