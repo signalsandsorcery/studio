@@ -346,11 +346,12 @@ const stop: CoreTransportToolHandler = async (params) => {
   const leave = params.leaveArrangeMode === true;
   const r = await coreArrangementStop(params.returnToStart === true);
   if (!r.ok) return coreRefusal(action, r);
+  if (leave) (await import('../../services/core-arrangement-pane')).setArranging(null);
   const t = coreArrangementTarget();
   return {
     success: true,
     action,
-    message: leave ? 'Stopped. (The Rust core has no arrange mode to leave: the composition plays again on its next Play.)' : 'Stopped.',
+    message: leave ? 'Stopped. Back to composing.' : 'Stopped.',
     events: transportEvent(t.ok ? t.target.projectId : '', t.ok ? t.target.arrangementId : null, 'stop'),
     changes: { playing: false, leftArrangeMode: leave, positionSeconds: r.data.positionSeconds },
   };

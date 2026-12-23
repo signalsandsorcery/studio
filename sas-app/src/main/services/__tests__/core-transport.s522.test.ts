@@ -299,7 +299,7 @@ describe('the transport tools', () => {
     await H.arrangement_play({ fromSeconds: 2 });
     const r = await H.arrangement_stop({ returnToStart: true, leaveArrangeMode: true });
     expect(r).toMatchObject({ success: true, changes: { playing: false, leftArrangeMode: true, positionSeconds: 0 } });
-    expect(r.message).toMatch(/no arrange mode/);
+    expect(r.message).toBe('Stopped. Back to composing.');
     expect(fake.calls.find((c) => c.method === 'arrangement.stop')?.params).toEqual({ returnToStart: true });
   });
 
