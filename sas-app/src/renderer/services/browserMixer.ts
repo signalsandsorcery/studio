@@ -9,6 +9,7 @@ import { dbToLinear } from '../../shared/utils/db-linear';
 import type { TrackTurns } from './browserAltRotor';
 import { BrowserFxInsert, type TrackSound } from './browserFxInsert';
 import { panelFxLatency, type PanelFx } from './browserPanelFx';
+import type { BusClock, BusShape } from './browserBusShape';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus } from '../../shared/sasplay/panel-bus';
 
 export { BUS_MAX_DB, BUS_MIN_DB, NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus } from '../../shared/sasplay/panel-bus';
@@ -29,14 +30,19 @@ export function withBus(track: MixInput, bus: BrowserPanelBus | undefined): { mu
   return { muted: track.ownMuted || bus?.muted === true, solo: track.ownSolo || bus?.soloed === true };
 }
 
-/** A panel's bus: its effects, then its fader. */
-type Bus = { insert: BrowserFxInsert; fader: GainNode };
+/** A panel's bus: its effects, then its ducking and Motion once it has had any, then its fader. */
+type Bus = { insert: BrowserFxInsert; fader: GainNode; shaper?: AudioWorkletNode };
 
 type Meter = { source: AudioNode; split: ChannelSplitterNode; left: AnalyserNode; right: AnalyserNode };
 export type StereoDb = { leftDb: number; rightDb: number; clipped: boolean };
 export type Peak = { left: number; right: number };
 
 const toDb = (peak: number): number => (peak > 0 ? Math.max(METER_FLOOR_DB, 20 * Math.log10(peak)) : METER_FLOOR_DB);
+
+function closeShaper(shaper: AudioWorkletNode | undefined): void {
+  shaper?.port.postMessage({ close: true });
+  shaper?.disconnect();
+}
 
 export class BrowserMixer {
   private ctx: AudioContext | null = null;
@@ -52,6 +58,11 @@ export class BrowserMixer {
   private silent = new Set<string>();
   private turns = new Map<string, TrackTurns>();
   private meters = new Map<string, Meter>();
+  private shapes: ReadonlyMap<string, BusShape> = new Map();
+  private clock: BusClock | null = null;
+  /** How long the sound waits before it reaches the faders, in frames: every bus alike. */
+  private lag = 0;
+  private shaping: Promise<void> | null = null;
   private samples = new Float32Array(new ArrayBuffer(BUS_WINDOW * 4));
 
   /** A new audio context or master starts an empty graph. */
@@ -68,7 +79,8 @@ export class BrowserMixer {
   dispose(): void {
     for (const key of [...this.meters.keys()]) this.dropMeter(key);
     for (const { node, gate } of this.inputs.values()) { node.disconnect(); gate?.disconnect(); }
-    for (const { insert, fader } of this.buses.values()) { insert.close(); fader.disconnect(); }
+    for (const { insert, fader, shaper } of this.buses.values()) { insert.close(); closeShaper(shaper); fader.disconnect(); }
+    this.shaping = null;
     for (const { insert } of this.inserts.values()) insert.close();
     this.inserts.clear();
     this.inputs.clear();
@@ -80,6 +92,8 @@ export class BrowserMixer {
   busState(pluginId: string | undefined): BrowserPanelBus | undefined {
     return pluginId === undefined ? undefined : this.states.get(pluginId);
   }
+
+  busStates(): ReadonlyMap<string, BrowserPanelBus> { return this.states; }
 
   /** The active scene's buses. A panel that is not named has a neutral one. */
   setBuses(states: Record<string, unknown> | undefined): void {
@@ -131,6 +145,50 @@ export class BrowserMixer {
       insert.set(fx, (slowest.get(pluginId) ?? 0) - panelFxLatency(fx, rate));
     }
     for (const [id, bus] of this.buses) bus.insert.set(busFx(id), longest - upTo(id));
+    const lag = Math.round(longest * rate);
+    if (lag !== this.lag) {
+      this.lag = lag;
+      this.sendClock();
+    }
+  }
+
+  /** What each panel's ducking and Motion do now. A panel that is not named has neither. */
+  setShapes(shapes: ReadonlyMap<string, BusShape>): void {
+    this.shapes = shapes;
+    for (const [id, bus] of this.buses) this.shape(id, bus);
+  }
+
+  /** Where the loop is on the audio clock, or null while nothing plays. */
+  setClock(clock: BusClock | null): void {
+    this.clock = clock;
+    this.sendClock();
+  }
+
+  private sendClock(): void {
+    const clock = this.clock && { ...this.clock, lag: this.lag };
+    for (const { shaper } of this.buses.values()) shaper?.port.postMessage({ clock });
+  }
+
+  private shape(id: string, bus: Bus): void {
+    const shape = this.shapes.get(id);
+    if (bus.shaper) {
+      bus.shaper.port.postMessage({ shape: shape ?? { duck: null, motion: null, loopQn: 0 } });
+      return;
+    }
+    const { ctx } = this;
+    if (!shape || !ctx?.audioWorklet) return;
+    // The first panel to use either loads the code. Until then, and if it cannot load, the panel sounds without them.
+    this.shaping ??= ctx.audioWorklet.addModule('./bus-shape/worklet.js');
+    void this.shaping.then(() => {
+      if (this.ctx !== ctx || bus.shaper || this.buses.get(id) !== bus) return;
+      const shaper = new AudioWorkletNode(ctx, 'bus-shape', {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
+      });
+      bus.shaper = shaper;
+      shaper.port.postMessage({ shape: this.shapes.get(id) ?? shape, clock: this.clock && { ...this.clock, lag: this.lag } });
+      shaper.connect(bus.fader);
+      bus.insert.routeTo(shaper);
+    }, () => { this.shaping = null; });
   }
 
   private busGain(id: string): number {
@@ -149,6 +207,7 @@ export class BrowserMixer {
       bus.fader.connect(this.scene);
       this.buses.set(busId, bus);
       this.applyFx();
+      this.shape(busId, bus);
     }
     return bus.insert.input;
   }

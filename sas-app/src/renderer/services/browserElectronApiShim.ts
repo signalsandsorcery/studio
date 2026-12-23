@@ -85,6 +85,12 @@ import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { BUS_FX_CALLS, type FxChainPlace, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
 import { availableWebFx, MAX_PANEL_FX, panelFxEntries, toPanelFxChain, type PanelFx } from './browserPanelFx';
+import { sceneKicks } from './browserBusShape';
+import { clipLoopBeats } from './browserGrimoireControl';
+import { clipLength } from './browserLoopWindow';
+import { normalizeMidiNotes } from './browserAudioEngine';
+import { duckFrom, motionWith, NO_DUCK, NO_MOTION, type MotionSettings } from '../../shared/sasplay/panel-shape';
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
@@ -832,6 +838,7 @@ function succeeded(result: unknown): boolean {
 /** The panel bus calls Web answers. A panel's bus is its part of the scene: a level, a mute, a solo and a meter. */
 const BUS_CALLS: ReadonlySet<string> = new Set([
   'getPanelBusState', 'getPanelBusLevels', 'setPanelBusVolume', 'setPanelBusMute', 'setPanelBusSolo', 'disengagePanelBus',
+  'getPanelBusSidechain', 'setPanelBusSidechain', 'getPanelBusMotion', 'setPanelBusMotion',
   ...BUS_FX_CALLS.keys(),
 ]);
 /** The effect calls of one track that Web answers. */
@@ -840,6 +847,7 @@ const TRACK_FX: ReadonlySet<string> = new Set(['getTrackExternalFx', 'copyTrackF
 const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
   setPanelBusVolume: 'Change panel volume', setPanelBusMute: 'Mute panel', setPanelBusSolo: 'Solo panel',
+  setPanelBusSidechain: 'Change panel ducking', setPanelBusMotion: 'Change panel Motion',
 };
 
 /** A desktop-only tool, refused with the one Web refusal (./unsupportedOnWeb). */
@@ -1205,7 +1213,36 @@ function createBrowserElectronAPI() {
       if (typeof args[1] !== 'number' || !Number.isFinite(args[1])) return { success: false, error: 'invalid volume' };
       return change({ volumeDb: args[1] }, label, JSON.stringify([currentId(), sceneId, pluginId]));
     }
-    if (method === 'disengagePanelBus') return change({ ...NEUTRAL_BUS, fx: [] }, label);
+    if (method === 'getPanelBusSidechain') {
+      const { duck } = toPanelBus(scene?.panelBuses?.[pluginId]);
+      const barQn = tryParseTimeSignature(scene?.timeSignature)?.quarterNotesPerBar ?? 4;
+      const kicks = sceneKicks(plugins.listSceneTracks(sceneId).map((t) => {
+        const saved = plugins.get(t.pluginId, `track:${t.id}:midi`, sceneId);
+        const notes = normalizeMidiNotes(saved);
+        return { pluginId: t.pluginId, role: t.role, notes, loopQn: clipLength(notes, clipLoopBeats(saved, notes), barQn) };
+      }), pluginId, clampSceneBars(scene?.bars) * barQn);
+      return { engaged: duck !== undefined, ...(duck ?? NO_DUCK), kickTrackCount: kicks.kickTrackCount, kickOnsetCount: kicks.onsetsQn.length };
+    }
+    if (method === 'getPanelBusMotion') {
+      const { motion } = toPanelBus(scene?.panelBuses?.[pluginId]);
+      return { engaged: motion !== undefined, ...(motion ?? NO_MOTION) };
+    }
+    if (method === 'setPanelBusSidechain') {
+      const duck = duckFrom(args[1], args[2], args[3], args[4]);
+      if (typeof duck === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', duck);
+      return change({ duck }, label, JSON.stringify([currentId(), sceneId, pluginId, 'duck']));
+    }
+    if (method === 'setPanelBusMotion') {
+      const motionNow = (): MotionSettings =>
+        toPanelBus(loadBrowserProjectState(currentId()).scenes[sceneId]?.panelBuses?.[pluginId]).motion ?? NO_MOTION;
+      const refused = motionWith(motionNow(), args[1]);
+      if (typeof refused === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', refused);
+      return change(() => {
+        const motion = motionWith(motionNow(), args[1]);
+        return typeof motion === 'string' ? null : { motion };
+      }, label, JSON.stringify([currentId(), sceneId, pluginId, 'motion', Object.keys(args[1] as object).sort()]));
+    }
+    if (method === 'disengagePanelBus') return change({ ...NEUTRAL_BUS, fx: [], duck: undefined, motion: undefined }, label);
     if (method === 'setPanelBusMute' || method === 'setPanelBusSolo') {
       if (typeof args[1] !== 'boolean') return { success: false, error: 'invalid value' };
       return change(method === 'setPanelBusMute' ? { muted: args[1] } : { soloed: args[1] }, label);

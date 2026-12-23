@@ -59,7 +59,7 @@ export interface WebSongScene {
   timeSignature?: string;
   frozen?: boolean;
   levelDb?: number;
-  panelBuses?: Record<string, { volumeDb: number; muted: boolean; soloed: boolean; fx?: readonly unknown[] }>;
+  panelBuses?: Record<string, { volumeDb: number; muted: boolean; soloed: boolean; fx?: readonly unknown[]; duck?: { amount: number }; motion?: { amount: number } }>;
 }
 
 /** What the Web's reader of the file answers (parseSasplayZip), less the fields nothing here uses. */
@@ -73,7 +73,7 @@ export interface WebSong {
   arrangement?: ArrangementDoc;
 }
 
-export type WebSongLeftKind = 'sound' | 'effects' | 'audio' | 'frozen' | 'channel' | 'chords' | 'alternatives' | 'other';
+export type WebSongLeftKind = 'sound' | 'effects' | 'shape' | 'audio' | 'frozen' | 'channel' | 'chords' | 'alternatives' | 'other';
 
 export interface WebSongLeft {
   kind: WebSongLeftKind;
@@ -117,6 +117,7 @@ const TEXT_BYTES = 64;
 const LEFT_MESSAGE: Record<WebSongLeftKind, string> = {
   sound: 'The Web\'s built-in sounds are not in the desktop app. These tracks play its default instrument: choose a sound for each.',
   effects: 'The Web\'s built-in effects are not in the desktop app. These tracks and panels play without theirs: add effects again there.',
+  shape: 'Ducking and Motion do not come across yet. Set them again on these panels.',
   audio: 'The file holds no audio. These loop and audio tracks were left out: add them again from your own files.',
   frozen: 'These scenes were frozen on the Web. They open unfrozen and play live.',
   channel: 'The desktop app keeps no MIDI channels. The notes of these tracks are all there, without their channel.',
@@ -284,6 +285,7 @@ export function planWebSongImport(song: WebSong, newId: () => string = randomUUI
       const levelDb = levelOf(bus.volumeDb);
       if (!mine.some((track) => track.pluginId === pluginId)) continue;
       if (bus.fx?.length) leave('effects', `${name}: ${pluginId.split('/').pop()}`);
+      if (bus.duck?.amount || bus.motion?.amount) leave('shape', `${name}: ${pluginId.split('/').pop()}`);
       if (levelDb === 0 && !bus.muted && !bus.soloed) continue;
       const id = newId();
       busIds.set(pluginId, id);

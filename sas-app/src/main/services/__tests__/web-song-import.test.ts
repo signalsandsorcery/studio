@@ -147,6 +147,15 @@ describe('a Web song as a new desktop project', () => {
     expect(plan(read({ tracks: [] })).left).toEqual([]);
   });
 
+  it('names the panels that had ducking or Motion switched on', () => {
+    const bus = { volumeDb: 0, muted: false, soloed: false };
+    const duck = (amount: number) => ({ ...bus, duck: { amount, presetId: 'classic' as const, source: 'kicks' as const, length: 'preset' as const } });
+    const left = (panelBuses: Record<string, ReturnType<typeof duck>>) =>
+      plan(read({ scenes: [{ ...verse, panelBuses }], tracks: [track('Lead')] })).left.find((l) => l.kind === 'shape')?.names;
+    expect(left({ [SYNTH]: duck(0.6) })).toEqual(['Verse: synth-generator']);
+    expect(left({ [SYNTH]: duck(0) })).toBeUndefined();
+  });
+
   it('names the tracks and the panels that had effects', () => {
     const fx = [{ pluginId: 'web-reverb', enabled: true, params: { mix: 0.5, decaySec: 3 } }];
     const bus = { volumeDb: 0, muted: false, soloed: false, fx };

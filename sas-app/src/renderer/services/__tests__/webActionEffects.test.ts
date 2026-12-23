@@ -55,6 +55,12 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['panel-effects', 'panel effects: an EQ added and turned on the page is heard, switches off, undoes and is saved @web', [
     'pluginHost:setPanelBusFxEnabled', 'pluginHost:showPanelBusFxEditor',
   ]],
+  ['panel-ducking-motion', 'panel ducking: Duck turned up on the page dips the bass on every kick, follows an edited kick, undoes and is saved @web', [
+    'pluginHost:setPanelBusSidechain',
+  ]],
+  ['panel-ducking-motion', 'panel Motion: a two-beat gate is heard, changes only what it is given, undoes and is saved @web', [
+    'pluginHost:setPanelBusMotion',
+  ]],
   ['panel-effects', 'panel effects: a reverb sounds on after the notes, and removing it stops that @web', [
     'pluginHost:loadPanelBusFx', 'pluginHost:removePanelBusFx', 'pluginHost:rescanAvailableFx',
   ]],

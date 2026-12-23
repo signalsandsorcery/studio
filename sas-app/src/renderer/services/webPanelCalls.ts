@@ -8,9 +8,7 @@ import { UNSUPPORTED_ON_WEB, unsupportedOnWebResult, type UnsupportedOnWeb } fro
 
 /** The words a musician sees, and the calls behind them. */
 const NOT_BUILT: Record<string, string> = {
-  'Bus ducking': 'getPanelBusSidechain setPanelBusSidechain',
   'Renaming a preset': 'renamePluginPreset',
-  'Bus motion': 'getPanelBusMotion setPanelBusMotion',
   'The safety limiter': 'applyManagedFxPreset',
   'Volume automation': 'setTrackVolumeAutomation',
   'Sample tracks': 'timeStretchSample replaceTrackAudio',
