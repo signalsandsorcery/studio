@@ -292,3 +292,37 @@ test('a recording that ends after another tab changed the project is offered as 
   // More than a tenth of a second of sound.
   expect(given.bytes).toBeGreaterThan(9600);
 });
+
+test('a recording the browser has no room for ends, and what was not saved is offered as a file @web', async ({ webContext, webLabUrl }) => {
+  const page = await webContext.newPage();
+  await simulateMicrophone(page);
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  const told = await page.evaluate(async (plugin) => {
+    const { audioDevice, deck, pluginHost } = window.electronAPI;
+    const told: unknown[] = [];
+    pluginHost.subscribe(plugin, 'recordingEnded', (event) => void told.push(event));
+    await audioDevice.setInput('desk');
+    await deck.play();
+    await pluginHost.invoke(plugin, 'startTrackRecording', []);
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const full = () => { throw new DOMException('full', 'QuotaExceededError'); };
+    Object.assign(FileSystemFileHandle.prototype, { createWritable: full });
+    Object.assign(IDBObjectStore.prototype, { put: full, add: full });
+    // The cut makes the page save the first take.
+    await pluginHost.invoke(plugin, 'markRecordingChunkBoundary', []);
+    for (let i = 0; i < 50 && told.length === 0; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
+    return told;
+  }, RECORDER);
+  expect(told).toEqual([{ reason: 'noSpace', empty: true }]);
+  await expect(page.getByText('Recording stopped')).toBeVisible();
+  const notice = page.getByTestId('unsaved-recording-notice');
+  await expect(notice).toBeVisible();
+  const [file] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'Download the recording' }).click()]);
+  expect(file.suggestedFilename()).toBe('recording.wav');
+  const chunks: Buffer[] = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk as Buffer);
+  // At least half a second of 16-bit sound at 44.1 kHz or more.
+  expect(Buffer.concat(chunks).length).toBeGreaterThan(44_100);
+  await notice.getByRole('button', { name: 'Done' }).click();
+  await expect(notice).toHaveCount(0);
+});
