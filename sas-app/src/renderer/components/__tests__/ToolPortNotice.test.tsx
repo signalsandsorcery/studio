@@ -1,4 +1,4 @@
-/** Both places that tell the user where to point an assistant say so when that is another copy of the app. */
+/** The places that tell the user where to point an assistant say so when that is another copy of the app. */
 import { afterEach, describe, expect, it } from '@jest/globals';
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
@@ -23,6 +23,8 @@ jest.mock('../../contexts/ConnectionContext', () => ({
 
 import ConnectionStatus from '../ConnectionStatus';
 import Settings from '../Settings';
+import { CliIntegrationSection } from '../Settings/CliIntegrationSection';
+import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
 import type { ToolPortStatus } from '../../../shared/types/tool-port';
 
 const SAID = 'Another copy of Studio on this computer has the tool port (19100). Assistants set to it work in that one.';
@@ -49,6 +51,16 @@ describe.each([
     await act(async () => {
       render(<Provider store={store}><Settings isOpen onClose={() => undefined} initialSection="AI Agent Workflows" /></Provider>);
     });
+    expect(screen.queryAllByText(SAID)).toHaveLength(times);
+  });
+
+  it('the CLI section, where it names the port (not on macOS)', async () => {
+    api(status);
+    let shown: HTMLElement | undefined;
+    await act(async () => {
+      shown = render(<CliIntegrationSection />).container;
+    });
+    expect(shown?.textContent).toContain(`drive ${APP_DISPLAY_NAME} via the local HTTP API`);
     expect(screen.queryAllByText(SAID)).toHaveLength(times);
   });
 
