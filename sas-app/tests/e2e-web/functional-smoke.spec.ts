@@ -85,7 +85,8 @@ test.describe('Web Studio functional smoke @smoke @mobile', () => {
     const settingsBtn = page.getByRole('button', { name: /settings/i }).first();
     await expect(settingsBtn).toBeVisible();
     await settingsBtn.click();
-    await expect(page.getByText('General Settings')).toBeVisible();
+    await expect(page.getByText('Manage Plugins')).toBeVisible();
+    await expect(page.getByText('General Settings')).toHaveCount(0);
     await expect(page.getByText('Developer Tools — sas CLI')).toHaveCount(0);
     await expect(page.getByText('Diagnostics', { exact: true })).toHaveCount(0);
     await expect(page.getByText('Audio In / Out')).toBeVisible();

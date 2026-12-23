@@ -13,7 +13,6 @@ import { DiagnosticsSection } from './Settings/DiagnosticsSection';
 import FileLocationsSection from './FileLocationsSection';
 import { PreviewLimitationsSection } from './PreviewLimitationsSection';
 import { PREVIEW_SETTINGS_SECTION } from '../../shared/preview/preview-limitations';
-import { featureFlags } from '../utils/feature-flags';
 import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
@@ -24,31 +23,16 @@ interface SettingsProps {
   initialSection?: string;
 }
 
-interface AppSettings {
-  enableConversationTracking: boolean;
-  loggingEnabled: boolean;
-}
-
-// #591: the "Legacy Preset Directory" field is gone (nothing read it); a value stored by an earlier version stays in
-// the stored object, untouched and ignored.
-const DEFAULT_SETTINGS: AppSettings = {
-  enableConversationTracking: true,  // Default to enabled
-  loggingEnabled: true  // Default to enabled
-};
-
-/** S-560: how long the quiet "Saved" cue stays after a change is stored. */
+/** How long the quiet "Saved" cue stays after a change is stored. */
 const SAVED_CUE_MS = 2000;
 
 /**
- * Settings (S-560, Steve: "settings seem to save automatically, there for the save settings button seems useless"):
- * every setting is stored the moment it changes, so there is no Save button. The sections below save through their
- * own IPC on change; the General Settings fields here are stored the same way by {@link persistAppSettings}, and a
- * quiet "Saved" cue in the footer says so.
+ * Every setting is stored the moment it changes, so there is no Save button. The sections below save through their
+ * own IPC on change; the log switch here says so with a quiet "Saved" cue in the footer.
  */
 const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) => {
   const isBrowserMode = typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI);
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const settingsRef = useRef<AppSettings>(DEFAULT_SETTINGS);
+  const [loggingEnabled, setLoggingEnabled] = useState(true);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -68,32 +52,10 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
     }
   };
 
-  const applySettings = (next: AppSettings): void => {
-    settingsRef.current = next;
-    setSettings(next);
-  };
-
   const loadSettings = useCallback(async () => {
-    // Get logging enabled state
-    const loggingEnabled = await window.electronAPI.logging.isEnabled();
-
-    // Get log path
-    const currentLogPath = await window.electronAPI.logging.getPath();
-    setLogPath(currentLogPath);
-
-    const stored = await window.electronAPI.store.get('appSettings');
-    if (stored) {
-      applySettings({ ...DEFAULT_SETTINGS, ...stored, loggingEnabled }); // whether the log runs, however it was switched
-
-      // Sync feature flag with settings
-      featureFlags.setFlags({
-        layeredArchitecture: true,  // Always use layered architecture
-        conversationTracking: stored.enableConversationTracking !== false
-      });
-    } else {
-      applySettings({ ...DEFAULT_SETTINGS, loggingEnabled });
-    }
-  }, []); // No dependencies needed
+    setLoggingEnabled(await window.electronAPI.logging.isEnabled());
+    setLogPath(await window.electronAPI.logging.getPath());
+  }, []);
 
   useEffect(() => {
     loadSettings();
@@ -110,33 +72,16 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
     cueTimer.current = cue.kind === 'saved' ? setTimeout(() => setSaveCue(null), SAVED_CUE_MS) : null;
   };
 
-  /** S-560: store a General Settings change at once (what the removed Save button did, for that one field). */
-  const persistAppSettings = async (next: AppSettings, changed: keyof AppSettings): Promise<void> => {
+  /** The log file starts or stops at once; the app keeps the choice for the next launch. */
+  const switchLogging = async (on: boolean): Promise<void> => {
+    setLoggingEnabled(on);
     try {
-      await window.electronAPI.store.set('appSettings', next);
-      if (changed === 'enableConversationTracking') {
-        featureFlags.setFlags({
-          layeredArchitecture: true,  // Always use layered architecture
-          conversationTracking: next.enableConversationTracking
-        });
-      }
-      if (changed === 'loggingEnabled') {
-        if (next.loggingEnabled) {
-          await window.electronAPI.logging.enable();
-        } else {
-          await window.electronAPI.logging.disable();
-        }
-      }
+      if (on) await window.electronAPI.logging.enable();
+      else await window.electronAPI.logging.disable();
       showCue({ kind: 'saved' });
     } catch (error) {
       showCue({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
     }
-  };
-
-  const handleChange = <K extends keyof AppSettings>(key: K, value: AppSettings[K]): void => {
-    const next = { ...settingsRef.current, [key]: value };
-    applySettings(next);
-    void persistAppSettings(next, key);
   };
 
   const handleClose = (): void => {
@@ -304,31 +249,10 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
             </CollapsibleSection>
           )}
 
-          {/* General Settings */}
-          <CollapsibleSection title="General Settings" defaultOpen={false}>
-            {/* Conversation Tracking */}
-            <div>
-              <label className="flex items-center justify-between">
-                <div>
-                  <span className="text-sm font-medium text-gray-100">
-                    Enable Conversation Tracking
-                  </span>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Log conversations for analysis and debugging (includes the agent tool calls)
-                  </p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={settings.enableConversationTracking}
-                  onChange={(e) => handleChange('enableConversationTracking', e.target.checked)}
-                  className="h-4 w-4 text-primary focus:ring-primary border-gray-700 rounded"
-                />
-              </label>
-            </div>
-
-            {/* Application Logging (desktop file logs only) */}
-            {!isBrowserMode && (
-              <div className="border-t border-gray-700 pt-4">
+          {/* The app's log file: a browser has none. */}
+          {!isBrowserMode && (
+            <CollapsibleSection title="General Settings" defaultOpen={false}>
+              <div>
                 <label className="flex items-center justify-between">
                   <div>
                     <span className="text-sm font-medium text-gray-100">
@@ -340,13 +264,13 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                   </div>
                   <input
                     type="checkbox"
-                    checked={settings.loggingEnabled}
-                    onChange={(e) => handleChange('loggingEnabled', e.target.checked)}
+                    checked={loggingEnabled}
+                    onChange={(e) => void switchLogging(e.target.checked)}
                     className="h-4 w-4 text-primary focus:ring-primary border-gray-700 rounded"
                   />
                 </label>
 
-                {settings.loggingEnabled && logPath && (
+                {loggingEnabled && logPath && (
                   <div className="mt-3 p-3 bg-dark-bg border border-gray-700 rounded">
                     <div className="flex items-start justify-between">
                       <div className="flex-1 min-w-0">
@@ -364,8 +288,8 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                   </div>
                 )}
               </div>
-            )}
-          </CollapsibleSection>
+            </CollapsibleSection>
+          )}
 
           {/* Plugin Manager Section */}
           <CollapsibleSection title="Manage Plugins" defaultOpen={false} forceOpen={initialSection === 'Manage Plugins'}>

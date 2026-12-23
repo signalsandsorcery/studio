@@ -45,9 +45,9 @@ describe('Browser mode Electron-only chrome cleanup', () => {
     render(<Settings isOpen onClose={jest.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByText('General Settings')).toBeTruthy();
+      expect(screen.getByText('Manage Plugins')).toBeTruthy();
     });
-    expect(screen.getByText('Manage Plugins')).toBeTruthy();
+    expect(screen.queryByText('General Settings')).toBeNull(); // the log file alone, and a browser has none
 
     // The musician's own packs, kept in the browser.
     expect(screen.getByText('Sample Library')).toBeTruthy();
@@ -81,6 +81,27 @@ describe('Browser mode Electron-only chrome cleanup', () => {
     expect(screen.getByText('AI Agent Workflows')).toBeTruthy();
     expect(screen.getByText('File Locations')).toBeTruthy();
     expect(screen.getByText('Sample Library')).toBeTruthy();
+  });
+
+  it('the log switch shows whether the log runs, whatever an older profile has stored, and switches it', async () => {
+    let on = false;
+    const set = jest.fn(async () => {});
+    (window as unknown as { electronAPI: unknown }).electronAPI = {
+      isElectron: true,
+      store: { get: async () => ({ loggingEnabled: true, enableConversationTracking: false }), set },
+      logging: { isEnabled: async () => on, getPath: async () => '/tmp/app.log', enable: async () => { on = true; }, disable: async () => { on = false; } },
+    };
+    render(<Settings isOpen onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByText('General Settings'));
+    const box = screen.getByRole('checkbox', { name: /Enable Application Logs/ }) as HTMLInputElement;
+    await waitFor(() => expect(box.checked).toBe(false));
+    expect(screen.queryByText(/Conversation/)).toBeNull();
+    fireEvent.click(box);
+    await waitFor(() => expect(on).toBe(true));
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    await waitFor(() => expect(on).toBe(false));
+    expect(set).not.toHaveBeenCalled();
   });
 
   it('gates Export to Ableton behind !isBrowserMode in WorkstationPage.tsx', () => {
