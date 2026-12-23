@@ -30,6 +30,7 @@ import { useFreezeOperationState } from '../../hooks/useFreezeOperationState';
 import { describeFreezeOperation } from '../../../shared/types/freeze-operation.types';
 import { useLanePeaks } from './useLanePeaks';
 import { composeReveal, type ComposeRevealTarget } from '../../services/compose-reveal';
+import { isTextField } from '../../services/edit-command-router';
 import { useCommandTarget } from '../../commands/registry';
 import { useSceneLevels } from '../scene-level/useSceneLevels';
 import { withSceneLevelBadges } from '../scene-level/scene-level-badges';
@@ -200,7 +201,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent): void => {
       const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA') return;
+      if (isTextField(target)) return; // its own undo
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         void (e.shiftKey ? editor.redo() : editor.undo());
