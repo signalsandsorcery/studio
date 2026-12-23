@@ -27,6 +27,7 @@ import { arrangementClipboard, isArrangementClipboard } from '../services/arrang
 import { userIntentHandler, userProvenance } from '../services/user-intent';
 import type { Provenance } from '../../shared/types/domain-events';
 import type { SceneLevelAnnounce } from '../services/scene-level-service';
+import { setArrangementLevelStream } from '../services/arrangement-level-stream';
 import { getCurrentCoreProject } from '../services/core-project-state';
 
 /** S-522: the core-project fork of the transport doors (core-arrangement-ipc.ts), loaded only on a core project. */
@@ -274,7 +275,7 @@ export function registerArrangementHandlers(): void {
   }));
   ipcMain.handle('arrangement:setLevelStreaming', async (_e, enabled: unknown) => {
     const core = coreIpc();
-    return core ? (await core).coreIpcLevelStreaming(enabled === true) : noLegacyArrangement<true>();
+    return core ? setArrangementLevelStream(enabled === true, (await core).coreIpcLevelStreaming) : noLegacyArrangement<true>();
   });
   // S-217: the playhead's resync read (the renderer asks ~every 0.75 s while playing; one at a time).
   ipcMain.handle('arrangement:getPosition', async () => {

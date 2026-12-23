@@ -282,6 +282,34 @@ describe('the card meters\' stream', () => {
     expect(sent).toEqual([['scene:levels', { levels: { chorus: { leftDb: -9, rightDb: -10, clipped: false } } }]]);
   });
 
+  it('a failed switch-on is tried again after a second while a meter wants it', async () => {
+    jest.useFakeTimers();
+    try {
+      let asked = 0;
+      const stream = new SceneLevelStream({
+        engine: async () => {
+          asked++;
+          if (asked === 1) throw new Error('timed out');
+          return fake;
+        },
+        translate,
+      });
+      const release = stream.acquire();
+      await stream.settle();
+      expect(fake.streaming).toBe(false);
+      await jest.advanceTimersByTimeAsync(1_000);
+      await stream.settle();
+      expect(fake.streaming).toBe(true);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(asked).toBe(2);
+      release();
+      await stream.settle();
+      expect(fake.streaming).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('frames: engine ids → DB ids, deck clones / unknown ids dropped, nothing pushed for an empty frame', () => {
     const stream = new SceneLevelStream({ engine: async () => fake, translate });
     expect(
