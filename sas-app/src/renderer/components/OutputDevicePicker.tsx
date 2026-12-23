@@ -42,6 +42,14 @@ export function OutputDevicePicker(): JSX.Element | null {
     void reload();
   }, [reload, config.followSystemDefault]);
 
+  // Settings may stay open while a device is unplugged or comes back.
+  useEffect(() => {
+    const engine = window.electronAPI.engine;
+    const again = (): void => void reload();
+    const stops = [engine?.onAudioDevicesChanged?.(again), engine?.onSystemDefaultDeviceChanged?.(again)];
+    return () => stops.forEach((stop) => stop?.());
+  }, [reload]);
+
   const onChange = useCallback(
     async (id: string): Promise<void> => {
       setBusy(true);

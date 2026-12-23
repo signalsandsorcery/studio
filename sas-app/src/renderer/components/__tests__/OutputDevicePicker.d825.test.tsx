@@ -4,7 +4,7 @@
  * engine with no device list.
  */
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { parseOutputDeviceListing } from '../../../shared/types/audio-routing.types';
 
 const mockPick = jest.fn<Promise<{ success: boolean; error?: string }>, [string]>(async () => ({ success: true }));
@@ -100,6 +100,26 @@ describe('OutputDevicePicker (D-825)', () => {
     });
     expect(screen.getByTestId('audio-routing-output-device-error').textContent).toBe('No output device "gone"');
     expect(screen.getByTestId('audio-routing-output-device-again')).toBeTruthy();
+  });
+
+  it.each(['onAudioDevicesChanged', 'onSystemDefaultDeviceChanged'])('lists a device that came back while Settings is open (%s)', async (event) => {
+    let tell = (): void => undefined;
+    const stop = jest.fn();
+    (window as unknown as { electronAPI: Record<string, unknown> }).electronAPI.engine = {
+      [event]: (cb: () => void) => {
+        tell = cb;
+        return stop;
+      },
+    };
+    mockExecute.mockResolvedValue({ success: true, changes: { devices: [SPEAKERS], current: null, saved: null, savedMissing: false } });
+    await renderPicker();
+    expect(screen.queryByText('USB Audio')).toBeNull();
+    mockExecute.mockResolvedValue(listing());
+    await act(async () => tell());
+    expect(screen.getByText('USB Audio')).toBeTruthy();
+    expect(screen.queryByTestId('audio-routing-output-device-silent')).toBeNull();
+    cleanup();
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it('renders nothing on an engine with no device list', async () => {
