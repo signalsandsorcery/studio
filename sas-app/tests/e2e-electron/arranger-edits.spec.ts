@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { project, standsStill } from '../flows/studio-page';
-import { arrangement, arrangeSong, playedBars } from './arranged';
+import { arrangement, arrangeSong, expectBars } from './arranged';
 import { isolated } from './isolated-profile';
 import { tool } from './tones';
 
@@ -43,19 +43,19 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
     const pane = page.getByTestId('arrangement-pane');
     await expect(sections(page)).toHaveCount(2);
     await standsStill(sections(page).last());
-    expect(await playedBars(page, song, { bars: 4 }), 'as arranged').toBe('1A 2A 3B 4B');
+    await expectBars(page, song, 'as arranged', '1A 2A 3B 4B', { bars: 4 });
 
     await edited(page, 'the move', async () => {
       const [a, b] = [await box(sections(page).first()), await box(sections(page).last())];
       await drag(page, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, { x: a.x + 4, y: a.y + a.height / 2 });
     });
-    expect(await playedBars(page, song, { bars: 4 }), 'B moved before A').toBe('1B 2B 3A 4A');
+    await expectBars(page, song, 'B moved before A', '1B 2B 3A 4A', { bars: 4 });
 
     await edited(page, 'the resize', async () => {
       const b = await box(sections(page).first());
       await drag(page, { x: b.x + b.width - 3, y: b.y + b.height / 2 }, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
     });
-    expect(await playedBars(page, song, { bars: 3 }), 'B is one bar').toBe('1B 2A 3A');
+    await expectBars(page, song, 'B is one bar', '1B 2A 3A', { bars: 3 });
 
     // Split A's clip at its second bar and delete the half after the split.
     const row = await box(pane.locator(`[data-sas-part="track"][data-track-id="${song.tracks.A}"]`));
@@ -67,12 +67,12 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
       await page.mouse.click(a.x + a.width / 2, ruler.y + ruler.height / 2); // the playhead, where it splits
       await page.keyboard.press('Meta+e');
     });
-    expect(await playedBars(page, song, { bars: 3 }), 'a split alone changes no sound').toBe('1B 2A 3A');
+    await expectBars(page, song, 'a split alone changes no sound', '1B 2A 3A', { bars: 3 });
     await edited(page, 'deleting the second half', async () => {
       await page.mouse.click(a.x + a.width * 0.75, y);
       await page.keyboard.press('Backspace');
     });
-    expect(await playedBars(page, song, { bars: 3 }), 'the bar after the split is silent').toBe('1B 2A 3-');
+    await expectBars(page, song, 'the bar after the split is silent', '1B 2A 3-', { bars: 3 });
 
     await edited(page, 'the duplicate', async () => {
       const b = await box(sections(page).first());
@@ -80,7 +80,7 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
       await page.keyboard.press('Meta+d');
     });
     await expect(sections(page)).toHaveCount(3);
-    expect(await playedBars(page, song, { bars: 4 }), 'B twice').toBe('1B 2B 3A 4-');
+    await expectBars(page, song, 'B twice', '1B 2B 3A 4-', { bars: 4 });
 
     await edited(page, 'deleting the first section', async () => {
       const b = await box(sections(page).first());
@@ -88,7 +88,7 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
       await page.keyboard.press('Backspace');
     });
     await expect(sections(page)).toHaveCount(2);
-    expect(await playedBars(page, song, { bars: 3 }), 'one B again').toBe('1B 2A 3-');
+    await expectBars(page, song, 'one B again', '1B 2A 3-', { bars: 3 });
 
     // Close the project and open it again.
     const kept = await arrangement(page);
@@ -98,10 +98,20 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
     await expect.poll(async () => (await project(page).catch(() => null) as { path?: string } | null)?.path).toBe(path);
     expect(await arrangement(page), 'the project kept every edit').toEqual(kept);
     if ((await page.getByTestId('arrangement-mode').textContent()) !== 'Arranging') await page.getByTestId('arrangement-mode').click();
-    expect(await playedBars(page, song, { bars: 3 }), 'and sounds the same').toBe('1B 2A 3-');
+    await expectBars(page, song, 'and sounds the same', '1B 2A 3-', { bars: 3 });
 
     await sections(page).first().locator('[data-sas-part="loop-instance"]').click();
-    const looped = await playedBars(page, song, { bars: 3, seconds: 5 });
-    expect(looped, 'only the looped section plays').toBe('1B');
+    await expectBars(page, song, 'only the looped section plays', '1B', { bars: 3, seconds: 5 });
+
+    await sections(page).first().locator('[data-sas-part="loop-instance"]').click();
+    const play = page.getByTestId('arrangement-play');
+    const seek = (seconds: number) => page.evaluate(at => (window as unknown as { electronAPI: { arrangement: { seek(seconds: number): Promise<unknown> } } }).electronAPI.arrangement.seek(at), seconds);
+    await seek(2.5);
+    await play.click();
+    await expect(play).toHaveText('Stop');
+    await expect(play, 'the song ends').toHaveText('Play', { timeout: 5000 });
+    await play.click();
+    await expect(play, 'and Play starts it again').toHaveText('Stop', { timeout: 5000 });
+    await play.click();
   });
 });

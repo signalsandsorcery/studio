@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures/electron-fixture';
-import { arrangement, arrangeSong, listenToBars, playedBars } from './arranged';
+import { arrangement, arrangeSong, listenToBars, expectBars } from './arranged';
 import { isolated } from './isolated-profile';
 import { master, tool } from './tones';
 
@@ -15,8 +15,8 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
   test('the section and clip tools put each track where it is heard', async ({ page }, info) => {
     const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
     const run = (name: string, params: Record<string, unknown> = {}) => tool(page, name, params);
-    const hears = async (what: string, bars: string) =>
-      expect(await playedBars(page, song, { bars: bars.split(' ').length }), what).toBe(bars);
+    const hears = (what: string, bars: string) =>
+      expectBars(page, song, what, bars, { bars: bars.split(' ').length });
     await hears('arrangement_start', '1A 2A 3B 4B');
 
     await run('arrangement_insert_instance', { scene: 'A' });
@@ -53,7 +53,7 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
     const run = (name: string, params: Record<string, unknown> = {}) => tool(page, name, params);
     const levels = async () => (await listenToBars(page, song, { bars: 4 })).map(({ level }) => level);
-    const hears = async (what: string, bars: string) => expect(await playedBars(page, song, { bars: 4 }), what).toBe(bars);
+    const hears = (what: string, bars: string) => expectBars(page, song, what, bars, { bars: 4 });
     const plain = await levels();
 
     await run('arrangement_set_layer', { index: 1, track: 'B', toBar: 1 });
@@ -90,10 +90,10 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     expect(fade[2]! - fade[3]!, 'the fade out').toBeGreaterThan(2);
 
     await run('arrangement_loop_instance', { index: 0 });
-    expect(await playedBars(page, song, { bars: 4, seconds: 5 }), 'the looped section').toBe('1A 2A 1A 2A 1A');
+    await expectBars(page, song, 'the looped section', '1A 2A 1A 2A 1A', { bars: 4, seconds: 5 });
     await run('arrangement_loop_instance', { clear: true });
     await run('arrangement_set_loop', { startBeat: 8, endBeat: 12 });
-    expect(await playedBars(page, song, { bars: 4, seconds: 4 }), 'the looped bar').toMatch(/3B$/);
+    await expectBars(page, song, 'the looped bar', /3B$/, { bars: 4, seconds: 4 });
     await run('arrangement_set_loop', { whole: true });
 
     // The transport: Play from where Seek put it, and Stop.
