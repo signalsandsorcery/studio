@@ -192,4 +192,81 @@ describe('the pass that a crash cuts off', () => {
     await next.lost.recover();
     expect(next.told).toEqual([1]);
   });
+
+  /** A crash after one finished take and three more seconds. `open`: the page opened again, once more each time. */
+  async function crashed(over: Partial<LostTakesHost['pieces'] & object>) {
+    const { lost } = page({ pieces });
+    lost.begin();
+    play(lost, 0, RATE * 6);
+    lost.keep('rec', take(0, 0, RATE * 3));
+    await settle();
+    held.clear();
+    const left: string[] = [];
+    const open = async () => {
+      const next = page({ pieces: { ...pieces, ...over }, tellLeft: (why) => left.push(why) });
+      await next.lost.recover();
+      await next.lost.recover();
+      return next.calls.filter(([method]) => method === 'writeAudioClip').map(([, , file]) => file);
+    };
+    return { open, left };
+  }
+  const quietly = () => jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+  it('without room for it the finished takes are back at once, and the pass when there is room', async () => {
+    const warned = quietly();
+    let full = true;
+    const { open, left } = await crashed({ save: async (wav) => { if (full) throw new DOMException('full', 'QuotaExceededError'); return pieces.save(wav); } });
+    expect(await open()).toEqual(['opfs://0']);
+    expect(await open()).toEqual([]);
+    expect([left, notes().length, files.size > 0]).toEqual([['room'], 1, true]);
+    full = false;
+    expect(await open()).toEqual(['opfs://pass1']);
+    expect([left, notes(), files.size]).toEqual([['room'], [], 0]);
+    warned.mockRestore();
+  });
+
+  it('a piece that cannot be read is tried once more, then what comes before it is all there is', async () => {
+    const warned = quietly();
+    let bad = true;
+    const last = () => [...files.keys()].sort((a, b) => Number(a.split('.').at(-1)) - Number(b.split('.').at(-1))).at(-1);
+    const read: ByteStore['read'] = async (name, storage) => { if (bad && name === last()) throw new DOMException('gone', 'NotReadableError'); return store.read(name, storage); };
+    const once = await crashed({ store: { ...store, read } });
+    expect(await once.open()).toEqual(['opfs://0']);
+    bad = false;
+    expect(await once.open()).toEqual(['opfs://pass1']);
+    const whole = saved[0].length;
+
+    bad = true;
+    const forGood = await crashed({ store: { ...store, read } });
+    expect(await forGood.open()).toEqual(['opfs://0']);
+    expect(await forGood.open()).toEqual(['opfs://pass2']);
+    expect(saved[1].length).toBeLessThan(whole);
+    expect([once.left, forGood.left, notes(), files.size]).toEqual([['damaged'], ['damaged'], [], 0]);
+    warned.mockRestore();
+  });
+
+  it('storage that cannot be listed is no reason to forget the pass', async () => {
+    const warned = quietly();
+    let down = true;
+    const { open, left } = await crashed({ store: { ...store, written: async () => { if (down) throw Error('down'); return store.written!(); } } });
+    expect(await open()).toEqual(['opfs://0']);
+    down = false;
+    expect(await open()).toEqual(['opfs://pass1']);
+    expect(left).toEqual(['other']);
+    warned.mockRestore();
+  });
+
+  it('a recording that cannot be placed does not keep another from coming back', async () => {
+    const warned = quietly();
+    const { lost } = page();
+    lost.begin();
+    lost.keep('bad', take(0, 0, RATE * 8));
+    lost.begin();
+    lost.keep('rec', take(1, 0, RATE * 8));
+    held.clear();
+    const next = page({ invoke: async (plugin) => (plugin === 'bad' ? { __sasPluginError: { code: 'X', message: 'no' } } : { id: 't' }) });
+    await next.lost.recover();
+    expect([next.told, notes().length]).toEqual([[1], 1]);
+    warned.mockRestore();
+  });
 });

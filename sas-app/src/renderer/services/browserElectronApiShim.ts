@@ -1683,6 +1683,11 @@ function createBrowserElectronAPI() {
       changes.toolExecuted('recording:recovered', undefined);
       warnMusician('Recorded takes are back', `${count === 1 ? 'A take that was' : `${count} takes that were`} on no track yet ${count === 1 ? 'is' : 'are'} in the Recorder panel, muted.`);
     },
+    tellLeft: (why) => warnMusician('Part of a recording is not back yet', {
+      room: 'This browser has no room for the take that was being recorded. It is kept: make room, then open this page again.',
+      damaged: 'Some of the take that was being recorded cannot be read. Open this page again to try once more. What still cannot be read then is given up.',
+      other: 'The take that was being recorded could not be saved. It is kept, and tried again when you open this page again.',
+    }[why]),
   });
   recorder.onBegan((recording) => lostTakes.begin(recording));
   recorder.onTakeFinished((...take) => lostTakes.keep(...take));

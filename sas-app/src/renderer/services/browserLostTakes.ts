@@ -11,9 +11,12 @@ import type { RecordingChunkFinalizedEvent } from '../../shared/types/plugin-sdk
 import { PLUGIN_ERROR_IPC_KEY } from '../../shared/plugin-error-ipc';
 import { barsToSeconds } from '../../shared/utils/time-signature';
 import type { ByteStore } from './browserByteStore';
-import { BrowserRunningPass, readPass, removePieces } from './browserRunningPass';
+import { BrowserRunningPass, readPass, removePieces, UnreadablePiece } from './browserRunningPass';
 
 const PREFIX = 'sas-recording:';
+
+/** Why the running pass is not back: no room for it, a piece that cannot be read, or something else. */
+export type WhyLeft = 'room' | 'damaged' | 'other';
 
 interface Note {
   projectId: string;
@@ -21,7 +24,13 @@ interface Note {
   pluginId: string;
   takes: { filePath: string; offset: number }[];
   /** The pass no take holds yet: the frame of the recording it begins on, and where in the scene that is. */
-  running?: { from: number; offset: number };
+  running?: {
+    from: number; offset: number;
+    /** A piece could not be read when the page was opened before. */
+    damaged?: boolean;
+    /** What the musician was already told about it. */
+    told?: WhyLeft;
+  };
 }
 /** The open project, its scene now, and what places a take there. `latency` is how late the microphone hears the loop, in frames. */
 export type RecordingPlace = { projectId: string; sceneId: string | null; bars: number; bpm: number; timeSignature: string; latency: number };
@@ -31,6 +40,8 @@ export interface LostTakesHost {
   hasScene(sceneId: string): boolean;
   invoke(pluginId: string, method: string, args: unknown[], sceneId: string): Promise<unknown>;
   tell(count: number): void;
+  /** The running pass could not be brought back this time. */
+  tellLeft?(why: WhyLeft): void;
   /** Where the running pass is kept, and how a pass that a crash cut off becomes a file like any take. */
   pieces?: { store: ByteStore; save(wav: Uint8Array<ArrayBuffer>): Promise<string> };
 }
@@ -46,6 +57,9 @@ export function takeOffset(take: RecordingChunkFinalizedEvent, before: Recording
 
 const failed = (answer: unknown): boolean => answer !== null && typeof answer === 'object' && PLUGIN_ERROR_IPC_KEY in answer;
 
+const noRoom = (error: unknown): boolean => (error instanceof DOMException && error.name === 'QuotaExceededError')
+  || (error as { code?: unknown } | null)?.code === 'STORAGE_FULL';
+
 interface Running { key: string; place: RecordingPlace; last: RecordingChunkFinalizedEvent | null; pass: BrowserRunningPass | null }
 
 export class BrowserLostTakes {
@@ -55,6 +69,8 @@ export class BrowserLostTakes {
    * Their takes belong to the scene they began in, wherever the musician looks meanwhile. */
   private readonly running = new Map<object | undefined, Running>();
   private restoring: { key: string; note: Note } | null = null;
+  /** Cut-off passes this page has tried to bring back, by their note's key. */
+  private readonly tried = new Set<string>();
   private recovering: Promise<void> = Promise.resolve();
 
   constructor(private readonly host: LostTakesHost) {}
@@ -144,7 +160,10 @@ export class BrowserLostTakes {
       if (!locks) return;
       const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((key) => key.startsWith(PREFIX) && !this.notes.has(key));
       for (const key of keys) {
-        await locks.request(key, { ifAvailable: true }, async (lock) => { if (lock) await this.restore(key); });
+        await locks.request(key, { ifAvailable: true }, async (lock) => {
+          // One recording that cannot be brought back does not keep the others.
+          if (lock) await this.restore(key).catch((error: unknown) => { console.warn('[LostTakes] a recording was not brought back:', error); });
+        });
       }
       if (this.host.pieces) {
         await removePieces(this.host.pieces.store, async (recording) => localStorage.getItem(PREFIX + recording) === null
@@ -167,26 +186,49 @@ export class BrowserLostTakes {
       return answer;
     };
     this.restoring = { key, note };
-    if (note.running && this.host.pieces) {
-      const { store, save } = this.host.pieces;
-      const pass = await readPass(store, key.slice(PREFIX.length), note.running.from);
-      if (pass) note.takes.push({ filePath: await save(pass), offset: note.running.offset });
+    let count = 0;
+    const placeAll = async (): Promise<void> => {
+      while (note.takes.length > 0) {
+        const [{ filePath, offset }] = note.takes;
+        const track = await call('createTrack', { name: `Recovered take ${count + 1}` }) as { id: string };
+        await call('writeAudioClip', track.id, filePath);
+        await call('setTrackMute', track.id, true);
+        if (offset !== 0) await call('setAudioOffsetSamples', track.id, offset);
+        // One at a time, so that a take is never placed twice.
+        note.takes.shift();
+        this.store(key, note);
+        count += 1;
+      }
+    };
+    try {
+      // The finished takes first: they do not depend on what became of the pass.
+      await placeAll();
+      await this.finishPass(key, note);
+      await placeAll();
+    } finally {
+      if (count > 0) this.host.tell(count);
+    }
+  }
+
+  /** Makes the pass that was cut off a take like the others. One that cannot be read or saved stays for the next time the page is opened. */
+  private async finishPass(key: string, note: Note): Promise<void> {
+    const { running } = note;
+    if (!running || !this.host.pieces || this.tried.has(key)) return;
+    this.tried.add(key);
+    const { store, save } = this.host.pieces;
+    try {
+      const pass = await readPass(store, key.slice(PREFIX.length), running.from, running.damaged);
+      if (pass) note.takes.push({ filePath: await save(pass), offset: running.offset });
       delete note.running;
-      this.write(key, note);
+    } catch (error) {
+      console.warn('[LostTakes] the running take was not brought back:', error);
+      const why = error instanceof UnreadablePiece ? 'damaged' : noRoom(error) ? 'room' : 'other';
+      // Next time, what can be read of it is all there is.
+      if (why === 'damaged') running.damaged = true;
+      if (running.told !== why) this.host.tellLeft?.(why);
+      running.told = why;
     }
-    const { length } = note.takes;
-    for (let i = 0; i < length; i += 1) {
-      const [{ filePath, offset }] = note.takes;
-      const track = await call('createTrack', { name: `Recovered take ${i + 1}` }) as { id: string };
-      await call('writeAudioClip', track.id, filePath);
-      await call('setTrackMute', track.id, true);
-      if (offset !== 0) await call('setAudioOffsetSamples', track.id, offset);
-      // One at a time, so that a take is never placed twice.
-      note.takes.shift();
-      if (note.takes.length > 0) localStorage.setItem(key, JSON.stringify(note));
-      else localStorage.removeItem(key);
-    }
-    if (length > 0) this.host.tell(length);
+    this.write(key, note);
   }
 
   /** Held until the page goes, however it goes. */
@@ -197,10 +239,12 @@ export class BrowserLostTakes {
     });
   }
 
+  private store(key: string, note: Note): void {
+    if (note.takes.length > 0 || note.running) localStorage.setItem(key, JSON.stringify(note));
+    else localStorage.removeItem(key);
+  }
+
   private write(key: string, note: Note): void {
-    try {
-      if (note.takes.length > 0 || note.running) localStorage.setItem(key, JSON.stringify(note));
-      else localStorage.removeItem(key);
-    } catch { /* A full storage must not stop the recording; the takes are then only as safe as the page. */ }
+    try { this.store(key, note); } catch { /* A full storage must not stop the recording; the takes are then only as safe as the page. */ }
   }
 }

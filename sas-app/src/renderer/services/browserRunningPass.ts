@@ -81,15 +81,24 @@ export class BrowserRunningPass {
   }
 }
 
-/** What was kept of a recording from this frame on, as a WAV, or null when that is nothing worth a take. */
-export async function readPass(store: ByteStore, recording: string, from: number): Promise<Uint8Array<ArrayBuffer> | null> {
-  const starts = (await store.written().catch(() => [])).map(({ name }) => partsOf(name)).filter((piece) => piece.recording === recording)
+/** One of the pieces is there, but cannot be read. */
+export class UnreadablePiece extends Error {}
+
+/**
+ * What was kept of a recording from this frame on, as a WAV, or null when that is nothing worth a take. A piece that cannot
+ * be read is an error, or with `damaged` the end of the pass.
+ */
+export async function readPass(store: ByteStore, recording: string, from: number, damaged = false): Promise<Uint8Array<ArrayBuffer> | null> {
+  const starts = (await store.written()).map(({ name }) => partsOf(name)).filter((piece) => piece.recording === recording)
     .map(({ start }) => start).sort((a, b) => a - b);
   const parts: Int16Array[] = [];
   let [rate, end] = [0, from];
   for (const start of starts) {
-    const bytes = await (await store.read(pieceName(recording, start), 'opfs')).arrayBuffer();
-    if (bytes.byteLength <= WAV_HEADER) break;
+    const bytes = await store.read(pieceName(recording, start), 'opfs').then((piece) => piece.arrayBuffer()).catch((error: unknown) => {
+      if (damaged) return null;
+      throw new UnreadablePiece(String(error));
+    });
+    if (!bytes || bytes.byteLength <= WAV_HEADER) break;
     const samples = new Int16Array(bytes.slice(WAV_HEADER));
     if (start + samples.length <= end) continue;
     if (start > end) break; // a hole: what follows would sound at the wrong time
