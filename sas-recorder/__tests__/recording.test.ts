@@ -158,6 +158,7 @@ it('▶ plays the take alone, once, and changes nothing in the project: there is
   await studio.stop();
   const before = studio.changes;
   await (studio.host as { deckPlay(deck: string, scene: string): Promise<void> }).deckPlay('loop-a', 'verse');
+  expect(preview(0).title).toMatch(/by itself.*its M/);
   await studio.press(preview(0));
   expect([studio.playing, studio.listened]).toEqual([false, '/takes/0.wav']);
   await studio.press(preview(1));

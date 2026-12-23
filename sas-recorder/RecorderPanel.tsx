@@ -465,7 +465,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   }, [host]);
 
   // Listening to one take: ▶ stops the scene and plays the take's recording, once. Nothing in the project changes, so
-  // there is nothing to undo. With its effects, its level and in the loop, a take is heard by its M and S.
+  // there is nothing to undo. In the scene, with its effects and its level, a take is heard when its M is off.
   const [previewingTrackId, setPreviewingTrackId] = useState<string | null>(null);
   const preview = useRef<{ trackId: string; end?: ReturnType<typeof setTimeout> } | null>(null);
 
@@ -866,7 +866,7 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
                       data-testid="recorder-take-preview"
                       onClick={() => togglePreviewTake(take)}
                       disabled={isRecording || recorder.state === 'stopping'}
-                      title={previewingTrackId === take.trackId ? 'Stop preview' : 'Preview take'}
+                      title={previewingTrackId === take.trackId ? 'Stop listening' : 'Listen to the recording by itself. To hear it in the scene, switch off its M.'}
                       className="shrink-0 w-6 h-6 rounded-full border border-sas-border flex items-center justify-center text-[11px] hover:border-sas-accent hover:text-sas-accent"
                     >
                       {previewingTrackId === take.trackId ? '■' : '▶'}
