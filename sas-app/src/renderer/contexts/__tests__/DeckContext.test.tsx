@@ -294,21 +294,21 @@ describe('DeckContext', () => {
         await result.current.refreshDeckState();
       });
 
-      expect(result.current.leftDeck).toMatchObject({ deckId: 'left', loopBars: 4, bpm: 120, isMuted: false, phase: null });
+      expect(result.current.leftDeck).toMatchObject({ deckId: 'left', loopBars: 4, bpm: 120, isMuted: false });
     });
 
-    it('a loop-b phase update moves nothing; a loop-a one moves the scene deck', async () => {
-      const { result } = renderHook(() => useDeck(), { wrapper });
-      await waitFor(() => {
-        expect(mockElectronAPI.deck.onPhaseUpdate).toHaveBeenCalled();
+    it('the running loop never redraws the page', async () => {
+      let draws = 0;
+      const { result } = renderHook(() => { draws++; return useDeck(); }, { wrapper });
+      await waitFor(() => expect(mockElectronAPI.deck.list).toHaveBeenCalled());
+      await act(async () => { await result.current.refreshDeckState(); });
+      const before = draws;
+      const { onPhaseUpdate, onLoopBoundary } = mockElectronAPI.deck;
+      act(() => {
+        for (const [listener] of onPhaseUpdate.mock.calls) listener({ deckId: 'loop-a', phase: 0.25, currentBar: 2, currentBeat: 1 });
+        for (const [listener] of onLoopBoundary.mock.calls) listener({ deckId: 'loop-a', loopCount: 3 });
       });
-      const onPhase = mockElectronAPI.deck.onPhaseUpdate.mock.calls[0][0] as (d: { deckId: string; phase: number; currentBar: number; currentBeat: number }) => void;
-
-      act(() => onPhase({ deckId: 'loop-b', phase: 0.5, currentBar: 3, currentBeat: 2 }));
-      expect(result.current.leftDeck.phase).toBeNull();
-
-      act(() => onPhase({ deckId: 'loop-a', phase: 0.25, currentBar: 2, currentBeat: 1 }));
-      expect(result.current.leftDeck.phase).toMatchObject({ phase: 0.25, currentBar: 2, currentBeat: 1 });
+      expect(draws).toBe(before);
     });
   });
 
