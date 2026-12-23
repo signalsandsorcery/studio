@@ -5,6 +5,9 @@
  *
  * Renders nothing when the engine has no device list (the classic engine), so the panel keeps its read-only device
  * line there. A picked device that is not connected stays selected, marked, until another is picked.
+ *
+ * After the output was lost (unplugged) or refused, the engine plays on no device until the musician picks one. The
+ * dropdown cannot pick what it already shows, so a button plays on that output again.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAudioRouting } from '../contexts/AudioRoutingContext';
@@ -56,6 +59,7 @@ export function OutputDevicePicker(): JSX.Element | null {
 
   if (!listing || listing.devices.length === 0) return null;
   const value = listing.saved ?? FOLLOW_DEFAULT_VALUE;
+  const silent = listing.current === null;
   return (
     <div className="output-device-picker" data-testid="audio-routing-output-device">
       <select
@@ -78,7 +82,20 @@ export function OutputDevicePicker(): JSX.Element | null {
           </option>
         )}
       </select>
-      {listing.savedMissing && (
+      {silent && (
+        <span className="output-pair-hint" data-testid="audio-routing-output-device-silent">
+          Nothing is heard: the engine plays on no output.{' '}
+          <button
+            type="button"
+            data-testid="audio-routing-output-device-again"
+            disabled={busy}
+            onClick={() => void onChange(value)}
+          >
+            Use this output again
+          </button>
+        </span>
+      )}
+      {listing.savedMissing && !silent && (
         <span className="output-pair-hint" data-testid="audio-routing-output-device-missing">
           The chosen output is not connected, so the default output plays. It is used again once it is back.
         </span>

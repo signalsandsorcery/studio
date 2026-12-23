@@ -37,8 +37,11 @@ describe('D-825: the audio notices of the cpal device path', () => {
     const refused = engineNoticeBanner({ kind: 'deviceRefused', reason: 'noDevice' }, 'linux');
     expect(refused?.message).toContain('no audio output was found');
     expect(refused?.message).toContain('Sound settings');
-    const lost = engineNoticeBanner({ kind: 'deviceLost', device: 'alsa:usb' }, 'linux');
-    expect(lost?.message).toContain('Reconnect the device or choose a working output in Settings → Audio');
+    for (const platform of ['darwin', 'linux', 'win32'] as const) {
+      const lost = engineNoticeBanner({ kind: 'deviceLost', device: 'usb' }, platform)?.message;
+      expect(lost).toContain('then pick the output again in Settings → Audio.');
+      expect(lost).not.toContain('Quit and reopen');
+    }
   });
 
   it('D-872: words a refused output for Windows (its own Sound settings, never macOS)', () => {

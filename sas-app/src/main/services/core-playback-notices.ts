@@ -1207,11 +1207,12 @@ export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platfo
       };
     }
     case 'deviceLost': {
-      const remedy = platform === 'linux' ? 'Reconnect the device or choose a working output in Settings → Audio. ' : '';
+      // The engine takes the output back when the user picks it again.
+      const remedy = 'Reconnect the device if it was unplugged, then pick the output again in Settings → Audio.';
       return {
         severity: 'error',
         title: 'No sound: audio output lost',
-        message: `${capital(deviceName(n.device))} ${str(n.reason) === 'changed' ? 'was changed by another app (its sample rate or buffer size)' : 'stopped working or was disconnected'}, so the new engine plays silently. ${remedy}Quit and reopen ${APP_DISPLAY_NAME} to use it again.`,
+        message: `${capital(deviceName(n.device))} ${str(n.reason) === 'changed' ? 'was changed by another app (its sample rate or buffer size)' : 'stopped working or was disconnected'}, so the new engine plays silently. ${remedy}`,
         sticky: false,
       };
     }

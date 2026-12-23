@@ -74,6 +74,34 @@ describe('OutputDevicePicker (D-825)', () => {
     expect(screen.getByTestId('audio-routing-output-device-missing').textContent).toContain('the default output plays');
   });
 
+  // The dropdown cannot pick what it already shows, so after a lost output the button does.
+  it.each([
+    ['the followed system default', null, 'default'],
+    ['the picked output', 'usb', 'usb'],
+  ])('plays on %s again after it was lost', async (_what, saved, picks) => {
+    mockExecute.mockResolvedValue(listing({ current: null, saved }));
+    await renderPicker();
+    expect(screen.getByTestId('audio-routing-output-device-silent').textContent).toContain('Nothing is heard');
+    mockExecute.mockResolvedValue(listing({ current: saved ?? 'spk', saved }));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('audio-routing-output-device-again'));
+    });
+    expect(mockPick.mock.calls).toEqual([[picks]]);
+    expect(screen.queryByTestId('audio-routing-output-device-silent')).toBeNull();
+  });
+
+  it('says why when the lost output is still unplugged, and never that the default plays', async () => {
+    mockExecute.mockResolvedValue(listing({ current: null, saved: 'gone', savedMissing: true }));
+    mockPick.mockResolvedValueOnce({ success: false, error: 'No output device "gone"' });
+    await renderPicker();
+    expect(screen.queryByTestId('audio-routing-output-device-missing')).toBeNull();
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('audio-routing-output-device-again'));
+    });
+    expect(screen.getByTestId('audio-routing-output-device-error').textContent).toBe('No output device "gone"');
+    expect(screen.getByTestId('audio-routing-output-device-again')).toBeTruthy();
+  });
+
   it('renders nothing on an engine with no device list', async () => {
     mockExecute.mockResolvedValue({ success: false, error: 'METHOD_NOT_FOUND' });
     await renderPicker();
