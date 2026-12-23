@@ -97,7 +97,8 @@ test('recorder panel: turned on in Settings it records takes that are heard, and
   await expect(section.getByTestId('recorder-take-peak')).toHaveCount(2);
 });
 
-test('recorder panel: a crash in the middle of a recording leaves its finished takes @web', async ({ webContext, webLabUrl }) => {
+test('recorder panel: a crash in the middle of a recording leaves its finished takes @web', async ({ webContext, webLabUrl, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chrome can crash a page on request');
   test.setTimeout(100000);
   const page = await webContext.newPage();
   await simulateMicrophone(page);
