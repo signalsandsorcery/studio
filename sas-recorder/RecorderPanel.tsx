@@ -80,6 +80,11 @@ function buildTakeLabel(takeNumber: number, chunkIndex: number): string {
   return `Take ${takeNumber} · chunk ${chunkIndex + 1}`;
 }
 
+/** The next take's number: one more than the highest in the list, so a deleted take's number is not given twice. */
+function nextTakeNumber(takes: Take[]): number {
+  return 1 + Math.max(0, ...takes.map((t) => Number(/^Take (\d+)/.exec(t.label)?.[1] ?? 0)));
+}
+
 export const RecorderPanel: React.FC<PluginUIProps> = ({
   host,
   activeSceneId,
@@ -90,6 +95,10 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   const [platformInput, setPlatformInput] = useState<AudioInputDevice | null>(null);
   const [takes, setTakes] = useState<Take[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** The scene that was open when Record was pressed. */
+  const recordedScene = useRef<string | null>(null);
+  /** Recordings that ended while another scene was open, by the scene they were made in. */
+  const waitingTakes = useRef(new Map<string, RecordingChunkFinalizedEvent[]>());
 
   // Phase 8.10 — live input level polled at ~30Hz so the recorder
   // panel itself can show a meter + scrolling waveform without forcing
@@ -265,7 +274,17 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
    */
   const handleSessionFinalized = useCallback(
     async (chunks: RecordingChunkFinalizedEvent[]): Promise<void> => {
-      if (chunks.length === 0) return;
+      if (chunks.length === 0) {
+        setError('Nothing was recorded: no sound came from the input.');
+        return;
+      }
+      // A new track goes to the scene that is open. What was recorded in another scene waits until that one is open.
+      const recorded = recordedScene.current;
+      if (recorded && host.getActiveSceneId() !== recorded) {
+        waitingTakes.current.set(recorded, [...(waitingTakes.current.get(recorded) ?? []), ...chunks]);
+        setError('Your recording belongs to the scene it was made in. Open that scene and it is added there.');
+        return;
+      }
 
       // Read the platform's calibrated round-trip latency offset ONCE
       // at the start of the batch — applied as a constant compensation
@@ -284,12 +303,12 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
       // latency alone. Pure math in takePlacement.ts (tested there).
       const takeOffsets = computeTakeOffsets(chunks, latencyOffset, targetInfo);
 
-      const baseTakeNumber = takes.length;
+      const firstNumber = nextTakeNumber(takes);
       const newTakes: Take[] = [];
 
       for (let i = 0; i < chunks.length; i++) {
         const event = chunks[i];
-        const label = buildTakeLabel(baseTakeNumber + i + 1, event.chunkIndex);
+        const label = buildTakeLabel(firstNumber + i, event.chunkIndex);
         try {
           const handle: PluginTrackHandle = await host.createTrack({ name: label });
           await host.writeAudioClip(handle.id, event.filePath);
@@ -351,22 +370,30 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         }
       }
     },
-    [host, takes.length, targetInfo]
+    [host, takes, targetInfo]
   );
 
   const recorder = useRecorder(host, { onSessionFinalized: handleSessionFinalized });
 
-  // If we lose the active scene mid-record, drop the in-progress
-  // session via cancel rather than landing chunks on a stale scene.
-  // Recorder Stop never touches the deck (asymmetric rule below), so
-  // we don't stop loop-a here either.
+  // Another scene (or none) was opened while recording: the recording ends there, and what was sung is kept for the
+  // scene it was made in (handleSessionFinalized). The deck goes on, as with every other end of a recording.
   useEffect(() => {
-    if (!activeSceneId && (recorder.state === 'arming' || recorder.state === 'recording')) {
-      recorder.cancel().catch(() => {
-        /* best-effort */
-      });
+    if (recordedScene.current === activeSceneId) return;
+    if (recorder.state === 'arming' || recorder.state === 'recording') {
+      recorder.stop().catch((err) => console.warn('[RecorderPanel] stop on scene change failed:', err));
     }
   }, [activeSceneId, recorder]);
+
+  // The scene of a waiting recording is open again, with its own tempo and length: its takes are added.
+  useEffect(() => {
+    if (!activeSceneId || recorder.state !== 'idle' || targetInfo?.sceneId !== activeSceneId) return;
+    const waiting = waitingTakes.current.get(activeSceneId);
+    if (!waiting) return;
+    waitingTakes.current.delete(activeSceneId);
+    recordedScene.current = activeSceneId;
+    setError(null);
+    void handleSessionFinalized(waiting);
+  }, [activeSceneId, recorder.state, targetInfo, handleSessionFinalized]);
 
   // Asymmetric stop rule: stopping LOOP-A playback (via the bottom
   // transport, scene switch, all-decks-stopped, etc.) ALSO stops an
@@ -406,6 +433,61 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
     };
   }, [host]);
 
+  // Listening to one take: ▶ plays its own track in the scene, alone, so its effects, its offset and the loop are
+  // the real ones. A take is muted when it lands, and a muted track is silent even when it is soloed, so it is also
+  // unmuted. When the listening ends, both are put back as they were; otherwise the scene would stay silent.
+  const [previewingTrackId, setPreviewingTrackId] = useState<string | null>(null);
+  const preview = useRef<{ trackId: string; muted: boolean; solo: boolean; starting: boolean } | null>(null);
+
+  const endPreview = useCallback(async (): Promise<void> => {
+    const was = preview.current;
+    if (!was) return;
+    preview.current = null;
+    setPreviewingTrackId(null);
+    // Muted first, so that the take is not heard in the full scene for a moment.
+    await host.setTrackMute(was.trackId, was.muted).catch((err) => console.warn('[RecorderPanel] preview mute failed:', err));
+    await host.setTrackSolo(was.trackId, was.solo).catch((err) => console.warn('[RecorderPanel] preview unsolo failed:', err));
+  }, [host]);
+
+  const togglePreviewTake = useCallback(
+    async (take: Take): Promise<void> => {
+      const same = preview.current?.trackId === take.trackId;
+      await endPreview();
+      if (same) return; // the loop plays on: the user can keep listening or record another take
+      const mine = { trackId: take.trackId, muted: take.runtimeState.muted, solo: take.runtimeState.solo, starting: true };
+      preview.current = mine;
+      setPreviewingTrackId(take.trackId);
+      try {
+        await host.setTrackSolo(take.trackId, true);
+        await host.setTrackMute(take.trackId, false);
+        // From the start of the loop.
+        if (activeSceneId) await host.deckPlay('loop-a', activeSceneId, 'scene');
+        mine.starting = false;
+      } catch (err) {
+        console.warn('[RecorderPanel] take preview failed:', err);
+        if (preview.current === mine) await endPreview();
+        setError('This take could not be played.');
+      }
+    },
+    [host, activeSceneId, endPreview]
+  );
+
+  // The deck stopped, or the panel closes, or another scene is opened: the listening is over.
+  useEffect(() => {
+    const over = (): void => {
+      if (preview.current && !preview.current.starting) void endPreview();
+    };
+    const unsubDeck = host.onDeckStateChanged((data) => {
+      if (data.deckId === 'loop-a' && data.property === 'playing' && data.value === false) over();
+    });
+    const unsubAll = host.onAllDecksStopped(over);
+    return () => {
+      unsubDeck();
+      unsubAll();
+    };
+  }, [host, endPreview]);
+  useEffect(() => () => void endPreview(), [activeSceneId, endPreview]);
+
   /**
    * Record click. Starts loop-a scene playback first (so the rapper has
    * a backing loop AND the recorder gets onDeckBoundary events for
@@ -417,13 +499,17 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
    */
   const handleRecordClick = useCallback(async (): Promise<void> => {
     if (!activeSceneId) return;
+    setError(null);
+    recordedScene.current = activeSceneId;
+    // A take that is being listened to would silence the backing.
+    await endPreview();
     try {
       await host.deckPlay('loop-a', activeSceneId, 'scene');
     } catch (err) {
       console.warn('[RecorderPanel] failed to start scene playback:', err);
     }
     await recorder.start('');
-  }, [activeSceneId, recorder, host]);
+  }, [activeSceneId, recorder, host, endPreview]);
 
   /**
    * Stop click. Stops loop-a IMMEDIATELY (fire-and-forget) so audio
@@ -449,82 +535,19 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
     });
   }, [recorder, host]);
 
-  // Take preview playback — drives the EXISTING audio track for
-  // the take through the engine, so playback honors any FX, the
-  // recorder's per-take offset, and stays sample-locked to the rest
-  // of the scene. ▶ on a take = solo it + ensure loop-a is playing;
-  // ■ clears the solo. Solo (vs. unmuting) means only this take is
-  // audible during preview, so the user can A/B between takes
-  // without other backing material in the way.
-  const [previewingTrackId, setPreviewingTrackId] = useState<string | null>(null);
-
-  const togglePreviewTake = useCallback(
-    async (take: Take): Promise<void> => {
-      // Same row toggles back to stopped: clear solo, leave loop-a
-      // playing (the user can keep listening or queue another take).
-      if (previewingTrackId === take.trackId) {
-        try {
-          await host.setTrackSolo(take.trackId, false);
-        } catch (err) {
-          console.warn('[RecorderPanel] preview unsolo failed:', err);
-        }
-        setPreviewingTrackId(null);
-        return;
-      }
-      // Different row was previewing — clear its solo first so the
-      // engine's any-solo logic doesn't keep both audible.
-      if (previewingTrackId) {
-        try {
-          await host.setTrackSolo(previewingTrackId, false);
-        } catch {
-          /* best-effort */
-        }
-      }
-      try {
-        await host.setTrackSolo(take.trackId, true);
-        if (activeSceneId) {
-          // Always (re)start loop-a with the active scene — the user
-          // wants to hear this take from the loop start. The bottom
-          // transport reflects the new playing state via
-          // engine.onDeckStateChanged.
-          await host.deckPlay('loop-a', activeSceneId, 'scene');
-        }
-        setPreviewingTrackId(take.trackId);
-      } catch (err) {
-        console.warn('[RecorderPanel] take preview failed:', err);
-        setPreviewingTrackId(null);
-      }
-    },
-    [host, previewingTrackId, activeSceneId]
-  );
-
-  // When the deck stops (bottom transport, scene switch, etc.), the
-  // soloed take is no longer "previewing" — clear the indicator so
-  // the ▶ icon comes back. The cross-direction listener already
-  // unsubscribes the recorder; we just track UI state here.
-  useEffect(() => {
-    const unsub = host.onDeckStateChanged((data) => {
-      if (data.deckId === 'loop-a' && data.property === 'playing' && data.value === false) {
-        setPreviewingTrackId(null);
-      }
-    });
-    return unsub;
-  }, [host]);
-
   const handleDeleteTake = useCallback(
     async (trackId: string): Promise<void> => {
       try {
+        if (preview.current?.trackId === trackId) await endPreview();
         await host.deleteTrack(trackId);
         setTakes((prev) => prev.filter((t) => t.trackId !== trackId));
-        if (previewingTrackId === trackId) {
-          setPreviewingTrackId(null);
-        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         console.error('[RecorderPanel] Failed to delete take:', msg);
+        setError('The take could not be deleted.');
       }
     },
-    [host, previewingTrackId]
+    [host, endPreview]
   );
 
   // Per-take mute/solo/volume/pan handlers. Optimistic UI: update the
@@ -873,9 +896,9 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
         </div>
       )}
 
-      {error && (
+      {(recorder.error ?? error) && (
         <div className="text-[10px] text-sas-danger" data-testid="recorder-error">
-          {error}
+          {recorder.error ? `Recording did not work: ${recorder.error}` : error}
         </div>
       )}
     </div>

@@ -1,0 +1,257 @@
+/** The whole Recorder panel on a small studio with a deck and an input: what is recorded, heard, kept and said. */
+import type { ComponentType } from 'react';
+import { GeneratorStudio } from '../../sas-plugin-sdk/test-support/generator-studio';
+import Plugin from '../index';
+
+type Listener = (event: never) => void;
+
+class RecordingStudio extends GeneratorStudio {
+  playing = false;
+  deckScene: string | null = null;
+  recording = false;
+  /** Takes the input gives when a recording is stopped. */
+  gives = 1;
+  input: { id: string; label: string } | null = { id: 'mic', label: 'Mic' };
+  offsets: Record<string, number> = {};
+  files: Record<string, string> = {};
+  clipped = false;
+  private listeners: Record<string, Set<Listener>> = {};
+  private taken = 0;
+
+  constructor() {
+    super(() => ({}));
+    const on = (name: string) => (listener: Listener) => {
+      (this.listeners[name] ??= new Set()).add(listener);
+      return () => void this.listeners[name].delete(listener);
+    };
+    const track = (id: string) => this.tracks.find((t) => t.id === id)!;
+    this.more({
+      getRecordingTargetInfo: async () => ({
+        sceneId: this.scene, engineSampleRate: 48000, bpm: 120, bars: this.scene === 'verse' ? 4 : 8, timeSignature: '4/4', isRenderLocked: false,
+        canRecordSamplePerfect: true,
+      }),
+      getCurrentInputDevice: async () => this.input,
+      onInputDeviceChange: on('input'), onDeckStateChanged: on('deck'), onAllDecksStopped: on('all'), onDeckBoundary: on('boundary'),
+      onRecordingChunkFinalized: on('chunk'),
+      onTrackStateChange: (listener: (id: string, state: object) => void) => on('track')(((e: { id: string }) => listener(e.id, e)) as Listener),
+      deckPlay: async (_deck: string, scene: string) => { this.deckScene = scene; this.playing = true; this.tell('deck', { deckId: 'loop-a', property: 'playing', value: true }); },
+      deckStop: async () => { this.playing = false; this.tell('deck', { deckId: 'loop-a', property: 'playing', value: false }); },
+      startTrackRecording: async () => { this.recording = true; },
+      markRecordingChunkBoundary: async () => { this.take(1000); },
+      stopTrackRecording: async () => { this.recording = false; if (this.gives) this.take(-1); },
+      getRecordingLatencyOffsetSamples: async () => 480,
+      getRecordingInputLevel: async () => ({ active: true, peakDb: -12, clipped: this.clipped }),
+      clearRecordingInputClipIndicator: async () => { this.clipped = false; },
+      setTrackMute: async (id: string, muted: boolean) => { track(id).muted = muted; this.state(id); },
+      setTrackSolo: async (id: string, solo: boolean) => { track(id).solo = solo; this.state(id); },
+      writeAudioClip: async (id: string, file: string) => { this.files[id] = file; track(id).notes = [{ pitch: 60, startBeat: 0, durationBeats: 1 }]; },
+      setAudioOffsetSamples: async (id: string, samples: number) => { this.offsets[id] = samples; },
+      getAudioOffsetSamples: async (id: string) => this.offsets[id] ?? 0,
+      getPluginSampleTracks: async () => this.tracks.filter((t) => this.files[t.id] && this.home[t.id] === this.scene)
+        .map((t) => ({ track: { id: t.id, dbId: t.dbId, name: t.name }, sample: { filePath: this.files[t.id] } })),
+      createTrack: async ({ name }: { name: string }) => { const made = this.put(name); this.home[made.id] = this.scene; return made; },
+    });
+  }
+
+  /** The scene each track was made in. */
+  home: Record<string, string> = {};
+
+  private more(methods: Record<string, unknown>): void {
+    const plain = this.host as Record<string, unknown>;
+    (this as { host: unknown }).host = new Proxy(plain, {
+      get: (all, name: string) => (name in methods && !this.refuse.has(name) ? methods[name] : all[name]),
+    });
+  }
+
+  tell(what: string, event: object): void {
+    for (const listener of [...(this.listeners[what] ?? [])]) listener(event as never);
+  }
+
+  private state(id: string): void {
+    const t = this.tracks.find((one) => one.id === id)!;
+    this.tell('track', { id, muted: t.muted, solo: t.solo, volume: 1, pan: 0 });
+  }
+
+  private take(closedAt: number): void {
+    const n = this.taken++;
+    this.tell('chunk', { chunkIndex: n, filePath: `/takes/${n}.wav`, sampleRate: 48000, boundaryHostTimeNs: closedAt });
+  }
+
+  backing(): void {
+    this.put('Drums');
+    this.tracks[0].notes = [{ pitch: 36, startBeat: 0, durationBeats: 1 }];
+  }
+
+  async record(): Promise<void> {
+    await this.press('recorder-record-button');
+    this.tell('boundary', {});
+    await this.settle();
+  }
+
+  async stop(): Promise<void> {
+    await this.press('recorder-stop-button');
+    await this.wait(80);
+    await this.settle();
+  }
+
+  takes(): string[] {
+    return this.tracks.filter((t) => this.files[t.id]).map((t) => t.name);
+  }
+
+  said(): string {
+    return this.all('[data-testid="recorder-error"]').map((e) => e.textContent).join();
+  }
+}
+
+const Panel = new Plugin().getUIComponent() as ComponentType<never>;
+let studio: RecordingStudio;
+
+beforeEach(async () => {
+  for (const level of ['warn', 'error', 'log'] as const) jest.spyOn(console, level).mockImplementation(() => undefined);
+  studio = new RecordingStudio();
+  studio.backing();
+  await studio.open(Panel);
+});
+afterEach(async () => {
+  await studio.close();
+  jest.restoreAllMocks();
+});
+
+const preview = (n = 0): HTMLElement => studio.all('[data-testid="recorder-take-preview"]')[n];
+
+it('Record plays the scene, and Stop leaves one muted take per pass of the loop, earlier by the latency', async () => {
+  await studio.record();
+  expect([studio.playing, studio.recording, studio.deckScene]).toEqual([true, true, 'verse']);
+  expect(studio.text()).toContain('Recording… 0:00');
+  studio.tell('boundary', { boundaryHostTimeNs: 5 });
+  await studio.stop();
+  expect([studio.playing, studio.recording]).toEqual([false, false]);
+  expect(studio.takes()).toEqual(['Take 1 · chunk 1', 'Take 2 · chunk 2']);
+  expect(studio.tracks.slice(1).map((t) => [t.muted, studio.offsets[t.id]])).toEqual([[true, -480], [true, -480]]);
+  expect(studio.all('[data-testid="recorder-take-row"]')).toHaveLength(2);
+  expect(studio.heard()).toEqual(['Drums']);
+});
+
+it('stopping the scene ends the recording and keeps the take', async () => {
+  await studio.record();
+  studio.playing = false;
+  studio.tell('all', {});
+  await studio.wait(80);
+  await studio.settle();
+  expect([studio.recording, studio.takes().length]).toEqual([false, 1]);
+});
+
+it('▶ on a take lets it be heard alone, and ■ gives the scene back', async () => {
+  await studio.record();
+  studio.tell('boundary', { boundaryHostTimeNs: 5 });
+  await studio.stop();
+  await studio.press(preview(0));
+  expect([studio.playing, studio.heard()]).toEqual([true, ['Take 1 · chunk 1']]);
+  await studio.press(preview(1));
+  expect(studio.heard()).toEqual(['Take 2 · chunk 2']);
+  expect([preview(0).textContent, preview(1).textContent]).toEqual(['▶', '■']);
+  await studio.press(preview(1));
+  expect([studio.playing, studio.heard(), preview(1).textContent]).toEqual([true, ['Drums'], '▶']);
+});
+
+it.each([
+  ['the scene is stopped', async () => { await (studio.host as { deckStop(): Promise<void> }).deckStop(); }],
+  ['all is stopped', async () => { studio.tell('all', {}); }],
+  ['the panel closes', async () => { await studio.close(); }],
+  ['Record is pressed', async () => { await studio.press('recorder-record-button'); }],
+  ['another scene is opened', async () => { studio.scene = 'chorus'; await studio.sceneChanged(Panel); }],
+])('a take that is listened to does not keep the scene silent: %s', async (_when, end) => {
+  await studio.record();
+  await studio.stop();
+  await studio.press(preview());
+  await end();
+  await studio.settle();
+  expect(studio.heard()).toEqual(['Drums']);
+});
+
+it('a take that cannot be played says so and leaves the scene as it was', async () => {
+  await studio.record();
+  await studio.stop();
+  studio.refuse.add('deckPlay');
+  await studio.press(preview());
+  expect([studio.heard(), preview().textContent, studio.said()]).toEqual([['Drums'], '▶', 'This take could not be played.']);
+});
+
+it('a recording that does not start says why, and can be tried again', async () => {
+  studio.refuse.add('startTrackRecording');
+  await studio.press('recorder-record-button');
+  expect(studio.said()).toBe('Recording did not work: startTrackRecording refused');
+  studio.refuse.clear();
+  await studio.record();
+  expect([studio.recording, studio.said()]).toEqual([true, '']);
+});
+
+it('says so when nothing was recorded, or a take could not be put into the scene', async () => {
+  studio.gives = 0;
+  await studio.record();
+  await studio.stop();
+  expect(studio.said()).toBe('Nothing was recorded: no sound came from the input.');
+  studio.gives = 1;
+  await studio.record();
+  expect(studio.said()).toBe('');
+  studio.refuse.add('writeAudioClip');
+  await studio.stop();
+  expect(studio.said()).toBe('writeAudioClip refused');
+});
+
+it('a deleted take is gone, and its number is not given to the next one', async () => {
+  await studio.record();
+  studio.tell('boundary', { boundaryHostTimeNs: 5 });
+  await studio.stop();
+  await studio.press(studio.all('[data-testid="sdk-delete-button"]')[0]);
+  await studio.press(studio.all('button').filter((b) => /^Delete/.test(b.textContent ?? '')).pop()!);
+  expect(studio.takes()).toEqual(['Take 2 · chunk 2']);
+  await studio.record();
+  await studio.stop();
+  expect(studio.takes()).toEqual(['Take 2 · chunk 2', 'Take 3 · chunk 3']);
+});
+
+it('a recording is added to the scene it was made in, though another one was opened meanwhile', async () => {
+  await studio.record();
+  studio.scene = 'chorus';
+  await studio.sceneChanged(Panel);
+  await studio.wait(80);
+  expect([studio.recording, studio.takes()]).toEqual([false, []]);
+  expect(studio.said()).toMatch(/Open that scene/);
+  studio.scene = 'verse';
+  await studio.sceneChanged(Panel);
+  await studio.settle();
+  expect([studio.takes(), studio.said()]).toEqual([['Take 1 · chunk 1'], '']);
+  expect(studio.all('[data-testid="recorder-take-row"]')).toHaveLength(1);
+  expect(Object.values(studio.home)).toEqual(['verse']);
+});
+
+it('the mute and solo buttons of a take do what they say, and go back when the engine refuses', async () => {
+  await studio.record();
+  await studio.stop();
+  const button = (name: string): HTMLElement => studio.at(`sdk-${name}-button`);
+  await studio.press(button('mute'));
+  expect(studio.heard()).toEqual(['Drums', 'Take 1 · chunk 1']);
+  await studio.press(button('solo'));
+  expect(studio.heard()).toEqual(['Take 1 · chunk 1']);
+  studio.refuse.add('setTrackSolo');
+  await studio.press(button('solo'));
+  expect(button('solo').title).toBe('Unsolo track');
+});
+
+it('without an input it says so and opens the audio settings; once one is chosen, Record is there', async () => {
+  await studio.close();
+  studio.input = null;
+  await studio.open(Panel);
+  const asked: unknown[] = [];
+  const listen = (e: Event): void => void asked.push((e as CustomEvent).detail);
+  window.addEventListener('openSettings', listen);
+  await studio.press('recorder-open-audio-settings');
+  window.removeEventListener('openSettings', listen);
+  expect([asked, studio.all('[data-testid="recorder-record-button"]')]).toEqual([[{ section: 'Audio In / Out' }], []]);
+  studio.input = { id: 'mic', label: 'Mic' };
+  studio.tell('input', {});
+  await studio.settle();
+  expect(studio.at('recorder-input-readout').textContent).toBe('Input: Mic');
+  studio.at('recorder-record-button');
+});
