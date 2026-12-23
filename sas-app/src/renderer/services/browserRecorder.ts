@@ -40,6 +40,12 @@ interface Session {
   failure: unknown;
 }
 
+/** The browser asks before it closes or reloads the page: what is being recorded is nowhere else yet. */
+const askBeforeLeaving = (event: BeforeUnloadEvent): void => {
+  event.preventDefault();
+  event.returnValue = '';
+};
+
 const denied = (message: string): PluginError => new PluginError('AUDIO_CAPTURE_DENIED', message);
 
 function openFailure(error: unknown): PluginError {
@@ -162,6 +168,7 @@ export class BrowserRecorder {
         takes: new BrowserTakes(rate, (take) => this.keep(session, take)),
       };
       this.session = session;
+      window.addEventListener('beforeunload', askBeforeLeaving);
     } finally {
       this.starting = false;
     }
@@ -182,6 +189,8 @@ export class BrowserRecorder {
     this.session = null;
     session.takes.end();
     await session.saving;
+    // A new recording may have started while the last take was saved.
+    if (!this.session) window.removeEventListener('beforeunload', askBeforeLeaving);
     if (session.failure) throw session.failure;
     if (!session.last) throw denied('The microphone gave no sound.');
     return { finalChunkPath: session.last.filePath, durationMs: Math.round((session.frames / session.rate) * 1000) };
