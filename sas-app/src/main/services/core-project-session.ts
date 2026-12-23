@@ -30,6 +30,7 @@
  */
 
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
+import { isFolderClosedText } from '../../shared/folder-closed';
 import { withoutDeviceName } from '../../shared/path-name';
 import { randomUUID } from 'crypto';
 import { newProjectScene } from './core-default-scene';
@@ -1951,9 +1952,10 @@ export async function exportCoreProject(dest: string): Promise<CoreSaveResult> {
   return { success: true, projectId: cur.id, filePath: r.data.path, ...tellSaveWarnings(d, r.data.warnings, 'Export') };
 }
 
-/** The words for a copy that could not be written. A full disk is said as one; the engine's own text names its temporary files. */
-function copyFailedMessage(error: string): string {
-  return isDiskFullText(error) ? diskSpaceMessage('save this copy') : error;
+/** The words for a copy that could not be written. A full disk and a folder that may not be written are said as such; the engine's own text names its temporary files. */
+export function copyFailedMessage(error: string, platform: NodeJS.Platform = process.platform): string {
+  if (isDiskFullText(error)) return diskSpaceMessage('save this copy');
+  return isFolderClosedText(error, platform) ? 'Nothing was saved: you may not write to that folder. Choose another one.' : error;
 }
 
 /** The core serves a save-as only from a writable document or a failed upgrade commit (ADR 0006 C-8a). */
