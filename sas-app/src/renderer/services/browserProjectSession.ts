@@ -61,6 +61,9 @@ export class BrowserProjectSession {
   /** Runs under the fence before every edit but a drag's own steps: stores what such steps left waiting. */
   beforeEdit?: () => void;
 
+  /** Runs after every edit that was saved, but a drag's own steps. */
+  afterEdit?: () => void;
+
   id = (): string => this.bound;
 
   constructor() { opened = this; }
@@ -93,6 +96,7 @@ export class BrowserProjectSession {
     try {
       const result = await this.apply(apply, generation, step);
       if (rejected(result)) tellRefusedWrite((result as { error?: unknown }).error);
+      else if (!step) this.afterEdit?.();
       return result;
     } catch (error) {
       const words = storageErrorWords(error);
