@@ -211,7 +211,7 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
   try {
     await new Promise<void>((resolve,reject) => {
       const timeout = setTimeout(() => reject(Error('The audio engine did not start in time. Press Play again; if it keeps failing, reload the page.')), 5000);
-      node.onprocessorerror = () => { clearTimeout(timeout); reject(Error('The audio engine stopped. Reload the page, then press Play again.')); };
+      node.onprocessorerror = () => { clearTimeout(timeout); reject(Error('The audio engine could not start this sound. Freeze some tracks to make room, or reload the page, then press Play again.')); };
       node.port.onmessage = e => {
         if (e.data?.type === 'ready') {
           clearTimeout(timeout);
@@ -411,18 +411,18 @@ export class BrowserSamplers {
           if (error) reject(error);
           else resolve();
         };
-        const timeout = setTimeout(() => done(Error('Clip preparation timed out')), 5000);
+        const timeout = setTimeout(() => done(Error('The audio engine did not take the notes in time. Press Play again; if it keeps failing, reload the page.')), 5000);
         slot.cancel = () => done();
         node.onprocessorerror = () => {
           if (this.slots.get(key) !== slot) return;
           this.slots.delete(key);
           if (slot.voice) close(slot.voice);
-          done(Error('Render failure'));
+          done(Error('The audio engine stopped. Reload the page, then press Play again.'));
           onError();
         };
         node.port.onmessage = ({data}) => {
           if (data.type === 'prepared' && data.revision === revision) {
-            done(data.ok ? undefined : Error('Invalid MIDI plan'));
+            done(data.ok ? undefined : Error('The notes of this track could not be played. Undo the last change to them, then press Play again.'));
           } else if (data.type === 'transport-error') {
             onError();
           } else if (data.type === 'late') {

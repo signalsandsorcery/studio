@@ -93,7 +93,7 @@ import { BrowserRecordingCalls, type RecordingScene } from './browserRecordingCa
 import { BrowserTrackCopies } from './browserTrackCopies';
 import { animateToolsOf } from '../../main/tools/animate-tool-handlers';
 import { assembleGenerationContext } from '../../main/services/generation-context-service';
-import type { PluginAppToolResult } from '../../shared/types/plugin-sdk.types';
+import type { PluginAppToolResult, TrackSoundNotice } from '../../shared/types/plugin-sdk.types';
 import { newBrowserEntityId } from '../../shared/utils/browser-ids';
 import { BrowserPluginPresets } from './browserPluginPresets';
 import { EXPORT_TOOL, runExportTool, type ExportToolHost } from './browserExportTool';
@@ -940,7 +940,13 @@ function createBrowserElectronAPI() {
     return { ...status, ...(error ? { error } : {}), success: status.status === 'running' };
   };
   // A track whose voice could not start stays silent while its scene plays: say which, once per change.
+  const silent = new Map<string, string>();
   audioEngine.onVoicesFailed((failed) => {
+    const before = [...silent.keys()];
+    silent.clear();
+    for (const { trackId, error } of failed) silent.set(trackId, error);
+    // The row says it too, for as long as it is so.
+    for (const id of new Set([...before, ...silent.keys()])) tellTrackState(id);
     if (!failed.length) return;
     const tracks = getBrowserPluginStateStore().listAllTracks();
     const names = failed.map((f) => tracks.find((t) => t.id === f.trackId)?.name || f.trackId);
@@ -951,7 +957,7 @@ function createBrowserElectronAPI() {
           pluginId: 'studio',
           type: 'warning',
           title: failed.length === 1 ? 'One track is silent' : `${failed.length} tracks are silent`,
-          message: `${names.join(', ')}: ${reasons}. The rest of the scene plays.`,
+          message: `${names.length > 4 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')}: ${reasons.replace(/\.$/, '')}. The rest of the scene plays.`,
         },
       }));
     } catch {
@@ -1011,12 +1017,17 @@ function createBrowserElectronAPI() {
   /** An alternative says whether another one plays now. Its Mute stays the musician's own. */
   const waitingOf = (track: BrowserPluginTrack): { waiting?: boolean } =>
     (track.altGroupId ? { waiting: audioEngine.isWaitingForTurn(track.id) } : {});
+  /** Why its row says that it is silent: its sound could not start with the last Play. */
+  const soundNoticeOf = (id: string): { soundNotice?: TrackSoundNotice } => {
+    const message = silent.get(id);
+    return message === undefined ? {} : { soundNotice: { title: 'Silent', message } };
+  };
   /** One track's Mute and Solo as its panel row shows them (the plug-in host's `trackStateChange`). */
   const tellTrackState = (trackId: string): void => {
     const track = getBrowserPluginStateStore().listAllTracks().find(t => t.id === trackId);
     if (!track) return;
     changes.trackState(track.pluginId, trackId, {
-      id: trackId, muted: track.muted === true, ...waitingOf(track), solo: track.soloed === true, volume: track.volume, pan: track.pan,
+      id: trackId, muted: track.muted === true, ...waitingOf(track), ...soundNoticeOf(trackId), solo: track.soloed === true, volume: track.volume, pan: track.pan,
     });
   };
   const plugins = getBrowserPluginStateStore();
@@ -2801,7 +2812,7 @@ function createBrowserElectronAPI() {
           }
           if (method === 'getTrackInfo' && typeof args?.[0] === 'string') {
             const info = plugins.getTrackInfo(pluginId, args[0], activeSceneId);
-            return info && { ...info, ...waitingOf(info) };
+            return info && { ...info, ...waitingOf(info), ...soundNoticeOf(info.id) };
           }
           if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
           if (animate.handles(method)) return animate.invoke(method, args ?? [], activeSceneId ?? null, undoStep);

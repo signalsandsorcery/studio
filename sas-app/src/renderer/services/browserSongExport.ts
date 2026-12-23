@@ -11,6 +11,7 @@ import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 import { stemWav } from './browserFreezeRender';
 import type { BrowserProjectState } from './browserProjectPersistence';
 import { mixSong, prepareSong } from './browserSongMix';
+import { renderOffline } from './browserLoadWatch';
 
 const RATE = 48000;
 /** Desktop's tail: until the sound stays under this level, and never longer than this. */
@@ -79,7 +80,7 @@ export async function renderSong(
     if (from > wait) throw Error('The effects hold the sound back too long.');
     mix.start(0, 0);
     progress(() => 50 + (ctx.currentTime / (length / RATE)) * 45, 'Mixing the song');
-    const audio = await ctx.startRendering();
+    const audio = await renderOffline(ctx);
     signal.throwIfAborted();
     return { audio, from, frames: tail === null ? withTail(audio, from, song.frames) : song.frames + Math.round(tail * RATE) };
   } finally {
