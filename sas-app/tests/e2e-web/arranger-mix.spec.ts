@@ -1,0 +1,94 @@
+/**
+ * The Arranger plays each layer through its own scene's mix, as Desktop does: the track's effects, its panel's effects and
+ * level, and the scene's level. A panel muted in Compose stays heard: the Arranger's rows have their own Mute.
+ */
+import type { Page } from '@playwright/test';
+import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
+
+const BASS = '@signalsandsorcery/bass-generator';
+type Reply = { ok: boolean; error?: string };
+type Lab = {
+  electronAPI: {
+    projectBinding: { getCurrentProject(): Promise<{ project: { id: string } }> };
+    pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> };
+    scene: { setLevel(scene: string, db: number): Promise<{ success: boolean }> };
+    arrangement: {
+      enterMode(id: string): Promise<Reply>;
+      play(): Promise<Reply>;
+      stop(rewind?: boolean): Promise<unknown>;
+      setLevelStreaming(on: boolean): Promise<unknown>;
+      on(channel: 'engine:arrangementLevels', cb: (event: { master: { leftDb: number } }) => void): () => void;
+    };
+  };
+};
+
+const call = (page: Page, method: string, ...args: unknown[]): Promise<unknown> =>
+  page.evaluate(([plugin, m, a]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(plugin, m, a), [BASS, method, args] as const);
+
+/** The mean power at the Arranger's output over its first three seconds, in dB. */
+const heard = (page: Page): Promise<number> => page.evaluate(async () => {
+  const { arrangement } = (window as unknown as Lab).electronAPI;
+  let sum = 0;
+  let count = 0;
+  const off = arrangement.on('engine:arrangementLevels', ({ master }) => { sum += 10 ** (master.leftDb / 10); count += 1; });
+  await arrangement.setLevelStreaming(true);
+  try {
+    const play = await arrangement.play();
+    if (!play.ok) throw new Error(play.error);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+  } finally {
+    off();
+    await arrangement.stop(true);
+    await arrangement.setLevelStreaming(false);
+  }
+  return 10 * Math.log10(sum / count);
+});
+
+test("the Arranger plays the track's effects, the panel's effects and level, and the scene's level @web", async ({ page }) => {
+  test.setTimeout(120_000);
+  await bootstrapWorkstation(page);
+  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low' })) as { id: string; sceneId: string };
+  const notes = Array.from({ length: 16 }, (_, i) => ({ pitch: 33, velocity: 110, startBeat: i, durationBeats: 0.9 }));
+  await call(page, 'writeMidiClip', id, { notes });
+  await page.evaluate(async () => {
+    const { arrangement, projectBinding } = (window as unknown as Lab).electronAPI;
+    const view = await arrangement.enterMode((await projectBinding.getCurrentProject()).project.id);
+    if (!view.ok) throw new Error(view.error);
+  });
+  const plain = await heard(page);
+  expect(plain).toBeGreaterThan(-40);
+  const near = async (db: number, what: string): Promise<void> => {
+    expect(Math.abs((await heard(page)) - (plain + db)), what).toBeLessThan(1.5);
+  };
+  await near(0, 'two plays are alike');
+
+  await call(page, 'setPanelBusVolume', sceneId, -9);
+  await near(-9, "the panel's level");
+  await page.evaluate((scene) => (window as unknown as Lab).electronAPI.scene.setLevel(scene, -6), sceneId);
+  await near(-15, "the scene's level on top of it");
+  await call(page, 'setPanelBusMute', sceneId, true);
+  await near(-15, "Compose's Mute is not the Arranger's");
+  await call(page, 'setPanelBusMute', sceneId, false);
+  await call(page, 'setPanelBusVolume', sceneId, 0);
+  await page.evaluate((scene) => (window as unknown as Lab).electronAPI.scene.setLevel(scene, 0), sceneId);
+
+  // The bass is almost all low, so one closed band is heard whichever chain holds it.
+  const closeLow = async (): Promise<void> => {
+    const low = page.getByTestId('web-fx-editor').getByRole('slider', { name: 'Low' });
+    await low.focus();
+    await low.press('Home');
+    await expect(low).toHaveValue('-24');
+  };
+  await call(page, 'loadPanelBusFx', sceneId, 'web-eq-3band');
+  await near(0, 'a flat EQ');
+  await call(page, 'showPanelBusFxEditor', sceneId, 0);
+  await closeLow();
+  expect(await heard(page), "the panel's EQ").toBeLessThan(plain - 3);
+  await call(page, 'removePanelBusFx', sceneId, 0);
+  await near(0, "without the panel's EQ");
+  await call(page, 'loadTrackExternalFx', id, 'web-eq-3band');
+  await call(page, 'showTrackExternalFxEditor', id, 0);
+  await closeLow();
+  expect(await heard(page), "the track's EQ").toBeLessThan(plain - 3);
+});
