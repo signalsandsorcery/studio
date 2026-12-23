@@ -5,7 +5,14 @@
     "skipLibCheck": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "customConditions": ["source"]
+    "customConditions": ["source"],
+    "paths": {
+      "@/*": ["src/*"],
+      "@main/*": ["src/main/*"],
+      "@renderer/*": ["src/renderer/*"],
+      "@shared/*": ["src/shared/*"],
+      "midi-writer-js": ["node_modules/midi-writer-js/build/types/main.d.ts"]
+    }
   },
   "include": [
     "src/renderer/services/browser*.ts"

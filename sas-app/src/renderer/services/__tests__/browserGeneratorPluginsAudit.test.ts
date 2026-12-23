@@ -46,14 +46,9 @@ describe('Generator plugins browser-mode invoke safety audit', () => {
       expect((adopted.result as unknown[]).length).toBe(2);
     }
 
-    const family = store.invoke(pluginIds[0], 'listSceneFamilyTracks', [sceneId], sceneId);
-    expect(family).toEqual({ handled: true, result: [] });
 
     const midi = store.invoke(pluginIds[0], 'readMidiNotes', ['t1'], sceneId);
     expect(midi).toEqual({ handled: true, result: { notes: [] } });
-
-    const importMidi = store.invoke(pluginIds[0], 'readImportableTrackMidi', ['t1'], sceneId);
-    expect(importMidi).toEqual({ handled: true, result: { notes: [] } });
 
     const cleared = store.invoke(pluginIds[0], 'clearMidi', ['t1'], sceneId);
     expect(cleared.handled).toBe(true);

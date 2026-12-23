@@ -49,7 +49,8 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   markRecordingChunkBoundary: 'No recording is running, so there is no take to cut.',
   clearRecordingInputClipIndicator: 'It turns the light off and promises no answer.',
   listAppTools: 'Web offers a panel no app tools.',
-  listSceneFamilyTracks: 'It serves transitions, which Web does not offer.',
+  listImportableTracks: 'No other scene has a track this panel could take.',
+  listSceneFamilyTracks: 'There is no such scene.',
 };
 
 const isNothing = (v: unknown): boolean => v === null || v === undefined || (Array.isArray(v) && v.length === 0);
@@ -137,7 +138,7 @@ describe('a panel call Web has not built', () => {
     for (let i = 0; i < 5; i++) {
       await expect(host.setPanelBusSidechain('scene-1', i / 5, 'classic')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     }
-    await expect(host.listImportableTracks()).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
+    await expect(host.getTrimWindow('t')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     await Promise.resolve();
     window.removeEventListener('sas:plugin-toast', listen);
     expect(toasts).toEqual(['Bus ducking: not available in Web Studio. Use the desktop app.']);

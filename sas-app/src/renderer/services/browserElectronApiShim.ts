@@ -79,6 +79,7 @@ import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserRecorder } from './browserRecorder';
 import { BrowserRecordingCalls } from './browserRecordingCalls';
+import { BrowserTrackCopies } from './browserTrackCopies';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
@@ -1386,6 +1387,19 @@ function createBrowserElectronAPI() {
       changes.toolExecuted(`pluginHost.${method}`, undefined);
     },
   });
+  const trackCopies = new BrowserTrackCopies({
+    store: plugins,
+    project: () => loadBrowserProjectState(currentId()),
+    bpm: () => audioEngine.getState().bpm,
+    write: apply => session.write(apply),
+    copied: (track) => {
+      recordTrackStep('Import track', track.pluginId, track.sceneId, track.id, null);
+      notifyTracks(track.pluginId, track.sceneId);
+      audioEngine.syncTracks(plugins.listAllTracks());
+      changes.documentChanged(currentId(), ['tracks']);
+      changes.toolExecuted('pluginHost.importTrack', undefined);
+    },
+  });
   audioEngine.setAltRotationHost({
     isPinned: groupId => {
       const sceneId = loadBrowserProjectState(currentId()).activeSceneId;
@@ -2374,6 +2388,7 @@ function createBrowserElectronAPI() {
             if (method === 'setAltGroupPinned') audioEngine.refreshTurns();
             return answer;
           }
+          if (trackCopies.handles(method)) return trackCopies.invoke(pluginId, method, args ?? [], activeSceneId).catch(asPluginError);
           if (samples.methods.has(method)) {
             return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);
           }

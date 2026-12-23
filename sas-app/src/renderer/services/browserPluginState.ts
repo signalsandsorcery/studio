@@ -486,6 +486,17 @@ export class BrowserPluginStateStore {
     return cloned;
   }
 
+  /** Copies one track, with its sound, mix and everything saved under it, to the end of the same panel in another scene. */
+  copyTrackInto(source: BrowserPluginTrack, sceneId: string, name: string, meta: Record<string, unknown>, clip?: unknown): BrowserPluginTrack {
+    this.assertRoom(source.pluginId, sceneId);
+    const { name: _name, id: _id, dbId: _dbId, sceneId: _scene, meta: own, ...rest } = source;
+    const copy = this.addTrack(source.pluginId, { ...rest, name, sceneId, meta: { ...own, ...meta } });
+    this.copyTrackValues(source.pluginId, source.sceneId, source.id, sceneId, copy.id);
+    if (clip !== undefined) this.kv.set(this.kvKey(source.pluginId, sceneId, `track:${copy.id}:midi`), clip);
+    this.persist();
+    return copy;
+  }
+
   /** The row order a panel saved for a scene (track dbIds, top to bottom), or null when it saved none. */
   private trackOrder(pluginId: string, sceneId: string): string[] | null {
     const saved = this.kv.get(this.kvKey(pluginId, sceneId, PANEL_TRACK_ORDER_KEY));
@@ -962,10 +973,7 @@ export class BrowserPluginStateStore {
         return { handled: true, result: undefined };
       case 'adoptSceneTracks':
         return { handled: true, result: this.getSceneTracks(pluginId, activeSceneId) };
-      case 'listSceneFamilyTracks':
-        return { handled: true, result: [] };
-      case 'readMidiNotes':
-      case 'readImportableTrackMidi': {
+      case 'readMidiNotes': {
         const trackId = typeof args[0] === 'string' ? args[0] : '';
         const saved = this.get(pluginId, `track:${trackId}:midi`, activeSceneId) as { notes?: unknown } | null;
         const notes = Array.isArray(saved?.notes) ? saved.notes : [];
