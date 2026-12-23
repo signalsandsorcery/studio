@@ -32,7 +32,16 @@ export interface WebAudioGainLike {
   disconnect(): void;
 }
 
+export interface WebAudioConvolverLike {
+  buffer: AudioBuffer | null;
+  connect(dest: unknown): unknown;
+  disconnect(): void;
+}
+
 export interface WebAudioContextLike {
+  sampleRate?: number;
+  createConvolver?(): WebAudioConvolverLike;
+  createBuffer?(channels: number, length: number, sampleRate: number): AudioBuffer;
   createBiquadFilter(): WebAudioBiquadFilterLike;
   createDynamicsCompressor(): WebAudioCompressorLike;
   createGain(): WebAudioGainLike;
@@ -50,9 +59,34 @@ function clamp(v: number, min: number, max: number, fallback = min): number {
   return Math.min(max, Math.max(min, v));
 }
 
-function buildFxGroup(
+const impulses = new WeakMap<object, Map<number, AudioBuffer>>();
+
+/** A room's decay: noise that falls 60 dB in `seconds`. The noise is always the same, so a song always sounds alike. */
+function reverbImpulse(ctx: WebAudioContextLike, seconds: number): AudioBuffer | null {
+  if (!ctx.createBuffer || !ctx.sampleRate) return null;
+  const made = impulses.get(ctx) ?? new Map<number, AudioBuffer>();
+  impulses.set(ctx, made);
+  const held = made.get(seconds);
+  if (held) return held;
+  const length = Math.max(1, Math.round(seconds * ctx.sampleRate));
+  const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+  let seed = 0x2f6e2b1;
+  for (let channel = 0; channel < 2; channel += 1) {
+    const samples = buffer.getChannelData(channel);
+    for (let i = 0; i < length; i += 1) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      samples[i] = (seed / 2147483648 - 1) * 10 ** ((-3 * i) / length);
+    }
+  }
+  // Turning the decay knob makes one per value; keep only a few.
+  if (made.size >= 4) made.clear();
+  made.set(seconds, buffer);
+  return buffer;
+}
+
+export function buildFxGroup(
   ctx: WebAudioContextLike,
-  item: LoadedMasterFx,
+  item: Pick<LoadedMasterFx, 'id' | 'enabled' | 'params'>,
 ): MasterFxAudioNodeGroup | null {
   if (!item.enabled) {
     const bypass = ctx.createGain();
@@ -103,10 +137,25 @@ function buildFxGroup(
   }
 
   if (item.id === 'web-reverb') {
-    // Gain pass-through placeholder until an impulse buffer is attached.
-    const gain = ctx.createGain();
-    gain.gain.value = 1;
-    return { id: item.id, input: gain, output: gain, nodes: [gain] };
+    const input = ctx.createGain();
+    input.gain.value = 1;
+    const convolver = ctx.createConvolver?.();
+    const impulse = convolver ? reverbImpulse(ctx, clamp(item.params.decaySec ?? 1.4, 0.1, 8, 1.4)) : null;
+    if (!convolver || !impulse) return { id: item.id, input, output: input, nodes: [input] };
+    convolver.buffer = impulse;
+    const mix = clamp(item.params.mix ?? 0.15, 0, 1, 0.15);
+    const dry = ctx.createGain();
+    const wet = ctx.createGain();
+    const output = ctx.createGain();
+    dry.gain.value = 1 - mix;
+    wet.gain.value = mix;
+    output.gain.value = 1;
+    input.connect(dry);
+    input.connect(convolver);
+    convolver.connect(wet);
+    dry.connect(output);
+    wet.connect(output);
+    return { id: item.id, input, output, nodes: [input, convolver, dry, wet, output] };
   }
 
   return null;

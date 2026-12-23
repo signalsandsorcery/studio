@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures/electron-fixture';
 import { existsSync } from 'node:fs';
 import { editHistoryFlows, removingTheOpenProject, sceneEditsUndoAndBranch } from '../flows/edit-history';
+import { standsStill } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
 
 // The same assertions as ../e2e-web/edit-history-flow.spec.ts, through the real
@@ -145,12 +146,7 @@ test.describe('Edit history in a disposable desktop profile', () => {
         // The edit before the press: a second Undo must reach it, so nothing of the press is left outside its step.
         await host(SYNTH, 'setTrackMute', moving, true);
         // The panel unfolds and moves its slider: press only once it has stayed in one place for a while.
-        let place = '', since = Date.now();
-        await expect.poll(async () => {
-          const now = JSON.stringify(await slider.boundingBox());
-          if (now !== place) [place, since] = [now, Date.now()];
-          return now !== 'null' && Date.now() - since >= 600;
-        }, { message: `the ${name} slider stands still`, intervals: [100] }).toBe(true);
+        await standsStill(slider);
         await slider.hover(); // in reach: nothing lies over it
         const box = (await slider.boundingBox())!;
         const y = box.y + box.height / 2;

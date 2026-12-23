@@ -1,5 +1,6 @@
 import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models';
 import { isPageUndoStep } from '../../shared/utils/page-undo-step';
+import { afterTrackMix, beforeTrackMix, putTrackMix, sameTrackMix, type TrackMixStep } from './browserTrackMixUndo';
 import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
 import { browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
@@ -79,6 +80,8 @@ import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
+import { BUS_FX_CALLS, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
+import { availableWebFx, MAX_PANEL_FX, panelFxEntries, toPanelFxChain, type PanelFx } from './browserPanelFx';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
@@ -822,7 +825,10 @@ function succeeded(result: unknown): boolean {
 /** The panel bus calls Web answers. A panel's bus is its part of the scene: a level, a mute, a solo and a meter. */
 const BUS_CALLS: ReadonlySet<string> = new Set([
   'getPanelBusState', 'getPanelBusLevels', 'setPanelBusVolume', 'setPanelBusMute', 'setPanelBusSolo', 'disengagePanelBus',
+  ...BUS_FX_CALLS.keys(),
 ]);
+/** The effect calls of one track that Web answers. */
+const TRACK_FX: ReadonlySet<string> = new Set(['getTrackExternalFx', 'copyTrackFxFrom', ...TRACK_FX_CALLS.keys()]);
 /** Quick changes of one fader without a named step join, as on Desktop. */
 const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
@@ -1048,6 +1054,7 @@ function createBrowserElectronAPI() {
     | { tracks: TrackStep[] }
     | { alternatives: AltGroupStep }
     | { sound: SoundStep }
+    | { mix: TrackMixStep }
     | { projectData: ProjectDataStep }
   );
   const MAX_BROWSER_UNDO = 50;
@@ -1116,6 +1123,23 @@ function createBrowserElectronAPI() {
     const entry = undoStack.at(-1);
     drag = dragKey !== undefined && entry ? { key: dragKey, at: Date.now(), entry } : null;
   };
+  /** The same rules for a track's own fader, pan, mute and solo: a press is one step, quick changes without one join. */
+  const recordTrackMix = (label: string, mix: TrackMixStep, step?: unknown): void => {
+    const named = isPageUndoStep(step) ? step : undefined;
+    const last = undoStack.at(-1);
+    const quick = drag !== null && drag.entry === last && Date.now() - drag.at < FADER_DRAG_MS;
+    const joins = named ? last?.step === named : typeof mix.after === 'number' && quick;
+    if (last && 'mix' in last && last.projectId === currentId() && joins && sameTrackMix(last.mix, mix)) {
+      last.mix.after = mix.after;
+      if (last.mix.before === last.mix.after) undoStack.pop();
+      redoStack.length = 0;
+      emitUndoChanged();
+    } else if (mix.before !== mix.after) {
+      pushUndo({ label, projectId: currentId(), mix, ...(named ? { step: named } : {}) });
+    }
+    const entry = undoStack.at(-1);
+    drag = !named && entry && 'mix' in entry ? { key: '', at: Date.now(), entry } : null;
+  };
   const setSceneLevel = async (sceneId: string, levelDb: number, step?: unknown) => {
     if (typeof levelDb !== 'number' || !Number.isFinite(levelDb)) return { success: false, error: 'invalid level' };
     return edit('scenes', () => {
@@ -1152,25 +1176,86 @@ function createBrowserElectronAPI() {
     if (method === 'getPanelBusState') {
       const bus = toPanelBus(scene?.panelBuses?.[pluginId]);
       const engaged = scene?.panelBuses?.[pluginId] !== undefined || plugins.listSceneTracks(sceneId).some((t) => t.pluginId === pluginId);
-      return { engaged, volume: bus.volumeDb, muted: bus.muted, soloed: bus.soloed, fx: [] };
+      return { engaged, volume: bus.volumeDb, muted: bus.muted, soloed: bus.soloed, fx: panelFxEntries(bus.fx ?? []) };
     }
-    let change: Partial<BrowserPanelBus>;
-    if (method === 'setPanelBusVolume') {
-      if (typeof args[1] !== 'number' || !Number.isFinite(args[1])) return { success: false, error: 'invalid volume' };
-      change = { volumeDb: args[1] };
-    } else if (method === 'disengagePanelBus') change = NEUTRAL_BUS;
-    else if (typeof args[1] !== 'boolean') return { success: false, error: 'invalid value' };
-    else change = method === 'setPanelBusMute' ? { muted: args[1] } : { soloed: args[1] };
-    return edit('scenes', () => {
+    /** The panel's effects in this scene as they are saved now. */
+    const chainNow = (): PanelFx[] =>
+      toPanelBus(loadBrowserProjectState(currentId()).scenes[sceneId]?.panelBuses?.[pluginId]).fx ?? [];
+    const change = (values: Partial<BrowserPanelBus>, label: string, dragKey?: string, press: unknown = step) => edit('scenes', () => {
       const pid = currentId();
       const before = cloneSnap(loadBrowserProjectState(pid));
-      const res = persistPanelBus(pid, sceneId, pluginId, change);
-      if (!res.success || !res.state) return res;
-      recordMix(BUS_LABELS[method] ?? 'Reset panel bus', before, res.state,
-        method === 'setPanelBusVolume' ? JSON.stringify([pid, sceneId, pluginId]) : undefined, step);
+      const res = persistPanelBus(pid, sceneId, pluginId, values);
+      if (!res.success || !res.state) return { success: false, error: res.error };
+      recordMix(label, before, res.state, dragKey, press);
       if (res.state.activeSceneId === sceneId) audioEngine.setPanelBuses(res.state.scenes[sceneId]?.panelBuses);
       return { success: true };
     });
+    const label = BUS_LABELS[method] ?? 'Reset panel bus';
+    if (method === 'setPanelBusVolume') {
+      if (typeof args[1] !== 'number' || !Number.isFinite(args[1])) return { success: false, error: 'invalid volume' };
+      return change({ volumeDb: args[1] }, label, JSON.stringify([currentId(), sceneId, pluginId]));
+    }
+    if (method === 'disengagePanelBus') return change({ ...NEUTRAL_BUS, fx: [] }, label);
+    if (method === 'setPanelBusMute' || method === 'setPanelBusSolo') {
+      if (typeof args[1] !== 'boolean') return { success: false, error: 'invalid value' };
+      return change(method === 'setPanelBusMute' ? { muted: args[1] } : { soloed: args[1] }, label);
+    }
+    const edits = BUS_FX_CALLS.get(method);
+    const pid = currentId();
+    return edits ? fxCall(edits, method, args.slice(1), {
+      read: () => (currentId() === pid && loadBrowserProjectState(pid).scenes[sceneId] ? chainNow() : null),
+      save: async (fx, words, dragged, press) => {
+        const saved = await change({ fx }, words, dragged && JSON.stringify([pid, sceneId, pluginId, dragged]), press ?? step);
+        return { ...(saved as object), success: succeeded(saved) };
+      },
+    }) : { success: false, error: 'Unknown panel bus call' };
+  };
+  /** One effect call on a track. Its effects are saved with it, so a copy of the track or its scene has them too. */
+  const trackFxCall = async (pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown): Promise<unknown> => {
+    const trackId = typeof args[0] === 'string' ? args[0] : '';
+    const pid = currentId();
+    const find = () => (currentId() === pid ? plugins.captureTrack(pluginId, trackId, activeSceneId) : null);
+    const read = (): PanelFx[] | null => {
+      const held = find();
+      return held && toPanelFxChain(held.track.meta?.fx);
+    };
+    const save = (fx: PanelFx[], label: string, dragged?: string, press?: string): Promise<{ success: boolean }> => edit('tracks', () => {
+      const before = find();
+      if (!before) return { success: false, error: `Track not found: ${trackId}` };
+      const sceneId = before.track.sceneId;
+      const after = { ...before, track: { ...before.track, meta: { ...before.track.meta, fx } } };
+      if (!plugins.setTrackState(pluginId, trackId, sceneId, after)) return { success: false, error: 'The project could not be saved' };
+      const named = press ?? step;
+      const key = dragged && JSON.stringify([pid, trackId, dragged]);
+      const last = undoStack.at(-1);
+      const joins = last && 'track' in last && drag !== null && drag.entry === last && key !== undefined && drag.key === key
+        && (isPageUndoStep(named) ? last.step === named : Date.now() - drag.at < FADER_DRAG_MS);
+      if (joins) {
+        last.track.after = after;
+        redoStack.length = 0;
+        emitUndoChanged();
+      } else pushUndo({ label, projectId: pid, track: { pluginId, sceneId, id: trackId, before, after }, ...(isPageUndoStep(named) ? { step: named } : {}) });
+      const entry = undoStack.at(-1);
+      drag = key !== undefined && entry ? { key, at: Date.now(), entry } : null;
+      notifyTracks(pluginId, sceneId);
+      audioEngine.syncTracks(plugins.listAllTracks());
+      return { success: true };
+    });
+    if (method === 'getTrackExternalFx') return panelFxEntries(read() ?? []);
+    if (method === 'copyTrackFxFrom') {
+      const own = read();
+      if (!own) return refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
+      const source = plugins.listAllTracks().find((t) => (t.dbId ?? t.id) === args[1]);
+      if (source?.id === trackId) return refusedFxCall(method, 'SAME_TRACK', 'A track cannot copy its own effects');
+      const copied = toPanelFxChain(source?.meta?.fx).slice(0, MAX_PANEL_FX - own.length);
+      if (copied.length > 0) {
+        const saved = await save([...own, ...copied], 'Copy effects');
+        if (!saved.success) return saved;
+      }
+      return { builtIn: [], externalCopied: copied.length, externalMissing: [] };
+    }
+    const edits = TRACK_FX_CALLS.get(method);
+    return edits ? fxCall(edits, method, args.slice(1), { read, save }) : { success: false, error: 'Unknown track effect call' };
   };
   /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
   const setSceneLength = (sceneId: string, bars: number, undoStep?: string) => edit('scenes', () => {
@@ -1284,6 +1369,11 @@ function createBrowserElectronAPI() {
         if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
         plugins.setAltMemberships(sceneId, direction === 'undo' ? before : after);
         notifyTracks(pluginId, sceneId);
+      } else if ('mix' in entry) {
+        if (!putTrackMix(plugins, entry.mix, direction === 'undo' ? 'before' : 'after')) throw new Error('Missing track');
+        notifyTracks(entry.mix.pluginId, entry.mix.sceneId);
+        audioEngine.syncTracks(plugins.listAllTracks());
+        tellTrackState(entry.mix.trackId);
       } else if ('projectData' in entry) {
         const { pluginId, key, before, after } = entry.projectData;
         plugins.setProjectData(pluginId, key, direction === 'undo' ? before : after);
@@ -2249,6 +2339,7 @@ function createBrowserElectronAPI() {
           const renaming = renameLabel && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
+          const mixing = beforeTrackMix(plugins, method, args?.[0]);
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const edit = method;
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
@@ -2266,6 +2357,8 @@ function createBrowserElectronAPI() {
             }
           }
           if (handled.handled && sounding) trackSound.recordChange(sounding);
+          const mixed = handled.handled && mixing ? afterTrackMix(plugins, method, mixing) : null;
+          if (mixed) recordTrackMix(mixed.label, mixed.step, undoStep);
           if (handled.handled && renameLabel && renaming) {
             recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
           }
@@ -2422,6 +2515,10 @@ function createBrowserElectronAPI() {
         if (method && pluginId && BUS_CALLS.has(method)) {
           return panelBusCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
         }
+        if (method && pluginId && TRACK_FX.has(method)) {
+          return trackFxCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
+        }
+        if (method === 'getAvailableFx' || method === 'rescanAvailableFx') return availableWebFx();
         if (method === 'getTrackLevels') return pluginId ? audioEngine.getTrackLevels(pluginId) : [];
         if (method === 'settings.getAll') return {};
         if (method === 'getPresetCategories') {

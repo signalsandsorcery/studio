@@ -46,6 +46,19 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['deck-controls', 'deck: a panel that lets go of its bus is heard at full level again @web', [
     'pluginHost:disengagePanelBus',
   ]],
+  ['panel-effects', 'panel effects: an EQ added and turned on the page is heard, switches off, undoes and is saved @web', [
+    'pluginHost:setPanelBusFxEnabled', 'pluginHost:showPanelBusFxEditor',
+  ]],
+  ['panel-effects', 'panel effects: a reverb sounds on after the notes, and removing it stops that @web', [
+    'pluginHost:loadPanelBusFx', 'pluginHost:removePanelBusFx', 'pluginHost:rescanAvailableFx',
+  ]],
+  ['panel-effects', "panel effects: a track's own effects are heard, copied with the track, undone and saved @web", [
+    'pluginHost:copyTrackFxFrom', 'pluginHost:loadTrackExternalFx', 'pluginHost:moveTrackExternalFx',
+    'pluginHost:removeTrackExternalFx', 'pluginHost:setTrackExternalFxEnabled', 'pluginHost:showTrackExternalFxEditor',
+  ]],
+  ['panel-effects', 'panel effects: they move, refuse what is not there, and go when the panel lets go of its bus @web', [
+    'pluginHost:movePanelBusFx',
+  ]],
   ['edit-history-flow', 'a description saved through the page API shows in the Contract input without a scene switch @web', [
     'projectBinding.saveSceneContractPrompt',
   ]],

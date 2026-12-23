@@ -6,7 +6,8 @@ import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { SLIDER_UNITY, sliderToDb } from '../../src/shared/utils/volume-conversion';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
-import { mockGeminiContract, still } from './helpers/studio-harness';
+import { mockGeminiContract } from './helpers/studio-harness';
+import { exerciseMixer } from '../flows/mixer';
 
 const SYNTH = '@signalsandsorcery/synth-generator';
 const BASS = '@signalsandsorcery/bass-generator';
@@ -166,41 +167,15 @@ test('mixer: the panel strip survives a reload and offers only what works @web',
   await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
   const bus = (await call(page, SYNTH, 'getPanelBusState', sceneId)) as Bus;
   expect(bus).toMatchObject({ volume: -9, muted: true, soloed: false });
-  for (const [method, ...args] of [['setPanelBusSidechain', sceneId, 0.5, 'classic'], ['setPanelBusMotion', sceneId, { amount: 1 }],
-    ['loadPanelBusFx', sceneId, 'reverb']] as const) {
+  for (const [method, ...args] of [['setPanelBusSidechain', sceneId, 0.5, 'classic'], ['setPanelBusMotion', sceneId, { amount: 1 }]] as const) {
     expect(await call(page, SYNTH, method, ...args), method).toMatchObject({ success: false, unsupported: true });
   }
 });
 
-/** Drag a fader on the page to a fraction of its travel. */
-async function drag(page: Page, fader: Locator, to: number): Promise<void> {
-  await still(fader);
-  const box = await fader.boundingBox();
-  if (!box) throw new Error('The fader is not on the page');
-  const y = box.y + box.height / 2;
-  const now = Number(await fader.inputValue()) / Number((await fader.getAttribute('max')) ?? 1);
-  await page.mouse.move(box.x + box.width * now, y);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * to, y, { steps: 6 });
-  await page.mouse.up();
-}
-
-/** The loudest the master reads over a bar of 4 beats at 120 BPM, in dB. Its meter falls about 20 dB a second, so let it. */
-const masterPeak = (page: Page): Promise<number> => page.evaluate(async () => {
-  await new Promise((resolve) => setTimeout(resolve, 2500));
-  let peak = 0;
-  for (let i = 0; i < 50; i += 1) {
-    const { peakLeft, peakRight } = (window as unknown as Lab).__SAS_BROWSER_AUDIO__.getLevels();
-    peak = Math.max(peak, peakLeft, peakRight);
-    await new Promise((resolve) => setTimeout(resolve, 40));
-  }
-  return peak > 0 ? 20 * Math.log10(peak) : -120;
-});
-
 test('mixer: the faders, buttons and meters on the page act on the sound @web', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   await mockGeminiContract(page);
-  await twoPanels(page);
+  const { sceneId } = await twoPanels(page);
   await page.getByTestId('contract-description-input').fill('4 bars minor funk 120 bpm');
   await page.getByTestId('contract-description-submit').click();
   await expect(page.getByTestId('chord-display')).toBeVisible();
@@ -223,32 +198,16 @@ test('mixer: the faders, buttons and meters on the page act on the sound @web', 
     await expect(lit(meter)).not.toHaveCSS('width', '0px');
   }
 
-  const before = await masterPeak(page);
-  // The bass panel is quieter than the synth's, so the master follows the synth's bus.
-  await strip.getByTestId('bus-solo-button').click();
-  const solo = await masterPeak(page);
-  await drag(page, strip.locator('input[type=range]'), 0.4);
-  const turned = await masterPeak(page);
-  expect(solo - turned, 'the panel fader').toBeGreaterThan(6);
-  await strip.getByTestId('bus-mute-button').click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.getLevels().peakLeft),
-    { message: 'the panel mute', timeout: 8000 }).toBeLessThan(0.0001);
-  await strip.getByTestId('bus-mute-button').click();
-  await strip.getByTestId('bus-solo-button').click();
-  expect(before).toBeGreaterThan(-50);
-
-  const scene = page.getByTestId('vertical-scene-nav-level').first();
-  const scenes = page.getByTestId('accordion-header-scenes');
-  if ((await scenes.getAttribute('aria-expanded')) === 'false') await scenes.click();
-  await expect(scene).toBeVisible();
-  const open = await masterPeak(page);
-  await drag(page, scene.locator('input[type=range]'), 0.4);
-  expect(open - (await masterPeak(page)), 'the scene fader').toBeGreaterThan(6);
-  const value = scene.getByTestId('vertical-scene-nav-level-value');
-  const moved = await value.innerText();
-  await page.getByRole('button', { name: /undo/i }).first().click();
-  await expect(value).not.toHaveText(moved);
-  expect(Math.abs(open - (await masterPeak(page))), 'one Undo gives the scene level back').toBeLessThan(1.5);
+  await call(page, BASS, 'setPanelBusVolume', sceneId, -12); // the flow asks for a bass quieter than the synth
+  await page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.stop());
+  await exerciseMixer(page, {
+    compose: async () => ({ sceneId }),
+    master: () => page.evaluate(() => {
+      const { peakLeft, peakRight } = (window as unknown as Lab).__SAS_BROWSER_AUDIO__.getLevels();
+      return 20 * Math.log10(Math.max(peakLeft, peakRight, 1e-6));
+    }),
+    undo: () => page.evaluate(() => (window as unknown as Lab).electronAPI.undo.undo()),
+  });
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 });
 

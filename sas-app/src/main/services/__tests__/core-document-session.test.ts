@@ -458,6 +458,19 @@ describe('S-1118 (B2, B3): a refused Save As, and Save As as the way out of a fa
   /** The core's open epoch: 16 hex digits, or the snapshot parser drops it (`core-document.ts` openEpoch). */
   const EPOCH = '00000000000000e1';
 
+  it('a Save As onto a full disk says so in words, without the engine\'s paths and error number', async () => {
+    install();
+    core.snapshots.push({ ...snapshot({ seq: 3 }), openEpoch: EPOCH });
+    expect((await openCoreProject({ kind: 'core', path: pkg })).success).toBe(true);
+    core.saveAsRefusal = { errorCode: 'SAVE_AS_FAILED', error: `clone ${pkg}/intents.jsonl -> /small/.Copy.tmp-1/intents.jsonl: No space left on device (os error 28)` };
+    const r = await saveCoreProjectAs(path.join(scratch, 'Copy.sasproject'));
+    expect(r).toMatchObject({ success: false, errorCode: 'SAVE_AS_FAILED' });
+    expect(r.error).toMatch(/^Not enough free disk space to save this copy\. /);
+    expect(r.error).not.toMatch(/os error|intents\.jsonl/);
+    core.saveAsRefusal = { errorCode: 'SAVE_AS_FAILED', error: 'something else went wrong' };
+    expect((await saveCoreProjectAs(path.join(scratch, 'Copy.sasproject'))).error).toBe('something else went wrong');
+  });
+
   it.each(['SAVE_AS_EXISTS', 'SAVE_AS_FAILED', 'READ_ONLY'])('a Save As refused with %s keeps the document identity', async (errorCode) => {
     install();
     core.snapshots.push({ ...snapshot({ seq: 3 }), openEpoch: EPOCH });

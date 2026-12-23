@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 // What both hosts' pages have in common, for the flows that started as the agent parity specs.
 // A flow makes its edits through a small host adapter and reads the result here: Desktop's adapter calls
@@ -58,6 +58,20 @@ export async function loadedOnce(page: Page): Promise<() => Promise<void>> {
       throw new Error('shown without a reload: the page was loaded again during the flow');
     }
   };
+}
+
+/**
+ * Wait until a control has stayed in one place for a while. A panel moves its controls while it unfolds, and a hand that
+ * takes hold of one then lands beside it.
+ */
+export async function standsStill(control: Locator): Promise<void> {
+  let place = '';
+  let since = Date.now();
+  await expect.poll(async () => {
+    const now = JSON.stringify(await control.boundingBox());
+    if (now !== place) [place, since] = [now, Date.now()];
+    return now !== 'null' && Date.now() - since >= 600;
+  }, { message: 'the control stands still', intervals: [100] }).toBe(true);
 }
 
 /**

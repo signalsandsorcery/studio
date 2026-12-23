@@ -29,6 +29,7 @@
  * is forwarded to it (buffered through the open window); close clears it; Save As hands it the copy's snapshot.
  */
 
+import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
 import { randomUUID } from 'crypto';
 import { newProjectScene } from './core-default-scene';
 import { clearCorePluginHostView, currentPluginHostView, seedCorePluginHostView } from './core-plugin-host';
@@ -1935,11 +1936,16 @@ export async function exportCoreProject(dest: string): Promise<CoreSaveResult> {
   if (!d.client.exportPackage) return { success: false, errorCode: 'METHOD_NOT_FOUND', error: 'The running engine cannot export a .sasproject project.' };
   const r = await d.client.exportPackage(dest);
   if (!r.ok) {
-    const msg = r.errorCode === 'METHOD_NOT_FOUND' ? 'The running engine cannot export a .sasproject project.' : r.error;
+    const msg = r.errorCode === 'METHOD_NOT_FOUND' ? 'The running engine cannot export a .sasproject project.' : copyFailedMessage(r.error);
     return { success: false, errorCode: r.errorCode, error: msg };
   }
   d.log(`[CoreProject] Exported ${cur.path} to ${r.data.path}`);
   return { success: true, projectId: cur.id, filePath: r.data.path, ...tellSaveWarnings(d, r.data.warnings, 'Export') };
+}
+
+/** The words for a copy that could not be written. A full disk is said as one; the engine's own text names its temporary files. */
+function copyFailedMessage(error: string): string {
+  return isDiskFullText(error) ? diskSpaceMessage('save this copy') : error;
 }
 
 /** The core serves a save-as only from a writable document or a failed upgrade commit (ADR 0006 C-8a). */
@@ -1997,7 +2003,7 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
             ? 'The running engine cannot Save As a .sasproject project.'
             : r.errorCode === 'PROJECT_CLOUD_SYNCED'
               ? describeOpenFailure('PROJECT_CLOUD_SYNCED', '')
-              : r.error;
+              : copyFailedMessage(r.error);
     return { success: false, errorCode: r.errorCode, error: msg };
   }
   const newPath = canonicalPackagePath(r.data.path);
