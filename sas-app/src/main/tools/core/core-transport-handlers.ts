@@ -43,6 +43,7 @@ import {
   writeStempack,
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
+import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
 import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, type CoreNoticeNames } from '../../services/core-playback-notices';
 import { defaultSlotName } from '../lib/resolver-source';
 import { activeCoreDocument } from '../../services/core-document-runtime';
@@ -178,6 +179,7 @@ function silentWarning(s: CoreArrangementState): string[] {
   // S-719 (D-499): the bus effects the arrangement does not play, in the words of the UI's notice.
   const fx = s.busFx.length > 0 ? arrangementBusFxBanner(s.busFx, heldNoticeNames()) : null;
   if (fx) out.push(fx.message);
+  out.push(...failedTreatmentWarnings(activeCoreDocument()?.doc ?? null, s.treatmentsFailed));
   return out;
 }
 
@@ -944,7 +946,10 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             }
             discard();
             if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
-            return { ok: false, error: done.error, remediation: remediationFor(done.errorCode, done.error, done.retryable) };
+            // A treatment the engine should play and could not make: nothing is exported without it, in the project's names.
+            const unmade = done.errorCode === 'TREATMENTS_FAILED' ? failedTreatmentWarnings(t.doc, parseFailedTreatments(done.details).filter((f) => !f.notYet)) : [];
+            const error = unmade.length > 0 ? `Nothing was exported. ${unmade.join(' ')} Remove it to export.` : done.error;
+            return { ok: false, error, remediation: remediationFor(done.errorCode, error, done.retryable) };
           }
           // Results are the core's successful write receipts, not attempted outputs. Match exact planned paths.
           const planned = new Map(outputs.map((o) => [path.resolve(o.path), o]));
@@ -1000,6 +1005,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             ...(notDone.length > 0 ? [`Not written on the Rust core yet: ${notDone.join(', ')}.`] : []),
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
+            ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),
             ...renderPluginWarnings(done.data.pluginNotices, noticeNamesOf(t.doc.project, (slot) => defaultSlotName(slot))),
             ...cleanupWarnings,
           ];

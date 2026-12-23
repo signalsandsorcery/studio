@@ -439,6 +439,27 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect((ch.files as Array<{ kind: string }>).filter((f) => f.kind === 'editable').length).toBe(editable.length);
   });
 
+  it('a treatment the engine does not play yet: the export goes on and names it with its layer, section and bar', async () => {
+    fake.treatmentsFailed = [
+      { trackKey: `${IDS.verse}|${IDS.bass}`, type: 'crash_wash', bar: 2, reason: 'x', notYet: true },
+      { trackKey: `${IDS.verse}|${IDS.bass}`, type: 'crash_wash', bar: 2, reason: 'x', notYet: true },
+    ];
+    const r = await H.arrangement_export({ path: dir, name: 'Wash', outputs: ['mix'] });
+    const j = await job((r.changes as { jobId?: string }).jobId);
+    expect(j.status).toBe('completed');
+    const said = ((j.result as { changes: { warnings: string[] } }).changes.warnings).filter((w) => w.includes('not in the sound'));
+    expect(said).toEqual([expect.stringMatching(/^Crash wash at bar 2 of "Bass" in ".+" is not in the sound: this version does not play it yet\.$/)]);
+  });
+
+  it('a treatment the engine should play and cannot make refuses the export, in names, and leaves no folder', async () => {
+    fake.treatmentsFailed = [{ trackKey: `${IDS.verse}|${IDS.bass}`, type: 'reverse_bar', bar: 1, reason: "the arrangement's treatments need too much memory", notYet: false }];
+    const r = await H.arrangement_export({ path: dir, name: 'Rev', outputs: ['mix'] });
+    const j = await job((r.changes as { jobId?: string }).jobId);
+    expect(j.status).toBe('failed');
+    expect(j.error).toMatch(/^Nothing was exported\. .+ at bar 1 of "Bass" in ".+" is not in the sound: the arrangement's treatments need too much memory\. Remove it to export\.$/);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it('a failed master fails the export and leaves no folder', async () => {
     masterFails = 'limiter refused';
     const r = await H.arrangement_export({ path: dir, name: 'Bad' });
