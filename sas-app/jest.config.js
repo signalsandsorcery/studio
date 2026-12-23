@@ -14,7 +14,10 @@ module.exports = {
   testMatch: [
     '**/__tests__/**/*.test.ts',
     '**/__tests__/**/*.test.tsx',
-    ...(process.platform === 'win32' ? ['**/scripts/__tests__/run-core-tests-isolated.win32.test.js'] : []),
+    // The engine tier's runner is not in every checkout; its own suite is collected only beside it.
+    ...(process.platform === 'win32' && require('fs').existsSync(`${__dirname}/scripts/run-core-tests-isolated.js`)
+      ? ['**/scripts/__tests__/run-core-tests-isolated.win32.test.js']
+      : []),
   ],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'jsx'],
   transform: {
