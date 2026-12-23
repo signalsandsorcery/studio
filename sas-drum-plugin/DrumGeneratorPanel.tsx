@@ -1888,25 +1888,26 @@ export function DrumGeneratorPanel({
       // on regenerate; not strictly required since the random pick has a
       // 1/N chance of being the same anyway, but cleaner.
       let newSamplePath = track.samplePath;
+      let soundProblem: string | null = null;
       const currentExclude: ReadonlySet<string> = track.samplePath
         ? new Set<string>([track.samplePath])
         : new Set<string>();
       if (!track.instrumentPluginId && newRole) {
         const picked = await kitResolver.pick(newRole, currentExclude);
         if (picked) {
-          newSamplePath = picked;
-          if (activeSceneId) {
-            soundEdits.run(genDbId, () => host.setSceneData(activeSceneId, `track:${genDbId}:samplePath`, picked)).catch(() => {});
-          }
           try {
             await soundEdits.run(genDbId, () => host.setTrackDrumKit(trackId, { samplePath: picked }));
+            newSamplePath = picked;
             // Fills borrowing this track's sound follow the fresh pick.
             if (activeSceneId) {
+              soundEdits.run(genDbId, () => host.setSceneData(activeSceneId, `track:${genDbId}:samplePath`, picked)).catch(() => {});
               void applyFillSoundFollow(host, activeSceneId, genDbId, picked);
             }
           } catch (err) {
-            console.warn('[DrumGeneratorPanel] setTrackDrumKit failed:', err);
+            soundProblem = err instanceof Error ? err.message : String(err);
           }
+        } else if (!track.samplePath) {
+          soundProblem = `There is no sample for "${newRole}"`;
         }
       }
 
@@ -1975,7 +1976,8 @@ export function DrumGeneratorPanel({
       if (newSamplePath) {
         soundHistory.record(trackId, newSamplePath, sampleNameForDisplay(newSamplePath));
       }
-      host.showToast('success', 'Drum pattern generated');
+      if (soundProblem) host.showToast('warning', 'The pattern has no new sound', soundProblem);
+      else host.showToast('success', 'Drum pattern generated');
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Generation failed';
       setTracks(prev => prev.map(t =>
@@ -2061,12 +2063,10 @@ export function DrumGeneratorPanel({
       const { picked, tried: nextHistory } = next;
 
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      if (activeSceneId) {
-        soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:samplePath`, picked)).catch(() => {});
-      }
       await soundEdits.run(dbId, () => host.setTrackDrumKit(trackId, { samplePath: picked }));
       // Fills borrowing this track's sound follow the shuffle.
       if (activeSceneId) {
+        soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:samplePath`, picked)).catch(() => {});
         void applyFillSoundFollow(host, activeSceneId, dbId, picked);
       }
       setTracks(prev => prev.map(t =>
