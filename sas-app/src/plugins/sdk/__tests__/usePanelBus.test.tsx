@@ -7,6 +7,7 @@
 import React from 'react';
 import { render, act, waitFor } from '@testing-library/react';
 import { usePanelBus, type UsePanelBusResult } from '../../../../../sas-plugin-sdk/src/hooks/usePanelBus';
+import { PanelMasterStrip } from '../../../../../sas-plugin-sdk/src/components/PanelMasterStrip';
 import type { PanelBusState, PluginHost } from '../../../../../sas-plugin-sdk/src/types/plugin-sdk.types';
 
 function busState(over: Partial<PanelBusState> = {}): PanelBusState {
@@ -113,6 +114,40 @@ describe('usePanelBus', () => {
     render(<Probe host={host} sceneId="scene-1" />);
     await waitFor(() => expect(latest.levels).toEqual({ leftDb: -6, rightDb: -9, clipped: false }));
     expect(getPanelBusLevels).toHaveBeenCalledWith('scene-1');
+  });
+
+  it('redraws nobody for a level that did not change', async () => {
+    let draws = 0;
+    const getPanelBusLevels = jest.fn(async () => ({ leftDb: -120, rightDb: -120, clipped: false }));
+    const host = makeHost({ getPanelBusLevels });
+    const Counting = (): null => { draws++; latest = usePanelBus(host, 'scene-1'); return null; };
+    render(<Counting />);
+    await waitFor(() => expect(getPanelBusLevels.mock.calls.length).toBeGreaterThan(2));
+    const before = draws;
+    const calls = getPanelBusLevels.mock.calls.length;
+    await waitFor(() => expect(getPanelBusLevels.mock.calls.length).toBeGreaterThan(calls + 4));
+    expect(draws).toBe(before);
+  });
+
+  it('with levels: false, a new level moves the strip\'s meter and does not redraw the panel', async () => {
+    let draws = 0;
+    let level = -60;
+    const getPanelBusLevels = jest.fn(async () => { level += 1; return { leftDb: level, rightDb: -9, clipped: false }; });
+    const host = makeHost({ getPanelBusLevels });
+    const nothing = (): void => undefined;
+    const Panel = (): React.ReactElement | null => {
+      draws++;
+      latest = usePanelBus(host, 'scene-1', { levels: false });
+      return latest.bus && <PanelMasterStrip bus={latest.bus} meter={latest.busMeter} onVolumeChange={nothing} onMuteToggle={nothing}
+        onSoloToggle={nothing} fxPickerOpen={false} onToggleFxPicker={nothing} onAddFx={nothing} onRemoveFx={nothing} onToggleFxEnabled={nothing} onShowFxEditor={nothing} />;
+    };
+    const { getByTestId } = render(<Panel />);
+    await waitFor(() => expect(getPanelBusLevels.mock.calls.length).toBeGreaterThan(2));
+    const [before, shown] = [draws, getByTestId('bus-meter-left').outerHTML];
+    await waitFor(() => expect(getByTestId('bus-meter-left').outerHTML).not.toBe(shown));
+    expect(latest.busMeter.getLevels()?.leftDb).toBeGreaterThan(-60);
+    expect(latest.levels).toBeNull();
+    expect(draws).toBe(before);
   });
 
   it('keeps levels null for a disengaged bus (no polling)', async () => {

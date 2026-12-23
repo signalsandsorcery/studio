@@ -130,6 +130,17 @@ export function runInPageUndoStep<R>(undoStep: unknown, fn: () => R): R {
   return storage.run({ actor: 'app', group: step, ...(projectRef !== undefined ? { projectRef } : {}), seqs: [] }, fn);
 }
 
+/**
+ * The group a value set on a plug-in's parameter carries. The engine makes the step of such values itself, a moment after
+ * the last one, and a new group ends the run: so a value on its own names none (one movement stays one step, however many
+ * calls it took), and one that is part of a plan, of a page's gesture or of a call that writes more joins that step.
+ */
+export function groupOfSetValue(writesMore = false): string | undefined {
+  const ctx = storage.getStore();
+  if (ctx?.group === undefined) return undefined;
+  return writesMore || ctx.partOfMore || ctx.wrote || !ctx.group.startsWith('plan:call-') ? ctx.group : undefined;
+}
+
 /** The options a write sends: the context's actor and group (an app-internal write outside any call: `app`). */
 export function coreWriteOptions(baseSeq?: number, baseEpoch?: string): CoreWriteOptions {
   const ctx = storage.getStore();

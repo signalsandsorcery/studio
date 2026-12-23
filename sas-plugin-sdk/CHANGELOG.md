@@ -6,6 +6,9 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 
 ## Next — My sounds, and alternatives say when they wait
 
+- **`usePanelBus(host, scene, { levels: false })`**, **`UsePanelBusResult.busMeter`**
+  and **`PanelMasterStrip` `meter?`**: a bus level redraws the meter alone, not the
+  panel with all its track rows. `levels` works as before for a panel that reads it.
 - **`InstrumentDescriptor.isDefault?`**: what a track plays when no instrument is
   chosen. The picker's first entry has its name; when none says so, that is
   Surge XT, as before. `onInstrumentSelect` still gets the default's id.

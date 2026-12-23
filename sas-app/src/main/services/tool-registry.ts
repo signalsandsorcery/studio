@@ -597,9 +597,9 @@ export class ToolRegistry {
     // inherit the originating context instead of degrading to 'system'.
     // S-487: a top-level call on a core project opens the core write context (C-9 actor, D26 group, the seqs its
     // intents get); nested calls inherit it with the execute context.
-    const coreWrite: CoreWriteContext | undefined = coreOpen
-      ? (inheritedContext !== undefined ? currentCoreWrite() : undefined) ?? coreWriteContextFor(actor, intentId, options?.coreGroup)
-      : undefined;
+    const outer = coreOpen && inheritedContext !== undefined ? currentCoreWrite() : undefined;
+    if (outer) outer.partOfMore = true;
+    const coreWrite: CoreWriteContext | undefined = coreOpen ? outer ?? coreWriteContextFor(actor, intentId, options?.coreGroup) : undefined;
     const runWithContext = <R>(fn: () => Promise<R>): Promise<R> =>
       executeContextStorage.run({ provenance, actor, intentId }, () =>
         coreWrite !== undefined

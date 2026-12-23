@@ -10,7 +10,7 @@
  */
 
 import React, { createContext, useContext, useState, useCallback, ReactNode, useMemo, useEffect, useRef } from 'react';
-import type { DeckId, UIDeckId, LoopBars, DeckPhase, QuantizeMode } from '../../shared/types/deck.types';
+import type { DeckId, UIDeckId, LoopBars, QuantizeMode } from '../../shared/types/deck.types';
 import { uiDeckIdToEngineId } from '../../shared/types/deck.types';
 import type { IntentTrigger } from '../../shared/ui-commands/protocol';
 import { SceneSelectionSupersededError } from '../../music-engine/services/loop-project-mixins/scene-chord';
@@ -27,7 +27,8 @@ function sceneDeckOf(engineDeckId: string): SceneDeckId | null {
 }
 
 /**
- * State for a single deck
+ * State for a single deck. Where the loop is does not belong here: it changes 20 times a second, and everything below
+ * the provider, which is the whole page, would be drawn again each time.
  */
 export interface DeckState {
   /** Which deck this is (UI identifier) */
@@ -42,8 +43,6 @@ export interface DeckState {
   isPlayLoading: boolean;
   /** Loop length in bars */
   loopBars: LoopBars;
-  /** Current phase within loop (0.0 to 1.0) */
-  phase: DeckPhase | null;
   /** BPM for this deck */
   bpm: number;
   /** Quantize mode for clip launching */
@@ -119,7 +118,6 @@ function createDefaultDeckState(deckId: SceneDeckId): DeckState {
     isPlaying: false,
     isPlayLoading: false,
     loopBars: 4,
-    phase: null,
     bpm: 120,
     quantizeMode: 'bar',
     isMuted: false,
@@ -167,10 +165,6 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
 
   // Global BPM
   const [globalBPM, setGlobalBPMState] = useState<number>(120);
-
-  // Refs for cleanup
-  const phaseUpdateCleanupRef = useRef<(() => void) | null>(null);
-  const loopBoundaryCleanupRef = useRef<(() => void) | null>(null);
 
   // Debounce timers for scene switch IPC calls (per engine deck ID).
   // React state updates immediately for instant UI feedback; the IPC call
@@ -508,12 +502,6 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
             loopBars: deck.state.loopBars as LoopBars,
             bpm: deck.state.bpm,
             isMuted: deck.state.isMuted,
-            phase: {
-              phase: deck.state.phase,
-              currentBar: deck.state.currentBar,
-              currentBeat: deck.state.currentBeat,
-              loopCount: deck.state.loopCount,
-            },
           }));
         }
       }
@@ -546,63 +534,6 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
 
   const stopDeck = useCallback((deckId: SceneDeckId) => stopPlayback(deckId), [stopPlayback]);
   const stopAllDecks = useCallback(() => stopPlayback(), [stopPlayback]);
-
-  // Subscribe to phase updates from engine
-  useEffect(() => {
-    if (!window.electronAPI?.deck?.onPhaseUpdate) return;
-
-    const cleanup = window.electronAPI.deck.onPhaseUpdate((data) => {
-      const uiDeckId = sceneDeckOf(data.deckId);
-      if (!uiDeckId) return; // D-674: no renderer state for Deck B
-      const setter = getDeckSetter(uiDeckId);
-      setter(prev => ({
-        ...prev,
-        phase: {
-          phase: data.phase,
-          currentBar: data.currentBar,
-          currentBeat: data.currentBeat,
-          loopCount: prev.phase?.loopCount || 0,
-        },
-      }));
-    });
-
-    phaseUpdateCleanupRef.current = cleanup;
-
-    return () => {
-      if (phaseUpdateCleanupRef.current) {
-        phaseUpdateCleanupRef.current();
-      }
-    };
-  }, [getDeckSetter]);
-
-  // Subscribe to loop boundary events from engine
-  useEffect(() => {
-    if (!window.electronAPI?.deck?.onLoopBoundary) return;
-
-    const cleanup = window.electronAPI.deck.onLoopBoundary((data) => {
-      const uiDeckId = sceneDeckOf(data.deckId);
-      if (!uiDeckId) return; // D-674: no renderer state for Deck B
-      const setter = getDeckSetter(uiDeckId);
-      setter(prev => ({
-        ...prev,
-        phase: {
-          ...prev.phase,
-          phase: 0,
-          currentBar: 1,
-          currentBeat: 1,
-          loopCount: data.loopCount,
-        },
-      }));
-    });
-
-    loopBoundaryCleanupRef.current = cleanup;
-
-    return () => {
-      if (loopBoundaryCleanupRef.current) {
-        loopBoundaryCleanupRef.current();
-      }
-    };
-  }, [getDeckSetter]);
 
   // Subscribe to deck state changes from engine (play/stop/mute sync)
   useEffect(() => {

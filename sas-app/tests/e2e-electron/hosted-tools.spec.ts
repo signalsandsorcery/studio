@@ -59,7 +59,7 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
     expect((await heard(page)).level).toBeGreaterThan(-60);
   });
 
-  test('a knob that was turned just before the plug-in host stopped twice is lost, and the page says so', async ({ page }) => {
+  test('a knob that was turned and not saved is still there after the plug-in host stopped twice, and nothing is called lost', async ({ page }) => {
     await scanned(page);
     const { sceneId } = await compose(page, name => name, []);
     const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Lead', role: 'lead' }) as { id: string };
@@ -67,17 +67,21 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
     const lost = page.locator('h4', { hasText: 'Plugin changes lost' }).locator('xpath=following-sibling::p');
     const { parameters } = await tool(page, 'fx_list_params', { track: 'Lead', pluginIndex: 0 }) as { parameters: { name: string; index: number; currentValue: number }[] };
     const knob = parameters.find(({ name }) => /cutoff/i.test(name))!;
+    const turned = knob.currentValue > 0.5 ? 0.2 : 0.8;
     await tool(page, 'project_save', {});
-    await tool(page, 'fx_set_param', { track: 'Lead', pluginIndex: 0, paramIndex: knob.index, value: knob.currentValue > 0.5 ? 0.2 : 0.8 });
-    // This profile's own host: once with the knob not stored yet, and again as soon as it has been set again.
+    await tool(page, 'fx_set_param', { track: 'Lead', pluginIndex: 0, paramIndex: knob.index, value: turned });
+    await page.waitForTimeout(700); // the engine stores a turned knob a moment after the last value
+    // This profile's own host.
     for (let times = 0; times < 2; times++) {
       const { pid } = await engine('plugin.getHostState');
       process.kill(pid, 'SIGKILL');
       await expect.poll(async () => { const now = await engine('plugin.getHostState'); return now.state === 'up' && now.pid !== pid; }, { timeout: 15_000, intervals: [50] }).toBe(true);
       await page.waitForTimeout(700); // the plug-in is loaded again
     }
-    await expect(lost).toHaveText('After a plugin crash, the last unsaved changes in Surge XT on "Lead" could not be brought back. Its saved setting is back.', { timeout: 15_000 });
-    expect(await tool(page, 'plugin_host_status', { nonce: 1 })).toMatchObject({ lostChanges: [{ plugin: 'Surge XT', count: 1 }] });
+    const after = (await tool(page, 'fx_list_params', { track: 'Lead', pluginIndex: 0, nonce: 1 })).parameters as typeof parameters;
+    expect(after.find(({ index }) => index === knob.index)!.currentValue).toBeCloseTo(turned, 2);
+    expect((await tool(page, 'plugin_host_status', { nonce: 1 })).lostChanges ?? []).toEqual([]);
+    await expect(lost).toHaveCount(0);
   });
 
   test('the restarted plug-in host is another one, and the plug-in\'s track is heard again', async ({ page }) => {

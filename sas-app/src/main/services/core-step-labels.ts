@@ -139,12 +139,16 @@ function keep(seq: number, entry: Entry): void {
 }
 
 /** The knobs of one plug-in that were turned and whose step the engine has not made yet; it makes it by itself, a moment after the last one. */
-interface Knobs { at: number; turned: Set<number>; plugin: string; on: string; nameOf(index: number): string | undefined }
+interface Knobs {
+  at: number; turned: Set<number>; plugin: string; on: string; nameOf(index: number): string | undefined;
+  /** The larger step the values are part of, and the writes of its call: the engine's own line is one of them. */
+  partOf?: { group: string; seqs: number[] };
+}
 const turning = new Map<string, Knobs>();
 const STEP_COMES_WITHIN_MS = 10_000;
 
 /** A knob of the plug-in in this slot was turned by a tool or a panel. `nameOf` is asked when the step is called. */
-export function noteKnob(slotId: string, index: number, words: Pick<Knobs, 'plugin' | 'on' | 'nameOf'>): void {
+export function noteKnob(slotId: string, index: number, words: Pick<Knobs, 'plugin' | 'on' | 'nameOf' | 'partOf'>): void {
   const before = turning.get(slotId);
   const open = before && Date.now() - before.at <= STEP_COMES_WITHIN_MS;
   turning.set(slotId, { ...words, at: Date.now(), turned: new Set([...(open ? before.turned : []), index]) });
@@ -156,7 +160,14 @@ export function nameCoreEvent(seq: number, command: unknown, scope: readonly str
   const slotId = scope.map((key) => /^slot:([^:]+)/.exec(key)?.[1]).find((id) => id !== undefined);
   const knobs = slotId === undefined ? undefined : turning.get(slotId);
   if (slotId !== undefined) turning.delete(slotId);
+  knobs?.partOf?.seqs.push(seq);
   keep(seq, { name: 'Change sound', given: false, ...(knobs && Date.now() - knobs.at <= STEP_COMES_WITHIN_MS ? { knobs } : {}) });
+}
+
+/** Until the engine made the lines of the knobs this step turned: at most a second, for one set to where it was makes none. */
+export async function knobsLanded(group: string): Promise<void> {
+  const end = Date.now() + 1_000;
+  while (Date.now() < end && [...turning.values()].some(({ partOf }) => partOf?.group === group)) await new Promise((next) => setTimeout(next, 20));
 }
 
 /** "Cutoff on Lead"; several knobs of one plug-in are called by the plug-in. */
@@ -209,7 +220,10 @@ export function coreStepLabel(step: Pick<CoreStepReply, 'steps'>): string {
   const known = [...step.steps].sort((a, b) => b - a).map((seq) => names.get(keyOf(seq)));
   const given = known.find((entry) => entry?.given);
   if (given?.name) return given.name;
-  const together = oneName(new Set(known.map(nameOfEntry).filter((name) => name !== null)));
+  const found = new Set(known.map(nameOfEntry).filter((name) => name !== null));
+  // An edit of a frozen track also lifts the freeze: the step is called by the edit.
+  if (found.size > 1) found.delete('Unfreeze track');
+  const together = oneName(found);
   const marks = known.every((entry) => entry?.name === null) ? oneName(new Set(known.map((entry) => entry?.mark).filter((mark) => mark))) : null;
   return together ?? marks ?? (step.steps.length > 1 ? `${step.steps.length} changes` : '1 change');
 }

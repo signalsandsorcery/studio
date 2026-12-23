@@ -307,6 +307,16 @@ export class BrowserSamplers {
     }
   }
 
+  /** Let every voice go. A silent one still costs the audio thread its share; the next Play makes them again. */
+  rest() {
+    this.revision++;
+    for (const slot of this.slots.values()) {
+      slot.cancel?.();
+      if (slot.voice) close(slot.voice);
+    }
+    this.slots.clear();
+  }
+
   prune(ctx: AudioContext | null, tracks: Map<string, TrackControlState>) {
     this.frozen.prune(ctx, tracks);
     for (const [key, slot] of this.slots) {
