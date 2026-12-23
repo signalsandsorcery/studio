@@ -161,12 +161,16 @@ async function rereadDocument(): Promise<void> {
  * What a builder read and what it would send. `fingerprint` is the part of the document the write depends on (the
  * notes it replaces, the track order it permutes); `describe` says how it changed for the agent (re-read NS2).
  */
+/** How often one call reads the song before it gives up on writers that never stop. */
+const READS = 5;
+
 type Built<M> = { intents: CoreIntent[]; meta: M; fingerprint?: string; describe?: (was: string, now: string) => string } | { fail: OperationResult };
 
 /**
  * A read-then-write (red team S4, re-read NS2): build the intents from the document held now and send them with
  * `baseSeq` = that document's seq (or the caller's own `baseSeq`), so a concurrent edit is refused (`SEQ_CONFLICT`),
- * never merged. A stale read (SEQ_CONFLICT, or a note the remove list named that is gone) re-reads ONCE:
+ * never merged. A stale read (SEQ_CONFLICT, or a note the remove list named that is gone) is read again, up to
+ * {@link READS} reads in all (a panel saves its settings in several writes in a row):
  *   - when the part this write depends on is unchanged (the conflict was elsewhere in the document), it rebuilds and
  *     sends again;
  *   - when it changed, the write is refused `concurrent_mutation_rejected` with the other edit described: a
@@ -209,7 +213,7 @@ async function writeFromDocument<M>(
     if (r.ok) return { ok: true, seq: r.data.seq, changed: r.data.changed, caughtUp: r.data.caughtUp, result: r.data.result, meta: b.meta };
     const failure = r as CoreWriteFailure;
     // A stale read is a refusal: nothing was written, so a job (whose outcomes are kept) may read again as well.
-    if (attempt >= 1 || callerBaseSeq !== undefined || !staleRead(failure)) {
+    if (attempt >= READS - 1 || callerBaseSeq !== undefined || !staleRead(failure)) {
       return { ok: false, fail: coreFailureResult(action, failure, target), failure };
     }
     await rereadDocument();
@@ -779,7 +783,7 @@ interface NoteViolation {
  * (`barsIgnored`). The channel is checked and not kept (the core holds none).
  *
  * The write is a FULL replace as ONE `clip.editNotes` (the notes read now out, the new ones in), sent with `baseSeq`
- * so another actor's note cannot be merged in (red team S4). On a stale read it re-reads once: when the clip's notes
+ * so another actor's note cannot be merged in. On a stale read it reads again: when the clip's notes
  * are unchanged it sends again, when they changed it refuses with the change described (re-read NS2). An agent that
  * read the notes itself passes `baseSeq` (`midi_read_notes`' `seq`): its conflict is reported, never rebuilt.
  */
