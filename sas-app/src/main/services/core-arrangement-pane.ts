@@ -34,7 +34,7 @@ import { findCoreTrack } from './core-document';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, coreSceneCatalog, readCoreArrangement } from './core-arrangement-doc';
 import { coreArrangementState, coreStemCounts, cueCoreArrangement, layersNeedingStems, type CoreArrangementState } from './core-arrangement-transport';
 import { refreshArrangedLayers, stopRefreshingLayers } from './core-arrangement-refresh';
-import { openCoreArrangementStore } from './core-arrangement-store';
+import { arrangementEditInTurn, openCoreArrangementStore } from './core-arrangement-store';
 
 type Reply<T> = ArrangementIpcReply<T>;
 
@@ -42,8 +42,12 @@ function fail<T>(error: string, errorCode?: string, userMessage?: string): Reply
   return { ok: false, error, ...(errorCode ? { errorCode } : {}), ...(userMessage ? { userMessage } : {}) };
 }
 
+/** The engine could not take the edit now, after it was offered again and again (arrangement-doc-client.ts). */
+const BUSY = new Set<unknown>(['WRITER_BUSY', 'ENGINE_BUSY', 'ENGINE_BUSY_ARR_APPLY']);
+const BUSY_WORDS = 'Your last change to the arrangement was not made: the project is busy saving. Please make it again in a moment.';
+
 function failOf<T>(r: OperationResult): Reply<T> {
-  const words = r.message || r.error || 'The new engine refused it';
+  const words = BUSY.has(r.changes?.coreErrorCode) ? BUSY_WORDS : r.message || r.error || 'The new engine refused it';
   return fail(words, typeof r.error === 'string' ? r.error : undefined, words);
 }
 
@@ -316,8 +320,12 @@ async function editResult(arrangementId: string, ok: boolean, label: string | un
   return { ok: true, data: { ok, doc, dropped: [], undo: undoView(arrangementId, top), ...(label ? { label } : {}), ...extra } };
 }
 
-/** `arrangement:applyOps` on a core project: ONE batch through the S-636 edit store (one undo step), based on the head read now. */
-export async function coreIpcApplyOps(arrangementId: string, ops: readonly Op[], label: string): Promise<Reply<ArrangementEditResult>> {
+/** `arrangement:applyOps` on a core project: ONE batch through the edit store (one undo step), based on the head read now. */
+export function coreIpcApplyOps(arrangementId: string, ops: readonly Op[], label: string): Promise<Reply<ArrangementEditResult>> {
+  return arrangementEditInTurn(() => applyOpsNow(arrangementId, ops, label));
+}
+
+async function applyOpsNow(arrangementId: string, ops: readonly Op[], label: string): Promise<Reply<ArrangementEditResult>> {
   const open = await openCoreArrangementStore('arrangement_apply_ops');
   if (!open.ok) return failOf(open.result);
   if (open.arrangementId !== arrangementId) return fail('That arrangement is not this project\'s.', 'NO_ARRANGEMENT');
@@ -340,7 +348,11 @@ export async function coreIpcApplyOps(arrangementId: string, ops: readonly Op[],
   };
 }
 
-async function step(kind: 'undo' | 'redo' | 'undoRemote', arrangementId: string): Promise<Reply<ArrangementEditResult>> {
+function step(kind: 'undo' | 'redo' | 'undoRemote', arrangementId: string): Promise<Reply<ArrangementEditResult>> {
+  return arrangementEditInTurn(() => stepNow(kind, arrangementId));
+}
+
+async function stepNow(kind: 'undo' | 'redo' | 'undoRemote', arrangementId: string): Promise<Reply<ArrangementEditResult>> {
   const which = coreProjectArrangementId();
   if (!which.ok) return fail(CORE_ARRANGEMENT_ABSENCE_WORDS[which.absence], 'NO_ARRANGEMENT');
   if (which.arrangementId !== arrangementId) return fail('That arrangement is not this project\'s.', 'NO_ARRANGEMENT');

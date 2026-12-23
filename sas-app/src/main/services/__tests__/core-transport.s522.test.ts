@@ -192,6 +192,13 @@ describe('getState as the app reads it', () => {
     expect(s.tracks.map((t) => t.trackKey)).toEqual(['s|kick', 's|hit', 's|riser']);
     expect(layersNeedingStems(s)).toEqual([{ sceneId: 's', trackId: 'riser', why: 'missing' }]);
     expect(coreStemCounts(s)).toEqual({ total: 3, fresh: 2, stale: 0, missing: 1, upToDate: false });
+
+    // A hit whose sound was changed: named with its old stem, with or without a track of its own.
+    const changed = (tracks: unknown[]) => parseCoreArrangementState({ tracks, missingStems: [{ trackKey: 's|hit', stemPath: 'stems/old.wav', role: 'loop' }] });
+    for (const tracks of [[], [track('s|hit', false)], [track('s|hit#treatments', false)]]) {
+      expect(layersNeedingStems(changed(tracks))).toEqual([{ sceneId: 's', trackId: 'hit', why: 'missing' }]);
+      expect(coreStemCounts(changed(tracks))).toMatchObject({ total: 1, fresh: 0, upToDate: false });
+    }
   });
 });
 

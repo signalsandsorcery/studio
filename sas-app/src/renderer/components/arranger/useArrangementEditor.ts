@@ -51,6 +51,8 @@ export interface ArrangementEditor {
   retry(): void;
   error: string | null;
   clearError(): void;
+  /** An edit has been on its way for a while (a busy disk): the page says that it is being saved. */
+  saving: boolean;
   /** A plain-language notice (e.g. a loop cleared by a rebuild). */
   notice: string | null;
   /** S-210: the undo label the notice's Undo reverts (the switch-over's batch), shown while it's on top. */
@@ -116,6 +118,8 @@ function patchView(f: (cur: ArrangementViewState) => ArrangementViewState): (cur
 
 /** How long after the song's own end a press still counts as the Stop it was meant to be. */
 const LATE_STOP_MS = 250;
+/** How long an edit may be on its way before the page says that it is being saved. */
+export const SAVING_AFTER_MS = 2_000;
 
 export function useArrangementEditor(boundProjectId: string | null): ArrangementEditor {
   const api = typeof window !== 'undefined' ? window.electronAPI?.arrangement : undefined;
@@ -450,6 +454,20 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
 
   const selectedId = view?.selectedId ?? null;
 
+  const [saving, setSaving] = useState(false);
+  const waiting = useRef(0);
+  /** An edit on its way: after {@link SAVING_AFTER_MS} the page says so, until none is left. */
+  const sent = useCallback(async <T,>(answer: Promise<T>): Promise<T> => {
+    waiting.current++;
+    const timer = setTimeout(() => setSaving(true), SAVING_AFTER_MS);
+    try {
+      return await answer;
+    } finally {
+      clearTimeout(timer);
+      if (--waiting.current === 0) setSaving(false);
+    }
+  }, []);
+
   const edit = useCallback(
     (result: ArrangementEditResult | null): void => {
       if (!result) return;
@@ -478,6 +496,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     },
     error,
     clearError: (): void => setError(null),
+    saving,
     notice,
     noticeUndoLabel,
     playPending,
@@ -492,22 +511,22 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     applyOps: useCallback(
       async (ops: Op[], label: string): Promise<void> => {
         endedAtRef.current = -Infinity; // an edit since the end: the next press is a Play
-        if (api && selectedId) edit(unwrap(await api.applyOps(selectedId, ops, label)));
+        if (api && selectedId) edit(unwrap(await sent(api.applyOps(selectedId, ops, label))));
       },
-      [api, selectedId, edit, unwrap]
+      [api, selectedId, edit, unwrap, sent]
     ),
     undo: useCallback(async (): Promise<void> => {
-      if (api && selectedId) edit(unwrap(await api.undo(selectedId)));
-    }, [api, selectedId, edit, unwrap]),
+      if (api && selectedId) edit(unwrap(await sent(api.undo(selectedId))));
+    }, [api, selectedId, edit, unwrap, sent]),
     undoRemote: useCallback(
       async (seq?: number): Promise<void> => {
-        if (api?.undoRemote && selectedId) edit(unwrap(await api.undoRemote(selectedId, seq)));
+        if (api?.undoRemote && selectedId) edit(unwrap(await sent(api.undoRemote(selectedId, seq))));
       },
-      [api, selectedId, edit, unwrap]
+      [api, selectedId, edit, unwrap, sent]
     ),
     redo: useCallback(async (): Promise<void> => {
-      if (api && selectedId) edit(unwrap(await api.redo(selectedId)));
-    }, [api, selectedId, edit, unwrap]),
+      if (api && selectedId) edit(unwrap(await sent(api.redo(selectedId))));
+    }, [api, selectedId, edit, unwrap, sent]),
     // S-372: arrange mode may seed the project's arrangement — only for the project this window shows.
     enterMode: useCallback(async (): Promise<void> => {
       const projectId = projectRef.current;

@@ -26,6 +26,7 @@ import { coreProjectArrangementId } from '../../services/core-arrangement-doc';
 import { followCoreArrangementEdit } from '../../services/core-arrangement-store';
 import { coreFailureResult } from '../lib/core-tool-result';
 import { findSceneBySelector } from '../lib/prerequisites';
+import { arrangementEditInTurn } from '../../services/core-arrangement-store';
 import { CORE_SHARED_HANDLER_TOOLS } from '../lib/core-shared-route';
 import { endSceneCardDragUnlessCard } from '../../services/core-scene-level-ipc';
 
@@ -48,7 +49,9 @@ function shared(name: string): CoreArrangementEditToolHandler {
       const remediation = mkRemediation('unsupported_value', { reason: `${name} has no shared handler.` });
       return { success: false, action: name, message: remediation.reason, error: 'unsupported_in_core_project', remediation };
     }
-    return tool.handler(params);
+    // An agent's edit and the musician's own wait for each other; a read waits for nobody.
+    const edits = name.startsWith('arrangement_') && name !== 'arrangement_get';
+    return edits ? arrangementEditInTurn(() => tool.handler(params)) : tool.handler(params);
   };
 }
 

@@ -3,7 +3,7 @@
  * notes, sounds, mutes, solos and scene data like the app's. So a test presses what a musician presses and then asks
  * what is on the page and which tracks sound. Not part of the SDK's build.
  */
-import { act, createElement, type ComponentType } from 'react';
+import { act, createElement, type ComponentType, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -36,11 +36,17 @@ export class GeneratorStudio {
   asked: string[] = [];
   /** Host methods that fail when they are called. */
   refuse = new Set<string>();
+  /** What the panel is told about the scene besides its tempo and length. */
+  context: Record<string, unknown> = {};
   readonly host: unknown;
+  private readonly methods: Record<string, unknown>;
   private readonly callbacks = Object.fromEntries(
-    ['onHeaderContent', 'onLoading', 'onSelectScene', 'onOpenContract', 'onExpandSelf'].map((name) => [name, () => undefined]),
+    ['onLoading', 'onSelectScene', 'onOpenContract', 'onExpandSelf'].map((name) => [name, () => undefined]),
   );
   private made = 0;
+  /** What the panel put into its header, as the app draws it above the panel. */
+  private headerBox: HTMLElement | null = null;
+  private headerRoot: Root | null = null;
   private box: HTMLElement | null = null;
   private root: Root | null = null;
 
@@ -105,6 +111,7 @@ export class GeneratorStudio {
       showToast: (_kind: string, title: string, words?: string) => { this.toasts.push(words ? `${title}: ${words}` : title); },
       ...more,
     };
+    this.methods = methods;
     this.host = new Proxy(methods, {
       get: (all, name: string) =>
         this.refuse.has(name) ? async () => { throw new Error(`${name} refused`); }
@@ -112,6 +119,11 @@ export class GeneratorStudio {
         : /^on[A-Z]/.test(name) ? () => () => undefined // nothing else happens in this studio
         : undefined,
     });
+  }
+
+  /** Host methods that need this studio's own state. */
+  give(methods: Record<string, unknown>): void {
+    Object.assign(this.methods, methods);
   }
 
   put(name: string): { id: string; dbId: string; name: string } {
@@ -130,6 +142,8 @@ export class GeneratorStudio {
     await this.close();
     this.box = document.body.appendChild(document.createElement('div'));
     this.root = createRoot(this.box);
+    this.headerBox = document.body.appendChild(document.createElement('header'));
+    this.headerRoot = createRoot(this.headerBox);
     await this.sceneChanged(Panel);
   }
 
@@ -137,14 +151,30 @@ export class GeneratorStudio {
   async sceneChanged(Panel: ComponentType<never>): Promise<void> {
     const props = {
       host: this.host, activeSceneId: this.scene, isAuthenticated: true, isConnected: true, ...this.callbacks,
-      sceneContext: { hasContract: true, bpm: this.bpm, bars: this.bars, chords: [], key: { tonic: 'C', mode: 'major' } },
+      onHeaderContent: this.showHeader,
+      sceneContext: { hasContract: true, bpm: this.bpm, bars: this.bars, chords: [], key: { tonic: 'C', mode: 'major' }, ...this.context },
     };
     await act(async () => { this.root!.render(createElement(Panel as ComponentType<Record<string, unknown>>, props)); });
     await this.settle();
   }
 
+  private readonly showHeader = (content: ReactNode): void => {
+    this.headerRoot?.render(content ?? null);
+  };
+
+  /** One element of the panel's header, by its test id. */
+  header(id: string): HTMLElement {
+    const found = this.headerBox?.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+    if (!found) throw new Error(`nothing in the header for "${id}"`);
+    return found;
+  }
+
   async close(): Promise<void> {
     if (this.root) await act(async () => { this.root!.unmount(); });
+    if (this.headerRoot) await act(async () => { this.headerRoot!.unmount(); });
+    this.headerRoot = null;
+    this.headerBox?.remove();
+    this.headerBox = null;
     this.box?.remove();
     this.root = null;
     this.box = null;
@@ -186,6 +216,11 @@ export class GeneratorStudio {
     if ((it as HTMLButtonElement).disabled) throw new Error(`"${String(what)}" cannot be pressed`);
     await act(async () => { it.click(); });
     await this.settle();
+  }
+
+  /** One event of the mouse or a key, just as it happens. */
+  async fire(it: HTMLElement, event: Event): Promise<void> {
+    await act(async () => { it.dispatchEvent(event); });
   }
 
   /** Types into a field, or chooses in a list; `leave` also moves on to something else. */

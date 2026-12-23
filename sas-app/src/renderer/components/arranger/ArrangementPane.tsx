@@ -16,7 +16,7 @@
  */
 import { orderedInstances, effectiveLayerPlay, instanceOrdinals, barsOn, type Op } from '@signalsandsorcery/arranger-contract';
 import { ArrangerTimeline, saveToLibraryOps, type ArrangerTheme } from '@signalsandsorcery/arranger-ui';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 
 import { useDeck } from '../../contexts/DeckContext';
 import { ArrangementExportDialog } from './ArrangementExportDialog';
@@ -197,18 +197,20 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
     [editor, view?.loopInstanceId]
   );
 
-  // Cmd-Z here undoes the ARRANGEMENT. Space is the global transport key (S-419, `ui.arrangement.toggle` through
+  // Cmd-Z here undoes the ARRANGEMENT, or on the Lyrics tab the words. Space is the global transport key (`ui.arrangement.toggle` through
   // the window's keyboard hook): the S-192 / S-255 rules it used to apply here live in that command.
+  const lyricsUndo = useRef<((redo: boolean) => void) | null>(null);
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent): void => {
       const target = e.target as HTMLElement;
       if (isTextField(target)) return; // its own undo
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        void (e.shiftKey ? editor.redo() : editor.undo());
+        if (tab === 'lyrics') lyricsUndo.current?.(e.shiftKey);
+        else if (tab === 'arrangement') void (e.shiftKey ? editor.redo() : editor.undo());
       }
     },
-    [editor]
+    [editor, tab]
   );
 
   const commitEditing = (): void => {
@@ -417,6 +419,11 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
         {(tab === 'cloud' || tab === 'lyrics') && <div className="ml-auto flex-shrink-0">{expandButton}</div>}
       </div>
 
+      {editor.saving && (
+        <div className="px-3 py-1 text-[11px] text-sas-muted bg-sas-panel border-b border-sas-border" role="status" data-testid="arrangement-saving">
+          Saving your last change…
+        </div>
+      )}
       {editor.error && (
         <div className="flex items-start gap-2 px-3 py-1 text-[11px] text-red-300 bg-red-950/40 border-b border-sas-border" data-testid="arrangement-error">
           {/* S-168: wraps — the notice names the silent layers and what it means; never cut off. */}
@@ -491,6 +498,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
             selection={selection}
             onSelectSection={(id: string): void => setSelection([id])}
             onOpenSection={(id: string): void => onOpenInstance(id)}
+            undoRef={lyricsUndo}
           />
         ) : !boundProjectId ? (
           <Empty text="Open a project to arrange it." />

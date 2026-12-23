@@ -11,6 +11,8 @@
  *   - the lyrics tools, the host's outline / bus / lyrics methods, and the D28 reconcile at open;
  *   - the legacy pins: a client without a minter sends what S-477 sent; no core project → nothing here runs.
  */
+import { runInExecuteContext } from '../execute-context';
+import { LOCAL_OWNER_ACTOR } from '../../../shared/types/actor';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
 jest.mock('../../../audio-engine/engine-client', () => ({
@@ -673,6 +675,17 @@ describe('the lyrics tools on core projects', () => {
     expect(back.ok && back.data.doc?.sections[first]?.lines).toEqual(['one', 'two']);
     const same = await CORE_LYRICS_TOOL_HANDLERS.lyrics_set_section({ instanceId: first, lines: ['one', 'two'] });
     expect(same.error).toBe('no_change');
+  });
+
+  it('the page has its answer at once, an agent when the words are saved', async () => {
+    fake.commit = () => undefined as never; // the project's next save is seconds away
+    const from = (surface: 'ui' | 'mcp', description: string): Promise<unknown> =>
+      runInExecuteContext({ provenance: 'user', actor: { ...LOCAL_OWNER_ACTOR, surface }, intentId: 'i' }, () => CORE_LYRICS_TOOL_HANDLERS.lyrics_set_description({ description }));
+    const soon = (answer: Promise<unknown>): Promise<unknown> => Promise.race([answer, new Promise((done) => setTimeout(() => done('waits'), 300))]);
+    expect(await soon(from('ui', 'about rain'))).toMatchObject({ success: true });
+    const back = await readCoreSongLyrics(ARRANGEMENT_ID);
+    expect(back.ok && back.data.doc?.description).toBe('about rain');
+    expect(await soon(from('mcp', 'about snow'))).toBe('waits');
   });
 
   it('a concurrent writer (SIDE_CONFLICT) is re-read and re-planned, never overwritten', async () => {
