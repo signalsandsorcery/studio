@@ -217,7 +217,7 @@ export class SASApiServer {
     if (this.server) return;
 
     // Localhost-only by default: this API executes tools with no auth layer,
-    // so it must not be reachable from the LAN (audit APPM-071). Same-machine
+    // so it must not be reachable from the LAN. Same-machine
     // clients (CLI, push-bridge, curl) use localhost and are unaffected.
     // Set SAS_API_BIND_HOST to expose deliberately (e.g. a hardware bridge on
     // another device).
@@ -294,7 +294,7 @@ export class SASApiServer {
     }
 
     // CORS — this API executes tools, so arbitrary web origins must never get
-    // cross-origin access (audit APPM-071: wildcard `*` allowed drive-by POSTs
+    // cross-origin access (a wildcard `*` allowed drive-by POSTs
     // from any webpage). Non-browser clients (CLI, push-bridge, curl) send no
     // Origin header and don't need CORS; only explicit localhost origins (the
     // dev renderer, local web tooling) are echoed back.

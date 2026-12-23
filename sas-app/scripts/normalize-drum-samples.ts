@@ -21,7 +21,7 @@ import * as path from 'path';
 const execFileAsync = promisify(execFile);
 
 // Source dir comes from the environment — this is a maintainer batch tool,
-// not part of any build (audit BLD-011).
+// not part of any build.
 const SRC = process.env.DRUM_SAMPLES_SRC ?? '';
 if (!SRC) {
   console.error('DRUM_SAMPLES_SRC is not set. Point it at the directory of WAVs to normalize.');
