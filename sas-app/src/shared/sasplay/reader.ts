@@ -10,6 +10,7 @@ import { uniqueBrowserId } from '../utils/browser-ids';
 import { crc32 } from '../utils/crc32';
 import { UNSAFE_OBJECT_KEYS } from '../utils/safe-object-keys';
 import { SLIDER_UNITY } from '../utils/volume-conversion';
+import type { AnimationSpec } from '../types/plugin-sdk.types';
 import { readSasplayMidi, type SasplayMidiClip } from './midi';
 import { toPanelBus, toSceneLevelDb, type BrowserPanelBus } from './panel-bus';
 import { toPanelFxChain } from './panel-fx';
@@ -33,6 +34,8 @@ export interface BrowserSceneRecord {
   panelBuses?: Record<string, BrowserPanelBus>;
   /** The scene's own fader. 0 dB when unset. */
   levelDb?: number;
+  /** What Animate does to the scene's tracks. In this browser only: a saved song file does not hold it. */
+  animations?: AnimationSpec[];
   updatedAt: string;
 }
 

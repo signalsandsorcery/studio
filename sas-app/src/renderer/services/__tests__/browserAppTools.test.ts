@@ -25,8 +25,8 @@ describe('Web: an agent works on effects', () => {
     const { api } = await open();
     const tools = await api.pluginHost.invoke(CHAT, 'listAppTools', [{ scope: 'scene' }]) as Array<{ name: string; inputSchema: { required: string[] } }>;
     expect(tools.map(({ name }) => name)).toEqual(['list_effects', 'fx_list_plugins', 'fx_add_plugin', 'fx_remove_plugin', 'fx_set_bypass',
-      'fx_move_plugin', 'fx_list_params', 'fx_set_param']);
-    expect(tools.at(-1)?.inputSchema.required).toEqual(['pluginIndex', 'paramIndex', 'value']);
+      'fx_move_plugin', 'fx_list_params', 'fx_set_param', 'dsl_animate_list', 'dsl_animate_add', 'dsl_animate_update', 'dsl_animate_remove']);
+    expect(tools.find(({ name }) => name === 'fx_set_param')?.inputSchema.required).toEqual(['pluginIndex', 'paramIndex', 'value']);
   });
 
   it.each([['a track', { track: 'low end' }], ['a panel\'s bus', { panel: 'bass' }]])('sets a knob on %s, and one Undo takes it back', async (_, place) => {

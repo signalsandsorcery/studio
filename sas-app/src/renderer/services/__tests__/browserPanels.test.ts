@@ -10,10 +10,10 @@ describe('Web: the panels', () => {
   const open = () => new BrowserPanels('t-', changed);
   beforeEach(() => { localStorage.clear(); changed.mockClear(); jest.restoreAllMocks(); });
 
-  it('are Desktop\'s own, with the Recorder off until it is turned on', async () => {
+  it('are Desktop\'s own, with Animate and the Recorder off until they are turned on', async () => {
     const list = await open().list();
-    expect(list.map(({ displayName }) => displayName)).toEqual(['Drums', 'Instruments', 'Synths', 'Bass', 'Ensemble', 'Arpeggiator', 'Pads', 'Loops', 'Recorder']);
-    expect(list.filter(({ enabled }) => !enabled).map(({ id }) => id)).toEqual([RECORDER]);
+    expect(list.map(({ displayName }) => displayName)).toEqual(['Drums', 'Instruments', 'Synths', 'Bass', 'Ensemble', 'Arpeggiator', 'Pads', 'Loops', 'Animate', 'Recorder']);
+    expect(list.filter(({ enabled }) => !enabled).map(({ id }) => id)).toEqual(['@signalsandsorcery/animate', RECORDER]);
     expect(list.every(({ builtIn, version, description }) => builtIn && version && description)).toBe(true);
   });
 
@@ -25,7 +25,7 @@ describe('Web: the panels', () => {
     const list = await open().list();
     // A panel the saved order does not name stays, after those it names.
     expect(list.slice(0, 3).map(({ id, enabled }) => [id, enabled])).toEqual([[RECORDER, true], [DRUMS, false], ['@signalsandsorcery/instrument-generator', true]]);
-    expect(list).toHaveLength(9);
+    expect(list).toHaveLength(10);
   });
 
   it('refuse what cannot be done or kept, and read a damaged choice as none', async () => {
@@ -36,6 +36,6 @@ describe('Web: the panels', () => {
     jest.restoreAllMocks();
     localStorage.setItem('t-browser-plugin-enabled', '[1');
     localStorage.setItem('t-browser-plugin-order', '{"a":1}');
-    expect((await open().list()).map(({ enabled }) => enabled)).toEqual([...Array.from({ length: 8 }, () => true), false]);
+    expect((await open().list()).map(({ enabled }) => enabled)).toEqual([...Array.from({ length: 8 }, () => true), false, false]);
   });
 });

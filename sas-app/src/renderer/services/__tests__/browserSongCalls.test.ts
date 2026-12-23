@@ -105,17 +105,10 @@ describe('Web: what has nothing behind it says so', () => {
   it('answers empty where nothing is the truth', async () => {
     const { call } = open();
     expect(await call('getSongLyrics')).toBeNull();
-    expect(await call('getAnimateState', ['s1'])).toEqual({ animations: [] });
-    expect(await call('refreshAnimations', ['s1'])).toBeUndefined();
   });
 
   it('refuses the rest by name, in the shape each call promises', async () => {
     const { call } = open();
-    for (const [method, words] of [['setAnimation', 'Animations'], ['removeAnimation', 'Animations']]) {
-      await expect(call(method, ['x', {}])).rejects.toMatchObject({
-        name: 'PluginError', code: 'NOT_IMPLEMENTED', message: expect.stringContaining(`${words}: not available in Web Studio`),
-      });
-    }
     await expect(call('composeScene', [{}])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(await call('composeScene', [{ contractPrompt: 'techno' }])).toEqual({
       success: false, tracksCreated: 0, error: expect.stringContaining('not available in Web Studio'),

@@ -67,6 +67,7 @@ import {
   saveSceneGenre as persistSceneGenre,
   setPanelBus as persistPanelBus,
   setSceneLevel as persistSceneLevel,
+  setSceneAnimations as persistSceneAnimations,
   setProjectBpm as persistProjectBpm,
   setSceneBars as persistSceneBars,
   setSceneName as persistSceneName,
@@ -85,7 +86,11 @@ import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserRecorder } from './browserRecorder';
 import { BrowserRecordingCalls } from './browserRecordingCalls';
 import { BrowserTrackCopies } from './browserTrackCopies';
-import { BrowserAppTools } from './browserAppTools';
+import { animateToolsOf } from '../../main/tools/animate-tool-handlers';
+import type { PluginAppToolResult } from '../../shared/types/plugin-sdk.types';
+import { newBrowserEntityId } from '../../shared/utils/browser-ids';
+import { animationsOnCopy, BrowserAnimate } from './browserAnimations';
+import { animateToolScene, BrowserAppTools, type AppToolsHost } from './browserAppTools';
 import { BrowserPanels } from './browserPanels';
 import { BrowserSongLyrics } from './browserSongLyrics';
 import { BrowserSongCalls, type ProjectDataStep, type SongCallsHost } from './browserSongCalls';
@@ -1450,11 +1455,7 @@ function createBrowserElectronAPI() {
   });
   const panels = new BrowserPanels(STORE_PREFIX, changes.panelsChanged);
   const appTools = new BrowserAppTools({
-    scene: () => {
-      const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
-      return activeSceneId && Object.hasOwn(scenes, activeSceneId)
-        ? { id: activeSceneId, tracks: plugins.listSceneTracks(activeSceneId) } : null;
-    },
+    scene: () => sceneNow(),
     invoke: (pluginId, method, args) => {
       const sceneId = loadBrowserProjectState(currentId()).activeSceneId ?? null;
       return (BUS_CALLS.has(method) ? panelBusCall : trackFxCall)(pluginId, method, args, sceneId);
@@ -1468,10 +1469,58 @@ function createBrowserElectronAPI() {
   });
   arrangement.on('arrangement:doc-changed', () => lyrics.follow());
   window.addEventListener('sas:project-switched', () => changes.tellLyrics(lyrics.read()));
+  const animate = new BrowserAnimate({
+    scene: (sceneId) => {
+      const { scenes } = loadBrowserProjectState(currentId());
+      if (!Object.hasOwn(scenes, sceneId)) return null;
+      const scene = scenes[sceneId];
+      const barQn = tryParseTimeSignature(scene.timeSignature)?.quarterNotesPerBar ?? 4;
+      return {
+        animations: scene.animations,
+        shape: { barQn, loopLengthQn: clampSceneBars(scene.bars) * barQn, bpm: audioEngine.getState().bpm },
+        tracks: plugins.listSceneTracks(sceneId).map((t) => {
+          const saved = plugins.get(t.pluginId, `track:${t.id}:midi`, sceneId);
+          const notes = normalizeMidiNotes(saved);
+          return { id: t.id, name: t.name, volumeLane: t.meta?.volumeLane, notes, loopQn: clipLength(notes, clipLoopBeats(saved, notes), barQn) };
+        }),
+      };
+    },
+    save: (sceneId, animations, label, dragKey, step) => edit('scenes', () => {
+      const pid = currentId();
+      const before = cloneSnap(loadBrowserProjectState(pid));
+      const res = persistSceneAnimations(pid, sceneId, animations);
+      if (!res.success || !res.state) return { success: false, error: res.error };
+      recordMix(label, before, res.state, dragKey && JSON.stringify([pid, sceneId, 'animate', dragKey]), step);
+      audioEngine.syncTracks(plugins.listAllTracks());
+      return { success: true };
+    }),
+  });
+  const sceneNow: AppToolsHost['scene'] = () => {
+    const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
+    return activeSceneId && Object.hasOwn(scenes, activeSceneId)
+      ? { id: activeSceneId, tracks: plugins.listSceneTracks(activeSceneId) } : null;
+  };
+  const animateTools = animateToolsOf({
+    ...animateToolScene(sceneNow),
+    invoke: <T>(method: string, args: unknown[], sceneId: string) => animate.invoke(method, args, sceneId) as Promise<T>,
+    newId: newBrowserEntityId,
+  });
+  const runAnimateTool = async ({ name, handler }: (typeof animateTools)[number], params: unknown): Promise<PluginAppToolResult> => {
+    const result = await handler(params !== null && typeof params === 'object' ? { ...params } : {});
+    // An open Animate panel reads its list again.
+    if (result.success && name !== 'dsl_animate_list') changes.toolExecuted(name, result);
+    return { ...result, message: result.message ?? '', data: result.changes };
+  };
   const tools: SongCallsHost['tools'] = {
-    list: options => [...appTools.list(options), ...lyrics.list(options)],
-    has: name => appTools.has(name) || lyrics.has(name),
-    run: (name, params) => (lyrics.has(name) ? lyrics : appTools).run(name, params),
+    list: options => [
+      ...appTools.list(options), ...lyrics.list(options),
+      ...(options?.scope === 'project' ? [] : animateTools.map(({ name, description, inputSchema }) => ({ name, description, scope: 'scene' as const, inputSchema }))),
+    ],
+    has: name => appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
+    run: (name, params) => {
+      const animated = animateTools.find((one) => one.name === name);
+      return animated ? runAnimateTool(animated, params) : (lyrics.has(name) ? lyrics : appTools).run(name, params);
+    },
   };
   const songCalls = new BrowserSongCalls({
     tools,
@@ -2112,14 +2161,16 @@ function createBrowserElectronAPI() {
             const loops = named('sample');
             const audio = named('audio');
             const words = lyrics.hasWords();
-            if (loops || audio || words) {
+            const animated = Object.values(loadBrowserProjectState(id).scenes).some((scene) => scene.animations);
+            if (loops || audio || words || animated) {
               window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
                 detail: {
-                  pluginId: 'studio', type: 'warning', title: loops || audio ? 'The audio of this song stays on this computer' : 'The lyrics of this song stay in this browser',
+                  pluginId: 'studio', type: 'warning', title: loops || audio ? 'The audio of this song stays on this computer' : 'Part of this song stays in this browser',
                   message: [
                     loops && `On another computer, import the files again to hear: ${loops}.`,
                     audio && `Only this browser can play: ${audio}.`,
                     words && 'The saved file does not hold the lyrics and the description of the song.',
+                    animated && 'The saved file does not hold what Animate does.',
                   ].filter(Boolean).join(' '),
                 },
               }));
@@ -2347,7 +2398,15 @@ function createBrowserElectronAPI() {
         if (pid !== currentId()) return superseded;
         const res = plugins.transition([projectStateKey(pid)], () => {
           const copy = persistDuplicateScene(pid, sid);
-          if (copy.success && copy.sceneId) plugins.cloneSceneTracks(sid, copy.sceneId);
+          if (copy.success && copy.sceneId) {
+            const ids = plugins.listAllTracks().filter((t) => t.sceneId === sid).map((t) => t.id);
+            const copies = plugins.cloneSceneTracks(sid, copy.sceneId);
+            const held = copy.state?.scenes[sid]?.animations;
+            if (held) {
+              const moved = persistSceneAnimations(pid, copy.sceneId, animationsOnCopy(held, new Map(ids.map((id, i) => [id, copies[i]?.id ?? ''])), newBrowserEntityId));
+              return { ...moved, sceneId: copy.sceneId };
+            }
+          }
           return copy;
         });
         if (!res.success) return res;
@@ -2526,6 +2585,7 @@ function createBrowserElectronAPI() {
             return info && { ...info, ...waitingOf(info) };
           }
           if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
+          if (animate.handles(method)) return animate.invoke(method, args ?? [], activeSceneId ?? null, undoStep);
           if (recording.handles(method)) return recording.invoke(pluginId, method, args ?? []);
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
           if (altGroups.handles(method)) {

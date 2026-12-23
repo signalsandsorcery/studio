@@ -1,3 +1,4 @@
+import type { AnimationSpec } from '../../shared/types/plugin-sdk.types';
 import { browserStorageKey } from './browserClerkLoader';
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import type { BrowserSceneRecord } from '../../shared/sasplay/reader';
@@ -476,6 +477,11 @@ export function setSceneTimeSignature(
 
 export function setSceneLevel(projectId: string, sceneId: string, levelDb: number, storage?: StorageLike): PersistResult {
   return updateScene(projectId, sceneId, (s) => ({ ...s, levelDb: toSceneLevelDb(levelDb) }), storage);
+}
+
+/** What Animate does in one scene. A scene without any keeps no field. */
+export function setSceneAnimations(projectId: string, sceneId: string, animations: readonly AnimationSpec[], storage?: StorageLike): PersistResult {
+  return updateScene(projectId, sceneId, ({ animations: _held, ...s }) => ({ ...s, ...(animations.length > 0 ? { animations: [...animations] } : {}) }), storage);
 }
 
 /** One panel's bus in one scene: the values given change, the others stay. */

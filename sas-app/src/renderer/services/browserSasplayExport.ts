@@ -157,7 +157,8 @@ export function buildSasplayZip(input: SasplayExportInput): {
     ...(input.key ? { key: { tonic: input.key.tonic, mode: input.key.mode } } : {}),
     ...(Array.isArray(input.chords) ? { chords: [...input.chords] } : {}),
     activeSceneId: input.activeSceneId ?? null,
-    scenes: input.scenes ?? [],
+    // The format has no field for Animate, and Save As says so.
+    scenes: (input.scenes ?? []).map(({ animations: _animations, ...scene }) => scene),
     tracks: input.tracks ?? [],
     ...(input.arrangement ? { arrangement: { ...input.arrangement, projectId: input.projectId } } : {}),
     drumPattern: [...(input.drumPattern ?? [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])],
