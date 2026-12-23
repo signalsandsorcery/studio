@@ -463,12 +463,12 @@ describe('Trial 1 r4: the contract apply on the REAL core handlers (tempo, scene
 
   it('coreRenameScene: scene.rename; the same name sends nothing; null puts the default name', async () => {
     const { coreRenameScene } = await import('../../../services/core-scene-ipc');
-    expect(await coreRenameScene(IDS.verse, 'Funky b')).toEqual({ success: true });
+    expect(await coreRenameScene(IDS.verse, 'Funky b')).toEqual({ success: true, displayName: 'Funky b' });
     expect(fake.submits().map((s) => s.command)).toEqual(['scene.rename']);
     expect(verse()?.name).toBe('Funky b');
-    expect(await coreRenameScene(IDS.verse, 'Funky b')).toEqual({ success: true });
+    expect(await coreRenameScene(IDS.verse, 'Funky b')).toEqual({ success: true, displayName: 'Funky b' });
     expect(fake.submits()).toHaveLength(1);
-    expect(await coreRenameScene(IDS.verse, null)).toEqual({ success: true });
+    expect(await coreRenameScene(IDS.verse, null)).toEqual({ success: true, displayName: expect.stringMatching(/^Scene \d+$/) });
     expect(verse()?.name).toBe('Scene 1');
     expect((await coreRenameScene('99999999-9999-4999-8999-999999999999', 'x')).success).toBe(false);
   });

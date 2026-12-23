@@ -196,14 +196,14 @@ export async function coreRenameScene(
   sceneId: string,
   displayName: string | null,
   execute: ExecuteTool = coreHandlerExecute
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; displayName?: string; error?: string }> {
   const held = activeCoreDocument();
   const place = held ? coreScenes(held.doc.project).find((p) => p.scene.id === sceneId) : undefined;
   if (!place) return { success: false, error: `Scene not found: ${sceneId}` };
   const name = displayName && displayName.trim() !== '' ? displayName.trim() : `Scene ${place.position + 1}`;
-  if (name === place.scene.name) return { success: true };
+  if (name === place.scene.name) return { success: true, displayName: name };
   const r = await execute('scene_rename', { sceneId, newName: name });
-  return r.success ? { success: true } : failureOf(r);
+  return r.success ? { success: true, displayName: name } : failureOf(r);
 }
 
 /** `project-binding:save-scene-extraction-audit` on a core project: the scene's `meta['app.extracted']`. */
