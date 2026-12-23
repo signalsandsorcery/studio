@@ -190,4 +190,19 @@ describe('binding.openProjectFile() .sasplay wiring', () => {
       window.removeEventListener('sas:plugin-toast', onToast);
     }
   });
+
+  it.each([
+    ['Night Drive.sasproj', 'This is a project of Studio on the desktop. Studio on the Web opens .sasplay files only.'],
+    ['notes.json', 'This file is not a song saved by Studio. (no ZIP archive)'],
+  ])('refuses %s in words, and opens no empty project in its name', async (fileName, words) => {
+    const api = loadFreshShim();
+    const before = JSON.stringify(localStorage);
+    const restoreDom = mockPickedFile(fileName, new TextEncoder().encode('{"name":"Night Drive", "tracks":[]}'));
+    try {
+      expect(await api.binding.openProjectFile()).toEqual({ success: false, error: words });
+      expect(JSON.stringify(localStorage)).toBe(before);
+    } finally {
+      restoreDom();
+    }
+  });
 });

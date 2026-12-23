@@ -169,7 +169,8 @@ test('a damaged archive cannot replace the active project or erase its MIDI', as
   const before = await binding(page);
   const result = await importFile(page, Buffer.from('PK\x03\x04truncated'));
   expect(result.success).toBe(false);
-  expect(result.error).toBeTruthy();
+  expect(result.error).toBe('This song file is damaged, so it was not opened. (it is empty or cut short)');
+  await expect(page.getByText(result.error)).toBeVisible();
   expect(await binding(page)).toEqual(before);
   expect(await invoke(page, 'readMidiNotes', track)).toMatchObject({ notes });
   await errors.assertClean();

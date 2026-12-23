@@ -697,7 +697,7 @@ function emitOpenErrorToast(message: string): void {
     }
     window.dispatchEvent(
       new CustomEvent('sas:plugin-toast', {
-        detail: { pluginId: 'studio', type: 'error', title: 'Could not open .sasplay', message },
+        detail: { pluginId: 'studio', type: 'error', title: 'Could not open the song', message },
       }),
     );
   } catch {
@@ -708,7 +708,7 @@ function emitOpenErrorToast(message: string): void {
 interface PickedProjectFile {
   canceled: boolean;
   fileName?: string;
-  content?: string;
+  /** Absent when the browser could not read the file. */
   bytes?: Uint8Array;
 }
 
@@ -716,7 +716,7 @@ function pickLocalProjectFile(): Promise<PickedProjectFile> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.sasplay,.sasproj,.saspack,.json';
+    input.accept = '.sasplay';
     input.style.display = 'none';
     let settled = false;
     const done = (res: PickedProjectFile) => {
@@ -732,18 +732,12 @@ function pickLocalProjectFile(): Promise<PickedProjectFile> {
         return;
       }
       const reader = new FileReader();
-      const isSasplay = file.name.toLowerCase().endsWith('.sasplay');
       reader.onload = () => {
-        if (isSasplay) {
-          const buf = reader.result instanceof ArrayBuffer ? new Uint8Array(reader.result) : new Uint8Array(0);
-          done({ canceled: false, fileName: file.name, bytes: buf });
-        } else {
-          done({ canceled: false, fileName: file.name, content: String(reader.result ?? '') });
-        }
+        const buf = reader.result instanceof ArrayBuffer ? new Uint8Array(reader.result) : new Uint8Array(0);
+        done({ canceled: false, fileName: file.name, bytes: buf });
       };
-      reader.onerror = () => done({ canceled: true });
-      if (isSasplay) reader.readAsArrayBuffer(file);
-      else reader.readAsText(file);
+      reader.onerror = () => done({ canceled: false, fileName: file.name });
+      reader.readAsArrayBuffer(file);
     });
     input.addEventListener('cancel', () => done({ canceled: true }));
     document.body.appendChild(input);
@@ -2212,40 +2206,30 @@ function createBrowserElectronAPI() {
         if (picked.canceled) {
           return { success: false, canceled: true, error: 'Open cancelled' };
         }
-        if (picked.fileName?.toLowerCase().endsWith('.sasplay')) {
-          const parsed = parseSasplayZip(picked.bytes ?? new Uint8Array(0));
-          if (!parsed.ok) {
-            emitOpenErrorToast(parsed.error);
-            return { success: false, error: parsed.error };
-          }
-          const result = await commit(() => {
-            const { project } = parsed;
-            const id = availableId('web', project.projectId);
-            const imported = id === project.projectId ? project : {
-              ...project, projectId: id,
-              arrangement: project.arrangement && copyArrangement(project.arrangement, id),
-            };
-            return adoptProject({
-              id, name: project.projectName, kind: 'core', fileName: picked.fileName,
-              updatedAt: new Date().toISOString(),
-            }, request, () => restoreSasplayProject(imported, { storage: localStorage, pluginStore: plugins }));
-          });
-          if (!result.success) emitOpenErrorToast(result.error ?? 'Failed to restore project');
-          return result;
+        const refuse = (error: string) => {
+          emitOpenErrorToast(error);
+          return { success: false, error };
+        };
+        if (!picked.bytes) return refuse('The browser could not read this file. Check that it is still there, then try again.');
+        const parsed = parseSasplayZip(picked.bytes);
+        if (!parsed.ok) {
+          return refuse(/\.(sasproj|sasproject|saspack)$/i.test(picked.fileName ?? '')
+            ? 'This is a project of Studio on the desktop. Studio on the Web opens .sasplay files only.' : parsed.error);
         }
-        let parsedName = (picked.fileName ?? 'Imported Project').replace(/\.(sasproj|saspack|json)$/i, '');
-        if (picked.content && picked.fileName?.toLowerCase().endsWith('.json')) {
-          try {
-            const parsed = JSON.parse(picked.content) as { name?: unknown };
-            if (typeof parsed?.name === 'string' && parsed.name.trim()) parsedName = parsed.name.trim();
-          } catch {
-            // Read-only fallback: keep filename-derived title without crashing
-          }
-        }
-        return commit(() => adoptProject({
-          id: availableId('web'), name: parsedName, kind: 'core', fileName: picked.fileName,
-          updatedAt: new Date().toISOString(),
-        }, request));
+        const result = await commit(() => {
+          const { project } = parsed;
+          const id = availableId('web', project.projectId);
+          const imported = id === project.projectId ? project : {
+            ...project, projectId: id,
+            arrangement: project.arrangement && copyArrangement(project.arrangement, id),
+          };
+          return adoptProject({
+            id, name: project.projectName, kind: 'core', fileName: picked.fileName,
+            updatedAt: new Date().toISOString(),
+          }, request, () => restoreSasplayProject(imported, { storage: localStorage, pluginStore: plugins }));
+        });
+        if (!result.success) emitOpenErrorToast(result.error ?? 'Failed to restore project');
+        return result;
       },
       onSaveProgress: (listener: (event: ProjectSaveProgressEvent) => void): Unsub => {
         saveListeners.add(listener);

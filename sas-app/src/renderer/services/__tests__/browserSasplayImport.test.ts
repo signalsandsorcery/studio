@@ -179,7 +179,7 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     // Not a song: a manifest without an integer proposalVersion keeps the old refusal.
     for (const manifest of ['{}', '{"proposalVersion":"3"}', '{"proposalVersion":3.5}', 'not-json']) {
       const other = parseSasplayZip(buildSingleEntryZip('manifest.json', manifest));
-      expect(other).toEqual({ ok: false, error: 'Archive missing project.json' });
+      expect(other).toEqual({ ok: false, error: 'This file is not a song saved by Studio. (no project.json)' });
     }
   });
 
@@ -272,5 +272,37 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     if (!crcRes.ok) {
       expect(crcRes.error).toMatch(/crc32/i);
     }
+  });
+
+  const song = (change: Record<string, unknown> = {}): Uint8Array => buildSingleEntryZip('project.json', JSON.stringify({
+    id: 'p', name: 'Song', bpm: 97, activeSceneId: 's1', scenes: [{ id: 's1' }],
+    tracks: [{ id: 't', pluginId: 'synth', sceneId: 's1', midiClip: { notes: [{ pitch: 60, startBeat: 0, durationBeats: 1, velocity: 90 }] } }],
+    ...change,
+  }));
+
+  it('refuses a file cut anywhere in the song, in a sentence the musician can read', () => {
+    const whole = song();
+    const end = whole.length - 22; // the directory's end follows, which holds no music
+    expect(parseSasplayZip(whole.subarray(0, end)).ok).toBe(true);
+    for (let length = 0; length < end; length += 1) {
+      const read = parseSasplayZip(whole.subarray(0, length));
+      expect(read.ok ? 'opened' : read.error).toMatch(/^This song file is damaged, so it was not opened\. \(it is .*cut short\)$/);
+    }
+  });
+
+  it('opens files of the first versions: no list of tracks, no scenes, tracks without notes', () => {
+    expect(parseSasplayZip(song({ activeSceneId: null, scenes: [], tracks: undefined }))).toMatchObject({ ok: true, project: { bpm: 97, scenes: [], tracks: [] } });
+    expect(parseSasplayZip(song({ activeSceneId: null, scenes: [], tracks: [{ id: 't', pluginId: 'synth', sceneId: 'scene-1', hasMidi: true, volume: 0.4 }] })))
+      .toMatchObject({ ok: true, project: { tracks: [{ id: 't', sceneId: 'scene-1', volume: 0.4 }] } });
+  });
+
+  it.each([
+    ['tracks that are no list', { tracks: 'zzz' }],
+    ['scenes that are no list', { scenes: {} }],
+    ['two scenes with one id', { scenes: [{ id: 's1', name: 'Verse' }, { id: 's1', name: 'Chorus' }] }],
+    ['a note no song reaches', { tracks: [{ id: 't', pluginId: 'synth', sceneId: 's1', midiClip: { notes: [{ pitch: 60, startBeat: 1e300, durationBeats: 1, velocity: 90 }] } }] }],
+  ])('refuses %s, where it would open with music missing or never end', (_what, change) => {
+    const read = parseSasplayZip(song(change));
+    expect(read.ok ? 'opened' : read.error).toMatch(/^This song file is damaged/);
   });
 });

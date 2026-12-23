@@ -87,6 +87,12 @@ export type ParseSasplayResult =
 export const PLAYABLE_SONG_MESSAGE =
   'This file is a playable song for the player, not a Studio project, so Studio cannot open it.';
 
+/** What the user reads, with the fault for whoever has to find it. */
+const damaged = (fault: string): { ok: false; error: string } => ({ ok: false, error: `This song file is damaged, so it was not opened. (${fault})` });
+const repacked = (fault: string): { ok: false; error: string } =>
+  ({ ok: false, error: `Another program packed this song file again, so it cannot be read. Open the original file. (${fault})` });
+const notASong = (fault: string): { ok: false; error: string } => ({ ok: false, error: `This file is not a song saved by Studio. (${fault})` });
+
 function isPlayableSongManifest(raw: string | undefined): boolean {
   if (!raw) return false;
   try {
@@ -219,10 +225,10 @@ function dropBrokenAltGroups(tracks: SasplayImportedTrack[]): void {
 
 function readStoreEntries(bytes: Uint8Array): { ok: true; entries: Map<string, string> } | { ok: false; error: string } {
   if (!(bytes instanceof Uint8Array) || bytes.length < 22) {
-    return { ok: false, error: 'Archive is empty or truncated' };
+    return damaged('it is empty or cut short');
   }
   if (bytes.length > MAX_ARCHIVE_BYTES) {
-    return { ok: false, error: 'Archive exceeds maximum supported size' };
+    return { ok: false, error: 'This song file is larger than 32 MB, so it was not opened.' };
   }
 
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -238,28 +244,28 @@ function readStoreEntries(bytes: Uint8Array): { ok: true; entries: Map<string, s
       break;
     }
     if (sig !== 0x04034b50) {
-      return { ok: false, error: 'Corrupt ZIP local file header signature' };
+      return entries.size === 0 ? notASong('no ZIP archive') : damaged('ZIP header');
     }
     if (offset + 30 > bytes.length) {
-      return { ok: false, error: 'Truncated ZIP local file header' };
+      return damaged('it is cut short');
     }
     count += 1;
     if (count > MAX_ENTRIES) {
-      return { ok: false, error: 'Archive contains too many entries' };
+      return notASong('too many files in it');
     }
     const flags = view.getUint16(offset + 6, true);
     if ((flags & 0x08) !== 0) {
-      return { ok: false, error: 'Unsupported ZIP data descriptor (GPBF bit 3)' };
+      return repacked('ZIP data descriptor');
     }
     const method = view.getUint16(offset + 8, true);
     if (method !== 0) {
-      return { ok: false, error: `Unsupported ZIP compression method (${method}); expected STORE (0)` };
+      return repacked(`ZIP method ${method}`);
     }
     const expectedCrc = view.getUint32(offset + 14, true);
     const compSize = view.getUint32(offset + 18, true);
     const uncompSize = view.getUint32(offset + 22, true);
     if (compSize !== uncompSize) {
-      return { ok: false, error: 'Mismatched STORE entry sizes' };
+      return damaged('ZIP sizes');
     }
     const nameLen = view.getUint16(offset + 26, true);
     const extraLen = view.getUint16(offset + 28, true);
@@ -267,25 +273,25 @@ function readStoreEntries(bytes: Uint8Array): { ok: true; entries: Map<string, s
     const dataStart = nameStart + nameLen + extraLen;
     const dataEnd = dataStart + compSize;
     if (dataEnd > bytes.length) {
-      return { ok: false, error: 'Truncated ZIP entry payload' };
+      return damaged('it is cut short');
     }
     const name = dec.decode(bytes.subarray(nameStart, nameStart + nameLen));
     if (!isSafeEntryName(name)) {
-      return { ok: false, error: `Unsafe ZIP entry name: ${name}` };
+      return damaged('a file name in it');
     }
     if (entries.has(name)) {
-      return { ok: false, error: `Duplicate ZIP entry name: ${name}` };
+      return damaged(`duplicate ${name}`);
     }
     const payload = bytes.subarray(dataStart, dataEnd);
     if (crc32(payload) !== expectedCrc) {
-      return { ok: false, error: `CRC32 mismatch for entry: ${name}` };
+      return damaged(`CRC32 of ${name}`);
     }
     entries.set(name, dec.decode(payload));
     offset = dataEnd;
   }
 
   if (entries.size === 0) {
-    return { ok: false, error: 'Archive contains no entries' };
+    return notASong('an empty ZIP archive');
   }
   return { ok: true, entries };
 }
@@ -299,17 +305,17 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
     if (isPlayableSongManifest(read.entries.get('manifest.json'))) {
       return { ok: false, code: 'PLAYABLE_SONG', error: PLAYABLE_SONG_MESSAGE };
     }
-    return { ok: false, error: 'Archive missing project.json' };
+    return notASong('no project.json');
   }
 
   let parsedProject: unknown;
   try {
     parsedProject = JSON.parse(projectRaw);
   } catch {
-    return { ok: false, error: 'Invalid JSON in project.json' };
+    return damaged('project.json is no JSON');
   }
   if (!isPlainObject(parsedProject)) {
-    return { ok: false, error: 'project.json must be a JSON object' };
+    return damaged('project.json holds no project');
   }
 
   let manifest: Record<string, unknown> | null = null;
@@ -333,12 +339,15 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
     clamp(typeof parsedProject.beatsPerBar === 'number' ? parsedProject.beatsPerBar : 4, 1, 32, 4),
   );
 
+  // The first Web files have no list of tracks. A list that is something else is damage.
+  const [rawScenes, rawTracks] = [parsedProject.scenes ?? [], parsedProject.tracks ?? []];
+  if (!Array.isArray(rawScenes) || !Array.isArray(rawTracks)) return damaged('the list of scenes or tracks');
   const scenes: BrowserSceneRecord[] = [];
-  if (Array.isArray(parsedProject.scenes)) {
-    for (const rawScene of parsedProject.scenes) {
-      const clean = sanitizeScene(rawScene);
-      if (clean) scenes.push(clean);
-    }
+  for (const rawScene of rawScenes) {
+    const clean = sanitizeScene(rawScene);
+    if (!clean) continue;
+    if (scenes.some(scene => scene.id === clean.id)) return damaged('duplicate scene');
+    scenes.push(clean);
   }
 
   const sceneIds = new Set(scenes.map(scene => scene.id));
@@ -348,32 +357,30 @@ export function parseSasplayZip(bytes: Uint8Array): ParseSasplayResult {
   const fallbackSceneId = activeSceneId ?? 'scene-1';
   const tracks: SasplayImportedTrack[] = [];
   const trackIds = new Set<string>();
-  if (Array.isArray(parsedProject.tracks)) {
-    for (const rawTrack of parsedProject.tracks) {
-      const clean = sanitizeTrack(rawTrack, fallbackSceneId);
-      if (isPlainObject(rawTrack) && rawTrack.midiClip !== undefined) {
-        // A clip belongs to exactly one track. Reject ambiguous composite keys
-        // and damaged notes before replacing any part of the active document.
-        if (!clean || !isSafeKey(rawTrack.sceneId) || !sceneIds.has(clean.sceneId) ||
-            [clean.pluginId, clean.sceneId, clean.id].some(id => id.includes('::'))) {
-          return { ok: false, error: 'Invalid MIDI track identity' };
-        }
-        const midiClip = readSasplayMidi(rawTrack.midiClip);
-        if (!midiClip) return { ok: false, error: 'Invalid MIDI clip' };
-        clean.midiClip = midiClip;
+  for (const rawTrack of rawTracks) {
+    const clean = sanitizeTrack(rawTrack, fallbackSceneId);
+    if (isPlainObject(rawTrack) && rawTrack.midiClip !== undefined) {
+      // A clip belongs to exactly one track. Reject ambiguous composite keys
+      // and damaged notes before replacing any part of the active document.
+      if (!clean || !isSafeKey(rawTrack.sceneId) || !sceneIds.has(clean.sceneId) ||
+          [clean.pluginId, clean.sceneId, clean.id].some(id => id.includes('::'))) {
+        return damaged('a track with notes has no place');
       }
-      if (!clean) continue;
-      if (trackIds.has(clean.id)) return { ok: false, error: 'Duplicate track ID' };
-      trackIds.add(clean.id);
-      tracks.push(clean);
+      const midiClip = readSasplayMidi(rawTrack.midiClip);
+      if (!midiClip) return damaged('the MIDI notes of a track');
+      clean.midiClip = midiClip;
     }
+    if (!clean) continue;
+    if (trackIds.has(clean.id)) return damaged('duplicate track');
+    trackIds.add(clean.id);
+    tracks.push(clean);
   }
 
   dropBrokenAltGroups(tracks);
 
   const { arrangement } = parsedProject;
   if (arrangement != null && !isProjectArrangement(arrangement, projectId)) {
-    return { ok: false, error: 'Invalid arrangement for this project' };
+    return damaged('the arrangement');
   }
 
   const drumPattern = Array.isArray(parsedProject.drumPattern)

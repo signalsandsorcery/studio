@@ -6,8 +6,11 @@ import { MIDI_CHANNEL_MAX, MIDI_PITCH_MAX, MIDI_VEL_MAX } from '../utils/midi-cl
 // reloading the clip preserves its trailing rests and the original tempo.
 export type SasplayMidiClip = Pick<MidiClipData, 'notes'> & Partial<Omit<MidiClipData, 'notes'>>;
 
+/** No song is this long, in beats or in seconds: a larger number is damage, and would keep a player busy for ever. */
+const LONGEST = 1e6;
+
 function nonnegative(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= LONGEST;
 }
 
 // Only carry musical fields across the file boundary. Never copy an arbitrary
