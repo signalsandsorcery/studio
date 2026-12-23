@@ -15,7 +15,10 @@
  * wires it exactly once at startup.
  */
 
-type Broadcaster = (event: string, data: unknown) => void;
+/** The one event there is. The channel's prefix is added where it is sent, so it must not be in the name here. */
+export type MutationEvent = 'tool-executed';
+
+type Broadcaster = (event: MutationEvent, data: unknown) => void;
 
 let broadcaster: Broadcaster | null = null;
 
@@ -37,6 +40,16 @@ export function setMutationBroadcaster(fn: Broadcaster | null): void {
   broadcaster = fn;
 }
 
+interface Page { isDestroyed(): boolean; webContents: { send(channel: string, data: unknown): void } }
+
+/** Send every mutation to the page, on the channel the preload listens to. `page` is asked each time: it may be reopened. */
+export function broadcastMutationsTo(page: () => Page | null): void {
+  setMutationBroadcaster((event, data) => {
+    const open = page();
+    if (open && !open.isDestroyed()) open.webContents.send(`mutations:${event}`, data);
+  });
+}
+
 /**
  * Read the current mutation sequence number. Increments on every
  * `broadcastMutation` call (whether or not a broadcaster is wired) so
@@ -54,7 +67,7 @@ export function getMutationSeq(): number {
  * broadcaster so listeners that read `getMutationSeq()` synchronously
  * see the post-bump value.
  */
-export function broadcastMutation(event: string, data: unknown): void {
+export function broadcastMutation(event: MutationEvent, data: unknown): void {
   mutationSeq++;
   if (broadcaster) {
     try {
