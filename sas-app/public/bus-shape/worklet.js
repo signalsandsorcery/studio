@@ -14,13 +14,16 @@ const MIN_QN = 0.001;
 const clamp = (low, high, value) => Math.min(high, Math.max(low, value));
 const wrap = (value, length) => (length > 0 ? ((value % length) + length) % length : value);
 
-/** How many of the sorted `places` are at or before `qn`. A song has thousands of kicks, so not one by one. */
-function passed(places, qn) {
+const same = (place) => place;
+const timeOf = (point) => point.time;
+
+/** How many of the sorted `places` are at or before `qn`. A song has thousands of them, so not one by one. */
+function passed(places, qn, at = same) {
   let low = 0;
   let high = places.length;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (places[middle] <= qn) low = middle + 1;
+    if (at(places[middle]) <= qn) low = middle + 1;
     else high = middle;
   }
   return low;
@@ -95,8 +98,7 @@ function cutoff(motion, open) {
 
 /** A volume curve's gain at `seconds` into the loop. Between two points the fader's place moves in a straight line. */
 function laneGain(lane, seconds) {
-  let next = 0;
-  while (next < lane.length && lane[next].time <= seconds) next++;
+  const next = passed(lane, seconds, timeOf);
   const from = lane[Math.max(0, next - 1)];
   const to = lane[Math.min(next, lane.length - 1)];
   const span = to.time - from.time;
