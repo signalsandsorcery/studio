@@ -227,13 +227,19 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     expect(quit, 'Studio quits').toBe(true);
   });
 
-  test('a take the store will not give out waits under the panel, and leaves no empty track', async ({ page, electronApp }, info) => {
+  test('a take the store will not give out waits under the panel, and leaves no empty track and no empty Undo step', async ({ page, electronApp }, info) => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
+    const sceneName = async () => (await tool(page, 'sas_inspect_scene', { sceneId }) as { scene: { name: string } }).scene.name;
+    const before = await sceneName();
+    await tool(page, 'scene_rename', { sceneId, newName: 'My last edit' });
     await refuseTakes(electronApp, true);
     await threePasses(page, electronApp);
     await expect(recorder(page).getByTestId('recorder-error')).toContainText('nothing was changed');
     expect(await takes(page)).toEqual([]);
     expect(await owned(page, sceneId), 'no empty track').toEqual([]);
     await expect(page.getByTestId('accordion-section-recorder')).toContainText('0 of 3 part(s) on a track, 3 waiting');
+    expect(await sceneName()).toBe('My last edit');
+    expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
+    expect(await sceneName(), 'Undo takes back the last thing the musician did, not a recording that left nothing').toBe(before);
   });
 });

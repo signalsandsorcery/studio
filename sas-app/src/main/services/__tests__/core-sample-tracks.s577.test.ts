@@ -477,3 +477,71 @@ describe('the preview player (the core preview.* wire)', () => {
     }
   });
 });
+
+describe('a recorded take the engine refuses leaves no step behind', () => {
+  const STEP = 'plan:page-recording-1';
+  const REC = '@signalsandsorcery/recorder';
+  const inStep = { gesture: STEP };
+  const steps = async (): Promise<number> => ((await fake.coreIntentHistory({ limit: 1 })) as { data: { undoDepth: number } }).data.undoDepth;
+  const sent = (method: string): number => fake.calls.filter((c) => c.method === method).length;
+
+  /** What the Recorder does with a take: a muted track, then its sound. */
+  async function newTake(gesture: Partial<CoreHostCall> = inStep): Promise<string> {
+    const track = (await run(REC, 'createTrack', [{ name: 'Take 1' }], gesture)) as PluginTrackHandle;
+    await run(REC, 'setTrackMute', [track.id, true], gesture);
+    return track.id;
+  }
+
+  it('the only take: its own step is undone, so the Undo list is as it was', async () => {
+    const before = await steps();
+    const id = await newTake();
+    expect(await steps()).toBe(before + 1);
+    await run(REC, 'deleteTrack', [id], inStep);
+    expect(trackOf(id)).toBeNull();
+    expect(await steps()).toBe(before);
+    expect(fake.calls.filter((c) => c.method === 'intent.undo').map((c) => c.params)).toEqual([expect.objectContaining({ baseSeq: expect.any(Number), baseEpoch: fake.openEpoch })]);
+  });
+
+  it('a take placed before it in the same recording stays, and stays one step', async () => {
+    const before = await steps();
+    const kept = await newTake();
+    const refused = await newTake();
+    await run(REC, 'deleteTrack', [refused], inStep);
+    expect(trackOf(refused)).toBeNull();
+    expect(trackOf(kept)).not.toBeNull();
+    expect(await steps()).toBe(before + 1);
+    expect(sent('intent.undo')).toBe(0);
+  });
+
+  it('somebody edited in between: the track is deleted and the edit stays', async () => {
+    const id = await newTake();
+    await run('sas-bass', 'setTrackMute', [IDS.bass, true]);
+    await run(REC, 'deleteTrack', [id], inStep);
+    expect(trackOf(id)).toBeNull();
+    expect(trackOf(IDS.bass)?.muted).toBe(true);
+    expect(sent('intent.undo')).toBe(0);
+  });
+
+  it('an edit that lands after the history was read refuses the undo: the track is deleted and the edit stays', async () => {
+    const id = await newTake();
+    const read = fake.coreIntentLog.bind(fake);
+    jest.spyOn(fake, 'coreIntentLog').mockImplementationOnce(async (params) => {
+      const page = await read(params);
+      await fake.coreIntentSubmit({ command: 'mix.setMute', params: { strip: IDS.bass, muted: true }, actor: 'app' });
+      return page;
+    });
+    await run(REC, 'deleteTrack', [id], inStep);
+    expect(sent('intent.undo')).toBe(1);
+    expect(trackOf(id)).toBeNull();
+    expect(trackOf(IDS.bass)?.muted).toBe(true);
+  });
+
+  it('a take the musician deletes later is a step of its own', async () => {
+    const id = await newTake();
+    const before = await steps();
+    await run(REC, 'deleteTrack', [id]);
+    expect(trackOf(id)).toBeNull();
+    expect(await steps()).toBe(before + 1);
+    expect(sent('intent.undo')).toBe(0);
+  });
+});

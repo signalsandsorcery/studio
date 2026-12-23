@@ -296,13 +296,16 @@ export async function submitCoreIntents(
   return { ok: true, data: { ...r.data, caughtUp: await awaitCoreSeq(r.data.seq) } };
 }
 
-/** `intent.undo` / `intent.redo` in the current context; waits (bounded) for the store to show it. */
-export async function stepCore(undo: boolean): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
+/**
+ * `intent.undo` / `intent.redo` in the current context; waits (bounded) for the store to show it. With a `base` the
+ * engine refuses the step when anything was written since that point was read.
+ */
+export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: string }): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
   const moved = projectMoved<CoreStepReply & { caughtUp: boolean }>();
   if (moved) return moved;
   const current = captureReadbackOwner();
   const client = coreIntentClient();
-  const o = coreWriteOptions();
+  const o = coreWriteOptions(base?.seq, base?.openEpoch);
   const r = await inCoreWriteLane(() => (undo ? client.undo(o) : client.redo(o)));
   assertCoreMutationContinuation();
   if (!r.ok) {

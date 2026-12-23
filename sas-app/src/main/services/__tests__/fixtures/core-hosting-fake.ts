@@ -132,7 +132,8 @@ export class FakeHostingCore extends FakeHostCore implements CoreHostingEngine {
     const clipId = '56200001-0000-4000-8000-' + String(++this.clipSerial).padStart(12, '0');
     tracks.splice(index, 0, { ...structuredClone(track), clipId });
     this.clips.set(clipId, []);
-    return { scope: [`scene:${String(scene.id)}:tracks`], result: { trackId: track.id, clipId } };
+    // As the engine: an inserted track is named by its own key alone.
+    return { scope: [`track:${track.id}`], result: { trackId: track.id, clipId } };
   }
 
   private slotSerial = 0;
