@@ -44,6 +44,7 @@ export class BrowserLostTakes {
   private readonly notes = new Map<string, Note>();
   /** The recording that runs. Its takes belong to the scene it began in, wherever the musician looks meanwhile. */
   private running: { key: string; place: RecordingPlace; last: RecordingChunkFinalizedEvent | null } | null = null;
+  private restoring: { key: string; note: Note } | null = null;
   private recovering: Promise<void> = Promise.resolve();
 
   constructor(private readonly host: LostTakesHost) {}
@@ -63,6 +64,12 @@ export class BrowserLostTakes {
     note.takes.push({ filePath: take.filePath, offset: takeOffset(take, last, barsToSeconds(bars, bpm, timeSignature), latency) });
     this.running.last = take;
     this.write(key, note);
+  }
+
+  /** The recording this file is a take of, while the take is on no track yet. */
+  recordingOf(filePath: unknown): string | null {
+    const all = [...this.notes, ...(this.restoring ? [[this.restoring.key, this.restoring.note] as const] : [])];
+    return all.find(([, { takes }]) => takes.some((take) => take.filePath === filePath))?.[0] ?? null;
   }
 
   /** The panel put this file on a track. */
@@ -101,6 +108,7 @@ export class BrowserLostTakes {
       if (failed(answer)) throw Error(`${method} was refused`);
       return answer;
     };
+    this.restoring = { key, note };
     const { length } = note.takes;
     for (let i = 0; i < length; i += 1) {
       const [{ filePath, offset }] = note.takes;
