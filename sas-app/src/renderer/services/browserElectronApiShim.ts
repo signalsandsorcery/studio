@@ -79,7 +79,10 @@ import { normalizeLoopRange, type SceneLoopRange } from '../../shared/utils/scen
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
 import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
-import { unsupportedOnWeb, unsupportedOnWebResult } from './unsupportedOnWeb';
+import { unsupportedOnWeb } from './unsupportedOnWeb';
+import type { PluginMidiNote, PostProcessOptions } from '../../shared/types/plugin-sdk.types';
+import { postProcessNotes } from '../../services/midi/post-processing/post-process-notes';
+import { WEB_UNSUPPORTED_CALLS, answerUnbuiltPanelCall, missingTrackError } from './webPanelCalls';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -804,13 +807,6 @@ function succeeded(result: unknown): boolean {
 const BUS_CALLS: ReadonlySet<string> = new Set([
   'getPanelBusState', 'getPanelBusLevels', 'setPanelBusVolume', 'setPanelBusMute', 'setPanelBusSolo', 'disengagePanelBus',
 ]);
-/** The ones it does not have yet. They say so: a control that answers and does nothing is worse than none. */
-const UNSUPPORTED_BUS_CALLS: Readonly<Record<string, string>> = {
-  loadPanelBusFx: 'Bus effects', removePanelBusFx: 'Bus effects', setPanelBusFxEnabled: 'Bus effects',
-  movePanelBusFx: 'Bus effects', showPanelBusFxEditor: 'Bus effects',
-  getPanelBusSidechain: 'Bus ducking', setPanelBusSidechain: 'Bus ducking',
-  getPanelBusMotion: 'Bus motion', setPanelBusMotion: 'Bus motion',
-};
 /** Quick changes of one fader without a named step join, as on Desktop. */
 const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
@@ -1393,6 +1389,33 @@ function createBrowserElectronAPI() {
     }));
     window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
   }
+
+  /** The key, meter, length, tempo and chords of a scene of the open project (the active one when none is named). */
+  const sceneMusic = (activeSceneId?: string | null) => {
+    const pid = currentId();
+    const st = loadBrowserProjectState(pid);
+    const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+    const sc = st.scenes[sid];
+    const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
+    const parsedTs = tryParseTimeSignature(sc?.timeSignature);
+    const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
+    const bpm = audioEngine.getState().bpm || 120;
+    const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
+    const chords = Array.isArray(sc?.chords) ? sc.chords : [];
+    return {
+      bpm,
+      bars,
+      timeSignature,
+      key: key.tonic,
+      mode: key.mode,
+      contractPrompt: sc?.contractPrompt ?? null,
+      chords,
+      chordProgression: browserHarmony(sc).timing,
+      genre: typeof sc?.genre === 'string' ? sc.genre : '',
+      sceneId: sid,
+      sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
+    };
+  };
 
   return {
     __isBrowserShim: true,
@@ -2121,6 +2144,8 @@ function createBrowserElectronAPI() {
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
+          const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
+          if (missing) return missing;
           if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
             pushUndo({ label: 'Delete track', projectId: currentId(), removed: removal });
           }
@@ -2191,31 +2216,7 @@ function createBrowserElectronAPI() {
             getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
           });
         }
-        if (method === 'getMusicalContext') {
-          const pid = currentId();
-          const st = loadBrowserProjectState(pid);
-          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
-          const sc = st.scenes[sid];
-          const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
-          const parsedTs = tryParseTimeSignature(sc?.timeSignature);
-          const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
-          const bpm = audioEngine.getState().bpm || 120;
-          const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
-          const chords = Array.isArray(sc?.chords) ? sc.chords : [];
-          return {
-            bpm,
-            bars,
-            timeSignature,
-            key: key.tonic,
-            mode: key.mode,
-            contractPrompt: sc?.contractPrompt ?? null,
-            chords,
-            chordProgression: browserHarmony(sc).timing,
-            genre: typeof sc?.genre === 'string' ? sc.genre : '',
-            sceneId: sid,
-            sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
-          };
-        }
+        if (method === 'getMusicalContext') return sceneMusic(activeSceneId);
         if (method === 'getGenerationContext') {
           const pid = currentId();
           const st = loadBrowserProjectState(pid);
@@ -2281,7 +2282,7 @@ function createBrowserElectronAPI() {
           return browserToolPattern(args[0] as Parameters<typeof browserToolPattern>[0], scene);
         }
         if (method === 'postProcessMidi') {
-          return Array.isArray(args?.[0]) ? args[0] : [];
+          return postProcessNotes(args?.[0] as PluginMidiNote[], (args?.[1] ?? {}) as PostProcessOptions, async () => sceneMusic(activeSceneId));
         }
         if (method === 'writeMidiClip') {
           const trackId = typeof args?.[0] === 'string' ? args[0] : '';
@@ -2311,7 +2312,6 @@ function createBrowserElectronAPI() {
         if (method && pluginId && BUS_CALLS.has(method)) {
           return panelBusCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
         }
-        if (method && UNSUPPORTED_BUS_CALLS[method]) return unsupportedOnWebResult(UNSUPPORTED_BUS_CALLS[method]);
         if (method === 'getTrackLevels') return pluginId ? audioEngine.getTrackLevels(pluginId) : [];
         if (method === 'settings.getAll') return {};
         if (method === 'getPresetCategories') {
@@ -2354,17 +2354,8 @@ function createBrowserElectronAPI() {
           const scheduled = auditionWebSynthPreset(ctx, out, presetId);
           return { success: scheduled > 0, presetId: getWebSynthPresetById(presetId)?.id ?? null };
         }
-        if (
-          method === 'getSamples' ||
-          method === 'getAvailableFx' ||
-          method === 'rescanAvailableFx' ||
-          method === 'getTrackExternalFx' ||
-          method === 'getAudioInputDevices'
-        ) {
-          return [];
-        }
-        if (method && /list|getAll|roots|Tracks$/i.test(method)) return [];
-        return null;
+        if (method === 'getHostCapabilities') return { projectKind: 'core', unsupported: [...WEB_UNSUPPORTED_CALLS], revision: 1 };
+        return answerUnbuiltPanelCall(String(method));
       },
       subscribe: changes.subscribeHost,
     },

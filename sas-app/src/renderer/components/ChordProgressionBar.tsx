@@ -21,7 +21,7 @@ import { recordDiagnostic } from '../services/browserDiagnostics';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { LoopProject } from '../../music-engine/models/LoopProject';
 import { parseExtractedBpm, isExtractedBpmDifferent } from '../../shared/utils/bpm-display';
-import { getDiatonicChords } from '../../music-engine/harmonic-rules-engine';
+import { chordPickerChoices, isSameChord } from '../../music-engine/chord-picker-choices';
 import { chordSlotToString, collapseSlotRuns } from '../../shared/utils/chord-grid';
 import {
   DEFAULT_TIME_SIGNATURE,
@@ -167,14 +167,10 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
     previewPlayerRef.current = null;
   }, []);
 
-  // Compute diatonic chord options from current key
+  // The chords of the key's own mode
   const diatonicChordOptions = useMemo((): string[] => {
     if (!progression.key?.tonic || !progression.key?.mode) return [];
-    try {
-      return getDiatonicChords(progression.key).map((c: { chord: string }) => c.chord);
-    } catch {
-      return [];
-    }
+    return chordPickerChoices(progression.key);
   }, [progression.key]);
 
   // Close picker on click-outside
@@ -631,7 +627,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                         data-testid={`chord-option-${chord}`}
                         onClick={() => handleChordSelect(barIndex, chord)}
                         className={`flex-1 text-center rounded-sm px-1 py-0.5 text-xs transition-colors ${
-                          chord === pickTargetStr
+                          isSameChord(chord, pickTargetStr)
                             ? 'bg-sas-accent text-white font-semibold'
                             : 'bg-sas-panel border border-sas-border text-sas-text hover:border-sas-accent hover:text-sas-accent'
                         }`}

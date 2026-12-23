@@ -46,6 +46,12 @@ for (const trailingSlash of [false, true]) {
         await expect(page.getByTestId(`chord-beat-${bar}-${beat}`)).toHaveText(expected[bar]);
       }
     }
+    // The picker offers the chords of E minor, with its major V, not those of E major.
+    await page.getByTestId('chord-beat-0-0').click();
+    await expect(page.locator('[data-testid^="chord-option-"]')).toHaveText(['E:min', 'F#:dim', 'G:maj', 'A:min', 'B:min', 'B:maj', 'C:maj', 'D:maj']);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(2, 2);
+    await expect(page.getByTestId('chord-picker-0')).toHaveCount(0);
     const preview = page.getByTestId('chord-preview-button');
     const peak = () => page.evaluate(() => (window as unknown as { previewPeak: () => number }).previewPeak());
     await expect.poll(peak).toBeLessThan(0.0001);

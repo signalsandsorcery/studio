@@ -68,15 +68,12 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
     const methods = [
       'getAvailableInstruments',
       'getAvailableFx',
-      'rescanAvailableFx',
       'getTrackExternalFx',
       'getTrackLevels',
       'getPresetCategories',
       'getPluginPresets',
-      'getAudioInputDevices',
       'getUserSampleRoots',
       'listAudioFiles',
-      'getSceneList',
     ];
     for (const method of methods) {
       const res = await api.pluginHost.invoke('@signalsandsorcery/loops-plugin', method, []);
