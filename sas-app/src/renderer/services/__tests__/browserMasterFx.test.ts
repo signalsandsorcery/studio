@@ -1,3 +1,4 @@
+import { STORAGE_FULL } from '../browserStoredRecords';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
   BrowserMasterFxStore,
@@ -94,10 +95,10 @@ describe('BrowserMasterFxStore', () => {
     expect(rehydrated.captureState()).toEqual(snap);
     expect(serializeMasterFxState(hydrateMasterFxState(snap))).toEqual(snap);
 
-    store.throwOnSet = new Error('QuotaExceededError');
+    store.throwOnSet = new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     const quotaFail = fx.loadFx('web-limiter');
     expect(quotaFail.success).toBe(false);
-    expect(quotaFail.error).toContain('QuotaExceededError');
+    expect(quotaFail.error).toBe(STORAGE_FULL);
     expect(fx.listFx().fx.map((x) => x.id)).toEqual(['web-eq-3band', 'web-reverb']);
   });
 
