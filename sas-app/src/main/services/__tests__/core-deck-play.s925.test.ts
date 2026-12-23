@@ -123,6 +123,10 @@ describe('Play from a page that has not heard of a tool\'s choice yet', () => {
     expect(await playedAfter(nothing, { contentId: IDS.verse, fromPage: true })).toBe(IDS.chorus);
   });
 
+  it('plays the scene a tool named with its own Play, when that came after the choice', async () => {
+    expect(await playedAfter((engine, d) => coreDeckPlay({ deckId: 'loop-a', contentId: IDS.verse }, deps(engine, d)), { contentId: IDS.chorus, fromPage: true })).toBe(IDS.verse);
+  });
+
   it('plays the scene that is asked for when a tool asks, when the page chose since, and when the page had time to follow', async () => {
     expect(await playedAfter(nothing, { contentId: IDS.verse })).toBe(IDS.verse);
     expect(await playedAfter((engine, d) => coreDeckSetActiveScene({ deckId: 'loop-a', contentId: IDS.verse }, deps(engine, d)), { contentId: IDS.verse, fromPage: true })).toBe(IDS.verse);

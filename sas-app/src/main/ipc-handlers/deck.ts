@@ -23,6 +23,8 @@ export interface DeckPlayRequest {
   deckId: string;
   contentId?: string;
   contentType?: 'scene';
+  /** The page's own Play button: `contentId` is the scene the page shows, not one that was asked for. */
+  fromPage?: boolean;
 }
 
 /** What a play answers: `code` names a refusal the UI treats calmly (DECK_BUSY, TRANSITION_RENDER_IN_PROGRESS, FREEZE_IN_PROGRESS, …). */
@@ -59,7 +61,7 @@ export function calmStartRefusal(result: BridgeResult<unknown>): DeckPlayReply |
  * scene unmute and the alt-track rotation. Never call engine.deckPlay /
  * performanceDeckPlay from a tool (guard: no-direct-deck-play.test.ts).
  */
-export async function runDeckPlay({ deckId, contentId, contentType }: DeckPlayRequest): Promise<DeckPlayReply> {
+export async function runDeckPlay({ deckId, contentId, contentType, fromPage }: DeckPlayRequest): Promise<DeckPlayReply> {
   // D-674: Deck B (loop-b, the performance deck) is retired: refused before any gate, engine call or event.
   if (deckId === 'loop-b') {
     console.log(`[IPC:PLAY] refused for "${deckId}": ${DECK_B_RETIRED_MESSAGE}`);
@@ -103,7 +105,7 @@ export async function runDeckPlay({ deckId, contentId, contentType }: DeckPlayRe
   // and drives the C++ engine's scene folders. The freeze and render refusals above apply to both.
   if (isCoreProjectOpen()) {
     const { coreDeckPlay } = await import('../services/core-deck-play');
-    const r = await coreDeckPlay({ deckId, fromPage: true, ...(contentId ? { contentId } : {}) });
+    const r = await coreDeckPlay({ deckId, ...(fromPage ? { fromPage } : {}), ...(contentId ? { contentId } : {}) });
     if (r.success) {
       // The same user-provenance deck:play the legacy path emits on a confirmed start (SSE parity).
       const sceneId = r.sceneId ?? contentId;

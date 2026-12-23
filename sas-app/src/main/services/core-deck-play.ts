@@ -209,6 +209,8 @@ export async function coreDeckPlay(req: { deckId: string; contentId?: string; fr
     return startRefusal(t, 'The new engine did not start the transport', scene.id);
   }
   if (!current()) return superseded();
+  const session = deps.session ? deps.session() : doc;
+  if (session && !req.fromPage) chosenByTool = { owner: session, sceneId: scene.id, at: Date.now() };
   return { success: true, sceneId: scene.id };
 }
 

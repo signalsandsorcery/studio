@@ -86,6 +86,21 @@ test.describe('Scene tools in a disposable desktop profile', () => {
       await expect(page.locator(`[data-scene-id="${sceneId}"]`).first()).toHaveAttribute('data-active', 'true');
       expect((await project(page)).active_scene_id).toBe(sceneId);
     }
+    // Whoever names a scene gets it, also right after another one was chosen.
+    const named = {
+      'play_scene': () => tool(page, 'play_scene', { sceneName: 'Mix', nonce: Math.random() }),
+      'a panel': () => panel(page, SYNTH, sceneId, 'deckPlay', 'loop-a', sceneId, 'scene'),
+      'the page, asked for a scene': () => page.evaluate(scene => (window as unknown as { electronAPI: { deck: { play: (...a: string[]) => Promise<unknown> } } }).electronAPI.deck.play('loop-a', scene, 'scene'), sceneId),
+    };
+    for (const [who, playIt] of Object.entries(named)) {
+      await tool(page, 'deck_stop_all', { nonce: Math.random() });
+      await expect.poll(() => master(page), { message: 'silent before' }).toBeLessThan(-60);
+      await tool(page, 'scene_activate', { sceneId: empty, nonce: Math.random() });
+      await playIt();
+      // Up to one whole loop: a held note is sometimes missed until the loop starts again. The other scene stays silent for good.
+      await expect.poll(() => master(page), { message: `${who} is heard`, timeout: 12_000 }).toBeGreaterThan(-60);
+      expect((await project(page)).active_scene_id, who).toBe(sceneId);
+    }
   });
 
   test('a queued scene comes in at the end of the loop, without a gap', async ({ page }, info) => {
