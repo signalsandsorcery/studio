@@ -27,7 +27,7 @@ function page(over: Partial<LostTakesHost> = {}) {
   let made = 0;
   const lost = new BrowserLostTakes({
     place: () => ({ projectId: 'p', sceneId: 's', bars: 4, bpm: 120, timeSignature: '4/4', latency: 100 }),
-    hasScene: () => true, unfinished: () => true, tell: (count) => told.push(count),
+    hasScene: () => true, tell: (count) => told.push(count),
     invoke: async (_plugin, method, args, sceneId) => { calls.push([method, ...args, sceneId]); return method === 'createTrack' ? { id: `t${++made}` } : null; },
     ...over,
   });
@@ -43,6 +43,7 @@ it('puts a take where the panel would: its end on the loop end, or its start on 
 
 it('places the takes of a page that is gone once, muted, and says so', async () => {
   const gone = page();
+  gone.lost.begin();
   gone.lost.keep('rec', take(0, 0, RATE * 5));
   gone.lost.keep('rec', take(1, RATE * 5, RATE * 13));
   const next = page();
@@ -59,7 +60,9 @@ it('places the takes of a page that is gone once, muted, and says so', async () 
 });
 
 it('waits for the takes\' own project, and keeps what could not be placed', async () => {
-  page().lost.keep('rec', take(0, 0, RATE * 8));
+  const { lost } = page();
+  lost.begin();
+  lost.keep('rec', take(0, 0, RATE * 8));
   held.clear();
   const other = page({ place: () => ({ projectId: 'q', sceneId: 's', bars: 4, bpm: 120, timeSignature: '4/4', latency: 0 }) });
   await other.lost.recover();
@@ -70,16 +73,21 @@ it('waits for the takes\' own project, and keeps what could not be placed', asyn
   expect([other.calls, notes().length]).toEqual([[], 1]);
 });
 
-it('forgets takes that the panel placed, and those the musician left without', () => {
-  const { lost } = page();
+it('keeps each recording apart, in the scene it began in, until its takes are placed', async () => {
+  let sceneId = 'one';
+  const { lost } = page({ place: () => ({ projectId: 'p', sceneId, bars: 4, bpm: 120, timeSignature: '4/4', latency: 0 }) });
+  const scenes = () => notes().map((key) => (JSON.parse(localStorage.getItem(key)!) as { sceneId: string; takes: unknown[] })).map((n) => `${n.sceneId} ${n.takes.length}`).sort();
+  lost.begin();
+  sceneId = 'two';
   lost.keep('rec', take(0, 0, 10));
   lost.keep('rec', take(1, 10, 20));
-  lost.placed('opfs://0');
-  expect(notes()).toHaveLength(1);
-  lost.placed('opfs://1');
-  expect(notes()).toHaveLength(0);
-  const calm = page({ unfinished: () => false });
-  calm.lost.keep('rec', take(0, 0, 10));
+  lost.begin();
+  lost.keep('rec', { ...take(0, 0, 10), filePath: 'opfs://b' });
+  expect(scenes()).toEqual(['one 2', 'two 1']);
   window.dispatchEvent(new Event('pagehide'));
-  expect(notes()).toHaveLength(0);
+  lost.placed('opfs://0');
+  expect(scenes()).toEqual(['one 1', 'two 1']);
+  lost.placed('opfs://1');
+  lost.placed('opfs://b');
+  expect(scenes()).toEqual([]);
 });

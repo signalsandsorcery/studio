@@ -41,7 +41,7 @@ import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, 
 import { CLIP_EDITS, clipEditsInTurn, type ClipEdit } from './browserClipEdits';
 import { refuseMissingCalls } from './webMissingCalls';
 import { BrowserLostTakes } from './browserLostTakes';
-import { hasUnplacedRecording, holdUnplacedRecording } from './browserUnplacedRecording';
+import { holdUnplacedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
@@ -1580,12 +1580,12 @@ function createBrowserElectronAPI() {
     },
     hasScene: sceneId => Object.hasOwn(loadBrowserProjectState(currentId()).scenes, sceneId),
     invoke: async (...call) => (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<unknown> } } }).electronAPI.pluginHost.invoke(...call),
-    unfinished: () => recorder.isRecording() || hasUnplacedRecording(),
     tell: (count) => {
       changes.toolExecuted('recording:recovered', undefined);
-      warnMusician('A recording was cut short', `${count === 1 ? 'Its finished take is' : `Its ${count} finished takes are`} back in the Recorder panel, muted.`);
+      warnMusician('Recorded takes are back', `${count === 1 ? 'A take that was' : `${count} takes that were`} on no track yet ${count === 1 ? 'is' : 'are'} in the Recorder panel, muted.`);
     },
   });
+  recorder.onBegan(() => lostTakes.begin());
   recorder.onTakeFinished((pluginId, take) => lostTakes.keep(pluginId, take));
   window.addEventListener('sas:project-switched', () => { void lostTakes.recover(); });
   setTimeout(() => { void lostTakes.recover(); }, 0);

@@ -69,6 +69,7 @@ export class BrowserRecorder {
   private lastAsked = 0;
   private lease: ReturnType<typeof setInterval> | null = null;
   private readonly changed = new Set<(deviceId: string) => void>();
+  private readonly began = new Set<() => void>();
   private readonly ended = new Set<(takes: readonly RecordingChunkFinalizedEvent[]) => void>();
   private readonly finished = new Set<(pluginId: string, event: RecordingChunkFinalizedEvent) => void>();
 
@@ -82,7 +83,11 @@ export class BrowserRecorder {
     return () => { this.finished.delete(listener); };
   }
 
-  isRecording(): boolean { return this.session !== null; }
+  /** A recording has begun. */
+  onBegan(listener: () => void): () => void {
+    this.began.add(listener);
+    return () => { this.began.delete(listener); };
+  }
 
   /** A recording was stopped: all its takes, in order. */
   onEnded(listener: (takes: readonly RecordingChunkFinalizedEvent[]) => void): () => void {
@@ -177,6 +182,7 @@ export class BrowserRecorder {
         takes: new BrowserTakes(rate, (take) => this.keep(session, take)),
       };
       this.session = session;
+      for (const listener of [...this.began]) listener();
       window.addEventListener('beforeunload', askBeforeLeaving);
     } finally {
       this.starting = false;
