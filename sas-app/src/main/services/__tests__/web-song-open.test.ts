@@ -128,6 +128,13 @@ describe('a Web song file opened on Desktop', () => {
     expect(said.find((w) => w.includes('no audio'))).toMatch(/Loop/);
   });
 
+  it('tells a track that played the musician\'s own sample from one that only needs a sound', async () => {
+    write({ tracks: [track('My kick', { pluginId: DRUMS, meta: { presetId: `own:drum:${'a'.repeat(64)}` } }), track('Stock hat', { pluginId: DRUMS, meta: { presetId: 'grimoire:hat' } })] });
+    const said = ((await openWebSong(file, undefined, deps())) as { warnings: string[] }).warnings;
+    expect(said).toContain('These tracks played your own samples, and a song file holds no audio. Import the samples in this app too, then choose the sound for each: My kick.');
+    expect(said).toContain('These tracks are silent until you choose a sound for them: Stock hat.');
+  });
+
   it('a synth that cannot be loaded leaves its track silent, and says why', async () => {
     write({ tracks: [track('Lead')] });
     const r = await openWebSong(file, undefined, deps({ loadDefaultSound: async () => ({ ok: false, error: 'Surge XT is not installed.' }) }));

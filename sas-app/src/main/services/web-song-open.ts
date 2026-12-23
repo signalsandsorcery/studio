@@ -11,6 +11,7 @@
 import { randomUUID } from 'crypto';
 import * as fs from 'fs';
 import type { CoreIntent } from './core-intents';
+import { parseOwnSound } from '../../shared/audio/own-sounds';
 import type { CoreOpenHooks, CoreOpenResult } from './core-project-session';
 import { planWebSongImport, type WebSong, type WebSongPlan } from './web-song-import';
 
@@ -145,16 +146,22 @@ async function bringAcross(plan: WebSongPlan, projectId: string, d: WebSongOpenD
   const names = new Map(plan.scenes.flatMap((s) => (s.params.scene as { tracks: Array<{ id: string; name: string }> }).tracks.map((t) => [t.id, t.name] as const)));
   const played: string[] = [];
   const silent: string[] = [];
+  const own: string[] = [];
   let why: string | null = null;
-  for (const { trackId, sceneId, pluginId } of plan.instruments) {
+  for (const { trackId, sceneId, pluginId, webSound } of plan.instruments) {
     if (lost.has(sceneId)) continue;
     const r: Done | null = SYNTH_PANELS.has(pluginId) ? await step(() => d.loadDefaultSound(pluginId, sceneId, trackId)) : null;
+    if (parseOwnSound(webSound)) {
+      own.push(names.get(trackId) ?? 'Track');
+      continue;
+    }
     if (r && !r.ok) why = r.error;
     (r?.ok ? played : silent).push(names.get(trackId) ?? 'Track');
   }
   const list = (all: string[]): string => [...new Set(all)].join(', ');
   if (played.length > 0) warnings.push(`The Web's built-in sounds are not in the desktop app. These tracks play its default instrument: ${list(played)}.`);
   if (silent.length > 0) warnings.push(`These tracks are silent until you choose a sound for them: ${list(silent)}.${why ? ` ${why}` : ''}`);
+  if (own.length > 0) warnings.push(`These tracks played your own samples, and a song file holds no audio. Import the samples in this app too, then choose the sound for each: ${list(own)}.`);
   for (const { kind, message, names: about } of plan.left) if (kind !== 'sound') warnings.push(`${message} (${list(about)})`);
   return { scenes: index, warnings };
 }
