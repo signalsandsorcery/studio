@@ -406,7 +406,7 @@ describe('a new freeze writes the timing values beside its hash', () => {
     await expect(coreFreezeTrack('t1')).rejects.toThrow(/render failed/);
     const back = swaps.filter((s) => s.method === 'track.freezeSwap');
     expect(back).toHaveLength(1);
-    expect(back[0]!.params.filePath).toBe(path.join('/m/Song.sasproject/stems/old.wav'));
+    expect(back[0]!.params.filePath).toBe(path.join(`/m/Song.sasproject/audio/${'f'.repeat(64)}.wav`));
     const rec = (back[0]!.params.meta as { set: Record<string, CoreFreezeRecord> }).set[CORE_FREEZE_META_KEY]!;
     expect(rec.timing).toEqual(TIMING);
     expect(rec.freezeHash).toBe(freezeHashOf(track(), NOTES, TIMING));
