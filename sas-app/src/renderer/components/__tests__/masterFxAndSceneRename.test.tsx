@@ -1,5 +1,5 @@
 import { describe, it, expect, jest } from '@jest/globals';
-jest.mock('@signalsandsorcery/plugin-sdk', () => ({ ConfirmDialog: () => null }));
+jest.mock('@signalsandsorcery/plugin-sdk', () => ({ ConfirmDialog: () => null }), { virtual: true });
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { VerticalSceneNavigator } from '../VerticalSceneNavigator';

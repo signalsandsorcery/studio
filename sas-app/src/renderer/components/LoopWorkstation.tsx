@@ -3043,15 +3043,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         : await window.electronAPI.loopProject.updateSceneDisplayName(sceneId, displayName, undoStep);
       if (!current()) return false;
       if (result.success) {
-        // Update local state with setProject to trigger React re-render. The name that was saved can differ from the
-        // one asked for: a cleared name becomes the scene's default one.
-        const savedName = (result as { displayName?: string }).displayName ?? displayName ?? undefined;
+        // Update local state with setProject to trigger React re-render
         setProject(prev => {
           if (!prev || !current()) return prev;
           return {
             ...prev,
             scenes: prev.scenes.map(s =>
-              s.id === sceneId ? { ...s, displayName: savedName } : s
+              s.id === sceneId ? { ...s, displayName: displayName ?? undefined } : s
             )
           };
         });

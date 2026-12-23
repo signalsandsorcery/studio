@@ -13,6 +13,7 @@ jest.mock(
       }
     },
   }),
+  { virtual: true },
 );
 
 import { BrowserPluginStateStore } from '../browserPluginState';

@@ -548,7 +548,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number, initialize = 
     displayName: sc.name ?? `Scene ${idx + 1}`,
     display_name: sc.name ?? `Scene ${idx + 1}`,
     position: idx,
-    color: sc.color ?? '#3B82F6',
+    color: '#3B82F6',
     bars: sc.bars ?? 4,
     length_bars: sc.bars ?? 4,
     startBar: 1,
@@ -2814,7 +2814,7 @@ function createBrowserElectronAPI() {
           // A rename is one Undo step, as in every DAW; the scene's first name, written by a contract
           // description, is part of that description's step.
           if (res.success && res.state) recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
-          return { ...res, displayName: res.state?.scenes[sceneId]?.name };
+          return res;
         }),
     },
     transition: {

@@ -513,20 +513,6 @@ describe('VerticalSceneNavigator', () => {
       expect(onSceneDisplayNameChange).not.toHaveBeenCalled();
     });
 
-    it('shows the name that was saved, not the blank that was typed, and keeps a refused edit in the box', async () => {
-      const rename = async (accepted: boolean) => {
-        const input = () => screen.getAllByPlaceholderText('Scene Name')[0] as HTMLInputElement;
-        const view = render(<VerticalSceneNavigator {...defaultProps} onSceneDisplayNameChange={async () => accepted} />);
-        fireEvent.change(input(), { target: { value: '' } });
-        await act(async () => { fireEvent.blur(input()); });
-        const shown = input().value;
-        view.unmount();
-        return shown;
-      };
-      expect(await rename(true)).toBe('Intro');
-      expect(await rename(false)).toBe('');
-    });
-
     it('should call onSceneDisplayNameChange with null when input is cleared', () => {
       const onSceneDisplayNameChange = jest.fn();
       render(

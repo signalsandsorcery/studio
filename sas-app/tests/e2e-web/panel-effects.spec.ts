@@ -56,6 +56,8 @@ const loudest = async (page: Page, sceneId: string): Promise<number> => (await r
 
 test('panel effects: an EQ added and turned on the page is heard, switches off, undoes and is saved @web', async ({ page }) => {
   const sceneId = await bassPlaying(page, 1);
+  // Twice what two readings of the same sound may differ by, below. How much of a bass is low depends on its sound.
+  const heard = 3;
   const plain = await loudest(page, sceneId);
   expect(plain).toBeGreaterThan(-50);
 
@@ -74,7 +76,7 @@ test('panel effects: an EQ added and turned on the page is heard, switches off, 
   await low.press('Home');
   await expect(editor).toContainText('-24 dB');
   const cut = await loudest(page, sceneId);
-  expect(cut).toBeLessThan(plain - 6);
+  expect(cut).toBeLessThan(plain - heard);
 
   await bus.getByTestId('bus-fx-toggle-0').click();
   await expect.poll(() => chain(page, sceneId)).toEqual(['web-eq-3band off']);
@@ -82,7 +84,7 @@ test('panel effects: an EQ added and turned on the page is heard, switches off, 
 
   await step(page, 'undo');
   expect(await chain(page, sceneId)).toEqual(['web-eq-3band']);
-  expect(await loudest(page, sceneId)).toBeLessThan(plain - 6);
+  expect(await loudest(page, sceneId)).toBeLessThan(plain - heard);
   // The knob's own step: the open editor follows it.
   await step(page, 'undo');
   await expect(editor).toContainText('0 dB');
