@@ -158,7 +158,7 @@ describe('a Web song as a new desktop project', () => {
     expect(with_({})).toEqual([[], []]);
     expect(with_({ duck: { amount: 0, presetId: 'classic' }, motion: { amount: 0 } }, [])).toEqual([[], []]);
     expect(with_({ duck: { amount: 0.5, presetId: 'classic' } }, [{ time: 0, db: -6 }])).toEqual([['setPanelBusSidechain', 'setTrackVolumeAutomation'], []]);
-    expect(with_({ duck: { amount: 0.5, presetId: 'unheard of' }, motion: 'x' }, 'y')).toEqual([[], ['Verse: synth-generator', 'Lead']]);
+    expect(with_({ duck: { amount: 0.5, presetId: 'unheard of' }, motion: 'x' }, 'y')).toEqual([[], ['Verse: Synths', 'Lead']]);
   });
 
   it('names the tracks and the panels that had effects', () => {
@@ -166,7 +166,7 @@ describe('a Web song as a new desktop project', () => {
     const bus = { volumeDb: 0, muted: false, soloed: false, fx };
     const p = plan(read({ scenes: [{ ...verse, panelBuses: { [SYNTH]: bus, [BASS]: bus } }], tracks: [track('Lead', { meta: { fx } }), track('Pad', { meta: { fx: [] } })] }));
     // The bass panel has no tracks, so its effects were heard by nobody.
-    expect(p.left.find((l) => l.kind === 'effects')?.names).toEqual(['Verse: synth-generator', 'Lead']);
+    expect(p.left.find((l) => l.kind === 'effects')?.names).toEqual(['Verse: Synths', 'Lead']);
     expect(opened(p).scenes[0].buses).toEqual([]);
   });
 

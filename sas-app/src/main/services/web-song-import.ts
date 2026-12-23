@@ -18,6 +18,7 @@ import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import type { CrossfadeMeta } from '../../shared/transition/crossfade-meta';
 import type { FadeMeta } from '../../shared/transition/fade-meta';
 import { toDuck, toMotion } from '../../shared/sasplay/panel-shape';
+import { panelLabel } from './arranger/arrangement-export-plan';
 import { toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { stripControlChars } from '../../shared/utils/sanitize-text';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -299,8 +300,8 @@ export function planWebSongImport(song: WebSong, newId: () => string = randomUUI
     for (const [pluginId, bus] of Object.entries(scene.panelBuses ?? {})) {
       const levelDb = levelOf(bus.volumeDb);
       if (!mine.some((track) => track.pluginId === pluginId)) continue;
-      if (bus.fx?.length) leave('effects', `${name}: ${pluginId.split('/').pop()}`);
-      const about = `${name}: ${pluginId.split('/').pop()}`;
+      const about = `${name}: ${panelLabel(pluginId)}`;
+      if (bus.fx?.length) leave('effects', about);
       const duck = toDuck(bus.duck);
       const motion = toMotion(bus.motion);
       if ((bus.duck !== undefined && !duck) || (bus.motion !== undefined && !motion)) leave('shape', about);

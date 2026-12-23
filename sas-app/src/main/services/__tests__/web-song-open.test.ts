@@ -103,7 +103,7 @@ describe('a Web song file opened on Desktop', () => {
     expect(r).toMatchObject({ success: true });
     const said = (r as { warnings: string[] }).warnings;
     expect(said).toContain('The volume curve of Lead did not come across: refused');
-    expect(said).toContain('Ducking (Verse: synth-generator) did not come across: refused');
+    expect(said).toContain('Ducking (Verse: Synths) did not come across: refused');
     expect(said.join()).not.toContain('Motion');
   });
 
