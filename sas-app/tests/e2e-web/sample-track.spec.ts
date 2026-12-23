@@ -83,6 +83,9 @@ test('sample-track: audio that no project names is removed after a day, the rest
     return names.sort();
   });
   await openNewProject(page, 'Two loops');
+  // A private window may refuse this storage. The app keeps files in the browser's database there, which goes with the window.
+  const refused = await page.evaluate(() => navigator.storage.getDirectory().then(() => false, () => true));
+  test.skip(refused, 'nothing to clean up: this private window keeps no files');
   const { tempo } = await project(page);
   const loops = [440, 660].map(hz => ({ name: `pulse${hz}_${tempo - 20}bpm.wav`, bytes: pulseLoop(tempo - 20, 1, hz) }));
   await webDialog(page).answerDialog(loops, () => page.getByTestId('import-sample-button').click());
