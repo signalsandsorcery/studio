@@ -63,12 +63,8 @@ export function isLegacyProjectPath(p: string): boolean {
   return (base.endsWith('.sas') && base.length > 4) || (base.endsWith('.sasproj') && base.length > 8);
 }
 
-/** The song file Studio on the Web saves. Only the Web opens it; the desktop app has no reader for it. */
+/** The song file Studio on the Web saves. The desktop app opens it as a new project (web-song-open.ts). */
 export const WEB_SONG_EXTENSION = 'sasplay';
-
-/** What the desktop app answers when a Web song file is picked. */
-export const WEB_SONG_NOT_ON_DESKTOP =
-  'This song file was saved by Studio on the Web, and the desktop app cannot open it yet. Open it in Studio on the Web. Nothing was opened or changed.';
 
 /** True when the path names a Web song file (by name only; nothing is read). */
 export function isWebSongPath(p: string): boolean {

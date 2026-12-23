@@ -12,6 +12,8 @@ import * as os from 'os';
 import * as path from 'path';
 
 const mockSwitch = jest.fn();
+const mockOpenWebSong = jest.fn<Promise<Record<string, unknown>>, [string]>();
+jest.mock('../../services/web-song-open', () => ({ openWebSong: (file: string) => mockOpenWebSong(file) }));
 jest.mock('../../services/project-switch-service', () => ({ switchToProjectById: (...a: unknown[]) => mockSwitch(...a) }));
 
 
@@ -135,13 +137,22 @@ describe('project_open: the core fork', () => {
     expect(mockSwitch).not.toHaveBeenCalled();
   });
 
-  it('a song file saved on the Web is refused in its own words, and stays as it was', async () => {
-    const song = path.join(dir, 'Web Song.sasplay');
-    fs.writeFileSync(song, 'saved on the web');
+  it('a song file saved on the Web opens as a new project, and says what did not come across', async () => {
+    mockOpenWebSong.mockResolvedValueOnce({ success: true, projectId: 'core:/m/Web Song.sasproject', projectName: 'Web Song', projectPath: '/m/Web Song.sasproject', warnings: ['Kick is silent.'] });
+    const song = path.join(dir, 'Web Song.SASPLAY');
     const r = await project_open.handler({ path: song });
+    expect(mockOpenWebSong).toHaveBeenCalledWith(song);
+    expect(r).toMatchObject({ success: true, changes: { projectId: 'core:/m/Web Song.sasproject', outcome: 'imported', kind: 'core', warnings: ['Kick is silent.'] } });
+    expect(r.message).toContain('Kick is silent.');
+    expect(r.events?.map((e) => e.type)).toEqual(['project:created']);
+    expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
+  it('a song file that cannot be read is refused in the reader\'s own words', async () => {
+    mockOpenWebSong.mockResolvedValueOnce({ success: false, errorCode: 'WEB_SONG_FILE', error: 'This file is not a song.' });
+    const r = await project_open.handler({ path: path.join(dir, 'Web Song.sasplay') });
     expect(r).toMatchObject({ success: false, error: 'web_song_file' });
-    expect(r.message).toMatch(/saved by Studio on the Web, and the desktop app cannot open it yet/);
-    expect(fs.readFileSync(song, 'utf8')).toBe('saved on the web');
+    expect(r.message).toContain('This file is not a song.');
     expect(mockSwitch).not.toHaveBeenCalled();
   });
 
