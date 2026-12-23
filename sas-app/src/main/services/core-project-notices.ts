@@ -255,6 +255,8 @@ export function refusalCause(code: string | null, refPath: unknown): string {
       return "the project's edit history is out of step with what was saved";
     case 'UNREPRESENTABLE':
       return 'part of the project could not be written in the project format';
+    case 'FILE_HELD':
+      return `another program is using the project's files${file ? ` (${file})` : ''}`;
     default:
       return code ? `the project refused the save (${code})` : 'the project refused the save';
   }
@@ -276,6 +278,8 @@ function refusalCure(code: string | null): string {
       return 'Put the file back where it was, or undo or remove what uses it';
     case 'BLOB_CORRUPT':
       return 'Import the original file again, or undo or remove what uses it';
+    case 'FILE_HELD':
+      return 'Close the program that uses them, or save again in a moment';
     default:
       return 'Undo the last change, or remove what the reason names';
   }
@@ -295,6 +299,37 @@ export function refusalDetails(n: Readonly<Record<string, unknown>>): string {
   return parts.join('\n');
 }
 
+const FILE_HELD_WORDS =
+  "Another program is using this project's files, for example a virus scanner. Your changes are kept, and the next save tries again. To save now, use Save As.";
+
+function fileHeldClosed(name: string, k: number): string {
+  return `${name} closed without a last save: another program was using its files, for example a virus scanner. ${k > 0 ? `${edits(k)} ${k === 1 ? 'is' : 'are'}` : 'Your last changes are'} kept and will be there when you open it again.`;
+}
+
+/**
+ * Windows: a file of the project is held open by another program (`FILE_HELD`), so the save changed nothing. Nothing in
+ * the project is wrong, the edits are kept, and the next save tries again. `ended`: the project closed that way.
+ */
+function fileHeldBanner(n: CoreProjectNotice, k: number): CoreProjectBanner {
+  if (n.ended === true) {
+    const name = typeof n.projectName === 'string' && n.projectName !== '' ? `"${n.projectName}"` : 'The project you closed';
+    return {
+      severity: 'warning',
+      title: 'Closed without a last save',
+      message: fileHeldClosed(name, k),
+      sticky: false,
+      details: refusalDetails(n),
+    };
+  }
+  return {
+    severity: 'warning',
+    title: 'Not saved yet',
+    message: FILE_HELD_WORDS,
+    sticky: true,
+    details: refusalDetails(n),
+  };
+}
+
 /**
  * S-614 (S-588 S3, S8): `commitRefused {op, code, path, why, generation, unsaved, unsavedCount, ended?}`. The project
  * stays WRITABLE (not a read-only banner): the edits are kept on disk and replay at the next open, but no save lands
@@ -305,6 +340,7 @@ function commitRefusedBanner(n: CoreProjectNotice): CoreProjectBanner {
   const code = refusalCode(n);
   const cause = refusalCause(code, n.path);
   const k = unsavedCountOf(n);
+  if (code === 'FILE_HELD') return fileHeldBanner(n, k);
   if (n.ended === true) {
     const name = typeof n.projectName === 'string' && n.projectName !== '' ? `"${n.projectName}"` : 'The project you closed';
     return {
@@ -743,6 +779,7 @@ export function stickyBanner(mode: CoreDocumentMode, why: string | null, notices
  * code}`: the refusal in words, never the write-failure ones (the project stays writable; nothing is lost).
  */
 export function saveRefusedMessage(code: string | null, why: string | null): string {
+  if (code === 'FILE_HELD') return `Not saved yet. ${FILE_HELD_WORDS}`;
   return `The project was not saved: ${refusalCause(code, null)}${why ? ` (${why})` : ''}. Nothing is lost and you can keep working: every edit is kept and replays the next time the project opens, ${replayCondition(code, 'they')}. ${refusalCure(code)}, then save again.`;
 }
 
@@ -770,5 +807,6 @@ export function closeUnsavedMessage(projectName: string, o: CoreCloseOutcome): s
   if (o.failed !== null || !o.refused) {
     return `${name} closed, but ${what} could not be written: a write failed${o.failed ? ` (${o.failed})` : ''}. Edits already on disk replay the next time you open it; check the drive (for example free up disk space), then reopen it to see what was kept.`;
   }
+  if (o.code === 'FILE_HELD') return fileHeldClosed(name, k);
   return `${name} closed with ${what} that could not be saved: ${refusalCause(o.code, o.path ?? null)}. Nothing is lost: ${k === 1 ? 'it is' : 'they are'} kept and replay${k === 1 ? 's' : ''} the next time you open it, ${replayCondition(o.code, k === 1 ? 'it' : 'they')}.`;
 }
