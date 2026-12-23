@@ -2,7 +2,7 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { refuseTakes, standIn, standInInput } from './stand-in-input';
+import { endTake, refuseTakes, standIn, standInInput } from './stand-in-input';
 import { compose, heard, PARTS, play, reopen, tool, type Studio } from './tones';
 
 /** The Recorder panel on Desktop: takes, their list and Undo. The input and the recording store are a stand-in (stand-in-input.ts). */
@@ -146,6 +146,71 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     expect((await heard(page, 0.5)).level - scene, 'the take alone, louder than the scene').toBeGreaterThan(3);
     await play(page);
     expect((await heard(page)).level, 'the scene again').toBeCloseTo(scene, 0);
+  });
+
+  test('a recording that the engine ends by itself turns the button off and keeps its takes, once', async ({ page, electronApp }, info) => {
+    const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
+    const record = async (times: number) => {
+      const before = await calls(electronApp, 'boundary');
+      await recorder(page).getByTestId('recorder-record-button').click();
+      await expect.poll(() => calls(electronApp, 'boundary'), { timeout: 20_000 }).toBe(before + times);
+    };
+    const off = () => expect(recorder(page).getByTestId('recorder-status')).toHaveText('Ready to record', { timeout: 20_000 });
+    const words = page.getByText('The input was disconnected.', { exact: false });
+    await record(1);
+    await endTake(electronApp, 'deviceLost');
+    await off();
+    await expect(words).toHaveCount(1);
+    await expect(words).toContainText('What you played until then is kept.');
+    await expect.poll(() => takes(page)).toEqual(THREE.slice(0, 2));
+    await page.waitForTimeout(2000);
+    expect([await takes(page), await owned(page, sceneId)], 'once').toEqual([THREE.slice(0, 2), THREE.slice(0, 2)]);
+    expect(await recorder(page).getByTestId('recorder-error').allTextContents()).toEqual([]);
+    expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
+    await expect.poll(() => takes(page), { message: 'one Undo, one take' }).toEqual(THREE.slice(0, 1));
+
+    const before = await owned(page, sceneId);
+    // The next recording begins at once, and ends before its first sound: nothing is left of it.
+    await recorder(page).getByTestId('recorder-record-button').click();
+    await expect.poll(() => calls(electronApp, 'start')).toBe(2);
+    await endTake(electronApp, 'deviceLost', true);
+    await off();
+    await expect(words.filter({ hasText: 'Nothing was recorded.' })).toHaveCount(1);
+    await page.waitForTimeout(2000);
+    expect([await takes(page), await owned(page, sceneId)], 'no track is left behind').toEqual([THREE.slice(0, 1), before]);
+
+    await record(1);
+    await recorder(page).getByTestId('recorder-stop-button').click();
+    await off();
+    await expect.poll(() => takes(page)).toEqual([THREE[0], 'Take 2 · chunk 1', 'Take 3 · chunk 2']);
+  });
+
+  test('a recording that the engine ends just as its scene or the panel is left is placed there once', async ({ page, electronApp }, info) => {
+    const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
+    const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);
+    await tool(page, 'scene_activate', { sceneId });
+    const enable = (on: boolean) => page.evaluate(([id, value]) => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id as string, value as boolean), [RECORDER, on] as const);
+    const leave = () => tool(page, 'scene_activate', { sceneId: other }), close = () => enable(false), end = () => endTake(electronApp, 'deviceLost');
+    let kept = 0;
+    for (const [what, go] of [
+      ['ended, then the scene left', async () => { await end(); await leave(); }], ['both at once', async () => { await Promise.all([leave(), end()]); }],
+      ['ended, then the panel closed', async () => { await end(); await close(); }], ['the panel closed at once', async () => { await Promise.all([end(), close()]); }],
+    ] as const) {
+      const before = await calls(electronApp, 'boundary');
+      await recorder(page).getByTestId('recorder-record-button').click();
+      await expect.poll(() => calls(electronApp, 'boundary'), { timeout: 20_000 }).toBe(before + 1);
+      await go();
+      kept += 2;
+      await page.waitForTimeout(1500);
+      await enable(true);
+      await tool(page, 'scene_activate', { sceneId });
+      await openPanel(page, 'recorder');
+      await expect.poll(async () => (await takes(page)).length, { timeout: 15_000, message: what }).toBe(kept);
+      await page.waitForTimeout(1500);
+      expect([(await owned(page, sceneId)).length, await owned(page, other)], `${what}: once`).toEqual([kept, []]);
+      await expect(recorder(page).getByTestId('recorder-status')).toHaveText('Ready to record');
+    }
+    await expect(page.getByTestId('accordion-section-recorder')).toContainText('No recorded takes are waiting.');
   });
 
   test('turned off in Settings during a recording, the Recorder ends it, and Studio quits', async ({ page, electronApp }, info) => {

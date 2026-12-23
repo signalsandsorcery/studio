@@ -154,6 +154,28 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
     expect(state.stopCallCount).toBe(1);
   });
 
+  it.each([['before the page is drawn again', false], ['before the start is confirmed', true]])('a recording that ends %s is over', async (_when, unconfirmed) => {
+    const { host, state } = createMockHost();
+    const onSessionFinalized = jest.fn();
+    const { result } = renderHook(() => useRecorder(host, { onSessionFinalized }));
+    let confirm = (): void => {};
+    if (unconfirmed) (host.startTrackRecording as jest.Mock).mockImplementation(() => new Promise<void>(resolve => { confirm = resolve; }));
+    await act(async () => {
+      const started = result.current.start('mic-1');
+      for (const listener of state.endedListeners) listener({ reason: 'deviceLost', empty: true });
+      await new Promise(resolve => setTimeout(resolve, 100));
+      confirm();
+      await started;
+    });
+    act(() => fireBoundary(state, 0));
+    expect([result.current.state, state.stopCallCount, state.boundaryListeners.length]).toEqual(['idle', 1, 0]);
+
+    // And the next one starts.
+    if (unconfirmed) (host.startTrackRecording as jest.Mock).mockResolvedValue(undefined);
+    await act(async () => { await result.current.start('mic-1'); });
+    expect(result.current.state).toBe('arming');
+  });
+
   it('a host that cannot tell is a host as before', () => {
     const { host } = createMockHost();
     delete (host as { onRecordingEnded?: unknown }).onRecordingEnded;

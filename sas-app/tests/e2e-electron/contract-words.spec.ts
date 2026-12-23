@@ -31,8 +31,11 @@ test.describe('The Contract field in a disposable desktop profile', () => {
     let app = electronApp, window = page;
     try {
       await expect(field(window)).toBeEnabled();
-      await field(window).pressSequentially('slow and blue, with a cello');
-      await window.waitForTimeout(1500); // a short pause, and they are on the disk
+      // With pauses, as one types: the browser by itself writes to the disk only every few seconds.
+      for (const words of ['slow', ' and blue', ', with', ' a cello']) {
+        await field(window).pressSequentially(words);
+        await window.waitForTimeout(900);
+      }
       ({ app, page: window } = await endedByForce(app, path, sceneId));
       await expect(field(window)).toHaveValue('slow and blue, with a cello');
 
