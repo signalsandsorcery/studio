@@ -277,7 +277,18 @@ export function VerticalSceneNavigator({
     void done.then(accepted => {
       if (renames.current.get(id) !== entry) return;
       renames.current.delete(id);
-      if (!accepted) refusedNames.current.set(id, value);
+      if (!accepted) {
+        refusedNames.current.set(id, value);
+        return;
+      }
+      // Saved: show the scene's own name again. It can differ from what was typed (a cleared name becomes the default
+      // one), so the effect below, which waits for the two to be equal, would keep the box blank.
+      setEditingDisplayNames(prev => {
+        if (prev[id] === undefined || (prev[id].trim() || null) !== value) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
     });
     return done;
   }
