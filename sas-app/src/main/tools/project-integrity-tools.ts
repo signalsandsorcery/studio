@@ -353,25 +353,24 @@ export const project_export: ToolDefinition = {
   cli: {
     command: 'project export',
     examples: [
-      'sas project_export --output-path ~/Backups/song.sasproj',
-      'sas project_export --output-path ~/Backups/song.sasproj --freeze',
+      'sas project_export --output-path ~/Backups/song.sasproject',
     ],
   },
-  description: `Export the bound project to a portable .sasproj backup at outputPath. With freeze=true, also renders every scene to audio and embeds it, so the project plays back with ZERO plugins installed (larger file). The editable project (MIDI, patches, samples) is always included either way.
+  description: `Copy the open project, with everything in it (MIDI, patches, samples, recordings), to outputPath. The project you have open stays open where it is.
 
-WHEN TO USE: "back up this project", "export a portable copy", "freeze this to audio for archival/durability".
-INPUTS: outputPath (string, absolute or ~); freeze (boolean, optional — default false).
-OUTPUTS: success → { changes: { filePath, frozen, warnings } }.`,
+WHEN TO USE: "back up this project", "export a portable copy".
+INPUTS: outputPath (string, absolute or ~). The name gets the ending .sasproject when it has none.
+OUTPUTS: success → { changes: { filePath, frozen, warnings } }. An audio copy that plays without the plugins (freeze) is not available: refused (freeze_unsupported).`,
   inputSchema: {
     type: 'object',
     properties: {
       outputPath: {
         type: 'string',
-        description: 'Path to write the .sasproj backup (absolute or ~).',
+        description: 'Path to write the copy to, ending in .sasproject (absolute or ~).',
       },
       freeze: {
         type: 'boolean',
-        description: 'Also embed an audio render of every scene (playable without plugins; larger file).',
+        description: 'Not available: true is refused.',
       },
     },
     required: ['outputPath'],
