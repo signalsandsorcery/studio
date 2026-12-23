@@ -154,14 +154,25 @@ export function noteKnob(slotId: string, index: number, words: Pick<Knobs, 'plug
   turning.set(slotId, { ...words, at: Date.now(), turned: new Set([...(open ? before.turned : []), index]) });
 }
 
-/** Name the steps the engine makes itself, from its event: turned knobs, and a plug-in's whole sound. */
+/** What a musician calls the plug-in in this slot, or null. */
+function pluginIn(slotId: string | undefined): string | null {
+  const scenes = peekCoreDocumentStore()?.getDocument()?.project.decks.flatMap((deck) => deck.scenes) ?? [];
+  const slot = scenes.flatMap((scene) => [...scene.tracks, ...(scene.buses ?? [])]).flatMap(({ chain }) => chain ?? []).find(({ id }) => id === slotId);
+  return typeof slot?.fields.name === 'string' && slot.fields.name !== '' ? slot.fields.name : null;
+}
+
+/**
+ * Name the steps the engine makes itself, from its event: knobs turned by a tool or a panel, and a plug-in's whole
+ * sound, as a knob turned in the plug-in's own window stores it ("Change sound in <plug-in>").
+ */
 export function nameCoreEvent(seq: number, command: unknown, scope: readonly string[]): void {
   if (command !== 'plugin.setStateRef' || names.has(keyOf(seq))) return;
   const slotId = scope.map((key) => /^slot:([^:]+)/.exec(key)?.[1]).find((id) => id !== undefined);
   const knobs = slotId === undefined ? undefined : turning.get(slotId);
   if (slotId !== undefined) turning.delete(slotId);
   knobs?.partOf?.seqs.push(seq);
-  keep(seq, { name: 'Change sound', given: false, ...(knobs && Date.now() - knobs.at <= STEP_COMES_WITHIN_MS ? { knobs } : {}) });
+  const plugin = pluginIn(slotId);
+  keep(seq, { name: plugin === null ? 'Change sound' : `Change sound in ${plugin}`, given: false, ...(knobs && Date.now() - knobs.at <= STEP_COMES_WITHIN_MS ? { knobs } : {}) });
 }
 
 /** Until the engine made the lines of the knobs this step turned: at most a second, for one set to where it was makes none. */
