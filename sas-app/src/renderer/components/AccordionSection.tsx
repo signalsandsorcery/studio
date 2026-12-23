@@ -178,13 +178,13 @@ export function AccordionSection({
         )}
       </div>
 
-      {/* Content - always mounted to preserve child state (e.g., progress bars) */}
+      {/* Content - always mounted to preserve child state (e.g., progress bars); folded, Tab passes it by */}
       <div
         id={`accordion-content-${id}`}
         data-testid={`accordion-content-${id}`}
         className={`
           overflow-hidden transition-all duration-300
-          ${isExpanded ? 'flex-1 min-h-0' : 'h-0 flex-shrink-0'}
+          ${isExpanded ? 'flex-1 min-h-0' : 'invisible h-0 flex-shrink-0'}
         `}
       >
         <div className="h-full overflow-y-auto overflow-x-hidden">

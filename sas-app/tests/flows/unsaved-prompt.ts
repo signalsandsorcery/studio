@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { apiReady, loadedOnce, project, SYNTH, type Studio } from './studio-page';
+import { apiReady, loadedOnce, openPanel, project, SYNTH, type Studio } from './studio-page';
 
 /** How one host lets an agent add a track to the active scene. The panel loads its tracks again after it. */
 export interface PromptHost {
@@ -23,6 +23,7 @@ export async function exerciseUnsavedPrompt(page: Page, host: PromptHost) {
   const lead = await call<{ id: string }>(page, 'createTrack', [{ name: 'Typed lead' }]);
   await page.reload();
   await apiReady(page);
+  await openPanel(page, 'synths');
   await expect(prompt(lead.id)).toBeVisible({ timeout: 15000 });
   const replaces = (id: string) => row(id).getByTestId('sdk-generate-button').getAttribute('title').then(title => /replaces/.test(title ?? ''));
   expect(await replaces(lead.id), 'a new track has no MIDI to replace').toBe(false);
@@ -51,9 +52,10 @@ export async function exerciseUnsavedPrompt(page: Page, host: PromptHost) {
   await expect(prompt(lead.id)).toHaveValue('cold digital');
 
   // Another scene right after the last key: the words are saved for their own track and scene, and nowhere else.
+  // Opening Scenes folds the panel the words were typed in.
   const header = page.getByTestId('accordion-header-scenes').first();
-  if (await header.getAttribute('aria-expanded') === 'false') await header.click();
   await prompt(lead.id).fill('last words');
+  if (await header.getAttribute('aria-expanded') === 'false') await header.click();
   await page.getByRole('button', { name: 'Add Scene' }).first().click();
   await expect.poll(async () => (await project(page)).active_scene_id).not.toBe(scene);
   await expect.poll(() => saved(lead.id)).toBe('last words');
@@ -67,6 +69,7 @@ export async function exerciseUnsavedPrompt(page: Page, host: PromptHost) {
   const last = await call<{ id: string }>(page, 'createTrack', [{ name: 'Typed bass' }]);
   await page.reload();
   await apiReady(page);
+  await openPanel(page, 'synths');
   await expect(prompt(last.id)).toBeVisible({ timeout: 15000 });
   // The page goes right after the last key.
   await prompt(last.id).fill('gone in a moment');
@@ -83,6 +86,7 @@ export async function exerciseUnsavedPrompt(page: Page, host: PromptHost) {
   await call(page, 'clearMidi', [last.id]);
   await page.reload();
   await apiReady(page);
+  await openPanel(page, 'synths');
   await expect(prompt(last.id)).toBeVisible({ timeout: 15000 });
   await expect.poll(() => replaces(last.id), 'its notes were all deleted').toBe(false);
 }

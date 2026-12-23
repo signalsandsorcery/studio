@@ -112,7 +112,7 @@ export async function exerciseSampleTrack(page: Page, host: SampleHost) {
 
   await page.reload();
   await apiReady(page);
-  await expect(row(id), 'the track is saved').toBeVisible({ timeout: 15000 });
+  await expect(row(id), 'the track is saved').toBeAttached({ timeout: 15000 });
   await openPanel(page, 'samples');
   await deck(page, 'play');
   expect((await listen(page, { track: id }, bar * 1500)).peakDb, 'and sounds after a reload').toBeGreaterThan(-30);

@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { openPanel } from './studio-page';
 
 type Track = { id: string; name: string };
 type Studio = { electronAPI: {
@@ -51,6 +52,7 @@ export async function exerciseSceneCopy(page: Page) {
   expect(await page.evaluate(id => (window as unknown as Studio).electronAPI.projectBinding
     .saveSceneContractPrompt(id, 'warm lofi'), source.active)).toMatchObject({ success: true });
   await page.reload();
+  await openPanel(page, 'synths');
   await expect.poll(() => shown(page)).toHaveLength(names.length);
   const before = { shown: await shown(page), tracks: await tracks(page) };
   expect(before.shown.slice().sort()).toEqual(names.slice().sort());
@@ -67,6 +69,7 @@ export async function exerciseSceneCopy(page: Page) {
   await page.waitForTimeout(1500);
   const copied = await sceneIds(page);
   expect.soft(copied.all, 'One gesture, one copy').toHaveLength(2);
+  await openPanel(page, 'synths');
   await expect.poll(() => shown(page)).toHaveLength(names.length);
   expect.soft(await shown(page), 'Displayed order equals the source').toEqual(before.shown);
   const copy = await tracks(page);

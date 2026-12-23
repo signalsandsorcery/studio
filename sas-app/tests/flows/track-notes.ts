@@ -39,7 +39,7 @@ export async function exerciseTrackNotes(page: Page, host: TrackNotesHost) {
 
   const trackId = await host.addTrack('Lead');
   const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${trackId}"]`);
-  await expect(row, 'the track is a row').toBeVisible();
+  await expect(row, 'the track is a row').toBeAttached();
   expect(await stored(page, trackId), 'a new track has no notes').toEqual([]);
 
   await host.write(trackId, phrase);

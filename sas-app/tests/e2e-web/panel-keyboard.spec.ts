@@ -1,4 +1,4 @@
-/** A panel by keyboard alone: Tab reaches each control, each has a name to be read out, and the keys work. */
+/** A panel by keyboard alone: Tab reaches each control and none that is hidden, each has a name to be read out, and the keys work. */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { openPanel, tracks } from '../flows/studio-page';
@@ -47,6 +47,13 @@ test('a panel works by keyboard alone, and each of its controls has a name @web'
     'Panel volume', 'Mute panel', 'Solo panel', 'Add FX to the panel',
     'Volume of One', 'Pan of One', 'Mute One', 'Solo One', 'Sound of One', 'FX of One', 'Delete One', 'Volume of Two',
   ]));
+  const folded = reached.filter(({ section, control }) => section !== 'accordion-section-synths' && !control.startsWith('accordion-header-'));
+  const open = await page.locator('[data-testid^="accordion-header-"][aria-expanded="true"]').evaluateAll((all) =>
+    all.map((one) => one.closest('[data-testid^="accordion-section-"]')?.getAttribute('data-testid')));
+  const inFolded = await Promise.all(folded.filter(({ section }) => !open.includes(section))
+    .map(async (stop) => ((await page.getByTestId(stop.control).first().isVisible()) ? null : stop)));
+  expect(inFolded.filter(Boolean), 'stops nobody can see').toEqual([]);
+
   // Faders: the arrow keys move them, and what is read out is the level the hint shows.
   const volume = panel.getByRole('slider', { name: 'Volume of One' });
   const level = async (): Promise<number> => {
