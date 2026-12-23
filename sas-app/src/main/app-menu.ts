@@ -113,14 +113,54 @@ export function aboutPanelOptions(version: string): Electron.AboutPanelOptionsOp
   return { applicationName: APP_DISPLAY_NAME, applicationVersion: version };
 }
 
+/**
+ * The View menu of the shipped app: Electron's own, but Reload has no key. It helps when the page hangs; pressed by a
+ * slip it would take the page away in the middle of a take. (An item with a role always gets that role's key.)
+ */
+function viewMenuWithoutReloadKeys(): MenuItemConstructorOptions {
+  const reload = (label: string, run: (window: BrowserWindow) => void): MenuItemConstructorOptions => ({
+    label,
+    click: (_menuItem, window): void => {
+      const target = window instanceof BrowserWindow ? window : BrowserWindow.getFocusedWindow();
+      if (target) run(target);
+    },
+  });
+  return {
+    label: 'View',
+    submenu: [
+      reload('Reload', (window) => window.webContents.reload()),
+      reload('Force Reload', (window) => window.webContents.reloadIgnoringCache()),
+      { role: 'toggleDevTools' },
+      { type: 'separator' },
+      { role: 'resetZoom' },
+      { role: 'zoomIn' },
+      { role: 'zoomOut' },
+      { type: 'separator' },
+      { role: 'togglefullscreen' },
+    ],
+  };
+}
+
+/** The Window menu where closing the window quits the app: Close has no key (Ctrl+W); Alt+F4 and the X do it. */
+function windowMenuWithoutCloseKey(): MenuItemConstructorOptions {
+  return {
+    label: 'Window',
+    submenu: [
+      { role: 'minimize' },
+      { role: 'zoom' },
+      { label: 'Close', click: (_menuItem, window): void => (window instanceof BrowserWindow ? window : BrowserWindow.getFocusedWindow())?.close() },
+    ],
+  };
+}
+
 /** The whole menu bar: the standard menus (as Electron's default), the app menu and the Edit menu ours. */
-export function appMenuTemplate(platform: NodeJS.Platform, send: Send): MenuItemConstructorOptions[] {
+export function appMenuTemplate(platform: NodeJS.Platform, send: Send, packaged = false): MenuItemConstructorOptions[] {
   return [
     ...(platform === 'darwin' ? [macAppMenuTemplate()] : []),
     { role: 'fileMenu' },
     editMenuTemplate(send),
-    { role: 'viewMenu' },
-    { role: 'windowMenu' },
+    packaged ? viewMenuWithoutReloadKeys() : { role: 'viewMenu' },
+    platform === 'darwin' ? { role: 'windowMenu' } : windowMenuWithoutCloseKey(),
   ];
 }
 
@@ -135,7 +175,7 @@ let unwatch: (() => void) | undefined;
 /** Install the application menu (after app ready). */
 export function installAppMenu(control?: Control): void {
   app.setAboutPanelOptions(aboutPanelOptions(app.getVersion()));
-  const template = appMenuTemplate(process.platform, sendEditCommand);
+  const template = appMenuTemplate(process.platform, sendEditCommand, app.isPackaged);
   let action: (() => Promise<{ ok: boolean }>) | undefined;
   const id = 'stop-confirmed-recording';
   const warn = (): void => dialog.showErrorBox('Recording status unknown',
