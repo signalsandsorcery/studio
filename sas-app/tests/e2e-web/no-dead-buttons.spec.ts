@@ -15,6 +15,22 @@ test('the page offers no scene export or sample folder, which Web cannot do @web
   await expect(dead).toHaveCount(0);
 });
 
+test('an empty loop library offers loop files from disk and no download @web', async ({ page }) => {
+  await bootstrapWorkstation(page);
+  // Loops can be added once the scene is described.
+  await page.evaluate(async () => {
+    const api = window.electronAPI;
+    const scene = (await api.projectBinding.getCurrentProject()).project!.activeSceneId!;
+    await api.projectBinding.saveSceneContractPrompt(scene, 'warm lofi');
+  });
+  const library = page.getByTestId('add-sample-button');
+  await expect(library).not.toHaveAttribute('title', /no contract yet/);
+  await library.click();
+  await expect(page.getByText('Your library is empty: add loop files with From disk.')).toBeVisible();
+  await expect(page.getByTestId('import-sample-button')).toBeVisible();
+  await expect(page.getByTestId('download-factory-library-text-button')).toHaveCount(0);
+});
+
 test('Settings and Switch Project offer no plug-in install, sample library or pack download @web', async ({ page }) => {
   await bootstrapWorkstation(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
