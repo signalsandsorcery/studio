@@ -1,0 +1,35 @@
+{
+  "appVersion": "",
+  "audio": {},
+  "coreVersion": "sas-core 0.1.0-L1",
+  "files": {
+    "README.txt": {
+      "sha256": "e24a4e9ff0ebe5639e11bdf377d127ae59d6b23279675998440b8265cab12403",
+      "size": 641
+    },
+    "clips/cddc9f0e-e781-4eee-9cd1-d0a12ebb6005.json": {
+      "sha256": "48fc75d946947a3f851585359b37b44a7983ed83a0adc9235c8c962056059319",
+      "size": 92
+    },
+    "project.json": {
+      "sha256": "3d6c28e99493a6918d1405fa465240119fa054a8ec32398bfb3c086c04ced9b3",
+      "size": 1474
+    },
+    "schema/ledger.json": {
+      "sha256": "1fb606303df261bfe619747537aaf4946b9d4437e1898e2cf9c64c9ca4603a0f",
+      "size": 468
+    }
+  },
+  "formatVersion": 6,
+  "generation": 2,
+  "logs": {
+    "intents.jsonl": {
+      "firstSeq": 1,
+      "lastSeq": 3,
+      "sha256": "4c070b2cf430f8a001aeced7e1f7326f70e4438d068e25a1377bf558700c9977",
+      "size": 1601
+    }
+  },
+  "savedAt": "2026-11-05T14:58:44Z",
+  "schema": "sas-project/1"
+}
