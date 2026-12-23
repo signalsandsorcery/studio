@@ -650,6 +650,20 @@ async function createWindow() {
     console.error('[Main] Engine boot notice could not be shown:', err);
   }
 
+  // The last quit could not do a project's last save: said now, once.
+  try {
+    const { takeLastSaveNote } = await import('./services/last-save-note');
+    const note = takeLastSaveNote(store);
+    if (note) {
+      const { showToast } = await import('./toast-helper');
+      mainWindow.webContents.once('did-finish-load', () => {
+        showToast({ type: 'warning', title: note.title, message: note.message, duration: 15000 });
+      });
+    }
+  } catch (err) {
+    console.error('[Main] The note about the last quit could not be shown:', err);
+  }
+
   // NOW load the app after handlers are ready
   crashLogger.log('info', 'Loading app UI...');
   if (developmentUrl) {
@@ -1722,7 +1736,19 @@ async function prepareExit(restarting = false): Promise<boolean> {
       },
       closeCoreProject: async (): Promise<{ success: boolean; error?: string }> => {
         const { coreQuitDeps } = await import('./services/core-project-session');
-        return coreQuitDeps().closeCoreProject();
+        const { getCurrentCoreProject } = await import('./services/core-project-state');
+        const name = getCurrentCoreProject()?.name;
+        const closed = await coreQuitDeps().closeCoreProject();
+        if (name !== undefined && (!closed.success || closed.saved === false)) {
+          try {
+            const { noteQuitWithoutLastSave } = await import('./services/last-save-note');
+            const { lastCoreProjectClose } = await import('./services/core-project-session');
+            noteQuitWithoutLastSave(store, name, !closed.success || lastCoreProjectClose()?.refused !== true);
+          } catch (err) {
+            console.warn('[Main] The note about the missing last save could not be kept:', err);
+          }
+        }
+        return closed;
       },
     });
     if (outcome === 'cancelled') {
