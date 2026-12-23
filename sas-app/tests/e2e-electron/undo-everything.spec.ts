@@ -70,9 +70,9 @@ test.describe('Undo and Redo through every panel in a disposable desktop profile
       ['pan', run('dsl_track_pan', { trackId: a, pan: -0.5 })],
       ['track name', run('dsl_track_rename', { trackId: a, name: 'Air' })],
       ['role', run('dsl_track_set_role', { track: a, role: 'lead' })],
-      ['notes', () => panel(page, SYNTH, A, 'writeMidiClip', a, { notes: [{ pitch: 67, startBeat: 0, durationBeats: 4, velocity: 90 }] })],
-      ['turned round', run('dsl_midi_reverse', { track: a, windowBeats: 8 })],
+      ['notes', () => panel(page, SYNTH, A, 'writeMidiClip', a, { notes: [{ pitch: 67, startBeat: 0, durationBeats: 2, velocity: 90 }] })],
       ['repeated', run('dsl_midi_stutter', { track: a, windowBeats: 8, repeats: 2 })],
+      ['turned round', run('dsl_midi_reverse', { track: a, windowBeats: 8 })],
       ['mute', run('dsl_track_mute', { trackId: b, mute: true })],
       ['mute off', run('dsl_track_mute', { trackId: b, mute: false })],
       ['words and rate', run('panel_settings_set', { track: a, prompt: 'thin and high' })],
@@ -118,6 +118,7 @@ test.describe('Undo and Redo through every panel in a disposable desktop profile
       await expect.poll(() => songNow(page), `Undo of "${EDITS[i - 1]![0]}"`).toBe(at[i - 1]!);
     }
     console.log('MEASURED', JSON.stringify(labels.reverse()));
+    expect(labels.filter(label => /^(change )?\d+( changes?)?$/.test(label)), 'every Undo says what it took back').toEqual([]);
     expect(apart(before, await exported(page, folder, 'Undone')), 'the song as it was').toBeLessThan(1e-4);
     for (let i = 1; i <= EDITS.length; i++) {
       await press('redo', EDITS[i - 1]![0]);
