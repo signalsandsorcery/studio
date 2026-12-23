@@ -122,6 +122,26 @@ export async function exerciseTrim(page: Page, host: Pick<SampleHost, 'answerDia
   await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo());
   await expect.poll(() => rhythm(page, id, bar), { message: 'one Undo', timeout: 60000 }).toBe('-x------');
   await deck(page, 'stop');
+  // Moved, trimmed and moved again in one moment: the last move is of the trimmed clip.
+  const sound = () => page.evaluate(async ({ plugin, id }) => {
+    const host = (window as unknown as Api).electronAPI.pluginHost;
+    const [track] = (await host.invoke(plugin, 'getPluginSampleTracks', [])) as { id: string }[];
+    return JSON.stringify([id, track]);
+  }, { plugin: LOOPS, id });
+  const before = await sound();
+  await page.evaluate(({ plugin, id, half }) => {
+    const host = (window as unknown as Api).electronAPI.pluginHost;
+    return Promise.all([
+      host.invoke(plugin, 'setAudioOffsetSamples', [id, 500]),
+      host.invoke(plugin, 'commitTrimWindow', [id, 0, half]),
+      host.invoke(plugin, 'setAudioOffsetSamples', [id, 700]),
+    ]);
+  }, { plugin: LOOPS, id, half });
+  expect(await call(page, 'getAudioOffsetSamples', id)).toBe(700);
+  expect(await call(page, 'getTrimWindow', id)).toEqual({ start_sample: 0, duration_samples: half });
+  expect(await call(page, 'setAudioOffsetSamples', id, -half), 'the clip is the short one').toEqual({ refused: 'VALIDATION_ERROR' });
+  for (let i = 0; i < 3; i += 1) await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo());
+  expect(await sound(), 'three Undo steps').toBe(before);
   expect(await call(page, 'commitTrimWindow', id, 3 * half, 4 * half), 'past the end').toEqual({ refused: 'VALIDATION_ERROR' });
   // A window that is only drawn moves nothing.
   await call(page, 'setTrimWindow', id, { start_sample: 5, duration_samples: 6 });
