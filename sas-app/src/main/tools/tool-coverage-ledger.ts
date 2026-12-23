@@ -65,7 +65,7 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   // ── ipc-handlers/arrangement.ts (S-061 local arrangement editor) ───────
   'arrangement:getView': { tools: ['arrangement_get', 'arrangement_status'], kind: 'read' },
   'arrangement:applyOps': {
-    tools: ['arrangement_insert_instance', 'arrangement_move_instance', 'arrangement_duplicate_instance', 'arrangement_delete_instance', 'arrangement_resize_instance', 'arrangement_set_layer', 'arrangement_fade_section', 'arrangement_split', 'arrangement_join', 'arrangement_trim_clip', 'arrangement_set_clip', 'arrangement_set_pickup'],
+    tools: ['arrangement_insert_instance', 'arrangement_move_instance', 'arrangement_duplicate_instance', 'arrangement_delete_instance', 'arrangement_resize_instance', 'arrangement_set_instance', 'arrangement_move_row', 'arrangement_set_layer', 'arrangement_fade_section', 'arrangement_split', 'arrangement_join', 'arrangement_trim_clip', 'arrangement_set_clip', 'arrangement_set_pickup'],
     kind: 'mutating',
     note: 'the editor sends raw contract op batches; agents use the high-level edit tools (same workspace op log)',
   },
@@ -323,6 +323,12 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   // ── ipc-handlers/system-misc.ts ────────────────────────────────────────
   'settings:get': { tools: ['settings_get'], kind: 'read' },
   'settings:set': { tools: ['settings_set'], kind: 'mutating' },
+  'logging:enable': { tools: ['settings_set'], kind: 'mutating' },
+  'logging:disable': { tools: ['settings_set'], kind: 'mutating' },
+  'diagnostics:save-bundle': { tools: ['diagnostics_save_bundle'], kind: 'mutating' },
+  'logging:clear': { tools: ['logs_clear'], kind: 'mutating' },
+  'setup:restart-audio-engine': { tools: ['audio_engine_restart'], kind: 'mutating' },
+  'pluginScan:cancel': { tools: ['plugin_scan_cancel'], kind: 'mutating' },
   'engine:getHealthMetrics': { tools: ['system_get_health'], kind: 'read' },
   // S-533: the project menu's Restart for the engine core's plugin host (never forced; the tool takes force).
   'coreProject:restartPluginHost': { tools: ['plugin_host_restart'], kind: 'mutating' },
@@ -513,12 +519,6 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'analytics:wizard-step': { reason: 'analytics' },
   'analytics:signup-gate-shown': { reason: 'analytics' },
   'analytics:signup-browser-abandoned': { reason: 'analytics' },
-  'conversation-tracker:track': { reason: 'analytics' },
-  'conversation-tracker:track-loop-generation': { reason: 'analytics' },
-  'conversation-tracker:track-loop-step': { reason: 'analytics' },
-  'conversation-tracker:track-chord-change': { reason: 'analytics' },
-  'conversation-tracker:generate-report': { reason: 'analytics' },
-  'conversation-tracker:get-session-file': { reason: 'analytics' },
 
   // ── user approval only (S-037, D-025) ──────────────────────────────────
   // The duplicate-Sampler repair: Steve clicks Fix / Mark unfrozen per track.
@@ -528,7 +528,6 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
 
   // ── pure UI state ──────────────────────────────────────────────────────
   'toast:show': { reason: 'pure-ui' },
-  'pluginScan:cancel': { reason: 'engine-lifecycle', note: 'S-555: the Cancel on the new engine\'s first plugin scan toast (plugin.cancelScan); the rescan itself is reachable' },
   // Auto-recover toggle persistence — Settings-only; no agent equivalent
   // (the agent uses sas_reconcile_scan/surface directly, not the toggle).
   'reconcile:get-auto-heal': { reason: 'pure-ui' },
@@ -653,7 +652,6 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'setup:check-audio-engine': { reason: 'engine-lifecycle' },
   'setup:start-audio-engine': { reason: 'engine-lifecycle' },
   'setup:stop-audio-engine': { reason: 'engine-lifecycle' },
-  'setup:restart-audio-engine': { reason: 'engine-lifecycle' },
   'engine:getState': {
     reason: 'engine-lifecycle',
     note: 'cached engine state for UI gating; system_get_health covers agent need',
@@ -682,13 +680,9 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'logging:get-path': { reason: 'engine-lifecycle' },
   'logging:get-directory': { reason: 'engine-lifecycle' },
   'logging:is-enabled': { reason: 'engine-lifecycle' },
-  'logging:enable': { reason: 'engine-lifecycle' },
-  'logging:disable': { reason: 'engine-lifecycle' },
-  'logging:clear': { reason: 'engine-lifecycle' },
   // S-484: the engine core's diagnostic log (Settings → Diagnostics); the person's choice, not an agent's
   'diagnostics:get-state': { reason: 'engine-lifecycle', note: 'S-484 diagnostic log mode read' },
   'diagnostics:set-mode': { reason: 'engine-lifecycle', note: 'S-484 Off / Normal / Verbose (system.setLog)' },
-  'diagnostics:save-bundle': { reason: 'dialog-shell', note: 'S-484 save dialog + zip Steve hands over' },
   // S-550 (A5): the copy converter. Each is Steve's click on a legacy row; an agent must never make or start a copy.
   'convertCopy:dry-run': { reason: 'user-approval', note: '"Open a copy in the new engine…": the dry run the sheet shows first' },
   'convertCopy:make': { reason: 'user-approval', note: '"Make the copy" (after the dry run)' },

@@ -415,6 +415,8 @@ export function coreAppDataOnEvent(eventName: string, params: Record<string, unk
 export interface CoreAppDataCloseHook {
   /** Send everything still waiting now (ignoring the per-key interval) and resolve when answered. */
   flush(): Promise<void>;
+  /** Send now what waits only for its turn, and resolve when it is answered. */
+  sendWaiting?(): Promise<void>;
   /** Drop everything still waiting (never sent into the next project). */
   reset(): void;
 }
@@ -426,6 +428,15 @@ export function addCoreAppDataCloseHook(hook: CoreAppDataCloseHook): () => void 
   return (): void => {
     closeHooks.delete(hook);
   };
+}
+
+/** Before a tool answers: what its panel still holds is in the history, so that the next edit comes after it. Bounded. */
+export async function coreAppDataSendWaiting(boundMs: number = 1_000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all([...closeHooks].map((h) => h.sendWaiting?.())),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, boundMs); }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** How long a close waits for queued panel-data writes to be sent before it starts (§8.1: none is sent after). */

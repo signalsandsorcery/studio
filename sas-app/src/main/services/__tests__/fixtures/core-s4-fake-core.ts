@@ -328,6 +328,9 @@ export class FakeCore implements CoreIntentEngine {
     return live.filter((e) => e.stepOf === last.stepOf);
   }
 
+  /** false: an engine that does not know `intent.undo {redo: false}`, and ignores it. */
+  undoTakesRedo = true;
+
   async coreIntentStep(undo: boolean, params: Json): Promise<BridgeResult<unknown>> {
     this.calls.push({ method: undo ? 'intent.undo' : 'intent.redo', params: clone(params) });
     if (this.readOnly) return fail('READ_ONLY', 'read-only', { why: this.readOnly });
@@ -346,6 +349,7 @@ export class FakeCore implements CoreIntentEngine {
       for (const e of step) e.undone = true;
       const seqs = step.map((e) => e.seq);
       this.redo.push({ ...first, before: after, steps: seqs });
+      if (params.redo === false && this.undoTakesRedo) this.redo.length = 0;
       this.seq++;
       const scope = step.flatMap((e) => e.scope);
       this.publish('intentApplied', { seq: this.seq, actor, command: 'intent.undo', scope });

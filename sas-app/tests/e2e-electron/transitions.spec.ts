@@ -62,7 +62,7 @@ async function job(page: Page, name: string, params: Record<string, unknown>): P
 
 test.describe('Transitions in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
-  test.setTimeout(170_000);
+  test.setTimeout(210_000);
 
   test('a crossfade goes from one scene\'s loop to the other\'s, a fade out ends in silence, both are saved and undone', async ({ page }, info) => {
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.binding.newProject())).success).toBe(true);
@@ -103,6 +103,19 @@ test.describe('Transitions in a disposable desktop profile', () => {
     await play.click();
     const again = await quarters(page, 8);
     for (const i of [0, 1, 2, 3]) expect(Math.abs(again[i]!.left - across[i]!.left), `quarter ${i + 1} after reopening`).toBeLessThan(2);
+    await play.click();
+
+    // Moved late, the first loop still leads in the third quarter, where the other one led before; Undo brings that back.
+    expect(across[2]!.right - across[2]!.left).toBeGreaterThan(1);
+    await tool(page, 'transition_move', { target: 'From loop', sliderPos: 0.95, transitionScene: transition });
+    await play.click();
+    const late = await quarters(page, 8);
+    expect(late[2]!.left - late[2]!.right, 'later than before').toBeGreaterThan(1);
+    await play.click();
+    expect(await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).toMatchObject({ ok: true, label: 'Move crossfade' });
+    await play.click();
+    const back = await quarters(page, 8);
+    expect(Math.abs(back[2]!.left - across[2]!.left), 'as before the move').toBeLessThan(2);
     await play.click();
 
     await tool(page, 'transition_remove', { target: 'From loop', transitionScene: transition });

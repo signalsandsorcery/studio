@@ -156,16 +156,49 @@ describe('scene_generate_contract', () => {
     expect(mockStorePrompt.mock.calls).toEqual([[IDS.verse, 'funky breaks, 8 bars in 3/4']]);
   });
 
+  /** The engine names its open of the document in every reply. */
+  const saysItsOpen = (): void => {
+    const submit = fake.coreIntentSubmit.bind(fake);
+    jest.spyOn(fake, 'coreIntentSubmit').mockImplementation(async (params) => {
+      const r = await submit(params);
+      return r.ok ? { ...r, data: { ...(r.data as object), openEpoch: fake.openEpoch } } : r;
+    });
+  };
+
+  it('an engine that does not name its open: the batch is taken back all the same', async () => {
+    fake = installFakeCoreS6(emptyVerse());
+    mockGenerate.mockResolvedValueOnce(contract());
+    mockStorePrompt.mockResolvedValueOnce({ success: false, durable: false, error: 'the store is full' });
+    expect((await run('scene_generate_contract', { prompt: 'funky breaks, 8 bars in 3/4' })).message).toContain('Nothing was written.');
+  });
+
   it('a description the store refuses takes the batch back: whole or not at all, as on the page', async () => {
     fake = installFakeCoreS6(emptyVerse());
     mockGenerate.mockResolvedValueOnce(contract());
     mockStorePrompt.mockResolvedValueOnce({ success: false, durable: false, error: 'the store is full' });
     const steps = () => fake.calls.filter((c) => c.method === 'intent.undo').length;
     const before = steps();
+    saysItsOpen();
     const r = await run('scene_generate_contract', { prompt: 'funky breaks, 8 bars in 3/4' });
     expect(r).toMatchObject({ success: false, error: 'contract_prompt_not_stored' });
-    expect(r.message).toContain('the store is full');
+    expect(r.message).toContain('the store is full. Nothing was written.');
     expect({ undone: steps() - before }).toEqual({ undone: 1 });
+    expect(await fake.coreIntentHistory({ limit: 1 })).toMatchObject({ data: { redoDepth: 0 } });
+  });
+
+  it('what someone else writes meanwhile stays when the batch cannot be taken back', async () => {
+    fake = installFakeCoreS6(emptyVerse());
+    mockGenerate.mockResolvedValueOnce(contract());
+    mockStorePrompt.mockImplementationOnce(async () => {
+      await fake.coreIntentSubmit({ command: 'mix.setMute', params: { strip: IDS.chorusPad, muted: true }, actor: 'app' });
+      return { success: false, durable: false, error: 'the store is full' };
+    });
+    saysItsOpen();
+    const muted = () => JSON.stringify(fake.project).includes('"muted":true');
+    expect(muted()).toBe(false);
+    const r = await run('scene_generate_contract', { prompt: 'funky breaks, 8 bars in 3/4' });
+    expect(r.message).toContain('could not be taken back');
+    expect(muted()).toBe(true);
   });
 
   it('a project with one scene takes the contract\'s tempo, in the same batch', async () => {

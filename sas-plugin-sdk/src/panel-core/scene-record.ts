@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PluginHost } from '../types/plugin-sdk.types';
 
-type Store = Pick<PluginHost, 'getSceneData' | 'setSceneData'>;
+type Store = Pick<PluginHost, 'getSceneData' | 'setSceneData' | 'onAfterAgentMutation'>;
 
 const lines = new WeakMap<object, Map<string, Promise<unknown>>>();
 
@@ -44,7 +44,7 @@ export function keepChangedSince<T extends object>(now: T | null, before: object
 /**
  * A record of settings kept with a scene, and the way to change some of them. A change is put on what is stored when its
  * turn to save comes, never on what the page held before: so of two quick changes, or of one made before the stored
- * record was read, nothing is lost. `parse` gives the record as the page shows it, null when nothing is stored.
+ * record was read, nothing is lost. What an agent's tool has stored is read again and shown. `parse` gives the record as the page shows it, null when nothing is stored.
  */
 export function useSceneRecord<T extends object>(
   host: Store,
@@ -68,14 +68,17 @@ export function useSceneRecord<T extends object>(
   useEffect(() => {
     if (!sceneId) return undefined;
     let current = true;
-    inTurn(host, of, () => host.getSceneData(sceneId, key))
+    const read = (): void => void inTurn(host, of, () => host.getSceneData(sceneId, key))
       .then((stored) => {
         const record = parsing.current(stored);
         if (record && current) setShown(Object.assign({}, record, ...unsaved.current.changes) as T);
       })
       .catch(() => undefined);
+    read();
+    const stop = host.onAfterAgentMutation?.(read);
     return () => {
       current = false;
+      stop?.();
     };
   }, [host, sceneId, key, of, readAgain]);
 

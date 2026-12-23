@@ -537,6 +537,14 @@ export async function coreCreateTransitionLayer(input: {
   return { dbId: id, engineTrackId: id, name, soundLabel };
 }
 
+/** Write a layer's volume curve over the one it has, in the caller's write context. Throws on a refusal. */
+export async function coreSetLayerCurve(trackId: string, transitionSceneId: string, pluginId: string, points: Array<{ time: number; db: number }>): Promise<void> {
+  const project = getCurrentCoreProject();
+  if (!project) throw new Error('No project is open');
+  const r = await kit.facade({ pluginId, activeSceneId: transitionSceneId, projectRef: project.id }, 'track.setVolumeAutomation', { trackId, points }, false);
+  if (!r.ok || (isRecord(r.data) && r.data.success === false)) throw new Error(!r.ok ? r.error : 'the engine did not find the layer');
+}
+
 /** A loop layer's audio effect (the loops panel's audio transitions; 'fade' = the loop as it is). */
 export type CoreLoopEffect = 'fade' | 'stutter' | 'chopped' | 'delay' | 'filter' | 'tape-stop';
 

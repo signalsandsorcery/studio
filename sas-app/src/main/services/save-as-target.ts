@@ -15,7 +15,7 @@
  */
 
 import * as path from 'path';
-import { isSasprojectPath, SASPROJECT_EXTENSION } from '../../shared/types/project-ref';
+import { isSasprojectPath, toSasprojectPath } from '../../shared/types/project-ref';
 
 export type SaveAsChoice =
   | { ok: true; target: string; replace: boolean }
@@ -33,7 +33,7 @@ export const SAVE_AS_DIALOG_PROPERTIES = ['showOverwriteConfirmation'] as const;
 
 export async function resolveSaveAsTarget(picked: string, deps: SaveAsTargetDeps): Promise<SaveAsChoice> {
   const exact = isSasprojectPath(picked);
-  const target = exact ? picked : `${picked}.${SASPROJECT_EXTENSION}`;
+  const target = toSasprojectPath(picked);
   if (!(await deps.exists(target))) return { ok: true, target, replace: false };
   // The OS dialog's question was about the path it returned: the final path only when nothing was appended.
   if (exact) return { ok: true, target, replace: true };

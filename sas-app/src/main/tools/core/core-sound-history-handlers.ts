@@ -572,6 +572,30 @@ const dslSavedSoundApply: CoreSoundHistoryToolHandler = async (params) => {
   };
 };
 
+const dslSavedSoundRename: CoreSoundHistoryToolHandler = async (params) => {
+  const action = 'dsl_saved_sound_rename';
+  const newName = String(params.newName ?? '').trim();
+  if (!newName) return fail(action, 'validation_failed', '`newName` is required.');
+  const s = await savedSoundsFor(action, params, true);
+  if (!s.ok) return s.fail;
+  const sound = s.sounds.find((p) => p.name === s.name);
+  if (!sound) return noSuchSound(action, s.name, s.sounds);
+  if (newName !== s.name && s.sounds.some((p) => p.name === newName)) {
+    return fail(action, 'validation_failed', `A sound named "${newName}" is already saved; nothing was changed.`, { fix: 'Pick another name.' });
+  }
+  try {
+    await invokeOwnerHost<PluginPresetInfo>(s.ctx.owner, 'renamePluginPreset', [sound.id, newName]);
+  } catch (err: unknown) {
+    return fail(action, 'unknown', `"${s.name}" was not renamed: ${hostErrorText(err)}`);
+  }
+  return {
+    success: true,
+    action,
+    message: `The saved sound "${s.name}" is now "${newName}"`,
+    changes: { name: newName, previousName: s.name, family: s.ctx.family },
+  };
+};
+
 const dslSavedSoundDelete: CoreSoundHistoryToolHandler = async (params) => {
   const action = 'dsl_saved_sound_delete';
   const s = await savedSoundsFor(action, params, true);
@@ -600,5 +624,6 @@ export const CORE_SOUND_HISTORY_TOOL_HANDLERS: Readonly<Record<string, CoreSound
   dsl_saved_sound_list: dslSavedSoundList,
   dsl_saved_sound_save: dslSavedSoundSave,
   dsl_saved_sound_apply: dslSavedSoundApply,
+  dsl_saved_sound_rename: dslSavedSoundRename,
   dsl_saved_sound_delete: dslSavedSoundDelete,
 };

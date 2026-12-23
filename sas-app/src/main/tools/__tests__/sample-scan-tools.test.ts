@@ -57,11 +57,9 @@ beforeEach(() => {
 });
 
 describe('scan_audio_directory — input validation', () => {
-  it('refuses when no project is bound', async () => {
+  it('asks for no project: it reads a folder and changes nothing', async () => {
     mockProjectBindingService.getCurrentProject.mockReturnValue(null);
-    const result = await scan_audio_directory.handler({ rootPath: '/tmp' });
-    expect(result.success).toBe(false);
-    expect(result.remediation?.category).toBe('no_project_bound');
+    expect(await scan_audio_directory.handler({ rootPath: '/tmp' })).toMatchObject({ success: true, changes: { jobId: expect.any(String) } });
   });
 
   it('refuses when rootPath is missing or not a string', async () => {

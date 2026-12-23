@@ -569,45 +569,6 @@ function trackSceneRow(
   return null;
 }
 
-export const scene_set_collapsed: ToolDefinition = {
-  name: 'scene_set_collapsed',
-  deferLoading: true,
-  cli: {
-    command: 'scene set-collapsed',
-    examples: [
-      'sas run scene_set_collapsed -p sceneId=Verse -p collapsed=1',
-    ],
-  },
-  description: `Set a scene's collapsed/expanded display state. Historical no-op in the engine (there's nothing to collapse at the engine level), but the tool is kept for older callers and returns success for any input.
-
-WHEN TO USE: Rarely — this is a UI-hint relic. If you see an old workflow calling it, it's safe to leave; the call is a silent no-op in the engine.
-WHEN NOT TO USE: For any real scene mutation. Use scene_activate / scene_set_mute / scene_delete instead.
-INPUTS: sceneId="Verse" (required), collapsed=0 (integer 0=open, 1=small, 2=closed; defaults to 0).
-OUTPUTS: success → { changes: { collapsed } } always. No failure path — the tool can't error because there's nothing to do in Tracktion.`,
-  inputSchema: {
-    type: 'object',
-    properties: {
-      sceneId: {
-        type: 'string',
-        description:
-          'Scene selector: engine id, display name, or partial name. Resolved via findSceneBySelector — pass whichever the user mentioned.',
-      },
-      collapsed: { type: 'integer', description: 'Collapsed state (ignored in Tracktion)' },
-    },
-    required: ['sceneId'],
-  },
-  async handler(params): Promise<OperationResult> {
-    const collapsedState = (params.collapsed as number) ?? 0;
-    const stateNames = ['open', 'small', 'closed'];
-    return {
-      success: true,
-      action: 'scene_set_collapsed',
-      message: `Scene collapse state set to ${stateNames[collapsedState] || 'open'} (no-op for Tracktion)`,
-      changes: { collapsed: collapsedState },
-    };
-  },
-};
-
 export const scene_get_all: ToolDefinition = {
   name: 'scene_get_all',
   // Verified read-only (2026-08-14 handler audit): no local state mutation.
@@ -1880,7 +1841,6 @@ export const sceneTools: ToolDefinition[] = [
   scene_set_mute,
   scene_get_tracks,
   scene_move_track,
-  scene_set_collapsed,
   scene_get_all,
   scene_activate,
   scene_queue,

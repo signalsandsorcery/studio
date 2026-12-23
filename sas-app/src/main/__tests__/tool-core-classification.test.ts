@@ -152,6 +152,7 @@ describe('tool core classification (doc 12 §4)', () => {
       'sas_history_delete',
       'sas_history_prune',
       'sas_history_undo',
+      'scene_set_collapsed',
     ]);
     for (const n of retired) expect(RETIRED_TOOLS[n].length).toBeGreaterThan(20);
     expect(retired.filter((n) => defined.has(n))).toEqual([]);

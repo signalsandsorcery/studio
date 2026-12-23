@@ -126,6 +126,11 @@ export interface CoreWriteOptions {
   baseSeq?: number;
   /** The `openEpoch` `baseSeq` was read under: checked by the app on a submit, by the engine on an undo or redo. */
   baseEpoch?: string;
+  /**
+   * An undo with a base only: false when the app takes back its own failed step, which Redo then does not offer. An
+   * engine without the option ignores it and undoes the step all the same.
+   */
+  redo?: false;
 }
 
 export interface CoreSubmitReply {
@@ -721,7 +726,7 @@ export function makeCoreIntentClient(getEngine: () => Promise<CoreIntentEngine>)
     async undo(opts: CoreWriteOptions): Promise<CoreWriteResult<CoreStepReply>> {
       const ro = readOnlyRefusal<CoreStepReply>();
       if (ro) return ro;
-      return call((e) => e.coreIntentStep(true, stepEnvelope(opts)), (r) => parseStepReply(true, r));
+      return call((e) => e.coreIntentStep(true, { ...stepEnvelope(opts), ...(opts.redo === false && opts.baseSeq !== undefined && opts.baseEpoch !== undefined ? { redo: false } : {}) }), (r) => parseStepReply(true, r));
     },
     async redo(opts: CoreWriteOptions): Promise<CoreWriteResult<CoreStepReply>> {
       const ro = readOnlyRefusal<CoreStepReply>();

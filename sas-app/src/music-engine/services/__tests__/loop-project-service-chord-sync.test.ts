@@ -76,12 +76,11 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
       expect(auto).not.toHaveBeenCalled();
     });
 
-    it.each(['save', 'tracking'])('stops a late %s after the same project path is reopened', async boundary => {
+    it('stops a late save after the same project path is reopened', async () => {
       const { project, scene, save, update, auto } = fixture();
       let answer!: (v: unknown) => void;
       const delay = new Promise(r => { answer = r; });
-      save.mockResolvedValue(boundary === 'save' ? delay : { success: true });
-      const tracker = jest.spyOn(service as any, 'trackToMain').mockReturnValue(delay);
+      save.mockResolvedValue(delay);
       const pending = service.updateChordProgression(['F:maj'], undefined, scene.id);
       await Promise.resolve();
       const replacement = { ...project, scenes: [{ ...scene }] };
@@ -92,7 +91,6 @@ describe('LoopProjectService - Chord Progression Sync (Regression)', () => {
       expect(JSON.stringify(replacement)).toBe(before);
       expect(update).not.toHaveBeenCalled();
       expect(auto).not.toHaveBeenCalled();
-      if (boundary === 'save') expect(tracker).not.toHaveBeenCalled();
     });
 
     it('keeps a save the store took when the same project is re-read meanwhile', async () => {

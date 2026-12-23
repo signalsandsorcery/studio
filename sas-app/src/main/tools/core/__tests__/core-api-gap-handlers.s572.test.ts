@@ -292,6 +292,17 @@ describe('#233 item 10 follow-up: project_export on a core project runs the core
   });
 });
 
+it('a name with the earlier ending gets the new one in its place, for an export and a Save As', async () => {
+  mockExport.mockReset();
+  mockExport.mockResolvedValueOnce({ success: true, projectId: 'core:/m/A.sasproject', filePath: '/m/copy.sasproject' });
+  await run('project_export', { outputPath: '/m/copy.sasproj' });
+  expect(mockExport).toHaveBeenCalledWith('/m/copy.sasproject');
+  mockSaveAs.mockReset();
+  mockSaveAs.mockResolvedValueOnce({ success: true, projectId: 'core:/m/copy.sasproject', filePath: '/m/copy.sasproject' });
+  await run('project_save_as', { outputPath: '/m/copy.sasproj' });
+  expect(mockSaveAs.mock.calls[0][0]).toBe('/m/copy.sasproject');
+});
+
 describe('a track\'s effects through its panel', () => {
   it('add, list, bypass, move and remove land in the document as the owning panel\'s host calls', async () => {
     const add = await run('fx_add_plugin', { track: 'Bass', pluginId: VALHALLA_ID });

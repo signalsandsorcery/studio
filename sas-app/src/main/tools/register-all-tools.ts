@@ -38,6 +38,7 @@ import { sweepTools } from './sweep-tools';
 import { riserTools } from './riser-tools';
 import { fillTools } from './fill-tools';
 import { soundHistoryTools } from './sound-history-tools';
+import { panelGroupTools } from './panel-group-tools';
 // Universal Domain Handle — Phase 1: selector-based FX-instance tools
 // ("remove the reverb from bass", "bypass the eq on lead").
 import { fxTools } from './fx-tools';
@@ -114,6 +115,7 @@ import { notesTools } from './notes-tools';
 import { goalTools } from './goal-tools';
 // User settings (electron-store) — write-allowlisted, read-redacted (Phase 4.1).
 import { settingsTools } from './settings-tools';
+import { appCareTools } from './app-care-tools';
 // Read primitives: SQL + system health. These give the agent Claude-Code-style
 // reach for arbitrary state questions ("how many AI tracks in scene X",
 // "is the system performing well") without a curated tool per question shape.
@@ -169,6 +171,7 @@ const PROJECT_SCOPE_OVERRIDES = new Set<string>([
   'create_transition_scene',
   'transition_add_crossfade',
   'transition_add_fade',
+  'transition_move',
   'transition_remove',
 ]);
 
@@ -182,7 +185,6 @@ const AUTO_BIND_SCENE_ID = new Set<string>([
   'scene_get_tracks',
   'scene_add_track',
   'scene_set_mute',
-  'scene_set_collapsed',
   'export_audio',
   'play_scene',
   // Phase 5: textures belong to the scene the user is looking at — the
@@ -268,6 +270,7 @@ export function registerAllTools(): void {
   // Per-track sound history: list / restore-rollback / favorite / cross-scene
   // sound import. Scene-scoped — each operates on a single active-scene track.
   registry.registerAll(applyPolicy(withCategory(soundHistoryTools, 'soundHistory'), 'scene'));
+  registry.registerAll(applyPolicy(withCategory(panelGroupTools, 'panels'), 'scene'));
   // Selector-driven FX-instance tools. Scene-scoped because they operate on
   // a single plugin in the active scene's track rack.
   registry.registerAll(applyPolicy(withCategory(fxTools, 'fx'), 'scene'));
@@ -365,7 +368,7 @@ export function registerAllTools(): void {
   registry.registerAll(withCategory(measurementTools, 'measurement'), { scope: 'project' });
   // User settings — deferred (reach via tool_search); allowlist enforced
   // inside the handlers.
-  registry.registerAll(withCategory(settingsTools, 'settings'), { scope: 'project' });
+  registry.registerAll(withCategory([...settingsTools, ...appCareTools], 'settings'), { scope: 'project' });
   // S-390: the visible command layer (ui_* tools perform on screen through the CommandGateway; deferred).
   registry.registerAll(withCategory(uiTools, 'ui'), { scope: 'project' });
 

@@ -24,7 +24,7 @@ import { mkRemediation } from '../../services/next-steps-engine';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreScenes, findCoreTrack, type CoreDocument, type CoreScene } from '../../services/core-document';
 import { coreTrackOwner } from '../../services/core-host-methods';
-import { SASPROJECT_EXTENSION, isSasprojectPath } from '../../../shared/types/project-ref';
+import { SASPROJECT_EXTENSION, toSasprojectPath } from '../../../shared/types/project-ref';
 import { findTrackBySelector } from '../lib/prerequisites';
 import { resolvePanel } from '../bus-tools';
 
@@ -154,7 +154,7 @@ const projectSaveAs: Handler = async (params) => {
   if (!raw) return fail(action, "project_save_as requires a non-empty 'outputPath'", 'missing_output_path', `Pass outputPath="~/Music/My Song.${SASPROJECT_EXTENSION}".`);
   if (/^~[^/]/.test(raw)) return fail(action, `"${raw}" names another user's home; only ~ or ~/… is expanded`, 'fs_path_invalid', 'Pass an absolute path or ~/….');
   const expanded = raw === '~' || raw.startsWith('~/') ? path.join(os.homedir(), raw.slice(1)) : raw;
-  const target = path.resolve(isSasprojectPath(expanded) ? expanded : `${expanded}.${SASPROJECT_EXTENSION}`);
+  const target = path.resolve(toSasprojectPath(expanded));
   const unsafe = await unsafeSaveAsTarget(target);
   if (unsafe) return fail(action, unsafe, 'fs_path_invalid', 'Pick a folder of your own, outside the app\'s data and outside any legacy project.');
   // C-7 amendment 3: `replace: true` is the caller's own word that the project at outputPath may be replaced. Only the
@@ -194,7 +194,7 @@ const projectExport: Handler = async (params) => {
   }
   if (/^~[^/]/.test(raw)) return fail(action, `"${raw}" names another user's home; only ~ or ~/… is expanded`, 'fs_path_invalid', 'Pass an absolute path or ~/….');
   const expanded = raw === '~' || raw.startsWith('~/') ? path.join(os.homedir(), raw.slice(1)) : raw;
-  const target = path.resolve(isSasprojectPath(expanded) ? expanded : `${expanded}.${SASPROJECT_EXTENSION}`);
+  const target = path.resolve(toSasprojectPath(expanded));
   const unsafe = await unsafeSaveAsTarget(target, undefined, 'An export');
   if (unsafe) return fail(action, unsafe, 'fs_path_invalid', 'Pick a folder of your own, outside the app\'s data and outside any legacy project.');
   const { exportCoreProject } = await import('../../services/core-project-session');

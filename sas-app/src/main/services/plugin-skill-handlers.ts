@@ -70,7 +70,7 @@ import {
 // Instrument generation primitives now come from the extracted plugin package (W9).
 import {
   buildInstrumentSystemPrompt,
-  loadLibrary,
+  loadLibraries,
   pickInstrument,
   pickNextInstrument,
   parseLLMInstrumentResponse,
@@ -294,6 +294,18 @@ async function isTransitionScene(sceneId: string): Promise<boolean> {
   }
 }
 
+/** Where the panels look for sounds: the stock library, then every folder the musician has imported. */
+async function drumRoots(host: PluginHost): Promise<string[]> {
+  const stock = await host.getSamplePackRoot(DRUM_PACK.packId).catch(() => null);
+  return [...(stock ? [stock] : []), ...((await host.getUserSampleRoots?.('drums').catch(() => [])) ?? [])];
+}
+
+async function instrumentRoots(host: PluginHost): Promise<{ path: string; origin: 'distributed' | 'user' }[]> {
+  const stock = await host.getSamplePackRoot(INSTRUMENT_PACK.packId).catch(() => null);
+  const own = (await host.getUserSampleRoots?.('instruments').catch(() => [])) ?? [];
+  return [...(stock ? [{ path: stock, origin: 'distributed' as const }] : []), ...own.map((path) => ({ path, origin: 'user' as const }))];
+}
+
 // ---------------------------------------------------------------------------
 // drum-generator: generate_drums
 // ---------------------------------------------------------------------------
@@ -320,7 +332,7 @@ const drumGenerate: SkillHandler = async (params, host) => {
 
   // Discover the on-disk role vocabulary (folder names under the drum pack).
   // Empty == pack not installed → bail before creating an orphan track.
-  const kitResolver = createKitResolver(host, () => host.getSamplePackRoot(DRUM_PACK.packId));
+  const kitResolver = createKitResolver(host, () => drumRoots(host));
   let availableRoles: string[] = [];
   try {
     availableRoles = await kitResolver.getDiscoveredRoles();
@@ -605,7 +617,7 @@ const drumShuffle: SkillHandler = async (params, host) => {
     };
   }
 
-  const kitResolver = createKitResolver(host, () => host.getSamplePackRoot(DRUM_PACK.packId));
+  const kitResolver = createKitResolver(host, () => drumRoots(host));
   const history = await readSavedSounds(host, resolved.sceneId, resolved.trackId);
   const savedPath = resolved.sceneId ? await host.getSceneData(resolved.sceneId, `track:${resolved.trackId}:samplePath`) : null;
   const playing = typeof savedPath === 'string' && savedPath ? savedPath : null;
@@ -992,8 +1004,8 @@ const instrumentGenerate: SkillHandler = async (params, host) => {
 
   // Resolve the library up-front. Missing pack / empty library → bail before
   // creating an orphan track (mirrors the panel's empty-library guard).
-  const root = await host.getSamplePackRoot(INSTRUMENT_PACK.packId);
-  if (!root) {
+  const roots = await instrumentRoots(host);
+  if (roots.length === 0) {
     return {
       success: false,
       action,
@@ -1005,7 +1017,7 @@ const instrumentGenerate: SkillHandler = async (params, host) => {
       }),
     };
   }
-  const library = await loadLibrary(host, root);
+  const library = await loadLibraries(host, roots);
   if (library.categories.length === 0) {
     return {
       success: false,
@@ -1197,8 +1209,8 @@ const instrumentShuffle: SkillHandler = async (params, host) => {
     };
   }
 
-  const root = await host.getSamplePackRoot(INSTRUMENT_PACK.packId);
-  if (!root) {
+  const roots = await instrumentRoots(host);
+  if (roots.length === 0) {
     return {
       success: false,
       action,
@@ -1210,7 +1222,7 @@ const instrumentShuffle: SkillHandler = async (params, host) => {
       }),
     };
   }
-  const library = await loadLibrary(host, root);
+  const library = await loadLibraries(host, roots);
   const history = await readSavedSounds(host, resolved.sceneId, resolved.trackId);
   const idOf = (sound: { descriptor: unknown } | undefined): string | null => {
     const id = (sound?.descriptor as { instrumentId?: unknown } | null | undefined)?.instrumentId;

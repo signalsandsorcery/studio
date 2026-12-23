@@ -145,7 +145,6 @@ This tool is useful WHEN TO USE matters.
       const { isKnownPending } = await import('../tool-description');
       // A sampling of tool names from across the registry — all should NOT
       // be on the pending list because they've all been migrated.
-      expect(isKnownPending('scene_set_collapsed')).toBe(false);
       expect(isKnownPending('scene_create')).toBe(false);
       expect(isKnownPending('dsl_play')).toBe(false);
       expect(isKnownPending('rack_set_instrument')).toBe(false);

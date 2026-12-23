@@ -144,7 +144,10 @@ test.describe('User presets in a disposable desktop profile', () => {
     const second = await drumTrack(high);
     expect(Math.abs(await pitch(second) - 2 * heard), 'another sound').toBeLessThanOrEqual(2);
     expect(await saved(second)).toContain(name);
-    await tool(page, 'dsl_saved_sound_apply', { track: second, name });
+    const renamed = `${name} again`;
+    await tool(page, 'dsl_saved_sound_rename', { track: second, name, newName: renamed });
+    expect(await saved(second), 'under its new name only').not.toContain(name);
+    await tool(page, 'dsl_saved_sound_apply', { track: second, name: renamed });
     expect(Math.abs(await pitch(second) - heard), 'the saved sound').toBeLessThanOrEqual(2);
 
     // It cannot be undone, so the app asks first: a native sheet, answered here as the user would.
@@ -157,9 +160,9 @@ test.describe('User presets in a disposable desktop profile', () => {
         return { response: buttons.indexOf('Allow'), checkboxChecked: false };
       }) as typeof dialog.showMessageBox;
     });
-    await tool(page, 'dsl_saved_sound_delete', { track: second, name });
+    await tool(page, 'dsl_saved_sound_delete', { track: second, name: renamed });
     expect(await electronApp.evaluate(() => (globalThis as { soundApprovals?: string[] }).soundApprovals ?? []), 'deleting asks once').toHaveLength(1);
-    expect(await saved(second)).not.toContain(name);
+    expect(await saved(second)).not.toContain(renamed);
     expect(Math.abs(await pitch(second) - heard), 'the track keeps it').toBeLessThanOrEqual(2);
   });
 

@@ -9,7 +9,6 @@ import { localRendererRecovery, rendererLaunchPolicy, makeRestartRequest, record
 import { hideWindowOnClose } from './window-hide-on-close';
 import { registerSetupHandlers } from './setup-handlers';
 import { ConnectionManager } from './connection-manager';
-import { setupConversationTrackerHandlers } from './conversation-tracker-handler';
 import { installPresetsAndNotify } from './services/presets-status-events';
 import { store, initializeSettingsStore } from './config-store';
 export { store } from './config-store';
@@ -457,9 +456,6 @@ async function createWindow() {
   console.log('[Main] Registering setup handlers...');
   registerSetupHandlers();
   console.log('[Main] Setup handlers registered');
-
-  setupConversationTrackerHandlers();
-  console.log('[Main] Conversation tracker handlers registered');
 
   registerPluginHostHandlers(() => mainWindow);
   registerPluginManagementHandlers(requestRestart);

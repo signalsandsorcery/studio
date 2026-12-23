@@ -115,6 +115,52 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     await expect.poll(() => master(page), 'and stops').toBeLessThan(-90);
   });
 
+  test('pickup bars, linked and kept sections, loop starts, names and rows, by tools: heard, or seen on the page', async ({ page }, info) => {
+    const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
+    const run = (name: string, params: Record<string, unknown> = {}) => tool(page, name, params);
+    const hears = (what: string, bars: string) => expectBars(page, song, what, bars, { bars: bars.split(' ').length });
+    await run('arrangement_set_pickup', { bars: 1 });
+    await hears('a bar before the first', '1A 2A 3A 4B 5B');
+    await run('arrangement_set_pickup', { bars: 0 });
+    await hears('and none', '1A 2A 3B 4B');
+
+    // Two linked sections change together until one of them is on its own.
+    await run('arrangement_duplicate_instance', { index: 1, linked: true });
+    await run('arrangement_set_layer', { index: 1, track: 'B', toBar: 1 });
+    await hears('linked', '1A 2A 3B 4- 5B 6-');
+    await run('arrangement_set_instance', { index: 2, unlink: true });
+    await run('arrangement_set_layer', { index: 2, track: 'B', reset: true });
+    await hears('on its own, and as its scene has it', '1A 2A 3B 4- 5B 6B');
+
+    // What is kept in the library comes back as it was, also when no section uses it any more.
+    await run('arrangement_set_instance', { index: 1, saveAs: 'Short' });
+    const kept = Object.values((await arrangement(page)).variants).find(({ name }) => name === 'Short');
+    expect(kept, 'it is in the library under its name').toBeTruthy();
+    await run('arrangement_delete_instance', { index: 1 });
+    await hears('without it', '1A 2A 3B 4B');
+    await run('arrangement_insert_instance', { variantId: kept!.id, index: 0 });
+    await hears('put back first', '1B 2- 3A 4A 5B 6B');
+    await run('arrangement_set_instance', { index: 0, label: 'Opening' });
+    await expect(page.getByTestId('arrangement-pane').getByText('Opening').first()).toBeVisible();
+    await run('arrangement_delete_instance', { index: 0 });
+
+    // B plays in the first bar of its loop only; a layer that comes in later starts there with the loop, or not.
+    await run('arrangement_stop', { leaveArrangeMode: true });
+    await panel(page, SYNTH, song.scenes.B!, 'writeMidiClip', song.tracks.B!, { notes: Array.from({ length: 4 }, (_, startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.5, velocity: 100 })) });
+    await run('arrangement_start');
+    await run('arrangement_set_layer', { index: 1, track: 'B', fromBar: 2, phase: 'entry' });
+    await hears('its loop starts where it comes in', '1A 2A 3- 4B');
+    await run('arrangement_set_layer', { index: 1, track: 'B', phase: 'section' });
+    await hears('its loop starts with the section', '1A 2A 3- 4-');
+    await run('arrangement_set_layer', { index: 1, track: 'B', reset: true, phase: 'section' });
+    await hears('put back', '1A 2A 3B 4-');
+
+    const top = async (name: string) => (await page.getByTestId('arrangement-pane').getByText(name, { exact: true }).last().boundingBox())!.y;
+    expect(await top('A'), 'A stands above B').toBeLessThan(await top('B'));
+    await run('arrangement_move_row', { scene: 'B', toIndex: 0 });
+    await expect.poll(async () => await top('B') < await top('A'), 'B stands above A').toBe(true);
+  });
+
   test('a placed bar loop is heard, and taken away again', async ({ page }, info) => {
     const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
     const run = (name: string, params: Record<string, unknown> = {}) => tool(page, name, params);

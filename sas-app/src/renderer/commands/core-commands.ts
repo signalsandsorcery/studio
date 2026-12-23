@@ -5,10 +5,13 @@
  */
 import { CORE_UI_COMMANDS, type UiCommandDescriptor } from '../../shared/ui-commands/catalogue';
 import {
+  chordPreviewButton,
+  chordPreviewError,
   clickElement,
   findTrackRow,
   generateButton,
   isMuted,
+  isPreviewing,
   isRowGenerating,
   isSoloed,
   muteButton,
@@ -34,8 +37,11 @@ export const TYPE_MS_PER_CHAR = 30;
 export const GENERATE_WAIT_MS = 180_000;
 /** How long a click on Create may take to put the row into its generating state. */
 export const GENERATE_START_WAIT_MS = 3_000;
+/** How long a click on Preview may take to be heard. */
+export const PREVIEW_START_WAIT_MS = 5_000;
 /** Poll interval while waiting on the panel's generating state. */
 const GENERATE_POLL_MS = 100;
+const NAV_POLL_MS = 50;
 
 function descriptor(id: string): UiCommandDescriptor {
   const d = CORE_UI_COMMANDS.find((c: UiCommandDescriptor): boolean => c.id === id);
@@ -370,6 +376,25 @@ export function createCoreCommands(): CommandDefinition[] {
         const errorAfter = rowError(row);
         if (errorAfter !== null && (started || errorAfter !== errorBefore)) return fail('failed', `Create failed: ${errorAfter}`);
         return ok(true);
+      },
+    },
+    {
+      descriptor: descriptor('ui.chords.preview'),
+      panelFor: (): string => 'chords',
+      async perform(ctx: CommandContext): Promise<CommandOutcome> {
+        const button = chordPreviewButton(ctx.doc);
+        if (!button) return fail('not_found', 'The chords of the scene are not on screen');
+        const { playing: wanted } = ctx.args;
+        if (typeof wanted === 'boolean' && isPreviewing(button) === wanted) return ok(false, { playing: wanted });
+        if (button.disabled) return fail('failed', 'The scene has no chords to play');
+        const was = isPreviewing(button);
+        await ctx.stage.step(was ? 'Stop' : 'Preview', button);
+        clickElement(button);
+        // The first time, the sound of the piano is loaded.
+        const changed = await waitUntil((): boolean => isPreviewing(button) !== was || chordPreviewError(ctx.doc) !== null, PREVIEW_START_WAIT_MS, NAV_POLL_MS);
+        const error = was ? null : chordPreviewError(ctx.doc);
+        if (error !== null || !changed) return fail('failed', error ?? 'The chords did not begin to play');
+        return ok(true, { playing: !was });
       },
     },
     {

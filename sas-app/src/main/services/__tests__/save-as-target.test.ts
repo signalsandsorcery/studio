@@ -67,6 +67,12 @@ describe('resolveSaveAsTarget', () => {
     expect(other.asked).toEqual([]);
   });
 
+  it('the earlier ending is replaced, and the app asks about the name it writes', async () => {
+    const there = deps(['/m/Song.sasproject'], true);
+    expect(await resolveSaveAsTarget('/m/Song.sasproj', there)).toEqual({ ok: true, target: '/m/Song.sasproject', replace: true });
+    expect(there.asked).toEqual(['/m/Song.sasproject']);
+  });
+
   it('awkward names are judged as written: spaces, dots, both Unicode normal forms', async () => {
     for (const name of ['Two  words', ' lead and trail ', 'Ends with a dot.', 'v1.2.final', 'Caf\u00e9 \u00c5', 'Cafe\u0301 A\u030a']) {
       const full = `/m/${name}.sasproject`;

@@ -425,6 +425,55 @@ describe('J3: the Transition Designer on core', () => {
     expect(scene(IDS.transition).tracks).toEqual([]);
   });
 
+  it('moving a crossfade or a fade gives it the curves it would have been made with there, in one step, and leaves the notes', async () => {
+    mockBridge.mockResolvedValue(BRIDGE);
+    const layers = () => scene(IDS.transition).tracks;
+    const curves = () => layers().map((x) => x.volumeAutomation);
+    /** The records are the track's own data in the engine, and go with it. */
+    const remove = async (target: string) => { expect((await run('transition_remove', { target })).success).toBe(true); data.clear(); };
+    const at = async (sliderPos: number) => { await finished(await run('transition_add_crossfade', { originTrack: 'Synth Lead', targetTrack: 'Pad', sliderPos })); return curves(); };
+    const late = await at(0.8);
+    await remove(layers()[0]!.id);
+    const early = await at(0.2);
+    expect(early).not.toEqual(late);
+    const [out, inn] = layers();
+    const n = fake.submits().length;
+    expect(await run('transition_move', { target: 'Pad (xf in)', sliderPos: 0.8 })).toMatchObject({ success: true, changes: { moved: 'crossfade', sliderPos: 0.8, previousSliderPos: 0.2 } });
+    expect(curves()).toEqual(late);
+    expect(new Set(fake.submits().slice(n).map((x) => x.group)).size).toBe(1);
+    for (const [id, slot] of [[out!.id, 'origin'], [inn!.id, 'target']]) expect(data.get(k(SYNTH, IDS.transition, `track:${id}:crossfade`))).toMatchObject({ slot, groupId: out!.id, sliderPos: 0.8 });
+    expect(fake.clips.get(inn!.clipId)).toHaveLength(BRIDGE.length);
+    expect((await run('transition_move', { target: 'Pad (xf in)', sliderPos: 2 })).success).toBe(false);
+    expect((await run('transition_move', { target: 'Pad (xf in)' })).success).toBe(false);
+    expect(curves()).toEqual(late);
+    await remove(out!.id);
+
+    await finished(await run('transition_add_fade', { track: 'Synth Lead', gesture: 'volume', sliderPos: 0.3 }));
+    const before = curves();
+    await run('transition_move', { target: layers()[0]!.id, sliderPos: 0.9 });
+    expect(curves()).not.toEqual(before);
+    expect(data.get(k(SYNTH, IDS.transition, `track:${layers()[0]!.id}:fade`))).toMatchObject({ direction: 'out', gesture: 'volume', sliderPos: 0.9 });
+    await remove(layers()[0]!.id);
+    await finished(await run('transition_add_fade', { track: 'Synth Lead', gesture: 'build' }));
+    expect(await run('transition_move', { target: layers()[0]!.id, sliderPos: 0.9 })).toMatchObject({ success: false, message: expect.stringContaining('made by its notes') });
+  });
+
+  it('a crossfade of which one side cannot be moved stays where it was, on both sides', async () => {
+    mockBridge.mockResolvedValueOnce(BRIDGE);
+    await finished(await run('transition_add_crossfade', { originTrack: 'Synth Lead', targetTrack: 'Pad', sliderPos: 0.2 }));
+    const [out, inn] = scene(IDS.transition).tracks;
+    const curves = () => scene(IDS.transition).tracks.map((x) => x.volumeAutomation);
+    const before = curves();
+    const call = fake.coreHostingCall.bind(fake);
+    let refusals = 0;
+    jest.spyOn(fake, 'coreHostingCall').mockImplementation(async (method, params) =>
+      method === 'track.setVolumeAutomation' && params.trackId === inn!.id && refusals++ === 0 ? { ok: false, error: 'refused here' } : call(method, params));
+    expect(await run('transition_move', { target: out!.id, sliderPos: 0.8 })).toMatchObject({ success: false, message: 'The crossfade was not moved.' });
+    expect(refusals).toBeGreaterThan(0);
+    expect(curves()).toEqual(before);
+    expect(data.get(k(SYNTH, IDS.transition, `track:${out!.id}:crossfade`))).toMatchObject({ sliderPos: 0.2 });
+  });
+
   it('a fade: the direction from the side the track is on, its gesture and record', async () => {
     mockBridge.mockResolvedValueOnce(BRIDGE);
     const done = await finished(await run('transition_add_fade', { track: 'Synth Lead' }));

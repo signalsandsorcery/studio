@@ -126,10 +126,10 @@ describe('register-all-tools', () => {
     jest.clearAllMocks();
   });
 
-  it('should register all 71 tool groups', () => {
+  it('should register all 72 tool groups', () => {
     registerAllTools();
 
-    expect(mockRegisterAll).toHaveBeenCalledTimes(71);
+    expect(mockRegisterAll).toHaveBeenCalledTimes(72);
   });
 
   it('should register scene tools', () => {
@@ -204,7 +204,7 @@ describe('register-all-tools', () => {
     registerAllTools();
     registerAllTools();
 
-    expect(mockRegisterAll).toHaveBeenCalledTimes(142); // 71 groups, each registered twice
+    expect(mockRegisterAll).toHaveBeenCalledTimes(144); // 72 groups, each registered twice
   });
 
   it('should register the Phase-2 panel-parity tools (MIDI editing on the default surface, drum kit deferred)', () => {

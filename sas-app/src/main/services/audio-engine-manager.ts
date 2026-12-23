@@ -297,7 +297,8 @@ export class AudioEngineManager {
   // S-481 (red team NIT 5): the consecutive missed pings before a restart are the profile's
   // healthPolicy.failuresBeforeRestart (3 for both profiles, ~30 s).
   private recovering: boolean = false; // True while an auto-restart after a crash is in flight; fires recoveryHandler on the next successful start
-  private recoveryHandler: (() => Promise<void>) | null = null; // Reloads the bound project after a crash-restart so a crash doesn't strand the user (injected from main)
+  private reopened: Promise<boolean> = Promise.resolve(true); // The newest reopening after a restart: false when the project did not come back
+  private recoveryHandler: (() => Promise<boolean | void>) | null = null; // Reloads the bound project after a crash-restart so a crash doesn't strand the user (injected from main)
   private pingInFlight: Promise<EnginePingResult> | null = null; // Concurrent pingDetailed callers share one socket
   /** S-663: when this manager (the app) booted; a cached miss is never reused inside PING_MISS_NO_REUSE_AFTER_BOOT_MS of it. */
   private readonly bootAt: number;
@@ -342,8 +343,13 @@ export class AudioEngineManager {
    * Injected from the main process to keep this low-level service free of
    * project-binding / engine-load dependencies (mirrors setMutationBroadcaster).
    */
-  setRecoveryHandler(handler: (() => Promise<void>) | null): void {
+  setRecoveryHandler(handler: (() => Promise<boolean | void>) | null): void {
     this.recoveryHandler = handler;
+  }
+
+  /** Settles once the project of the newest restart is open again; false when it did not open. */
+  projectReopened(): Promise<boolean> {
+    return this.reopened;
   }
 
   /**
@@ -996,8 +1002,9 @@ export class AudioEngineManager {
         const handler = this.recoveryHandler;
         if (handler) {
           console.log('[AudioEngineManager] Engine recovered after crash — reloading bound project');
-          void handler().catch((err) => {
+          this.reopened = handler().then((back) => back !== false).catch((err) => {
             console.error('[AudioEngineManager] Recovery handler failed:', err);
+            return false;
           });
         }
       }

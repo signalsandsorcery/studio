@@ -21,8 +21,8 @@ export class SceneSelectionSupersededError extends Error {}
  * reloadChordProgression, createScene, switchActiveScene, updateChordProgression)
  * for LoopProjectService, extracted as a mixin from loop-project-service.ts
  * (god-file split W8). Reaches shared state and the cross-cluster helpers
- * (recalculateSceneLockedStates, generateTrackContent, scheduleAutoSave,
- * trackToMain) via the protected/public members on LoopProjectServiceCore.
+ * (recalculateSceneLockedStates, generateTrackContent, scheduleAutoSave)
+ * via the protected/public members on LoopProjectServiceCore.
  */
 export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceCore>>(Base: TBase) {
   return class extends Base {
@@ -425,10 +425,6 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
       throw new Error('Cannot change chord progression while tracks are generating. Wait for generation to complete.');
     }
 
-    // Track the old values for comparison (use scene values if available)
-    const oldChords = sceneProgression ? [...sceneProgression.chords] : [];
-    const oldKey = sceneProgression ? { ...sceneProgression.key } : { tonic: 'C', mode: 'major' as const };
-
     if (!sceneToUpdate) {
       if (isDeckSpecific || this.currentProject.scenes?.length) {
         throw new Error('The target scene is no longer available.');
@@ -509,25 +505,9 @@ export function SceneChordMethods<TBase extends GConstructor<LoopProjectServiceC
       progression.seed = Math.floor(Math.random() * 1000000);
     }
 
-    // Track and log chord progression change
-    const newChords = written.chordProgression.chords || chords || [];
-    const newKey = written.chordProgression.key || key || oldKey;
-    const chordChangeData = {
-      oldProgression: oldChords.filter((c: string, i: number, arr: string[]) => i === 0 || c !== arr[i - 1]),
-      newProgression: newChords.filter((c: string, i: number, arr: string[]) => i === 0 || c !== arr[i - 1]),
-      oldKey,
-      newKey,
-      trigger: 'manual_refresh',
-      targetSceneId,
-      affectedTracks: sceneTracks.map(t => t.id)
-    };
-    console.log('[LOOP-TRACK] Chord Progression Changed:', chordChangeData);
-    await this.trackToMain('track-chord-change', chordChangeData);
-    assertCurrent();
-
     this.currentProject.updatedAt = new Date();
 
-    this.emit('chord-progression-updated', newChords);
+    this.emit('chord-progression-updated', written.chordProgression.chords || chords || []);
     assertCurrent();
     this.emit('project-updated', owner);
     assertCurrent();
