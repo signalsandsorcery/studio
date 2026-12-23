@@ -35,6 +35,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { GiSoundWaves } from 'react-icons/gi';
 import type {
+  MusicalContext,
   PluginUIProps,
   PluginSampleInfo,
   PluginSampleTrackInfo,
@@ -81,6 +82,9 @@ const AUDIO_EXTENSIONS = ['wav', 'mp3', 'aiff', 'flac', 'ogg'];
 // ============================================================================
 
 /** Internal track state combining handle + sample metadata + runtime state */
+/** How long the scene is: a curve must end where the scene ends, in any meter. */
+type SceneLength = Pick<MusicalContext, 'bars' | 'bpm' | 'timeSignature'>;
+
 interface SampleTrackState {
   handle: PluginTrackHandle;
   sample: PluginSampleInfo;
@@ -1054,19 +1058,32 @@ export function LoopsPanel({
     }));
   }, []);
 
+  /** Both loops of a crossfade are muted, or soloed, together; when the engine refuses, the buttons go back. */
+  const setPair = useCallback((pair: ResolvedCrossfadePair, what: 'muted' | 'solo'): void => {
+    const ids = [pair.origin.handle.id, pair.target.handle.id];
+    const next = !pair.origin.runtimeState[what];
+    const show = (on: boolean): void => setTracks((prev) => prev.map((t) => (ids.includes(t.handle.id) ? { ...t, runtimeState: { ...t.runtimeState, [what]: on } } : t)));
+    const send = (id: string, on: boolean): Promise<void> => (what === 'muted' ? host.setTrackMute(id, on) : host.setTrackSolo(id, on));
+    show(next);
+    void Promise.all(ids.map((id) => send(id, next))).catch(() => {
+      show(!next);
+      for (const id of ids) send(id, !next).catch(() => undefined);
+    });
+  }, [host]);
+
   // ─── Transition Designer handlers (audio crossfade / fade) ──────────
   const applyCrossfadeAutomation = useCallback(
-    async (originTrackId: string, targetTrackId: string, bars: number, bpm: number, sliderPos: number): Promise<void> => {
+    async (originTrackId: string, targetTrackId: string, { bars, bpm, timeSignature }: SceneLength, sliderPos: number): Promise<void> => {
       if (!host.setTrackVolumeAutomation) return;
-      const curves = buildCrossfadeVolumeCurves(bars, bpm, sliderPos);
-      await host.setTrackVolumeAutomation(originTrackId, curves.origin).catch(() => {});
-      await host.setTrackVolumeAutomation(targetTrackId, curves.target).catch(() => {});
+      const curves = buildCrossfadeVolumeCurves(bars, bpm, sliderPos, undefined, timeSignature);
+      await host.setTrackVolumeAutomation(originTrackId, curves.origin);
+      await host.setTrackVolumeAutomation(targetTrackId, curves.target);
     }, [host]);
   const applyFadeAutomation = useCallback(
-    async (trackId: string, direction: FadeDirection, bars: number, bpm: number, sliderPos: number, gesture: FadeGesture): Promise<void> => {
+    async (trackId: string, direction: FadeDirection, { bars, bpm, timeSignature }: SceneLength, sliderPos: number, gesture: FadeGesture): Promise<void> => {
       if (!host.setTrackVolumeAutomation) return;
-      const points = buildFadeVolumeCurve(bars, bpm, direction, sliderPos, gesture);
-      await host.setTrackVolumeAutomation(trackId, points).catch(() => {});
+      const points = buildFadeVolumeCurve(bars, bpm, direction, sliderPos, gesture, undefined, timeSignature);
+      await host.setTrackVolumeAutomation(trackId, points);
     }, [host]);
 
   // Resolve a source loop → fit it to the transition scene → create a sample track
@@ -1099,7 +1116,7 @@ export function LoopsPanel({
         const targetPlaced = await placeLoop(target.dbId);
         if (!targetPlaced) throw new Error('Target loop is no longer available.');
         created.push(targetPlaced.handle);
-        await applyCrossfadeAutomation(originPlaced.handle.id, targetPlaced.handle.id, mc.bars, mc.bpm, 0.5);
+        await applyCrossfadeAutomation(originPlaced.handle.id, targetPlaced.handle.id, mc, 0.5);
         const groupId = originPlaced.handle.dbId;
         const originMeta: CrossfadeMeta = {
           groupId, slot: 'origin', partnerDbId: targetPlaced.handle.dbId, sourceTrackDbId: origin.dbId,
@@ -1138,7 +1155,7 @@ export function LoopsPanel({
         const placed = await placeLoop(selection.dbId);
         if (!placed) throw new Error('Loop is no longer available.');
         created.push(placed.handle);
-        await applyFadeAutomation(placed.handle.id, direction, mc.bars, mc.bpm, 0.5, gesture);
+        await applyFadeAutomation(placed.handle.id, direction, mc, 0.5, gesture);
         appliedFadeAutomationRef.current.add(placed.handle.id);
         const meta: FadeMeta = {
           direction, gesture, sourceTrackDbId: selection.dbId, sourceSceneId,
@@ -1200,7 +1217,7 @@ export function LoopsPanel({
         try { sampleId = (await host.fitSampleToScene(sampleId)).id; } catch { /* fit best-effort */ }
         const handle = await host.createSampleTrack(sampleId);
         created.push(handle);
-        await applyFadeAutomation(handle.id, direction, mc.bars, mc.bpm, 0.5, 'volume');
+        await applyFadeAutomation(handle.id, direction, mc, 0.5, 'volume');
         appliedFadeAutomationRef.current.add(handle.id);
         const meta: FadeMeta = {
           direction, gesture: 'volume', effect,
@@ -1250,7 +1267,8 @@ export function LoopsPanel({
         const id = fade.track.handle.id;
         if (appliedFadeAutomationRef.current.has(id)) continue;
         appliedFadeAutomationRef.current.add(id);
-        await applyFadeAutomation(id, fade.meta.direction, mc.bars, mc.bpm, fade.meta.sliderPos, fade.meta.gesture);
+        await applyFadeAutomation(id, fade.meta.direction, mc, fade.meta.sliderPos, fade.meta.gesture)
+          .catch((err: unknown) => console.warn('[LoopsPanel] a fade could not be set again:', err));
       }
     })();
   }, [host, resolvedFades, applyFadeAutomation]);
@@ -1757,18 +1775,8 @@ export function LoopsPanel({
                 soundLabel: pair.targetSoundLabel,
                 runtimeState: pair.target.runtimeState,
               }}
-              onMuteToggle={() => {
-                const next = !pair.origin.runtimeState.muted;
-                setTracks((prev) => prev.map((t) => (t.handle.id === pair.origin.handle.id || t.handle.id === pair.target.handle.id) ? { ...t, runtimeState: { ...t.runtimeState, muted: next } } : t));
-                host.setTrackMute(pair.origin.handle.id, next).catch(() => {});
-                host.setTrackMute(pair.target.handle.id, next).catch(() => {});
-              }}
-              onSoloToggle={() => {
-                const next = !pair.origin.runtimeState.solo;
-                setTracks((prev) => prev.map((t) => (t.handle.id === pair.origin.handle.id || t.handle.id === pair.target.handle.id) ? { ...t, runtimeState: { ...t.runtimeState, solo: next } } : t));
-                host.setTrackSolo(pair.origin.handle.id, next).catch(() => {});
-                host.setTrackSolo(pair.target.handle.id, next).catch(() => {});
-              }}
+              onMuteToggle={() => setPair(pair, 'muted')}
+              onSoloToggle={() => setPair(pair, 'solo')}
               onVolumeChange={(slot: CrossfadeSlot, vol: number) =>
                 handleVolumeChange(slot === 'origin' ? pair.origin.handle.id : pair.target.handle.id, vol)}
               onPanChange={(slot: CrossfadeSlot, pan: number) =>
