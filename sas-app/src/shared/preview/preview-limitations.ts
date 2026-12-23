@@ -179,8 +179,14 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     kind: 'not-yet',
     title: 'Sample library',
     text:
-      'Importing a folder of loops into the Loop & Sample library is not available yet. Your own drum and instrument ' +
-      'folders can be imported; add a loop straight onto a track instead.',
+      'Importing your own sample packs into the library is not available yet (the Drum, Instrument and Loop & Sample ' +
+      'libraries install as usual). Add a sample file straight onto a track instead.',
+    now: {
+      title: 'Loop library import',
+      text:
+        'Importing a folder of loops into the Loop & Sample library is not available yet. Your own drum and instrument ' +
+        'folders can be imported; add a loop straight onto a track instead.',
+    },
     decision: 'D-488',
     inApp: true,
     tools: [],
