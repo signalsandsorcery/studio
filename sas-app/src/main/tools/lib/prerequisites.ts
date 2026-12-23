@@ -936,6 +936,8 @@ export async function findSampleBySelector(
   selector: string,
   action: string,
   hints?: { targetBpm?: number; targetKey?: string; category?: SampleCategory },
+  /** The files imported into the open project (they are not in the library). */
+  imported: readonly SampleCandidate[] = [],
 ): Promise<
   PrereqResult<{
     sampleId: string;
@@ -987,6 +989,12 @@ export async function findSampleBySelector(
     keyMode: s.keyMode,
     tags: s.tags,
   }));
+  // An import has no category: the wanted one is assumed for a file that has a word of the selector in its name.
+  const words = selector.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+  for (const s of imported) {
+    const named = words.some((w) => s.filename.toLowerCase().includes(w));
+    candidates.push(named && hints?.category ? { ...s, category: s.category ?? hints.category } : s);
+  }
 
   const result = resolveSample(
     {

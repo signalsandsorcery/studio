@@ -33,6 +33,7 @@ import { getKnownEngineSampleRate } from './engine-sample-rate';
 import { findCoreScene, type CoreDocument } from './core-document';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, type CoreArrangementAbsence } from './core-arrangement-doc';
 import { PLAY_CANCELLED } from './play-cancelled';
+import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
 import { arrangementBusFxRef, parseRenderPluginNotices, type ArrangementBusFxRef, type CoreRenderPluginNotice } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -175,6 +176,10 @@ export interface CoreArrangementState {
   renderLock: { held: boolean; holders: number };
   /** `capabilities.seekRollIn` (S-632): a seek with `rollIn` respects the loop (C++'s seekRespectingLoop). */
   seekRollIn: boolean;
+  /** `capabilities.treatments`: the placed treatments this engine plays; an engine without the list plays bar loops only. */
+  treatments: readonly string[];
+  /** The placed treatments the cued arrangement plays without. */
+  treatmentsFailed: CoreFailedTreatment[];
   /**
    * S-719 (core S-717): the bus effects the cued arrangement does not play: each enabled `buses[].fx` entry with
    * hosting `"notCompiled"` (the core hosts none yet; the bus plays without it), in bus and chain order.
@@ -240,8 +245,14 @@ export function parseCoreArrangementState(v: unknown): CoreArrangementState {
     stemsLoading: o.stemsLoading === true,
     renderLock: { held: lock?.held === true, holders: num(lock?.holders) },
     seekRollIn: rec(o.capabilities)?.seekRollIn === true,
+    treatments: playable(rec(o.capabilities)?.treatments),
+    treatmentsFailed: parseFailedTreatments(o.treatmentsFailed),
     busFx,
   };
+}
+
+function playable(v: unknown): readonly string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : ['loop'];
 }
 
 export interface CoreArrangementPosition {
@@ -573,6 +584,8 @@ export interface CoreRenderFile {
 export interface CoreRenderDone {
   /** S-844: notices for successfully written outputs, even on aggregate failure/cancel. */
   pluginNotices: CoreRenderPluginNotice[];
+  /** The placed treatments the engine does not play yet: the files are without them. */
+  treatmentsFailed: CoreFailedTreatment[];
   jobId: string;
   status: string;
   results: CoreRenderFile[];
@@ -592,7 +605,7 @@ function parseRenderDone(jobId: string, v: unknown): CoreRenderDone | null {
         num(r.durationSeconds) < 0 || num(r.sampleRate) <= 0 || ![16, 24, 32].includes(num(r.bitDepth))) return null;
     results.push({ outputPath: r.outputPath, durationSeconds: num(r.durationSeconds), sampleRate: num(r.sampleRate), bitDepth: num(r.bitDepth), peakDb: num(r.peakDb) });
   }
-  return { jobId, status: typeof o.status === 'string' ? o.status : 'unknown', results, pluginNotices: parseRenderPluginNotices(o.pluginNotices), errorCode: strOrNull(o.errorCode), error: strOrNull(o.error) };
+  return { jobId, status: typeof o.status === 'string' ? o.status : 'unknown', results, treatmentsFailed: [], pluginNotices: parseRenderPluginNotices(o.pluginNotices), errorCode: strOrNull(o.errorCode), error: strOrNull(o.error) };
 }
 
 /**
@@ -663,6 +676,7 @@ export async function runCoreRender(params: ArrangementRenderParams, opts: RunCo
       return { ok: false, errorCode: RENDER_CANCELLED_WHILE_PENDING, error: 'The render was cancelled while the stems were still loading; no render was started.', retryable: false };
     }
     if (!started.ok) return failOf(started, 'arrangement.renderStart failed');
+    const treatmentsFailed = parseFailedTreatments(rec(started.data)?.treatmentsFailed);
     const jobId = strOrNull(rec(started.data)?.jobId);
     if (!jobId) return { ok: false, errorCode: 'REPLY_SHAPE', error: 'arrangement.renderStart answered no jobId', retryable: false };
     runningRenders.push(jobId);
@@ -689,7 +703,7 @@ export async function runCoreRender(params: ArrangementRenderParams, opts: RunCo
         const o = rec(st.data) ?? {};
         if (o.status !== 'running') {
           const data = parseRenderDone(jobId, o);
-          return data ? { ok: true, data } : { ok: false, errorCode: 'REPLY_SHAPE', error: 'The render returned an invalid completion receipt.', retryable: false };
+          return data ? { ok: true, data: { ...data, treatmentsFailed } } : { ok: false, errorCode: 'REPLY_SHAPE', error: 'The render returned an invalid completion receipt.', retryable: false };
         }
         if (now() > deadline) {
           await cancelOnce();

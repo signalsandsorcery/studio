@@ -299,7 +299,7 @@ describe('the transport tools', () => {
     await H.arrangement_play({ fromSeconds: 2 });
     const r = await H.arrangement_stop({ returnToStart: true, leaveArrangeMode: true });
     expect(r).toMatchObject({ success: true, changes: { playing: false, leftArrangeMode: true, positionSeconds: 0 } });
-    expect(r.message).toMatch(/no arrange mode/);
+    expect(r.message).toBe('Stopped. Back to composing.');
     expect(fake.calls.find((c) => c.method === 'arrangement.stop')?.params).toEqual({ returnToStart: true });
   });
 
@@ -439,6 +439,27 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect((ch.files as Array<{ kind: string }>).filter((f) => f.kind === 'editable').length).toBe(editable.length);
   });
 
+  it('a treatment the engine does not play yet: the export goes on and names it with its layer, section and bar', async () => {
+    fake.treatmentsFailed = [
+      { trackKey: `${IDS.verse}|${IDS.bass}`, type: 'crash_wash', bar: 2, reason: 'x', notYet: true },
+      { trackKey: `${IDS.verse}|${IDS.bass}`, type: 'crash_wash', bar: 2, reason: 'x', notYet: true },
+    ];
+    const r = await H.arrangement_export({ path: dir, name: 'Wash', outputs: ['mix'] });
+    const j = await job((r.changes as { jobId?: string }).jobId);
+    expect(j.status).toBe('completed');
+    const said = ((j.result as { changes: { warnings: string[] } }).changes.warnings).filter((w) => w.includes('not in the sound'));
+    expect(said).toEqual([expect.stringMatching(/^Crash wash at bar 2 of "Bass" in ".+" is not in the sound: this version does not play it yet\.$/)]);
+  });
+
+  it('a treatment the engine should play and cannot make refuses the export, in names, and leaves no folder', async () => {
+    fake.treatmentsFailed = [{ trackKey: `${IDS.verse}|${IDS.bass}`, type: 'reverse_bar', bar: 1, reason: "the arrangement's treatments need too much memory", notYet: false }];
+    const r = await H.arrangement_export({ path: dir, name: 'Rev', outputs: ['mix'] });
+    const j = await job((r.changes as { jobId?: string }).jobId);
+    expect(j.status).toBe('failed');
+    expect(j.error).toMatch(/^Nothing was exported\. .+ at bar 1 of "Bass" in ".+" is not in the sound: the arrangement's treatments need too much memory\. Remove it to export\.$/);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it('a failed master fails the export and leaves no folder', async () => {
     masterFails = 'limiter refused';
     const r = await H.arrangement_export({ path: dir, name: 'Bad' });
@@ -511,6 +532,15 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     expect(await coreIpcSeek(2)).toEqual({ ok: true, data: true });
     expect(await coreIpcLevelStreaming(true)).toEqual({ ok: true, data: true });
     expect(fake.levelStreaming).toBe(true);
+  });
+
+  it('Play starts the song again when it has ended', async () => {
+    const d = docNow();
+    if (!d) throw new Error('no doc');
+    expect((await ensureCoreStems({ projectId: d.state.id, arrangementId: ARR, doc: d.doc }, undefined, passLock)).ok).toBe(true);
+    expect(await coreIpcSeek(1e6)).toEqual({ ok: true, data: true });
+    expect(await coreIpcPlay()).toEqual({ ok: true, data: true });
+    expect(await coreIpcPosition()).toEqual({ ok: true, data: { positionSeconds: 0, playing: true } });
   });
 
   it('a refusal carries the core\'s words as userMessage', async () => {

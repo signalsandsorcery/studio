@@ -110,6 +110,7 @@ it('a Shuffle pressed while the panel loads its tracks again keeps its sound', a
     setTrackInstrumentSampler: jest.fn(async (_id: string, sound: { name: string }) => { playing = sound.name; }),
     setSceneData: fn().mockResolvedValue(undefined),
     onEngineReady: fn().mockReturnValue(() => {}),
+    onTrackStateChange: fn().mockReturnValue(() => {}),
     onAfterAgentMutation: (cb: () => void) => { agentEdited = cb; return () => {}; },
     showToast: fn(),
   };

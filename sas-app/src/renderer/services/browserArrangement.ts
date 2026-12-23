@@ -3,12 +3,14 @@ import {
   applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, seedDoc, validateDoc,
   type ArrangementClipboard, type ArrangementDoc, type Op, type SceneCatalog,
 } from '@signalsandsorcery/arranger-contract';
+import { planAssignTakes, plannedStatus } from '../../shared/arrangement/assign-takes';
 import { freezePlayRefusal } from '../../shared/freeze/freeze-operation-state';
 import type {
   ArrangementClipboardChangedEvent, ArrangementDocChangedEvent, ArrangementEditResult,
   ArrangementEngineStateEvent, ArrangementIpcReply, ArrangementLevelsEvent, ArrangementModeChangedEvent,
   ArrangementPlaybackEventPayload, ArrangementPlayheadSample, ArrangementUndoState, ArrangementViewState,
 } from '../../shared/types/arrangement-editor.types';
+import type { AssignTakesOutcome, AssignTakesRequest } from '../../shared/types/assign-takes.types';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { toErrorMessage } from '../../shared/utils/error-message';
@@ -251,6 +253,25 @@ class BrowserArrangement {
     return this.session.write(() => this.edit(id, 'redo')).catch(error => fail(toErrorMessage(error)));
   }
 
+  /** "Takes in order", or one section's take: one undo step. */
+  async assignTakes(req: AssignTakesRequest = {}): Promise<Reply<AssignTakesOutcome>> {
+    return this.session.write((): Reply<AssignTakesOutcome> => {
+      const read = this.read();
+      if (!read.ok) return read;
+      const doc = read.data.arrangement;
+      if (!doc) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+      const plan = planAssignTakes(doc, catalogOf(read.data), req);
+      if (!plan.ok) return fail(plan.message, plan.error);
+      const { ops, label, groups, pruned, summary } = plan;
+      if (req.apply === false || !ops.length) return ok({ status: plannedStatus(plan), groups, pruned, summary, applied: 0, dropped: [] });
+      const done = this.edit(doc.id, 'edit', ops, label);
+      if (!done.ok) return done;
+      const dropped = done.data.dropped.map(({ op, reason }) => ({ op, reason }));
+      if (!done.data.ok) return fail(dropped[0]?.reason ?? 'The takes could not be changed.');
+      return ok({ status: 'applied', groups, pruned, summary, applied: ops.length - dropped.length, dropped });
+    }).catch(error => fail(toErrorMessage(error)));
+  }
+
   private position(): number { return this.player?.position() ?? this.seconds; }
   async getPosition(): Promise<Reply<ArrangementPlayheadSample>> {
     return ok({ playing: !!this.player, positionSeconds: this.position() });
@@ -347,7 +368,6 @@ class BrowserArrangement {
   setLoopRange = unavailable('Setting a loop on the arrangement ruler');
   acknowledgeNewLayer = unavailable('Reviewing new layers');
   normalizeKickLevels = unavailable('Normalizing kick levels');
-  assignTakes = unavailable('Assigning takes');
   setSceneGain = unavailable('Adjusting scene gain');
   setSceneGainsBypassed = unavailable('Bypassing scene gain');
   exportContext = unavailable('Arrangement export');

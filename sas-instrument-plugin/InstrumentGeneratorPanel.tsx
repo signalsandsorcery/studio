@@ -26,6 +26,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type {
+  TrackSoundNotice,
   PluginHost,
   PluginUIProps,
   PluginTrackHandle,
@@ -122,6 +123,8 @@ interface InstrumentTrackState {
   solo: boolean;
   volume: number;
   pan: number;
+  /** Why the track is silent when its plugin stopped (the host's words). */
+  soundNotice?: TrackSoundNotice;
   // Unified drawer state (replaces fxDrawerOpen + instrumentDrawerOpen). The ▾
   // button opens the non-FX side (History-only for instruments — no Pick tab).
   drawerOpen: boolean;
@@ -442,6 +445,7 @@ export function InstrumentGeneratorPanel({
         let solo = false;
         let volume = 0.75;
         let pan = 0;
+        let soundNotice: TrackSoundNotice | undefined;
         let hasMidi = false;
         try {
           const info = await host.getTrackInfo(handle.id);
@@ -449,6 +453,7 @@ export function InstrumentGeneratorPanel({
           solo = info.soloed;
           volume = info.volume;
           pan = info.pan;
+          soundNotice = info.soundNotice;
           hasMidi = info.hasMidi;
         } catch {
           // Non-fatal — keep defaults.
@@ -472,6 +477,7 @@ export function InstrumentGeneratorPanel({
           solo,
           volume,
           pan,
+          soundNotice,
           drawerOpen: false,
           drawerTab: 'fx',
           shuffleHistory: new Set<string>(),
@@ -571,6 +577,11 @@ export function InstrumentGeneratorPanel({
     const unsub = host.onEngineReady(() => { void loadTracks(); });
     return unsub;
   }, [host, loadTracks]);
+
+  // --- Mute, Solo, volume and pan changed elsewhere (an agent, Undo), and a plugin that stopped or came back ---
+  useEffect(() => host.onTrackStateChange((trackId, { muted, solo, volume, pan, soundNotice }) => {
+    setTracks(prev => prev.map(t => (t.handle.id === trackId ? { ...t, muted, solo, volume, pan, soundNotice } : t)));
+  }), [host]);
 
   // --- Re-adopt tracks after agent/CLI tool mutations -------------------
   // The HTTP API path (compose_scene from the chat plugin, sas CLI calls,
@@ -1869,6 +1880,7 @@ export function InstrumentGeneratorPanel({
             solo: track.solo,
             volume: track.volume,
             pan: track.pan,
+            soundNotice: track.soundNotice,
           }}
           soloedOut={anySolo && !track.solo}
           drawerOpen={track.drawerOpen}

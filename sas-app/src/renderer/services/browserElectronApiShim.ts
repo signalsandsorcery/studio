@@ -87,7 +87,8 @@ import { BrowserRecordingCalls } from './browserRecordingCalls';
 import { BrowserTrackCopies } from './browserTrackCopies';
 import { BrowserAppTools } from './browserAppTools';
 import { BrowserPanels } from './browserPanels';
-import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
+import { BrowserSongLyrics } from './browserSongLyrics';
+import { BrowserSongCalls, type ProjectDataStep, type SongCallsHost } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { BUS_FX_CALLS, type FxChainPlace, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
@@ -1459,8 +1460,22 @@ function createBrowserElectronAPI() {
       return (BUS_CALLS.has(method) ? panelBusCall : trackFxCall)(pluginId, method, args, sceneId);
     },
   });
+  const lyrics = new BrowserSongLyrics({
+    store: plugins,
+    project: () => loadBrowserProjectState(currentId()),
+    write: apply => session.write(apply),
+    changed: (...what) => changes.lyricsChanged(...what),
+  });
+  arrangement.on('arrangement:doc-changed', () => lyrics.follow());
+  window.addEventListener('sas:project-switched', () => changes.tellLyrics(lyrics.read()));
+  const tools: SongCallsHost['tools'] = {
+    list: options => [...appTools.list(options), ...lyrics.list(options)],
+    has: name => appTools.has(name) || lyrics.has(name),
+    run: (name, params) => (lyrics.has(name) ? lyrics : appTools).run(name, params),
+  };
   const songCalls = new BrowserSongCalls({
-    tools: appTools,
+    tools,
+    lyrics,
     store: plugins,
     project: () => loadBrowserProjectState(currentId()),
     transport: () => audioEngine.getState(),
@@ -2096,13 +2111,15 @@ function createBrowserElectronAPI() {
               .filter(t => t.contentType === type || (type === 'sample' && parseOwnSound(t.meta?.presetId))).map(t => t.name).join(', ');
             const loops = named('sample');
             const audio = named('audio');
-            if (loops || audio) {
+            const words = lyrics.hasWords();
+            if (loops || audio || words) {
               window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
                 detail: {
-                  pluginId: 'studio', type: 'warning', title: 'The audio of this song stays on this computer',
+                  pluginId: 'studio', type: 'warning', title: loops || audio ? 'The audio of this song stays on this computer' : 'The lyrics of this song stay in this browser',
                   message: [
                     loops && `On another computer, import the files again to hear: ${loops}.`,
                     audio && `Only this browser can play: ${audio}.`,
+                    words && 'The saved file does not hold the lyrics and the description of the song.',
                   ].filter(Boolean).join(' '),
                 },
               }));
@@ -3081,7 +3098,7 @@ function createBrowserElectronAPI() {
       },
     },
     tools: {
-      execute: unsupportedDesktopTool,
+      execute: async (name: string, params?: unknown) => tools.has(name) ? tools.run(name, params) : unsupportedDesktopTool(),
       list: async () => ({ tools: [] }),
     },
     trackControl: {

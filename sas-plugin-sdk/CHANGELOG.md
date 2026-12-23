@@ -13,6 +13,11 @@ npm package version now tracks 1:1 (they historically diverged; converged at
   the panel above the scenes, with one search field for both. Every
   `GeneratorPanelShell` panel has it already.
 
+- **`PluginTrackRuntimeState.soundNotice?`** and
+  **`PluginTrackInfo.soundNotice?`** (`TrackSoundNotice`: `title`, `message`): why
+  a track is silent when its plugin stopped. `TrackRow` shows it under the row; a
+  panel that builds `runtimeState` itself passes it on.
+
 - **`PluginTrackRuntimeState.waiting?`** and **`PluginTrackInfo.waiting?`**: the
   track is in a group of alternatives and another one plays this loop. `muted`
   is then only the musician's own Mute, so a click on it always does what it

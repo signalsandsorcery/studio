@@ -346,6 +346,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
           solo: track.runtimeState.solo,
           volume: track.runtimeState.volume,
           pan: track.runtimeState.pan,
+          ...(track.runtimeState.soundNotice ? { soundNotice: track.runtimeState.soundNotice } : {}),
         },
         soloedOut: anySolo && !track.runtimeState.solo,
         drawerOpen: track.drawerOpen,

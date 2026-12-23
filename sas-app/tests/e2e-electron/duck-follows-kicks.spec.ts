@@ -1,8 +1,9 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { readWav } from './tones';
 
 /*
  * A panel that ducks to the kicks follows them when the kick part changes, heard in the render. The Instruments
@@ -48,32 +49,6 @@ function toneWav(seconds: number): Buffer {
   b.write('data', 36); b.writeUInt32LE(frames * 2, 40);
   for (let i = 0; i < frames; i++) b.writeInt16LE(Math.round(9000 * Math.sin((2 * Math.PI * 480 * i) / RATE)), 44 + i * 2);
   return b;
-}
-
-/** The left channel of a WAV file (16 or 24-bit whole numbers, or 32-bit float). */
-function readWav(path: string): { rate: number; left: Float64Array } {
-  const b = readFileSync(path);
-  let at = 12;
-  let format = 0, channels = 0, rate = 0, bits = 0;
-  while (at + 8 <= b.length) {
-    const id = b.toString('latin1', at, at + 4);
-    const size = b.readUInt32LE(at + 4);
-    const body = at + 8;
-    if (id === 'fmt ') {
-      format = b.readUInt16LE(body); channels = b.readUInt16LE(body + 2); rate = b.readUInt32LE(body + 4); bits = b.readUInt16LE(body + 14);
-      if (format === 0xfffe) format = b.readUInt16LE(body + 24);
-    } else if (id === 'data') {
-      const step = channels * (bits / 8);
-      const left = new Float64Array(Math.floor(Math.min(size, b.length - body) / step));
-      for (let i = 0; i < left.length; i++) {
-        const o = body + i * step;
-        left[i] = format === 3 ? b.readFloatLE(o) : bits === 24 ? b.readIntLE(o, 3) / 2 ** 23 : b.readInt16LE(o) / 2 ** 15;
-      }
-      return { rate, left };
-    }
-    at = body + size + (size % 2);
-  }
-  throw Error(`${path} holds no audio`);
 }
 
 test.describe('Ducking in a disposable desktop profile', () => {

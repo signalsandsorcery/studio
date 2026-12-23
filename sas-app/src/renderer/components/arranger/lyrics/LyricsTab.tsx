@@ -5,6 +5,7 @@
  * song writer) — the same tools the agent and the plugins use, so the tab is one writer among them.
  */
 import React, { useCallback, useEffect, useReducer } from 'react';
+import { isBrowserShimActive } from '../../../services/browserModeAuth';
 import {
   hintAppended,
   INITIAL_LYRICS_TAB_STATE,
@@ -102,7 +103,7 @@ export function LyricsTab({ boundProjectId, arrangementDoc, onSelectSection, onO
     write('lyrics_set_section', { instanceId, ...patch }, saved);
 
   const view = state.view;
-  const cards = lyricsCards(state);
+  const cards = lyricsCards(state, !isBrowserShimActive(window.electronAPI));
   const writer = songWriterButton(view);
   const toRender = scenesNeedingRender(view);
 

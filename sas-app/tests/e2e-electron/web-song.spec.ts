@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { buildSasplayZip } from '../../src/renderer/services/browserSasplayExport';
 import { apiReady, openPanel, SYNTH } from '../flows/studio-page';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { panel, readWav, tone } from './tones';
 
 /*
  * A song file saved by Studio on the Web opens on Desktop as a new project. The file is made by the Web's own writer;
@@ -18,9 +20,11 @@ type Studio = { electronAPI: {
   projectBinding: { getCurrentProject(): Promise<{ project: Project | null }> };
   pluginHost: { invoke(plugin: string, method: string, args: unknown[], sceneId: string | null): Promise<unknown> };
   tools: { execute(method: string, params?: Record<string, unknown>): Promise<{ error?: string; result?: Reply }> };
+  undo: { undo(): Promise<{ ok: boolean; error?: string }>; redo(): Promise<{ ok: boolean; error?: string }> };
 } };
 
 const BASS = '@signalsandsorcery/bass-generator';
+const DRUMS = '@signalsandsorcery/drum-generator';
 const LOOPS = '@signalsandsorcery/loops';
 
 const run = async (page: Page, method: string, params: Record<string, unknown> = {}): Promise<Reply> => {
@@ -105,6 +109,62 @@ test.describe('A Web song in a disposable desktop profile', () => {
     expect(await scenesOf(page), 'the project that was open is as it was').toEqual(mine);
     expect(readFileSync(file).equals(saved), 'the file is as it was').toBe(true);
     expect(existsSync(now.path)).toBe(true);
+  });
+
+  test('ducking, Motion and a volume curve come across, and are heard', async ({ page }, info) => {
+    const file = info.outputPath('Shaped.sasplay');
+    const held = { midiClip: { notes: [{ pitch: 60, startBeat: 0, durationBeats: 16, velocity: 100 }] } };
+    const bus = { volumeDb: 0, muted: false, soloed: false };
+    writeFileSync(file, buildSasplayZip({
+      projectId: 'web-2', projectName: 'Shaped', bpm: 120, activeSceneId: 'ducked',
+      scenes: [
+        { id: 'ducked', name: 'Ducked', bars: 4, timeSignature: '4/4', panelBuses: { [SYNTH]: { ...bus, duck: { amount: 1, presetId: 'hard', source: 'kicks', length: '1/4' } } } },
+        { id: 'moving', name: 'Moving', bars: 4, timeSignature: '4/4', panelBuses: { [SYNTH]: { ...bus, motion: { amount: 1, target: 'amp', mode: 'lfo', shape: 'square', rateQn: 4 } } } },
+        { id: 'fading', name: 'Fading', bars: 4, timeSignature: '4/4' },
+      ],
+      tracks: [
+        track('Bed', { sceneId: 'ducked', ...held }),
+        track('Kick', { sceneId: 'ducked', pluginId: DRUMS, role: 'kick', midiClip: { notes: [1, 5, 9].map((startBeat) => ({ pitch: 36, startBeat, durationBeats: 0.25, velocity: 110 })) } }),
+        track('Wave', { sceneId: 'moving', ...held }),
+        track('Fade', { sceneId: 'fading', ...held, meta: { volumeLane: [{ time: 0, db: 0 }, { time: 2, db: 0 }, { time: 4, db: -40 }] } }),
+      ],
+    } as never).bytes);
+    const opened = await done(page, 'project_open', { path: file });
+    expect(opened.message ?? '').not.toMatch(/Ducking|Motion|volume curve/);
+
+    const change = async (which: 'undo' | 'redo', scenes: number) => {
+      const r = await page.evaluate((w) => (window as unknown as Studio).electronAPI.undo[w](), which);
+      expect(r, r.error).toMatchObject({ ok: true });
+      await expect.poll(async () => (await scenesOf(page)).length).toBe(scenes);
+    };
+    await change('undo', 0); // all of it is one step
+    await change('redo', 3);
+
+    const wav = info.outputPath('tone.wav');
+    writeFileSync(wav, tone(480, 0.25));
+    /** How loud the scene's tone is at each of its first 12 beats, from a render. */
+    const beats = async (name: string): Promise<number[]> => {
+      const sceneId = (await scenesOf(page)).find((s) => s.name === name)!.id;
+      const [{ id }] = await panel(page, SYNTH, sceneId, 'getPluginTracks') as Array<{ id: string }>;
+      await panel(page, SYNTH, sceneId, 'setTrackInstrumentSampler', id, { name, zones: [{ samplePath: wav, rootKey: 60, minKey: 0, maxKey: 127 }] });
+      const { audio } = (await done(page, 'sas_render_preview', { sceneId, refresh: true, nonce: Math.random() })).changes as { audio: { url: string } };
+      const { rate, left } = readWav(fileURLToPath(audio.url));
+      return Array.from({ length: 12 }, (_, beat) => {
+        const heard = left.subarray(Math.round((beat + 0.05) * 0.5 * rate), Math.round((beat + 0.15) * 0.5 * rate));
+        return Math.sqrt(heard.reduce((sum, v) => sum + v * v, 0) / heard.length);
+      });
+    };
+    const low = (levels: number[]) => levels.flatMap((v, beat) => (v < Math.max(...levels) * 0.6 ? [beat] : []));
+
+    const ducked = await beats('Ducked');
+    expect(Math.max(...ducked), 'the tone is heard').toBeGreaterThan(0.01);
+    expect(low(ducked), 'it dips at the kicks').toEqual([1, 5, 9]);
+    const moving = low(await beats('Moving'));
+    expect(moving.length, `Motion turns it down for some beats: ${moving}`).toBeGreaterThanOrEqual(4);
+    expect(moving.length).toBeLessThanOrEqual(8);
+    const fading = await beats('Fading');
+    expect(fading[3]! / fading[0]!, 'level until the curve falls').toBeCloseTo(1, 1);
+    expect(20 * Math.log10(fading[9]! / fading[0]!), 'and 40 dB down after it').toBeCloseTo(-40, 0);
   });
 
   test('a file that is no song is refused, and the open project stays open', async ({ page }, info) => {

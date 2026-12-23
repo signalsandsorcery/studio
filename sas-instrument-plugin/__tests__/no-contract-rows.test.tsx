@@ -97,6 +97,7 @@ function makeHost(): PluginHost {
     getTrackInfo: fn().mockResolvedValue({ muted: false, soloed: false, volume: 0.75, pan: 0, hasMidi: false }),
     // Listeners.
     onEngineReady: fn().mockReturnValue(() => {}),
+    onTrackStateChange: fn().mockReturnValue(() => {}),
     onAfterAgentMutation: fn().mockReturnValue(() => {}),
     // Add Track.
     createTrack: fn().mockResolvedValue(makeHandle('t2')),

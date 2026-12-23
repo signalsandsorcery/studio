@@ -107,13 +107,11 @@ describe('Web: what has nothing behind it says so', () => {
     expect(await call('getSongLyrics')).toBeNull();
     expect(await call('getAnimateState', ['s1'])).toEqual({ animations: [] });
     expect(await call('refreshAnimations', ['s1'])).toBeUndefined();
-    expect(await call('listAppTools', [{ scope: 'project' }])).toEqual([]);
   });
 
   it('refuses the rest by name, in the shape each call promises', async () => {
     const { call } = open();
-    for (const [method, words] of [['setSectionLyrics', 'Song lyrics'], ['setSongDescription', 'A song description'],
-      ['setAnimation', 'Animations'], ['removeAnimation', 'Animations']]) {
+    for (const [method, words] of [['setAnimation', 'Animations'], ['removeAnimation', 'Animations']]) {
       await expect(call(method, ['x', {}])).rejects.toMatchObject({
         name: 'PluginError', code: 'NOT_IMPLEMENTED', message: expect.stringContaining(`${words}: not available in Web Studio`),
       });
