@@ -31,6 +31,8 @@ const ENV_FLAG = 'MOCK_LLM_BACKEND';
 const ENV_FIXTURE_FILE = 'MOCK_LLM_FIXTURE_FILE';
 const ENV_FIXTURE_DIR = 'MOCK_LLM_FIXTURE_DIR';
 
+interface Answers { answers: { when: string; content: string }[] }
+
 /** True ⇔ tests asked us to bypass the network. */
 export function isMockLlmEnabled(): boolean {
   const v = process.env[ENV_FLAG];
@@ -54,9 +56,9 @@ export function fixtureKey(request: ChatCompletionRequest): string {
 function loadFixture(request: ChatCompletionRequest): ChatCompletionResponse | null {
   const single = process.env[ENV_FIXTURE_FILE];
   if (single) {
-    let fixture: ChatCompletionResponse | { answers: { when: string; content: string }[] } | null = null;
+    let fixture: ChatCompletionResponse | Answers | null = null;
     try {
-      fixture = JSON.parse(fs.readFileSync(single, 'utf-8')) as typeof fixture;
+      fixture = JSON.parse(fs.readFileSync(single, 'utf-8')) as ChatCompletionResponse | Answers;
     } catch (err) {
       console.warn(`[mock-llm] Failed to read MOCK_LLM_FIXTURE_FILE=${single}:`, err);
     }

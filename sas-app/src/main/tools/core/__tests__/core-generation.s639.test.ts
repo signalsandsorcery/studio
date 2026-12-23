@@ -45,6 +45,8 @@ const SYNTH = '@signalsandsorcery/synth-generator';
 class OwnedFake extends FakeCore {
   counter = 0;
   own(id: string, owner = SYNTH): void { const t = this.track(id)!; t.track.meta = { 'app.owner': owner }; }
+  give(id: string, slot: Json): void { this.track(id)!.track.chain = [slot]; }
+  clipOf(id: string): string { return String(this.track(id)!.track.clipId); }
   setMeter(num: number, den: number): void { this.scene(IDS.verse)!.meter = { num, den }; }
   protected override apply(command: string, params: Json): ReturnType<FakeCore['apply']> {
     if (command !== 'track.insert') return super.apply(command, params);
@@ -106,14 +108,13 @@ describe('B5 actual public definitions, core routing', () => {
     mockKinds.set(IDS.lead, { kind: 'other', name: 'Felt Piano' });
     mockKinds.set(IDS.drums, { kind: 'other', name: 'Kick 3' });
     fake.own(IDS.drums, '@signalsandsorcery/drum-generator');
-    Object.assign(fake.track(IDS.drums)!.track, { chain: [{ id: 'kit', type: 'sampler', enabled: true, zones: [] }] });
+    fake.give(IDS.drums, { id: 'kit', type: 'sampler', enabled: true, zones: [] });
     const lead = await terminal(await run('dsl_generate_midi', { track: IDS.lead, description: 'bright keys', bars: 4 }));
     expect(lead).toMatchObject({ status: 'completed', result: { success: true, changes: { notes_generated: 2, preset_loaded: false } } });
     expect(fake.clips.get(IDS.clipLead)).toHaveLength(2);
     const played = (await terminal(await run('dsl_generate_drums', { track: IDS.drums, style: 'house', bars: 4 })))!;
     expect(played).toMatchObject({ status: 'completed', result: { success: true } });
-    const { clipId } = fake.track(IDS.drums)!.track as { clipId: string };
-    expect((fake.clips.get(clipId) as { pitch: number }[]).map(({ pitch }) => pitch)).toEqual([60, 60]);
+    expect((fake.clips.get(fake.clipOf(IDS.drums)) as { pitch: number }[]).map(({ pitch }) => pitch)).toEqual([60, 60]);
     expect(mockHost.calls.map(({ method }) => method)).toEqual([]);
     expect(mockLLM.generate).not.toHaveBeenCalled();
   });

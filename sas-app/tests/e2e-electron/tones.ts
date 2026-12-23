@@ -64,7 +64,7 @@ export function tone(hertz: number, amplitude: number, seconds = 20): Buffer {
 export const PARTS = [['synth', 480, 0.1], ['bass', 120, 0.025]] as const;
 
 /** A new project with one described scene and the given parts, each a steady tone; quiet enough that +6 dB does not clip. */
-export async function compose(page: Page, fileFor: (name: string) => string, parts: ReadonlyArray<(typeof PARTS)[number]>): Promise<{ sceneId: string; ids: string[] }> {
+export async function compose(page: Page, fileFor: (name: string) => string, parts: ReadonlyArray<readonly ['synth' | 'bass', number, number]>): Promise<{ sceneId: string; ids: string[] }> {
   expect((await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject())).success).toBe(true);
   const sceneId = String((await tool(page, 'scene_create', { name: 'Mix' })).sceneId);
   await tool(page, 'scene_activate', { sceneId });
