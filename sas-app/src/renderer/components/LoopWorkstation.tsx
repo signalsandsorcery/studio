@@ -40,10 +40,7 @@ import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars'
 import { SceneMeterSelect } from './SceneMeterSelect';
 import { runTimeSignatureChange } from './loop-workstation/time-signature-change';
 import { getSceneBarsButtonState, type SceneBarOption } from './loop-workstation/scene-bars-button';
-import {
-  CONTRACT_INPUT_UNSEEN, contractInputRestore, type ContractInputSeen,
-} from './loop-workstation/contract-input-restore';
-import { contractDraftOf, keepContractDraft } from './loop-workstation/contract-draft';
+import { ContractWords } from './loop-workstation/contract-input-restore';
 import { getTransitionButtonState, hostSupportsTransitions } from './loop-workstation/transition-button';
 import { resolveEffectiveAuth } from '../services/browserModeAuth';
 import { useAccordionState, AccordionSectionId } from '../hooks/useAccordionState';
@@ -1229,23 +1226,16 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   // which would wipe out the user's in-progress typing in the contract description input.
   const activeContractView = project?.scenes.find((s: Scene) => s.id === effectiveSceneId)?.coreContract;
   const contractUnavailable = !!activeContractView && !['ready', 'absent'].includes(activeContractView.status);
-  const coreContractIdentity = activeContractView ? JSON.stringify([activeContractView.session, activeContractView.ref, activeContractView.status, activeContractView.prompt]) : null;
-  // A scene without a Core contract view (Web) has only its stored description: when that changes, for example
-  // through the page API, the input shows it. Typing stores nothing, so typing survives every refresh.
   const storedContractPrompt = project?.scenes.find((s: Scene) => s.id === effectiveSceneId)?.contractPrompt ?? '';
-  const contractInputSeenRef = useRef<ContractInputSeen>(CONTRACT_INPUT_UNSEEN);
+  const contractWordsRef = useRef<ContractWords | null>(null);
+  const contractWords = (contractWordsRef.current ??= new ContractWords());
   useEffect(() => {
-    const sceneChanged = contractInputSeenRef.current.sceneId !== (effectiveSceneId ?? null);
-    const step = contractInputRestore(
-      contractInputSeenRef.current, effectiveSceneId ?? null, coreContractIdentity, storedContractPrompt,
-    );
-    contractInputSeenRef.current = step.seen;
-    if (!step.restore) return;
-    const draft = sceneChanged ? contractDraftOf(openedProjectId, effectiveSceneId) : null;
-    // The scene has a new description (sent here, or by an agent): a draft for the old one is over.
-    if (!sceneChanged && effectiveSceneId) keepContractDraft(openedProjectId, effectiveSceneId, '');
-    setContractDescription(draft ?? (effectiveSceneId ? storedContractPrompt : ''));
-  }, [effectiveSceneId, openedProjectId, storedContractPrompt, coreContractIdentity]);
+    const text = contractWords.show({
+      projectId: openedProjectId && openedProjectId !== 'default' ? openedProjectId : null,
+      sceneId: effectiveSceneId ?? null, view: activeContractView ?? null, stored: storedContractPrompt,
+    });
+    if (text !== null) setContractDescription(text);
+  }, [contractWords, effectiveSceneId, openedProjectId, storedContractPrompt, activeContractView]);
 
   // Check if sample library is empty on mount
   useEffect(() => {
@@ -4145,13 +4135,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 value={contractDescription}
                 onChange={(e) => {
                   setContractDescription(e.target.value);
-                  keepContractDraft(openedProjectId, effectiveSceneId, e.target.value);
+                  contractWords.type(e.target.value);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     e.stopPropagation();
                     setContractDescription('');
-                    keepContractDraft(openedProjectId, effectiveSceneId, '');
+                    contractWords.type('');
                     setContractFailure(null);
                   }
                   if (e.key === 'Enter' && !e.repeat && contractDescription.trim()) {
