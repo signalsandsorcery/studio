@@ -134,6 +134,9 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'dsl_saved_sound_apply',
   'dsl_saved_sound_rename',
   'dsl_saved_sound_delete',
+  // The words and settings of a panel's row (core/core-panel-group-handlers.ts)
+  'panel_settings_get',
+  'panel_settings_set',
   // S-642 (D-499): deck A's load, the global BPM, the transport tools and the deck reads (core-perf-deck-handlers.ts);
   // D-674 retired deck B's tools (RETIRED_TOOLS) and refuses loop-b on these with DECK_B_RETIRED
   'deck_load_scene',

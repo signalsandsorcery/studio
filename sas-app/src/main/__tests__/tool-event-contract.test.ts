@@ -196,7 +196,7 @@ describe('the emitsNone opt-out (S-871 ruling)', () => {
   // S-871 (jest-zero review MED-2): the opt-out is a closed list. A new `emitsNone` is a visible edit here, for a
   // reviewer to check that the tool really announces nothing. (input_monitoring_start/stop are refused in the 6.0.0
   // preview, S-903, but stay registered with their opt-out.)
-  const EMITS_NONE_TOOLS: readonly string[] = ['input_monitoring_start', 'input_monitoring_stop', 'recording_clear_input_clip_indicator', 'arrangement_set_hear_without', 'dsl_saved_sound_save', 'dsl_saved_sound_rename', 'dsl_saved_sound_delete', 'transition_move', 'audio_engine_restart', 'plugin_scan_cancel', 'logs_clear', 'diagnostics_save_bundle'];
+  const EMITS_NONE_TOOLS: readonly string[] = ['input_monitoring_start', 'input_monitoring_stop', 'recording_clear_input_clip_indicator', 'arrangement_set_hear_without', 'dsl_saved_sound_save', 'dsl_saved_sound_rename', 'dsl_saved_sound_delete', 'transition_move', 'audio_engine_restart', 'plugin_scan_cancel', 'logs_clear', 'diagnostics_save_bundle', 'panel_settings_set'];
 
   test('only the pinned tools use emitsNone', () => {
     const users = [...toolDefs.values()].filter((d) => d.emitsNone !== undefined).map((d) => d.name).sort();

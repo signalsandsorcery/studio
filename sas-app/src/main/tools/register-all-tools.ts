@@ -38,6 +38,7 @@ import { sweepTools } from './sweep-tools';
 import { riserTools } from './riser-tools';
 import { fillTools } from './fill-tools';
 import { soundHistoryTools } from './sound-history-tools';
+import { panelGroupTools } from './panel-group-tools';
 // Universal Domain Handle — Phase 1: selector-based FX-instance tools
 // ("remove the reverb from bass", "bypass the eq on lead").
 import { fxTools } from './fx-tools';
@@ -269,6 +270,7 @@ export function registerAllTools(): void {
   // Per-track sound history: list / restore-rollback / favorite / cross-scene
   // sound import. Scene-scoped — each operates on a single active-scene track.
   registry.registerAll(applyPolicy(withCategory(soundHistoryTools, 'soundHistory'), 'scene'));
+  registry.registerAll(applyPolicy(withCategory(panelGroupTools, 'panels'), 'scene'));
   // Selector-driven FX-instance tools. Scene-scoped because they operate on
   // a single plugin in the active scene's track rack.
   registry.registerAll(applyPolicy(withCategory(fxTools, 'fx'), 'scene'));

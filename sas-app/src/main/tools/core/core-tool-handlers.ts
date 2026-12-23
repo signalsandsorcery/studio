@@ -70,6 +70,7 @@ import { CORE_FREEZE_TOOL_HANDLERS } from './core-freeze-handlers';
 import { CORE_EXPORT_TOOL_HANDLERS } from './core-export-handlers';
 import { CORE_PANEL_DUPLICATE_HANDLERS } from './core-panel-duplicate-handler';
 import { CORE_TRACK_IMPORT_TOOL_HANDLERS } from './core-track-import-handlers';
+import { CORE_PANEL_GROUP_TOOL_HANDLERS } from './core-panel-group-handlers';
 import { CORE_TRANSITION_TOOL_HANDLERS } from './core-transition-handlers';
 import { coreTransitionInspection } from '../../services/core-transitions';
 import { CORE_TEXTURE_TOOL_HANDLERS } from './core-texture-handlers';
@@ -1235,6 +1236,8 @@ export const CORE_TOOL_HANDLERS: Readonly<Record<string, CoreToolHandler>> = {
   ...CORE_PRESET_TOOL_HANDLERS,
   // S-657 (D-499): a track's sound history through the owning panel (core-sound-history-handlers.ts)
   ...CORE_SOUND_HISTORY_TOOL_HANDLERS,
+  // The words and settings of a panel's row, as the panel keeps them (core-panel-group-handlers.ts)
+  ...CORE_PANEL_GROUP_TOOL_HANDLERS,
   // S-572 (D-475): Save / Save As, a track's effects, a panel bus's effects (core-api-gap-handlers.ts)
   ...CORE_API_GAP_TOOL_HANDLERS,
   // S-573 (D-475): the contract submit, a panel's add-track, the kit picker, scene_add_track, the bus strip

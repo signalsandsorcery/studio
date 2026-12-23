@@ -45,6 +45,7 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ]],
   ['app-care', 'a restarted engine is another one and plays the same song', ['audio_engine_restart']],
   ['app-care', 'the log is emptied, and the bundle for a fault report is one zip file', ['logs_clear', 'diagnostics_save_bundle']],
+  ['panel-settings', 'the open panel shows what a tool has set, also after a reopen, and Undo takes it back', ['panel_settings_get', 'panel_settings_set']],
   ['transitions', 'a crossfade goes from one scene\'s loop to the other\'s, a fade out ends in silence, both are saved and undone', [
     'transition_add_crossfade', 'transition_add_fade', 'transition_move', 'transition_remove',
   ]],
