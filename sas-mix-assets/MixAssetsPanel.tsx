@@ -873,8 +873,13 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
       const nextMeta = { ...member.meta, offsetBeats: clamped };
       updateMember(member.handle.dbId, nextMeta);
       void withBusy(member.handle.dbId, async () => {
-        await writePlacement(member.handle, nextMeta, mc);
-        await host.setSceneData(activeSceneId, metaKeyFor(member.handle.dbId), nextMeta);
+        try {
+          await writePlacement(member.handle, nextMeta, mc);
+          await host.setSceneData(activeSceneId, metaKeyFor(member.handle.dbId), nextMeta);
+        } catch (err: unknown) {
+          updateMember(member.handle.dbId, member.meta); // it still plays where it was
+          throw err;
+        }
       });
     },
     [mc, activeSceneId, updateMember, withBusy, writePlacement, host],
@@ -883,11 +888,21 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   // ---------------------------------------------------------------------
   // Add flows
   // ---------------------------------------------------------------------
+  /** A new track that could not be finished would be silent, and listed only when the scene is opened again. */
+  const takeOut = useCallback(
+    async (handle: PluginTrackHandle, sceneId: string): Promise<void> => {
+      await host.deleteTrack(handle.id).catch(() => undefined);
+      await host.deleteSceneData(sceneId, metaKeyFor(handle.dbId)).catch(() => undefined);
+    },
+    [host],
+  );
+
   const addAsset = useCallback(
     (kind: MixAssetKind, source: 'library' | 'import'): void => {
       setAddMenuKind(null);
       if (!mc || !activeSceneId) return;
       void (async () => {
+        let made: PluginTrackHandle | null = null;
         try {
           let importedPath: string | null = null;
           if (source === 'import') {
@@ -909,6 +924,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
             name: `${trackPrefixFor(kind, 'audio')} ${kindCount + 1}`,
             role: 'fx',
           });
+          made = handle;
 
           let meta: MixAssetMeta = {
             version: 1,
@@ -944,10 +960,11 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
           host.showToast('error', 'Mix Assets', message);
+          if (made) await takeOut(made, activeSceneId);
         }
       })();
     },
-    [mc, activeSceneId, host, pickWithRotation, applySample, setActiveAndEnforce],
+    [mc, activeSceneId, host, pickWithRotation, applySample, setActiveAndEnforce, takeOut],
   );
 
   /**
@@ -960,6 +977,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
     (kind: MixAssetKind): void => {
       if (!mc || !activeSceneId) return;
       void (async () => {
+        let made: PluginTrackHandle | null = null;
         try {
           const current = membersRef.current;
           const kindCount = current.filter(
@@ -972,6 +990,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
             loadSynth: true,
             synthName: 'Surge XT',
           });
+          made = handle;
           // setTrackRole (unlike createTrack's role option) also stamps the
           // layer family — 'fx' keeps these neutral in transitions, matching
           // the audio rows.
@@ -1016,10 +1035,11 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
           host.showToast('error', 'Mix Assets', message);
+          if (made) await takeOut(made, activeSceneId);
         }
       })();
     },
-    [mc, activeSceneId, host, writePlacement, shuffleMidiPreset, setActiveAndEnforce],
+    [mc, activeSceneId, host, writePlacement, shuffleMidiPreset, setActiveAndEnforce, takeOut],
   );
 
   const handleShuffleAll = useCallback(

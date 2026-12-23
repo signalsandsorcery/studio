@@ -70,8 +70,8 @@ class Studio {
     createTrack: async ({ name }: { name: string }) => { this.may('createTrack'); const { id, dbId } = this.put(name); return { id, dbId, name }; },
     deleteTrack: async (id: string) => { this.may('deleteTrack'); this.tracks = this.tracks.filter((t) => t !== this.find(id)); },
     setTrackRole: async () => undefined,
-    setTrackDrumKit: async (id: string, kit: { samplePath: string; restore?: boolean }) => { Object.assign(this.find(id), { sound: kit.samplePath, restored: kit.restore === true }); },
-    writeMidiClip: async (id: string, clip: { notes: Note[] }) => { this.find(id).notes = clip.notes; },
+    setTrackDrumKit: async (id: string, kit: { samplePath: string; restore?: boolean }) => { this.may('drumKit'); Object.assign(this.find(id), { sound: kit.samplePath, restored: kit.restore === true }); },
+    writeMidiClip: async (id: string, clip: { notes: Note[] }) => { this.may('clip'); this.find(id).notes = clip.notes; },
     setTrackMute: async (id: string, muted: boolean) => { this.may('mute'); this.find(id).muted = muted; },
     shufflePreset: async (id: string, exclude: string[]) => {
       if (this.find(id).sound === 'My rompler') throw new Error('Preset shuffle applies to Surge XT only');
@@ -218,6 +218,24 @@ describe('adding a sound from the library', () => {
     await waitFor(() => expect(s.toasts).toEqual(['createTrack refused']));
     expect(screen.queryByTestId('mix-asset-row-Hit 1')).toBeNull();
   });
+
+  it.each(['drumKit', 'clip'])('a sound the app refuses (%s) is told and leaves no silent track behind', async (what) => {
+    const { s } = await open();
+    s.refuse.add(what);
+    fireEvent.click(screen.getByTestId('mix-assets-add-hit'));
+    fireEvent.click(screen.getByRole('button', { name: 'From library' }));
+    await waitFor(() => expect(s.toasts).toEqual([`${what} refused`]));
+    expect(s.tracks).toEqual([]);
+    expect(Object.keys(s.data.verse).filter((key) => key.includes('db-1'))).toEqual([]);
+  });
+
+  it('a note track the app refuses to write leaves none behind', async () => {
+    const { s } = await open();
+    s.refuse.add('clip');
+    fireEvent.click(screen.getByTestId('mix-assets-add-midi-shot'));
+    await waitFor(() => expect(s.toasts).toEqual(['clip refused']));
+    expect(s.tracks).toEqual([]);
+  });
 });
 
 describe('one sound of a kind at a time', () => {
@@ -330,6 +348,10 @@ describe('changing a row', () => {
     fireEvent.change(beat, { target: { value: '99' } });
     await waitFor(() => expect(s.track('Shot 1').notes).toMatchObject([{ startBeat: 15.75 }]));
     expect(beat).toHaveValue(15.75);
+    s.refuse.add('clip');
+    fireEvent.change(beat, { target: { value: '3' } });
+    await waitFor(() => expect(s.toasts).toEqual(['clip refused']));
+    expect(beat).toHaveValue(15.75); // where it still plays
   });
 
   it('▶ previews the row\'s sample until ■', async () => {
