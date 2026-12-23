@@ -11,6 +11,7 @@ const NOT_BUILT: Record<string, string> = {
   'Bus effects':
     'loadPanelBusFx removePanelBusFx movePanelBusFx setPanelBusFxEnabled showPanelBusFxEditor',
   'Bus ducking': 'getPanelBusSidechain setPanelBusSidechain',
+  'Renaming a preset': 'renamePluginPreset',
   'Bus motion': 'getPanelBusMotion setPanelBusMotion',
   'Track effects':
     'loadTrackExternalFx removeTrackExternalFx moveTrackExternalFx setTrackExternalFxEnabled showTrackExternalFxEditor copyTrackFxFrom applyManagedFxPreset rescanAvailableFx',
