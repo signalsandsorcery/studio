@@ -369,7 +369,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 
   inputSchema: {
     type: 'object',
     properties: {
-      path: { type: 'string', description: 'Path to a .sasproject package or a .sasplay song file (supports ~); a .sas / .sasproj is refused (D-672)' },
+      path: { type: 'string', description: 'Path to a .sasproject package or a .sasplay song file (supports ~); a .sas / .sasproj is refused' },
     },
     required: ['path'],
   },
