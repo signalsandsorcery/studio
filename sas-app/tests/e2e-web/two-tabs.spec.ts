@@ -1,6 +1,7 @@
 /** The same project in two tabs: the tab that is behind says so at once, and one press brings it up to date. */
 import type { Page } from '@playwright/test';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+import { projectCommand } from '../flows/project-menu';
 import { launchStudio } from './helpers/studio-harness';
 
 const SYNTH = '@signalsandsorcery/synth-generator';
@@ -44,4 +45,15 @@ test('Play says that another tab plays too, and stops neither @web', async ({ we
   for (const page of [first, second]) {
     expect(await page.evaluate(async () => (await window.electronAPI.deck.getState()).deck?.playing)).toBe(true);
   }
+});
+
+test('a song made in another tab is in the list of songs at once @web', async ({ webContext }) => {
+  const first = await webContext.newPage();
+  await launchStudio(first, { e2eTestMode: true });
+  const second = await webContext.newPage();
+  await launchStudio(second, { e2eTestMode: true });
+  await projectCommand(second, 'Switch Project...');
+  await expect(second.getByText('Made elsewhere')).toHaveCount(0);
+  await first.evaluate(() => (window.electronAPI.binding as unknown as { newProject(params: { name: string }): Promise<unknown> }).newProject({ name: 'Made elsewhere' }));
+  await expect(second.getByText('Made elsewhere').first()).toBeVisible();
 });

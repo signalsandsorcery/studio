@@ -332,6 +332,9 @@ class BrowserArrangement {
     this.emit('engine:playbackOwnerChanged', { owner: null });
   }
 
+  /** The arrangement is what plays now. */
+  plays(): boolean { return this.player !== null; }
+
   async stop(rewind = false): Promise<Reply<true>> {
     this.halt(rewind);
     return ok(true);

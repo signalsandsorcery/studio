@@ -98,3 +98,40 @@ describe('a Web call that always answers "success"', () => {
     }
   });
 });
+
+/** Events that Web offers and never sends: a page that waits for one waits for ever. Each says why nothing is missed. */
+const NEVER_SENT: Readonly<Record<string, string>> = {
+  onDirtyChanged: 'Every change is saved as it is made, so no song has unsaved changes.',
+  onAutoHealed: 'There is one copy of the tracks, so nothing is out of step and nothing is repaired.',
+  onRequest: 'No local agent asks a page.',
+  onCommand: 'The page has no native Edit menu.',
+  onLateCallback: 'The sign-in ends in the page itself, not in a second program.',
+  onProjectReset: 'A new song is told by "sas:project-switched", which the same listeners hear.',
+  onSceneActivated: 'Which scene is active changes nothing about the open song.',
+  onSceneQueueChanged: 'The page itself keeps which scene comes next.',
+  onPresetsStatusChanged: 'The page brings its presets; nothing is unpacked after the start.',
+  onInstallProgress: 'Nothing is installed in a browser.',
+  onAudioDevicesChanged: 'The browser chooses the output.',
+  onSystemDefaultDeviceChanged: 'The browser follows the system\'s output by itself.',
+  onGraphReady: 'The page\'s engine is ready when it answers; no second program starts.',
+  onPerformanceDeckStateChanged: 'No page listens to it.',
+  onTrackStateChanged: 'A panel hears of its tracks from the plug-in host. This one tells of an engine beside the page.',
+  onStateChanged: 'It tells a whole engine state, which only an engine beside the page holds.',
+  onProjectLoadingState: 'A song opens in one step.',
+  onError: 'A failed call answers with its error; no connection stays open that could fail by itself.',
+  onStatusChange: 'The page runs no local server.',
+  onProgress: 'Web refuses to start a pack download, so none makes progress.',
+  onScanComplete: 'No folder is scanned.',
+  onStructureValid: 'No folder is scanned.',
+  onStructureViolation: 'No folder is scanned.',
+  onShow: 'It brings the messages of the main process. The page shows its own.',
+  onUpdateAvailable: 'A reload brings the newest page.',
+  onMCPStatus: 'No page listens to it.',
+  onMCPTracking: 'No page listens to it.',
+};
+
+it('an event that Web never sends says why', () => {
+  const silent = ['browserElectronApiShim.ts', 'browserShimFallbacks.ts']
+    .flatMap((name) => [...fs.readFileSync(path.join(SERVICES, name), 'utf8').matchAll(/\b(on[A-Z]\w*): \([^)]*\)(?:: \w+)? => noopUnsub\b/g)].map(([, event]) => event));
+  expect([...new Set(silent)].sort()).toEqual(Object.keys(NEVER_SENT).sort());
+});
