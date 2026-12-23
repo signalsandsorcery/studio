@@ -1,8 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { SYNTH, type Studio } from '../flows/studio-page';
-import { arrangement, arrangeSong, listenToBars, type Song } from './arranged';
+import { SYNTH } from '../flows/studio-page';
+import { arrangement, arrangeSong, box, drag, edited, listenToBars, reopen, type Song } from './arranged';
 import { isolated } from './isolated-profile';
 import { panel, readWav, tone, tool } from './tones';
 
@@ -63,33 +63,39 @@ async function songWithAssets(page: Page, fileFor: (name: string) => string): Pr
   return song;
 }
 
+type Sound = { left: Float64Array; rate: number };
+type File = { kind: string; label: string; path: string };
 let files = 0;
-/** The exported song, and what the export said about it. */
-async function exported(page: Page, app: ElectronApplication, folder: string): Promise<{ left: Float64Array; rate: number; said: string }> {
+async function exportSong(page: Page, app: ElectronApplication, folder: string, outputs: string[]): Promise<File[]> {
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = (async (...args: unknown[]) => {
       const { buttons = [] } = args[args.length - 1] as { buttons?: string[] };
       return { response: buttons.indexOf('Allow'), checkboxChecked: false };
     }) as typeof dialog.showMessageBox;
   });
-  const { jobId } = await tool(page, 'arrangement_export', { outputs: ['mix'], path: folder, name: `song${++files}`, tail: '0' });
-  type Job = { status: string; error?: string; result?: { changes?: { files?: { kind: string; path: string }[] } } };
+  const { jobId } = await tool(page, 'arrangement_export', { outputs, path: folder, name: `song${++files}`, tail: '0' });
+  type Job = { status: string; error?: string; result?: { changes?: { files?: File[] } } };
   let job = { status: 'running' } as Job;
   await expect.poll(async () => {
     job = (await tool(page, 'wait_for_job', { jobId, timeoutSeconds: 5 })) as Job;
     return job.error ?? job.status;
   }, { timeout: 60_000, message: 'the song is exported' }).toBe('completed');
-  return { ...readWav(job.result!.changes!.files!.find(f => f.kind === 'mix')!.path), said: JSON.stringify(job) };
+  return job.result!.changes!.files!;
 }
+const exported = async (page: Page, app: ElectronApplication, folder: string): Promise<Sound> =>
+  readWav((await exportSong(page, app, folder, ['mix'])).find(f => f.kind === 'mix')!.path);
 /** Bar by bar, in dB: how much the two files differ, after a bar's first 10 ms: a layer comes back from a treatment with a 5 ms fade. */
-const differences = (a: { left: Float64Array; rate: number }, b: { left: Float64Array }) => Array.from({ length: BARS }, (_, bar) => {
+const differences = (a: Sound, b: Sound) => Array.from({ length: BARS }, (_, bar) => {
   let peak = 0;
   for (let i = (bar + 0.01) * a.rate; i < (bar + 1) * a.rate; i++) peak = Math.max(peak, Math.abs((a.left[i] ?? 0) - (b.left[i] ?? 0)));
   return Math.round(20 * Math.log10(Math.max(peak, 1e-6)));
 });
 /** Bar by bar, in dB: the file's peak after the first fifth of the bar, as the meters are read. */
-const peaks = ({ left, rate }: { left: Float64Array; rate: number }) => Array.from({ length: BARS }, (_, bar) =>
+const peaks = ({ left, rate }: Sound) => Array.from({ length: BARS }, (_, bar) =>
   20 * Math.log10(Math.max(1e-6, left.subarray(Math.round((bar + 0.2) * rate), (bar + 1) * rate).reduce((p, v) => Math.max(p, Math.abs(v)), 0))));
+
+/** The bars that sound different. */
+const changedBars = (a: Sound, b: Sound) => differences(a, b).flatMap((d, i) => (d > -60 ? [i + 1] : []));
 
 test.describe('Treatments in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
@@ -108,7 +114,7 @@ test.describe('Treatments in a disposable desktop profile', () => {
       const changed = differences(plain, file);
       const levels = peaks(file);
       table.push(`${type} on ${Object.values(layer)}: changed by ${changed} dB, file ${levels.map(Math.round)} dB, playing ${heard.map(b => Math.round(b.level))} dB`);
-      expect.soft(changed.flatMap((d, i) => (d > -60 ? [i + 1] : [])), `${type} changes its bars and no other`).toEqual(bars);
+      expect.soft(changedBars(plain, file), `${type} changes its bars and no other`).toEqual(bars);
       expect.soft(file.left.length, `${type} leaves the length`).toBe(plain.left.length);
       for (const { bar: at, level } of heard) expect.soft(Math.abs(level - levels[at - 1]!), `${type}: bar ${at} plays as loud as the file`).toBeLessThan(3);
       await tool(page, 'arrangement_remove_treatment', { index, ...layer, treatmentId });
@@ -118,11 +124,49 @@ test.describe('Treatments in a disposable desktop profile', () => {
     expect(differences(plain, await exported(page, electronApp, info.outputDir)), 'the song is as it was').toEqual([-120, -120, -120, -120]);
   });
 
+  test('a placed one is selected, moved and deleted by hand, stays with the project, and is in the stems and the stem package', async ({ page, electronApp }, info) => {
+    const song = await songWithAssets(page, name => info.outputPath(name));
+    page.setDefaultTimeout(15_000);
+    const plain = await exported(page, electronApp, info.outputDir);
+    await tool(page, 'arrangement_place_treatment', { index: 0, track: 'A', type: 'stutter', bar: 2 });
+    await tool(page, 'arrangement_place_treatment', { index: 1, asset: 'Hit', type: 'asset_hit', bar: 1, params: { hit_beats: 4 } });
+    expect(changedBars(plain, await exported(page, electronApp, info.outputDir))).toEqual([2, 3]);
+
+    const pane = page.getByTestId('arrangement-pane');
+    const row = pane.locator(`[data-sas-part="track"][data-track-id="${song.tracks.A}"]`);
+    await row.scrollIntoViewIfNeeded();
+    const section = await box(pane.locator('[data-sas-part="instance"]').first());
+    const lane = await box(row);
+    const bar = (n: number) => ({ x: section.x + (n - 1 + 0.15) * section.width / 2, y: lane.y + lane.height / 2 });
+    await edited(page, 'the move', () => drag(page, bar(2), bar(1)));
+    expect(changedBars(plain, await exported(page, electronApp, info.outputDir)), 'it sounds where it was put').toEqual([1, 3]);
+    await page.mouse.click(bar(1).x, bar(1).y);
+    await expect(page.getByRole('dialog', { name: 'Stutter · A' })).toBeVisible();
+    await edited(page, 'deleting it', () => page.keyboard.press('Backspace'));
+    expect(changedBars(plain, await exported(page, electronApp, info.outputDir)), 'it is gone').toEqual([3]);
+    await page.getByTestId('arrangement-undo').click();
+    await expect.poll(async () => JSON.stringify(await arrangement(page))).toContain('stutter');
+
+    const kept = await arrangement(page);
+    await reopen(page);
+    expect(await arrangement(page), 'the project kept both').toEqual(kept);
+    const out = await exportSong(page, electronApp, info.outputDir, ['mix', 'stems', 'editableStems', 'stempack']);
+    const mix = readWav(out.find(f => f.kind === 'mix')!.path);
+    expect(changedBars(plain, mix), 'and they sound as before').toEqual([1, 3]);
+    console.log(out.map(f => `${f.kind}: ${f.label}`).join('\n'));
+    const stems = out.filter(f => f.kind === 'stem').map(f => readWav(f.path));
+    const sum = { rate: mix.rate, left: mix.left.map((_, i) => stems.reduce((all, stem) => all + (stem.left[i] ?? 0), 0)) };
+    expect(changedBars(mix, sum), 'the stems together are the song').toEqual([]);
+    expect(out.map(f => f.label).join(), 'a treatment is no layer of its own').not.toContain('#');
+    expect(out.filter(f => f.kind === 'stempack-manifest')).toHaveLength(1);
+    expect(out.filter(f => f.kind === 'stempack-stem')).toHaveLength(stems.length);
+  });
+
   test('the two that are not played yet say so, and leave the song as it was', async ({ page }, info) => {
     await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
     const before = await arrangement(page);
     for (const [type, name] of NOT_YET) {
-      const reply = await page.evaluate(t => (window as unknown as Studio).electronAPI.tools.execute('arrangement_place_treatment', { index: 0, track: 'A', type: t, bar: 2 }), type);
+      const reply = await page.evaluate(t => (window as unknown as { electronAPI: { tools: { execute(name: string, params: object): Promise<{ result: unknown }> } } }).electronAPI.tools.execute('arrangement_place_treatment', { index: 0, track: 'A', type: t, bar: 2 }), type);
       expect(reply.result).toMatchObject({ success: false, message: `${name} is not available yet: this engine does not play it.` });
     }
     expect((await arrangement(page)).instances).toEqual(before.instances);
