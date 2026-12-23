@@ -32,7 +32,7 @@ import { coreScenes, findCoreTrack, type CoreDocument, type CoreScene, type Core
 import { coreTrackOwner } from '../../services/core-host-methods';
 import { coreSampleRecord, coreScratchSampleInfo, isCoreAudioTrack, startCorePreview, stopCorePreview, takeCoreProjectFitNote } from '../../services/core-sample-tracks';
 import { isScratchSampleId } from '../../services/sample-fit-scratch';
-import { audioFilesIn, importIntoCoreProject, IMPORT_FILES_MAX, isCoreProjectSampleId, projectSamplesToolCall, removeFromCoreProject } from '../../services/core-project-samples';
+import { audioFilesIn, importIntoCoreProject, IMPORT_FILES_MAX, isCoreProjectSampleId, projectSamplesToolCall, removeFromCoreProject, sampleIdFor } from '../../services/core-project-samples';
 import { findSampleBySelector, findSceneBySelector, findTrackBySelector } from '../lib/prerequisites';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
@@ -101,8 +101,8 @@ export async function librarySample(sampleId: string | undefined, sampleName: st
 
 const addSampleTrack: Handler = async (params) => {
   const action = 'add_sample_track';
-  const sampleId = str(params.sampleId);
   const sampleName = str(params.sampleName);
+  const sampleId = await sampleIdFor(str(params.sampleId), sampleName);
   if (!sampleId && !sampleName) return fail(action, 'add_sample_track requires either sampleId or sampleName', 'missing selector', 'Pass sampleId="..." (exact) or sampleName="amen" (search_samples lists them).');
   const d = docOrFail(action);
   if ('fail' in d) return d.fail;

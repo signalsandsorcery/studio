@@ -466,6 +466,18 @@ export async function projectSampleCandidates(): Promise<Array<{ id: string; fil
   return imported.map(({ id, filename, bpm }) => ({ id, filename, category: null, bpm: bpm ?? null, keyTonic: null, keyMode: null, tags: null }));
 }
 
+/** The open project's imported files whose name holds these words, the newest last. Without words: all of them. */
+export async function projectSamplesNamed(words: string): Promise<CoreProjectSample[]> {
+  const wanted = words.trim().toLowerCase();
+  if (!getCurrentCoreProject()) return [];
+  return (await readCoreProjectSamples(projectSamplesToolCall())).filter(({ filename }) => filename.toLowerCase().includes(wanted));
+}
+
+/** The id a sample tool works with: the one given, or that of the project's own file with this name. Undefined: ask the library. */
+export async function sampleIdFor(sampleId: string | undefined, sampleName: string | undefined): Promise<string | undefined> {
+  return sampleId ?? (sampleName ? (await projectSamplesNamed(sampleName)).at(-1)?.id : undefined);
+}
+
 /** Test seam: forget the index write chain. */
 export function _resetCoreProjectSamplesForTests(): void {
   indexChain = Promise.resolve();

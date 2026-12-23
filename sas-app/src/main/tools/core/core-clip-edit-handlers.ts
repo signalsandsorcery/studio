@@ -33,7 +33,7 @@ import { getCurrentCoreProject } from '../../services/core-project-state';
 import { coreMusicalContextFor } from '../../services/core-musical-context';
 import { coreClipEditState } from '../../services/core-audio-clip-edit';
 import { coreSampleRecord, coreScratchSampleInfo, isCoreAudioTrack, keepCoreScratchSample, takeCoreProjectFitNote } from '../../services/core-sample-tracks';
-import { getCoreProjectSample, isCoreProjectSampleId, projectSamplesToolCall } from '../../services/core-project-samples';
+import { getCoreProjectSample, isCoreProjectSampleId, projectSampleInfo, projectSamplesToolCall, sampleIdFor } from '../../services/core-project-samples';
 import { isScratchSampleId, keepInScratch } from '../../services/sample-fit-scratch';
 import { coreFailureResult } from '../lib/core-tool-result';
 import { findSceneBySelector } from '../lib/prerequisites';
@@ -159,8 +159,8 @@ const SCRATCH_NOTE = 'kept for add_sample_track for 30 min; on projects made wit
 
 const fitSampleToScene: Handler = async (params) => {
   const action = 'fit_sample_to_scene';
-  const sampleId = str(params.sampleId);
   const sampleName = str(params.sampleName);
+  const sampleId = await sampleIdFor(str(params.sampleId), sampleName);
   if (!sampleId && !sampleName) return fail(action, 'fit_sample_to_scene requires either sampleId or sampleName', 'missing selector', 'Pass sampleId="smp-..." (exact) or sampleName="amen" (keyword match via search_samples).');
   const d = docOrFail(action);
   if ('fail' in d) return d.fail;
@@ -223,15 +223,16 @@ async function md5Of(file: string): Promise<string> {
 
 const editSample: Handler = async (params) => {
   const action = 'edit_sample';
-  const sampleIdParam = str(params.sampleId);
   const sampleNameParam = str(params.sampleName);
+  const sampleIdParam = await sampleIdFor(str(params.sampleId), sampleNameParam);
   const operations = params.operations;
   const newName = str(params.newName);
   if (!sampleIdParam && !sampleNameParam) return fail(action, 'edit_sample requires either sampleId or sampleName', 'missing_selector', 'Pass sampleId="<uuid>" or sampleName="<keyword>". Use search_samples to find ids.');
   if (!Array.isArray(operations) || operations.length === 0) return fail(action, 'edit_sample requires a non-empty operations array', 'missing_operations', 'Pass operations=[{tool:"normalize"}, ...]. See process_audio for supported tools.');
   const { getSampleLibraryService } = await import('../../services/sample-library-service');
   const lib = getSampleLibraryService();
-  const sample = sampleIdParam ? lib.getSampleById(sampleIdParam) : (lib.getFilteredSamples({ searchQuery: sampleNameParam } as never)[0] ?? null);
+  const imported = await getCoreProjectSample(projectSamplesToolCall(), sampleIdParam ?? '');
+  const sample = imported ? { ...projectSampleInfo(imported), category: null } : sampleIdParam ? lib.getSampleById(sampleIdParam) : (lib.getFilteredSamples({ searchQuery: sampleNameParam } as never)[0] ?? null);
   if (!sample) return fail(action, `Sample not found: ${sampleIdParam ?? sampleNameParam ?? ''}`, 'sample_not_found', 'Use search_samples to find valid ids.');
   if (!sample.filePath || !fs.existsSync(sample.filePath)) return fail(action, `Sample ${sample.id} has no file on disk`, 'missing_file_path', 'The library entry is broken; pick another sample.');
   const { process_audio } = await import('../audio-bridge-tools');
