@@ -1,6 +1,6 @@
 /**
  * Alternatives, by their sound: one track is 12 dB louder than the other, so the panel's bus meter says which of them
- * plays. Without the rotation the loud one is always heard. (Pan would not do: the development build's synth has none.)
+ * plays. Without the rotation the loud one is always heard.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
@@ -44,7 +44,7 @@ test('alternatives: one plays per loop, a pin holds it, and Undo brings both bac
     const lab = window as unknown as Lab;
     const { invoke } = lab.electronAPI.pluginHost;
     const made: { id: string; sceneId: string }[] = [];
-    for (const volume of [0.8, 0.2]) {
+    for (const volume of [0.75, 0.42]) {
       const track = (await invoke(synth, 'createTrack', [{ name: volume > 0.5 ? 'Loud' : 'Soft' }])) as { id: string; sceneId: string };
       const notes = Array.from({ length: 16 }, (_, i) => ({ pitch: 64, velocity: 100, startBeat: i / 4, durationBeats: 0.25 }));
       await invoke(synth, 'writeMidiClip', [track.id, { notes }], track.sceneId);

@@ -35,7 +35,6 @@ import {
   subscribeBrowserSurgeStatus,
 } from './browserConnectionStatus';
 import {
-  anchorMixApply as persistAnchorMixApply,
   createSceneInBrowser as persistCreateScene,
   deleteProjectState as deleteBrowserProjectState,
   deleteScene as persistDeleteScene,
@@ -62,6 +61,8 @@ import { expandChordsToBeats } from '../../music-engine/services/contract-prompt
 import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
+import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
+import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze } from './browserFreeze';
@@ -78,7 +79,10 @@ import { normalizeLoopRange, type SceneLoopRange } from '../../shared/utils/scen
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
 import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
-import { unsupportedOnWeb, unsupportedOnWebResult } from './unsupportedOnWeb';
+import { unsupportedOnWeb } from './unsupportedOnWeb';
+import type { PluginMidiNote, PostProcessOptions } from '../../shared/types/plugin-sdk.types';
+import { postProcessNotes } from '../../services/midi/post-processing/post-process-notes';
+import { WEB_UNSUPPORTED_CALLS, answerUnbuiltPanelCall, missingTrackError } from './webPanelCalls';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -803,13 +807,6 @@ function succeeded(result: unknown): boolean {
 const BUS_CALLS: ReadonlySet<string> = new Set([
   'getPanelBusState', 'getPanelBusLevels', 'setPanelBusVolume', 'setPanelBusMute', 'setPanelBusSolo', 'disengagePanelBus',
 ]);
-/** The ones it does not have yet. They say so: a control that answers and does nothing is worse than none. */
-const UNSUPPORTED_BUS_CALLS: Readonly<Record<string, string>> = {
-  loadPanelBusFx: 'Bus effects', removePanelBusFx: 'Bus effects', setPanelBusFxEnabled: 'Bus effects',
-  movePanelBusFx: 'Bus effects', showPanelBusFxEditor: 'Bus effects',
-  getPanelBusSidechain: 'Bus ducking', setPanelBusSidechain: 'Bus ducking',
-  getPanelBusMotion: 'Bus motion', setPanelBusMotion: 'Bus motion',
-};
 /** Quick changes of one fader without a named step join, as on Desktop. */
 const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
@@ -993,6 +990,7 @@ function createBrowserElectronAPI() {
     | { before: UndoSnap; after: UndoSnap }
     | { removed: RemovedTrack }
     | { track: TrackStep }
+    | { tracks: TrackStep[] }
     | { alternatives: AltGroupStep }
     | { sound: SoundStep }
     | { projectData: ProjectDataStep }
@@ -1143,6 +1141,33 @@ function createBrowserElectronAPI() {
     if (before && after && sameTrackState(before, after)) return;
     pushUndo({ label, projectId: currentId(), track: { pluginId, sceneId, id, before, after } });
   };
+  /** Put several tracks back to one side of their steps: all of them, or none. */
+  const setTracks = (steps: readonly TrackStep[], side: 'before' | 'after'): boolean => {
+    const put = (step: TrackStep, to: 'before' | 'after'): boolean => plugins.setTrackState(step.pluginId, step.id, step.sceneId, step[to]);
+    const failed = steps.findIndex((step) => !put(step, side));
+    if (failed >= 0) for (const step of steps.slice(0, failed)) put(step, side === 'before' ? 'after' : 'before');
+    for (const pluginId of new Set(steps.map((step) => step.pluginId))) notifyTracks(pluginId, steps[0].sceneId);
+    audioEngine.syncTracks(plugins.listAllTracks());
+    return failed < 0;
+  };
+  const anchorMix = new BrowserAnchorMix({
+    project: () => loadBrowserProjectState(currentId()),
+    tracks: (sceneId) => plugins.listSceneTracks(sceneId),
+    busDb: (scene, pluginId) => toPanelBus(scene.panelBuses?.[pluginId]).volumeDb,
+    render: (track, scene) => renderTrackStem(track, scene, audioEngine.getState().bpm, 48000),
+    move: (sceneId, volumes) => edit('tracks', () => {
+      const steps: TrackStep[] = [];
+      for (const { id, pluginId } of plugins.listSceneTracks(sceneId)) {
+        const volume = volumes.get(id);
+        const before = volume === undefined ? null : plugins.captureTrack(pluginId, id, sceneId);
+        if (volume === undefined || !before) continue;
+        steps.push({ pluginId, sceneId, id, before, after: { ...before, track: { ...before.track, volume } } });
+      }
+      if (!setTracks(steps, 'after')) return { success: false, error: 'The project could not be saved, so no fader was moved' };
+      pushUndo({ label: 'Anchor mix', projectId: currentId(), tracks: steps });
+      return { success: true };
+    }),
+  });
   const trackSound = new BrowserTrackSound({
     store: plugins,
     write: apply => session.write(apply),
@@ -1195,6 +1220,10 @@ function createBrowserElectronAPI() {
         audioEngine.syncTracks(plugins.listAllTracks());
         // Notes changed under any frozen render: the same signal a note write sends.
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+      } else if ('tracks' in entry) {
+        if (!setTracks(entry.tracks, direction === 'undo' ? 'before' : 'after')) {
+          throw new Error('Could not ' + direction + ' ' + entry.label.toLowerCase());
+        }
       } else if ('alternatives' in entry) {
         const { pluginId, sceneId, before, after } = entry.alternatives;
         if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
@@ -1205,8 +1234,9 @@ function createBrowserElectronAPI() {
         plugins.setProjectData(pluginId, key, direction === 'undo' ? before : after);
       } else if ('sound' in entry) {
         // Only the preset: the panel's own data on the track, such as its sound history, stays as it is.
-        const { pluginId, sceneId, trackId, before, after } = entry.sound;
-        if (!plugins.setTrackPreset(trackId, sceneId, direction === 'undo' ? before : after)) throw new Error('Missing track');
+        const { pluginId, sceneId, trackId, before, after, samplePaths } = entry.sound;
+        const sample = samplePaths && { path: samplePaths[direction === 'undo' ? 'before' : 'after'] };
+        if (!plugins.setTrackPreset(trackId, sceneId, direction === 'undo' ? before : after, sample)) throw new Error('Missing track');
         notifyTracks(pluginId, sceneId);
       } else if ('removed' in entry) {
         const { pluginId, sceneId, id } = entry.removed.track;
@@ -1360,6 +1390,33 @@ function createBrowserElectronAPI() {
     }));
     window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
   }
+
+  /** The key, meter, length, tempo and chords of a scene of the open project (the active one when none is named). */
+  const sceneMusic = (activeSceneId?: string | null) => {
+    const pid = currentId();
+    const st = loadBrowserProjectState(pid);
+    const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+    const sc = st.scenes[sid];
+    const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
+    const parsedTs = tryParseTimeSignature(sc?.timeSignature);
+    const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
+    const bpm = audioEngine.getState().bpm || 120;
+    const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
+    const chords = Array.isArray(sc?.chords) ? sc.chords : [];
+    return {
+      bpm,
+      bars,
+      timeSignature,
+      key: key.tonic,
+      mode: key.mode,
+      contractPrompt: sc?.contractPrompt ?? null,
+      chords,
+      chordProgression: browserHarmony(sc).timing,
+      genre: typeof sc?.genre === 'string' ? sc.genre : '',
+      sceneId: sid,
+      sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
+    };
+  };
 
   return {
     __isBrowserShim: true,
@@ -1964,21 +2021,8 @@ function createBrowserElectronAPI() {
       beginFreezeOperation: async () => ({ success: true }),
       endFreezeOperation: async () => ({ success: true }),
       getSceneFreezeStates: (projectId?: string) => freeze.states(projectId),
-      anchorMixPlan: async () => ({ success: true, plan: null }),
-      anchorMixApply: async (
-        paramsOrProjectId: Record<string, unknown> | string,
-        sceneId?: string,
-        plan?: Record<string, unknown>,
-      ) => edit('tracks', () => {
-        // Canonical preload signature: anchorMixApply({ targetPeakDb, anchorTrackId? }).
-        if (typeof paramsOrProjectId === 'object' && paramsOrProjectId !== null) {
-          const pid = currentId();
-          const sid = loadBrowserProjectState(pid).activeSceneId || 'scene-1';
-          return persistAnchorMixApply(pid, sid, paramsOrProjectId);
-        }
-        const pid = paramsOrProjectId || currentId();
-        return persistAnchorMixApply(pid, sceneId || 'scene-1', plan ?? {});
-      }),
+      anchorMixPlan: (request: AnchorMixRequest) => anchorMix.plan(request),
+      anchorMixApply: (request: AnchorMixRequest) => anchorMix.apply(request),
       ...fallbacks.projectBindingExtensions,
       onFreezeTrackChanged: freeze.subscribe,
     },
@@ -2097,10 +2141,12 @@ function createBrowserElectronAPI() {
           const renameLabel = trackRenameLabel(method, args);
           const renaming = renameLabel && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
-          const shuffling = method === 'shufflePreset' ? trackSound.beforeShuffle(pluginId, args?.[0]) : undefined;
+          const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
+          const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
+          if (missing) return missing;
           if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
             pushUndo({ label: 'Delete track', projectId: currentId(), removed: removal });
           }
@@ -2110,7 +2156,7 @@ function createBrowserElectronAPI() {
               recordTrackStep('Add track', pluginId, added.sceneId, added.id, null);
             }
           }
-          if (handled.handled && shuffling) trackSound.recordShuffle(shuffling);
+          if (handled.handled && sounding) trackSound.recordChange(sounding);
           if (handled.handled && renameLabel && renaming) {
             recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
           }
@@ -2171,31 +2217,7 @@ function createBrowserElectronAPI() {
             getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
           });
         }
-        if (method === 'getMusicalContext') {
-          const pid = currentId();
-          const st = loadBrowserProjectState(pid);
-          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
-          const sc = st.scenes[sid];
-          const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
-          const parsedTs = tryParseTimeSignature(sc?.timeSignature);
-          const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
-          const bpm = audioEngine.getState().bpm || 120;
-          const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
-          const chords = Array.isArray(sc?.chords) ? sc.chords : [];
-          return {
-            bpm,
-            bars,
-            timeSignature,
-            key: key.tonic,
-            mode: key.mode,
-            contractPrompt: sc?.contractPrompt ?? null,
-            chords,
-            chordProgression: browserHarmony(sc).timing,
-            genre: typeof sc?.genre === 'string' ? sc.genre : '',
-            sceneId: sid,
-            sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
-          };
-        }
+        if (method === 'getMusicalContext') return sceneMusic(activeSceneId);
         if (method === 'getGenerationContext') {
           const pid = currentId();
           const st = loadBrowserProjectState(pid);
@@ -2261,7 +2283,7 @@ function createBrowserElectronAPI() {
           return browserToolPattern(args[0] as Parameters<typeof browserToolPattern>[0], scene);
         }
         if (method === 'postProcessMidi') {
-          return Array.isArray(args?.[0]) ? args[0] : [];
+          return postProcessNotes(args?.[0] as PluginMidiNote[], (args?.[1] ?? {}) as PostProcessOptions, async () => sceneMusic(activeSceneId));
         }
         if (method === 'writeMidiClip') {
           const trackId = typeof args?.[0] === 'string' ? args[0] : '';
@@ -2291,7 +2313,6 @@ function createBrowserElectronAPI() {
         if (method && pluginId && BUS_CALLS.has(method)) {
           return panelBusCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
         }
-        if (method && UNSUPPORTED_BUS_CALLS[method]) return unsupportedOnWebResult(UNSUPPORTED_BUS_CALLS[method]);
         if (method === 'getTrackLevels') return pluginId ? audioEngine.getTrackLevels(pluginId) : [];
         if (method === 'settings.getAll') return {};
         if (method === 'getPresetCategories') {
@@ -2334,17 +2355,8 @@ function createBrowserElectronAPI() {
           const scheduled = auditionWebSynthPreset(ctx, out, presetId);
           return { success: scheduled > 0, presetId: getWebSynthPresetById(presetId)?.id ?? null };
         }
-        if (
-          method === 'getSamples' ||
-          method === 'getAvailableFx' ||
-          method === 'rescanAvailableFx' ||
-          method === 'getTrackExternalFx' ||
-          method === 'getAudioInputDevices'
-        ) {
-          return [];
-        }
-        if (method && /list|getAll|roots|Tracks$/i.test(method)) return [];
-        return null;
+        if (method === 'getHostCapabilities') return { projectKind: 'core', unsupported: [...WEB_UNSUPPORTED_CALLS], revision: 1 };
+        return answerUnbuiltPanelCall(String(method));
       },
       subscribe: changes.subscribeHost,
     },

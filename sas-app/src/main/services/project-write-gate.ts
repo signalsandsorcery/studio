@@ -364,6 +364,7 @@ export const PROJECT_WRITING_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Se
   'loadSynthPlugin',
   'persistTrackPresetState',
   'refreshAnimations', // re-applies a panel's animations to its tracks
+  'refreshPanelBusSidechain', // re-derives a panel bus's Duck from the scene's kicks
   'renderVocalLine', // renders into the panel's track
   'replaceTrackAudio',
   'setCuePoints',

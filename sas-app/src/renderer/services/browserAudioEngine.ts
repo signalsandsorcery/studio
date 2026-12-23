@@ -30,6 +30,7 @@ import {
   type WebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
+import { SLIDER_UNITY, sliderToGain } from '../../shared/utils/volume-conversion';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampMidiPitch, normalizeMidiVelocityUnit } from '../../shared/utils/midi-clamp';
 import { linearToDbFloored } from '../../shared/utils/db-linear';
@@ -620,7 +621,7 @@ export class BrowserAudioEngine {
         loopBeats = clipLoopBeats(saved, midiNotes);
       }
       this.tracks.set(t.id, {
-        volume: typeof t.volume === 'number' && Number.isFinite(t.volume) ? Math.min(2, Math.max(0, t.volume)) : 0.8,
+        volume: sliderToGain(typeof t.volume === 'number' && Number.isFinite(t.volume) ? t.volume : SLIDER_UNITY),
         pan: typeof t.pan === 'number' && Number.isFinite(t.pan) ? Math.min(1, Math.max(-1, t.pan)) : 0,
         muted: false,
         solo: false,
@@ -986,7 +987,7 @@ export class BrowserAudioEngine {
 
   public setTrackVolume(trackId: string, volume: number): { success: boolean } {
     const t = this.getOrCreateTrack(trackId);
-    t.volume = Number.isFinite(volume) ? Math.min(2, Math.max(0, volume)) : t.volume;
+    if (Number.isFinite(volume)) t.volume = sliderToGain(volume);
     this.samplers.mix(this.tracks);
     return { success: true };
   }
@@ -1214,7 +1215,7 @@ export class BrowserAudioEngine {
             playSample(this.ctx, this.trackOutput(tr.id, this.voiceBus ?? this.masterGain), sampleBuf, {
               velocity: n.velocity,
               playbackRate,
-              gainScale: Math.min(1, tr.volume),
+              gainScale: tr.volume,
               pan: tr.pan,
               when: when + offsetSec,
               durationSec,
@@ -1229,7 +1230,8 @@ export class BrowserAudioEngine {
               velocity: n.velocity,
               when: when + offsetSec,
               durationSec,
-              gainScale: Math.min(1, tr.volume),
+              gainScale: tr.volume,
+              pan: tr.pan,
               trackSource: (src, extras) => this.trackSource(src, extras, true),
             });
           }
@@ -1312,14 +1314,14 @@ export class BrowserAudioEngine {
       const pid = (tr.pluginId ?? '').toLowerCase();
       const role = (tr.role ?? '').toLowerCase();
       if (!pid && !role && !tr.presetId && !tr.midiNotes?.length) continue;
-      if (tr.muted || (anySolo && !tr.solo)) continue;
+      if (tr.muted || tr.volume <= 0 || (anySolo && !tr.solo)) continue;
       const preset = getWebSynthPresetById(tr.presetId) ?? resolveDefaultWebSynthPreset(tr.pluginId, tr.role);
       out.push({
         id,
         ...(tr.role ? { role: tr.role } : {}),
         pan: tr.pan,
         preset,
-        volume: Number.isFinite(tr.volume) ? Math.max(0, Math.min(1.5, tr.volume)) : 0.8,
+        volume: Number.isFinite(tr.volume) ? tr.volume : 1,
         ...(tr.midiNotes && tr.midiNotes.length > 0 ? { midiNotes: tr.midiNotes, loopBeats: tr.loopBeats } : {}),
         ...(tr.window ? { window: tr.window } : {}),
       });

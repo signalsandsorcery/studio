@@ -3,6 +3,7 @@
 // validates schema/bounds safely (no prototype-pollution keys), and restores
 // project scenes + plugin tracks into browser storage.
 
+import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { toPanelBus, toSceneLevelDb } from './browserMixer';
 import { validateDoc, type ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import { crc32 } from '../../shared/utils/crc32';
@@ -157,7 +158,7 @@ function sanitizeTrack(raw: unknown, fallbackSceneId: string): SasplayImportedTr
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Track',
     role: typeof raw.role === 'string' ? raw.role : null,
     contentType,
-    volume: clamp(typeof raw.volume === 'number' ? raw.volume : 0.8, 0, 2, 0.8),
+    volume: clamp(typeof raw.volume === 'number' ? raw.volume : SLIDER_UNITY, 0, 1, SLIDER_UNITY),
     pan: clamp(typeof raw.pan === 'number' ? raw.pan : 0, -1, 1, 0),
     muted: raw.muted === true,
     soloed: raw.soloed === true,

@@ -2405,7 +2405,7 @@ const disengagePanelBus: CoreHostingHandler = async (call, args) => {
 };
 
 /** The scene's kick triggers for the Duck (kick-onset-service.ts `deriveKickOnsets`, on the document's tracks). */
-async function coreKickOnsets(scene: CoreScene, excludePluginId: string): Promise<{ onsetsQn: number[]; onsetVels: number[]; kickTrackCount: number }> {
+async function coreKickOnsets(scene: CoreScene, excludePluginId: string): Promise<{ onsetsQn: number[]; onsetVels: number[]; kickTrackCount: number; read: boolean }> {
   const { isKickRole, normalizePluginRole } = await import('../../music-engine/constants/instrument-classification');
   const triggers = scene.tracks.filter((t) => ownerOf(t) !== excludePluginId && isKickRole(normalizePluginRole(coreTrackRole(t))));
   const store = peekCoreDocumentStore();
@@ -2432,7 +2432,7 @@ async function coreKickOnsets(scene: CoreScene, excludePluginId: string): Promis
     else merged.push({ ...o });
   }
   const peak = merged.reduce((m, o) => Math.max(m, o.vel), 0);
-  return { onsetsQn: merged.map((o) => o.qn), onsetVels: merged.map((o) => (peak > 0 ? o.vel / peak : 1)), kickTrackCount };
+  return { onsetsQn: merged.map((o) => o.qn), onsetVels: merged.map((o) => (peak > 0 ? o.vel / peak : 1)), kickTrackCount, read: triggers.length === 0 || clips?.ok === true };
 }
 
 /** The legacy ghost grid (`deriveGhostOnsets`): one trigger every `stepQn` across the loop. */
@@ -2440,6 +2440,22 @@ function ghostOnsets(loop: number, stepQn: number): number[] {
   const out: number[] = [];
   for (let qn = 0; qn < loop - 1e-9; qn += stepQn) out.push(qn);
   return out;
+}
+
+/**
+ * What the Duck's source and length make of the scene as it is: the triggers, the dip's length and the loop, in the
+ * core's fields. Null when the kicks' notes could not be read.
+ */
+export async function coreBusDuckTimes(scene: CoreScene, pluginId: string, source: string, length: string): Promise<{ onsetsQn: number[]; onsetVels: number[]; duckLengthQn: number; loopLengthQn: number } | null> {
+  const loop = loopQn(scene);
+  const kicks = source === 'kicks' ? await coreKickOnsets(scene, pluginId) : null;
+  if (kicks && !kicks.read) return null;
+  return {
+    onsetsQn: kicks ? kicks.onsetsQn : ghostOnsets(loop, source === 'eighths' ? 0.5 : 1),
+    onsetVels: kicks ? kicks.onsetVels : [],
+    duckLengthQn: length === 'bar' ? qnPerBar(scene) : (DUCK_LENGTH_QN[length] ?? 0),
+    loopLengthQn: loop,
+  };
 }
 
 /** The stored duck length back to the strip's division ('bar' when it is the scene's bar and no fixed division). */
@@ -2475,8 +2491,7 @@ const getPanelBusSidechain: CoreHostingHandler = async (call, [sceneId]): Promis
 /**
  * The legacy `setPanelBusSidechain`: the bus engaged, the Ducker found or created with every field
  * (`panelBus.setSidechain`: the onsets derived NOW from the scene's kicks, or the ghost grid; the duck length from the
- * strip's division), one undo step. The onsets do not follow later kick edits yet (the legacy sidechain refresh is not
- * built for these projects): setting the Duck again re-derives them.
+ * strip's division), one undo step. Later kick edits are followed by core-bus-duck-refresh.ts.
  */
 const setPanelBusSidechain: CoreHostingHandler = async (call, args) => {
   const [sceneId, amount, presetId, sourceArg, lengthArg] = args;
@@ -2490,12 +2505,9 @@ const setPanelBusSidechain: CoreHostingHandler = async (call, args) => {
   let busId: string | null = null;
   await busStripWrite(call, 'setPanelBusSidechain', args, sceneId, 'Failed to set the bus sidechain', async (bus, scene) => {
     busId = bus.id;
-    const loop = loopQn(scene);
-    const kicks = source === 'kicks' ? await coreKickOnsets(scene, call.pluginId) : null;
-    const onsetsQn = kicks ? kicks.onsetsQn : ghostOnsets(loop, source === 'eighths' ? 0.5 : 1);
-    const onsetVels = kicks ? kicks.onsetVels : [];
-    const duckLengthQn = length === 'bar' ? qnPerBar(scene) : (DUCK_LENGTH_QN[length] ?? 0);
-    const r = await facade(call, 'panelBus.setSidechain', { panelBusId: bus.id, amount: clamped, presetId, onsetsQn, onsetVels, duckLengthQn, loopLengthQn: loop }, true);
+    const times = await coreBusDuckTimes(scene, call.pluginId, source, length);
+    if (!times) throw new PluginError('ENGINE_ERROR', 'Failed to set the bus sidechain: the kick notes could not be read', { busId: bus.id });
+    const r = await facade(call, 'panelBus.setSidechain', { panelBusId: bus.id, amount: clamped, presetId, ...times }, true);
     if (!r.ok || (isRecord(r.data) && r.data.success === false)) return r;
     // S-677: the knobs ride the document (same write, one undo step); a Duck set here is re-derived, never literal
     const prev = scene.meta[META_REGISTRY.scene.busDuck];

@@ -58,6 +58,11 @@ export function dbToSlider(db: number): number {
   return Math.min(1, Math.max(0, slider));
 }
 
+/** The gain a track plays at with its slider here. The bottom is off, not the -60 dB the label ends at. */
+export function sliderToGain(slider: number): number {
+  return slider > 0 ? Math.pow(10, sliderToDb(slider) / 20) : 0;
+}
+
 /**
  * S-254: the legacy engine's own fader position (what the engine's track list reports as `volume`,
  * `getSliderPos()`) → dB (the legacy AudioUtilities volumeFaderPositionToDB, volScaleFactor 20). It is

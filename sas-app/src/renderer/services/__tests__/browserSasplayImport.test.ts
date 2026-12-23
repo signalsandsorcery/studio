@@ -193,7 +193,7 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     expect(parsed.project.scenes[0].bars).toBe(64);
     expect(parsed.project.scenes[0].timeSignature).toBeUndefined();
     expect(parsed.project.tracks).toHaveLength(1);
-    expect(parsed.project.tracks[0]).toMatchObject({ id: 'trk-ok', volume: 2, pan: -1 });
+    expect(parsed.project.tracks[0]).toMatchObject({ id: 'trk-ok', volume: 1, pan: -1 });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 

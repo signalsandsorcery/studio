@@ -1585,7 +1585,12 @@ export function DrumGeneratorPanel({
         }
       }
       if (generated > 0) {
-        await regroupFillsFromScene();
+        try {
+          await regroupFillsFromScene();
+        } catch (err) {
+          // The fills exist and must be shown; say that they are not grouped.
+          host.showToast('warning', 'Fills are not grouped', err instanceof Error ? err.message : String(err));
+        }
         await loadTracks(true);
         host.showToast('success', generated === 1 ? 'Fill generated' : `${generated} fills generated`);
       }

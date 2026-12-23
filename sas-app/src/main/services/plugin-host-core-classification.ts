@@ -200,6 +200,8 @@ export const CORE_ROUTED_HOST_METHODS: readonly string[] = [
   'setPanelBusSolo',
   'disengagePanelBus',
   'setPanelBusSidechain',
+  // the Duck follows the scene's kicks (core-bus-duck-refresh.ts); called by the refresh service only
+  'refreshPanelBusSidechain',
   'setPanelBusMotion',
   // S-565 G6: the role as track meta (`app.role` + `app.layerFamily`)
   'setTrackRole',

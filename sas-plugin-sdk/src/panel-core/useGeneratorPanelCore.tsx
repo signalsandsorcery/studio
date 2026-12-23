@@ -1070,7 +1070,12 @@ export function useGeneratorPanelCore({
   const groupAlternatives = useCallback(
     async (trackIds: readonly string[]): Promise<void> => {
       if (typeof host.groupTrackAlternatives !== 'function') return;
-      await host.groupTrackAlternatives(trackIds);
+      try {
+        await host.groupTrackAlternatives(trackIds);
+      } catch (err) {
+        host.showToast('error', 'Could not group the tracks', err instanceof Error ? err.message : String(err));
+        return;
+      }
       await loadTracks();
     },
     [host, loadTracks],

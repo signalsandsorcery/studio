@@ -35,8 +35,9 @@
  * the debounce; the legacy event types do not (they would double it), and the
  * configured scenes are the document's (`coreAnimateRefreshRows`), never
  * `plugin_data`: nothing here reads the music DB on a core project (D-452).
- * The panel-bus rows are not refreshed there (the core's bus Duck takes its
- * onsets when it is set; a follow-up).
+ * The panel buses whose Duck follows the scene are listed the same way
+ * (core-bus-duck-refresh.ts); a bus's Motion needs no refresh there (the core
+ * reads the scene's bar and length itself).
  *
  * S-602 (S-599 D33 A2/A5): on a core project the refresh's pushes are derived
  * writes (off the undo stack), so after an undo or a redo they must follow at
@@ -162,7 +163,9 @@ function defaultListConfiguredBuses(): Array<{
     try {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { coreAnimateRefreshRows } = require('./core-animate') as typeof import('./core-animate');
-      return coreAnimateRefreshRows();
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const { coreBusDuckRefreshRows } = require('./core-bus-duck-refresh') as typeof import('./core-bus-duck-refresh');
+      return [...coreBusDuckRefreshRows(), ...coreAnimateRefreshRows()];
     } catch {
       return [];
     }

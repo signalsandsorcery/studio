@@ -24,7 +24,7 @@ describe('BrowserPluginStateStore', () => {
     expect(drum.handled).toBe(true);
     const created = drum.result as { id: string; name: string; volume: number };
     expect(created.name).toBe('Kick');
-    expect(created.volume).toBe(0.8);
+    expect(created.volume).toBe(0.75);
 
     // Second plugin track in same scene
     store.invoke(
@@ -287,7 +287,7 @@ describe('BrowserPluginStateStore', () => {
       [dup.id, { volume: 9, pan: -5, mute: true, solo: true }],
       'scene-1',
     ).result as { volume: number; pan: number; muted: boolean; soloed: boolean };
-    expect(mixed).toEqual(expect.objectContaining({ volume: 2, pan: -1, muted: true, soloed: true }));
+    expect(mixed).toEqual(expect.objectContaining({ volume: 1, pan: -1, muted: true, soloed: true }));
 
     // removeTrack cleans up track:<id>:midi kv entries
     expect(store.invoke(synthPlugin, 'removeTrack', [created.id], 'scene-1').result).toEqual({

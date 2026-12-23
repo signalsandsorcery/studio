@@ -1701,6 +1701,13 @@ export interface PluginHost {
    */
   refreshAnimations?(sceneId: string): Promise<void>;
 
+  /**
+   * System-facing: the panel bus's sidechain derived again from the scene's
+   * kicks as they are now. The host calls this by itself after note, track and
+   * scene changes and after Undo and Redo; panels never need it.
+   */
+  refreshPanelBusSidechain?(sceneId: string): Promise<void>;
+
   // -------------------------------------------------------------------------
   // Track external FX (third-party VST3/AU inserts on ONE track) — the track
   // analogue of the panel-bus FX chain, and since SDK 3.0.0 the ONLY
