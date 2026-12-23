@@ -96,24 +96,26 @@ function emitBrowserEvent(name: string, detail: Record<string, unknown>): void {
 }
 
 /** The open project's tracks, or the text that cannot be read as such. */
-function readStorage(): PersistedPluginState | { unread: string } {
+function readStorage(): PersistedPluginState & { unread?: string } {
   if (typeof localStorage === 'undefined') return { tracks: [], kv: {}, settings: {} };
   let raw: string | null = null;
+  let settings: PersistedPluginState['settings'] = {};
+  const unreadable = (text: string | null) => ({ tracks: [], kv: {}, settings, unread: text ?? '' });
   try {
     raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { tracks: [], kv: {}, settings: {} };
     const parsed: unknown = JSON.parse(raw);
-    if (!isPlainObject(parsed)) return { unread: raw };
+    if (!isPlainObject(parsed)) return unreadable(raw);
     const { projectId, tracks = [], kv = {} } = parsed;
-    const settings = isPlainObject(parsed.settings) ? parsed.settings as PersistedPluginState['settings'] : {};
+    if (isPlainObject(parsed.settings)) settings = parsed.settings as PersistedPluginState['settings'];
     if (projectId && projectId !== activeId()) {
       raw = localStorage.getItem(pluginSnapshotKey(activeId()));
       return { ...readSnapshot(activeId()), settings };
     }
-    if (!Array.isArray(tracks) || !isPlainObject(kv)) return { unread: raw };
+    if (!Array.isArray(tracks) || !isPlainObject(kv)) return unreadable(raw);
     return { tracks, kv, settings };
   } catch {
-    return { unread: raw ?? '' };
+    return unreadable(raw);
   }
 }
 
@@ -149,9 +151,8 @@ export class BrowserPluginStateStore {
   }
 
   private reload(): void {
-    const read = readStorage();
-    this.unread = 'unread' in read ? { projectId: activeId(), text: read.unread } : null;
-    const saved = 'unread' in read ? { tracks: [], kv: {} } as PersistedPluginState : read;
+    const saved = readStorage();
+    this.unread = saved.unread === undefined ? null : { projectId: activeId(), text: saved.unread };
     this.tracks = saved.tracks;
     this.kv = new Map(Object.entries(saved.kv));
     this.settings = saved.settings ?? {};
@@ -210,11 +211,30 @@ export class BrowserPluginStateStore {
     if (activeId() !== projectId) throw new Error('Project changed during save');
     const text = this.unreadText(projectId);
     if (text === null) this.archive(projectId);
-    else if (text) localStorage.setItem(leftUnreadKey(projectId), text);
+    else if (text && text !== localStorage.getItem(pluginSnapshotKey(projectId))) localStorage.setItem(leftUnreadKey(projectId), text);
   }
 
   openSnapshot(projectId: string): { success: boolean; error?: string } {
-    return this.show(readSnapshot(projectId));
+    let snapshot: PluginSnapshot;
+    try {
+      snapshot = readSnapshot(projectId);
+    } catch {
+      return this.openUnread(projectId);
+    }
+    return this.show(snapshot);
+  }
+
+  /** Opens a project without its tracks: the open document says that it is no project's, so they are read, and refused, where they are. */
+  private openUnread(projectId: string): { success: boolean; error?: string } {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ tracks: [], kv: {}, settings: this.settings, projectId: `not ${projectId}` }));
+    } catch (err) {
+      return { success: false, error: storageErrorWords(err) };
+    }
+    this.reload();
+    this.progressByPlugin.clear();
+    this.statusByPlugin.clear();
+    return { success: true };
   }
 
   // A synchronous compensation boundary for multi-key browser storage operations.

@@ -71,7 +71,7 @@ import { generateContractPromptViaGateway, type BrowserContractPromptParams } fr
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, leftUnreadKey, pluginSnapshotKey, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
-import { storageErrorWords } from './browserStoredRecords';
+import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
 import { renderTrackStem } from './browserFreezeRender';
@@ -260,8 +260,10 @@ function createBrowserStore() {
     set: async (key: string, value: unknown) => {
       try {
         localStorage.setItem(`${STORE_PREFIX}${key}`, JSON.stringify(value));
-      } catch {
-        // Ignore quota errors in browser preview
+      } catch (error) {
+        const words = storageErrorWords(error);
+        tellRefusedWrite(words);
+        throw new Error(words);
       }
     },
     delete: async (key: string) => {

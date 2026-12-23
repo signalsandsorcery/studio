@@ -7,6 +7,7 @@ import { PROJECT_UNREADABLE, STORAGE_FULL } from '../browserStoredRecords';
 interface Shim {
   binding: Record<'newProject' | 'saveProject' | 'saveProjectAs' | 'openProject' | 'removeProject', (arg?: unknown) => Promise<{ success: boolean; error?: string; projectId: string }>>;
   projectBinding: { createScene(name: string): Promise<{ success: boolean; error?: string }> };
+  store: { set(key: string, value: unknown): Promise<void>; get(key: string): Promise<unknown> };
   scene: { setLevel(sceneId: string, db: number): Promise<{ success: boolean; error?: string }> };
   pluginHost: { invoke(pluginId: string, method: string, args: unknown[], sceneId?: string): Promise<unknown> };
 }
@@ -113,6 +114,55 @@ describe('tracks and notes that cannot be read', () => {
     expect((await api.binding.removeProject(projectId)).success).toBe(true);
     expect(Object.values(stored())).not.toContain(damaged);
   });
+});
+
+describe('a project that is not open, whose saved tracks cannot be read', () => {
+  async function twoSongs() {
+    const { projectId, saved } = await savedSong();
+    const { api } = openPage(saved);
+    await api.pluginHost.invoke(BASS, 'settings.set', ['kept', 1]);
+    const other = await api.binding.newProject({ name: 'Other' });
+    await api.pluginHost.invoke(BASS, 'createTrack', [{ name: 'Other bass' }], 'scene-1');
+    const key = `${TRACKS}::${projectId}`;
+    const damaged = half(localStorage.getItem(key)!);
+    return { projectId, otherId: other.projectId, key, damaged, saved: { ...stored(), [key]: damaged } };
+  }
+
+  it('opens with the same notice and refusals, and its text stays, also after a reload', async () => {
+    const { projectId, otherId, key, damaged, saved } = await twoSongs();
+    let { api, unreadable } = openPage(saved);
+    expect(await api.binding.openProject(projectId)).toMatchObject({ success: true, projectId });
+    for (const time of ['opened', 'reloaded']) {
+      expect([time, unreadable(projectId)]).toEqual([time, { left: false, text: damaged }]);
+      expect(await names(api)).toEqual([]);
+      expect(await answer(api.pluginHost.invoke(BASS, 'createTrack', [{ name: 'New' }], 'scene-1'))).toBe(PROJECT_UNREADABLE);
+      expect(await answer(api.binding.saveProject())).toBe(PROJECT_UNREADABLE);
+      expect(localStorage.getItem(key)).toBe(damaged);
+      ({ api, unreadable } = openPage(stored()));
+    }
+    expect((await api.binding.openProject(otherId)).success).toBe(true);
+    expect(await names(api)).toEqual(['Other bass']);
+    expect(await api.pluginHost.invoke(BASS, 'settings.get', ['kept'])).toBe(1);
+    expect(Object.values(stored()).filter((text) => text === damaged)).toHaveLength(1);
+  });
+
+  it('opens from a project that cannot be read either, and each keeps its own text', async () => {
+    const { projectId, otherId, damaged, saved } = await twoSongs();
+    const open = half(saved[TRACKS]);
+    const { api, unreadable } = openPage({ ...saved, [TRACKS]: open });
+    expect(unreadable(otherId)).toEqual({ left: false, text: open });
+    expect((await api.binding.openProject(projectId)).success).toBe(true);
+    expect(unreadable(projectId)).toEqual({ left: false, text: damaged });
+    expect(Object.values(stored())).toContain(open);
+  });
+});
+
+it('storage full: an app setting that was not kept says so', async () => {
+  const { api } = openPage();
+  jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('', 'QuotaExceededError'); });
+  expect(await answer(api.store.set('appSettings', { a: 1 }))).toBe(STORAGE_FULL);
+  expect(toasts.map((t) => t.message)).toEqual([STORAGE_FULL]);
+  expect(await api.store.get('appSettings')).toBeNull();
 });
 
 it('storage full: each refused write says so in words, once on screen, and nothing changes', async () => {
