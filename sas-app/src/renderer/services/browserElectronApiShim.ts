@@ -1987,7 +1987,7 @@ function createBrowserElectronAPI() {
       beginFreezeOperation: async () => ({ success: true }),
       endFreezeOperation: async () => ({ success: true }),
       getSceneFreezeStates: (projectId?: string) => freeze.states(projectId),
-      anchorMixPlan: async () => ({ success: true, plan: null }),
+      anchorMixPlan: unsupportedOnWeb('Measuring the anchor track'),
       anchorMixApply: async (
         paramsOrProjectId: Record<string, unknown> | string,
         sceneId?: string,
