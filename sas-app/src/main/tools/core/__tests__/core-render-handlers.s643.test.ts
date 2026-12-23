@@ -283,22 +283,14 @@ describe('S-643: measurements', () => {
   });
 });
 
-describe('S-643 F1: the render-config IPC channel on a core project', () => {
-  it('the read forks to the core and never reaches the music database (J17: the dead setter channels are gone)', async () => {
+describe('the render settings of a scene have no page', () => {
+  it('no channel offers them; the tools read back what they set', async () => {
     const { registerSceneHandlers } = await import('../../../ipc-handlers/scene');
     registerSceneHandlers();
-    const get = ipcHandlers.get('scene:getRenderConfig');
-    expect(get).toBeTruthy();
-    // J17 (S-871): scene:setRenderConfig / scene:reRenderWithConfig had no renderer caller (the retired Deck B card);
-    // scene_set_render_config / render_ensure are the doors
-    expect(ipcHandlers.has('scene:setRenderConfig')).toBe(false);
-    expect(ipcHandlers.has('scene:reRenderWithConfig')).toBe(false);
-    const before = (await get?.({}, 'core-project', IDS.verse)) as { success: boolean; snapshot: Json };
-    expect(before).toMatchObject({ success: true, snapshot: { isDefault: true, configVersion: 0 } });
+    for (const name of ['scene:getRenderConfig', 'scene:setRenderConfig', 'scene:reRenderWithConfig']) expect(ipcHandlers.has(name)).toBe(false);
     expect((await run('scene_set_render_config', { sceneId: IDS.verse, config: LOUDER })).success).toBe(true);
     expect(metaPatches()).toHaveLength(1);
-    const after = (await get?.({}, 'core-project', IDS.verse)) as { success: boolean; snapshot: Json };
-    expect(after).toMatchObject({ success: true, snapshot: { configVersion: 1 } });
+    expect(JSON.stringify((await run('scene_get_render_config', { sceneId: IDS.verse })).changes)).toContain('"configVersion":1');
   });
 });
 

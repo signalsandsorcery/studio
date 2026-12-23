@@ -15,10 +15,9 @@ import { sceneEditOwner } from '../services/core-scene-edit-owner';
 import { coreSceneCardLevels, coreSceneCardSetLevel } from '../services/core-scene-level-ipc';
 
 /**
- * Scene config IPC handlers (scene:getBars / setBars / getRenderConfig + render-
- * config / mastering writes). Logic lives in scene-service.ts /
- * scene-render-config-service.ts so the same rules apply when an AI agent calls
- * the equivalent tools. Extracted verbatim from ipc.ts (god-file split W8);
+ * Scene config IPC handlers (scene:getBars / setBars and the rest). Logic lives in
+ * scene-service.ts so the same rules apply when an AI agent calls the equivalent tools.
+ * The render settings have no page: scene_get_render_config / scene_set_render_config. Extracted verbatim from ipc.ts (god-file split W8);
  * relative import paths bumped one level for the new ipc-handlers/ depth.
  */
 export function registerSceneHandlers(): void {
@@ -301,29 +300,4 @@ export function registerSceneHandlers(): void {
       return { success: false, error: msg };
     }
   });
-
-  // ============================================================
-  // Scene Render Config (Migration 058) — per-scene mastering chain
-  // applied destructively on top of the legacy-engine-rendered WAV. The
-  // dropdown panel on PerformanceSceneCard drives these.
-  // ============================================================
-
-  ipcMain.handle('scene:getRenderConfig', async (_, projectId: string, sceneId: string) => {
-    try {
-      // S-643 (F1): a core project's config is its scene's meta and the core's render record, never a DB row.
-      if (isCoreProjectOpen()) {
-        const { getCoreSceneRenderConfig } = await import('../services/core-render-mastering');
-        return { success: true, snapshot: await getCoreSceneRenderConfig(sceneId) };
-      }
-      const { getSceneRenderConfig } = await import('../services/scene-render-config-service');
-      const snapshot = getSceneRenderConfig(projectId, sceneId);
-      return { success: true, snapshot };
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error('[IPC] scene:getRenderConfig failed:', err);
-      return { success: false, error: msg };
-    }
-  });
-
-
 }

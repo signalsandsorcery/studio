@@ -15,6 +15,7 @@
  * before this runs (core-package-guard.ts).
  */
 
+import { diskSpaceMessage, isDiskFullText } from '../../../shared/disk-space-message';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -115,6 +116,8 @@ function renderWarningsSuffix(warnings: readonly string[] | undefined): string {
 }
 
 function writeFailure(msg: string, writable: string): string {
+  if (isDiskFullText(msg)) return diskSpaceMessage('write this file');
+  if (/\bENOENT\b/.test(msg)) return 'The folder for this file is not there any more, so nothing was written. Choose another folder and export again.';
   // Windows words a refused write in the user's language; its number is 5 (on macOS and Linux 5 is another error).
   return /permission|EACCES/i.test(msg) || (process.platform === 'win32' && /os error 5\b/.test(msg))
     ? `Failed to write output file: ${msg}. Check that the destination is writable${writable}.`

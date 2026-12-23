@@ -7,7 +7,6 @@ import { unsupportedOnWeb } from './unsupportedOnWeb';
 /** The words, and the calls behind them. */
 export const WEB_MISSING_CALLS: Readonly<Record<string, readonly string[]>> = {
   'Transition scenes': ['projectBinding.createTransitionScene', 'projectBinding.saveTargetScene'],
-  'Render settings': ['scene.getRenderConfig'],
   'Scene generation status': ['projectBinding.updateSceneGenerationStatus'],
   'Importing a desktop project': ['binding.importProject'],
   'Desktop sound presets': ['loopProject.selectPresetByCategory', 'loopProject.shuffleTracktionPreset'],
