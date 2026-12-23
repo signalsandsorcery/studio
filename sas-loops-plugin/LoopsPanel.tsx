@@ -75,7 +75,7 @@ const LOOP_LIBRARY_PACK_ID = 'sas-loop-library';
 // ============================================================================
 
 const MAX_TRACKS = 16;
-const AUDIO_EXTENSIONS = ['wav', 'mp3', 'aiff', 'flac', 'ogg'];
+const AUDIO_EXTENSIONS = ['wav', 'mp3', 'aiff', 'aif', 'flac', 'ogg'];
 
 // ============================================================================
 // Types

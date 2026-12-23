@@ -24,6 +24,36 @@ test('sample-track: a loop from disk is fitted, heard, saved, undone and preview
   await exerciseSampleTrack(page, webDialog(page));
 });
 
+/** The same 16-bit stereo sound at 44,100 Hz as an AIFF. */
+function asAiff(wav: Buffer): Buffer {
+  const sound = Buffer.from(wav.subarray(44)).swap16();
+  const head = Buffer.alloc(54);
+  head.write('FORM', 0, 'latin1'); head.writeUInt32BE(46 + sound.length, 4); head.write('AIFFCOMM', 8, 'latin1'); head.writeUInt32BE(18, 16);
+  head.writeUInt16BE(2, 20); head.writeUInt32BE(sound.length / 4, 22); head.writeUInt16BE(16, 26); Buffer.from([0x40, 0x0e, 0xac, 0x44]).copy(head, 28);
+  head.write('SSND', 38, 'latin1'); head.writeUInt32BE(8 + sound.length, 42);
+  return Buffer.concat([head, sound]);
+}
+
+test('sample-track: an AIFF from the import button lasts as long as its WAV, to the frame, and is heard @web', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openNewProject(page, 'AIFF loop');
+  const { tempo } = await project(page);
+  const wav = pulseLoop(tempo, 1, 440);
+  const loop: PickedFile = { name: `pulse_${tempo}bpm.aif`, bytes: asAiff(wav) };
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByTestId('import-sample-button').click();
+  const input = (await chooser).element();
+  expect((await input.getAttribute('accept'))!.split(','), 'the dialog offers this ending').toContain('.aif');
+  await (await chooser).setFiles([{ name: loop.name, mimeType: 'audio/aiff', buffer: loop.bytes }]);
+  await expect.poll(async () => (await sampleTracks(page)).length, { timeout: 30_000 }).toBe(1);
+  const [sample] = await page.evaluate(() => (window as unknown as Studio).electronAPI.pluginHost
+    .invoke('@signalsandsorcery/loops', 'getSamples', [])) as { durationSeconds: number }[];
+  expect(sample!.durationSeconds * 44_100).toBeCloseTo((wav.length - 44) / 4, 3);
+  await deck(page, 'play');
+  expect((await listen(page, 'master', 3000)).peakDb).toBeGreaterThan(-30);
+  await deck(page, 'stop');
+});
+
 test('sample-track: a song file names its loops; elsewhere a missing one is named, and heard once its file is imported @web', async ({ page, browser }) => {
   test.setTimeout(120_000);
   await openNewProject(page, 'Song with a loop');
