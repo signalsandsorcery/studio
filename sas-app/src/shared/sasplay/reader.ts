@@ -78,7 +78,7 @@ export type ParseSasplayResult =
   | { ok: true; project: ParsedSasplayProject }
   | { ok: false; error: string; code?: 'PLAYABLE_SONG' };
 
-// #683 (Q-W2): a playable song bundle (the player's .sasplay: manifest.json with an integer proposalVersion and no
+// A playable song bundle (the player's .sasplay: manifest.json with an integer proposalVersion and no
 // project.json) is a different kind of file, not a broken project. Name it so the user is not sent looking for a
 // missing project.json.
 export const PLAYABLE_SONG_MESSAGE =
