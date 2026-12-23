@@ -55,7 +55,7 @@ for (const [what, prefix] of [['scenes', 'sas_browser_project_state::'], ['track
     await expect(page.getByTestId('browser-toast-item').filter({ hasText: 'your change was not saved' })).toBeVisible();
     expect(await page.evaluate((at) => localStorage.getItem(at), key)).toBe(damaged);
 
-    const [file] = await Promise.all([page.waitForEvent('download'), notice.getByText('Download its data').click()]);
+    const [file] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'Download its data' }).click()]);
     expect(await readFile((await file.path())!, 'utf8')).toBe(damaged);
 
     await page.evaluate(() => (window as unknown as Host).electronAPI.binding.newProject({ name: 'Other' }));
