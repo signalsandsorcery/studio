@@ -767,11 +767,11 @@ describe('AudioToolInstallerService', () => {
           (Fresh as unknown as { cleanupLegacyInstall(): void }).cleanupLegacyInstall();
         });
       } finally {
-        app.getPath.mockImplementation(usual);
+        app.getPath.mockImplementation(usual!);
         Object.defineProperty(process, 'platform', { value: prev, configurable: true });
       }
     };
-    let log: jest.SpyInstance;
+    let log: { mockRestore(): void };
     beforeEach(() => {
       log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
     });
@@ -793,7 +793,7 @@ describe('AudioToolInstallerService', () => {
     it.each([
       ['darwin', 'Library/Application Support'],
       ['linux', '.config'],
-    ] as const)('is removed on %s from below the home folder, as before', (platform, base) => {
+    ] as Array<[NodeJS.Platform, string]>)('is removed on %s from below the home folder, as before', (platform, base) => {
       const old = legacyIn(path.join(lab, base));
       const current = path.join(path.dirname(old), 'audio-tool');
       for (const dir of [old, current]) fs.mkdirSync(dir, { recursive: true });
