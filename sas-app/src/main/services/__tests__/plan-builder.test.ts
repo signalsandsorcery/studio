@@ -140,12 +140,12 @@ describe('buildTransitionCreatePlan', () => {
 });
 
 describe('buildRenderPreviewPlan', () => {
-  it('emits audio_preview', () => {
+  it('emits a step of the tool that renders it', () => {
     const plan = buildRenderPreviewPlan(
       { intent: 'preview', sceneId: 'scene-1', refresh: true },
       ctx
     );
-    expect(plan.steps[0].type).toBe('audio_preview');
+    expect(plan.steps[0].type).toBe('sas_render_preview');
     expect(plan.steps[0].inputs.sceneId).toBe('scene-1');
     expect(plan.steps[0].inputs.refresh).toBe(true);
   });

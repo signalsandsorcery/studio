@@ -16,30 +16,35 @@ const SILENCE = -90;
 /** A bar at the tempo of the scene, 120. */
 const BAR_MS = 2000;
 
-/** The average loudness of a bar, in dB. A host's meter is emptied by whoever reads it, so a reading that finds it empty takes the one before. */
-async function barLevel(page: Page, host: Pick<MixerHost, 'master'>): Promise<number> {
+/** The loudness of a bar, in dB: its average, or for a steady tone the reading in the middle. A host's meter is emptied by whoever reads it, so a reading that finds it empty takes the one before. */
+async function barLevel(page: Page, host: Pick<MixerHost, 'master'>, steady: boolean): Promise<number> {
   let [last, sum, count] = [-Infinity, 0, 0];
+  const readings: number[] = [];
   for (const until = Date.now() + BAR_MS; Date.now() < until; await page.waitForTimeout(40)) {
     const now = await host.master();
+    readings.push(Math.max(now, last));
     sum += 10 ** (Math.max(now, last) / 10);
     count += 1;
     last = now;
   }
-  return 10 * Math.log10(sum / count);
+  return steady ? readings.sort((a, b) => a - b)[count >> 1]! : 10 * Math.log10(sum / count);
 }
 
 /**
  * How loud the master is once it has settled: the average of a whole bar, because the loudest single reading depends on
  * which moments of the sound were read. A meter falls slowly after a change, and not at the same speed on both hosts, so
  * listen until two bars in a row agree.
+ *
+ * `steady`: one tone that plays all the time. The short gap where the scene begins again falls into some bars and not
+ * into others and pulls their average down by up to half a dB; the reading in the middle of the bar does not hear it.
  */
-export async function heard(page: Page, host: Pick<MixerHost, 'master'>): Promise<number> {
+export async function heard(page: Page, host: Pick<MixerHost, 'master'>, { steady = false } = {}): Promise<number> {
   await page.waitForTimeout(1000); // the change itself is on its way
   const bars: number[] = [];
   while (bars.length < 8) {
-    const level = await barLevel(page, host);
+    const level = await barLevel(page, host, steady);
     const last = bars.at(-1) ?? Infinity;
-    if (Math.abs(level - last) < 0.5 || (level < SILENCE && last < SILENCE)) return level;
+    if (Math.abs(level - last) < (steady ? 0.1 : 0.5) || (level < SILENCE && last < SILENCE)) return level;
     bars.push(level);
   }
   throw new Error(`The level at the master does not settle; the average of each bar, in dB: ${bars.map(b => b.toFixed(1)).join(', ')}`);

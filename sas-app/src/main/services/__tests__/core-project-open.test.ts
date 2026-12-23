@@ -36,6 +36,7 @@ import {
   emitCoreSwitch,
   preflightOpenTarget,
   coreBindingState,
+  describeOpenFailure,
   isCoreTransitionInFlight,
   listCoreAwareProjects,
   newCoreProject,
@@ -412,6 +413,16 @@ describe('B2: a failure after the close rolls back', () => {
     expect(r).toMatchObject({ success: false, errorCode: 'PROJECT_CLOUD_SYNCED', restored: true });
     expect(getCurrentCoreProject()?.uuid).toBe('u-a');
     expect(h.engine.remaining()).toBe(0);
+  });
+
+  it.each([
+    ['PROJECT_INVALID', 'PROJECT_INVALID {"path":"project.json","pointer":"","why":"not JSON"}', 'This project is damaged: its file project.json is missing or cannot be read. Nothing in it was changed.'],
+    ['BLOB_MISSING', 'BLOB_MISSING', 'This project is damaged and cannot be read. Nothing in it was changed.'],
+    ['PROJECT_SCHEMA_UNSUPPORTED', 'PROJECT_SCHEMA_UNSUPPORTED {"found":9}', 'cannot read this project. If a newer version saved it, update the app and open it again.'],
+    ['SOMETHING_ELSE', 'as the engine said it', 'as the engine said it'],
+  ])('a refused open is told in words: %s', (code, said, words) => {
+    expect(describeOpenFailure(code, said)).toContain(words);
+    expect(describeOpenFailure(code, said)).not.toContain('{');
   });
 
   it('the snapshot fails after the open: the package is closed again, then the rollback runs', async () => {

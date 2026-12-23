@@ -5,7 +5,7 @@ import { expect, test } from './fixtures/electron-fixture';
 import { project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
-import { allow, compose, heard, panel, PARTS, pitchOf, play, reopen, tone, tool, type Studio } from './tones';
+import { allow, compose, heard, panel, PARTS, pitchOf, play, reopen, settled, tone, tool, type Studio } from './tones';
 
 /** Tools a musician asks for now and then, on Desktop: judged by the sound, the files or the project, never by their own answer. */
 
@@ -171,5 +171,16 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
     await expect.poll(scenes, 'both steps are one').toBe(before);
     await carryOut(2, { sceneId: 'No Such Scene', newName: 'X' });
     await expect.poll(scenes, 'a failed plan is taken back').toBe(before);
+  });
+
+  test('a plan to hear a scene, asked for in words, can be carried out: it writes the sound of the chosen scene', async ({ page }, info) => {
+    await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    const { plan } = await tool(page, 'sas_create_plan', { intent: 'play it' });
+    const done = await settled(page, 'sas_apply_plan', { plan });
+    const file = /file:\/\/([^"]+\.wav)/.exec(JSON.stringify(done))?.[1];
+    expect(file, `a file with the sound: ${JSON.stringify(done).slice(0, 400)}`).toBeTruthy();
+    expect(pitchOf(decodeURI(file!))).toBeCloseTo(480, -1);
+    const other = await page.evaluate(() => (window as unknown as Studio).electronAPI.tools.execute('sas_create_plan', { intent: 'balance the mix' }));
+    expect([other.result?.success, other.result?.message], 'words that match no plan make none').toEqual([false, expect.stringContaining('No plan was made')]);
   });
 });

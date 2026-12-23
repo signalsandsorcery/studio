@@ -16,6 +16,12 @@ type Params = Record<string, unknown>;
 const object = (v: unknown): v is Params => !!v && typeof v === 'object' && !Array.isArray(v);
 const text = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
 const fail = (action: string, message: string, error = 'validation_failed'): OperationResult => ({ success: false, action, message, error });
+/** Step names an older plan may hold that no tool has, and what does the work instead. */
+const NOT_A_STEP: Readonly<Record<string, string>> = {
+  audio_preview: 'Use a sas_render_preview step.',
+  scene_revise: 'Call revise_scene with the scene and the direction; it plans one revision per track.',
+  mix_balance: 'Use dsl_track_volume and dsl_track_pan steps.',
+};
 function create(params: Params): OperationResult {
   const action = 'sas_create_plan';
   for (const key of ['intent', 'type', 'vibe', 'sceneName', 'key', 'sceneId', 'trackId', 'direction', 'scope', 'fromSceneId', 'toSceneId', 'style']) {
@@ -24,14 +30,18 @@ function create(params: Params): OperationResult {
   for (const key of ['bars', 'bpm']) if (params[key] !== undefined && (typeof params[key] !== 'number' || !Number.isFinite(params[key]) || Number(params[key]) <= 0)) return fail(action, `${key} must be a positive number.`);
   for (const key of ['roles', 'lock']) if (params[key] !== undefined && (!Array.isArray(params[key]) || !(params[key] as unknown[]).every(text))) return fail(action, `${key} must be an array of nonblank strings.`);
   if (params.refresh !== undefined && typeof params.refresh !== 'boolean') return fail(action, 'refresh must be a boolean.');
+  let hear = params.type === 'render_preview';
   if (!params.type && typeof params.intent === 'string') {
     const route = resolveGoalToTool(params.intent);
+    if (!route) return { ...fail(action, 'No plan was made: these words match no kind of plan. Say what to make, or name the type: scene_create, track_revise, transition_create or render_preview.', 'unsupported_routing'), suggestion: 'Name the type, or call the tool that does it.' };
+    if (route.tool === 'create_transition_scene') return { ...fail(action, 'No plan was made: a transition needs the two scenes it joins. Give type transition_create with fromSceneId and toSceneId.', 'unsupported_routing'), suggestion: 'Give type transition_create with fromSceneId and toSceneId.' };
+    hear = route.tool === 'dsl_play';
     if (route?.tool === 'summarize_project') return { ...fail(action, 'Use summarize_project for a project summary; no preview plan was created.', 'unsupported_routing'), suggestion: 'Call summarize_project.' };
     if (route?.tool === 'revise_track' || route?.tool === 'revise_scene') return { ...fail(action, 'Revision intents require explicit type, target selectors and direction; no preview substitution was made.', 'unsupported_routing'), suggestion: route.tool === 'revise_scene' ? 'Call revise_scene with the scene and the direction.' : 'Supply type=track_revise with trackId and direction, or call revise_track.' };
   }
-  const result = createPlanArtifact(params);
-  if (result.success && !params.type && typeof params.intent === 'string' && !resolveGoalToTool(params.intent)) result.message = 'No specific intent route matched; created the documented render_preview fallback artifact. Execution availability must be validated.';
-  return result;
+  // A preview is of a scene or a track; without either it is of the scene that is chosen now.
+  const chosen = hear && !params.sceneId && !params.trackId ? projection()?.state.boundProject?.activeSceneId : undefined;
+  return createPlanArtifact(hear ? { ...params, type: 'render_preview', ...(chosen ? { sceneId: chosen } : {}) } : params);
 }
 function projection(): { state: PlanValidationState; observed: Params; tempo: number } | undefined {
   assertCoreOperationCurrent();
@@ -106,7 +116,7 @@ export async function validateCorePlan(raw: unknown, metadata: CorePlanningMetad
     if (id && scene && state.tracks?.find(t => t.id === id)?.sceneId !== scene) error('$.preconditions.track_ids', 'track_scene_mismatch', `Track '${selector}' is not in the requested scene.`);
   }
   const capability = (type: string, path: string): void => {
-    if (['audio_preview', 'scene_revise', 'mix_balance'].includes(type)) { error(path, 'synthetic_executor_unavailable', `Synthetic '${type}' has no core plan executor.`); return; }
+    if (Object.hasOwn(NOT_A_STEP, type)) { error(path, 'synthetic_executor_unavailable', `A plan cannot run a step called '${type}'. ${NOT_A_STEP[type]}`); return; }
     if (type === 'sas_apply_plan') { error(path, 'nested_plan_unavailable', 'A plan step cannot apply another plan.'); return; }
     const cls = classifyToolForCore(type);
     if (!metadata.has(type) || cls.core === 'unsupported') error(path, 'core_step_unavailable', `'${type}' is not registered and supported on core.`);

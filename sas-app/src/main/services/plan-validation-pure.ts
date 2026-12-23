@@ -57,6 +57,7 @@ const SYNTHETIC_STEP_TYPES = new Set<string>([
  */
 const READ_ONLY_STEP_TYPES = new Set<string>([
   'audio_preview',
+  'sas_render_preview',
   'inspect_project',
   'inspect_scene',
   'inspect_track',

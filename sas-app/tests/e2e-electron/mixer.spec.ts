@@ -31,7 +31,7 @@ test.describe('The mixer in a disposable desktop profile', () => {
     await expect.poll(() => master(page), { timeout: 15_000 }).toBeGreaterThan(-40);
     const at = async (slider: number): Promise<number> => {
       await panel(page, '@signalsandsorcery/synth-generator', sceneId, 'setTrackVolume', ids[0], slider);
-      return heard(page, { master: () => master(page) });
+      return heard(page, { master: () => master(page) }, { steady: true });
     };
     const unity = await at(0.75);
     const measured: Record<string, number> = {};

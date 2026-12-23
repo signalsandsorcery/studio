@@ -107,7 +107,7 @@ function load(ctx: AudioContext) {
   if (!promise) {
     promise = Promise.all([
       grimoireModule(),
-      ctx.audioWorklet.addModule(base + 'worklet.js?v=3'),
+      ctx.audioWorklet.addModule(base + 'worklet.js?v=4'),
     ]).then(([module]) => module).catch(error => { modules.delete(ctx); throw error; });
     modules.set(ctx, promise);
   }

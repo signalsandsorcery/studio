@@ -231,8 +231,8 @@ export function buildRenderPreviewPlan(
   const id = newPlanId('render_preview');
   const steps: PlanStep[] = [
     {
-      id: `${id}.0.audio_preview`,
-      type: 'audio_preview',
+      id: `${id}.0.sas_render_preview`,
+      type: 'sas_render_preview',
       inputs: {
         ...(input.sceneId ? { sceneId: input.sceneId } : {}),
         ...(input.trackId ? { trackId: input.trackId } : {}),
