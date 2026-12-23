@@ -22,11 +22,16 @@ async function done(page: Page, jobId: unknown): Promise<void> {
   await expect.poll(async () => { const job = await tool(page, 'wait_for_job', { jobId, timeoutSeconds: 5 }); return job.error ?? job.status; }, { timeout: 60_000 }).toBe('completed');
 }
 
+/** A new profile looks for plug-ins first; until then none can be loaded, and the tools say so. */
+const scanned = (page: Page) => expect.poll(async () => ((await tool(page, 'list_instruments', { nonce: Math.random() })).instruments as { name: string }[]).map(({ name }) => name),
+  { timeout: 60_000, message: 'the instrument these tests use is found' }).toContain('Surge XT');
+
 test.describe('Tools for a plug-in instrument in a disposable desktop profile', () => {
   test.skip(!isolatedWithPlugins, 'Dedicated isolated native runner with a plug-in scan required');
   test.setTimeout(170_000);
 
   test('a sound chosen by name is the plug-in\'s own, comes back when it is chosen again, and a shuffle takes another; heard and saved', async ({ page }) => {
+    await scanned(page);
     const { sceneId } = await compose(page, name => name, []);
     const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Lead', role: 'lead' }) as { id: string };
     await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: Array.from({ length: 16 }, (_, startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.9, velocity: 100 })) });

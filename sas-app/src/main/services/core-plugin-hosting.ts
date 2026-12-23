@@ -224,7 +224,7 @@ function loadFailed(plugin: string, f: { errorCode?: string; error?: string; det
     });
   }
   if (kind === 'scanNotReady') {
-    return new PluginError('PLUGIN_NOT_FOUND', `Failed to load plugin "${plugin}": the new engine's plugin scan is not ready (${why ?? 'no scan has finished yet'})`, { ...base, retryable: true });
+    return new PluginError('PLUGIN_NOT_FOUND', `Failed to load plugin "${plugin}": the list of installed plug-ins is not ready yet. Try again in a moment; if it stays so, rescan plug-ins in Settings.`, { ...base, retryable: true });
   }
   if (kind === 'recordInvalid') {
     return new PluginError('PLUGIN_NOT_FOUND', `Failed to load plugin "${plugin}": the plugin scan record is unreadable; rescan plugins in Settings`, { ...base, retryable: false });
