@@ -111,9 +111,9 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
     }).map(line => {
       const message = JSON.parse(line) as Message;
       if (message.method !== 'recStore.attach') return line;
-      const { operationId, sid, chunkIndex, target } = message.params as { operationId: string; sid: string; chunkIndex: number; target: { trackId: string; startFrames: number } };
+      const { operationId, sid, chunkIndex, target, group } = message.params as { group?: string; operationId: string; sid: string; chunkIndex: number; target: { trackId: string; startFrames: number } };
       attaching.set(message.id, { operationId });
-      return JSON.stringify({ ...message, method: 'audio.addClip', params: { trackId: target.trackId, filePath: sessions.get(sid)?.chunks.get(chunkIndex)?.filePath, position: target.startFrames / RATE, actor: 'app' } });
+      return JSON.stringify({ ...message, method: 'audio.addClip', params: { trackId: target.trackId, filePath: sessions.get(sid)?.chunks.get(chunkIndex)?.filePath, position: target.startFrames / RATE, actor: 'app', ...(group === undefined ? {} : { group }) } });
     });
     return onward.length ? send(`${onward.join('\n')}\n`) : true;
   } as typeof write;

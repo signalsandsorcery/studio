@@ -25,6 +25,7 @@ import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { getSharedEngine, peekSharedEngine, onSharedEngineEvent, type EngineEvent } from '../../audio-engine/engine-client';
 import type { RecStoreMethod } from '../../audio-engine/engine-mixins/audio';
 import { recordingEnded } from './recording-cut-notice';
+import { coreWriteOptions } from './core-write-context';
 
 /** A chunk of a store take this process started, as its `recording.chunkFinalized` told it. */
 export interface StoreChunk {
@@ -491,6 +492,7 @@ export async function attachStoreChunk(chunk: StoreChunk, trackId: string, start
   // every attach fail with storeRefused). `app-` keeps the app's own operations recognisable.
   const operationId = `app-${randomUUID()}`;
   const clipId = randomUUID();
+  const { group } = coreWriteOptions();
   const r = await call<Record<string, unknown>>(
     'recStore.attach',
     {
@@ -500,6 +502,8 @@ export async function attachStoreChunk(chunk: StoreChunk, trackId: string, start
       clipId,
       target: { trackId, startFrames: Math.max(0, Math.round(startFrames)) },
       ...(crossProject ? { crossProject: true } : {}),
+      // The clip belongs to the step that made its track. An engine that does not know the field ignores it.
+      ...(group !== undefined ? { group } : {}),
     },
     ATTACH_TIMEOUT_MS
   );

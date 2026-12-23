@@ -41,7 +41,7 @@ import {
 } from './core-intents';
 import { peekCoreDocumentStore, whenCoreDocumentAt } from './core-document-runtime';
 import { fadesThatFollow } from './core-fade-timing';
-import { nameCoreEdit, nameCoreStep } from './core-step-labels';
+import { nameCoreEdit, nameCoreStep, noteCoreGroupWrite } from './core-step-labels';
 import { epochMismatch, inCoreWriteLane, submitIntentBatch } from './core-intent-inflight';
 import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject } from './core-project-state';
@@ -174,6 +174,7 @@ function note(seq: number): void {
   const ctx = storage.getStore();
   if (!ctx) return;
   ctx.seqs.push(seq);
+  if (ctx.group !== undefined) noteCoreGroupWrite(ctx.group, seq);
   ctx.wrote = true;
 }
 

@@ -55,6 +55,8 @@ import {
   storeTakeTiming,
 } from '../core-recording-store';
 
+import { runInPageUndoStep } from '../core-write-context';
+
 const SID = '0123456789abcdef0123456789abcdef';
 const BASE = '/lab/home/Library/Application Support/signals-and-sorcery/recordings/audio';
 const TRACK = '0b5e0000-0000-4000-8000-00000000a001';
@@ -172,6 +174,16 @@ describe('attach and settle', () => {
     await startStoreTake('core:/p', '', {});
     chunk(SID, 2);
     expect(await stopStoreTake()).toMatchObject({ confirmedChunk: { projectId: 'core:/p', index: 2 } });
+  });
+
+  it('an attach is in the undo step of the call that asked for it, and names none outside of one', async () => {
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    chunk(SID, 2);
+    await stopStoreTake();
+    await runInPageUndoStep('plan:page-one', () => attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0));
+    await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-2.wav`)!, TRACK, 0);
+    expect(mockEngine.sent.filter((s) => s.method === 'recStore.attach').map((s) => s.params.group)).toEqual(['plan:page-one', undefined]);
   });
 
   it('attaches each chunk; once stopped and all attached, retires (nothing discarded) and deletes the audio', async () => {

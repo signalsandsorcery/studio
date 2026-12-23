@@ -89,7 +89,7 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await expect(section).toContainText('No recorded takes are waiting.');
   });
 
-  test('one Undo takes the last take out of the open panel, Redo brings it back, and an agent\'s delete is followed', async ({ page, electronApp }, info) => {
+  test('one Undo takes a recording with all its takes out of the panel and the project, Redo brings it back, and an agent\'s delete is followed', async ({ page, electronApp }, info) => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
     await threePasses(page, electronApp);
     await expect.poll(() => takes(page)).toEqual(THREE);
@@ -100,9 +100,11 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await listen.click();
     expect((await heard(page, 0.1)).level, '■ ends it').toBeLessThan(-90);
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
-    await expect.poll(() => takes(page), { message: 'one Undo' }).toEqual(THREE.slice(0, 2));
+    await expect.poll(() => takes(page), { message: 'one Undo' }).toEqual([]);
+    expect(await owned(page, sceneId), 'no empty track is left').toEqual([]);
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.redo())).ok).toBe(true);
     await expect.poll(() => takes(page), { message: 'Redo' }).toEqual(THREE);
+    expect(await owned(page, sceneId)).toEqual(THREE);
     await tool(page, 'dsl_track_delete', { trackId: THREE[0] });
     await expect.poll(() => takes(page), { message: 'deleted by an agent' }).toEqual(THREE.slice(1));
     expect(await owned(page, sceneId)).toEqual(THREE.slice(1));
@@ -167,9 +169,8 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     expect([await takes(page), await owned(page, sceneId)], 'once').toEqual([THREE.slice(0, 2), THREE.slice(0, 2)]);
     expect(await recorder(page).getByTestId('recorder-error').allTextContents()).toEqual([]);
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
-    await expect.poll(() => takes(page), { message: 'one Undo, one take' }).toEqual(THREE.slice(0, 1));
+    await expect.poll(() => takes(page), { message: 'one Undo' }).toEqual([]);
 
-    const before = await owned(page, sceneId);
     // The next recording begins at once, and ends before its first sound: nothing is left of it.
     await recorder(page).getByTestId('recorder-record-button').click();
     await expect.poll(() => calls(electronApp, 'start')).toBe(2);
@@ -177,12 +178,12 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await off();
     await expect(words.filter({ hasText: 'Nothing was recorded.' })).toHaveCount(1);
     await page.waitForTimeout(2000);
-    expect([await takes(page), await owned(page, sceneId)], 'no track is left behind').toEqual([THREE.slice(0, 1), before]);
+    expect([await takes(page), await owned(page, sceneId)], 'no track is left behind').toEqual([[], []]);
 
     await record(1);
     await recorder(page).getByTestId('recorder-stop-button').click();
     await off();
-    await expect.poll(() => takes(page)).toEqual([THREE[0], 'Take 2 · chunk 1', 'Take 3 · chunk 2']);
+    await expect.poll(() => takes(page)).toEqual(THREE.slice(0, 2));
   });
 
   test('a recording that the engine ends just as its scene or the panel is left is placed there once', async ({ page, electronApp }, info) => {

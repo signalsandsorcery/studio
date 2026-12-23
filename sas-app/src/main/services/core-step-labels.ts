@@ -18,6 +18,9 @@ import { peekCoreDocumentStore } from './core-document-runtime';
 /** The name of the step that stores a scene's description, the same words on every host. */
 export const DESCRIBE_SCENE_STEP = 'Describe scene';
 
+/** The name of the step that puts the takes of one recording on their tracks. */
+export const RECORD_TAKES_STEP = 'Record takes';
+
 /** What one edit of a strip is called: a track's or a scene's, by the id it names. */
 const STRIP_EDITS: Readonly<Record<string, { track: string; scene?: string }>> = {
   'mix.setLevel': { track: 'Change track volume', scene: 'Change scene level' },
@@ -80,6 +83,21 @@ export function nameCoreStep(seq: number, name: string): void {
   keep(seq, { name, given: true });
 }
 
+/** The newest write of each step a page or a call named by its group, for a name that is known only later. */
+const newestOf = new Map<string, number>();
+
+export function noteCoreGroupWrite(group: string, seq: number): void {
+  newestOf.delete(group);
+  newestOf.set(group, seq);
+  if (newestOf.size > 64) newestOf.delete(newestOf.keys().next().value!);
+}
+
+/** Name the step of this group, once one of its writes was acknowledged. */
+export function nameCoreGroup(group: string, name: string): void {
+  const seq = newestOf.get(group);
+  if (seq !== undefined) nameCoreStep(seq, name);
+}
+
 /** Name an ordinary edit the engine acknowledged as `seq` by what it does. */
 export function nameCoreEdit(seq: number, intents: readonly CoreIntent[]): void {
   if (names.get(keyOf(seq))?.given) return;
@@ -112,4 +130,5 @@ export function coreStepLabel(step: Pick<CoreStepReply, 'steps' | 'target'>): st
 /** Tests only. */
 export function forgetCoreStepNames(): void {
   names.clear();
+  newestOf.clear();
 }
