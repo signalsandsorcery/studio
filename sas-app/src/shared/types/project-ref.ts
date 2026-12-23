@@ -63,6 +63,20 @@ export function isLegacyProjectPath(p: string): boolean {
   return (base.endsWith('.sas') && base.length > 4) || (base.endsWith('.sasproj') && base.length > 8);
 }
 
+/** The song file Studio on the Web saves. Only the Web opens it; the desktop app has no reader for it. */
+export const WEB_SONG_EXTENSION = 'sasplay';
+
+/** What the desktop app answers when a Web song file is picked. */
+export const WEB_SONG_NOT_ON_DESKTOP =
+  'This song file was saved by Studio on the Web, and the desktop app cannot open it yet. Open it in Studio on the Web. Nothing was opened or changed.';
+
+/** True when the path names a Web song file (by name only; nothing is read). */
+export function isWebSongPath(p: string): boolean {
+  const base = lastName(p);
+  const dotted = WEB_SONG_EXTENSION.length + 1;
+  return base.length > dotted && asciiLower(base.slice(-dotted)) === `.${WEB_SONG_EXTENSION}`;
+}
+
 /** The id string for a core project at `packagePath`. */
 export function coreProjectId(packagePath: string): string {
   return `${CORE_PROJECT_ID_PREFIX}${packagePath.replace(/[/\\]+$/, '')}`;

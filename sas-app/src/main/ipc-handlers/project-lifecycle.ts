@@ -16,7 +16,7 @@ import { DomainEventBus } from '../services/domain-event-bus';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { userEventOptions, userIntentHandler } from '../services/user-intent';
 import { currentBindingRevision, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, isCoreProjectOpenOrOpening, onCoreProjectMoved, onCoreProjectStateChanged } from '../services/core-project-state';
-import { isCoreProjectId, isSasprojectPath, SASPROJECT_EXTENSION, toProjectRef } from '../../shared/types/project-ref';
+import { isCoreProjectId, isSasprojectPath, isWebSongPath, SASPROJECT_EXTENSION, toProjectRef, WEB_SONG_EXTENSION, WEB_SONG_NOT_ON_DESKTOP } from '../../shared/types/project-ref';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 
 /**
@@ -449,10 +449,10 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         return { success: false, cancelled: true, error: 'Open cancelled' };
       }
       // S-483 (doc 12 §2.2 Open dialogs): Open accepts a .sasproject package (a folder until Finder knows the package
-      // type, so directories are selectable); a .sas is listed so the refusal can say why (D-672).
+      // type, so directories are selectable); a .sas and a Web song file are listed so the refusal can say why.
       const result = await dialog.showOpenDialog(mainWindow, {
         title: 'Open Project',
-        filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION, 'sas'] }],
+        filters: [{ name: `${APP_DISPLAY_NAME} Project`, extensions: [SASPROJECT_EXTENSION, 'sas', WEB_SONG_EXTENSION] }],
         properties: ['openFile', 'openDirectory'],
       });
       if (result.canceled || result.filePaths.length === 0) {
@@ -465,6 +465,9 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
         const opened = await switchToProjectById(coreProjectId(sourcePath), switchHooks);
         if (!opened.success) return { success: false, error: opened.error, warnings: [] };
         return { success: true, kind: 'core', projectId: opened.projectId, projectName: getCurrentCoreProject()?.name, outcome: 'switched', warnings: [] };
+      }
+      if (isWebSongPath(sourcePath)) {
+        return { success: false, errorCode: 'WEB_SONG_FILE', error: WEB_SONG_NOT_ON_DESKTOP, warnings: [] };
       }
       // D-672: a .sas / .sasproj (or anything not a package) is refused before it is read; no converter ships.
       const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');

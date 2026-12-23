@@ -131,7 +131,7 @@ describe('the core is the only engine (S-880 P10b: no selector)', () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: true, filePaths: [] } as never);
     await call('project:open');
     expect(dialog.showOpenDialog).toHaveBeenCalledWith(win, {
-      title: 'Open Project', filters: [{ name: 'Signals & Sorcery Studio Project', extensions: ['sasproject', 'sas'] }], properties: ['openFile', 'openDirectory'],
+      title: 'Open Project', filters: [{ name: 'Signals & Sorcery Studio Project', extensions: ['sasproject', 'sas', 'sasplay'] }], properties: ['openFile', 'openDirectory'],
     });
   });
 
@@ -263,11 +263,23 @@ describe('core projects', () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [pkg] } as never);
     const r = await call('project:open');
     expect((dialog.showOpenDialog as jest.Mock).mock.calls[0][1]).toMatchObject({
-      filters: [{ extensions: ['sasproject', 'sas'] }],
+      filters: [{ extensions: ['sasproject', 'sas', 'sasplay'] }],
       properties: ['openFile', 'openDirectory'],
     });
     expect(switchToProjectById).toHaveBeenCalledWith(`core:${pkg}`, expect.anything());
     expect(r).toMatchObject({ success: true, kind: 'core' });
+  });
+
+  it.each(['Song.sasplay', 'Loud.SASPLAY'])('project:open: a Web song file (%s) is refused in its own words, unread and unchanged', async (name) => {
+    const { WEB_SONG_NOT_ON_DESKTOP } = await import('../../../shared/types/project-ref');
+    const file = path.join(scratch, name);
+    fs.writeFileSync(file, 'saved on the web');
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [file] } as never);
+    const r = (await call('project:open')) as { error: string };
+    expect(r).toMatchObject({ success: false, errorCode: 'WEB_SONG_FILE', error: WEB_SONG_NOT_ON_DESKTOP });
+    expect(r.error).not.toMatch(/retired|converted copy/);
+    expect(switchToProjectById).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file, 'utf8')).toBe('saved on the web');
   });
 
   it('non-core folder refuses before any legacy document read', async () => {
