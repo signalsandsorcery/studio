@@ -1551,6 +1551,7 @@ export function InstrumentGeneratorPanel({
       const picked = pickInstrument(library, chosenCategory);
       let loadedInstrumentId = track.loadedInstrumentId;
       let loadedInstrumentName = track.loadedInstrumentName;
+      let soundProblem: string | null = null;
       if (picked) {
         try {
           await loadSampler(trackId, picked.displayName, picked.zones);
@@ -1563,7 +1564,7 @@ export function InstrumentGeneratorPanel({
             `[InstrumentGeneratorPanel] track ${trackId} → category="${chosenCategory}", instrument="${picked.displayName}" (${picked.instrumentId}), zone[0]=${picked.zones[0]?.samplePath}`
           );
         } catch (err) {
-          console.warn('[InstrumentGeneratorPanel] setTrackInstrumentSampler failed:', err);
+          soundProblem = err instanceof Error ? err.message : String(err);
         }
       }
 
@@ -1589,15 +1590,16 @@ export function InstrumentGeneratorPanel({
       });
       editLoadStartedRef.current.add(trackId);
       // Generation is a fresh baseline — start sound-history over at this instrument.
-      soundHistory.clear(trackId);
-      if (picked) {
+      if (picked && !soundProblem) {
+        soundHistory.clear(trackId);
         soundHistory.record(
           trackId,
           { displayName: picked.displayName, instrumentId: picked.instrumentId, zones: picked.zones },
           picked.displayName,
         );
       }
-      host.showToast('success', `Generated · ${chosenCategory} · ${loadedInstrumentName ?? '—'}`);
+      if (soundProblem) host.showToast('warning', 'The part has no new sound', soundProblem);
+      else host.showToast('success', `Generated · ${chosenCategory} · ${loadedInstrumentName ?? '—'}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Generation failed';
       updateTrack(trackId, { isGenerating: false, error: msg, generationProgress: 0 });

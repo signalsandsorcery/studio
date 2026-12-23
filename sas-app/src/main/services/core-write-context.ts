@@ -40,6 +40,7 @@ import {
   type CoreWriteResult,
 } from './core-intents';
 import { peekCoreDocumentStore, whenCoreDocumentAt } from './core-document-runtime';
+import { fadesThatFollow } from './core-fade-timing';
 import { nameCoreEdit, nameCoreStep } from './core-step-labels';
 import { epochMismatch, inCoreWriteLane, submitIntentBatch } from './core-intent-inflight';
 import { coreOperationBindingKey } from './core-operation-guard';
@@ -259,6 +260,9 @@ export async function submitCoreIntents(
     if (intents.length !== 1) return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Expected one guarded intent.', retryable: false };
     o.beforeSingleSubmit = opts.beforeSingleSubmit;
   }
+  // A fade lasts as long as its scene: a new tempo, length or meter takes the fades with it, in the same step.
+  const project = peekCoreDocumentStore()?.getDocument()?.project;
+  const all = opts.beforeSingleSubmit || !project ? intents : [...intents, ...fadesThatFollow(project, intents)];
   // r2 (B1): every write of the document waits in its lane behind any unresolved batch (a core before track B: none).
   // Opted-in composites retain uncertain outcomes rather than creating a globally replayable outbox entry.
   // Cancellation must not let an ordinary later drain send this job's mutation into another session.
@@ -268,10 +272,10 @@ export async function submitCoreIntents(
     if (mismatch) return mismatch;
     const base = peekCoreDocumentStore()?.basePoint();
     if (!base) return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Composition requires a retry epoch.', retryable: false };
-    const built = buildIntentBatchRequest(intents, o, { batchId: randomUUID(), firstBaseSeq: o.baseSeq ?? base.seq, firstBaseEpoch: o.baseEpoch ?? base.openEpoch });
+    const built = buildIntentBatchRequest(all, o, { batchId: randomUUID(), firstBaseSeq: o.baseSeq ?? base.seq, firstBaseEpoch: o.baseEpoch ?? base.openEpoch });
     return built.ok ? client.sendBatchRequest(built.request) : built;
   });
-  const r = intents.length === 1 ? await inCoreWriteLane(async () => epochMismatch<CoreSubmitReply>(o.baseEpoch) ?? (await client.submit(intents[0] as CoreIntent, o))) : hasCoreMutationObserver() ? await sendOnce() : await submitIntentBatch(intents, o);
+  const r = all.length === 1 ? await inCoreWriteLane(async () => epochMismatch<CoreSubmitReply>(o.baseEpoch) ?? (await client.submit(all[0] as CoreIntent, o))) : hasCoreMutationObserver() ? await sendOnce() : await submitIntentBatch(all, o);
   assertCoreMutationContinuation();
   if (!r.ok) {
     // Only the document this write was meant for is re-read: after a reopen the store is another owner's.
