@@ -32,7 +32,7 @@ import type {
   MidiClipData,
   PluginMidiNote,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, PanelMasterStrip, usePanelBus, usePromptDrafts, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
 import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 import { parseLLMInstrumentResponse } from './src/parse-llm-response';
@@ -203,26 +203,32 @@ export function InstrumentGeneratorPanel({
   // An instrument "sound" is its { displayName, zones }. Re-applying loads it
   // into the multi-zone sampler (not persisted to scene-data — mirrors the
   // existing shuffle, which relies on the engine's saved sampler state).
+  const soundEdits = useSoundEdits();
+  const loadSampler = useCallback(
+    (trackId: string, name: string, zones: ResolvedInstrument['zones']): Promise<void> =>
+      soundEdits.run(engineToDbIdRef.current.get(trackId) ?? trackId, () => host.setTrackInstrumentSampler(trackId, { name, zones })),
+    [host, soundEdits],
+  );
   const applyInstrumentSound = useCallback(
     async (trackId: string, descriptor: unknown): Promise<void> => {
       const d = descriptor as { displayName: string; instrumentId: string | null; zones: ResolvedInstrument['zones'] };
-      await host.setTrackInstrumentSampler(trackId, { name: d.displayName, zones: d.zones });
+      await loadSampler(trackId, d.displayName, d.zones);
       setTracks((prev) => prev.map((t) => (
         t.handle.id === trackId
           ? { ...t, loadedInstrumentId: d.instrumentId, loadedInstrumentName: d.displayName }
           : t
       )));
     },
-    [host],
+    [loadSampler],
   );
   // Persist the per-track history to project scene-data so it survives reopen.
   const persistSoundHistory = useCallback(
     (trackId: string, state: TrackSoundHistory): void => {
       if (!activeSceneId) return;
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      host.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state).catch(() => {});
+      soundEdits.run(dbId, () => host.setSceneData(activeSceneId, `track:${dbId}:soundHistory`, state)).catch(() => {});
     },
-    [host, activeSceneId],
+    [host, activeSceneId, soundEdits],
   );
   const soundHistory = useSoundHistory(applyInstrumentSound, { onChange: persistSoundHistory });
   // Cross-panel: dim non-soloed rows when ANY track (any panel) is soloed.
@@ -387,11 +393,13 @@ export function InstrumentGeneratorPanel({
     // Loads with or without a library: the tracks exist and play either way, so the rows must show. It waits only
     // for the first pack check, so a mount loads once; a pack arriving later reloads and re-arms the samplers below.
     if (packStatus === 'checking') return;
+    // Another scene starts with its own histories. A reload of this scene keeps them: a Shuffle pressed while it runs
+    // would else save a history that holds only the new sound.
+    if (tracksLoadedForSceneRef.current !== sceneAtStart) soundHistory.reset();
     tracksLoadedForSceneRef.current = sceneAtStart;
-    // Reset sound-history on a full reload so history resets per scene/reopen.
-    soundHistory.reset();
     const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
     const promptShown = promptDrafts.beginLoad();
+    const soundChanged = soundEdits.beginLoad();
     try {
       // adoptSceneTracks() rehydrates the host's ownership set (ownedTrackIds)
       // from tracks.plugin_id. Without it, generate/delete (which assertOwned)
@@ -499,7 +507,7 @@ export function InstrumentGeneratorPanel({
                 drawerTab: carry.drawerTab,
                 // Which sounds were tried, and which one plays: a reload must not make Shuffle repeat it.
                 shuffleHistory: carry.shuffleHistory,
-                loadedInstrumentId: ts.loadedInstrumentId ?? carry.loadedInstrumentId,
+                loadedInstrumentId: soundChanged(ts.handle.dbId) ? carry.loadedInstrumentId : ts.loadedInstrumentId ?? carry.loadedInstrumentId,
               }
             : ts;
         });
@@ -508,7 +516,7 @@ export function InstrumentGeneratorPanel({
       // on-load sound to seed otherwise — history starts at the first generate).
       for (const ts of trackStates) {
         const persisted = sceneData[`track:${ts.handle.dbId}:soundHistory`];
-        if (persisted && typeof persisted === 'object') {
+        if (persisted && typeof persisted === 'object' && !soundChanged(ts.handle.dbId)) {
           soundHistory.restore(ts.handle.id, persisted as TrackSoundHistory);
           // Re-arm the multi-zone sampler with the history's CURRENT sound on
           // scene load. The engine restores sampler state from the saved
@@ -550,7 +558,7 @@ export function InstrumentGeneratorPanel({
     } catch (err) {
       console.error('[InstrumentGeneratorPanel] Failed to load tracks:', err);
     }
-  }, [host, activeSceneId, packStatus, userPackCount, soundHistory, panelBus.notifyTracksChanged, promptDrafts]);
+  }, [host, activeSceneId, packStatus, userPackCount, soundHistory, panelBus.notifyTracksChanged, promptDrafts, soundEdits]);
 
   useEffect(() => {
     void loadTracks();
@@ -1398,10 +1406,7 @@ export function InstrumentGeneratorPanel({
     const { picked, tried: nextHistory } = next;
 
     try {
-      await host.setTrackInstrumentSampler(trackId, {
-        name: picked.displayName,
-        zones: picked.zones,
-      });
+      await loadSampler(trackId, picked.displayName, picked.zones);
       updateTrack(trackId, {
         loadedInstrumentId: picked.instrumentId,
         loadedInstrumentName: picked.displayName,
@@ -1420,7 +1425,7 @@ export function InstrumentGeneratorPanel({
       const msg = err instanceof Error ? err.message : 'Shuffle failed';
       host.showToast('error', 'Shuffle failed', msg);
     }
-  }, [host, tracks, library, updateTrack, soundHistory]);
+  }, [host, tracks, library, updateTrack, soundHistory, loadSampler]);
 
   // --- Generate: prompt → LLM → MIDI + sampler load ---
   const handleGenerate = useCallback(async (trackId: string): Promise<void> => {
@@ -1521,10 +1526,7 @@ export function InstrumentGeneratorPanel({
       let loadedInstrumentName = track.loadedInstrumentName;
       if (picked) {
         try {
-          await host.setTrackInstrumentSampler(trackId, {
-            name: picked.displayName,
-            zones: picked.zones,
-          });
+          await loadSampler(trackId, picked.displayName, picked.zones);
           loadedInstrumentId = picked.instrumentId;
           loadedInstrumentName = picked.displayName;
           // Diagnostic — surfaces which sample file backed this generation so
@@ -1574,7 +1576,7 @@ export function InstrumentGeneratorPanel({
       updateTrack(trackId, { isGenerating: false, error: msg, generationProgress: 0 });
       host.showToast('error', 'Generation failed', msg);
     }
-  }, [host, tracks, isAuthenticated, library, availableCategories, updateTrack, activeSceneId, soundHistory, refuseWithoutLibrary]);
+  }, [host, tracks, isAuthenticated, library, availableCategories, updateTrack, activeSceneId, soundHistory, refuseWithoutLibrary, loadSampler]);
 
   // Resolve crossfade pairs against live track state. Only COMPLETE pairs (both
   // members present in `tracks`) group into a CrossfadeTrackRow; a half-broken

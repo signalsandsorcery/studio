@@ -51,6 +51,8 @@ const mockReorder = { dragPropsFor: () => ({}), draggingIndex: null, dragOverInd
 const mockTrackLevels = { getLevel: (): null => null, subscribe: () => (): void => {} };
 
 // Stable across renders, as the real hook's: loadTracks lists it in its deps. Nothing is unsaved here.
+let mockSoundEdits: unknown;
+const mockRows = new Map<string, { onShuffle: () => Promise<void> }>();
 const mockPromptDrafts = {
   type: jest.fn(),
   beginLoad: () => (_dbId: string, loaded: string) => loaded,
@@ -61,7 +63,11 @@ const mockPromptDrafts = {
 jest.mock('@signalsandsorcery/plugin-sdk', () => {
   const actual = jest.requireActual('@signalsandsorcery/plugin-sdk') as Record<string, unknown>;
   const R = jest.requireActual('react') as typeof import('react');
-  const row = (): React.ReactElement => R.createElement('div', { 'data-testid': 'track-row' });
+  mockSoundEdits = (actual.createSoundEdits as () => unknown)();
+  const row = (props: { track: { id: string }; onShuffle: () => Promise<void> }): React.ReactElement => {
+    mockRows.set(props.track.id, props);
+    return R.createElement('div', { 'data-testid': 'track-row' });
+  };
   const nothing = (): null => null;
   return {
     ...actual,
@@ -71,6 +77,7 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => {
     useTrackLevels: () => mockTrackLevels,
     useAnySolo: () => false,
     usePromptDrafts: () => mockPromptDrafts,
+    useSoundEdits: () => mockSoundEdits,
     useSceneState: <T,>(_sceneId: string | null, initial: T) => {
       const [value, setValue] = R.useState<T>(initial);
       const setForScene = R.useCallback((_scene: string, next: T | ((prev: T) => T)) => setValue(next), []);
@@ -496,6 +503,35 @@ describe('DrumGeneratorPanel load-time re-arm is single-flight per track (S-037)
     expect(restoreArms(h, 't1')).toHaveLength(2);
     // The unchanged track never re-armed again.
     expect(restoreArms(h, 't2')).toHaveLength(1);
+  });
+
+  it('a Shuffle pressed while the panel loads again keeps its sample: the load\'s older one is not armed', async () => {
+    const h = makeHarness();
+    h.fns.getPluginTracks.mockResolvedValue([{ ...handle('t1'), role: 'kick' }]);
+    h.fns.listAudioFiles.mockResolvedValue([KICK_A, KICK_B]);
+    await renderPanel(h.host);
+    await settleArm(restoreArms(h, 't1')[0]);
+
+    // The load has read the scene, then waits for the track; the press comes in between.
+    let finish: (info: unknown) => void = () => undefined;
+    h.fns.getTrackInfo.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    await agentReload(h);
+    let press: Promise<void> = Promise.resolve();
+    await act(async () => { press = mockRows.get('t1')!.onShuffle(); });
+    await settle();
+    const picked = h.arms.filter((a) => !a.kit.restore);
+    expect(picked.map((a) => a.kit.samplePath)).toEqual([KICK_B]);
+    picked[0].d.resolve();
+    await act(async () => { await press; });
+    await act(async () => { finish({ id: 't1', name: 'drum-t1', muted: false, soloed: false, volume: 0.75, pan: 0, hasMidi: true }); });
+    await settle();
+    expect(restoreArms(h, 't1')).toHaveLength(1);
+
+    await act(async () => { press = mockRows.get('t1')!.onShuffle(); });
+    await settle();
+    expect(h.arms[h.arms.length - 1].kit.samplePath).toBe(KICK_A);
+    h.arms[h.arms.length - 1].d.resolve();
+    await act(async () => { await press; });
   });
 
   it('a failed re-arm is logged and clears the in-flight entry, so the next load re-arms', async () => {

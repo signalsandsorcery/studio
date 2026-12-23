@@ -20,6 +20,7 @@ export {
 } from './useTransitionOps';
 export { type GeneratorTrackState, newTrackState, carryTrackViewState } from './track-state';
 export { type PromptDrafts, createPromptDrafts, usePromptDrafts } from './prompt-drafts';
+export { type SoundEdits, createSoundEdits, useSoundEdits } from './sound-edits';
 // Agent auto-reveal: map a host PluginRevealRequest to a panel's own track.
 // Monolith panels that subscribe to host.onRevealRequest themselves use it too.
 // Since 3.20.0.

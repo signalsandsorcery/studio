@@ -34,6 +34,10 @@ const mockReorder = { dragPropsFor: () => ({}), draggingIndex: null, dragOverInd
 const mockTrackLevels = { getLevel: (): null => null, subscribe: () => (): void => {} };
 
 // Stable across renders, as the real hook's: loadTracks lists it in its deps. Nothing is unsaved here.
+const mockSoundEdits = {
+  run: (_dbId: string, work: () => Promise<unknown>) => work(),
+  beginLoad: () => () => false,
+};
 const mockPromptDrafts = {
   type: jest.fn(),
   beginLoad: () => (_dbId: string, loaded: string) => loaded,
@@ -54,6 +58,7 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => {
     useTrackLevels: () => mockTrackLevels,
     useAnySolo: () => false,
     usePromptDrafts: () => mockPromptDrafts,
+    useSoundEdits: () => mockSoundEdits,
     useSceneState: <T,>(_sceneId: string | null, initial: T) => {
       const [value, setValue] = R.useState<T>(initial);
       const setForScene = R.useCallback((_scene: string, next: T | ((prev: T) => T)) => setValue(next), []);
