@@ -144,6 +144,7 @@ export type RemediationCategory =
   | 'approval_required'
   | 'consent_denied'
   | 'ui_unavailable'
+  | 'audio_device_unavailable'
   | 'unknown';
 
 /**
