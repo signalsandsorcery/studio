@@ -6,6 +6,7 @@ import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine
 import { grimoireModule, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
 import { BrowserFreezePlayback } from './browserFreezePlayback';
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
+import type { BrowserFxInsert, TrackInsertOf } from './browserFxInsert';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 
 const base = '/studio/sampler/';
@@ -99,6 +100,7 @@ type Slot = {
   id: string; ctx: AudioContext; ready: Promise<void>; voice?: Voice;
   signature?: string;
   output?: AudioNode | null;
+  insert?: BrowserFxInsert | null;
   cancel?: () => void;
 };
 
@@ -176,6 +178,18 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
   }
 }
 
+/** The sound a track plays with now, or undefined when it has none. */
+export function trackVoiceId(track: TrackControlState): string | undefined { return voiceId(track); }
+
+/** A voice beside the scene's own, for the sound `id` of trackVoiceId. The caller connects its fader and closes it. */
+export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
+  const sound = sounds.get(id);
+  const patch = getWebSynthPresetById(id);
+  if (!sound && !patch) throw Error('Web voice unavailable');
+  const voice = await createVoice(ctx, sound, patch ?? undefined);
+  return { ...voice, close: () => close(voice) };
+}
+
 export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
   const patch = getWebSynthPresetById(presetId) ?? resolveDefaultWebSynthPreset('synth');
   await ctx.resume();
@@ -226,7 +240,12 @@ export class BrowserSamplers {
   tapOf(id: string): AudioNode | undefined {
     return this.frozen.tapOf(id) ?? this.slots.get(id)?.voice?.fader.tap;
   }
-  readonly frozen = new BrowserFreezePlayback();
+  readonly frozen: BrowserFreezePlayback;
+
+  constructor(private readonly insertOf: TrackInsertOf = () => null) {
+    this.frozen = new BrowserFreezePlayback(insertOf);
+  }
+
   private revision = 0;
 
   reset() {
@@ -269,6 +288,14 @@ export class BrowserSamplers {
     }
     await slot.ready;
     if (this.slots.get(key) !== slot || !slot.voice) return;
+    // The track's effects come before its fader, as on Desktop.
+    const insert = key === clickId ? null : this.insertOf(key, 'live');
+    if (insert && insert !== slot.insert) {
+      slot.voice.node.disconnect();
+      slot.voice.node.connect(insert.input);
+      insert.routeTo(slot.voice.fader.input);
+      slot.insert = insert;
+    }
     const out = bus();
     if (out !== slot.output) {
       if (slot.output) slot.voice.fader.output.disconnect();

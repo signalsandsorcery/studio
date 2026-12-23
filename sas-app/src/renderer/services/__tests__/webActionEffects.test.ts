@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { declaredMethods } from './appInterface';
+import { declaredMethods, isAction } from './appInterface';
 import { WEB_CALLS_REFUSED_BY_THEIR_FAMILY, WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS } from '../webPanelCalls';
 import { loadBrowserShim } from './loadBrowserShim';
 
@@ -46,6 +46,19 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['deck-controls', 'deck: a panel that lets go of its bus is heard at full level again @web', [
     'pluginHost:disengagePanelBus',
   ]],
+  ['panel-effects', 'panel effects: an EQ added and turned on the page is heard, switches off, undoes and is saved @web', [
+    'pluginHost:setPanelBusFxEnabled', 'pluginHost:showPanelBusFxEditor',
+  ]],
+  ['panel-effects', 'panel effects: a reverb sounds on after the notes, and removing it stops that @web', [
+    'pluginHost:loadPanelBusFx', 'pluginHost:removePanelBusFx', 'pluginHost:rescanAvailableFx',
+  ]],
+  ['panel-effects', "panel effects: a track's own effects are heard, copied with the track, undone and saved @web", [
+    'pluginHost:copyTrackFxFrom', 'pluginHost:loadTrackExternalFx', 'pluginHost:moveTrackExternalFx',
+    'pluginHost:removeTrackExternalFx', 'pluginHost:setTrackExternalFxEnabled', 'pluginHost:showTrackExternalFxEditor',
+  ]],
+  ['panel-effects', 'panel effects: they move, refuse what is not there, and go when the panel lets go of its bus @web', [
+    'pluginHost:movePanelBusFx',
+  ]],
   ['edit-history-flow', 'a description saved through the page API shows in the Contract input without a scene switch @web', [
     'projectBinding.saveSceneContractPrompt',
   ]],
@@ -63,6 +76,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ]],
   ['musical-context', 'musical-context: a tempo, key, chords and genre set through the page API are what the Contract section shows; a track locks the key @web', [
     'projectBinding.saveSceneGenre',
+  ]],
+  ['note-audition', 'a drawn note is heard at once and ends within a second; a muted track and a resize stay silent @web', [
+    'pluginHost:auditionNote',
   ]],
   ['panel-saves', 'panel saves: a copy, a name, a role and cleared notes are still there after a reload @web', [
     'pluginHost:clearMidi', 'pluginHost:duplicateTrack', 'pluginHost:setTrackName', 'pluginHost:setTrackRole',
@@ -99,6 +115,14 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ]],
   ['rack-tools', 'master-fx: open drawer -> search -> add -> bypass -> reorder -> reload -> remove @web', [
     'masterMonitor.loadFx', 'masterMonitor.moveFx', 'masterMonitor.removeFx', 'masterMonitor.setFxEnabled',
+  ]],
+  ['recording', 'a take begins on the frame the loop began, and the microphone closes afterwards @web', [
+    'audioDevice.setInput', 'pluginHost:markRecordingChunkBoundary', 'pluginHost:startTrackRecording',
+    'pluginHost:stopTrackRecording',
+  ]],
+  ['recording', 'the input meter opens the microphone, shows a clip until it is cleared, and lets go; the latency is kept @web', [
+    'audioDevice.clearInputClipIndicator', 'audioDevice.setRecordingLatencyOffset', 'audioDevice.stopInputMonitoring',
+    'pluginHost:clearRecordingInputClipIndicator',
   ]],
   ['scene-copy', 'a double click on Duplicate makes one copy with its tracks in the source order @web', [
     'projectBinding.duplicateScene',
@@ -171,7 +195,6 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
     'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'pluginHost:renderSampleEffect',
   ],
-  'plays nothing, on Desktop too: a note drawn in the editor is not heard': ['pluginHost:auditionNote'],
   'only the Recorder panel calls it, and Web does not show that panel': ['pluginHost:deckPlay', 'pluginHost:deckStop'],
   'the saved project, and no test opens it again': [
     'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
@@ -200,13 +223,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 57;
-
-/** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
-const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;
-/** The doors to the other calls. What goes through them is listed by its own name. */
-const DOORS = new Set(['invoke', 'pluginHost.invoke', 'pluginHost.subscribe']);
-const isAction = (name: string): boolean => !READS.test(name.split(/[.:]/).pop()!) && !DOORS.has(name);
+const UNSEEN_COUNT = 56;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {

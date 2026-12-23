@@ -334,7 +334,7 @@ export const project_open: ToolDefinition = {
 A .sas document or a .sasproj file uses the retired engine format: it is refused (error LEGACY_REFUSED) before the file is read, and nothing is changed. Open its converted copy (a .sasproject) instead; this app ships no converter.
 
 INPUTS: path (string, required; supports ~).
-OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), not_a_project (any other path), file_not_found.`,
+OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay saved by Studio on the Web), not_a_project (any other path), file_not_found.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -361,7 +361,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', w
         : rawPath;
       // D-672: the Rust-only app opens only a .sasproject package. A legacy project (.sas / .sasproj) is refused
       // before anything reads it (the file stays byte-identical); no converter ships.
-      const { isSasprojectPath, isLegacyProjectPath } = await import('../../shared/types/project-ref');
+      const { isSasprojectPath, isLegacyProjectPath, isWebSongPath, WEB_SONG_NOT_ON_DESKTOP } = await import('../../shared/types/project-ref');
       if (!isSasprojectPath(sourcePath)) {
         if (isLegacyProjectPath(sourcePath)) {
           const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
@@ -371,6 +371,15 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', w
             message: REFUSE_LEGACY_IN_CORE_ONLY,
             error: LEGACY_PROJECT_REFUSED_CODE,
             remediation: mkRemediation('unsupported_value', { reason: REFUSE_LEGACY_IN_CORE_ONLY, retryable: false }),
+          };
+        }
+        if (isWebSongPath(sourcePath)) {
+          return {
+            success: false,
+            action: 'project_open',
+            message: WEB_SONG_NOT_ON_DESKTOP,
+            error: 'web_song_file',
+            remediation: mkRemediation('unsupported_value', { reason: WEB_SONG_NOT_ON_DESKTOP, retryable: false }),
           };
         }
         return {

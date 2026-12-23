@@ -11,6 +11,7 @@ import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
 import { readSasplayMidi, type SasplayMidiClip } from './browserSasplayMidi';
+import { readRowFields, rowValues, type SasplayRowFields } from './browserSasplayRows';
 import {
   saveProjectState,
   type BrowserProjectState,
@@ -25,7 +26,7 @@ const MAX_ENTRIES = 64;
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
 const TIME_SIGNATURE_RE = /^\d+\/\d+$/;
 
-export interface SasplayImportedTrack {
+export interface SasplayImportedTrack extends SasplayRowFields {
   id: string;
   pluginId: string;
   sceneId: string;
@@ -175,6 +176,7 @@ function sanitizeTrack(raw: unknown, fallbackSceneId: string): SasplayImportedTr
     track.altGroupId = raw.altGroupId.trim();
     track.altGroupOrder = raw.altGroupOrder as number;
   }
+  Object.assign(track, readRowFields(raw));
   return track;
 }
 
@@ -409,13 +411,14 @@ export function restoreSasplayProject(
   if (store) {
     const tracks: BrowserPluginTrack[] = [];
     const kv: Record<string, unknown> = Object.create(null);
-    for (const { midiClip, ...track } of project.tracks) {
+    for (const { midiClip, rowOrder: _place, voice: _voice, fade: _fade, crossfade: _crossfade, ...track } of project.tracks) {
       tracks.push({
         ...track, dbId: track.id, altGroupId: track.altGroupId ?? null, altGroupOrder: track.altGroupOrder ?? null,
         createdAt: state.updatedAt, updatedAt: state.updatedAt,
       });
       if (midiClip) kv[store.kvKey(track.pluginId, track.sceneId, `track:${track.id}:midi`)] = midiClip;
     }
+    Object.assign(kv, rowValues(project.tracks, (...key) => store.kvKey(...key)));
     const applied = store.replaceSnapshot({ tracks, kv });
     if (!applied.success) {
       return { success: false, error: applied.error, scenesRestored: 0, tracksRestored: 0 };

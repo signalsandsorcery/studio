@@ -75,7 +75,6 @@ describe('Generator plugins browser-mode invoke safety audit', () => {
 
     expect(store.invoke(pluginIds[2], 'setTrackInstrument', ['t1', 'surge'], sceneId).handled).toBe(true);
     expect(store.invoke(pluginIds[0], 'setTrackInstrumentSampler', ['t1', {}], sceneId).handled).toBe(true);
-    expect(store.invoke(pluginIds[0], 'auditionNote', ['t1', 60, 100, 200], sceneId).handled).toBe(true);
   });
 
   it('wires generateWithLLMTools and duplicateTrack/setTrackRole sync in browserElectronApiShim.ts', () => {

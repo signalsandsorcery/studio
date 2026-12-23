@@ -31,3 +31,9 @@ export function declaredMethods(name = 'ElectronAPI', from = 'preload/index.ts')
   walk(interfaces.get(name)!.members, '');
   return out;
 }
+
+/** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
+const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;
+/** The doors to the other calls. What goes through them is listed by its own name. */
+const DOORS = new Set(['invoke', 'tools.execute', 'pluginHost.invoke', 'pluginHost.subscribe']);
+export const isAction = (name: string): boolean => !READS.test(name.split(/[.:]/).pop()!) && !DOORS.has(name);

@@ -23,7 +23,7 @@ import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
-import { BrowserSamples, SampleError } from './browserSamples';
+import { BrowserSamples, keepAudio, SampleError } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
@@ -77,9 +77,13 @@ import { createBrowserArrangement, copyArrangement } from './browserArrangement'
 import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
 import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
+import { BrowserRecorder } from './browserRecorder';
+import { BrowserRecordingCalls } from './browserRecordingCalls';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
+import { BUS_FX_CALLS, type FxChainPlace, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
+import { availableWebFx, MAX_PANEL_FX, panelFxEntries, toPanelFxChain, type PanelFx } from './browserPanelFx';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
@@ -823,7 +827,10 @@ function succeeded(result: unknown): boolean {
 /** The panel bus calls Web answers. A panel's bus is its part of the scene: a level, a mute, a solo and a meter. */
 const BUS_CALLS: ReadonlySet<string> = new Set([
   'getPanelBusState', 'getPanelBusLevels', 'setPanelBusVolume', 'setPanelBusMute', 'setPanelBusSolo', 'disengagePanelBus',
+  ...BUS_FX_CALLS.keys(),
 ]);
+/** The effect calls of one track that Web answers. */
+const TRACK_FX: ReadonlySet<string> = new Set(['getTrackExternalFx', 'copyTrackFxFrom', ...TRACK_FX_CALLS.keys()]);
 /** Quick changes of one fader without a named step join, as on Desktop. */
 const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
@@ -1171,25 +1178,100 @@ function createBrowserElectronAPI() {
     if (method === 'getPanelBusState') {
       const bus = toPanelBus(scene?.panelBuses?.[pluginId]);
       const engaged = scene?.panelBuses?.[pluginId] !== undefined || plugins.listSceneTracks(sceneId).some((t) => t.pluginId === pluginId);
-      return { engaged, volume: bus.volumeDb, muted: bus.muted, soloed: bus.soloed, fx: [] };
+      return { engaged, volume: bus.volumeDb, muted: bus.muted, soloed: bus.soloed, fx: panelFxEntries(bus.fx ?? []) };
     }
-    let change: Partial<BrowserPanelBus>;
-    if (method === 'setPanelBusVolume') {
-      if (typeof args[1] !== 'number' || !Number.isFinite(args[1])) return { success: false, error: 'invalid volume' };
-      change = { volumeDb: args[1] };
-    } else if (method === 'disengagePanelBus') change = NEUTRAL_BUS;
-    else if (typeof args[1] !== 'boolean') return { success: false, error: 'invalid value' };
-    else change = method === 'setPanelBusMute' ? { muted: args[1] } : { soloed: args[1] };
-    return edit('scenes', () => {
+    /** The panel's effects in this scene as they are saved now. */
+    const chainNow = (): PanelFx[] =>
+      toPanelBus(loadBrowserProjectState(currentId()).scenes[sceneId]?.panelBuses?.[pluginId]).fx ?? [];
+    const change = (to: Partial<BrowserPanelBus> | (() => Partial<BrowserPanelBus> | null), label: string, dragKey?: string, press: unknown = step) => edit('scenes', () => {
       const pid = currentId();
       const before = cloneSnap(loadBrowserProjectState(pid));
-      const res = persistPanelBus(pid, sceneId, pluginId, change);
-      if (!res.success || !res.state) return res;
-      recordMix(BUS_LABELS[method] ?? 'Reset panel bus', before, res.state,
-        method === 'setPanelBusVolume' ? JSON.stringify([pid, sceneId, pluginId]) : undefined, step);
+      const values = typeof to === 'function' ? to() : to;
+      if (!values) return { success: true };
+      const res = persistPanelBus(pid, sceneId, pluginId, values);
+      if (!res.success || !res.state) return { success: false, error: res.error };
+      recordMix(label, before, res.state, dragKey, press);
       if (res.state.activeSceneId === sceneId) audioEngine.setPanelBuses(res.state.scenes[sceneId]?.panelBuses);
       return { success: true };
     });
+    const label = BUS_LABELS[method] ?? 'Reset panel bus';
+    if (method === 'setPanelBusVolume') {
+      if (typeof args[1] !== 'number' || !Number.isFinite(args[1])) return { success: false, error: 'invalid volume' };
+      return change({ volumeDb: args[1] }, label, JSON.stringify([currentId(), sceneId, pluginId]));
+    }
+    if (method === 'disengagePanelBus') return change({ ...NEUTRAL_BUS, fx: [] }, label);
+    if (method === 'setPanelBusMute' || method === 'setPanelBusSolo') {
+      if (typeof args[1] !== 'boolean') return { success: false, error: 'invalid value' };
+      return change(method === 'setPanelBusMute' ? { muted: args[1] } : { soloed: args[1] }, label);
+    }
+    const edits = BUS_FX_CALLS.get(method);
+    const pid = currentId();
+    return edits ? fxCall(edits, method, args.slice(1), {
+      read: () => (currentId() === pid && loadBrowserProjectState(pid).scenes[sceneId] ? chainNow() : null),
+      save: async (edited, words, dragged, press) => {
+        let chain: PanelFx[] | null = null;
+        const saved = await change(() => {
+          chain = currentId() === pid ? edited(chainNow()) : null;
+          return chain && { fx: chain };
+        }, words, dragged && JSON.stringify([pid, sceneId, pluginId, dragged]), press ?? step);
+        return { success: succeeded(saved), chain, error: 'The project could not be saved' };
+      },
+    }) : { success: false, error: 'Unknown panel bus call' };
+  };
+  /** One effect call on a track. Its effects are saved with it, so a copy of the track or its scene has them too. */
+  const trackFxCall = async (pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown): Promise<unknown> => {
+    const trackId = typeof args[0] === 'string' ? args[0] : '';
+    const pid = currentId();
+    const find = () => (currentId() === pid ? plugins.captureTrack(pluginId, trackId, activeSceneId) : null);
+    const read = (): PanelFx[] | null => {
+      const held = find();
+      return held && toPanelFxChain(held.track.meta?.fx);
+    };
+    const save: FxChainPlace['save'] = (edited, label, dragged, press) => edit('tracks', () => {
+      const before = find();
+      if (!before) return { success: false, error: `Track not found: ${trackId}` };
+      const fx = edited(toPanelFxChain(before.track.meta?.fx));
+      if (!fx) return { success: true, chain: null };
+      const sceneId = before.track.sceneId;
+      const after = { ...before, track: { ...before.track, meta: { ...before.track.meta, fx } } };
+      if (!plugins.setTrackState(pluginId, trackId, sceneId, after)) return { success: false, error: 'The project could not be saved' };
+      const named = press ?? step;
+      const key = dragged && JSON.stringify([pid, trackId, dragged]);
+      const last = undoStack.at(-1);
+      const joins = last && 'track' in last && drag !== null && drag.entry === last && key !== undefined && drag.key === key
+        && (isPageUndoStep(named) ? last.step === named : Date.now() - drag.at < FADER_DRAG_MS);
+      if (joins) {
+        last.track.after = after;
+        redoStack.length = 0;
+        emitUndoChanged();
+      } else pushUndo({ label, projectId: pid, track: { pluginId, sceneId, id: trackId, before, after }, ...(isPageUndoStep(named) ? { step: named } : {}) });
+      const entry = undoStack.at(-1);
+      drag = key !== undefined && entry ? { key, at: Date.now(), entry } : null;
+      notifyTracks(pluginId, sceneId);
+      audioEngine.syncTracks(plugins.listAllTracks());
+      return { success: true, chain: fx };
+    });
+    if (method === 'getTrackExternalFx') {
+      const own = read();
+      return own ? panelFxEntries(own) : refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
+    }
+    if (method === 'copyTrackFxFrom') {
+      const own = read();
+      if (!own) return refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
+      const source = plugins.listAllTracks().find((t) => (t.dbId ?? t.id) === args[1]);
+      if (source?.id === trackId) return refusedFxCall(method, 'SAME_TRACK', 'A track cannot copy its own effects');
+      let copied = toPanelFxChain(source?.meta?.fx);
+      if (copied.length > 0) {
+        const saved = await save((now) => {
+          copied = copied.slice(0, MAX_PANEL_FX - now.length);
+          return [...now, ...copied];
+        }, 'Copy effects');
+        if (!saved.success) return saved;
+      }
+      return { builtIn: [], externalCopied: copied.length, externalMissing: [] };
+    }
+    const edits = TRACK_FX_CALLS.get(method);
+    return edits ? fxCall(edits, method, args.slice(1), { read, save }) : { success: false, error: 'Unknown track effect call' };
   };
   /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
   const setSceneLength = (sceneId: string, bars: number, undoStep?: string) => edit('scenes', () => {
@@ -1259,6 +1341,35 @@ function createBrowserElectronAPI() {
     write: apply => session.write(apply),
     record: step => pushUndo({ label: 'Change panel data', projectId: currentId(), projectData: step }),
   });
+  const recorder = new BrowserRecorder({
+    context: () => audioEngine.ensureContext(),
+    save: keepAudio,
+    refusal: () => audioEngine.hasLoopMarkers()
+      ? 'Take the loop markers off the scene before you record: a take is placed by the whole scene.' : null,
+  }, './recorder/worklet.js');
+  recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
+  audioEngine.onLoopWrapped(({ loop, at }) => changes.deckBoundary({
+    deckId: 'loop-a', bar: 1, beat: 1, loopCount: loop, boundaryHostTimeNs: at * 1e9,
+  }));
+  const recording = new BrowserRecordingCalls(recorder, () => {
+    const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
+    const scene = activeSceneId ? scenes[activeSceneId] : undefined;
+    const meter = tryParseTimeSignature(scene?.timeSignature);
+    return {
+      sceneId: scene ? activeSceneId ?? null : null, bars: scene?.bars ?? null, bpm: audioEngine.getState().bpm,
+      timeSignature: meter ? formatMeter(meter) : DEFAULT_TIME_SIGNATURE,
+      sampleRate: audioEngine.ensureContext()?.sampleRate ?? 48000,
+    };
+  });
+  /** Desktop's deck event, for the one deck Web has. */
+  const onDeckPlaying = (cb: (event: { deckId: string; property: string; value: unknown }) => void): Unsub => {
+    let { playing } = audioEngine.getState();
+    return audioEngine.onStateChanged((state) => {
+      if (state.playing === playing) return;
+      playing = state.playing;
+      cb({ deckId: 'loop-a', property: 'playing', value: playing });
+    });
+  };
   const altGroups = new BrowserAltGroups({
     store: plugins,
     projectId: currentId,
@@ -2169,20 +2280,11 @@ function createBrowserElectronAPI() {
       list: async () => ({
         devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
       }),
-      listInputs: async () => ({ devices: [] }),
-      getCurrentInput: async () => ({ deviceId: null }),
-      getInputGain: async () => ({ gain: 1 }),
-      getInputLevel: async () => ({ level: 0, peak: 0, clipping: false }),
-      getRecordingLatencyOffset: async () => ({ offsetMs: 0 }),
+      ...recording.inputSettings,
+      getInputGain: async () => ({ db: 0 }),
       setBufferSize: unsupportedDesktopTool,
-      setInput: unsupportedDesktopTool,
       setInputGain: unsupportedDesktopTool,
-      setRecordingLatencyOffset: unsupportedDesktopTool,
       autoSetInputGain: unsupportedDesktopTool,
-      clearInputClipIndicator: unsupportedDesktopTool,
-      startInputMonitoring: unsupportedDesktopTool,
-      stopInputMonitoring: unsupportedDesktopTool,
-      onInputDeviceChanged: () => noopUnsub,
     },
     audioRouting: {
       getConfig: async () => ({ mode: 'stereo', inputId: null, outputId: 'browser-default' }),
@@ -2240,11 +2342,22 @@ function createBrowserElectronAPI() {
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
+          if (method === 'auditionNote') {
+            const [trackId, pitch, velocity, durationMs] = args ?? [];
+            if (typeof trackId !== 'string' || !plugins.getTrackInfo(pluginId, trackId, activeSceneId)) {
+              throw new Error('Cannot audition a note of a track this panel does not have');
+            }
+            // Nothing waits for the sound, and a sound that cannot be made must not stop the drawing.
+            void audioEngine.auditionNote(trackId, Number(pitch), Number(velocity), Number(durationMs))
+              .catch((error: unknown) => console.warn('[audition]', error));
+            return undefined;
+          }
           if (method === 'getTrackInfo' && typeof args?.[0] === 'string') {
             const info = plugins.getTrackInfo(pluginId, args[0], activeSceneId);
             return info && { ...info, ...waitingOf(info) };
           }
           if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
+          if (recording.handles(method)) return recording.invoke(pluginId, method, args ?? []);
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
           if (altGroups.handles(method)) {
             const answer = await altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
@@ -2449,6 +2562,10 @@ function createBrowserElectronAPI() {
         if (method && pluginId && BUS_CALLS.has(method)) {
           return panelBusCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
         }
+        if (method && pluginId && TRACK_FX.has(method)) {
+          return trackFxCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
+        }
+        if (method === 'getAvailableFx' || method === 'rescanAvailableFx') return availableWebFx();
         if (method === 'getTrackLevels') return pluginId ? audioEngine.getTrackLevels(pluginId) : [];
         if (method === 'settings.getAll') return {};
         if (method === 'getPresetCategories') {
@@ -2638,9 +2755,9 @@ function createBrowserElectronAPI() {
         xruns: null,
         audioContextState: audioEngine.getState().contextState,
       }),
-      onAllDecksStopped: () => noopUnsub,
+      onAllDecksStopped: (cb: () => void): Unsub => onDeckPlaying(({ value }) => { if (value === false) cb(); }),
       onAudioDevicesChanged: () => noopUnsub,
-      onDeckStateChanged: () => noopUnsub,
+      onDeckStateChanged: onDeckPlaying,
       onGraphReady: () => noopUnsub,
       onPerformanceDeckStateChanged: () => noopUnsub,
       // The Web engine stopping itself (a scene that can no longer be armed) reaches the deck as Electron's stall
@@ -2677,7 +2794,7 @@ function createBrowserElectronAPI() {
       refreshState: async () => ({ success: true }),
       onStateChanged: (cb?: (st: unknown) => void) =>
         typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
-      onDeckStateChanged: () => noopUnsub,
+      onDeckStateChanged: onDeckPlaying,
       onProjectLoaded: onBrowserProjectLoaded,
       onProjectLoadingState: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,

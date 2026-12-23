@@ -18,7 +18,7 @@ import { isPlainObject, PROJECT_UNREADABLE, storageErrorWords } from './browserS
 const STORAGE_KEY = browserStorageKey('sas-web-plugin-state-v1');
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
 /** The scene data key of a panel's own row order: the same key as Desktop's (main/services/core-host-methods.ts). */
-const PANEL_TRACK_ORDER_KEY = 'panelTrackOrder';
+export const PANEL_TRACK_ORDER_KEY = 'panelTrackOrder';
 
 export interface BrowserPluginTrack {
   id: string;
@@ -1036,7 +1036,6 @@ export class BrowserPluginStateStore {
         return { handled: true, result: { success: true } };
       }
       case 'setTrackInstrument':
-      case 'auditionNote':
         return { handled: true, result: { success: true } };
       case 'save': {
         const key = typeof args[0] === 'string' ? args[0] : 'default';

@@ -71,11 +71,12 @@ export function commandOfKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey
   return null;
 }
 
-function isTextField(el: Element | null): boolean {
+/** A field that takes typed text. A slider, a checkbox, a button and a menu are not: they keep focus after a click. */
+export function isTextField(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLTextAreaElement) return true;
   if (el instanceof HTMLInputElement) return !['button', 'checkbox', 'radio', 'range', 'color', 'file', 'submit', 'reset'].includes(el.type);
-  return el instanceof HTMLElement && el.isContentEditable;
+  return el instanceof HTMLElement && (el.isContentEditable || el.contentEditable === 'true');
 }
 
 const isMac = (): boolean => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);

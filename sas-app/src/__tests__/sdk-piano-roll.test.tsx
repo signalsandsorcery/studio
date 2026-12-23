@@ -176,6 +176,19 @@ describe('PianoRollEditor — editing', () => {
     expect(result[0].startBeat).toBe(2); // 50/24 = 2.08 → snap 1 → 2
     expect(result[0].durationBeats).toBe(1); // length untouched by a move
   });
+
+  it('sounds each new pitch of a drag once, with the note\'s own velocity and length, and no sideways move', () => {
+    const onAuditionNote = jest.fn();
+    render(<Controlled initial={[note({ pitch: 72, velocity: 90, durationBeats: 2 })]} onAuditionNote={onAuditionNote} />);
+    const grid = screen.getByTestId('sdk-pr-grid');
+    fireEvent.pointerDown(screen.getByTestId('sdk-pr-note'), { clientX: 2, clientY: 144 });
+    fireEvent.pointerMove(grid, { clientX: 50, clientY: 144 }); // sideways
+    fireEvent.pointerMove(grid, { clientX: 50, clientY: 288 }); // to 60
+    fireEvent.pointerMove(grid, { clientX: 74, clientY: 289 }); // sideways on 60
+    fireEvent.pointerMove(grid, { clientX: 74, clientY: 276 }); // to 61
+    fireEvent.pointerUp(grid, { clientX: 74, clientY: 276 });
+    expect(onAuditionNote.mock.calls).toEqual([[60, 90, 1000], [61, 90, 1000]]);
+  });
 });
 
 describe('PianoRollEditor — octave shift', () => {

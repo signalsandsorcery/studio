@@ -68,7 +68,6 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
     const methods = [
       'getAvailableInstruments',
       'getAvailableFx',
-      'getTrackExternalFx',
       'getTrackLevels',
       'getPresetCategories',
       'getPluginPresets',
@@ -87,7 +86,7 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
     const state = await api.pluginHost.invoke(drums, 'getPanelBusState', ['scene-1']);
     expect(state).toEqual({ engaged: false, volume: 0, muted: false, soloed: false, fx: [] });
     // Never an answer that looks like a working control.
-    for (const method of ['getPanelBusSidechain', 'setPanelBusSidechain', 'getPanelBusMotion', 'setPanelBusMotion', 'loadPanelBusFx']) {
+    for (const method of ['getPanelBusSidechain', 'setPanelBusSidechain', 'getPanelBusMotion', 'setPanelBusMotion']) {
       expect(await api.pluginHost.invoke(drums, method, ['scene-1'])).toMatchObject({ success: false, unsupported: true });
     }
   });

@@ -167,8 +167,7 @@ test('mixer: the panel strip survives a reload and offers only what works @web',
   await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
   const bus = (await call(page, SYNTH, 'getPanelBusState', sceneId)) as Bus;
   expect(bus).toMatchObject({ volume: -9, muted: true, soloed: false });
-  for (const [method, ...args] of [['setPanelBusSidechain', sceneId, 0.5, 'classic'], ['setPanelBusMotion', sceneId, { amount: 1 }],
-    ['loadPanelBusFx', sceneId, 'reverb']] as const) {
+  for (const [method, ...args] of [['setPanelBusSidechain', sceneId, 0.5, 'classic'], ['setPanelBusMotion', sceneId, { amount: 1 }]] as const) {
     expect(await call(page, SYNTH, method, ...args), method).toMatchObject({ success: false, unsupported: true });
   }
 });

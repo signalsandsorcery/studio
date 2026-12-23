@@ -64,6 +64,33 @@ for (const [what, prefix] of [['scenes', 'sas_browser_project_state::'], ['track
   });
 }
 
+test('a saved project that is not open and whose tracks cannot be read opens with the notice @web', async ({ webContext }) => {
+  const page = await webContext.newPage();
+  const songId = await song(page);
+  const { otherId, key, damaged } = await page.evaluate(async (id) => {
+    const { binding } = (window as unknown as Host).electronAPI;
+    const { projectId } = await binding.newProject({ name: 'Other' });
+    const at = Object.keys(localStorage).find((name) => name.includes('sas-web-plugin-state-v1') && name.endsWith(`::${id}`))!;
+    const text = localStorage.getItem(at)!;
+    const half = text.slice(0, Math.floor(text.length / 2));
+    localStorage.setItem(at, half);
+    return { otherId: projectId, key: at, damaged: half };
+  }, songId);
+
+  const notice = page.getByTestId('unreadable-project');
+  const open = (id: string) => page.evaluate((project) => (window as unknown as Host).electronAPI.binding.openProject(project), id);
+  expect(await open(songId)).toMatchObject({ success: true, projectId: songId });
+  await expect(notice).toContainText("This project can't be read");
+  const [file] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'Download its data' }).click()]);
+  expect(await readFile((await file.path())!, 'utf8')).toBe(damaged);
+  await page.reload();
+  await expect(notice).toBeVisible();
+  expect(await page.evaluate((at) => localStorage.getItem(at), key)).toBe(damaged);
+
+  expect(await open(otherId)).toMatchObject({ success: true });
+  await expect(notice).toHaveCount(0);
+});
+
 test('a full browser storage refuses the change in words, and a reload shows the last saved value @web', async ({ webContext }) => {
   const page = await webContext.newPage();
   await song(page);

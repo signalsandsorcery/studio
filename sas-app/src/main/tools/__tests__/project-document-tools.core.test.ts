@@ -135,6 +135,16 @@ describe('project_open: the core fork', () => {
     expect(mockSwitch).not.toHaveBeenCalled();
   });
 
+  it('a song file saved on the Web is refused in its own words, and stays as it was', async () => {
+    const song = path.join(dir, 'Web Song.sasplay');
+    fs.writeFileSync(song, 'saved on the web');
+    const r = await project_open.handler({ path: song });
+    expect(r).toMatchObject({ success: false, error: 'web_song_file' });
+    expect(r.message).toMatch(/saved by Studio on the Web, and the desktop app cannot open it yet/);
+    expect(fs.readFileSync(song, 'utf8')).toBe('saved on the web');
+    expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
   it('a busy transition is refused with the busy envelope; nothing opened', async () => {
     let release: () => void = () => undefined;
     const held = runExclusiveProjectTransition('open', 'other', () => new Promise<void>((r) => { release = r; }));

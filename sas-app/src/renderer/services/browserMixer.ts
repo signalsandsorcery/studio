@@ -7,11 +7,15 @@
 import { rampGain } from './browserCoreFader';
 import { dbToLinear } from '../../shared/utils/db-linear';
 import type { TrackTurns } from './browserAltRotor';
+import { BrowserFxInsert, type TrackSound } from './browserFxInsert';
+import { panelFxLatency, toPanelFxChain, type PanelFx } from './browserPanelFx';
 
 export interface BrowserPanelBus {
   volumeDb: number;
   muted: boolean;
   soloed: boolean;
+  /** The panel's effects, before its fader. Absent when it has none. */
+  fx?: PanelFx[];
 }
 
 export const NEUTRAL_BUS: Readonly<BrowserPanelBus> = { volumeDb: 0, muted: false, soloed: false };
@@ -30,7 +34,11 @@ const TURN_SECONDS = 0.003;
 export function toPanelBus(raw: unknown): BrowserPanelBus {
   const o = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const db = typeof o.volumeDb === 'number' && Number.isFinite(o.volumeDb) ? o.volumeDb : 0;
-  return { volumeDb: Math.min(BUS_MAX_DB, Math.max(BUS_MIN_DB, db)), muted: o.muted === true, soloed: o.soloed === true };
+  const fx = toPanelFxChain(o.fx);
+  return {
+    volumeDb: Math.min(BUS_MAX_DB, Math.max(BUS_MIN_DB, db)), muted: o.muted === true, soloed: o.soloed === true,
+    ...(fx.length > 0 ? { fx } : {}),
+  };
 }
 
 /** A scene's stored level: its own fader over all its panels, with the same range as a bus. 0 dB when unset. */
@@ -42,6 +50,9 @@ export type MixInput = { pluginId?: string; ownMuted: boolean; ownSolo: boolean 
 export function withBus(track: MixInput, bus: BrowserPanelBus | undefined): { muted: boolean; solo: boolean } {
   return { muted: track.ownMuted || bus?.muted === true, solo: track.ownSolo || bus?.soloed === true };
 }
+
+/** A panel's bus: its effects, then its fader. */
+type Bus = { insert: BrowserFxInsert; fader: GainNode };
 
 type Meter = { source: AudioNode; split: ChannelSplitterNode; left: AnalyserNode; right: AnalyserNode };
 export type StereoDb = { leftDb: number; rightDb: number; clipped: boolean };
@@ -55,8 +66,10 @@ export class BrowserMixer {
   private scene: GainNode | null = null;
   private sceneDb = 0;
   private master: AudioNode | null = null;
-  private buses = new Map<string, GainNode>();
+  private buses = new Map<string, Bus>();
   private states = new Map<string, BrowserPanelBus>();
+  private inserts = new Map<string, { id: string; insert: BrowserFxInsert }>();
+  private trackFx = new Map<string, { pluginId?: string; fx: PanelFx[] }>();
   private inputs = new Map<string, { node: GainNode; bus: string; gate?: GainNode }>();
   private silent = new Set<string>();
   private turns = new Map<string, TrackTurns>();
@@ -77,7 +90,9 @@ export class BrowserMixer {
   dispose(): void {
     for (const key of [...this.meters.keys()]) this.dropMeter(key);
     for (const { node, gate } of this.inputs.values()) { node.disconnect(); gate?.disconnect(); }
-    for (const bus of this.buses.values()) bus.disconnect();
+    for (const { insert, fader } of this.buses.values()) { insert.close(); fader.disconnect(); }
+    for (const { insert } of this.inserts.values()) insert.close();
+    this.inserts.clear();
     this.inputs.clear();
     this.buses.clear();
     this.scene?.disconnect();
@@ -92,7 +107,8 @@ export class BrowserMixer {
   setBuses(states: Record<string, unknown> | undefined): void {
     this.states = new Map(Object.entries(states ?? {}).map(([id, raw]) => [id, toPanelBus(raw)]));
     // Level only. A muted bus is silent because none of its tracks is heard, as in the Core.
-    if (this.ctx) for (const [id, bus] of this.buses) rampGain(this.ctx, bus.gain, this.busGain(id));
+    if (this.ctx) for (const [id, bus] of this.buses) rampGain(this.ctx, bus.fader.gain, this.busGain(id));
+    this.applyFx();
   }
 
   setSceneLevel(raw: unknown): void {
@@ -100,8 +116,63 @@ export class BrowserMixer {
     if (this.ctx && this.scene) rampGain(this.ctx, this.scene.gain, dbToLinear(this.sceneDb));
   }
 
+  /** The effects of the scene's tracks, and the panel each is in. */
+  setTrackFx(tracks: ReadonlyMap<string, { pluginId?: string; fx: PanelFx[] }>): void {
+    this.trackFx = new Map(tracks);
+    this.applyFx();
+  }
+
+  /** The effects between a track's source and its fader. Each `source` has its own. */
+  trackInsert(id: string, source: TrackSound): BrowserFxInsert | null {
+    if (!this.ctx) return null;
+    const key = JSON.stringify([source, id]);
+    const held = this.inserts.get(key);
+    if (held) return held.insert;
+    const insert = new BrowserFxInsert(this.ctx);
+    this.inserts.set(key, { id, insert });
+    this.applyFx();
+    return insert;
+  }
+
+  /**
+   * Give every path the effects its state asks for. A compressor delays what passes through it, so the paths beside it
+   * wait as long: tracks within their panel, then panels within the scene. All stay together to the sample.
+   */
+  private applyFx(): void {
+    const rate = this.ctx?.sampleRate;
+    if (!rate) return;
+    const slowest = new Map<string, number>();
+    for (const { pluginId = '', fx } of this.trackFx.values()) {
+      slowest.set(pluginId, Math.max(slowest.get(pluginId) ?? 0, panelFxLatency(fx, rate)));
+    }
+    const busFx = (id: string): PanelFx[] => this.states.get(id)?.fx ?? [];
+    const upTo = (id: string): number => (slowest.get(id) ?? 0) + panelFxLatency(busFx(id), rate);
+    const longest = Math.max(0, ...[...this.buses.keys()].map(upTo));
+    for (const { id, insert } of this.inserts.values()) {
+      const { pluginId = '', fx = [] } = this.trackFx.get(id) ?? {};
+      insert.set(fx, (slowest.get(pluginId) ?? 0) - panelFxLatency(fx, rate));
+    }
+    for (const [id, bus] of this.buses) bus.insert.set(busFx(id), longest - upTo(id));
+  }
+
   private busGain(id: string): number {
     return dbToLinear((this.states.get(id) ?? NEUTRAL_BUS).volumeDb);
+  }
+
+  /** A panel's bus, for a sound that belongs to no turn: a note heard while it is drawn. */
+  busInput(pluginId: string | undefined): AudioNode | null {
+    if (!this.ctx || !this.scene) return null;
+    const busId = pluginId ?? '';
+    let bus = this.buses.get(busId);
+    if (!bus) {
+      bus = { insert: new BrowserFxInsert(this.ctx), fader: this.ctx.createGain() };
+      bus.insert.routeTo(bus.fader);
+      bus.fader.gain.value = this.busGain(busId);
+      bus.fader.connect(this.scene);
+      this.buses.set(busId, bus);
+      this.applyFx();
+    }
+    return bus.insert.input;
   }
 
   /** Where a track's voices connect: one node per track, into its panel's bus. */
@@ -111,13 +182,8 @@ export class BrowserMixer {
     const existing = this.inputs.get(id);
     if (existing?.bus === busId) return existing.node;
     if (existing) { existing.node.disconnect(); existing.gate?.disconnect(); }
-    let bus = this.buses.get(busId);
-    if (!bus) {
-      bus = this.ctx.createGain();
-      bus.gain.value = this.busGain(busId);
-      bus.connect(this.scene);
-      this.buses.set(busId, bus);
-    }
+    const bus = this.busInput(busId);
+    if (!bus) return null;
     const node = this.ctx.createGain();
     // Two channels always, so a mono voice reads on both sides of the meter.
     node.channelCount = 2;
@@ -142,7 +208,7 @@ export class BrowserMixer {
   private applyTurns(id: string): void {
     const input = this.inputs.get(id);
     const turns = this.turns.get(id);
-    const bus = input && this.buses.get(input.bus);
+    const bus = input && this.buses.get(input.bus)?.insert.input;
     if (!this.ctx || !input || !turns || !bus) return;
     const now = this.ctx.currentTime;
     if (input.gate) {
@@ -180,6 +246,11 @@ export class BrowserMixer {
   prune(ids: { has(id: string): boolean }): void {
     for (const id of this.silent) if (!ids.has(id)) this.silent.delete(id);
     for (const id of this.turns.keys()) if (!ids.has(id)) this.turns.delete(id);
+    for (const [key, { id, insert }] of this.inserts) {
+      if (ids.has(id)) continue;
+      insert.close();
+      this.inserts.delete(key);
+    }
     for (const [id, { node, gate }] of this.inputs) {
       if (ids.has(id)) continue;
       node.disconnect();
@@ -240,7 +311,7 @@ export class BrowserMixer {
   }
 
   busLevels(pluginId: string): StereoDb {
-    const bus = this.buses.get(pluginId);
+    const bus = this.buses.get(pluginId)?.fader;
     return this.stereoLevel(`bus:${pluginId}`, bus);
   }
 

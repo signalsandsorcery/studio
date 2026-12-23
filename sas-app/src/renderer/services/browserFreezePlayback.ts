@@ -4,6 +4,7 @@ import { readStem, stemFile, stemKey, stemSignature } from './browserFreezeStora
 import type { LoopWindow } from './browserLoopWindow';
 import type { SceneSnapshot } from './browserGrimoireControl';
 import { readTrackAudio } from './browserSamples';
+import type { TrackInsertOf } from './browserFxInsert';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 
 /** The part of a repeating stem between the loop markers. A stem shorter than the scene comes round again inside it. */
@@ -35,6 +36,8 @@ function ofLength(ctx: BaseAudioContext, audio: AudioBuffer, frames: number): Au
 // Frozen tracks and sample tracks replace their live voices. Start the whole dry buffer on the
 // shared render frame and let Web Audio handle looping, including after seeks.
 export class BrowserFreezePlayback {
+  constructor(private readonly insertOf: TrackInsertOf = () => null) {}
+
   private playing = new Map<string, PlayingStem>();
   /** Sample tracks of the last prepared scene whose file this browser does not have. */
   missing: readonly { trackId: string; error: string }[] = [];
@@ -132,7 +135,10 @@ export class BrowserFreezePlayback {
       source.loop = true;
       const bus = output(id);
       if (!bus) throw Error('Missing frozen track output');
-      source.connect(fader.input);
+      // A stem is the instrument alone, so a frozen track's effects still play and can still be changed.
+      const insert = this.insertOf(id, 'frozen');
+      source.connect(insert?.input ?? fader.input);
+      insert?.routeTo(fader.input);
       fader.output.connect(bus);
       this.playing.set(id, { ...stem, source, fader, ctx, loop });
       source.start(frame / ctx.sampleRate, (beat * 60 / bpm) % buffer.duration);

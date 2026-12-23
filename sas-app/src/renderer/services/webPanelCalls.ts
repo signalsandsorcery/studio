@@ -8,12 +8,9 @@ import { UNSUPPORTED_ON_WEB, unsupportedOnWebResult, type UnsupportedOnWeb } fro
 
 /** The words a musician sees, and the calls behind them. */
 const NOT_BUILT: Record<string, string> = {
-  'Bus effects':
-    'loadPanelBusFx removePanelBusFx movePanelBusFx setPanelBusFxEnabled showPanelBusFxEditor',
   'Bus ducking': 'getPanelBusSidechain setPanelBusSidechain',
   'Bus motion': 'getPanelBusMotion setPanelBusMotion',
-  'Track effects':
-    'loadTrackExternalFx removeTrackExternalFx moveTrackExternalFx setTrackExternalFxEnabled showTrackExternalFxEditor copyTrackFxFrom applyManagedFxPreset rescanAvailableFx',
+  'The safety limiter': 'applyManagedFxPreset',
   'Volume automation': 'setTrackVolumeAutomation',
   'Sample tracks': 'timeStretchSample replaceTrackAudio',
   'Importing a track or file': 'listImportableTracks importTrack importFile',
@@ -22,8 +19,6 @@ const NOT_BUILT: Record<string, string> = {
   'Exporting tracks': 'exportTrackAudio exportTracksAsMidiBundle showSaveDialog',
   'Sounds and presets':
     'getPresetByName getRandomPreset prewarmPresetDescriptions isPluginAvailable',
-  Recording:
-    'startTrackRecording stopTrackRecording getRecordingInputLevel clearRecordingInputClipIndicator getRecordingLatencyOffsetSamples getRecordingTargetInfo markRecordingChunkBoundary getAudioInputDevices getCurrentInputDevice',
   'Controlling other apps': 'automateExternalApp',
   'Saved passwords':
     'credentialDeleteProfile credentialGetProfile credentialGetStatus credentialSetProfile storeSecret getSecret deleteSecret',
@@ -43,8 +38,6 @@ const NOT_BUILT: Record<string, string> = {
 
 /** Reads, and undoing calls, whose truthful answer on Web is "nothing". */
 export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () => unknown; because: string }>> = {
-  getAvailableFx: { answer: () => [], because: 'No installed effect can run in a browser.' },
-  getTrackExternalFx: { answer: () => [], because: 'No installed effect can run in a browser, so a track has none.' },
   getTrackInstrument: { answer: () => null, because: 'Nothing means the built-in instrument, the only one on Web.' },
 };
 
@@ -52,7 +45,6 @@ export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () =
 const PANEL_SPEAKS = new Set([
   'exportTracksAsMidiBundle',
   'showInstrumentEditor',
-  'copyTrackFxFrom',
   'prewarmPresetDescriptions',
   'readTextFile',
 ]);

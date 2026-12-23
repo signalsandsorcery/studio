@@ -1,0 +1,300 @@
+/**
+ * Recording a microphone in Web Studio: the input device, its level, and takes cut where the loop wraps.
+ *
+ * The microphone is open only while somebody looks at its level or a recording runs, never because the page loaded.
+ * It is taken as it is: the browser's echo, noise and level processing are off, as they would change the sound.
+ */
+import { PluginError, type AudioInputDevice, type RecordingChunkFinalizedEvent } from '../../shared/types/plugin-sdk.types';
+import { BrowserTakes, takeWav, type MicrophoneBlock, type Take } from './browserTakes';
+
+const INPUT_KEY = 'sas-web-audio-input';
+const LATENCY_KEY = 'sas-web-recording-latency-samples';
+/** Without a question about the level for this long, nobody looks at the meter and the microphone closes. */
+const LEVEL_LEASE_MS = 2000;
+const FLOOR_DB = -120;
+
+export interface InputLevel { peakDb: number; peakLinear: number; clipped: boolean; active: boolean }
+
+export interface RecorderHost {
+  context(): AudioContext | null;
+  /** Keeps a finished file and answers the name a clip can be made from. */
+  save(wav: Uint8Array<ArrayBuffer>): Promise<string>;
+  /** Why no recording can start now, or null. */
+  refusal(): string | null;
+}
+
+interface Microphone {
+  deviceId: string;
+  stream: MediaStream;
+  source: MediaStreamAudioSourceNode;
+  tap: AudioWorkletNode;
+}
+
+interface Session {
+  pluginId: string;
+  takes: BrowserTakes;
+  rate: number;
+  saving: Promise<unknown>;
+  last: RecordingChunkFinalizedEvent | null;
+  frames: number;
+  failure: unknown;
+}
+
+const denied = (message: string): PluginError => new PluginError('AUDIO_CAPTURE_DENIED', message);
+
+function openFailure(error: unknown): PluginError {
+  const name = error instanceof DOMException ? error.name : '';
+  if (name === 'NotAllowedError') return denied('The browser does not let this page use the microphone. Allow it in the address bar, then try again.');
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return denied('The chosen microphone is not connected. Choose another one in Settings, Audio In / Out.');
+  if (name === 'NotReadableError') return denied('Another app is using the microphone. Close it, then try again.');
+  return denied(`The microphone could not be opened: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+export class BrowserRecorder {
+  private readonly modules = new WeakMap<AudioContext, Promise<void>>();
+  private opening: Promise<Microphone> | null = null;
+  private microphone: Microphone | null = null;
+  private session: Session | null = null;
+  private starting = false;
+  /** Of the last microphone that was open: a panel asks after the take, when it is closed again. */
+  private inputLatency = 0;
+  private peak = 0;
+  private clipped = false;
+  private lastAsked = 0;
+  private lease: ReturnType<typeof setInterval> | null = null;
+  private readonly changed = new Set<(deviceId: string) => void>();
+  private readonly finished = new Set<(pluginId: string, event: RecordingChunkFinalizedEvent) => void>();
+
+  constructor(private readonly host: RecorderHost, private readonly workletUrl: string) {
+    // A microphone was plugged in or pulled out: the page asks again what there is.
+    globalThis.navigator?.mediaDevices?.addEventListener?.('devicechange', () => this.tellChanged());
+  }
+
+  onTakeFinished(listener: (pluginId: string, event: RecordingChunkFinalizedEvent) => void): () => void {
+    this.finished.add(listener);
+    return () => { this.finished.delete(listener); };
+  }
+
+  onInputChanged = (listener: (deviceId: string) => void): (() => void) => {
+    this.changed.add(listener);
+    return () => { this.changed.delete(listener); };
+  };
+
+  async inputs(): Promise<AudioInputDevice[]> {
+    const media = globalThis.navigator?.mediaDevices;
+    if (!media?.enumerateDevices) throw denied('This browser cannot record. It has no access to a microphone.');
+    const found = (await media.enumerateDevices()).filter((d) => d.kind === 'audioinput');
+    // Before permission a browser hides the names and gives an empty id: one entry then stands for "the microphone".
+    return found.filter((d, i) => d.deviceId !== '' || i === 0).map((d, i) => ({
+      deviceId: d.deviceId || 'default',
+      label: d.label || (i === 0 ? 'Microphone' : `Microphone ${i + 1}`),
+      isDefault: d.deviceId === 'default' || (i === 0 && !found.some((other) => other.deviceId === 'default')),
+      channelCount: 1,
+    }));
+  }
+
+  chosenInput(): string | null { return localStorage.getItem(INPUT_KEY) || null; }
+
+  async currentInput(): Promise<AudioInputDevice | null> {
+    const chosen = this.chosenInput();
+    if (!chosen) return null;
+    const device = (await this.inputs()).find((d) => d.deviceId === chosen);
+    if (!device) throw denied('The chosen microphone is not connected. Choose another one in Settings, Audio In / Out.');
+    return device;
+  }
+
+  /** Opens the new microphone once, so the browser asks for permission while the musician is choosing. */
+  async chooseInput(deviceId: string): Promise<void> {
+    if (this.session || this.starting) throw new PluginError('VALIDATION_ERROR', 'Stop recording before you change the microphone.');
+    await this.close();
+    if (deviceId) {
+      this.lastAsked = Date.now();
+      await this.open(deviceId);
+      localStorage.setItem(INPUT_KEY, deviceId);
+    } else {
+      localStorage.removeItem(INPUT_KEY);
+    }
+    this.tellChanged();
+  }
+
+  /** Asking is what keeps the microphone open: it closes soon after the last meter is gone. */
+  level(): InputLevel {
+    this.lastAsked = Date.now();
+    const chosen = this.chosenInput();
+    if (chosen && !this.microphone && !this.opening && !this.starting) this.open(chosen).catch(() => undefined);
+    const active = this.microphone !== null;
+    const peakLinear = active ? this.peak : 0;
+    this.peak = 0;
+    return { active, peakLinear, peakDb: peakLinear > 0 ? Math.max(FLOOR_DB, 20 * Math.log10(peakLinear)) : FLOOR_DB, clipped: this.clipped };
+  }
+
+  clearClip(): void { this.clipped = false; }
+
+  /** How late a sound played now comes back through the microphone. Measured by hand if set, else the browser's own figures. */
+  latencySamples(): number {
+    const set = Number(localStorage.getItem(LATENCY_KEY) ?? NaN);
+    if (Number.isFinite(set)) return set;
+    const ctx = this.host.context();
+    if (!ctx) return 0;
+    return Math.round(((ctx.outputLatency || ctx.baseLatency || 0) + this.inputLatency) * ctx.sampleRate);
+  }
+
+  setLatencySamples(samples: number): void {
+    if (!Number.isFinite(samples)) throw new PluginError('VALIDATION_ERROR', 'The recording latency must be a number of samples.');
+    localStorage.setItem(LATENCY_KEY, String(Math.round(samples)));
+  }
+
+  async start(pluginId: string, deviceId?: string): Promise<void> {
+    if (this.session || this.starting) throw new PluginError('VALIDATION_ERROR', 'A recording is already running.');
+    const refusal = this.host.refusal();
+    if (refusal) throw new PluginError('VALIDATION_ERROR', refusal);
+    const chosen = deviceId || this.chosenInput();
+    if (!chosen) throw denied('No microphone is chosen. Choose one in Settings, Audio In / Out.');
+    this.starting = true;
+    try {
+      // The meter may be opening its own microphone at this moment.
+      await this.opening?.catch(() => undefined);
+      if (this.microphone && this.microphone.deviceId !== chosen) await this.close();
+      const { tap } = await this.open(chosen);
+      const rate = tap.context.sampleRate;
+      const session: Session = {
+        pluginId, rate, saving: Promise.resolve(), last: null, frames: 0, failure: null,
+        takes: new BrowserTakes(rate, (take) => this.keep(session, take)),
+      };
+      this.session = session;
+    } finally {
+      this.starting = false;
+    }
+  }
+
+  /** The loop wrapped at this context time. Without one, the take is cut where the sound is now. */
+  boundary(ns?: number): void {
+    const now = (this.host.context()?.currentTime ?? 0) * 1e9;
+    this.session?.takes.cutAt(typeof ns === 'number' && ns >= 0 ? ns : now);
+  }
+
+  async stop(): Promise<{ finalChunkPath: string; durationMs: number }> {
+    const { session } = this;
+    if (!session) throw new PluginError('VALIDATION_ERROR', 'No recording is running.');
+    await this.drain();
+    // Another Stop finished this recording while the last sound was on its way.
+    if (this.session !== session) throw new PluginError('VALIDATION_ERROR', 'No recording is running.');
+    this.session = null;
+    session.takes.end();
+    await session.saving;
+    if (session.failure) throw session.failure;
+    if (!session.last) throw denied('The microphone gave no sound.');
+    return { finalChunkPath: session.last.filePath, durationMs: Math.round((session.frames / session.rate) * 1000) };
+  }
+
+  /** The microphone's last block, then a new tap for whoever still looks at the level. */
+  private async drain(): Promise<void> {
+    const mic = this.microphone;
+    if (!mic) return;
+    await new Promise<void>((resolve) => {
+      const late = setTimeout(resolve, 500);
+      mic.tap.port.addEventListener('message', (e: MessageEvent<{ end?: boolean }>) => {
+        if (e.data.end) { clearTimeout(late); resolve(); }
+      });
+      mic.tap.port.postMessage('end');
+    });
+    await this.close();
+  }
+
+  private keep(session: Session, take: Take): void {
+    session.frames += take.samples.length;
+    const wav = takeWav(take.samples, session.rate);
+    // One after the other: the panel hears of the takes in their order.
+    session.saving = session.saving.then(async () => {
+      const filePath = await this.host.save(wav);
+      const event: RecordingChunkFinalizedEvent = {
+        filePath, chunkIndex: take.index, durationMs: Math.round((take.samples.length / session.rate) * 1000),
+        sampleRate: session.rate, channels: 1, recorderSampleStart: take.start, recorderSampleEnd: take.end,
+        boundaryHostTimeNs: take.boundaryNs ?? -1,
+      };
+      session.last = event;
+      for (const listener of [...this.finished]) listener(session.pluginId, event);
+    }).catch((error: unknown) => { session.failure ??= error; });
+  }
+
+  private open(deviceId: string): Promise<Microphone> {
+    if (this.microphone?.deviceId === deviceId) return Promise.resolve(this.microphone);
+    this.opening ??= this.openNow(deviceId).finally(() => { this.opening = null; });
+    return this.opening;
+  }
+
+  private async openNow(deviceId: string): Promise<Microphone> {
+    const ctx = this.host.context();
+    const media = globalThis.navigator?.mediaDevices;
+    if (!ctx?.audioWorklet || !media?.getUserMedia) throw denied('This browser cannot record. It has no access to a microphone.');
+    let loaded = this.modules.get(ctx);
+    if (!loaded) {
+      loaded = ctx.audioWorklet.addModule(this.workletUrl).catch((error: unknown) => { this.modules.delete(ctx); throw error; });
+      this.modules.set(ctx, loaded);
+    }
+    await loaded;
+    let stream: MediaStream;
+    try {
+      stream = await media.getUserMedia({ audio: {
+        ...(deviceId === 'default' ? {} : { deviceId: { exact: deviceId } }),
+        channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+      } });
+    } catch (error) {
+      throw openFailure(error);
+    }
+    const [track] = stream.getAudioTracks();
+    const source = ctx.createMediaStreamSource(stream);
+    const tap = new AudioWorkletNode(ctx, 'microphone-tap', {
+      numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit',
+    });
+    const { latency } = track.getSettings() as MediaTrackSettings & { latency?: number };
+    this.inputLatency = latency ?? 0;
+    const mic: Microphone = { deviceId, stream, source, tap };
+    tap.port.addEventListener('message', (e: MessageEvent<Partial<MicrophoneBlock>>) => {
+      if (e.data.samples) this.heard(e.data as MicrophoneBlock);
+    });
+    tap.port.start();
+    source.connect(tap);
+    // A node that leads nowhere may not run. Its output is silent, so the microphone is never heard back.
+    tap.connect(ctx.destination);
+    track.addEventListener('ended', () => {
+      if (this.microphone !== mic) return;
+      void this.close();
+      this.tellChanged();
+    });
+    this.microphone = mic;
+    this.lease ??= setInterval(() => {
+      if (!this.session && !this.starting && Date.now() - this.lastAsked > LEVEL_LEASE_MS) void this.close();
+    }, LEVEL_LEASE_MS / 2);
+    return mic;
+  }
+
+  private heard(block: MicrophoneBlock): void {
+    this.peak = Math.max(this.peak, block.peak);
+    if (block.peak >= 0.999) this.clipped = true;
+    this.session?.takes.add(block);
+  }
+
+  /** Closes the microphone now, unless a recording needs it. */
+  async release(): Promise<void> {
+    if (!this.session && !this.starting) await this.close();
+  }
+
+  private async close(): Promise<void> {
+    await this.opening?.catch(() => undefined);
+    const mic = this.microphone;
+    this.microphone = null;
+    this.peak = 0;
+    if (this.lease) clearInterval(this.lease);
+    this.lease = null;
+    if (!mic) return;
+    mic.source.disconnect();
+    mic.tap.disconnect();
+    mic.tap.port.close();
+    for (const track of mic.stream.getTracks()) track.stop();
+  }
+
+  private tellChanged(): void {
+    for (const listener of [...this.changed]) listener(this.chosenInput() ?? '');
+  }
+}
