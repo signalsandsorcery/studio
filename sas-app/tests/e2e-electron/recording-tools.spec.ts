@@ -66,6 +66,7 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await tool(page, 'recording_start', { again: 1 });
     await page.waitForTimeout(3000);
     await tool(page, 'recording_stop', { again: 1 });
+    await expect.poll(async () => JSON.stringify(await sessions()), 'the second one is finished').not.toContain('"stopping"');
     const second = String((await sessions()).map(({ sid, sessionId: id }) => sid ?? id).find(id => id !== sessionId && !others.includes(id)));
     expect(sounds(second), 'it is on the disk').not.toEqual([]);
     const waiting = await tool(page, 'recording_sessions', { sessionId: second }) as { chunks: { chunkIndex: number }[] };
@@ -94,6 +95,7 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await page.waitForTimeout(3000);
     await tool(page, 'recording_stop', {});
     await tool(page, 'project_save', {});
+    await expect.poll(() => waiting(page), 'the take is finished').not.toContain('"stopping"');
     const before = await waiting(page);
     const sessionId = String(sids(before).find(sid => !others.includes(sid)));
     // The store keeps its notes under the app's folder of this run's own home.
