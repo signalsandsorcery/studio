@@ -139,7 +139,7 @@ describe('usePanelBus', () => {
       draws++;
       latest = usePanelBus(host, 'scene-1', { levels: false });
       return latest.bus && <PanelMasterStrip bus={latest.bus} meter={latest.busMeter} onVolumeChange={nothing} onMuteToggle={nothing}
-        onSoloToggle={nothing} onAddFx={nothing} onRemoveFx={nothing} onToggleFxEnabled={nothing} onShowFxEditor={nothing} />;
+        onSoloToggle={nothing} fxPickerOpen={false} onToggleFxPicker={nothing} onAddFx={nothing} onRemoveFx={nothing} onToggleFxEnabled={nothing} onShowFxEditor={nothing} />;
     };
     const { getByTestId } = render(<Panel />);
     await waitFor(() => expect(getPanelBusLevels.mock.calls.length).toBeGreaterThan(2));
