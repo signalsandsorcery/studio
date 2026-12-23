@@ -752,6 +752,57 @@ describe('AudioToolInstallerService', () => {
     });
   });
 
+  describe('the folder older builds left behind', () => {
+    const lab = path.join(mockHomePath, 'legacy-sweep');
+    const legacyIn = (base: string): string => path.join(base, 'signals-and-sorcery', 'bin', 'audio-processor');
+    const sweep = (platform: NodeJS.Platform, folders: Record<string, string>): void => {
+      const prev = process.platform;
+      const { app } = jest.requireMock('electron') as { app: { getPath: jest.Mock } };
+      const usual = app.getPath.getMockImplementation();
+      Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+      app.getPath.mockImplementation((name: string) => folders[name]);
+      try {
+        jest.isolateModules(() => {
+          const { AudioToolInstallerService: Fresh } = require('../audio-tool-installer') as typeof import('../audio-tool-installer');
+          (Fresh as unknown as { cleanupLegacyInstall(): void }).cleanupLegacyInstall();
+        });
+      } finally {
+        app.getPath.mockImplementation(usual);
+        Object.defineProperty(process, 'platform', { value: prev, configurable: true });
+      }
+    };
+    let log: jest.SpyInstance;
+    beforeEach(() => {
+      log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    });
+    afterEach(() => {
+      log.mockRestore();
+      fs.rmSync(lab, { recursive: true, force: true });
+    });
+
+    it('is removed on Windows from the app data folder, never from the real profile', () => {
+      const real = path.join(lab, 'real-home');
+      const appData = path.join(lab, 'own', 'Roaming');
+      const inReal = legacyIn(path.join(real, 'AppData', 'Roaming'));
+      for (const dir of [inReal, legacyIn(appData)]) fs.mkdirSync(dir, { recursive: true });
+      sweep('win32', { home: real, appData });
+      expect(fs.existsSync(legacyIn(appData))).toBe(false);
+      expect(fs.existsSync(inReal)).toBe(true);
+    });
+
+    it.each([
+      ['darwin', 'Library/Application Support'],
+      ['linux', '.config'],
+    ] as const)('is removed on %s from below the home folder, as before', (platform, base) => {
+      const old = legacyIn(path.join(lab, base));
+      const current = path.join(path.dirname(old), 'audio-tool');
+      for (const dir of [old, current]) fs.mkdirSync(dir, { recursive: true });
+      sweep(platform, { home: lab, appData: path.join(lab, 'elsewhere') });
+      expect(fs.existsSync(old)).toBe(false);
+      expect(fs.existsSync(current)).toBe(true);
+    });
+  });
+
   describe('win32 platform shape', () => {
     it('uses a .exe binary filename under the AppData install path on Windows', () => {
       const prevPlatform = process.platform;
