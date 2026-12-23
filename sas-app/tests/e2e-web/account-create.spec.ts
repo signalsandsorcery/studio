@@ -120,18 +120,25 @@ async function asMusician(page: Page, webLabUrl: string, answer: (path: string, 
   await launchStudio(page, { url: webLabUrl });
   return asked;
 }
+/** The service's refusals that a test asked for are no fault of the page. Any other one still is. */
+function expectRefusals({ httpErrors }: { httpErrors: { url: string; status: number }[] }, status: number): void {
+  const others = httpErrors.filter((one) => one.status !== status || !new URL(one.url).pathname.startsWith('/v1/'));
+  expect(others.length).toBeLessThan(httpErrors.length);
+  httpErrors.splice(0, httpErrors.length, ...others);
+}
 const askModel = (page: Page) => page.evaluate(() => (window as unknown as { electronAPI: { gateway: { geminiChatCompletion(request: object): Promise<{ success: boolean }> } } })
   .electronAPI.gateway.geminiChatCompletion({ messages: [{ role: 'user', content: 'x' }] }));
 
-test('account-create: a service that is down keeps nobody out of their songs @web', async ({ page, webLabUrl }) => {
+test('account-create: a service that is down keeps nobody out of their songs @web', async ({ page, webLabUrl, diagnostics }) => {
   const asked = await asMusician(page, webLabUrl, () => ({ status: 503, json: {} }));
   await expect.poll(() => asked.some((one) => one.startsWith('/v1/me '))).toBe(true);
   await expect(page.getByText('SCENES', { exact: false }).first()).toBeVisible();
   await page.waitForTimeout(1500);
   await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
+  expectRefusals(diagnostics, 503);
 });
 
-test('account-create: a sign-in that ran out is renewed unseen, and asked for when that fails @web', async ({ page, webLabUrl }) => {
+test('account-create: a sign-in that ran out is renewed unseen, and asked for when that fails @web', async ({ page, webLabUrl, diagnostics }) => {
   let over = false;
   const asked = await asMusician(page, webLabUrl, (path, signIn) => {
     if (path === '/v1/me') return { json: { id: 'tester', email: 'tester', plan: 'free' } };
@@ -144,9 +151,10 @@ test('account-create: a sign-in that ran out is renewed unseen, and asked for wh
   expect(await askModel(page)).toMatchObject({ success: false });
   await expect(page.getByTestId('signup-gate-modal')).toHaveAttribute('data-variant', 'reauth');
   await expect(page.getByText('Session Expired').first()).toBeVisible();
+  expectRefusals(diagnostics, 401);
 });
 
-test('account-create: a used-up allowance says how much was used, and how to get more @web', async ({ page, webLabUrl }) => {
+test('account-create: a used-up allowance says how much was used, and how to get more @web', async ({ page, webLabUrl, diagnostics }) => {
   await signedIn(page, webLabUrl, () => ({}));
   await page.route('**/v1/gemini/chat/completions', (route) => route.fulfill({
     status: 429, json: { detail: { error: 'limit', message: 'Used up.', tier: 'free', daily_used: 81000, daily_limit: 80000, monthly_used: 90000, monthly_limit: 900000 } },
@@ -155,6 +163,7 @@ test('account-create: a used-up allowance says how much was used, and how to get
   await expect(page.getByText('Daily Token Limit Reached')).toBeVisible();
   await expect(page.getByText(/81,000 of 80,000 daily tokens/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Upgrade to Paid' })).toBeVisible();
+  expectRefusals(diagnostics, 429);
 });
 
 test('account-create: a plan bought in another tab counts when the musician comes back @web', async ({ page, webLabUrl }) => {
