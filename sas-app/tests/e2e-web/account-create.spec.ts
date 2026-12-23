@@ -120,11 +120,13 @@ async function asMusician(page: Page, webLabUrl: string, answer: (path: string, 
   await launchStudio(page, { url: webLabUrl });
   return asked;
 }
-/** The service's refusals that a test asked for are no fault of the page. Any other one still is. */
-function expectRefusals({ httpErrors }: { httpErrors: { url: string; status: number }[] }, status: number): void {
-  const others = httpErrors.filter((one) => one.status !== status || !new URL(one.url).pathname.startsWith('/v1/'));
-  expect(others.length).toBeLessThan(httpErrors.length);
-  httpErrors.splice(0, httpErrors.length, ...others);
+/** The service's refusals that a test asked for, and what the browser and Studio print about them, are no fault of the page. Any other one still is. */
+function expectRefusals(seen: { httpErrors: { url: string; status: number }[]; consoleErrors: string[] }, status: number): void {
+  const others = seen.httpErrors.filter((one) => one.status !== status || !new URL(one.url).pathname.startsWith('/v1/'));
+  expect(others.length).toBeLessThan(seen.httpErrors.length);
+  seen.httpErrors.splice(0, seen.httpErrors.length, ...others);
+  const said = new RegExp(`status of ${status} |Studio API ${status} on /v1/`);
+  seen.consoleErrors.splice(0, seen.consoleErrors.length, ...seen.consoleErrors.filter((text) => !said.test(text)));
 }
 const askModel = (page: Page) => page.evaluate(() => (window as unknown as { electronAPI: { gateway: { geminiChatCompletion(request: object): Promise<{ success: boolean }> } } })
   .electronAPI.gateway.geminiChatCompletion({ messages: [{ role: 'user', content: 'x' }] }));
