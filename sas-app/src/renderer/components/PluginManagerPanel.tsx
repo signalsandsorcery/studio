@@ -533,6 +533,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             }
             className="sr-only peer"
             data-testid={`plugin-toggle-${plugin.id}`}
+            aria-label={plugin.displayName}
           />
           <div
             className="w-9 h-5 rounded-full bg-sas-bg/60 border border-sas-border peer

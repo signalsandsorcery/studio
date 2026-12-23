@@ -14,8 +14,8 @@ export function DroppedFilesNotice(): null {
       showToast({
         type: 'info',
         title: 'Files cannot be dropped here',
-        message: 'To use your own sounds, import a folder of WAV files in Settings, under Sample Library. A project opens with Open... in the project menu.',
-        duration: 8000,
+        message: 'A sound comes in with "From disk" in the Loops panel. Your own drums and instruments come in as a folder: Settings, Sample Library. A project opens with Open... in the project menu.',
+        duration: 10_000,
       });
     };
     window.addEventListener('dragover', over);

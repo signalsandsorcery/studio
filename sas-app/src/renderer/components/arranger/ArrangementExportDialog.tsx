@@ -330,6 +330,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                     max={FIXED_TAIL_MAX}
                     className={`${input} w-20`}
                     data-testid="export-tail-seconds"
+                    aria-label="Tail in seconds"
                     value={form.tailSeconds}
                     onChange={(e): void => set('tailSeconds', Number(e.target.value))}
                   />
