@@ -736,7 +736,7 @@ describe('unsupported methods are refused before any body runs', () => {
 
   it('plugin-hosting methods the core does not serve are refused; reads of unserved families too; as-is methods run', async () => {
     openCore();
-    // Plugin hosting is routed now (core-plugin-hosting.ts; S-639 B3/B4 the FXP and managed presets); importSamples
+    // Plugin hosting is routed now (core-plugin-hosting.ts; so are the FXP and managed presets); importSamples
     // imports into the project, a pack's install and the import wizard run as-is)
     const load = errorOf(await invoke('sas-synth', 'markRecordingChunkBoundary', []));
     expect(load.details).toEqual(expect.objectContaining({ reason: 'UNSUPPORTED_IN_CORE_PROJECT', family: 'recording' }));
