@@ -223,7 +223,7 @@ describe('a press on Stop as the song ends', () => {
     await screen.findByTestId('arrangement-mode');
     act(() => state(true));
     expect(playButton().textContent).toBe('Stop');
-    act(() => state(false));
+    act(() => { state(false); emit('engine:arrangementEnded', {}); });
     clock.mockReturnValue(10_020);
     await act(async () => { fireEvent.click(playButton()); });
     expect(api.play).not.toHaveBeenCalled();
@@ -231,6 +231,15 @@ describe('a press on Stop as the song ends', () => {
     await act(async () => { fireEvent.click(playButton()); });
     expect(api.play).toHaveBeenCalledTimes(1);
     clock.mockRestore();
+  });
+
+  it('after a Stop from elsewhere (a tool, a project that closes), Play plays at once', async () => {
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => state(true));
+    act(() => state(false));
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).toHaveBeenCalledTimes(1);
   });
 
   it('after a Stop by hand, Play plays at once', async () => {

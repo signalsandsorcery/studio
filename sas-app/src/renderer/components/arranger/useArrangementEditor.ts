@@ -137,9 +137,8 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
   /** S-176: the queued Play's notice while it waits (cleared when playback starts or is cancelled). */
   const pendingNoticeRef = useRef<string | null>(null);
   const [playPending, setPlayPending] = useState(false);
-  /** When playback last ended without a Stop from here, in `performance.now()` time. */
+  /** When the song last ended by itself (never a Stop, whoever asked for it), in `performance.now()` time. */
   const endedAtRef = useRef(-Infinity);
-  const stoppingRef = useRef(false);
   const [prep, setPrep] = useState<PrepProgress | null>(null);
   const [starting, setStarting] = useState(false);
   // S-217 (D-092): the playhead resyncs to the engine's real position (one read at a time).
@@ -393,8 +392,6 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
             setNotice((cur: string | null): string | null => (cur === shown ? null : cur));
           }
           const playing = e.value;
-          if (playing) stoppingRef.current = false;
-          else if (v?.playing && !stoppingRef.current) endedAtRef.current = performance.now();
           if (v) setView(patchView((cur) => ({ ...cur, playing, owner: playing ? 'arrangement' : cur.owner })));
           if (!e.value) levelsStore.set({});
         } else if (e.property === 'cleared') {
@@ -417,7 +414,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       api.on('engine:arrangementEnded', (): void => {
         playhead.setPlaying(false);
         const v = viewRef.current;
-        if (v?.playing && !stoppingRef.current) endedAtRef.current = performance.now();
+        endedAtRef.current = performance.now();
         if (v) setView(patchView((cur) => ({ ...cur, playing: false })));
       })
     );
@@ -549,7 +546,6 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     stop: useCallback(
       async (returnToStart = false): Promise<void> => {
         if (!api) return;
-        stoppingRef.current = true;
         setPlayPending(false); // Stop cancels a queued Play
         unwrap(await api.stop(returnToStart));
         playhead.setPlaying(false);
