@@ -29,7 +29,7 @@ import {
 import type { FreezeOperationSnapshot } from '../../shared/types/freeze-operation.types';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
-import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites } from './browserLateWrites';
+import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
@@ -2778,6 +2778,7 @@ function createBrowserElectronAPI() {
 }
 
 if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unknown }).electronAPI) {
+  watchPageLeaving();
   (window as unknown as { electronAPI: unknown }).electronAPI = createBrowserElectronAPI();
   const packCache = getBrowserSamplePackCache();
   (window as unknown as { __SAS_PHASE3__?: unknown }).__SAS_PHASE3__ = {

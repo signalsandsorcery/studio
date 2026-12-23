@@ -34,6 +34,18 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['arranger-flow', 'seeking across a section boundary changes the audible layer without switching Compose', [
     'arrangement.seek', 'arrangement.setLevelStreaming', 'projectBinding.createScene',
   ]],
+  ['deck-controls', 'deck: mute is silence, unmute brings the sound back, and Stop all stops the playhead @web', [
+    'deck.mute', 'deck.stopAll', 'deck.unmute',
+  ]],
+  ['deck-controls', 'deck: a new tempo moves the playhead at that tempo, and is saved @web', [
+    'deck.setBPM',
+  ]],
+  ['deck-controls', 'track control: level, pan and solo set through the page API are heard, and saved @web', [
+    'trackControl.setPan', 'trackControl.setSolo', 'trackControl.setVolume',
+  ]],
+  ['deck-controls', 'deck: a panel that lets go of its bus is heard at full level again @web', [
+    'pluginHost:disengagePanelBus',
+  ]],
   ['edit-history-flow', 'a description saved through the page API shows in the Contract input without a scene switch @web', [
     'projectBinding.saveSceneContractPrompt',
   ]],
@@ -88,10 +100,13 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['stem-freeze', 'Changing the MIDI pitch moves a flute sample but leaves a drum one-shot unchanged', [
     'pluginHost:freezeTrack',
   ]],
+  ['stem-freeze', 'Freeze all counts the scenes too, and Play stays off between them @web', [
+    'projectBinding.beginFreezeOperation', 'projectBinding.endFreezeOperation',
+  ]],
   ['track-combinations', 'new Web project plays every generated MIDI track alone and in all combinations @web', [
     'trackControl.setMute',
   ]],
-  ['track-mixer', 'mixer: a track fader moved down is less sound at once @web', [
+  ['track-mixer', 'mixer: a track fader plays the level its label shows, up to +6 dB, and silence at the bottom @web', [
     'pluginHost:setTrackVolume',
   ]],
   ['track-mixer', 'mixer: muting a panel is silence, soloing one silences the other @web', [
@@ -99,6 +114,12 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ]],
   ['track-mixer', 'mixer: the faders, buttons and meters on the page act on the sound @web', [
     'pluginHost:setPanelBusMute', 'pluginHost:setPanelBusVolume', 'scene.setLevel', 'undo.undo',
+  ]],
+  ['track-mixer', 'mixer: a track panned to one side is silent on the other, and even again in the middle @web', [
+    'pluginHost:setTrackPan',
+  ]],
+  ['track-mixer', 'mixer: Anchor Mix moves every fader so that the anchor peaks at the target, as one Undo step @web', [
+    'projectBinding.anchorMixApply', 'projectBinding.anchorMixPlan',
   ]],
   ['track-order', 'track-order: a row dragged to the top stays there after a reload @web', [
     'pluginHost:reorderTracks',
@@ -126,11 +147,11 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
-    'deck.mute', 'deck.setBPM', 'deck.stopAll', 'deck.unmute', 'masterMonitor.applyPersisted',
+    'masterMonitor.applyPersisted',
     'masterMonitor.captureState', 'pluginHost:auditionNote', 'pluginHost:deckPlay', 'pluginHost:deckStop',
-    'pluginHost:disengagePanelBus', 'pluginHost:removeTrackAlternative', 'pluginHost:renderSampleEffect',
-    'pluginHost:setTrackPan', 'pluginHost:unfreezeTrack', 'projectBinding.anchorMixApply', 'trackControl.setPan',
-    'trackControl.setSolo', 'trackControl.setVolume',
+    'pluginHost:removeTrackAlternative', 'pluginHost:renderSampleEffect',
+    'pluginHost:unfreezeTrack',
+   
   ],
   'the saved project, and no test opens it again': [
     'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
@@ -152,7 +173,8 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'works inside the app: nothing to hear, save or see by itself': [
     'analytics.signupBrowserAbandoned', 'analytics.signupGateShown', 'analytics.wizardCompleted',
     'analytics.wizardStarted', 'analytics.wizardStep', 'masterMonitor.rescanAvailableFx',
-    'pluginHost:awaitStateApplied', 'pluginHost:refreshAnimations', 'pluginHost:reportProgress',
+    'pluginHost:awaitStateApplied', 'pluginHost:refreshAnimations', 'pluginHost:refreshPanelBusSidechain',
+    'pluginHost:reportProgress',
     'scene.acquireLevelStream', 'scene.releaseLevelStream',
   ],
   'TO DO: gives a fixed answer that hides something: the sign-in link is not copied, Surge XT is "installed"': [
@@ -164,7 +186,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 79;
+const UNSEEN_COUNT = 70;
 
 /** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
 const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;

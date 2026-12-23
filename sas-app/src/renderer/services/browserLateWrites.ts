@@ -13,8 +13,8 @@ export interface LateWrite {
 }
 
 let gone = false;
-if (typeof window !== 'undefined') {
-  // Before every listener of the page: a panel that saves in its own `pagehide` finds the mark set.
+/** Called once, when Web's own host is installed: before every listener of the page, so a panel that saves in its own `pagehide` finds the mark set. */
+export function watchPageLeaving(): void {
   window.addEventListener('pagehide', () => { gone = true; }, true);
   window.addEventListener('pageshow', () => { gone = false; }, true);
 }

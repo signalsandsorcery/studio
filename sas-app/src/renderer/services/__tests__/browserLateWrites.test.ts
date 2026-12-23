@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, type LateWrite } from '../browserLateWrites';
+import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, type LateWrite, watchPageLeaving } from '../browserLateWrites';
 
 const write: LateWrite = { projectId: 'p', pluginId: 'synth', sceneId: 's', key: 'track:1:prompt', before: 'warm', value: 'warm pad' };
 const restore = (projectId: string, saved: unknown): unknown[] => {
@@ -7,6 +7,8 @@ const restore = (projectId: string, saved: unknown): unknown[] => {
   restoreLateWrites(projectId, () => saved, late => { put.push(late.value); });
   return put;
 };
+
+watchPageLeaving();
 
 describe('browserLateWrites', () => {
   beforeEach(() => localStorage.clear());
