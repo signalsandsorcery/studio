@@ -45,12 +45,15 @@ async function playing(page: Page): Promise<{ sceneId: string; kicks: string }> 
 /** The panel's meter just after beats 0, 2, 4... (`on`) and just after the beats between (`off`), over two bars, in dB. */
 const beats = (page: Page, sceneId: string): Promise<{ on: number; off: number }> => page.evaluate(async ([plugin, scene]) => {
   const lab = window as unknown as Lab;
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  // A note begun before an edit sounds for up to a beat after it.
+  await new Promise((resolve) => setTimeout(resolve, 800));
   const seen: { on: number[]; off: number[] } = { on: [], off: [] };
-  const from = lab.__SAS_BROWSER_AUDIO__.getState().positionBeats;
-  for (;;) {
+  // Two whole bars, also when the loop starts again in between.
+  let last = lab.__SAS_BROWSER_AUDIO__.getState().positionBeats;
+  for (let heard = 0; heard < 8;) {
     const now = lab.__SAS_BROWSER_AUDIO__.getState().positionBeats;
-    if (now > from + 8 || now < from) break;
+    heard += now >= last ? now - last : now;
+    last = now;
     const { leftDb } = (await lab.electronAPI.pluginHost.invoke(plugin, 'getPanelBusLevels', [scene])) as { leftDb: number };
     // The page's own voices count in quarter beats, up to 0.1 s ahead, and the meter holds the last 85 ms: half a beat in,
     // a reading has only this beat's sound.
