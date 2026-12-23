@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { SYNTH } from '../flows/studio-page';
+import { project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, panel, PARTS, pitchOf, play, reopen, tone, tool, type Studio } from './tones';
@@ -140,5 +140,36 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
     }
     console.log('MEASURED', JSON.stringify({ pitches }));
     expect(pitches[1]! / pitches[0]!, 'the second take is an octave higher').toBeCloseTo(2, 1);
+  });
+
+  test('a file is taken down an octave by a tool, and the file it came from stays', async ({ page }, info) => {
+    await compose(page, name => name, []);
+    const file = info.outputPath('tone.wav');
+    writeFileSync(file, tone(480, 0.1, 3));
+    const { outputPath } = await tool(page, 'process_audio', { inputPath: file, operations: [{ tool: 'pitch-shift', params: { semitones: -12 } }] }) as { outputPath: string };
+    expect(outputPath).not.toBe(file);
+    expect(Math.abs(pitchOf(outputPath) - 240)).toBeLessThanOrEqual(3);
+    expect(Math.abs(pitchOf(file) - 480)).toBeLessThanOrEqual(1);
+  });
+
+  test('a plan made and carried out by tools is one step of Undo, and a plan that fails leaves nothing', async ({ page }) => {
+    await compose(page, name => name, []);
+    const scenes = async () => (await project(page)).scenes.length;
+    const before = await scenes();
+    const { plan } = await tool(page, 'sas_create_plan', { type: 'scene_create', sceneName: 'Bridge', bars: 4 }) as { plan: Record<string, unknown> };
+    const carryOut = async (nonce: number, second: Record<string, unknown>) => {
+      const steps = [{ id: 'a', type: 'scene_create', inputs: { name: 'Bridge', barLength: 4 } }, { id: 'b', type: 'scene_rename', inputs: second }];
+      const { jobId } = await tool(page, 'sas_apply_plan', { plan: { ...plan, steps, rollback: { strategy: 'checkpoint_undo' } }, nonce });
+      let job: { status?: string } = {};
+      await expect.poll(async () => { job = await tool(page, 'wait_for_job', { jobId, timeoutSeconds: 5 }); return job.status; }, { timeout: 30_000 }).not.toMatch(/running|pending|queued/);
+      return job.status;
+    };
+    expect(await carryOut(1, { sceneId: '${steps.a.outputs.sceneId}', newName: 'Middle 8' })).toBe('completed');
+    expect(await scenes()).toBe(before + 1);
+    await expect(page.getByText('Middle 8').first()).toBeVisible();
+    expect((await page.evaluate(() => (window as unknown as Studio).electronAPI.undo.undo())).ok).toBe(true);
+    await expect.poll(scenes, 'both steps are one').toBe(before);
+    await carryOut(2, { sceneId: 'No Such Scene', newName: 'X' });
+    await expect.poll(scenes, 'a failed plan is taken back').toBe(before);
   });
 });

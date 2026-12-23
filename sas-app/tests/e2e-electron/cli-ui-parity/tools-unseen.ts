@@ -140,17 +140,20 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['everyday-tools', 'the words of a section choose the take that is heard there', ['lyrics_pin_takes']],
   ['hosted-tools', 'a sound chosen by name is the plug-in\'s own, comes back when it is chosen again, and a shuffle takes another; heard and saved', ['dsl_set_preset', 'dsl_shuffle_preset']],
   ['hosted-tools', 'the restarted plug-in host is another one, and the plug-in\'s track is heard again', ['plugin_host_restart']],
+  ['everyday-tools', 'a file is taken down an octave by a tool, and the file it came from stays', ['process_audio']],
+  ['everyday-tools', 'a plan made and carried out by tools is one step of Undo, and a plan that fails leaves nothing', ['sas_apply_plan', 'sas_create_plan']],
+  ['generated-tools', 'the notes that come back are heard: written, revised, and for every empty track of the scene', ['dsl_generate_midi', 'generate_scene_midi_bulk', 'revise_track']],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
 export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'asks a model or an account for notes, sound or words': [
     'arranger_feedback', 'arranger_remix', 'audio_texture_generate', 'compose_contract', 'dsl_generate_drums',
-    'dsl_generate_fill', 'dsl_generate_midi', 'generate_scene_midi_bulk', 'generate_track', 'make_beat',
+    'dsl_generate_fill', 'generate_track', 'make_beat',
     'pack_cancel', 'pack_download', 'plugin:@signalsandsorcery/drum-generator:drum_fills',
     'plugin:@signalsandsorcery/drum-generator:generate_drums',
-    'plugin:@signalsandsorcery/instrument-generator:generate_instrument', 'process_audio', 'revise_scene',
-    'revise_track', 'sas_apply_plan', 'sas_create_plan', 'sas_split_stems', 'scene_generate_contract',
+    'plugin:@signalsandsorcery/instrument-generator:generate_instrument', 'revise_scene',
+    'sas_split_stems', 'scene_generate_contract',
     'summarize_project', 'ui_panel_generate_click',
   ],
   'records, or needs an input or output device': [
@@ -167,4 +170,4 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 37;
+export const UNSEEN_COUNT = 31;
