@@ -2056,20 +2056,29 @@ const copyTrackFxFrom: CoreHostingHandler = async (call, args): Promise<TrackFxC
   });
 };
 
+/** An engine without the note audition: said once, never an error in the panel that drew the note. */
+let auditionUnsupportedSaid = false;
+
 /**
- * S-647 (the S-633 ruling (P), parity first, D-403): the legacy `auditionNote` is a log-only stub (plugin-host-impl.ts:
- * it plays nothing, the C++ engine has no note audition), and so it is here: the dest's ownership asserted, one log
- * line with the duration in beats at the document's tempo, nothing sent to the core, nothing written. Fire and forget.
+ * A drawn note sounds: the engine plays it once with the track's own instrument, through its effects, fader and pan.
+ * It writes nothing (no undo step, no write context) and touches no transport. The panel does not wait for it, so a
+ * refusal is a log line and never an error on the edit itself; only a track that is not the panel's is refused.
  */
 const auditionNote: CoreHostingHandler = async (call, args): Promise<void> => {
   const [trackId, pitch, velocity, durationMs] = args;
   const { track } = ownedTrack(call, trackId);
-  const bpm = docOrThrow().project.tempo;
-  const ms = typeof durationMs === 'number' && Number.isFinite(durationMs) ? durationMs : 0;
-  const beats = (ms / 1000) * ((Number.isFinite(bpm) && bpm > 0 ? bpm : 120) / 60);
-  console.log(
-    `[CoreHosting:${call.pluginId}] auditionNote (log only, nothing plays: parity with the C++ engine): track=${track.id} pitch=${String(pitch)} vel=${String(velocity)} dur=${ms}ms (${beats.toFixed(2)} beats)`
-  );
+  try {
+    const reply = await (await hostingEngine()).coreHostingCall('track.auditionNote', { trackId: track.id, pitch, velocity, durationMs });
+    if (reply.ok) return;
+    if (reply.errorCode === 'METHOD_NOT_FOUND') {
+      if (!auditionUnsupportedSaid) console.warn('[CoreHosting] this audio engine cannot play a drawn note');
+      auditionUnsupportedSaid = true;
+      return;
+    }
+    console.warn(`[CoreHosting:${call.pluginId}] auditionNote: ${reply.error ?? reply.errorCode ?? 'refused'}`);
+  } catch (error: unknown) {
+    console.warn(`[CoreHosting:${call.pluginId}] auditionNote:`, error);
+  }
 };
 
 // ---------------------------------------------------------------------------------------------------------------
