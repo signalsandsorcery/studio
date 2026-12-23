@@ -1,13 +1,17 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { openPanel, standsStill, SYNTH } from '../flows/studio-page';
+import { apiReady, openPanel, project, standsStill, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, panel, PARTS, type Studio } from './tones';
+import { exerciseArrangementPlayback } from '../flows/arranger-flow';
+import { heard } from '../flows/mixer';
+import { compose, master, panel, PARTS, tool, type Studio } from './tones';
 
 /*
- * What a musician moves while a scene plays, by hand on the page and heard at the master output of the real engine: a
- * track's pan, and the loop brackets on a scene's bar track.
+ * What a musician does while a scene or an arrangement plays, by hand on the page and heard at the master output of the
+ * real engine: a track's pan and Solo, an animation, the loop brackets on a scene's bar track, and the Arranger's Play.
  */
+
+const undo = (page: Page) => page.evaluate(() => (window as unknown as Studio).electronAPI.undo.undo());
 
 /** For `ms`: the loudest each side reads, and the longest time without sound. */
 const listen = (page: Page, ms: number) => page.evaluate(async time => {
@@ -53,11 +57,76 @@ test.describe('A playing scene in a disposable desktop profile', () => {
     expect(left.left, 'heard on the left').toBeGreaterThan(-40);
     expect(left.right, 'silent on the right').toBeLessThan(left.left - 40);
 
-    const undone = await page.evaluate(() => (window as unknown as Studio).electronAPI.undo.undo());
-    expect(undone).toMatchObject({ ok: true, label: 'Change track pan' });
+    expect(await undo(page)).toMatchObject({ ok: true, label: 'Change track pan' });
     await expect.poll(async () => Number(await slider.inputValue()), 'the slider is back in the middle').toBeCloseTo(0, 2);
     const again = await listen(page, 1500);
     expect(Math.abs(again.left - again.right), 'even again').toBeLessThan(1);
+  });
+
+  test('Solo on a track silences the track beside it, and Solo off brings it back', async ({ page }, info) => {
+    const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    // A second track in the same panel, far quieter, with the same steady tone file.
+    const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'quiet', role: 'pads' }) as { id: string };
+    await panel(page, SYNTH, sceneId, 'setTrackInstrumentSampler', id, { name: 'quiet', zones: [{ samplePath: info.outputPath('synth.wav'), rootKey: 60, minKey: 0, maxKey: 127 }] });
+    await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 16, velocity: 100 }] });
+    await panel(page, SYNTH, sceneId, 'setTrackVolume', id, 0.1);
+    await page.reload(); // the page shows a track made behind its back only when it reads the scene again
+    await apiReady(page);
+    await page.getByTestId('deck-play-button').first().click();
+    await openPanel(page, 'synths');
+    const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${id}"]`);
+    const solo = row.getByTestId('sdk-solo-button');
+    await standsStill(solo);
+    const listener = { master: () => master(page) };
+    const both = await heard(page, listener);
+    expect(both, 'the two tones are heard').toBeGreaterThan(-40);
+    await solo.click();
+    const alone = await heard(page, listener);
+    expect(both - alone, 'only the quiet track is left').toBeGreaterThan(12);
+    expect(alone, 'and it is heard').toBeGreaterThan(-70);
+    await solo.click();
+    expect(Math.abs(await heard(page, listener) - both), 'Solo off: both again').toBeLessThan(1.5);
+  });
+
+  test('an Autopan added by hand swings the sound from side to side, and Undo takes it away', async ({ page }, info) => {
+    await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    await tool(page, 'plugin_enable', { pluginId: '@signalsandsorcery/animate' }); // it ships switched off
+    await page.getByTestId('deck-play-button').first().click();
+    /** For six seconds: how far the left side gets above the right, and the right above the left, in dB. */
+    const swing = () => page.evaluate(async () => {
+      const { masterMonitor } = (window as unknown as Studio).electronAPI;
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      const far = { left: 0, right: 0, loudest: -120 };
+      for (const end = performance.now() + 6000; performance.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) {
+        const { leftDb, rightDb } = await masterMonitor.getLevels();
+        far.loudest = Math.max(far.loudest, leftDb, rightDb);
+        if (Math.max(leftDb, rightDb) < -60) continue;
+        far.left = Math.max(far.left, leftDb - rightDb);
+        far.right = Math.max(far.right, rightDb - leftDb);
+      }
+      return far;
+    });
+    const still = await swing();
+    expect(still.loudest, 'the tone is heard').toBeGreaterThan(-40);
+    expect(Math.max(still.left, still.right), 'and stays in the middle').toBeLessThan(1);
+
+    const animate = page.getByTestId('accordion-section-animate');
+    await openPanel(page, 'animate');
+    await animate.getByRole('button', { name: /Add/ }).click();
+    await animate.getByRole('button', { name: /Autopan/ }).click();
+    const card = page.getByTestId('animation-card-autopan');
+    await card.getByTestId('picker-targets').getByRole('button').first().click();
+    const moving = await swing();
+    expect(moving.left, 'it swings left').toBeGreaterThan(3);
+    expect(moving.right, 'and right').toBeGreaterThan(3);
+
+    const undone = await undo(page);
+    console.log('UNDO', JSON.stringify(undone));
+    expect(undone.ok).toBe(true);
+    const after = await swing();
+    expect(after.loudest, 'the tone is still heard').toBeGreaterThan(-40);
+    expect(Math.max(after.left, after.right), 'in the middle again').toBeLessThan(1);
+    await expect(card, 'and its card is gone').toHaveCount(0);
   });
 
   test('loop brackets dragged on the bar track loop only those bars, and a double-click clears them', async ({ page }, info) => {
@@ -82,5 +151,28 @@ test.describe('A playing scene in a disposable desktop profile', () => {
     await card.getByTestId(/-window$/).dblclick();
     await page.waitForTimeout(2000);
     expect((await listen(page, 9000)).quiet, 'the whole scene plays again, with its silent bars').toBeGreaterThan(3000);
+  });
+
+  test('the Arranger plays the arranged track: its playhead moves, the master hears it, and Stop is silence', async ({ page }, info) => {
+    const { sceneId, ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    const { id: projectId, scenes } = await project(page);
+    // The new project's own blank scene would come first in the arrangement, eight seconds of silence.
+    for (const { id } of scenes) if (id !== sceneId) await tool(page, 'scene_delete', { sceneId: id });
+    await page.getByRole('button', { name: 'Show arranger' }).click();
+    await page.getByTestId('arrangement-start').click();
+    await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
+    expect(await master(page), 'nothing plays yet').toBeLessThan(-90);
+    const loudest = page.evaluate(async () => {
+      const { masterMonitor } = (window as unknown as Studio).electronAPI;
+      let peak = -120;
+      for (const end = performance.now() + 12_000; performance.now() < end && peak < -40; await new Promise(resolve => setTimeout(resolve, 25))) {
+        const { leftDb, rightDb } = await masterMonitor.getLevels();
+        peak = Math.max(peak, leftDb, rightDb);
+      }
+      return peak;
+    });
+    await exerciseArrangementPlayback(page, projectId, ids[0]);
+    expect(await loudest, 'the master output hears it').toBeGreaterThan(-40);
+    await expect.poll(() => master(page), 'Stop is silence').toBeLessThan(-90);
   });
 });
