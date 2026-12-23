@@ -216,7 +216,7 @@ describe('S-192 #7: a queued Play shows on the button, with its cancel', () => {
 
 describe('a press on Stop as the song ends', () => {
   const state = (value: boolean): void => emit('engine:arrangementStateChanged', { property: 'playing', value });
-  it('stays a Stop when it comes just late, and is a Play again half a second later', async () => {
+  it('stays a Stop when it comes just late, and is a Play again a moment later', async () => {
     const clock = jest.spyOn(performance, 'now');
     clock.mockReturnValue(10_000);
     render(<ArrangementPane boundProjectId="p1" />);
@@ -227,7 +227,7 @@ describe('a press on Stop as the song ends', () => {
     clock.mockReturnValue(10_020);
     await act(async () => { fireEvent.click(playButton()); });
     expect(api.play).not.toHaveBeenCalled();
-    clock.mockReturnValue(10_600);
+    clock.mockReturnValue(10_300);
     await act(async () => { fireEvent.click(playButton()); });
     expect(api.play).toHaveBeenCalledTimes(1);
     clock.mockRestore();

@@ -115,7 +115,7 @@ function patchView(f: (cur: ArrangementViewState) => ArrangementViewState): (cur
 }
 
 /** How long after the song's own end a press still counts as the Stop it was meant to be. */
-const LATE_STOP_MS = 500;
+const LATE_STOP_MS = 250;
 
 export function useArrangementEditor(boundProjectId: string | null): ArrangementEditor {
   const api = typeof window !== 'undefined' ? window.electronAPI?.arrangement : undefined;
@@ -493,6 +493,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     busy: busyIndicator({ prep, build: view?.buildProgress, rendering: !!view?.stemCounts?.busy, starting }),
     applyOps: useCallback(
       async (ops: Op[], label: string): Promise<void> => {
+        endedAtRef.current = -Infinity; // an edit since the end: the next press is a Play
         if (api && selectedId) edit(unwrap(await api.applyOps(selectedId, ops, label)));
       },
       [api, selectedId, edit, unwrap]
@@ -562,6 +563,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       async (beat: number): Promise<void> => {
         const v = viewRef.current;
         if (!api || !v) return;
+        endedAtRef.current = -Infinity;
         const seconds = Math.max(0, (beat * 60) / v.bpm);
         playhead.report(seconds);
         unwrap(await api.seek(seconds));
