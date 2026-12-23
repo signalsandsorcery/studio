@@ -403,6 +403,21 @@ export async function coreIpcLeaveMode(): Promise<Reply<ArrangementViewState>> {
   return coreIpcView();
 }
 
+/**
+ * Asked before a project is opened again after the engine ended by itself; the answer, run once it is open, cues its
+ * arrangement again when the arrange editor was on it. The page then reads the view again: it still shows the
+ * arrangement playing, and no engine is left to say that it stopped.
+ */
+export function arrangeAgainAfterRestart(): () => Promise<void> {
+  const projectId = arrangingProject;
+  return async () => {
+    if (projectId === null) return;
+    const r = await coreIpcEnterMode(projectId);
+    if (!r.ok) broadcaster('arrangement:mode-changed', { projectId: null, arrangeMode: false });
+    broadcaster('arrangement:playback-event', { type: 'built', planId: '' });
+  };
+}
+
 async function prepUnderWay(): Promise<boolean> {
   try {
     const { getActiveRenderKind } = await import('./transition-render-lock');
