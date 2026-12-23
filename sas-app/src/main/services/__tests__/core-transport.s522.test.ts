@@ -38,6 +38,8 @@ import {
   CORE_STEM_RECIPE,
   coreStemCounts,
   layersNeedingStems,
+  renderCoreStems,
+  _resetCoreSessionStemsForTests,
   parseCoreArrangementState,
   splitTrackKey,
 } from '../core-arrangement-transport';
@@ -239,6 +241,53 @@ describe('arrangement_start: the stems (D9 register), KI-8 closed', () => {
     const one = await ensureCoreStems(t, undefined, passLock);
     expect(one.ok && one.data.rendered).toBe(1);
     expect(fake.calls.filter((c) => c.method === 'scene.renderOnly').map((c) => (c.params.register as { trackId: string }).trackId)).toEqual([IDS.bass]);
+  });
+
+  describe('a stem that was made without a plugin\'s last settings', () => {
+    beforeEach(() => _resetCoreSessionStemsForTests());
+    const notRead = [{ slotId: 'slot', code: 'pluginStateNotRead' }];
+    const target = () => { const d = docNow()!; return { projectId: d.state.id, arrangementId: ARR, doc: d.doc }; };
+    const made = async () => {
+      fake.calls.length = 0;
+      const r = await ensureCoreStems(target(), undefined, passLock);
+      if (!r.ok) throw new Error(r.error);
+      return {
+        layers: fake.calls.filter((c) => c.method === 'scene.renderOnly').map((c) => (c.params.register as { trackId: string }).trackId),
+        notices: r.data.pluginNotices.map((n) => n.code),
+      };
+    };
+
+    it('is made again once the plugin has answered: the engine says its stem is out of date', async () => {
+      fake.pluginNoticesOf.set(IDS.bass, notRead);
+      expect((await made()).notices).toEqual(['pluginStateNotRead']);
+      fake.pluginNoticesOf.clear();
+      fake.touch(IDS.bass);
+      expect(await made()).toEqual({ layers: [IDS.bass], notices: [] });
+      expect(await made()).toEqual({ layers: [], notices: [] });
+    });
+
+    it('is made again, and told again, while the plugin has still not answered and the engine calls the stem fresh', async () => {
+      fake.pluginNoticesOf.set(IDS.bass, notRead);
+      await made();
+      expect(await made()).toEqual({ layers: [IDS.bass], notices: ['pluginStateNotRead'] });
+      fake.pluginNoticesOf.clear();
+      expect(await made()).toEqual({ layers: [IDS.bass], notices: [] });
+      expect(await made()).toEqual({ layers: [], notices: [] });
+    });
+
+    it('is made again by an export when the background made it, where nobody was told', async () => {
+      await made();
+      fake.pluginNoticesOf.set(IDS.bass, notRead);
+      const { sceneId } = fake.calls.find((c) => (c.params.register as { trackId?: string } | undefined)?.trackId === IDS.bass)!.params as { sceneId: string };
+      await renderCoreStems([{ sceneId, trackId: IDS.bass }], { projectId: target().projectId });
+      expect(await made()).toEqual({ layers: [IDS.bass], notices: ['pluginStateNotRead'] });
+    });
+
+    it('a notice of another kind does not make a stem again', async () => {
+      fake.pluginNoticesOf.set(IDS.bass, [{ slotId: 'slot', code: 'notInScanRecord' }]);
+      await made();
+      expect((await made()).layers).toEqual([]);
+    });
   });
 
   it('a layer whose render fails is named in the warnings; the rest register', async () => {
@@ -616,7 +665,7 @@ describe('r2 B1: each layer\'s options are read from the document when that laye
   it('a read model that cannot catch up skips the layer (VIEW_LAGGING); nothing stale is sent', async () => {
     const d = docNow();
     if (!d) throw new Error('no doc');
-    const { renderCoreStems } = await import('../core-arrangement-transport');
+
     core.snapshotFails = true;
     await core.coreIntentSubmit({ command: 'project.setTempo', params: { bpm: 90 } });
     const out = await renderCoreStems([{ sceneId: IDS.verse, trackId: IDS.bass }], { projectId: d.state.id, lagWaitMs: 30 });
@@ -626,7 +675,7 @@ describe('r2 B1: each layer\'s options are read from the document when that laye
   });
 
   it('a project switch stops the job: no render goes to the other project', async () => {
-    const { renderCoreStems } = await import('../core-arrangement-transport');
+
     const out = await renderCoreStems([{ sceneId: IDS.verse, trackId: IDS.bass }], { projectId: 'core:/elsewhere/Other.sasproject' });
     expect(out.failed[0].errorCode).toBe('PROJECT_CHANGED_WHILE_WAITING');
     expect(fake.methods()).not.toContain('scene.renderOnly');
@@ -635,7 +684,7 @@ describe('r2 B1: each layer\'s options are read from the document when that laye
   it('NIT-1: the core\'s registerError is the reason', async () => {
     const d = docNow();
     if (!d) throw new Error('no doc');
-    const { renderCoreStems } = await import('../core-arrangement-transport');
+
     fake.registerErrorOf = IDS.bass;
     const out = await renderCoreStems([{ sceneId: IDS.verse, trackId: IDS.bass }], { projectId: d.state.id });
     expect(out.failed[0]).toMatchObject({ errorCode: 'NOT_REGISTERED', error: 'the project was closed, replaced or made read-only during the render' });
