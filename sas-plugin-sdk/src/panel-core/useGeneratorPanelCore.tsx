@@ -1680,6 +1680,9 @@ export function useGeneratorPanelCore({
       const edit = editClockRef.current.edited(trackId);
       const key = `edit:${trackId}`;
       unsavedNotes.current[key]?.drop();
+      // Asked for now, so that a save at the last moment, when the page is left, has nothing more to wait for.
+      const context = host.getMusicalContext();
+      context.catch(() => {}); // told by the save
       const save = (): void => {
         delete unsavedNotes.current[key];
         void (async (): Promise<void> => {
@@ -1687,7 +1690,7 @@ export function useGeneratorPanelCore({
             if (notes.length === 0) {
               await host.clearMidi(trackId);
             } else {
-              const mc = await host.getMusicalContext();
+              const mc = await context;
               await host.writeMidiClip(trackId, {
                 startTime: 0,
                 endTime: panelClipEndSeconds(mc),
