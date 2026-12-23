@@ -120,7 +120,10 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     const run = (name: string, params: Record<string, unknown> = {}) => tool(page, name, params);
     /** How far the second bar is below the first, in dB. */
     const drop = async () => {
-      const [first, second] = await listenToBars(page, song, { bars: 4 });
+      let bars = await listenToBars(page, song, { bars: 4 });
+      // Now and then the level reports pause for a bar that sounds at the output: then it is played once more.
+      if (bars.some(({ level, output }) => level < -100 && output > -50)) bars = await listenToBars(page, song, { bars: 4 });
+      const [first, second] = bars;
       return first!.level - second!.level;
     };
     await run('arrangement_stop', { leaveArrangeMode: true });
