@@ -111,6 +111,9 @@ import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
 import { plainError } from '../../shared/plain-error';
 
+/** A scene was chosen while the project changed underneath, as when it was still opening. */
+const SCENE_NOT_CHOSEN = 'The project was still opening or changing. Choose the scene again.';
+
 /**
  * Props for LoopWorkstation component
  */
@@ -2643,7 +2646,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             deckId, sceneId, owner => service.switchActiveScene(sceneId, owner),
             () => currentSelection.current === request && serviceRef.current === service,
           );
-          if (!accepted) return;
+          if (!accepted) {
+            // Overtaken by a newer click: that one is shown. Lost to a project that was opening: it is said.
+            const newerClick = currentSelection.current !== request && currentSelection.current !== null;
+            if (!newerClick) window.toast?.info('One moment', SCENE_NOT_CHOSEN, 4000);
+            return;
+          }
         } else {
           await service.switchActiveScene(sceneId);
         }

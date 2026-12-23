@@ -9,7 +9,7 @@ test.describe('Buttons pressed while a project opens in a disposable desktop pro
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
-  test('Play is heard or says that the project was still opening; a scene chosen then is the one that plays, or the old one still shows', async ({ page }, info) => {
+  test('Play is heard or says that the project was still opening; so does a scene chosen then', async ({ page }, info) => {
     const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]!]);
     const empty = String((await tool(page, 'scene_create', { name: 'Empty' })).sceneId);
     await tool(page, 'scene_activate', { sceneId, nonce: Math.random() });
@@ -41,6 +41,7 @@ test.describe('Buttons pressed while a project opens in a disposable desktop pro
       await page.waitForTimeout(1_500);
       const shown = await page.locator('[data-scene-id][data-active="true"]').first().getAttribute('data-scene-id');
       expect(shown, `page and engine agree, pressed at ${wait} ms`).toBe((await project(page)).active_scene_id);
+      if (shown !== empty) expect(await said(), `a lost choice at ${wait} ms is said`).toMatch(/Choose the scene again|Scene change failed/i);
     }
   });
 });

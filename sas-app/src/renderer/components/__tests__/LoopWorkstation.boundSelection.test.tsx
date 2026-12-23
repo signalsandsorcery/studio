@@ -72,7 +72,7 @@ jest.mock('../../contexts/AudioRoutingContext', () => ({
 }));
 
 
-it.each(['selection', 'confirm', 'delete', 'duplicate', 'delete reload', 'duplicate reload',
+it.each(['selection', 'selection reopen', 'confirm', 'delete', 'duplicate', 'delete reload', 'duplicate reload',
   'rename', 'rename failure', 'rename reopen', 'rename keyboard', 'rename edited', 'rename double', 'rename early refusal'])(
   'guards bound workstation scene operations through confirmation and reopen (%s)', async mode => {
   mockRevision = 'binding-1';
@@ -170,7 +170,7 @@ it.each(['selection', 'confirm', 'delete', 'duplicate', 'delete reload', 'duplic
       view.unmount();
       return;
     }
-    if (mode !== 'selection') {
+    if (!mode.startsWith('selection')) {
       const duplicate = mode.startsWith('duplicate');
       fireEvent.click(view.getByTestId(duplicate ? 'vertical-scene-nav-duplicate-btn' : 'vertical-scene-nav-delete-btn'));
       if (!duplicate) {
@@ -203,6 +203,14 @@ it.each(['selection', 'confirm', 'delete', 'duplicate', 'delete reload', 'duplic
     expect(activate).toHaveBeenCalledWith(second.id, 75);
     await act(async () => { jest.advanceTimersByTime(200); });
     expect(write).not.toHaveBeenCalled();
+    if (mode === 'selection reopen') {
+      mockRevision = 'binding-2';
+      await act(async () => { view.rerender(workstation()); });
+      await act(async () => { pending[0](true); });
+      expect(view.getByText(/Choose the scene again/)).toBeTruthy();
+      view.unmount();
+      return;
+    }
     await act(async () => { pending[0](false); });
     expect(view.getByRole('alert').textContent).toContain('Scene change failed');
     expect(row(first.id).getAttribute('aria-selected')).toBe('true');
