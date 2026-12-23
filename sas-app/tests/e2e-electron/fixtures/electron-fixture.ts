@@ -8,7 +8,7 @@
 import { test as base, _electron as electron, ElectronApplication, Page } from '@playwright/test';
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { isolated } from '../isolated-profile';
+import { isolated, isolatedWithPlugins } from '../isolated-profile';
 import { resetDisposableDir } from './disposable-dir';
 
 /** The isolated userData folder, when a test asks for one. */
@@ -47,7 +47,7 @@ export const test = base.extend<ElectronFixtures>({
     // Only the disposable native runner may launch the real app: any other machine can be a workstation with real
     // projects (isolated-profile.ts). Every spec that uses this fixture skips here, before anything is deleted or
     // started, so a spec cannot forget the guard.
-    testInfo.skip(!isolated, 'Dedicated isolated native CI runner required');
+    testInfo.skip(!isolated && !isolatedWithPlugins, 'Dedicated isolated native CI runner required');
 
     // Clean test data directory for store isolation: only a folder this fixture made (disposable-dir.ts).
     await resetDisposableDir(TEST_DATA_DIR);

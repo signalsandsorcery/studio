@@ -41,6 +41,29 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     'transition_add_crossfade', 'transition_add_fade', 'transition_remove',
   ]],
   ['transitions', 'a riser ends where the scene ends, and is silent before it begins', ['dsl_place_riser']],
+  ['track-sound-tools', 'level, pan, name, order, copy and role of a track, set by tools, are heard and kept', [
+    'dsl_track_pan', 'dsl_track_rename', 'dsl_track_set_role', 'dsl_track_volume', 'panel_create_track',
+    'panel_duplicate_track', 'track_reorder',
+  ]],
+  ['track-sound-tools', 'a part turned round and repeated by tools is heard where its notes went', [
+    'dsl_midi_reverse', 'dsl_midi_stutter',
+  ]],
+  ['track-sound-tools', 'a bus and movement, set by tools, are heard and kept', [
+    'dsl_animate_add', 'dsl_animate_remove', 'dsl_animate_update', 'dsl_bus_inspect', 'dsl_bus_motion',
+    'dsl_bus_sidechain', 'dsl_bus_volume',
+  ]],
+  ['track-sound-tools', 'the panels stand in the order a tool gives them, also after a reload', [
+    'panel_reorder',
+  ]],
+  ['track-sound-tools', 'audio on a track is moved, muted, joined by a second clip and deleted by tools, and heard so', [
+    'sample_track_delete', 'sample_track_list', 'sample_track_update', 'track_audio_offset', 'track_place_audio_clip',
+  ]],
+  ['effect-tools', 'an effect on ${what} is added, turned down, bypassed, moved and removed by tools, heard and kept', [
+    'fx_add_plugin', 'fx_move_plugin', 'fx_remove_plugin', 'fx_set_bypass', 'fx_set_param',
+  ]],
+  ['effect-tools', 'an effect named by its words is turned down, bypassed and removed, on a track and on a bus', [
+    'dsl_bus_set_fx', 'dsl_fx_remove', 'dsl_fx_set_bypass', 'dsl_fx_set_param',
+  ]],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
@@ -55,14 +78,13 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'summarize_project', 'ui_panel_generate_click',
   ],
   'presses a button on the page, and no test looks at what the button does': [
-    'ui_arrangement_play', 'ui_arrangement_stop', 'ui_arrangement_toggle', 'ui_deck_play',
-    'ui_deck_stop', 'ui_panel_prompt_type', 'ui_scene_create',
-    'ui_scene_play_toggle', 'ui_scene_select', 'ui_track_fader_set', 'ui_track_mute',
-    'ui_track_solo', 'ui_transport_toggle',
+    'ui_arrangement_play', 'ui_arrangement_stop', 'ui_arrangement_toggle', 'ui_deck_play', 'ui_deck_stop',
+    'ui_panel_prompt_type', 'ui_scene_create', 'ui_scene_play_toggle', 'ui_scene_select', 'ui_track_fader_set',
+    'ui_track_mute', 'ui_track_solo', 'ui_transport_toggle',
   ],
   'the arrangement: no test hears it or reads it back': [
-    'arrangement_export', 'arrangement_export_cancel', 'arrangement_remove_treatment', 'arrangement_set_pickup',
-    'import_track_from_scene',
+    'arrangement_assign_takes', 'arrangement_export', 'arrangement_export_cancel', 'arrangement_remove_treatment',
+    'arrangement_set_pickup', 'import_track_from_scene',
   ],
   'records, or needs an input or output device': [
     'audio_set_input_device', 'audio_set_output_device', 'audio_test_tone', 'audio_use_output_device',
@@ -76,26 +98,20 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'master_monitor_set_fx', 'sample_preview', 'sample_preview_stop', 'sas_audition',
   ],
   'changes a track, its sound or its effects, and no test hears it or reads it back': [
-    'anchor_mix', 'audio_track_delete', 'dsl_animate_add', 'dsl_animate_remove', 'dsl_animate_update',
-    'dsl_bus_inspect', 'dsl_bus_motion', 'dsl_bus_set_fx', 'dsl_bus_sidechain', 'dsl_bus_volume', 'dsl_fx_remove',
-    'dsl_fx_set_bypass', 'dsl_fx_set_param', 'dsl_import_sound', 'dsl_midi_reverse', 'dsl_midi_stutter',
-    'dsl_sample_add', 'dsl_set_drum_kit', 'dsl_set_preset', 'dsl_shuffle_preset',
-    'dsl_sound_favorite', 'dsl_sound_history', 'dsl_sound_restore', 'dsl_track_pan', 'dsl_track_rename',
-    'dsl_track_set_role', 'dsl_track_volume', 'edit_sample', 'fit_sample_to_scene', 'fx_add_plugin',
-    'fx_move_plugin', 'fx_open_editor', 'fx_remove_plugin', 'fx_set_bypass', 'fx_set_param',
-    'instrument_close_editor', 'instrument_open_editor', 'panel_create_track', 'panel_duplicate_track',
-    'panel_reorder', 'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample',
-    'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'sample_track_delete', 'sample_track_list',
-    'sample_track_update', 'track_alternatives', 'track_audio_cues', 'track_audio_offset', 'track_audio_trim',
-    'track_place_audio_clip', 'track_reorder', 'track_set_output', 'track_unfreeze',
+    'anchor_mix', 'audio_track_delete', 'dsl_import_sound', 'dsl_sample_add', 'dsl_set_drum_kit', 'dsl_set_preset',
+    'dsl_shuffle_preset', 'dsl_sound_favorite', 'dsl_sound_history', 'dsl_sound_restore', 'edit_sample',
+    'fit_sample_to_scene', 'fx_open_editor', 'instrument_close_editor', 'instrument_open_editor',
+    'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample',
+    'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'track_alternatives', 'track_audio_cues',
+    'track_audio_trim', 'track_set_output', 'track_unfreeze',
   ],
   'changes a scene or a project, and no test reads it back': [
-    'create_project', 'lyrics_pin_takes', 'lyrics_set_description', 'lyrics_set_section',
-    'project_create_new_engine', 'project_dependencies', 'project_export', 'project_save', 'project_switch',
-    'project_verify_backup', 'render_cleanup_stale', 'render_ensure', 'render_mark_stale', 'sas_project_notes_write',
-    'scene_add_track', 'scene_delete', 'scene_duplicate', 'scene_freeze', 'scene_move_track', 'scene_queue',
-    'scene_rename', 'scene_set_bars', 'scene_set_collapsed', 'scene_set_level', 'scene_set_loop_range',
-    'scene_set_mute', 'scene_set_render_config', 'scene_set_time_signature', 'user_redo', 'user_undo',
+    'create_project', 'lyrics_pin_takes', 'lyrics_set_description', 'lyrics_set_section', 'project_create_new_engine',
+    'project_dependencies', 'project_export', 'project_save', 'project_switch', 'project_verify_backup',
+    'render_cleanup_stale', 'render_ensure', 'render_mark_stale', 'sas_project_notes_write', 'scene_add_track',
+    'scene_delete', 'scene_duplicate', 'scene_freeze', 'scene_move_track', 'scene_queue', 'scene_rename',
+    'scene_set_bars', 'scene_set_collapsed', 'scene_set_level', 'scene_set_loop_range', 'scene_set_mute',
+    'scene_set_render_config', 'scene_set_time_signature', 'user_redo', 'user_undo',
   ],
   'writes, reads or removes files outside the open project': [
     'export_midi_bundle', 'export_track_audio', 'fs_read_file', 'fs_search', 'fs_write_file',
@@ -115,4 +131,4 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 196;
+export const UNSEEN_COUNT = 166;
