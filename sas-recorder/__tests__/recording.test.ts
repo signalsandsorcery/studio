@@ -6,6 +6,11 @@ import Plugin from '../index';
 type Listener = (event: never) => void;
 
 class RecordingStudio extends GeneratorStudio {
+  /** The file that is listened to, and how long every take is. */
+  listened: string | null = null;
+  /** Mutes and solos so far: each is a step in the Undo history. */
+  changes = 0;
+  takeSeconds = 60;
   playing = false;
   deckScene: string | null = null;
   recording = false;
@@ -36,6 +41,9 @@ class RecordingStudio extends GeneratorStudio {
       onTrackStateChange: (listener: (id: string, state: object) => void) => on('track')(((e: { id: string }) => listener(e.id, e)) as Listener),
       deckPlay: async (_deck: string, scene: string) => { this.deckScene = scene; this.playing = true; this.tell('deck', { deckId: 'loop-a', property: 'playing', value: true }); },
       deckStop: async () => { this.playing = false; this.tell('deck', { deckId: 'loop-a', property: 'playing', value: false }); },
+      previewSample: async (file: string) => { this.listened = file; },
+      stopPreview: async () => { this.listened = null; },
+      getAudioFileInfo: async () => ({ durationSeconds: this.takeSeconds, sampleRate: 48000, channels: 1 }),
       startTrackRecording: async () => { this.recording = true; },
       markRecordingChunkBoundary: async () => { this.take(1000); },
       stopTrackRecording: async () => { this.recording = false; if (this.gives) this.take(-1); },
@@ -70,6 +78,7 @@ class RecordingStudio extends GeneratorStudio {
   }
 
   private state(id: string): void {
+    this.changes++;
     const t = this.tracks.find((one) => one.id === id)!;
     this.tell('track', { id, muted: t.muted, solo: t.solo, volume: 1, pan: 0 });
   }
@@ -143,38 +152,55 @@ it('stopping the scene ends the recording and keeps the take', async () => {
   expect([studio.recording, studio.takes().length]).toEqual([false, 1]);
 });
 
-it('▶ on a take lets it be heard alone, and ■ gives the scene back', async () => {
+it('▶ plays the take alone, once, and changes nothing in the project: there is no step to undo', async () => {
   await studio.record();
   studio.tell('boundary', { boundaryHostTimeNs: 5 });
   await studio.stop();
+  const before = studio.changes;
+  await (studio.host as { deckPlay(deck: string, scene: string): Promise<void> }).deckPlay('loop-a', 'verse');
   await studio.press(preview(0));
-  expect([studio.playing, studio.heard()]).toEqual([true, ['Take 1 · chunk 1']]);
+  expect([studio.playing, studio.listened]).toEqual([false, '/takes/0.wav']);
   await studio.press(preview(1));
-  expect(studio.heard()).toEqual(['Take 2 · chunk 2']);
-  expect([preview(0).textContent, preview(1).textContent]).toEqual(['▶', '■']);
+  expect([studio.listened, preview(0).textContent, preview(1).textContent]).toEqual(['/takes/1.wav', '▶', '■']);
   await studio.press(preview(1));
-  expect([studio.playing, studio.heard(), preview(1).textContent]).toEqual([true, ['Drums'], '▶']);
+  expect([studio.listened, preview(1).textContent]).toEqual([null, '▶']);
+  studio.takeSeconds = 0.1;
+  await studio.press(preview(0));
+  expect(preview(0).textContent).toBe('■');
+  await studio.wait(150);
+  await studio.settle();
+  expect(preview(0).textContent).toBe('▶');
+  expect(studio.changes).toBe(before);
 });
 
 it.each([
-  ['the scene is stopped', async () => { await (studio.host as { deckStop(): Promise<void> }).deckStop(); }],
-  ['all is stopped', async () => { studio.tell('all', {}); }],
+  ['the scene is played', async () => { await (studio.host as { deckPlay(deck: string, scene: string): Promise<void> }).deckPlay('loop-a', 'verse'); }],
   ['the panel closes', async () => { await studio.close(); }],
   ['Record is pressed', async () => { await studio.press('recorder-record-button'); }],
   ['another scene is opened', async () => { studio.scene = 'chorus'; await studio.sceneChanged(Panel); }],
-])('a take that is listened to does not keep the scene silent: %s', async (_when, end) => {
+])('a take that is listened to stops when %s', async (_when, end) => {
   await studio.record();
   await studio.stop();
   await studio.press(preview());
+  expect(studio.listened).toBe('/takes/0.wav');
   await end();
   await studio.settle();
-  expect(studio.heard()).toEqual(['Drums']);
+  expect([studio.listened, studio.heard()]).toEqual([null, ['Drums']]);
 });
 
-it('a take that cannot be played says so and leaves the scene as it was', async () => {
+it('while a recording runs, no take can be played into it', async () => {
   await studio.record();
   await studio.stop();
-  studio.refuse.add('deckPlay');
+  await studio.record();
+  expect((preview() as HTMLButtonElement).disabled).toBe(true);
+  await studio.stop();
+  expect((preview() as HTMLButtonElement).disabled).toBe(false);
+});
+
+it('a take that cannot be played says so', async () => {
+  await studio.record();
+  await studio.stop();
+  studio.refuse.add('previewSample');
   await studio.press(preview());
   expect([studio.heard(), preview().textContent, studio.said()]).toEqual([['Drums'], '▶', 'This take could not be played.']);
 });
