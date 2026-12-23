@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './_harness';
 import { answerOpenDialog } from './open-dialog';
-import { allow, tool } from '../tones';
+import { allow, settled, tool } from '../tones';
 import { exerciseSceneExport } from '../../flows/scene-export';
 import { apiReady, project } from '../../flows/studio-page';
 
@@ -28,7 +28,7 @@ test('scene-export: nine mixes of one scene, in numbers', async ({ page, electro
     answerDialog: answerOpenDialog(electronApp, info),
     exported: async () => {
       const output = info.outputPath(`mix-${++made}.wav`);
-      await tool(page, 'export_audio', { output });
+      await settled(page, 'export_audio', { output });
       return new Uint8Array(await readFile(output));
     },
   });

@@ -22,6 +22,21 @@ export async function tool(page: Page, method: string, params: Record<string, un
   return reply.result?.changes ?? {};
 }
 
+/** A tool that answers with a job, waited for until the job is done. */
+export async function settled(page: Page, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const started = await tool(page, method, params);
+  if (typeof started.jobId !== 'string') return started;
+  for (let round = 0; round < 6; round++) {
+    const job = await tool(page, 'wait_for_job', { jobId: started.jobId, timeoutSeconds: 25 });
+    if (job.status === 'running' || job.status === 'queued') continue;
+    expect(job.status, `${method} job: ${String(job.error ?? '')}`).toBe('completed');
+    const result = job.result as { success?: boolean; error?: string; changes?: Record<string, unknown> } | undefined;
+    expect(result?.success, `${method} job result: ${result?.error ?? ''}`).toBe(true);
+    return result?.changes ?? {};
+  }
+  throw Error(`${method} job ${started.jobId} did not finish in 150 s`);
+}
+
 export async function panel(page: Page, plugin: string, sceneId: string, method: string, ...args: unknown[]): Promise<unknown> {
   const reply = await page.evaluate(([p, m, a, s]) => (window as unknown as Studio).electronAPI.pluginHost.invoke(p, m, a, s),
     [plugin, method, args, sceneId] as const);
