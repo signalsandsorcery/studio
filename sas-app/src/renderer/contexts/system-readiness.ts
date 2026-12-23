@@ -62,6 +62,8 @@ export const ACTION_NEEDS = actions({
   'track.setPreset': { requires: ['document'], degrade: ['synth', 'presets'] },
   'track.editNotes': { requires: ['document'], degrade: [] },
   'audio.import': { requires: ['document', 'audioTools'], degrade: [] },
+  // The engine records, stores the take and puts it on its track; no synth, preset or audio tool has a part in it.
+  'audio.record': { requires: ['document', 'engine'], degrade: [] },
   'transport.play': { requires: ['document', 'engine'], degrade: ['synth', 'presets'] },
   'preset.audition': { requires: ['engine', 'synth', 'presets'], degrade: [] },
   'render.freezeOrBounce': { requires: ['document', 'engine', 'synth', 'presets'], degrade: [] },

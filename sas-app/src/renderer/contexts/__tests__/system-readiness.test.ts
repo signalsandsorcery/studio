@@ -129,6 +129,12 @@ describe('each action asks only for what it needs', () => {
     }
   });
 
+  it('a recording needs the engine and nothing else', () => {
+    expect(notReadyFor('audio.record', engineOnly)).toBeNull();
+    expect(degradedFor('audio.record', engineOnly)).toEqual([]);
+    expect(notReadyFor('audio.record', { ...ready, engine: { status: 'stopped' } })?.reason).toBe('The audio engine is stopped.');
+  });
+
   it('an export or a render never runs degraded: missing presets refuse it', () => {
     const noPresets: ReadinessInput = { ...ready, presets: { status: 'not_installed', error: 'PRESET_VERSION was not found.' } };
     for (const action of ['export.audioOrPlayable', 'render.freezeOrBounce'] as const) {
