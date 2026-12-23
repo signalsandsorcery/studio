@@ -89,7 +89,7 @@ test.describe('Exports in a disposable desktop profile', () => {
     expect(heard.left.length / heard.rate, 'four bars at 120').toBeCloseTo(8, 0);
     expect(peak(heard, 7, 7.9), 'to the end').toBeGreaterThan(-40);
 
-    const part = [{ pitch: 60, startBeat: 0, durationBeats: 1 }, { pitch: 64, startBeat: 1.5, durationBeats: 0.5 }, { pitch: 67, startBeat: 15, durationBeats: 1 }];
+    const part = [{ pitch: 60, startBeat: 0, durationBeats: 1 }, { pitch: 67, startBeat: 0, durationBeats: 1 }, { pitch: 64, startBeat: 1.5, durationBeats: 0.5 }, { pitch: 67, startBeat: 15, durationBeats: 1 }];
     await panel(page, SYNTH, sceneId, 'writeMidiClip', id!, { notes: part.map(note => ({ ...note, velocity: 100 })) });
     const zip = info.outputPath('notes.zip');
     expect((await tool(page, 'export_midi_bundle', { output: zip })).trackCount).toBe(2);
