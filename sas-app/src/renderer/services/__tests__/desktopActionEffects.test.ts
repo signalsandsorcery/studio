@@ -91,6 +91,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['user-presets', 'saved, listed after a restart and applied, it is the saved sound; deleted, it stays gone', [
     'pluginHost:deletePluginPreset', 'pluginHost:savePluginPreset',
   ]],
+  ['user-presets', 'found by the search, put on another track, renamed and deleted', [
+    'pluginHost:renamePluginPreset',
+  ]],
   ['user-presets', 'sound by name and put it on a track of another project', [
     'pluginHost:setTrackDrumKit',
   ]],

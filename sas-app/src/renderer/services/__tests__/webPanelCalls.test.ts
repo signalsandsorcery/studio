@@ -49,7 +49,8 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   markRecordingChunkBoundary: 'No recording is running, so there is no take to cut.',
   clearRecordingInputClipIndicator: 'It turns the light off and promises no answer.',
   listAppTools: 'Web offers a panel no app tools.',
-  listSceneFamilyTracks: 'It serves transitions, which Web does not offer.',
+  listImportableTracks: 'No other scene has a track this panel could take.',
+  listSceneFamilyTracks: 'There is no such scene.',
 };
 
 const isNothing = (v: unknown): boolean => v === null || v === undefined || (Array.isArray(v) && v.length === 0);
@@ -129,17 +130,23 @@ describe('a panel call Web has not built', () => {
     await expect(host.duplicateTrack('gone')).rejects.toMatchObject({ code: 'TRACK_NOT_FOUND' });
   });
 
+  it('is not offered to a panel that shows a button for it', () => {
+    const host = new RendererPluginHost(PLUGIN) as unknown as Record<string, unknown>;
+    expect(['openSampleImportWizard', 'startSamplePackDownload', 'renamePluginPreset'].filter((name) => host[name] !== undefined)).toEqual([]);
+    expect(typeof host.listImportableTracks).toBe('function');
+  });
+
   it('reaches the panel as an error, and a pressed control tells the musician once per drag', async () => {
     const toasts: string[] = [];
     const listen = (e: Event): void => void toasts.push(String((e as CustomEvent<{ message: string }>).detail.message));
     window.addEventListener('sas:plugin-toast', listen);
     const host = new RendererPluginHost(PLUGIN);
     for (let i = 0; i < 5; i++) {
-      await expect(host.setPanelBusSidechain('scene-1', i / 5, 'classic')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
+      await expect(host.setTrackVolumeAutomation('t', [{ time: i, db: 0 }])).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     }
-    await expect(host.listImportableTracks()).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
+    await expect(host.getTrimWindow('t')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     await Promise.resolve();
     window.removeEventListener('sas:plugin-toast', listen);
-    expect(toasts).toEqual(['Bus ducking: not available in Web Studio. Use the desktop app.']);
+    expect(toasts).toEqual(['Volume automation: not available in Web Studio. Use the desktop app.']);
   });
 });

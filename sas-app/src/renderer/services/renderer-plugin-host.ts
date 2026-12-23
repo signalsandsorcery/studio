@@ -257,10 +257,10 @@ export class RendererPluginHost implements PluginHost {
   constructor(pluginId: string) {
     this.pluginId = pluginId;
     this._settings = new RendererSettingsStore(pluginId);
-    // Web has no bus ducking or motion yet and no pushed bus meter: without these methods a panel shows no such
-    // control, and polls the meter instead.
+    // Web has no pushed bus meter, no store for a user's sounds, reads no folder of samples and installs no sample
+    // packs: without these methods a panel shows no such control, and polls the meter instead.
     if (typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI)) {
-      for (const missing of ['getPanelBusSidechain', 'getPanelBusMotion', 'onPanelBusLevels']) {
+      for (const missing of ['onPanelBusLevels', 'renamePluginPreset', 'openSampleImportWizard', 'startSamplePackDownload']) {
         Object.defineProperty(this, missing, { value: undefined });
       }
     }
@@ -1387,6 +1387,9 @@ export class RendererPluginHost implements PluginHost {
   }
   async savePluginPreset(options: SavePluginPresetOptions): Promise<PluginPresetInfo> {
     return this.invoke<PluginPresetInfo>('savePluginPreset', options);
+  }
+  async renamePluginPreset(id: string, name: string): Promise<PluginPresetInfo> {
+    return this.invoke<PluginPresetInfo>('renamePluginPreset', id, name);
   }
   async deletePluginPreset(id: string): Promise<void> {
     return this.invoke<void>('deletePluginPreset', id);

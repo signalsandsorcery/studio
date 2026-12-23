@@ -445,7 +445,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     ]],
     [externalPlugins]
   );
-  const { expandedSections, toggleSection, isExpanded, setExpanded } = useAccordionState({
+  const { expandedSections, toggleSection, openSection, isExpanded, setExpanded } = useAccordionState({
     mutuallyExclusiveGroups,
   });
 
@@ -4007,8 +4007,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 sceneFreezeStates={sceneFreezeStates}
                 onSceneFreeze={handleSceneFreeze}
                 freezingSceneId={freezingSceneId}
-                onExportSceneToAbleton={handleExportSceneToAbleton}
-                onExportSceneAudio={handleExportSceneAudio}
+                // The desktop app writes these files; Web would only answer that it cannot.
+                onExportSceneToAbleton={isBrowserShimActive(window.electronAPI) ? undefined : handleExportSceneToAbleton}
+                onExportSceneAudio={isBrowserShimActive(window.electronAPI) ? undefined : handleExportSceneAudio}
                 exportingSceneId={exportingSceneId}
                 onSceneDisplayNameChange={handleSceneDisplayNameChange}
                 pendingSceneId={pendingSceneId}
@@ -4301,6 +4302,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               host={panel.host}
               isExpanded={isExpanded(panelId)}
               onToggle={(id: string) => toggleSection(id as AccordionSectionId)}
+              onExpand={openSection}
               activeSceneId={effectiveSceneId}
               isAuthenticated={effectiveIsAuthenticated}
               // A loop is an audio file: it needs no synth and no presets.
@@ -4373,6 +4375,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             host={ep.host}
             isExpanded={isExpanded(ep.info.id)}
             onToggle={(id: string) => toggleSection(id as AccordionSectionId)}
+            onExpand={openSection}
             activeSceneId={effectiveSceneId}
             isAuthenticated={effectiveIsAuthenticated}
             isConnected={isAllSystemsConnected}

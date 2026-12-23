@@ -4,6 +4,7 @@
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { projectCommand } from '../flows/project-menu';
 import { panelFxLatency } from '../../src/renderer/services/browserPanelFx';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 import { still } from './helpers/studio-harness';
@@ -56,6 +57,8 @@ const loudest = async (page: Page, sceneId: string): Promise<number> => (await r
 
 test('panel effects: an EQ added and turned on the page is heard, switches off, undoes and is saved @web', async ({ page }) => {
   const sceneId = await bassPlaying(page, 1);
+  // Twice what two readings of the same sound may differ by, below. How much of a bass is low depends on its sound.
+  const heard = 3;
   const plain = await loudest(page, sceneId);
   expect(plain).toBeGreaterThan(-50);
 
@@ -74,7 +77,7 @@ test('panel effects: an EQ added and turned on the page is heard, switches off, 
   await low.press('Home');
   await expect(editor).toContainText('-24 dB');
   const cut = await loudest(page, sceneId);
-  expect(cut).toBeLessThan(plain - 6);
+  expect(cut).toBeLessThan(plain - heard);
 
   await bus.getByTestId('bus-fx-toggle-0').click();
   await expect.poll(() => chain(page, sceneId)).toEqual(['web-eq-3band off']);
@@ -82,7 +85,7 @@ test('panel effects: an EQ added and turned on the page is heard, switches off, 
 
   await step(page, 'undo');
   expect(await chain(page, sceneId)).toEqual(['web-eq-3band']);
-  expect(await loudest(page, sceneId)).toBeLessThan(plain - 6);
+  expect(await loudest(page, sceneId)).toBeLessThan(plain - heard);
   // The knob's own step: the open editor follows it.
   await step(page, 'undo');
   await expect(editor).toContainText('0 dB');
@@ -208,4 +211,53 @@ test('panel effects: this browser delays a compressor by exactly what the other 
     const waits = panelFxLatency([{ pluginId: 'web-compressor', enabled: true, params: {} }], rate) * rate;
     expect(frames, `${rate} Hz`).toBe(Math.round(waits));
   }
+});
+
+test('panel effects: a song saved to a file and opened again sounds the same @web', async ({ page }) => {
+  const sceneId = await bassPlaying(page, 1);
+  const plain = await loudest(page, sceneId);
+  const trackOf = async (): Promise<string> => ((await call(page, 'getPluginTracks')) as { id: string }[])[0].id;
+  await call(page, 'loadPanelBusFx', sceneId, 'web-eq-3band');
+  await call(page, 'loadTrackExternalFx', await trackOf(), 'web-eq-3band');
+  // Two cuts of all three bands, one on the panel and one on its track, so that losing either is heard at once.
+  const cutAll = async (): Promise<number> => {
+    for (const name of ['Low', 'Mid', 'High']) {
+      const band = page.getByTestId('web-fx-editor').getByRole('slider', { name });
+      await expect(band).toHaveValue('0');
+      await band.focus();
+      await band.press('Home');
+      await expect(band).toHaveValue('-24');
+    }
+    return loudest(page, sceneId);
+  };
+  await call(page, 'showPanelBusFxEditor', sceneId, 0);
+  const once = await cutAll();
+  expect(once).toBeLessThan(plain - 8);
+  await call(page, 'showTrackExternalFxEditor', await trackOf(), 0);
+  const cut = await cutAll();
+  expect(cut).toBeLessThan(once - 8);
+
+  // project-files.spec.ts has the real dialog and download. Here the page keeps the file it makes.
+  await page.evaluate(() => {
+    const make = URL.createObjectURL.bind(URL);
+    window.prompt = () => 'With effects';
+    URL.createObjectURL = (made: Blob | MediaSource) => {
+      if (made instanceof Blob && made.type === 'application/zip') (window as unknown as { savedSong: Blob }).savedSong = made;
+      return make(made);
+    };
+  });
+  await projectCommand(page, 'Save As...');
+  await page.waitForFunction(() => 'savedSong' in window);
+  const buffer = Buffer.from(await page.evaluate(async () =>
+    Array.from(new Uint8Array(await (window as unknown as { savedSong: Blob }).savedSong.arrayBuffer()))));
+  // The open song loses its effects, so what sounds next can only come from the file.
+  await call(page, 'removePanelBusFx', sceneId, 0);
+  await call(page, 'removeTrackExternalFx', await trackOf(), 0);
+  expect(await chain(page, sceneId)).toEqual([]);
+  const choose = page.waitForEvent('filechooser').then((dialog) => dialog.setFiles({ name: 'song.sasplay', mimeType: 'application/zip', buffer }));
+  await Promise.all([choose, projectCommand(page, 'Open...')]);
+  await expect.poll(() => chain(page, sceneId)).toEqual(['web-eq-3band']);
+  expect(await call(page, 'getTrackExternalFx', await trackOf())).toMatchObject([{ pluginId: 'web-eq-3band', enabled: true }]);
+  await page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.play());
+  expect(Math.abs((await loudest(page, sceneId)) - cut)).toBeLessThan(1.5);
 });

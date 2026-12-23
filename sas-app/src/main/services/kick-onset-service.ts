@@ -44,10 +44,10 @@ import {
   type KickOnsetResult,
   type KickTrackRow as TrackRow,
   type RawOnset,
-} from './kick-onset-pure';
+} from '../../shared/audio/kick-onsets';
 
-// S-550 A2: the pure part lives in kick-onset-pure.ts; the old names stay importable from here.
-export { deriveGhostOnsets, kickOnsetsFromRows, type KickOnsetResult } from './kick-onset-pure';
+// The pure part lives in shared/audio/kick-onsets.ts; the old names stay importable from here.
+export { deriveGhostOnsets, kickOnsetsFromRows, type KickOnsetResult } from '../../shared/audio/kick-onsets';
 
 /**
  * Union of kick-note onsets across the scene's trigger tracks.

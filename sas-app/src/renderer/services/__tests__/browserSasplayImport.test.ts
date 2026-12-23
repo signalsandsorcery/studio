@@ -55,6 +55,24 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     localStorage.clear();
   });
 
+  it('keeps where a clip starts, and drops a place that is out of range', () => {
+    const audio = { sha256: 'a'.repeat(64), storage: 'opfs', rate: 48000, frames: 100, offset: 24000 };
+    const opened = (offset: number): unknown => {
+      const zip = buildSasplayZip({
+        projectId: 'p', projectName: 'Takes', bpm: 120, beatsPerBar: 4, activeSceneId: 's', scenes: [{ id: 's', name: 'Verse' }],
+        tracks: [{
+          id: 't', pluginId: 'recorder', sceneId: 's', name: 'Take', role: null, contentType: 'audio',
+          volume: 0.75, pan: 0, muted: false, soloed: false, meta: { audio: { ...audio, offset } },
+        }],
+      });
+      const read = parseSasplayZip(zip.bytes);
+      if (!read.ok) throw Error(read.error);
+      return JSON.parse(JSON.stringify(read)).project.tracks[0].meta.audio;
+    };
+    expect(opened(24000)).toEqual(audio);
+    expect(opened(-100)).toEqual({ sha256: audio.sha256, storage: 'opfs' });
+  });
+
   it('round-trips buildSasplayZip -> parseSasplayZip -> restoreSasplayProject identically', () => {
     const zip = buildSasplayZip({
       projectId: 'proj-rt-1',

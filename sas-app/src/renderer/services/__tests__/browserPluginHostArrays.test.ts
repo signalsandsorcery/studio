@@ -80,14 +80,12 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
     }
   });
 
-  it('answers a neutral bus for a panel with no tracks, and refuses the bus controls Web does not have', async () => {
+  it('answers a neutral bus for a panel with no tracks, with no ducking and no Motion', async () => {
     const api = loadFreshShim();
     const drums = '@signalsandsorcery/drum-generator';
     const state = await api.pluginHost.invoke(drums, 'getPanelBusState', ['scene-1']);
     expect(state).toEqual({ engaged: false, volume: 0, muted: false, soloed: false, fx: [] });
-    // Never an answer that looks like a working control.
-    for (const method of ['getPanelBusSidechain', 'setPanelBusSidechain', 'getPanelBusMotion', 'setPanelBusMotion']) {
-      expect(await api.pluginHost.invoke(drums, method, ['scene-1'])).toMatchObject({ success: false, unsupported: true });
-    }
+    expect(await api.pluginHost.invoke(drums, 'getPanelBusSidechain', ['scene-1'])).toMatchObject({ engaged: false, amount: 0, kickTrackCount: 0 });
+    expect(await api.pluginHost.invoke(drums, 'getPanelBusMotion', ['scene-1'])).toMatchObject({ engaged: false, amount: 0, target: 'filter' });
   });
 });

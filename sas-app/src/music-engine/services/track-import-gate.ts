@@ -154,3 +154,30 @@ export function evaluateTrackImport(input: ImportGateInput): ImportGateResult {
 
 // Re-export for callers that want to format keys consistently with the gate.
 export { parseSceneKey };
+
+/** What a panel imports: loops take sample tracks, stems take audio tracks, every other panel takes MIDI tracks. */
+export function importFamilyOfPanel(pluginId: string): 'midi' | 'sample' | 'audio' {
+  if (pluginId === '@signalsandsorcery/loops') return 'sample';
+  if (pluginId === '@signalsandsorcery/stems') return 'audio';
+  return 'midi';
+}
+
+const DRUM_PANEL = '@signalsandsorcery/drum-generator';
+const MELODIC_PANELS = new Set(['@signalsandsorcery/synth-generator', '@signalsandsorcery/instrument-generator']);
+export const DRUM_NEEDS_PERCUSSION = 'The Drum panel needs a percussive role — a melodic part has no drum kit.';
+
+/** The drum panel cannot take over a melodic part of the same scene; every other pairing is allowed. */
+export function sameScenePartBlocked(destPluginId: string, part: { owner: string | null; layerFamily: LayerFamilyTag | null; role: string | null }): boolean {
+  if (destPluginId !== DRUM_PANEL || part.owner === DRUM_PANEL) return false;
+  if (part.owner && MELODIC_PANELS.has(part.owner)) return true;
+  return (part.layerFamily ?? familyFromProvenanceAndRole(null, part.role, null) ?? 'harmonic') !== 'neutral';
+}
+
+/** The imported track's name: its own, else "<name> (imported)", "<name> (imported 3)", ... */
+export function importedTrackName(base: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) {
+    const candidate = `${base} (imported${i === 2 ? '' : ` ${i}`})`;
+    if (!taken.has(candidate)) return candidate;
+  }
+}

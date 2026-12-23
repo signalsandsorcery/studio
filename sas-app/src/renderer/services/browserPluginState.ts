@@ -15,6 +15,8 @@ import { newBrowserEntityId } from './browserIds';
 import { unreadableProjectText } from './browserProjectPersistence';
 import { isPlainObject, PROJECT_UNREADABLE, storageErrorWords } from './browserStoredRecords';
 
+/** Desktop's DEFAULT_MAX_TRACKS_PER_PLUGIN. */
+export const MAX_TRACKS_PER_PANEL = 16;
 const STORAGE_KEY = browserStorageKey('sas-web-plugin-state-v1');
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
 /** The scene data key of a panel's own row order: the same key as Desktop's (main/services/core-host-methods.ts). */
@@ -299,6 +301,13 @@ export class BrowserPluginStateStore {
     return `${pluginId}::${sceneId}::${key}`;
   }
 
+  /** A panel holds as many tracks in one scene as on Desktop. A song file and an Undo are not held to it. */
+  private assertRoom(pluginId: string, sceneId: string): void {
+    if (this.tracks.filter(t => t.pluginId === pluginId && t.sceneId === sceneId).length < MAX_TRACKS_PER_PANEL) return;
+    throw new PluginError('TRACK_LIMIT_EXCEEDED', `Plugin "${pluginId}" has reached the maximum of ${MAX_TRACKS_PER_PANEL} tracks`,
+      { pluginId, maxTracks: MAX_TRACKS_PER_PANEL });
+  }
+
   addTrack(
     pluginId: string,
     opts: Record<string, unknown> = {},
@@ -477,6 +486,17 @@ export class BrowserPluginStateStore {
     return cloned;
   }
 
+  /** Copies one track, with its sound, mix and everything saved under it, to the end of the same panel in another scene. */
+  copyTrackInto(source: BrowserPluginTrack, sceneId: string, name: string, meta: Record<string, unknown>, clip?: unknown): BrowserPluginTrack {
+    this.assertRoom(source.pluginId, sceneId);
+    const { name: _name, id: _id, dbId: _dbId, sceneId: _scene, meta: own, ...rest } = source;
+    const copy = this.addTrack(source.pluginId, { ...rest, name, sceneId, meta: { ...own, ...meta } });
+    this.copyTrackValues(source.pluginId, source.sceneId, source.id, sceneId, copy.id);
+    if (clip !== undefined) this.kv.set(this.kvKey(source.pluginId, sceneId, `track:${copy.id}:midi`), clip);
+    this.persist();
+    return copy;
+  }
+
   /** The row order a panel saved for a scene (track dbIds, top to bottom), or null when it saved none. */
   private trackOrder(pluginId: string, sceneId: string): string[] | null {
     const saved = this.kv.get(this.kvKey(pluginId, sceneId, PANEL_TRACK_ORDER_KEY));
@@ -565,6 +585,7 @@ export class BrowserPluginStateStore {
     const next: BrowserPluginTrack = {
       ...cur,
       ...(typeof patch.name === 'string' ? { name: patch.name } : {}),
+      ...(patch.contentType === 'audio' ? { contentType: 'audio' as const } : {}),
       ...(typeof patch.role === 'string' || patch.role === null ? { role: patch.role as string | null } : {}),
       ...(typeof patch.volume === 'number' && Number.isFinite(patch.volume) ? { volume: Math.max(0, Math.min(1, patch.volume)) } : {}),
       ...(typeof patch.pan === 'number' && Number.isFinite(patch.pan) ? { pan: Math.max(-1, Math.min(1, patch.pan)) } : {}),
@@ -852,6 +873,7 @@ export class BrowserPluginStateStore {
       case 'addTrack':
       case 'createTrack': {
         const opts = (args[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, unknown>;
+        this.assertRoom(pluginId, this.sceneKey(typeof opts.sceneId === 'string' ? opts.sceneId : activeSceneId));
         return { handled: true, result: this.addTrack(pluginId, opts, activeSceneId) };
       }
       case 'removeTrack':
@@ -921,6 +943,7 @@ export class BrowserPluginStateStore {
         if (!orig) {
           return { handled: true, result: null };
         }
+        this.assertRoom(pluginId, orig.sceneId);
         const copy = this.addTrack(
           pluginId,
           {
@@ -950,10 +973,7 @@ export class BrowserPluginStateStore {
         return { handled: true, result: undefined };
       case 'adoptSceneTracks':
         return { handled: true, result: this.getSceneTracks(pluginId, activeSceneId) };
-      case 'listSceneFamilyTracks':
-        return { handled: true, result: [] };
-      case 'readMidiNotes':
-      case 'readImportableTrackMidi': {
+      case 'readMidiNotes': {
         const trackId = typeof args[0] === 'string' ? args[0] : '';
         const saved = this.get(pluginId, `track:${trackId}:midi`, activeSceneId) as { notes?: unknown } | null;
         const notes = Array.isArray(saved?.notes) ? saved.notes : [];

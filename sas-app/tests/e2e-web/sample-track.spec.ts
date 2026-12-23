@@ -3,18 +3,12 @@ import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { projectCommand } from '../flows/project-menu';
 import { deck, exerciseSampleTrack, listen, pulseLoop, sampleTracks, type PickedFile, type SampleHost } from '../flows/sample-track';
-import { openPanel, project, type Studio } from '../flows/studio-page';
+import { apiReady, openPanel, project, type Studio } from '../flows/studio-page';
+import { answerFileChooser } from './helpers/file-chooser';
 import { openNewProject } from './helpers/page-host';
 import { launchStudio } from './helpers/studio-harness';
 
-const webDialog = (page: Page): SampleHost => ({
-  listsImports: true,
-  answerDialog: async (files, press) => {
-    const chooser = page.waitForEvent('filechooser');
-    await press();
-    await (await chooser).setFiles(files.map(f => ({ name: f.name, mimeType: 'audio/wav', buffer: f.bytes })));
-  },
-});
+const webDialog = (page: Page): SampleHost => ({ listsImports: true, answerDialog: answerFileChooser(page) });
 
 /** The first loop's track as the project has it, without the times: opening a file sets them anew. */
 const loopTrack = async (page: Page) => {
@@ -70,4 +64,49 @@ test('sample-track: a song file names its loops; elsewhere a missing one is name
     await expect.poll(async () => (await listen(other, { track: saved.id }, 1500)).peakDb, { timeout: 20_000 }).toBeGreaterThan(-30);
     await deck(other, 'stop');
   } finally { await fresh.close(); }
+});
+
+test('sample-track: without the loop engine the page says why no loop was added @web', async ({ page }) => {
+  // A server that has no such file answers with the app's page.
+  await page.route('**/loop-web/loop_web.wasm*', route => route.fulfill({ contentType: 'text/html', body: '<title>Studio</title>' }));
+  await openNewProject(page, 'No loop engine');
+  await webDialog(page).answerDialog([{ name: 'pulse_90bpm.wav', bytes: pulseLoop(90, 1, 440) }], () => page.getByTestId('import-sample-button').click());
+  await expect(page.getByText(/part of Studio that fits loops could not be loaded/).first()).toBeVisible({ timeout: 30_000 });
+  expect(await sampleTracks(page)).toHaveLength(0);
+});
+
+test('sample-track: audio that no project names is removed after a day, the rest still plays @web', async ({ page }) => {
+  const files = () => page.evaluate(async () => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('sas-samples-v1');
+    const names: string[] = [];
+    for await (const name of (folder as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name);
+    return names.sort();
+  });
+  await openNewProject(page, 'Two loops');
+  // A private window may refuse this storage. The app keeps files in the browser's database there, which goes with the window.
+  const refused = await page.evaluate(() => navigator.storage.getDirectory().then(() => false, () => true));
+  test.skip(refused, 'nothing to clean up: this private window keeps no files');
+  const { tempo } = await project(page);
+  const loops = [440, 660].map(hz => ({ name: `pulse${hz}_${tempo - 20}bpm.wav`, bytes: pulseLoop(tempo - 20, 1, hz) }));
+  await webDialog(page).answerDialog(loops, () => page.getByTestId('import-sample-button').click());
+  await expect.poll(async () => (await sampleTracks(page)).length, { timeout: 30_000 }).toBe(2);
+  const [kept, gone] = await sampleTracks(page);
+  const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${gone.id}"]`);
+  await row.getByTestId('sdk-delete-button').click();
+  await page.getByTestId('track-delete-confirm-confirm').click();
+  await expect(row).toHaveCount(0);
+  const before = await files();
+  expect(before, 'two files as picked and two fitted').toHaveLength(4);
+
+  await page.reload();
+  await apiReady(page);
+  expect(await files(), 'nothing goes on the first day').toEqual(before);
+
+  await page.clock.setSystemTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
+  await page.reload();
+  await apiReady(page);
+  await expect.poll(files, { message: 'the deleted track\'s fitted audio goes' }).toHaveLength(3);
+  await deck(page, 'play');
+  await expect.poll(async () => (await listen(page, { track: kept.id }, 1500)).peakDb, { timeout: 20_000 }).toBeGreaterThan(-30);
+  await deck(page, 'stop');
 });

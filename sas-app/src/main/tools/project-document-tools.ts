@@ -320,11 +320,40 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
   return outcome;
 }
 
+/** A song file from Studio on the Web: always a new project, never the open one. */
+async function importWebSong(sourcePath: string): Promise<OperationResult> {
+  const { openWebSong } = await import('../services/web-song-open');
+  const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
+  const outcome = await runExclusiveProjectTransition('new', sourcePath, async (): Promise<OperationResult> => {
+    const opened = await openWebSong(sourcePath);
+    if (!opened.success) {
+      return {
+        success: false,
+        action: 'project_open',
+        message: `Open failed: ${opened.error}`,
+        error: opened.errorCode === 'WEB_SONG_FILE' ? 'web_song_file' : opened.errorCode,
+        remediation: mkRemediation('unsupported_value', { reason: opened.error, retryable: false }),
+        changes: { warnings: [] },
+      };
+    }
+    const { projectId, projectName, projectPath, warnings } = opened;
+    return {
+      success: true,
+      action: 'project_open',
+      message: [`Opened the Web song as a new project, '${projectName}'.`, ...warnings].join(' '),
+      changes: { projectId, projectName, path: projectPath, kind: 'core', outcome: 'imported', warnings },
+      events: [makeDomainEvent('project:created', { projectId, name: projectName })],
+    };
+  });
+  if (isProjectTransitionBusyResult(outcome)) return projectTransitionBusyFailure('project_open', outcome);
+  return outcome;
+}
+
 export const project_open: ToolDefinition = {
   name: 'project_open',
   scope: 'project',
   deferLoading: true,
-  emits: ['project:imported', 'project:switched'],
+  emits: ['project:created', 'project:imported', 'project:switched'],
   cli: {
     command: 'project open',
     examples: ['sas run project_open -p path="~/Music/Signals and Sorcery/New engine/MySet.sasproject"'],
@@ -333,12 +362,14 @@ export const project_open: ToolDefinition = {
 
 A .sas document or a .sasproj file uses the retired engine format: it is refused (error LEGACY_REFUSED) before the file is read, and nothing is changed. Open its converted copy (a .sasproject) instead; this app ships no converter.
 
+A .sasplay song file saved by Studio on the Web opens as a NEW project (outcome 'imported'; the file is not changed); warnings names what did not come across, such as the tracks that need a sound.
+
 INPUTS: path (string, required; supports ~).
-OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay saved by Studio on the Web), not_a_project (any other path), file_not_found.`,
+OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 'imported', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay that cannot be read), not_a_project (any other path), file_not_found.`,
   inputSchema: {
     type: 'object',
     properties: {
-      path: { type: 'string', description: 'Path to a .sasproject package (supports ~); a .sas / .sasproj is refused (D-672)' },
+      path: { type: 'string', description: 'Path to a .sasproject package or a .sasplay song file (supports ~); a .sas / .sasproj is refused' },
     },
     required: ['path'],
   },
@@ -361,7 +392,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', w
         : rawPath;
       // D-672: the Rust-only app opens only a .sasproject package. A legacy project (.sas / .sasproj) is refused
       // before anything reads it (the file stays byte-identical); no converter ships.
-      const { isSasprojectPath, isLegacyProjectPath, isWebSongPath, WEB_SONG_NOT_ON_DESKTOP } = await import('../../shared/types/project-ref');
+      const { isSasprojectPath, isLegacyProjectPath, isWebSongPath } = await import('../../shared/types/project-ref');
       if (!isSasprojectPath(sourcePath)) {
         if (isLegacyProjectPath(sourcePath)) {
           const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
@@ -374,13 +405,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', w
           };
         }
         if (isWebSongPath(sourcePath)) {
-          return {
-            success: false,
-            action: 'project_open',
-            message: WEB_SONG_NOT_ON_DESKTOP,
-            error: 'web_song_file',
-            remediation: mkRemediation('unsupported_value', { reason: WEB_SONG_NOT_ON_DESKTOP, retryable: false }),
-          };
+          return importWebSong(path.resolve(sourcePath));
         }
         return {
           success: false,

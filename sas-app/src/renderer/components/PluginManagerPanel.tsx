@@ -14,6 +14,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import type { PluginInfo } from '../../main/ipc-plugin-management';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 
 const STATUS_COLORS: Record<string, string> = {
   active: 'text-green-400',
@@ -24,6 +25,8 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export function PluginManagerPanel(): React.ReactElement {
+  // Web runs the panels it is built with: it installs none and has no plugins folder.
+  const builtInOnly = isBrowserShimActive(window.electronAPI);
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -301,7 +304,7 @@ export function PluginManagerPanel(): React.ReactElement {
       {/* Header with actions */}
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-sas-text">Plugins</h3>
-        <div className="flex items-center gap-2">
+        {!builtInOnly && <div className="flex items-center gap-2">
           <button
             onClick={() => {
               setShowInstallForm(!showInstallForm);
@@ -328,7 +331,7 @@ export function PluginManagerPanel(): React.ReactElement {
           >
             Open Folder
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* Add Plugin form */}
@@ -394,7 +397,7 @@ export function PluginManagerPanel(): React.ReactElement {
       )}
 
       {/* External plugins */}
-      <div className="space-y-2">
+      <div className="space-y-2" hidden={builtInOnly}>
         <h4 className="text-[10px] uppercase tracking-wider text-sas-muted">External</h4>
         {externalPlugins.length === 0 ? (
           <div className="text-sas-muted text-xs py-2">

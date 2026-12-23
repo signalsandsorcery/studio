@@ -22,7 +22,7 @@
  */
 
 import { compileAnimation, slotForType, validateAnimationSpec, type AnimateBlob, type AnimateSceneShape } from '../animate-compiler';
-import { parseMeterToBarQn } from '../kick-onset-pure';
+import { parseMeterToBarQn } from '../../../shared/audio/kick-onsets';
 import type { AnimationSpec } from '../../../shared/types/plugin-sdk.types';
 
 /** One lane point as the plan carries it: [seconds from the scene start, the legacy engine fader position]. */

@@ -61,6 +61,21 @@ export async function initSamplerCatalog() {
   }
 }
 
+const soundMissing = () => Error("This track's sound could not be downloaded. Check your connection, then try again");
+
+let loading: Promise<void> | null = null;
+const askAgain = () => loading ??= initSamplerCatalog().finally(() => { loading = null; });
+/** The list of sounds never came, and this track needs it. */
+function lacksSound(track: TrackControlState): boolean {
+  const id = voiceId(track);
+  return usesGrimoire() && !sounds.size && !(id && getWebSynthPresetById(id));
+}
+/** The page asks for the list of sounds once, as it loads. If that failed, Play, a freeze and a drawn note ask again. */
+async function findSound(track: TrackControlState): Promise<string | undefined> {
+  if (lacksSound(track)) await askAgain();
+  return voiceId(track);
+}
+
 const modules = new WeakMap<AudioContext, Promise<WebAssembly.Module>>();
 const downloads = new Map<string, Promise<Uint8Array>>();
 function load(ctx: AudioContext) {
@@ -144,10 +159,10 @@ async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset) {
 
 // Offline rendering uses exactly the live preset resolver and sample slices.
 export async function offlineVoice(track: TrackControlState): ReturnType<typeof voiceOptions> {
-  const id = voiceId(track);
+  const id = await findSound(track);
   const preset = getWebSynthPresetById(id);
   const sound = id ? sounds.get(id) : undefined;
-  if (!sound && !preset) throw Error('Web voice unavailable');
+  if (!sound && !preset) throw soundMissing();
   return voiceOptions(sound, preset ?? undefined);
 }
 
@@ -178,14 +193,18 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
   }
 }
 
-/** The sound a track plays with now, or undefined when it has none. */
-export function trackVoiceId(track: TrackControlState): string | undefined { return voiceId(track); }
+/** The sound a track plays with now. */
+export async function trackVoiceId(track: TrackControlState): Promise<string> {
+  const id = await findSound(track);
+  if (!id) throw soundMissing();
+  return id;
+}
 
 /** A voice beside the scene's own, for the sound `id` of trackVoiceId. The caller connects its fader and closes it. */
 export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
   const sound = sounds.get(id);
   const patch = getWebSynthPresetById(id);
-  if (!sound && !patch) throw Error('Web voice unavailable');
+  if (!sound && !patch) throw soundMissing();
   const voice = await createVoice(ctx, sound, patch ?? undefined);
   return { ...voice, close: () => close(voice) };
 }
@@ -241,6 +260,8 @@ export class BrowserSamplers {
     return this.frozen.tapOf(id) ?? this.slots.get(id)?.voice?.fader.tap;
   }
   readonly frozen: BrowserFreezePlayback;
+  /** The list of sounds came after a scene had started without it. */
+  onSoundsLoaded: () => void = () => undefined;
 
   constructor(private readonly insertOf: TrackInsertOf = () => null) {
     this.frozen = new BrowserFreezePlayback(insertOf);
@@ -275,7 +296,7 @@ export class BrowserSamplers {
     if (!slot) {
       const sound = sounds.get(id);
       const patch = key === clickId ? clickPatch : getWebSynthPresetById(id);
-      if (!sound && !patch) throw Error('Web voice unavailable');
+      if (!sound && !patch) throw soundMissing();
       const next: Slot = { id, ctx, ready: Promise.resolve() };
       this.slots.set(key, next);
       next.ready = createVoice(ctx, sound, patch ?? undefined).then(voice => {
@@ -314,9 +335,18 @@ export class BrowserSamplers {
     const revision = ++this.revision;
     const stems = await this.frozen.prepare(ctx, tracks, bpm, scene);
     if (revision !== this.revision) return;
+    const heard = Array.from(tracks).filter(([key, track]) => stems.has(key) || track.midiNotes?.length);
+    const late = heard.filter(([key, track]) => !stems.has(key) && lacksSound(track));
+    if (late.length) {
+      const asked = askAgain();
+      // The other tracks start now, and these join them. A scene with nothing else to play waits for its sounds.
+      if (late.length < heard.length) void asked.then(() => { if (sounds.size) this.onSoundsLoaded(); });
+      else await asked;
+      if (revision !== this.revision) return;
+    }
     const ready: {slot: Slot; signature: string}[] = [];
     const stage = async (key: SlotKey, id: string | undefined, plan: Plan) => {
-      if (!id) throw Error('Track voice unavailable');
+      if (!id) throw soundMissing();
       const slot = await this.connect(key, id, ctx, () => output(key === clickId ? undefined : key));
       if (!slot?.voice || revision !== this.revision) return;
       slot.cancel?.();

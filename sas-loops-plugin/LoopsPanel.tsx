@@ -197,6 +197,8 @@ export function LoopsPanel({
   // when it is known to be false (no samples anywhere in the library).
   const [hasAnySamples, setHasAnySamples] = useState<boolean | null>(null);
   type FactoryDownloadStatus = 'idle' | 'downloading' | 'extracting' | 'importing' | 'error';
+  // A host that installs no sample packs has no such method.
+  const canDownloadLibrary = typeof host.startSamplePackDownload === 'function';
   const [factoryDownloadStatus, setFactoryDownloadStatus] = useState<FactoryDownloadStatus>('idle');
   const [factoryDownloadProgress, setFactoryDownloadProgress] = useState(0);
 
@@ -1436,7 +1438,9 @@ export function LoopsPanel({
           <div className="text-sas-muted text-xs text-center py-4">
             {searchQuery.trim()
               ? 'No matching samples'
-              : 'Your library is empty: download the sample library, or add loop files with From disk.'}
+              : canDownloadLibrary
+                ? 'Your library is empty: download the sample library, or add loop files with From disk.'
+                : 'Your library is empty: add loop files with From disk.'}
           </div>
         ) : (
           <>
@@ -1601,7 +1605,7 @@ export function LoopsPanel({
   // Hidden while the check is still in-flight (null) or the library has any
   // samples — so once the factory library or a user import is present, the
   // prompt disappears automatically.
-  const showFactoryDownloadPrompt = hasAnySamples === false;
+  const showFactoryDownloadPrompt = canDownloadLibrary && hasAnySamples === false;
   const isFactoryDownloadBusy =
     factoryDownloadStatus === 'downloading' ||
     factoryDownloadStatus === 'extracting' ||

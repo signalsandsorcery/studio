@@ -193,16 +193,16 @@ describe('the host-method ledger for core projects', () => {
     expect(classifyHostMethodForCore('getSampleById')).toEqual({ core: 'route' });
     // #608: a stock folder pack installs on core (files only; PackDownloadService refuses a library pack)
     expect(classifyHostMethodForCore('startSamplePackDownload')).toEqual({ core: 'as-is', why: 'machine' });
-    expect(classifyHostMethodForCore('openSampleImportWizard')).toEqual(expect.objectContaining({ core: 'unsupported', family: 'samples', deferred: 'core-gap' }));
-    expect(coreHostUnavailableReason('openSampleImportWizard')).toMatch(/add the file to a track directly/);
+    // The import wizard makes the user's own drum and instrument packs: files too
+    expect(classifyHostMethodForCore('openSampleImportWizard')).toEqual({ core: 'as-is', why: 'ui' });
     // S-572: the panel bus's effects are routed now (core-plugin-hosting.ts, the core's panelBus.* wire)
     expect(coreHostUnavailableReason('loadPanelBusFx')).toBeNull();
     // J2 (S-871): composeScene and the import readers are routed (core-host-methods.ts, core-track-import.ts)
     expect(coreHostUnavailableReason('composeScene')).toBeNull();
-    const e = coreHostUnsupportedError('sas-synth', 'openSampleImportWizard');
+    const e = coreHostUnsupportedError('sas-synth', 'startTrackRecording');
     expect(e.name).toBe('PluginError');
     expect(e.code).toBe('NOT_IMPLEMENTED');
-    expect(e.details).toEqual({ reason: 'UNSUPPORTED_IN_CORE_PROJECT', pluginId: 'sas-synth', method: 'openSampleImportWizard', family: 'samples', deferred: 'core-gap' });
+    expect(e.details).toEqual({ reason: 'UNSUPPORTED_IN_CORE_PROJECT', pluginId: 'sas-synth', method: 'startTrackRecording', family: 'recording', previewLimitation: 'recording' });
     expect(coreHostUnavailableReason('setTrackMute')).toBeNull();
     // No plugin-hosting method still names B4: the core's plugin hosting is served.
     expect([...HOST_CORE_CLASSIFICATION.entries()].filter(([, c]) => c.core === 'unsupported' && c.deferred === 'B4').map(([n]) => n)).toEqual([]);

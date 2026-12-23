@@ -13,7 +13,7 @@ import {
   resolveDefaultWebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { auditionWebSynthPreset } from './browserPolySynth';
-import { createBrowserDeckPhaseController } from './browserDeckPhase';
+import { computeDeckPhaseSnapshot, createBrowserDeckPhaseController } from './browserDeckPhase';
 import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireControl';
 import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
@@ -23,7 +23,7 @@ import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
-import { BrowserSamples, keepAudio, SampleError } from './browserSamples';
+import { BrowserSamples, keepAudio, SampleError, sweepAudio } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
@@ -79,11 +79,18 @@ import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserRecorder } from './browserRecorder';
 import { BrowserRecordingCalls } from './browserRecordingCalls';
+import { BrowserTrackCopies } from './browserTrackCopies';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { BUS_FX_CALLS, type FxChainPlace, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
 import { availableWebFx, MAX_PANEL_FX, panelFxEntries, toPanelFxChain, type PanelFx } from './browserPanelFx';
+import { sceneKicks } from './browserBusShape';
+import { clipLoopBeats } from './browserGrimoireControl';
+import { clipLength } from './browserLoopWindow';
+import { normalizeMidiNotes } from './browserAudioEngine';
+import { duckFrom, motionWith, NO_DUCK, NO_MOTION, type MotionSettings } from '../../shared/sasplay/panel-shape';
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
@@ -331,7 +338,11 @@ function createBrowserDeck(
     },
     getPhase: async () => {
       const st = audio.getState();
-      return { playing: st.playing, beat: st.positionBeats, bar: Math.floor(st.positionBeats / st.beatsPerBar) + 1, bpm: st.bpm, sceneId: read().activeSceneId };
+      const { activeSceneId, scenes } = read();
+      const loopBars = (activeSceneId && scenes[activeSceneId]?.bars) || 4;
+      const { phase, currentBar, currentBeat } = computeDeckPhaseSnapshot({ ...st, deckId: 'loop-a', loopBars });
+      const loopCount = Math.floor(st.positionBeats / (loopBars * st.beatsPerBar));
+      return { success: true, data: { phase, currentBar, currentBeat, loopCount }, playing: st.playing };
     },
     getSceneQueue: async () => ({
       playingSceneId: read().activeSceneId,
@@ -827,6 +838,7 @@ function succeeded(result: unknown): boolean {
 /** The panel bus calls Web answers. A panel's bus is its part of the scene: a level, a mute, a solo and a meter. */
 const BUS_CALLS: ReadonlySet<string> = new Set([
   'getPanelBusState', 'getPanelBusLevels', 'setPanelBusVolume', 'setPanelBusMute', 'setPanelBusSolo', 'disengagePanelBus',
+  'getPanelBusSidechain', 'setPanelBusSidechain', 'getPanelBusMotion', 'setPanelBusMotion',
   ...BUS_FX_CALLS.keys(),
 ]);
 /** The effect calls of one track that Web answers. */
@@ -835,6 +847,7 @@ const TRACK_FX: ReadonlySet<string> = new Set(['getTrackExternalFx', 'copyTrackF
 const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
   setPanelBusVolume: 'Change panel volume', setPanelBusMute: 'Mute panel', setPanelBusSolo: 'Solo panel',
+  setPanelBusSidechain: 'Change panel ducking', setPanelBusMotion: 'Change panel Motion',
 };
 
 /** A desktop-only tool, refused with the one Web refusal (./unsupportedOnWeb). */
@@ -968,6 +981,7 @@ function createBrowserElectronAPI() {
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
   const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
+  void sweepAudio();
   const samples = new BrowserSamples({
     engine: browserLoopEngine,
     audio: audioEngine,
@@ -1199,7 +1213,36 @@ function createBrowserElectronAPI() {
       if (typeof args[1] !== 'number' || !Number.isFinite(args[1])) return { success: false, error: 'invalid volume' };
       return change({ volumeDb: args[1] }, label, JSON.stringify([currentId(), sceneId, pluginId]));
     }
-    if (method === 'disengagePanelBus') return change({ ...NEUTRAL_BUS, fx: [] }, label);
+    if (method === 'getPanelBusSidechain') {
+      const { duck } = toPanelBus(scene?.panelBuses?.[pluginId]);
+      const barQn = tryParseTimeSignature(scene?.timeSignature)?.quarterNotesPerBar ?? 4;
+      const kicks = sceneKicks(plugins.listSceneTracks(sceneId).map((t) => {
+        const saved = plugins.get(t.pluginId, `track:${t.id}:midi`, sceneId);
+        const notes = normalizeMidiNotes(saved);
+        return { pluginId: t.pluginId, role: t.role, notes, loopQn: clipLength(notes, clipLoopBeats(saved, notes), barQn) };
+      }), pluginId, clampSceneBars(scene?.bars) * barQn);
+      return { engaged: duck !== undefined, ...(duck ?? NO_DUCK), kickTrackCount: kicks.kickTrackCount, kickOnsetCount: kicks.onsetsQn.length };
+    }
+    if (method === 'getPanelBusMotion') {
+      const { motion } = toPanelBus(scene?.panelBuses?.[pluginId]);
+      return { engaged: motion !== undefined, ...(motion ?? NO_MOTION) };
+    }
+    if (method === 'setPanelBusSidechain') {
+      const duck = duckFrom(args[1], args[2], args[3], args[4]);
+      if (typeof duck === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', duck);
+      return change({ duck }, label, JSON.stringify([currentId(), sceneId, pluginId, 'duck']));
+    }
+    if (method === 'setPanelBusMotion') {
+      const motionNow = (): MotionSettings =>
+        toPanelBus(loadBrowserProjectState(currentId()).scenes[sceneId]?.panelBuses?.[pluginId]).motion ?? NO_MOTION;
+      const refused = motionWith(motionNow(), args[1]);
+      if (typeof refused === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', refused);
+      return change(() => {
+        const motion = motionWith(motionNow(), args[1]);
+        return typeof motion === 'string' ? null : { motion };
+      }, label, JSON.stringify([currentId(), sceneId, pluginId, 'motion', Object.keys(args[1] as object).sort()]));
+    }
+    if (method === 'disengagePanelBus') return change({ ...NEUTRAL_BUS, fx: [], duck: undefined, motion: undefined }, label);
     if (method === 'setPanelBusMute' || method === 'setPanelBusSolo') {
       if (typeof args[1] !== 'boolean') return { success: false, error: 'invalid value' };
       return change(method === 'setPanelBusMute' ? { muted: args[1] } : { soloed: args[1] }, label);
@@ -1379,6 +1422,19 @@ function createBrowserElectronAPI() {
       notifyTracks(step.pluginId, step.sceneId);
       changes.documentChanged(currentId(), ['tracks']);
       changes.toolExecuted(`pluginHost.${method}`, undefined);
+    },
+  });
+  const trackCopies = new BrowserTrackCopies({
+    store: plugins,
+    project: () => loadBrowserProjectState(currentId()),
+    bpm: () => audioEngine.getState().bpm,
+    write: apply => session.write(apply),
+    copied: (track) => {
+      recordTrackStep('Import track', track.pluginId, track.sceneId, track.id, null);
+      notifyTracks(track.pluginId, track.sceneId);
+      audioEngine.syncTracks(plugins.listAllTracks());
+      changes.documentChanged(currentId(), ['tracks']);
+      changes.toolExecuted('pluginHost.importTrack', undefined);
     },
   });
   audioEngine.setAltRotationHost({
@@ -1947,12 +2003,17 @@ function createBrowserElectronAPI() {
           );
           if (saved.success) {
             changedDocument(id);
-            const local = plugins.listAllTracks().filter(t => t.contentType === 'sample').map(t => t.name);
-            if (local.length) {
+            const named = (type: string): string => plugins.listAllTracks().filter(t => t.contentType === type).map(t => t.name).join(', ');
+            const loops = named('sample');
+            const audio = named('audio');
+            if (loops || audio) {
               window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
                 detail: {
-                  pluginId: 'studio', type: 'warning', title: 'The audio of your loops stays on this computer',
-                  message: `On another computer, import the files again to hear: ${local.join(', ')}.`,
+                  pluginId: 'studio', type: 'warning', title: 'The audio of this song stays on this computer',
+                  message: [
+                    loops && `On another computer, import the files again to hear: ${loops}.`,
+                    audio && `Only this browser can play: ${audio}.`,
+                  ].filter(Boolean).join(' '),
                 },
               }));
             }
@@ -2364,6 +2425,7 @@ function createBrowserElectronAPI() {
             if (method === 'setAltGroupPinned') audioEngine.refreshTurns();
             return answer;
           }
+          if (trackCopies.handles(method)) return trackCopies.invoke(pluginId, method, args ?? [], activeSceneId).catch(asPluginError);
           if (samples.methods.has(method)) {
             return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);
           }
@@ -2380,9 +2442,25 @@ function createBrowserElectronAPI() {
           } else if (method === 'deleteSampleTrack') {
             method = 'deleteTrack';
           }
+          // Audio on a track is a change of that track, and one Undo step.
+          let audioLabel: string | null = null;
+          if (method === 'writeAudioClip' || method === 'setAudioOffsetSamples') {
+            const projectId = currentId();
+            const placing = method === 'writeAudioClip';
+            try {
+              const change = await (placing ? samples.clipChange(pluginId, activeSceneId, args ?? []) : samples.offsetChange(pluginId, activeSceneId, args ?? []));
+              if (!change) return undefined;
+              if (projectId !== currentId()) throw new SampleError('NO_ACTIVE_SCENE', 'The project changed; the audio was not placed.');
+              args = [args?.[0], change];
+            } catch (error) {
+              return asPluginError(error);
+            }
+            audioLabel = placing ? 'Place audio' : 'Move audio';
+            method = 'updateTrack';
+          }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
-          const renameLabel = trackRenameLabel(method, args);
+          const renameLabel = audioLabel ?? trackRenameLabel(method, args);
           const renaming = renameLabel && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
@@ -2446,7 +2524,7 @@ function createBrowserElectronAPI() {
                 if (targetId) tellTrackState(targetId);
               }
             }
-            return handled.result;
+            return audioLabel ? undefined : handled.result;
           }
         }
         if (method === 'getUserSampleRoots') {

@@ -148,6 +148,8 @@ export interface SDKTrackRowProps {
    * of a button that opens a modal. See TrackDrawerProps.onImportPick.
    */
   onImportPick?: TrackDrawerProps['onImportPick'];
+  /** The sounds the user saved by name. See TrackDrawerProps.mySounds. */
+  mySounds?: TrackDrawerProps['mySounds'];
   /**
    * Linked-group hint (@since SDK 2.48.0): when set, the drawer shows this
    * info line on every tab and the Shuffle button gains a small 🔗 marker +
@@ -246,6 +248,7 @@ export function TrackRow({
   onImportSound,
   importSoundLabel,
   onImportPick,
+  mySounds,
   linkedSoundHint,
   onSyncSoundToGroup,
   editNotes,
@@ -720,6 +723,7 @@ export function TrackRow({
             onImportSound={onImportSound}
             importSoundLabel={importSoundLabel}
             onImportPick={onImportPick}
+            mySounds={mySounds}
             linkedSoundHint={linkedSoundHint}
             editNotes={editNotes}
             onNotesChange={onNotesChange}

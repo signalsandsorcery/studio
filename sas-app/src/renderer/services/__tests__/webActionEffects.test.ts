@@ -25,6 +25,12 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['alternatives-sound', 'alternatives: one plays per loop, a pin holds it, and Undo brings both back @web', [
     'pluginHost:groupTrackAlternatives', 'pluginHost:setAltGroupPinned',
   ]],
+  ['audio-clip', 'audio-clip: a file placed on a track is heard, moved, saved and undone @web', [
+    'pluginHost:setAudioOffsetSamples', 'pluginHost:writeAudioClip',
+  ]],
+  ['track-import', 'track-import: a part of another scene is imported, repeated, heard, saved and exported as MIDI @web', [
+    'pluginHost:exportTracksAsMidiBundle', 'pluginHost:importTrack',
+  ]],
   ['arranger-flow', 'play a real synth layer, follow its meter and playhead, then stop and leave Arrange', [
     'arrangement.leaveMode', 'arrangement.play', 'arrangement.stop',
   ]],
@@ -48,6 +54,12 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ]],
   ['panel-effects', 'panel effects: an EQ added and turned on the page is heard, switches off, undoes and is saved @web', [
     'pluginHost:setPanelBusFxEnabled', 'pluginHost:showPanelBusFxEditor',
+  ]],
+  ['panel-ducking-motion', 'panel ducking: Duck turned up on the page dips the bass on every kick, follows an edited kick, undoes and is saved @web', [
+    'pluginHost:setPanelBusSidechain',
+  ]],
+  ['panel-ducking-motion', 'panel Motion: a two-beat gate is heard, changes only what it is given, undoes and is saved @web', [
+    'pluginHost:setPanelBusMotion',
   ]],
   ['panel-effects', 'panel effects: a reverb sounds on after the notes, and removing it stops that @web', [
     'pluginHost:loadPanelBusFx', 'pluginHost:removePanelBusFx', 'pluginHost:rescanAvailableFx',

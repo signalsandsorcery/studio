@@ -12,7 +12,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 
 import type {
@@ -58,6 +58,7 @@ jest.mock('../../services/plugin-component-loader', () => ({
 }));
 
 import { PluginAccordionSection } from '../PluginAccordionSection';
+import { useAccordionState } from '../../hooks/useAccordionState';
 import { RendererPluginHost } from '../../services/renderer-plugin-host';
 
 // ---------------------------------------------------------------------------
@@ -128,12 +129,49 @@ describe('PluginAccordionSection', () => {
         host={makeHost()}
         isExpanded={true}
         onToggle={jest.fn()}
+        onExpand={jest.fn()}
         activeSceneId="scene-1"
         isAuthenticated={true}
         isConnected={true}
       />,
     );
     expect(screen.getByTestId('accordion-title').textContent).toBe('My Synth');
+  });
+
+  it('opens for a panel that asks late, and never folds a section the musician opened meanwhile', () => {
+    const asks: Array<() => void> = [];
+    const plugin = makePlugin({
+      getUIComponent: (() => (props: PluginUIProps): React.ReactElement => {
+        asks.push(() => props.onExpandSelf?.());
+        return <div />;
+      }) as unknown as GeneratorPlugin['getUIComponent'],
+    });
+    let accordion!: ReturnType<typeof useAccordionState>;
+    const host = makeHost();
+    const Page = (): React.ReactElement => {
+      accordion = useAccordionState({ persistToStorage: false, mutuallyExclusiveGroups: [['scenes', plugin.id, 'other']] });
+      return (
+        <PluginAccordionSection
+          plugin={plugin}
+          host={host}
+          isExpanded={accordion.isExpanded(plugin.id)}
+          onToggle={accordion.toggleSection}
+          onExpand={accordion.openSection}
+          activeSceneId="scene-1"
+          isAuthenticated={true}
+          isConnected={true}
+        />
+      );
+    };
+    render(<Page />);
+    const whileClosed = asks[0];
+    act(() => accordion.toggleSection(plugin.id));
+    act(() => { whileClosed(); whileClosed(); });
+    expect(accordion.expandedSections).toMatchObject({ [plugin.id]: true, scenes: false, other: false });
+
+    act(() => accordion.toggleSection('scenes'));
+    act(() => whileClosed());
+    expect(accordion.expandedSections).toMatchObject({ [plugin.id]: true, scenes: false, other: false });
   });
 
   it('renders built-in plugin UI component', () => {
@@ -143,6 +181,7 @@ describe('PluginAccordionSection', () => {
         host={makeHost()}
         isExpanded={true}
         onToggle={jest.fn()}
+        onExpand={jest.fn()}
         activeSceneId="scene-1"
         isAuthenticated={true}
         isConnected={true}
@@ -169,6 +208,7 @@ describe('PluginAccordionSection', () => {
         host={makeHost()}
         isExpanded={true}
         onToggle={jest.fn()}
+        onExpand={jest.fn()}
         activeSceneId="scene-1"
         isAuthenticated={true}
         isConnected={true}
@@ -199,6 +239,7 @@ describe('PluginAccordionSection', () => {
         host={makeHost()}
         isExpanded={true}
         onToggle={jest.fn()}
+        onExpand={jest.fn()}
         activeSceneId="scene-1"
         isAuthenticated={true}
         isConnected={true}
@@ -221,6 +262,7 @@ describe('PluginAccordionSection', () => {
         host={host}
         isExpanded={true}
         onToggle={jest.fn()}
+        onExpand={jest.fn()}
         activeSceneId="scene-1"
         isAuthenticated={true}
         isConnected={true}
@@ -235,6 +277,7 @@ describe('PluginAccordionSection', () => {
         host={host}
         isExpanded={true}
         onToggle={jest.fn()}
+        onExpand={jest.fn()}
         activeSceneId="scene-2"
         isAuthenticated={true}
         isConnected={true}
@@ -265,6 +308,7 @@ describe('PluginAccordionSection', () => {
         host={makeHost()}
         isExpanded={true}
         onToggle={jest.fn()}
+        onExpand={jest.fn()}
         activeSceneId="scene-1"
         isAuthenticated={true}
         isConnected={true}
@@ -295,6 +339,7 @@ describe('PluginAccordionSection', () => {
         host={makeHost()}
         isExpanded={true}
         onToggle={jest.fn()}
+        onExpand={jest.fn()}
         activeSceneId="scene-1"
         isAuthenticated={true}
         isConnected={true}

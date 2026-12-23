@@ -63,6 +63,8 @@ export interface ImportTrackBrowserProps {
   headerRight?: React.ReactNode;
   /** Layout host: 'modal' owns its scroll box, 'inline' defers to its container. */
   variant?: 'modal' | 'inline';
+  /** Show only the scenes and tracks whose name holds this text (@since SDK 3.25.0). */
+  filter?: string;
   /** data-testid prefix so each surface is addressable in tests. */
   testIdPrefix?: string;
 }
@@ -82,6 +84,7 @@ export function ImportTrackBrowser({
   title,
   headerRight,
   variant = 'modal',
+  filter = '',
   testIdPrefix = 'import-track',
 }: ImportTrackBrowserProps): React.ReactElement {
   const [load, setLoad] = useState<LoadState>({ status: 'loading' });
@@ -170,7 +173,16 @@ export function ImportTrackBrowser({
     [host, onImported, onCommit, mode, onPick, onPortTrack],
   );
 
-  const scenes = load.status === 'ready' ? load.scenes : [];
+  const q = filter.trim().toLowerCase();
+  const holds = (name: string): boolean => name.toLowerCase().includes(q);
+  const allScenes = load.status === 'ready' ? load.scenes : [];
+  // A scene that is named so shows all its tracks, any other one those that are.
+  const scenes = !q
+    ? allScenes
+    : allScenes.flatMap((s) => {
+        const tracks = holds(s.sceneName) ? s.tracks : s.tracks.filter((t) => holds(t.name));
+        return tracks.length > 0 ? [{ ...s, tracks }] : [];
+      });
   const selectedScene = scenes.find((s) => s.sceneId === selectedSceneId) ?? null;
   const inline = variant === 'inline';
   // Inline has no standing title — the tab strip names the surface — so its
@@ -231,7 +243,9 @@ export function ImportTrackBrowser({
             className={`text-center text-xs text-sas-muted ${inline ? 'py-4' : 'py-8'}`}
             data-testid={`${testIdPrefix}-empty`}
           >
-            {mode === 'sound'
+            {allScenes.length > 0
+              ? 'No scene or track has that name.'
+              : mode === 'sound'
               ? 'No other scenes have a sound to import.'
               : 'No other scenes have a compatible track to import.'}
           </div>

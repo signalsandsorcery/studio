@@ -25,6 +25,7 @@ import { BrowserAltRotor } from './browserAltRotor';
 import { wrapsBetween, type LoopWrap, type TempoStretch } from './browserLoopWraps';
 import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
 import { trackAudioOf, type TrackAudio } from './browserSamples';
+import { busShape, sceneKicks, type BusClock, type BusShape } from './browserBusShape';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
@@ -210,6 +211,7 @@ export class BrowserAudioEngine {
 
   constructor(createAudioContext?: () => AudioContext | null) {
     this.createAudioContext = createAudioContext;
+    this.samplers.onSoundsLoaded = () => this.refreshTransport();
   }
   private analyserL: AnalyserNode | null = null;
   private analyserR: AnalyserNode | null = null;
@@ -501,6 +503,7 @@ export class BrowserAudioEngine {
 
   /** Put the coming turns on the audio clock. The timers call this, so it does nothing until a loop or an edit asks. */
   private planTurns(stale = false): void {
+    this.sendClock();
     const ctx = this.ctx;
     // Between loop markers, each round of the marked bars is a loop.
     const loopBeats = this.loopWindow?.beats ?? this.sceneBars * this.beatsPerBar;
@@ -691,7 +694,7 @@ export class BrowserAudioEngine {
         ...(t.altGroupId && typeof t.altGroupOrder === 'number' ? { altGroupId: t.altGroupId, altOrder: t.altGroupOrder } : {}),
         ...(midiNotes.length > 0 ? { midiNotes, loopBeats } : {}),
         ...(this.loopWindow ? { window: this.loopWindow } : {}),
-        ...(t.contentType === 'sample' && t.meta?.sample ? { audio: trackAudioOf(t.meta) ?? null } : {}),
+        ...(t.contentType !== 'midi' && (t.meta?.sample || t.meta?.audio) ? { audio: trackAudioOf(t.meta) ?? null } : {}),
       });
     }
     this.applyBuses();
@@ -708,7 +711,41 @@ export class BrowserAudioEngine {
     }
     const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
     for (const [id, t] of this.tracks) this.mixer.setHeard(id, !t.muted && (!anySolo || t.solo));
+    this.applyShapes();
     this.planTurns(true);
+  }
+
+  /** Ducking follows the kicks as they are now, so an edited kick moves the dip with it. */
+  private applyShapes(): void {
+    const sceneQn = this.sceneBars * this.beatsPerBar;
+    const parts = Array.from(this.tracks.values(), (t) => ({
+      pluginId: t.pluginId, role: t.role, notes: t.midiNotes ?? [], loopQn: clipLength(t.midiNotes ?? [], t.loopBeats, this.beatsPerBar),
+    }));
+    const shapes = new Map<string, BusShape>();
+    for (const [id, bus] of this.mixer.busStates()) {
+      const shape = busShape(bus, () => sceneKicks(parts, id, sceneQn), this.beatsPerBar, sceneQn);
+      if (shape) shapes.set(id, shape);
+    }
+    this.mixer.setShapes(shapes);
+  }
+
+  private sentClock = '';
+  /** Tell the buses where the loop is. The timers call this, so an unchanged clock is not sent again. */
+  private sendClock(): void {
+    const { ctx, anchor, previousAnchor } = this;
+    let clock: BusClock | null = null;
+    if (ctx && this.playing && !this.scenePending) {
+      const part = (frame: number, qn: number, bpm: number): BusClock['parts'][number] => ({ frame, qn, bpm: safeEngineBpm(bpm) });
+      const parts = anchor
+        ? [...(previousAnchor ? [part(previousAnchor.frame, previousAnchor.beat, previousAnchor.bpm)] : []), part(anchor.frame, anchor.beat, anchor.bpm)]
+        // The page's own voices count beats as they go: the same line as long as nobody seeks or changes the tempo.
+        : [part(Math.round((this.nextStepTime - (this.positionBeats * 60) / safeEngineBpm(this.bpm)) * ctx.sampleRate), 0, this.bpm)];
+      clock = { parts, window: this.loopWindow };
+    }
+    const key = JSON.stringify(clock);
+    if (key === this.sentClock) return;
+    this.sentClock = key;
+    this.mixer.setClock(clock);
   }
 
   /** The active scene's panel buses, heard at once: no clip restarts. */

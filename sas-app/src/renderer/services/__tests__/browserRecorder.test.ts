@@ -66,6 +66,22 @@ beforeEach(() => { localStorage.clear(); jest.useFakeTimers({ doNotFake: ['queue
 afterEach(() => jest.useRealTimers());
 
 describe('recording in a browser', () => {
+  it('has the browser ask before the page closes, from the start until the last take is saved', async () => {
+    const asks = (): boolean => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    let saved: () => void = () => undefined;
+    const s = studio({ save: () => new Promise((resolve) => { saved = () => resolve('file'); }) });
+    expect(asks()).toBe(false);
+    await s.recorder.start('panel', 'desk');
+    expect(asks()).toBe(true);
+    s.hear(0, 480);
+    const stopping = s.recorder.stop();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(asks()).toBe(true);
+    saved();
+    await stopping;
+    expect(asks()).toBe(false);
+  });
+
   it('tells the takes to the panel that records, in order, before Stop answers', async () => {
     let first: () => void = () => undefined;
     const slow = new Promise<void>((resolve) => { first = resolve; });

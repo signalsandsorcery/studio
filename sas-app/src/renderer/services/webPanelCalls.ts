@@ -8,15 +8,14 @@ import { UNSUPPORTED_ON_WEB, unsupportedOnWebResult, type UnsupportedOnWeb } fro
 
 /** The words a musician sees, and the calls behind them. */
 const NOT_BUILT: Record<string, string> = {
-  'Bus ducking': 'getPanelBusSidechain setPanelBusSidechain',
-  'Bus motion': 'getPanelBusMotion setPanelBusMotion',
+  'Renaming a preset': 'renamePluginPreset',
   'The safety limiter': 'applyManagedFxPreset',
   'Volume automation': 'setTrackVolumeAutomation',
   'Sample tracks': 'timeStretchSample replaceTrackAudio',
-  'Importing a track or file': 'listImportableTracks importTrack importFile',
+  'Importing a file': 'importFile',
   'Audio clips':
-    'writeAudioClip setTrimWindow commitTrimWindow setCuePoints setRawCuePoints setRawAudioFilePath setAudioOffsetSamples getAudioFileInfo getAudioFileBytes readTrackOnsets getCuePoints getRawCuePoints getRawAudioFilePath getAudioOffsetSamples getTrimWindow listSceneAudioTracks',
-  'Exporting tracks': 'exportTrackAudio exportTracksAsMidiBundle showSaveDialog',
+    'setTrimWindow commitTrimWindow setCuePoints setRawCuePoints setRawAudioFilePath readTrackOnsets getCuePoints getRawCuePoints getRawAudioFilePath getTrimWindow listSceneAudioTracks',
+  'Exporting tracks': 'exportTrackAudio showSaveDialog',
   'Sounds and presets':
     'getPresetByName getRandomPreset prewarmPresetDescriptions isPluginAvailable',
   'Controlling other apps': 'automateExternalApp',
@@ -43,7 +42,6 @@ export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () =
 
 /** Refused without a message: the panel says so itself, or it asks on its own while doing something else. */
 const PANEL_SPEAKS = new Set([
-  'exportTracksAsMidiBundle',
   'showInstrumentEditor',
   'prewarmPresetDescriptions',
   'readTextFile',

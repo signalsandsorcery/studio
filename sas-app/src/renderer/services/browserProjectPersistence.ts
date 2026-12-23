@@ -1,5 +1,6 @@
 import { browserStorageKey } from './browserClerkLoader';
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import type { BrowserSceneRecord } from '../../shared/sasplay/reader';
 // localStorage-backed persistence for browser-mode projectBinding & scene state.
 
 export interface StorageLike {
@@ -8,25 +9,7 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-export interface BrowserSceneRecord {
-  id: string;
-  name?: string;
-  color?: string;
-  genre?: string;
-  contractPrompt?: string;
-  key?: { tonic: string; mode: string };
-  chords?: string[];
-  extractionAudit?: Record<string, unknown>;
-  bars?: number;
-  timeSignature?: string;
-  frozen?: boolean;
-  anchorMix?: Record<string, unknown>;
-  /** Each panel's mix bus in this scene, by panel id. A panel without one has a neutral bus. */
-  panelBuses?: Record<string, BrowserPanelBus>;
-  /** The scene's own fader. 0 dB when unset. */
-  levelDb?: number;
-  updatedAt: string;
-}
+export type { BrowserSceneRecord };
 
 export interface BrowserProjectState {
   projectId: string;
