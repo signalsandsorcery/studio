@@ -11,6 +11,7 @@ import type { EngineEvent } from '../../../audio-engine/engine-client';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 import { offeredInputDevices } from '../input-device-requirements';
 import { recordingEnded } from '../recording-cut-notice';
+import { onPanelTakeStopped } from '../core-recording-store';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GConstructor<T = object> = new (...args: any[]) => T;
@@ -238,17 +239,27 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
     return unsub;
   }
 
-  /** The recording ended by itself: said by its last file, or by the engine's notice when there is no file. */
+  /**
+   * The recording ended and the panel did not ask for it: by itself (said by its last file, or by the engine's notice
+   * when there is no file), or stopped from the menu, a closed window or a tool. A panel that did ask hears it too; its
+   * session is already ending then.
+   */
   onRecordingEnded(listener: (event: RecordingEndedEvent) => void): UnsubscribeFn {
-    const unsub = onSharedEngineEvent((event: EngineEvent): void => {
-      const ended = recordingEnded(event);
-      if (!ended) return;
+    const tell = (ended: RecordingEndedEvent): void => {
       try {
         listener(ended);
       } catch (err) {
         console.error(`[PluginHost:${this.pluginId}] onRecordingEnded listener threw:`, err);
       }
+    };
+    const offEngine = onSharedEngineEvent((event: EngineEvent): void => {
+      const ended = recordingEnded(event);
+      if (ended) tell(ended);
     });
+    const offStopped = onPanelTakeStopped((panel) => {
+      if (panel === this.pluginId) tell({ reason: 'stopped', empty: false });
+    });
+    const unsub = (): void => { offEngine(); offStopped(); };
     this.eventUnsubscribers.push(unsub);
     return unsub;
   }

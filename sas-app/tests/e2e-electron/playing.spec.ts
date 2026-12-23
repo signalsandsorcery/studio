@@ -4,7 +4,7 @@ import { apiReady, openPanel, project, standsStill, SYNTH } from '../flows/studi
 import { isolated } from './isolated-profile';
 import { exerciseArrangementPlayback } from '../flows/arranger-flow';
 import { heard } from '../flows/mixer';
-import { compose, master, panel, PARTS, tool, type Studio } from './tones';
+import { compose, master, panel, PARTS, silent, type Studio, tool } from './tones';
 
 /*
  * What a musician does while a scene or an arrangement plays, by hand on the page and heard at the master output of the
@@ -177,6 +177,6 @@ test.describe('A playing scene in a disposable desktop profile', () => {
     });
     await exerciseArrangementPlayback(page, projectId, ids[0]);
     expect(await loudest, 'the master output hears it').toBeGreaterThan(-40);
-    await expect.poll(() => master(page), 'Stop is silence').toBeLessThan(-90);
+    await silent(page, 'Stop is silence');
   });
 });

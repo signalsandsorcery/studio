@@ -4,13 +4,13 @@ import { apiReady, openPanel, project, standsStill, SYNTH } from '../flows/studi
 import { arrangement, arrangeSong, box } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { compose, master, panel, PARTS, tool } from './tones';
+import { compose, heard, master, panel, PARTS, silent, tool } from './tones';
 
 /** Every entry of the menu bar and every key that Studio lists, once, judged by what it does. */
 
 /** What macOS does by itself; Studio only names it. */
 const BY_THE_SYSTEM = ['About Signals & Sorcery Studio', 'Services', 'Hide Signals & Sorcery Studio', 'Hide Others', 'Show All', 'Quit Signals & Sorcery Studio', 'Bring All to Front', 'Zoom',
-  'Close Window', 'Minimize', 'Toggle Full Screen'] // the window's own calls stand in for these three
+  'Close Window', 'Minimize', 'Toggle Full Screen'] // window-entries.spec.ts chooses these three
 const HERE = ['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Paste Linked Copies', 'Duplicate', 'Delete', 'Split', 'Join', 'Select All',
   'Stop Recording', // recorder.spec.ts presses it
   'Reload', 'Force Reload', 'Toggle Developer Tools', 'Actual Size', 'Zoom In', 'Zoom Out'];
@@ -151,7 +151,8 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     await expect.poll(() => master(page)).toBeGreaterThan(-40);
     await itself('close');
     await expect.poll(() => windowIs(electronApp, 'isVisible')).toBe(false);
-    await expect.poll(() => master(page), 'a closed window is silent').toBeLessThan(-60);
+    await page.waitForTimeout(300);
+    expect((await heard(page, 1.5)).level, 'a closed window is silent').toBeLessThan(-60);
     await electronApp.evaluate(({ app }) => { app.emit('activate'); }); // a click in the Dock
     await expect.poll(() => windowIs(electronApp, 'isVisible')).toBe(true);
     await expect.poll(async () => { await page.getByTestId('deck-play-button').first().click(); await page.waitForTimeout(1_500); return master(page); }, 'and plays again when it is back').toBeGreaterThan(-40);
@@ -206,7 +207,7 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     await expect.poll(() => master(page), 'Space plays').toBeGreaterThan(-40);
     await page.waitForTimeout(500);
     await page.keyboard.press('Space');
-    await expect.poll(() => master(page), 'and stops').toBeLessThan(-60);
+    await silent(page, 'and stops');
 
     const arranger = page.getByTestId('workstation-row-arrangement');
     const height = async () => Math.round((await box(arranger)).height);

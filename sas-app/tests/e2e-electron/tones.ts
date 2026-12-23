@@ -106,6 +106,13 @@ export const master = async (page: Page): Promise<number> => {
   return Math.max(leftDb, rightDb);
 };
 
+/** Nothing is heard for half a second. One reading is not enough: -120 is also a meter with nothing new while it plays. */
+export const silent = (page: Page, what?: string): Promise<void> => expect.poll(async () => {
+  let loudest = -120;
+  for (let i = 0; i < 10; i++) { loudest = Math.max(loudest, await master(page)); await page.waitForTimeout(50); }
+  return loudest;
+}, what).toBeLessThan(-60);
+
 export const play = (page: Page): Promise<void> => page.getByTestId('deck-play-button').first().click();
 
 /** Save, close and open the project again, with this scene on the deck. */

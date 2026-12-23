@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { allow, compose, heard, master, panel, PARTS, play, reopen, tone, tool, type Studio } from './tones';
+import { allow, compose, heard, master, panel, PARTS, play, reopen, silent, type Studio, tone, tool } from './tones';
 
 /** The agent's tools for scenes on Desktop, heard at the master output or read from the reopened project. */
 
@@ -94,7 +94,7 @@ test.describe('Scene tools in a disposable desktop profile', () => {
     };
     for (const [who, playIt] of Object.entries(named)) {
       await tool(page, 'deck_stop_all', { nonce: Math.random() });
-      await expect.poll(() => master(page), { message: 'silent before' }).toBeLessThan(-60);
+      await silent(page, 'silent before');
       await tool(page, 'scene_activate', { sceneId: empty, nonce: Math.random() });
       await playIt();
       // Up to one whole loop: a held note is sometimes missed until the loop starts again. The other scene stays silent for good.
