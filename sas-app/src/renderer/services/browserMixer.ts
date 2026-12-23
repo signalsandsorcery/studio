@@ -73,6 +73,8 @@ export class BrowserMixer {
   private clock: BusClock | null = null;
   /** How long the sound waits before it reaches the faders, in frames: every bus alike. */
   private lag = 0;
+  /** The least it waits, in seconds: scenes that play beside each other wait as long as the slowest. */
+  private leastWait = 0;
   private shaping: Promise<void> | null = null;
   private samples = new Float32Array(new ArrayBuffer(BUS_WINDOW * 4));
 
@@ -137,6 +139,16 @@ export class BrowserMixer {
     return insert;
   }
 
+  /** How long the effects hold the sound back, in seconds. */
+  latency(): number {
+    return this.ctx ? this.lag / this.ctx.sampleRate : 0;
+  }
+
+  waitAtLeast(seconds: number): void {
+    this.leastWait = seconds;
+    this.applyFx();
+  }
+
   /**
    * Give every path the effects its state asks for. A compressor delays what passes through it, so the paths beside it
    * wait as long: tracks within their panel, then panels within the scene. All stay together to the sample.
@@ -150,7 +162,7 @@ export class BrowserMixer {
     }
     const busFx = (id: string): PanelFx[] => this.states.get(id)?.fx ?? [];
     const upTo = (id: string): number => (slowest.get(id) ?? 0) + panelFxLatency(busFx(id), rate);
-    const longest = Math.max(0, ...[...this.buses.keys()].map(upTo));
+    const longest = Math.max(this.leastWait, ...[...this.buses.keys()].map(upTo));
     for (const { id, insert } of this.inserts.values()) {
       const { pluginId = '', fx = [] } = this.trackFx.get(id) ?? {};
       insert.set(fx, (slowest.get(pluginId) ?? 0) - panelFxLatency(fx, rate));
