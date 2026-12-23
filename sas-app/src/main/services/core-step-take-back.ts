@@ -4,7 +4,7 @@
  * A page action that makes a track and then cannot fill it (a recorded take the engine refuses) removes the track.
  * As a delete, that would leave a step in the Undo list that changes nothing. When the newest step is that page
  * action's own and holds nothing but this track, the step itself is undone. The engine is told which history was read
- * (its seq and its open): an edit that lands in between refuses the undo, and the caller deletes the track.
+ * (its seq and its open), and not to offer the step to Redo: an edit that lands in between refuses the undo, and the caller deletes the track.
  */
 import { isPageUndoStep } from '../../shared/utils/page-undo-step';
 import { coreIntentClient } from './core-intents';
@@ -32,6 +32,6 @@ export async function takeBackNewTrack(trackId: string): Promise<{ seq: number; 
     && writes.every((e) => e.group === group && e.scope.length > 0 && e.scope.every((key) => key === track || key.startsWith(`${track}:`)));
   if (!onlyThisTrack || !writes.some((e) => e.command === 'track.insert')) return null;
 
-  const undone = await stepCore(true, { seq: history.data.seq, openEpoch: history.data.openEpoch });
+  const undone = await stepCore(true, { seq: history.data.seq, openEpoch: history.data.openEpoch, redo: false });
   return undone.ok ? { seq: undone.data.seq, caughtUp: undone.data.caughtUp } : null;
 }

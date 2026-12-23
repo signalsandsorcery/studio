@@ -73,28 +73,11 @@ export function registerEngineControlHandlers(): void {
     }
   });
 
+  // The agents' tool does it: the song comes back with the engine, or the words say why not, and a recording is never cut.
   ipcMain.handle('setup:restart-audio-engine', async () => {
-    try {
-      const { getAudioEngineManager } = await import('../services/audio-engine-manager');
-      const manager = getAudioEngineManager();
-      // Reload the bound project into the fresh engine so a user-triggered restart
-      // (e.g. applying a new audio buffer size) doesn't strand them with an empty session.
-      const status = await manager.restart({ reloadProject: true });
-
-      return {
-        success: status.status === 'running',
-        status: status.status,
-        pid: status.pid,
-        port: status.port,
-        error: status.error
-      };
-    } catch (error) {
-      return {
-        success: false,
-        status: 'error',
-        error: error instanceof Error ? error.message : String(error)
-      };
-    }
+    const { audio_engine_restart } = await import('../tools/app-care-tools');
+    const done = await audio_engine_restart.handler({});
+    return done.success ? { success: true, status: 'running' } : { success: false, status: 'error', error: done.message };
   });
 
   console.log('[Setup] ✓ audio-engine handlers registered');

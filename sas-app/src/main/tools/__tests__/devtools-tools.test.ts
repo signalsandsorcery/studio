@@ -1,13 +1,12 @@
 /**
  * Tests for devtools-tools — Phase 7 surface.
  *
- * Mocks fs + electron app + plugin-data-service. Verifies log filtering
- * and chat-export soft fallback.
+ * Mocks fs, the electron app and the panels' host. Verifies log filtering and the chat export.
  */
 
 const mockReadFile = jest.fn<any>();
 const mockGetPath = jest.fn<any>();
-const mockReadPluginData = jest.fn<any>();
+const mockInvokeHost = jest.fn<any>();
 
 jest.mock('node:fs', () => ({
   promises: {
@@ -21,11 +20,7 @@ jest.mock('electron', () => ({
   },
 }));
 
-jest.mock('../../services/plugin-data-service', () => ({
-  pluginDataService: {
-    read: (...args: unknown[]) => mockReadPluginData(...args),
-  },
-}));
+jest.mock('../../ipc-plugin-host', () => ({ invokePluginHostMethod: (...args: unknown[]) => mockInvokeHost(...args) }));
 
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
@@ -33,6 +28,9 @@ import {
   pi_ai_export_conversation,
   devtoolsTools,
 } from '../devtools-tools';
+import { CONVERSATION_KEY } from '../../../../../sas-chat-plugin/src/conversation-store';
+
+const CHAT = '@signalsandsorcery/chat-panel';
 
 describe('Devtools Tools', () => {
   beforeEach(() => {
@@ -136,23 +134,29 @@ describe('Devtools Tools', () => {
   });
 
   describe('pi_ai_export_conversation', () => {
-    it('returns conversation messages from plugin data', async () => {
-      mockReadPluginData.mockResolvedValue([
-        { role: 'user', content: 'hi' },
-        { role: 'assistant', content: 'hello' },
-      ]);
+    const contents = [
+      { role: 'user', parts: [{ text: 'make the bass warmer' }] },
+      { role: 'model', parts: [{ text: 'done' }] },
+    ];
+
+    it('returns the open project\'s conversation, from where the chat panel saves it', async () => {
+      mockInvokeHost.mockResolvedValue({ version: 1, projectId: 'p', savedAt: 5, model: 'm', contents });
       const result = await pi_ai_export_conversation.handler({});
-      expect(result.success).toBe(true);
-      const messages = (result.changes as { messages: unknown[] }).messages;
-      expect(messages).toHaveLength(2);
+      expect(result).toMatchObject({ success: true, changes: { messages: contents, savedAt: 5 } });
+      expect(mockInvokeHost.mock.calls).toEqual([[CHAT, 'getProjectData', [CONVERSATION_KEY], undefined]]);
     });
 
-    it('returns empty list when plugin data not present', async () => {
-      mockReadPluginData.mockResolvedValue(null);
+    it('says so when the project has no conversation', async () => {
+      mockInvokeHost.mockResolvedValue(null);
       const result = await pi_ai_export_conversation.handler({});
-      expect(result.success).toBe(true);
-      const messages = (result.changes as { messages: unknown[] }).messages;
-      expect(messages).toHaveLength(0);
+      expect(result).toMatchObject({ success: true, message: 'This project has no chat history', changes: { messages: [] } });
+    });
+
+    it('a conversation that cannot be read is a failure, not an empty one', async () => {
+      mockInvokeHost.mockRejectedValue(new Error('No active PluginHost'));
+      const result = await pi_ai_export_conversation.handler({});
+      expect(result).toMatchObject({ success: false, error: 'chat_history_unreadable' });
+      expect(result.changes).toBeUndefined();
     });
   });
 });

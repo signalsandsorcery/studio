@@ -11,6 +11,10 @@ import { loadProjectState, SCENE_NOT_FOUND, type BrowserSceneRecord } from './br
 import type { BrowserProjectSession } from './browserProjectSession';
 
 type FreezeChange = (change: { trackId: string; frozen: boolean }) => void;
+/** An edit made these renders old, so their tracks play live again. */
+type Unfrozen = (change: { trackId: string; trackName: string; editLabel: string }) => void;
+/** Playback was stopped to swap a track's sound. */
+type Stopped = (change: { operation: 'freeze' | 'unfreeze'; label: string; decks: string[] }) => void;
 type FreezeMethod = 'getTrackFreezeState' | 'freezeTrack' | 'unfreezeTrack';
 type Batch = { success: boolean; done?: string[]; skipped?: string[]; failed?: string[]; error?: string };
 /** What the page hears of each render, as Desktop's render lock sends it. */
@@ -44,12 +48,15 @@ async function fresh(source: Source): Promise<StemRecord | undefined> {
 /** Web analogue of the core per-track swap and runCoreSceneFreezeBatch. */
 export class BrowserFreeze {
   private listeners = new Set<FreezeChange>();
+  private readonly unfrozen = new Set<Unfrozen>();
+  private readonly stopped = new Set<Stopped>();
   private busy = false;
 
   constructor(
     private readonly session: BrowserProjectSession,
     private readonly sync: () => void,
-    private readonly stop: () => void,
+    /** Stops what plays, and says what that was. */
+    private readonly stop: () => string[],
     private readonly rendering: (event: FreezeRenderEvent) => void = () => {},
   ) {}
 
@@ -64,6 +71,30 @@ export class BrowserFreeze {
     };
   };
 
+  readonly onAutoUnfrozen = (listener: Unfrozen): (() => void) => {
+    this.unfrozen.add(listener);
+    return () => { this.unfrozen.delete(listener); };
+  };
+
+  readonly onPlaybackStopped = (listener: Stopped): (() => void) => {
+    this.stopped.add(listener);
+    return () => { this.stopped.delete(listener); };
+  };
+
+  private stopFor(frozen: boolean, label: string): void {
+    const decks = this.stop();
+    if (decks.length === 0) return;
+    for (const listener of this.stopped) listener({ operation: frozen ? 'freeze' : 'unfreeze', label, decks });
+  }
+
+  /** One message for one edit: a new tempo makes every render old at once. */
+  private tellUnfrozen(tracks: BrowserPluginTrack[]): void {
+    if (tracks.length === 0) return;
+    const names = tracks.map(({ name, id }) => name || id);
+    const trackName = names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`;
+    for (const listener of this.unfrozen) listener({ trackId: tracks[0].id, trackName, editLabel: 'notes, sound, length or tempo' });
+  }
+
   // Like Electron, a sound edit releases the frozen voice. Keep mix edits
   // independent. A later event supersedes a pending digest of the old edit.
   private check = 0;
@@ -71,24 +102,33 @@ export class BrowserFreeze {
     const revision = ++this.check;
     const pid = this.projectId();
     const project = loadProjectState(pid);
+    const kept: { track: BrowserPluginTrack; key: string; record: StemRecord; scene: BrowserSceneRecord }[] = [];
     for (const track of getBrowserPluginStateStore().listAllTracks()) {
       const key = stemKey(pid, track);
       const record = readStem(key);
       const scene = project.scenes[track.sceneId];
-      if (!scene || !record) continue;
-      void stemSignature(stemInputs(track), scene, project.bpm ?? DEFAULT_ENGINE_BPM).then(async signature => {
-        if (revision !== this.check || record.signature === signature) return;
-        const removed = await this.session.write(() => {
-          if (revision !== this.check || pid !== this.projectId() || record.freezeId !== readStem(key)?.freezeId) return false;
-          localStorage.removeItem(key);
-          return true;
-        });
-        if (!removed) return;
-        void discardStem(record);
-        for (const listener of this.listeners) listener({ trackId: track.id, frozen: false });
-      }).catch(() => { /* A stale record is still ignored by fresh() and playback. */ });
+      if (scene && record) kept.push({ track, key, record, scene });
     }
+    if (kept.length > 0) void this.release(kept, revision, pid, project.bpm ?? DEFAULT_ENGINE_BPM).catch(() => { /* A stale record is still ignored by fresh() and playback. */ });
   };
+
+  /** All in one step, and told afterwards: a listener asks for the next check. */
+  private async release(
+    kept: readonly { track: BrowserPluginTrack; key: string; record: StemRecord; scene: BrowserSceneRecord }[], revision: number, pid: string, bpm: number,
+  ): Promise<void> {
+    const signatures = await Promise.all(kept.map(({ track, scene }) => stemSignature(stemInputs(track), scene, bpm)));
+    const old = kept.filter(({ record }, i) => record.signature !== signatures[i]);
+    if (old.length === 0 || revision !== this.check) return;
+    const released = await this.session.write(() => {
+      if (revision !== this.check || pid !== this.projectId()) return [];
+      const still = old.filter(({ key, record }) => record.freezeId === readStem(key)?.freezeId);
+      for (const { key } of still) localStorage.removeItem(key);
+      return still;
+    });
+    for (const { record } of released) void discardStem(record);
+    for (const { track } of released) for (const listener of this.listeners) listener({ trackId: track.id, frozen: false });
+    this.tellUnfrozen(released.map(({ track }) => track));
+  }
 
   private source(pid: string, sceneId: string, pluginId: string, id: string): Source {
     if (pid !== this.projectId()) throw Error('Project changed during freeze');
@@ -163,7 +203,7 @@ export class BrowserFreeze {
         operation.begin(source.track.name || source.track.id, 1);
         operation.startItem(source.track.name || source.track.id);
       }
-      this.stop();
+      this.stopFor(method === 'freezeTrack', source.track.name || source.track.id);
       return await this.swap(pid, source, method === 'freezeTrack', force);
     } finally {
       this.busy = false;
@@ -186,7 +226,7 @@ export class BrowserFreeze {
     const operation = lazyFreezeOperation(operationId);
     try {
       if (frozen) operation.begin(loadProjectState(pid).scenes[sceneId].name || 'scene', members.length);
-      this.stop();
+      this.stopFor(frozen, loadProjectState(pid).scenes[sceneId].name || 'scene');
       for (const member of members) {
         const name = member.name || member.id;
         operation.startItem(name);

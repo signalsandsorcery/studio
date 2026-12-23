@@ -236,6 +236,32 @@ describe('instrument-generator: generate_instrument', () => {
   });
 });
 
+describe('the musician\'s own imported sounds', () => {
+  /** Files by root, as the panels see them: the stock library, and one folder imported by hand. */
+  const own = (stock: string | null, files: Record<string, string[]>, llmContent: string) => {
+    const made = makeHost({ packRoot: stock, llmContent });
+    made.spies.listAudioFiles.mockImplementation(async (root: string) => files[root] ?? []);
+    return { ...made, host: { ...made.spies, getUserSampleRoots: async (kind: string) => [`/own/${kind}`] } as unknown as PluginHost };
+  };
+
+  it('are enough without the stock library', async () => {
+    const drums = own(null, { '/own/drums': ['/own/drums/kick/mine.wav'] }, DRUM_LLM);
+    expect(await run(DRUM, 'generate_drums', { prompt: 'four on the floor' }, drums.host)).toMatchObject({ success: true, changes: { role: 'kick' } });
+    expect(drums.spies.setTrackDrumKit).toHaveBeenCalledWith('eng-new', { samplePath: '/own/drums/kick/mine.wav' });
+    const keys = own(null, { '/own/instruments': ['/own/instruments/plucks/mine.wav'] }, INSTRUMENT_LLM);
+    expect(await run(INSTRUMENT, 'generate_instrument', { prompt: 'a pluck' }, keys.host)).toMatchObject({ success: true, changes: { category: 'plucks' } });
+    expect(JSON.stringify(keys.spies.setTrackInstrumentSampler.mock.calls)).toContain('/own/instruments/plucks/mine.wav');
+  });
+
+  it('stand beside the stock library', async () => {
+    const drums = own('/stock', { '/stock': ['/stock/snare/s.wav'], '/own/drums': ['/own/drums/kick/mine.wav'] }, DRUM_LLM);
+    await run(DRUM, 'generate_drums', { prompt: 'four on the floor' }, drums.host);
+    expect(drums.spies.setTrackDrumKit).toHaveBeenCalledWith('eng-new', { samplePath: '/own/drums/kick/mine.wav' });
+    const keys = own('/stock', { '/stock': ['/stock/pads/s.wav'], '/own/instruments': ['/own/instruments/plucks/mine.wav'] }, INSTRUMENT_LLM);
+    expect(await run(INSTRUMENT, 'generate_instrument', { prompt: 'a pluck' }, keys.host)).toMatchObject({ changes: { category: 'plucks' } });
+  });
+});
+
 describe('drum-generator: shuffle_drum_sample', () => {
   beforeEach(() => {
     jest.clearAllMocks();

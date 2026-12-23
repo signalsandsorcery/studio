@@ -10,6 +10,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { wholeAsar } from '../../src/test/helpers/whole-asar';
 
 interface Native { path: string; mode: string; sha256: string; input: string }
 interface Payload {
@@ -284,6 +285,7 @@ describe('the Linux x64 payload stage', () => {
       fs.mkdirSync(path.join(src, 'dist', 'main'), { recursive: true });
       fs.writeFileSync(path.join(src, 'dist', 'main', 'main-entry.js'), text);
       await asar.createPackage(src, path.join(root, 'resources', 'app.asar'));
+      await wholeAsar(path.join(root, 'resources', 'app.asar'));
     };
     const guarded = 'const refusal = (0, appimage_sandbox_guard_1.appImageSandboxRefusal)(process.platform, process.env, x);';
     await packMain(guarded);

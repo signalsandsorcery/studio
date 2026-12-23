@@ -26,6 +26,8 @@ export const CORE_SHARED_HANDLER_TOOLS: ReadonlySet<string> = new Set([
   'arrangement_duplicate_instance',
   'arrangement_delete_instance',
   'arrangement_resize_instance',
+  'arrangement_set_instance',
+  'arrangement_move_row',
   'arrangement_set_layer',
   'arrangement_fade_section',
   'arrangement_place_treatment',

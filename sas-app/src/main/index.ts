@@ -9,7 +9,6 @@ import { localRendererRecovery, rendererLaunchPolicy, makeRestartRequest, record
 import { hideWindowOnClose } from './window-hide-on-close';
 import { registerSetupHandlers } from './setup-handlers';
 import { ConnectionManager } from './connection-manager';
-import { setupConversationTrackerHandlers } from './conversation-tracker-handler';
 import { installPresetsAndNotify } from './services/presets-status-events';
 import { store, initializeSettingsStore } from './config-store';
 export { store } from './config-store';
@@ -17,7 +16,8 @@ import * as dotenv from 'dotenv';
 import { CrashLogger } from './crash-logger';
 import { surgeManager } from './surge-manager';
 import { logger } from '../utils/logger';
-import { initializeLogging, getLogPath, getLogsDirectory, enableLogging, disableLogging, isLoggingEnabled, clearLogs } from './logger';
+import { initializeLogging, getLogPath, getLogsDirectory, isLoggingEnabled } from './logger';
+import { registerLogFileHandlers } from './ipc-handlers/log-file';
 import { getDiagnosticsService, setEngineDiagnostics } from './services/diagnostics/diagnostics-service';
 import { installAppDiagLog } from './services/diagnostics/diag-log';
 import { installDiagnosticsIpc } from './ipc-handlers/diagnostics';
@@ -457,9 +457,6 @@ async function createWindow() {
   console.log('[Main] Registering setup handlers...');
   registerSetupHandlers();
   console.log('[Main] Setup handlers registered');
-
-  setupConversationTrackerHandlers();
-  console.log('[Main] Conversation tracker handlers registered');
 
   registerPluginHostHandlers(() => mainWindow);
   registerPluginManagementHandlers(requestRestart);
@@ -1046,9 +1043,6 @@ function setupLoggingHandlers() {
     'logging:get-directory',
     'logging:open-folder',
     'logging:is-enabled',
-    'logging:enable',
-    'logging:disable',
-    'logging:clear'
   ];
 
   handlers.forEach(channel => {
@@ -1083,20 +1077,7 @@ function setupLoggingHandlers() {
     return isLoggingEnabled();
   });
 
-  ipcMain.handle('logging:enable', () => {
-    enableLogging();
-    return { success: true };
-  });
-
-  ipcMain.handle('logging:disable', () => {
-    disableLogging();
-    return { success: true };
-  });
-
-  ipcMain.handle('logging:clear', () => {
-    clearLogs();
-    return { success: true };
-  });
+  registerLogFileHandlers();
 }
 
 /**

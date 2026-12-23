@@ -15,6 +15,7 @@ import { trackFocus } from '../services/track-focus';
 import { DeckProvider } from '../contexts/DeckContext';
 import { UIOrchestratorProvider } from '../orchestration/UIOrchestrator';
 import { useAppSelector, useAppDispatch } from '../store/hooks';
+import { keepingWords } from '../components/loop-workstation/contract-draft';
 import { loginWithClerk, cancelLogin, shouldShowSignupGate, lateSignInCallback, LOGIN_SUPERSEDED } from '../store/slices/authSlice';
 import { useDeckColumnResize } from '../hooks/useDeckColumnResize';
 import { DeckRows } from '../components/DeckRows';
@@ -304,9 +305,9 @@ const WorkstationPage: React.FC = () => {
     saveGestureInFlightRef.current = true;
     try {
       const { projectId, bindingRevision } = boundProject;
-      const result = bindingRevision === undefined
-        ? await window.electronAPI.binding.saveProjectAs(projectId)
-        : await window.electronAPI.binding.saveProjectAs(projectId, bindingRevision);
+      const result = await keepingWords(() => (bindingRevision === undefined
+        ? window.electronAPI.binding.saveProjectAs(projectId)
+        : window.electronAPI.binding.saveProjectAs(projectId, bindingRevision)));
       const relevant = () => showsBinding(projectId, bindingRevision) ||
         (result.success && result.projectId && result.bindingRevision && showsBinding(result.projectId, result.bindingRevision));
       if (!relevant() || result.cancelled) return;

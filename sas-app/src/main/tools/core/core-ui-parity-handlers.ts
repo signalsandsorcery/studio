@@ -239,12 +239,14 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
   }
 
   let seq: number | undefined;
+  let openEpoch = now.doc.openEpoch ?? undefined;
   if (intents.length > 0) {
     options.check?.();
     const r = await submitCoreIntents(intents, { baseSeq: now.doc.seq, baseEpoch: now.doc.openEpoch });
     options.check?.();
     if (!r.ok) return coreFailureResult(action, r as CoreWriteFailure, 'scene');
     seq = r.data.seq;
+    openEpoch = r.data.openEpoch ?? openEpoch;
   }
   // The description itself, stored on the scene in the undo step of the batch (both carry the call's own group), as
   // the page stores it: a scene an agent described and one described in the page are the same scene afterwards. A
@@ -254,7 +256,8 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
     const { writeCoreSceneContract } = await import('../../services/core-scene-contract-service');
     const stored = await writeCoreSceneContract(cur.id, prompt);
     if (!stored.success) {
-      const back = seq !== undefined ? await stepCore(true) : undefined;
+      // Only what was just written: an edit by someone else in between is not undone in its place.
+      const back = seq !== undefined ? await stepCore(true, openEpoch === undefined ? undefined : { seq, openEpoch, redo: false }) : undefined;
       const left = back && !back.ok
         ? ` The rest of the contract could not be taken back (${back.error}): undo once to remove it.`
         : ' Nothing was written.';

@@ -25,6 +25,7 @@ import { attachStoreChunk, liveStoreSession, noInputRefusal, reserveStoreStart, 
 import { coreTracks, type CoreDocument, type CoreTrackPlace } from '../../services/core-document';
 import { NOT_AN_INPUT, inputOpenFailure, rememberInputDevice } from '../../services/input-device-requirements';
 import { recordingMonitoringResult } from './core-recording-monitoring-handlers';
+import { CORE_RECORDING_READ_HANDLERS } from './core-recording-read-handlers';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -338,4 +339,5 @@ export const CORE_STORE_RECORDING_TOOL_HANDLERS: Readonly<Record<string, Handler
   audio_set_input_device,
   input_monitoring_start,
   input_monitoring_stop,
+  recording_get_input_level: CORE_RECORDING_READ_HANDLERS.recording_get_input_level!,
 };

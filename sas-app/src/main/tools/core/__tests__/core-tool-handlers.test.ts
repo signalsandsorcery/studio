@@ -242,6 +242,23 @@ describe('MIDI (clip.editNotes)', () => {
     expect(fake.submits().filter((x) => x.command === 'clip.editNotes').map((x) => x.baseSeq)).toEqual([3, 4]);
   });
 
+  it('several writes in a row elsewhere in the song do not keep the notes out; without an end they do', async () => {
+    let left = 3;
+    const other = (): void => {
+      left -= 1;
+      void fake.coreIntentSubmit({ command: 'project.setTempo', params: { bpm: 90 + left }, actor: 'agent:other' });
+      if (left > 0) fake.onNextSubmit = other;
+    };
+    const write = () => run('midi_write_notes', { track: 'Bass', notes: [{ pitch: 60, startBeat: 0, durationBeats: 1 }] });
+    fake.onNextSubmit = other;
+    expect((await write()).success).toBe(true);
+    expect(fake.clips.get(IDS.clipBass)).toEqual([{ start: 0, dur: 48_000, pitch: 60, vel: 96 }]);
+    left = 100;
+    fake.onNextSubmit = other;
+    expect(await write()).toEqual(expect.objectContaining({ success: false, error: 'concurrent_mutation_rejected' }));
+    expect(left).toBe(95);
+  });
+
   it('a stale remove list (NOT_FOUND {kind:note}) re-reads once before it reports', async () => {
     fake.failNext = { errorCode: 'NOT_FOUND', error: 'note 0/48000/36/100 is not in the clip', details: { kind: 'note', value: '0/48000/36/100' } };
     const w = await run('midi_write_notes', { track: 'Bass', notes: [{ pitch: 60, startBeat: 0, durationBeats: 1 }] });

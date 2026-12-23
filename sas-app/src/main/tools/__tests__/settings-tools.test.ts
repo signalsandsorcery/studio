@@ -5,12 +5,6 @@
 const storeData = new Map<string, unknown>();
 const mockStore = {
   get: jest.fn((key: string) => storeData.get(key)),
-  set: jest.fn((key: string, value: unknown) => {
-    storeData.set(key, value);
-  }),
-  delete: jest.fn((key: string) => {
-    storeData.delete(key);
-  }),
   get store(): Record<string, unknown> {
     return Object.fromEntries(storeData);
   },
@@ -20,11 +14,19 @@ jest.mock('../../index', () => ({
   store: mockStore,
 }));
 
+let mockLogging = true;
+jest.mock('../../logger', () => ({
+  isLoggingEnabled: () => mockLogging,
+  enableLogging: () => { mockLogging = true; },
+  disableLogging: () => { mockLogging = false; },
+}));
+
 import { settings_get, settings_set } from '../settings-tools';
 
 beforeEach(() => {
   jest.clearAllMocks();
   storeData.clear();
+  mockLogging = true;
   storeData.set('appSettings', { theme: 'dark' });
   storeData.set('providerConfig', { apiKey: 'SECRET' });
   storeData.set('analytics.installationId', 'abc-123');
@@ -62,42 +64,26 @@ describe('settings_get', () => {
 });
 
 describe('settings_set', () => {
-  it('writes an allowlisted key and returns the domain event', async () => {
-    const result = await settings_set.handler({ key: 'appSettings.theme', value: 'light' });
-    expect(result.success).toBe(true);
-    expect(mockStore.set).toHaveBeenCalledWith('appSettings.theme', 'light');
-    expect(result.events).toHaveLength(1);
-    expect(result.events?.[0]).toMatchObject({
-      type: 'settings:changed',
-      payload: { key: 'appSettings.theme' },
-    });
-    expect(result.changes).toMatchObject({ key: 'appSettings.theme', value: 'light' });
+  it('stops and starts the log file, and tells the change', async () => {
+    const result = await settings_set.handler({ key: 'loggingEnabled', value: false });
+    expect(mockLogging).toBe(false);
+    expect(result).toMatchObject({ success: true, changes: { key: 'loggingEnabled', value: false, previousValue: true } });
+    expect(result.events).toMatchObject([{ type: 'settings:changed', payload: { key: 'loggingEnabled' } }]);
+    await settings_set.handler({ key: 'loggingEnabled', value: true });
+    expect(mockLogging).toBe(true);
   });
 
-  it('null value deletes the key', async () => {
-    const result = await settings_set.handler({ key: 'appSettings', value: null });
-    expect(result.success).toBe(true);
-    expect(mockStore.delete).toHaveBeenCalledWith('appSettings');
-  });
-
-  it.each(['setupComplete', 'analytics.installationId', 'providerConfig', 'audioDevice.selectedId', 'updateChecker.dismissedVersion'])(
-    'refuses non-allowlisted key %s',
+  it.each(['appSettings.theme', 'appSettings', 'setupComplete', 'analytics.installationId', 'providerConfig', 'audioDevice.selectedId', 'toString'])(
+    'refuses %s: nothing would change, or it is not an agent\'s to change',
     async (key) => {
-      const result = await settings_set.handler({ key, value: 'x' });
-      expect(result.success).toBe(false);
-      expect(result.remediation?.category).toBe('unsupported_value');
-      expect(mockStore.set).not.toHaveBeenCalled();
+      const result = await settings_set.handler({ key, value: true });
+      expect(result).toMatchObject({ success: false, error: 'setting_not_allowlisted', remediation: { category: 'unsupported_value' } });
     },
   );
 
-  it('refuses prefix-tricks (appSettingsEvil is not appSettings.*)', async () => {
-    const result = await settings_set.handler({ key: 'appSettingsEvil', value: 'x' });
-    expect(result.success).toBe(false);
-  });
-
-  it('requires a key', async () => {
-    const result = await settings_set.handler({ value: 'x' });
-    expect(result.success).toBe(false);
-    expect(result.remediation?.category).toBe('validation_failed');
+  it('requires a key, and true or false', async () => {
+    expect(await settings_set.handler({ value: true })).toMatchObject({ success: false, remediation: { category: 'validation_failed' } });
+    expect(await settings_set.handler({ key: 'loggingEnabled', value: 'no' })).toMatchObject({ success: false, error: 'invalid_value' });
+    expect(mockLogging).toBe(true);
   });
 });

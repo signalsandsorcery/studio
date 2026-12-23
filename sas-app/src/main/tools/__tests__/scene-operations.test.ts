@@ -75,7 +75,6 @@ import {
   scene_set_mute,
   scene_get_tracks,
   scene_move_track,
-  scene_set_collapsed,
   scene_get_all,
   scene_activate,
   scene_delete,
@@ -141,9 +140,8 @@ describe('Scene Operations', () => {
     mockGetSceneTimeSignature.mockReturnValue({ success: true, timeSignature: '4/4' });
   });
 
-  it('sceneTools has 21 entries', () => {
-    // 18 → 20: scene_get_loop_range + scene_set_loop_range (loop markers); 21: scene_set_level (S-374)
-    expect(sceneTools).toHaveLength(21);
+  it('sceneTools has 20 entries', () => {
+    expect(sceneTools).toHaveLength(20);
   });
 
   it('sceneTools includes the loop-marker pair', () => {
@@ -370,17 +368,6 @@ describe('Scene Operations', () => {
       expect(mockEngine.removeTrackFromScene).toHaveBeenCalledWith('track-1');
       expect(mockEngine.addTrackToScene).toHaveBeenCalledWith('track-1', 'scene-2');
       expect(result.success).toBe(true);
-    });
-  });
-
-  // --- scene_set_collapsed ---
-
-  describe('scene_set_collapsed', () => {
-    it('returns success (no-op for the legacy engine)', async () => {
-      const result = await scene_set_collapsed.handler({ sceneId: 'scene-1', collapsed: 2 });
-
-      expect(result.success).toBe(true);
-      expect(result.message).toContain('no-op');
     });
   });
 

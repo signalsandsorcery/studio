@@ -63,6 +63,16 @@ export function isLegacyProjectPath(p: string): boolean {
   return (base.endsWith('.sas') && base.length > 4) || (base.endsWith('.sasproj') && base.length > 8);
 }
 
+/**
+ * Where a copy asked for at `p` is written: `p` itself when it names a project, else with the extension added. The ending
+ * of the earlier format is replaced, not added to: `Song.sasproj` is written as `Song.sasproject`.
+ */
+export function toSasprojectPath(p: string): string {
+  if (isSasprojectPath(p)) return p;
+  const stem = isLegacyProjectPath(p) ? p.replace(/\.(sas|sasproj)[/\\]*$/i, '') : p;
+  return `${stem}.${SASPROJECT_EXTENSION}`;
+}
+
 /** The song file Studio on the Web saves. The desktop app opens it as a new project (web-song-open.ts). */
 export const WEB_SONG_EXTENSION = 'sasplay';
 

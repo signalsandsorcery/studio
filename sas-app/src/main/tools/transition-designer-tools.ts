@@ -390,8 +390,52 @@ OUTPUTS: success → { changes: { removed: 'crossfade'|'fade', groupId?, removed
   },
 };
 
+// ---------------------------------------------------------------------------
+// transition_move
+// ---------------------------------------------------------------------------
+
+export const transition_move: ToolDefinition = {
+  name: 'transition_move',
+  scope: 'project',
+  deferLoading: true,
+  emits: [],
+  emitsNone: 'no event tells of a volume curve; a panel loads its rows and their sliders again after every tool',
+  cli: {
+    command: 'transition move',
+    examples: ['sas run transition_move -p target="Pad (xf in)" -p sliderPos=0.8', 'sas run transition_move -p target=<groupId> -p sliderPos=0.2'],
+  },
+  description: `Move a crossfade or a fade that is already in a transition scene: the slider on its row. The layers, their notes and their sounds stay; only when it happens changes. One undo step.
+
+WHEN TO USE: "let the pad come in later", "the crossfade is too early".
+WHEN NOT TO USE: For another sound or other notes, remove it (transition_remove) and add it again.
+INPUTS: target (required: a crossfade groupId, a fade track id, or the name of one of its layers), sliderPos (required, 0 to 1: 0 = early, 1 = late), transitionScene (optional; the active transition, else the only one).
+OUTPUTS: { changes: { moved: 'crossfade'|'fade', sliderPos, previousSliderPos, trackDbIds } }. Refused with 'unsupported_value' for a fade that its notes make (gesture 'build').`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      target: { type: 'string', description: 'Crossfade groupId, fade track id, or a layer name.' },
+      sliderPos: { type: 'number', description: '0 = early in the transition, 1 = late.' },
+      transitionScene: { type: 'string', description: 'The transition scene; optional.' },
+    },
+    required: ['target', 'sliderPos'],
+  },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      moved: { type: 'string', description: "'crossfade' or 'fade'." },
+      sliderPos: { type: 'number', description: 'Where it stands now.' },
+      previousSliderPos: { type: 'number', description: 'Where it stood.' },
+    },
+    required: ['moved', 'sliderPos'],
+  },
+  async handler(): Promise<OperationResult> {
+    throw new LegacyDatabaseRetiredError('transition_move');
+  },
+};
+
 export const transitionDesignerTools: ToolDefinition[] = [
   transition_add_crossfade,
   transition_add_fade,
+  transition_move,
   transition_remove,
 ];

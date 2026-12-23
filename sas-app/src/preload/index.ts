@@ -929,22 +929,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Crash logging
   getLogPath: () => ipcRenderer.invoke('get-log-path'),
   openLogFolder: () => ipcRenderer.invoke('open-log-folder'),
-  
-  // Conversation tracking
-  conversationTracker: {
-    track: (data: { sessionName: string; conversation: any }) =>
-      ipcRenderer.invoke('conversation-tracker:track', data),
-    trackLoopGeneration: (data: any) =>
-      ipcRenderer.invoke('conversation-tracker:track-loop-generation', data),
-    trackLoopStep: (data: any) =>
-      ipcRenderer.invoke('conversation-tracker:track-loop-step', data),
-    trackChordChange: (data: any) =>
-      ipcRenderer.invoke('conversation-tracker:track-chord-change', data),
-    generateReport: (data: { sessionName: string }) =>
-      ipcRenderer.invoke('conversation-tracker:generate-report', data),
-    getSessionFile: (data: { sessionName: string }) =>
-      ipcRenderer.invoke('conversation-tracker:get-session-file', data)
-  },
 
   // Bridge installer
   bridge: {
@@ -2618,11 +2602,6 @@ export interface ElectronAPI {
   };
   getLogPath: () => Promise<string>;
   openLogFolder: () => Promise<void>;
-  conversationTracker: {
-    track: (data: { sessionName: string; conversation: any }) => Promise<{ success: boolean; result?: any; error?: string }>;
-    generateReport: (data: { sessionName: string }) => Promise<{ success: boolean; reportPath?: string; metrics?: any; error?: string }>;
-    getSessionFile: (data: { sessionName: string }) => Promise<string | null>;
-  };
   bridge: {
     checkInstalled: () => Promise<{ installed: boolean; version: string | null; error?: string }>;
     install: (customPath?: string) => Promise<{ success: boolean; message: string; installedPath?: string; error?: string }>;

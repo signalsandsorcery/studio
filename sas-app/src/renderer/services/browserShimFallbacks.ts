@@ -251,11 +251,6 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
       onProjectReset: (): FallbackUnsub => noopUnsub,
       onSceneActivated: (): FallbackUnsub => noopUnsub,
     },
-    projectBindingExtensions: {
-      onFreezeAutoUnfrozen: (): FallbackUnsub => noopUnsub,
-      onFreezePlaybackStopped: (): FallbackUnsub => noopUnsub,
-      onFreezeTrackChanged: (): FallbackUnsub => noopUnsub,
-    },
     setupExtensions: {
       platform: 'web' as const,
       rescanSurgeXt: async () => ({ ...unsupportedOnWebResult('Looking for Surge XT'), installed: false, loadable: false }),

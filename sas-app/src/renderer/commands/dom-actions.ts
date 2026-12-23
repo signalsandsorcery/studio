@@ -72,6 +72,20 @@ export function isSoloed(button: HTMLElement): boolean {
   return (button.getAttribute('title') ?? '').toLowerCase().startsWith('unsolo');
 }
 
+/** Preview under the chords, which reads Stop while they are played. */
+export function chordPreviewButton(doc: ParentNode): HTMLButtonElement | null {
+  return doc.querySelector<HTMLButtonElement>('[data-testid="chord-preview-button"]');
+}
+
+export function isPreviewing(button: HTMLElement): boolean {
+  return (button.getAttribute('aria-label') ?? '').startsWith('Stop');
+}
+
+/** Why the chords cannot be played, when the row says so. */
+export function chordPreviewError(doc: ParentNode): string | null {
+  return doc.querySelector('[data-testid="chord-preview-error"]')?.getAttribute('title') ?? null;
+}
+
 export function promptInput(scope: ParentNode): HTMLInputElement | null {
   return scope.querySelector<HTMLInputElement>('[data-testid="sdk-prompt-input"]');
 }

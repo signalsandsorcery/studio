@@ -99,6 +99,8 @@ export const LOOP_STALL_EXCUSE_MS = 1_000;
 export const RENDER_SILENCE_RESTART_MS = 60_000;
 /** The one health timer's cadence (S-327: the only periodic engine ping in the app). */
 export const HEALTH_CHECK_INTERVAL_MS = 10_000;
+/** Between the misses that show an engine to be hung, when a restart would cut off a recording. */
+export const HUNG_ASK_AGAIN_MS = 1_500;
 /** A ping's budget, on the shared link and on a fresh socket alike. */
 const PING_TIMEOUT_MS = 2000;
 /** S-327: a status read accepts the health timer's last ping when it is at most this old (one tick + slack). */
@@ -297,7 +299,8 @@ export class AudioEngineManager {
   // S-481 (red team NIT 5): the consecutive missed pings before a restart are the profile's
   // healthPolicy.failuresBeforeRestart (3 for both profiles, ~30 s).
   private recovering: boolean = false; // True while an auto-restart after a crash is in flight; fires recoveryHandler on the next successful start
-  private recoveryHandler: (() => Promise<void>) | null = null; // Reloads the bound project after a crash-restart so a crash doesn't strand the user (injected from main)
+  private reopened: Promise<boolean> = Promise.resolve(true); // The newest reopening after a restart: false when the project did not come back
+  private recoveryHandler: (() => Promise<boolean | void>) | null = null; // Reloads the bound project after a crash-restart so a crash doesn't strand the user (injected from main)
   private pingInFlight: Promise<EnginePingResult> | null = null; // Concurrent pingDetailed callers share one socket
   /** S-663: when this manager (the app) booted; a cached miss is never reused inside PING_MISS_NO_REUSE_AFTER_BOOT_MS of it. */
   private readonly bootAt: number;
@@ -342,8 +345,34 @@ export class AudioEngineManager {
    * Injected from the main process to keep this low-level service free of
    * project-binding / engine-load dependencies (mirrors setMutationBroadcaster).
    */
-  setRecoveryHandler(handler: (() => Promise<void>) | null): void {
+  setRecoveryHandler(handler: (() => Promise<boolean | void>) | null): void {
     this.recoveryHandler = handler;
+  }
+
+  /** Settles once the project of the newest restart is open again; false when it did not open. */
+  projectReopened(): Promise<boolean> {
+    return this.reopened;
+  }
+
+  /**
+   * Whether the engine is gone or hung, so that a restart cuts nothing off. One missed ping on a busy machine is not
+   * enough: as many in a row as the health timer wants, each newly asked, with no word from the engine meanwhile; and
+   * while something renders also its silence. An engine that is starting is not hung.
+   */
+  async noLongerAnswers(): Promise<boolean> {
+    const begun = Date.now();
+    for (let missed = 0; missed < this.profile.healthPolicy.failuresBeforeRestart; missed++) {
+      if (missed > 0) await new Promise((next) => setTimeout(next, HUNG_ASK_AGAIN_MS));
+      if (this.isStarting || this.lastStatus.status === 'starting') return false;
+      if (!this.isRunning()) return true;
+      if ((await this.pingDetailed({ sharedLink: true })).alive) return false;
+      const silentMs = msSinceEngineMessage();
+      if (silentMs !== null && silentMs < Date.now() - begun) return false;
+    }
+    if (this.isStarting) return false;
+    if (!(await import('./transition-render-lock')).isTransitionRenderInProgress()) return true;
+    const silentMs = msSinceEngineMessage();
+    return silentMs !== null && silentMs >= RENDER_SILENCE_RESTART_MS;
   }
 
   /**
@@ -996,8 +1025,9 @@ export class AudioEngineManager {
         const handler = this.recoveryHandler;
         if (handler) {
           console.log('[AudioEngineManager] Engine recovered after crash — reloading bound project');
-          void handler().catch((err) => {
+          this.reopened = handler().then((back) => back !== false).catch((err) => {
             console.error('[AudioEngineManager] Recovery handler failed:', err);
+            return false;
           });
         }
       }

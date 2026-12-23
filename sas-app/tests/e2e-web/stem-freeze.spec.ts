@@ -150,6 +150,9 @@ test.describe('Electron freeze parity @web', () => {
     expect(await inspectStem(page, first)).toEqual(original);
     await edit('writeMidiClip', { notes: [{ ...first.notes[0], pitch: 67, startBeat: 2 }] });
     expect(await trackFreezeState(page, first)).toMatchObject({ frozen: false });
+    // The musician hears why the track is live again. The fader above gave no such message.
+    await expect(page.getByText('Track Unfrozen', { exact: true })).toHaveCount(1);
+    await expect(page.getByText(/^"Downbeat" was frozen/)).toBeVisible();
     expect((await freezeSnapshot(page)).states[source.sceneId]).toEqual({ frozen: 1, freezable: 2 });
     expect(await inspectStem(page, other)).toEqual(answer);
     expect(await trackFreezeState(page, first, 'freezeTrack')).toMatchObject({ frozen: true });
@@ -539,5 +542,31 @@ test('The badge on a row freezes the track to its WAV, and a second click plays 
   expect(await played()).toEqual({ stems: 0, synth: true });
   await reopenProject(page, source.projectId);
   expect(await trackFreezeState(page, first)).toMatchObject({ frozen: false });
+  await errors.assertClean();
+});
+
+test('Freezing or unfreezing stops the music and says so, and says nothing when nothing played @web', async ({ page }) => {
+  const { source, errors } = await openFreezeProject(page);
+  const [first] = source.tracks;
+  const said = page.getByText(/^Stopped playback to/);
+  const play = async () => {
+    await page.getByTestId('deck-play-button').click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __SAS_BROWSER_AUDIO__: { getState(): { playing: boolean } } }).__SAS_BROWSER_AUDIO__.getState().playing)).toBe(true);
+  };
+  await trackFreezeState(page, first, 'freezeTrack');
+  await expect(said).toHaveCount(0);
+  await play();
+  await trackFreezeState(page, first, 'unfreezeTrack');
+  await expect(said).toHaveText([/unfreeze "Downbeat"/]);
+  await errors.assertClean();
+});
+
+test('A new tempo makes every render old, and says so once @web', async ({ page }) => {
+  const { source, errors } = await openFreezeProject(page);
+  expect((await freezeScene(page, source.sceneId)).success).toBe(true);
+  await page.evaluate((bpm) => (window as unknown as { electronAPI: { deck: { setGlobalBPM(bpm: number): Promise<unknown> } } }).electronAPI.deck.setGlobalBPM(bpm), source.tempo + 7);
+  expect((await freezeSnapshot(page)).states[source.sceneId]).toEqual({ frozen: 0, freezable: 2 });
+  await expect(page.getByText(/^"Downbeat, Answer" was frozen/)).toBeVisible();
+  await expect(page.getByText('Track Unfrozen', { exact: true })).toHaveCount(1);
   await errors.assertClean();
 });

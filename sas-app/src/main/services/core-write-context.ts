@@ -274,14 +274,15 @@ export async function submitCoreIntents(
 
 /**
  * `intent.undo` / `intent.redo` in the current context; waits (bounded) for the store to show it. With a `base` the
- * engine refuses the step when anything was written since that point was read.
+ * engine refuses the step when anything was written since that point was read. `redo: false`: the app takes back its own
+ * failed step, and Redo does not bring it back.
  */
-export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: string }): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
+export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: string; redo?: false }): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
   const moved = projectMoved<CoreStepReply & { caughtUp: boolean }>();
   if (moved) return moved;
   const current = captureReadbackOwner();
   const client = coreIntentClient();
-  const o = coreWriteOptions(base?.seq, base?.openEpoch);
+  const o: CoreWriteOptions = { ...coreWriteOptions(base?.seq, base?.openEpoch), ...(base?.redo === false ? { redo: false } : {}) };
   const r = await inCoreWriteLane(() => (undo ? client.undo(o) : client.redo(o)));
   assertCoreMutationContinuation();
   if (!r.ok) {

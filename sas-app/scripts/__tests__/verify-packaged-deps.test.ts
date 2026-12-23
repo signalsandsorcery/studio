@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { removeTempDir } from '../../src/test/helpers/remove-temp-dir';
+import { wholeAsar } from '../../src/test/helpers/whole-asar';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const guard = require('../verify-packaged-deps') as {
@@ -120,6 +121,7 @@ async function packApp(entries: Array<string | [string, string]>, resources = pa
   fs.mkdirSync(resources, { recursive: true });
   if (unpack) await asar.createPackageWithOptions(appDir, path.join(resources, 'app.asar'), { unpack });
   else await asar.createPackage(appDir, path.join(resources, 'app.asar'));
+  await wholeAsar(path.join(resources, 'app.asar'));
   return resources;
 }
 

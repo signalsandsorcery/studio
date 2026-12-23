@@ -123,7 +123,7 @@ test('all missing namespaces exist and resolve safely without throwing', async (
   assert.deepEqual(await namespaces.analytics.signupBrowserAbandoned(), { success: true });
 });
 
-test('auth, engine, projectBinding, and setup fallback extensions exist and are safe', async () => {
+test('auth, engine and setup fallback extensions exist and are safe', async () => {
   const fb = makeFallbacks();
 
   // auth
@@ -133,11 +133,6 @@ test('auth, engine, projectBinding, and setup fallback extensions exist and are 
   // engine
   assert.equal(typeof fb.engineExtensions.onProjectReset(), 'function');
   assert.equal(typeof fb.engineExtensions.onSceneActivated(), 'function');
-
-  // projectBinding
-  assert.equal(typeof fb.projectBindingExtensions.onFreezeAutoUnfrozen(), 'function');
-  assert.equal(typeof fb.projectBindingExtensions.onFreezePlaybackStopped(), 'function');
-  assert.equal(typeof fb.projectBindingExtensions.onFreezeTrackChanged(), 'function');
 
   // setup
   assert.equal(fb.setupExtensions.platform, 'web');

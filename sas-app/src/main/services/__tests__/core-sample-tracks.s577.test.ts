@@ -483,6 +483,7 @@ describe('a recorded take the engine refuses leaves no step behind', () => {
   const REC = '@signalsandsorcery/recorder';
   const inStep = { gesture: STEP };
   const steps = async (): Promise<number> => ((await fake.coreIntentHistory({ limit: 1 })) as { data: { undoDepth: number } }).data.undoDepth;
+  const redos = async (): Promise<number> => ((await fake.coreIntentHistory({ limit: 1 })) as { data: { redoDepth: number } }).data.redoDepth;
   const sent = (method: string): number => fake.calls.filter((c) => c.method === method).length;
 
   /** What the Recorder does with a take: a muted track, then its sound. */
@@ -500,6 +501,16 @@ describe('a recorded take the engine refuses leaves no step behind', () => {
     expect(trackOf(id)).toBeNull();
     expect(await steps()).toBe(before);
     expect(fake.calls.filter((c) => c.method === 'intent.undo').map((c) => c.params)).toEqual([expect.objectContaining({ baseSeq: expect.any(Number), baseEpoch: fake.openEpoch })]);
+    expect(await redos()).toBe(0);
+  });
+
+  it('with an engine that offers the step to Redo all the same, it is taken back as before', async () => {
+    fake.undoTakesRedo = false;
+    const before = await steps();
+    const id = await newTake();
+    await run(REC, 'deleteTrack', [id], inStep);
+    expect(trackOf(id)).toBeNull();
+    expect([await steps(), await redos()]).toEqual([before, 1]);
   });
 
   it('a take placed before it in the same recording stays, and stays one step', async () => {

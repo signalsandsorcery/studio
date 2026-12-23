@@ -5,6 +5,7 @@
 
 import log from 'electron-log';
 import { app } from 'electron';
+import * as fs from 'fs';
 import * as path from 'path';
 import Store from 'electron-store';
 import { getLogsPath } from '../shared/paths';
@@ -138,7 +139,10 @@ export function isLoggingEnabled(): boolean {
  * Clear all log files
  */
 export function clearLogs(): void {
-  log.transports.file.getFile().clear();
+  const file = log.transports.file.getFile();
+  file.clear();
+  // The older half, which the rotation has put aside
+  fs.rmSync(path.join(path.dirname(file.path), 'main.old.log'), { force: true });
   log.info('Log files cleared');
 }
 

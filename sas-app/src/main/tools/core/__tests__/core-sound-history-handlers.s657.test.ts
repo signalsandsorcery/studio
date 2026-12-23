@@ -449,6 +449,7 @@ describe('dsl_saved_sound_*', () => {
         case 'getTrackSound': return sounds[String(args[0])] ?? null;
         case 'getPluginPresets': return service(panel).getPresets(args[0] as string | undefined);
         case 'savePluginPreset': return service(panel).save(args[0] as never);
+        case 'renamePluginPreset': return service(panel).rename(String(args[0]), String(args[1]));
         case 'deletePluginPreset': return void service(panel).delete(String(args[0]));
         default: return undefined;
       }
@@ -496,6 +497,16 @@ describe('dsl_saved_sound_*', () => {
     }
     expect(await run('dsl_saved_sound_delete', { track: IDS.drums, name: 'Thud' })).toMatchObject({ success: true, changes: { name: 'Thud', family: 'drum' } });
     expect(await names(IDS.drums)).toEqual([]);
+  });
+
+  it('renames a sound and keeps what it holds; a name that is taken changes nothing', async () => {
+    await run('dsl_saved_sound_save', { track: IDS.drums, name: 'Thud' });
+    await run('dsl_saved_sound_save', { track: IDS.drums, name: 'Click' });
+    expect(await run('dsl_saved_sound_rename', { track: IDS.drums, name: 'Thud', newName: 'Click' })).toMatchObject({ success: false, error: 'A sound named "Click" is already saved; nothing was changed.' });
+    expect(await run('dsl_saved_sound_rename', { track: IDS.drums, name: 'Thud', newName: ' Boom ' })).toMatchObject({ success: true, changes: { name: 'Boom', previousName: 'Thud', family: 'drum' } });
+    expect(await names(IDS.drums)).toEqual([{ name: 'Boom' }, { name: 'Click' }]);
+    expect(service(DRUM).getPresets().find((p) => p.name === 'Boom')!.data).toEqual({ descriptor: KICK });
+    expect(await run('dsl_saved_sound_rename', { track: IDS.drums, name: 'Boom' })).toMatchObject({ success: false, error: '`newName` is required.' });
   });
 
   it("a panel's other presets are not sounds, and one without a sound in it is not listed", async () => {

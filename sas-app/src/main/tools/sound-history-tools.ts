@@ -612,6 +612,42 @@ OUTPUTS: success → { changes: { track, trackId, family, name } } and emits pre
   },
 };
 
+export const dsl_saved_sound_rename: ToolDefinition = {
+  name: 'dsl_saved_sound_rename',
+  cli: { command: 'track rename-saved-sound', examples: ['sas track rename-saved-sound --track Bass --name "Warm sub" --new-name "Dark sub"'] },
+  description: `Give a sound the user saved another name. The sound itself, and the tracks that use it, stay as they are.
+
+WHEN TO USE: User says "call my Warm sub Dark sub".
+WHEN NOT TO USE: To rename a track (use dsl_track_rename).
+INPUTS: track="Bass" (required — any track of the panel the sound was saved for); name="Warm sub" (required — from dsl_saved_sound_list); newName="Dark sub" (required).
+OUTPUTS: success → { changes: { name, previousName, family } }. Failure → 'validation_failed' (no such name, or the new one is taken), 'no_project_bound', or 'track_not_found'/'clarification_needed'.`,
+  inputSchema: {
+    type: 'object',
+    properties: { track: TRACK_INPUT, name: SAVED_NAME, newName: { type: 'string', description: 'The new name.' } },
+    required: ['track', 'name', 'newName'],
+  },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'The name it has now' },
+      previousName: { type: 'string', description: 'The name it had' },
+      family: { type: 'string', description: 'synth | drum | instrument' },
+    },
+    required: ['name', 'previousName', 'family'],
+  },
+  scope: 'scene',
+  emits: [],
+  emitsNone: 'a saved sound is a file of the app, not of the project; no view shows it',
+  async handler(params): Promise<OperationResult> {
+    const projectGate = await requireProjectAsync('dsl_saved_sound_rename');
+    if (!projectGate.ok) return projectGate.errorResult;
+    const trackGate = await findTrackBySelector(String(params.track ?? '').trim(), 'dsl_saved_sound_rename');
+    if (!trackGate.ok) return trackGate.errorResult;
+    // The panels' presets are core-routed (core-sound-history-handlers.ts).
+    throw new LegacyDatabaseRetiredError('dsl_saved_sound_rename');
+  },
+};
+
 export const dsl_saved_sound_delete: ToolDefinition = {
   name: 'dsl_saved_sound_delete',
   cli: { command: 'track delete-saved-sound', examples: ['sas track delete-saved-sound --track Bass --name "Warm sub"'] },
@@ -652,5 +688,6 @@ export const soundHistoryTools: ToolDefinition[] = [
   dsl_saved_sound_list,
   dsl_saved_sound_save,
   dsl_saved_sound_apply,
+  dsl_saved_sound_rename,
   dsl_saved_sound_delete,
 ];

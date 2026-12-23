@@ -45,6 +45,8 @@ export const STORE_RECORDING_TOOLS: readonly string[] = [
   // #575: Settings' input meter (metering only: it routes no input to the output)
   'input_monitoring_start',
   'input_monitoring_stop',
+  // the same meter, read: it opens nothing
+  'recording_get_input_level',
 ];
 
 /** The Settings IPC doors the switch serves on a core project (refused in the preview's words otherwise). */

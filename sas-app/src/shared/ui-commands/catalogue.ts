@@ -249,6 +249,19 @@ export const CORE_UI_COMMANDS: readonly UiCommandDescriptor[] = [
     timeoutMs: UI_GENERATE_TIMEOUT_MS,
   },
   {
+    id: 'ui.chords.preview',
+    title: 'Listen to the chords',
+    description:
+      "Press Preview under the chords of the scene on screen: they are played once on a piano, one attack per bar, beside whatever the deck plays. Nothing is written. `playing` sets the state (no click when it already is); omitted toggles.",
+    args: { type: 'object', properties: { playing: { type: 'boolean', description: 'true = play, false = stop; omitted = toggle.' } } },
+    requires: ['workstation', 'panel'],
+    effect: null,
+    undo: { kind: 'view-only' },
+    narration: 'Listening to the chords',
+    agent: true,
+    timeoutMs: UI_STEP_TIMEOUT_MS,
+  },
+  {
     id: 'ui.deck.play',
     title: 'Play deck',
     description: "Press the deck's Play button (runDeckPlay, the only play path). No-op when the deck already plays.",

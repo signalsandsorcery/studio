@@ -204,6 +204,12 @@ describe('composition failure and existing nullable IPC boundaries', () => {
     const { job, result } = await done('compose_scene', { sceneName: 'Mixed', description: 'funk', tracks: [track, { name: 'Bass', role: 'bass', prompt: 'deep' }] });
     expect(job.status).toBe('completed'); expect(result.changes).toMatchObject({ midiSucceeded: ['Bass'], midiFailed: [expect.objectContaining({ track: 'Lead' })], partial: true, durable: true });
   });
+  it('writes the notes when a panel wrote something elsewhere in the song just before', async () => {
+    // The app has not heard of that write yet, so the engine refuses the notes once and nothing is written by it.
+    mockPreset.getRandomPreset.mockImplementation(async () => { fake.seq += 1; return { name: 'Synthetic', category: 'keys-hi', state: 'synthetic' }; });
+    const { result } = await done('compose_scene', { sceneName: 'Busy', description: 'funk', tracks: [track] });
+    expect(result).toMatchObject({ success: true, changes: { midiSucceeded: ['Lead'], midiFailed: [] } });
+  });
   it('honors requested unlocked BPM and effective prompt bars/meter', async () => {
     for (const deck of fake.project.decks as Json[]) deck.scenes = []; installFakeCoreS6(fake, { openEpoch: EPOCH });
     mockContract.mockResolvedValue(contract(8, '3/4'));

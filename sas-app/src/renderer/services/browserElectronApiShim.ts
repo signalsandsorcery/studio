@@ -483,6 +483,26 @@ function readLocalProjects(): BrowserProjectRecord[] {
   }
 }
 
+/** What a render depends on besides its own track: the song's tempo, and each scene's length and meter. */
+function timingOf(projectId: string): string {
+  try {
+    const { bpm, scenes } = JSON.parse(localStorage.getItem(projectStateKey(projectId)) ?? '{}') as { bpm?: number; scenes?: Record<string, { bars?: number; timeSignature?: string }> };
+    return JSON.stringify([bpm, Object.entries(scenes ?? {}).map(([id, { bars, timeSignature }]) => [id, bars, timeSignature])]);
+  } catch { return ''; }
+}
+
+/** Another tab made, renamed or deleted a song. The browser tells the other tabs only; a song that is merely saved again changes no list. */
+function onSongListChanged(cb: () => void): Unsub {
+  const names = (list: string | null): string => {
+    try { return JSON.stringify((JSON.parse(list ?? '[]') as BrowserProjectRecord[]).map(({ id, name }) => [id, name])); } catch { return ''; }
+  };
+  const heard = ({ key, oldValue, newValue }: StorageEvent): void => {
+    if (key === BROWSER_PROJECTS_KEY && names(oldValue) !== names(newValue)) cb();
+  };
+  window.addEventListener('storage', heard);
+  return () => window.removeEventListener('storage', heard);
+}
+
 function writeLocalProjects(projects: BrowserProjectRecord[]): { ok: boolean; error?: string } {
   try {
     localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(projects));
@@ -948,17 +968,20 @@ function createBrowserElectronAPI() {
   const edit = <T>(scope: string, apply: () => T, then?: () => void) => {
     let id = currentId();
     let before: string | null = null;
+    let timing = '';
     return commit(() => {
       id = currentId();
       // A project is never edited without a stored scene. What the page shows for a project that has none is a
       // default scene that exists on screen only, and an edit of it would be refused as a scene the project does
       // not have. It is stored here, under the write fence of a tab that is still current; a read never stores.
       ensureDefaultBrowserScene(id, audioEngine.getState().bpm, true);
-      if (scope !== 'tracks') before = storedProject(id);
+      if (scope !== 'tracks') [before, timing] = [storedProject(id), timingOf(id)];
       return apply();
     }).then((result) => {
       if (succeeded(result) && (scope === 'tracks' || before === null || storedProject(id) !== before)) {
         changes.documentChanged(id, [scope]);
+        // A frozen track is a render at one tempo and one length: the rows and the counts read again whether it still holds.
+        if (scope !== 'tracks' && timingOf(id) !== timing) window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
         then?.();
       }
       return result;
@@ -1031,8 +1054,10 @@ function createBrowserElectronAPI() {
     return envelope;
   };
   const freeze = new BrowserFreeze(session, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
+    const played = audioEngine.getState().playing || arrangement.plays();
     void arrangement.stop(true);
     audioEngine.stop();
+    return played ? ['loop-a'] : [];
   }, event => { for (const listener of renderListeners) listener(event); });
   const freezeOperationListeners = new Set<(snapshot: FreezeOperationSnapshot) => void>();
   setFreezeOperationPush(snapshot => { for (const listener of freezeOperationListeners) listener(snapshot); });
@@ -1824,6 +1849,7 @@ function createBrowserElectronAPI() {
         const seeded = ensureDefaultBrowserScene(entry.projectId, audioEngine.getState().bpm);
         syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: seeded.activeSceneId });
         audioEngine.syncTracks(plugins.listAllTracks());
+        window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
         for (const [id, scene] of Object.entries(snap.scenes)) {
           const levelDb = scene.levelDb ?? 0;
           if (levelDb !== (shown[id]?.levelDb ?? 0)) changes.sceneLevelChanged(id, levelDb);
@@ -2366,7 +2392,7 @@ function createBrowserElectronAPI() {
       exportProjectToAbleton: unsupportedOnWeb('Ableton project export'),
       exportSceneToAbleton: unsupportedOnWeb('Ableton scene export'),
       restartCorePluginHost: unsupportedDesktopTool,
-      onLibraryChanged: () => noopUnsub,
+      onLibraryChanged: onSongListChanged,
     },
     projectBinding: {
       getCurrentProject: async () => {
@@ -2622,8 +2648,9 @@ function createBrowserElectronAPI() {
       getSceneFreezeStates: (projectId?: string) => freeze.states(projectId),
       anchorMixPlan: (request: AnchorMixRequest) => anchorMix.plan(request),
       anchorMixApply: (request: AnchorMixRequest) => anchorMix.apply(request),
-      ...fallbacks.projectBindingExtensions,
       onFreezeTrackChanged: freeze.subscribe,
+      onFreezeAutoUnfrozen: freeze.onAutoUnfrozen,
+      onFreezePlaybackStopped: freeze.onPlaybackStopped,
     },
     pack: {
       getAvailable: async () => {

@@ -150,9 +150,6 @@ When adding tools, understand the router:
 # Enable debug logging
 VITE_LOG_LEVEL=debug npm run dev
 
-# Check MCP server logs
-tail -f conversation-tracking/session-*.json
-
 # Electron DevTools
 # Cmd+Option+I (Mac) or Ctrl+Shift+I (Windows/Linux)
 ```

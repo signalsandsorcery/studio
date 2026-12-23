@@ -22,8 +22,9 @@ const mockPreset = { getRandomPreset: jest.fn<(...args: unknown[]) => Promise<un
 jest.mock('../../../../music-engine/services/engine-preset-service', () => ({ enginePresetService: { getCategories: async () => ['Basses', 'Keys', 'Kicks'], getRandomPreset: (...args: unknown[]) => mockPreset.getRandomPreset(...args) } }));
 const mockHost = { calls: [] as Array<{ owner: string; method: string; args: unknown[]; group?: string; sceneId?: string }>, answer: async (_method: string, _args: unknown[]): Promise<unknown> => undefined };
 jest.mock('../../../ipc-plugin-host', () => ({ invokePluginHostMethod: async (owner: string, method: string, args: unknown[], sceneId?: string) => { const { currentCoreWrite } = jest.requireActual<typeof import('../../../services/core-write-context')>('../../../services/core-write-context'); mockHost.calls.push({ owner, method, args, group: currentCoreWrite()?.group, sceneId }); return mockHost.answer(method, args); } }));
+const mockKinds = new Map<string, { kind: 'other'; name: string }>();
 // Classification uses synthetic instruments; never reads a real installed plugin or scan cache.
-jest.mock('../../../services/core-plugin-hosting', () => ({ ...jest.requireActual<typeof import('../../../services/core-plugin-hosting')>('../../../services/core-plugin-hosting'), coreTrackInstrumentKind: async () => ({ kind: 'none' }) }));
+jest.mock('../../../services/core-plugin-hosting', () => ({ ...jest.requireActual<typeof import('../../../services/core-plugin-hosting')>('../../../services/core-plugin-hosting'), coreTrackInstrumentKind: async (id: string) => mockKinds.get(id) ?? { kind: 'none' } }));
 import * as prerequisites from '../../lib/prerequisites';
 import { ToolRegistry } from '../../../services/tool-registry';
 import { JobManager } from '../../../services/job-manager';
@@ -43,7 +44,9 @@ type Json = Record<string, unknown>;
 const SYNTH = '@signalsandsorcery/synth-generator';
 class OwnedFake extends FakeCore {
   counter = 0;
-  own(id: string): void { const t = this.track(id)!; t.track.meta = { 'app.owner': SYNTH }; }
+  own(id: string, owner = SYNTH): void { const t = this.track(id)!; t.track.meta = { 'app.owner': owner }; }
+  give(id: string, slot: Json): void { this.track(id)!.track.chain = [slot]; }
+  clipOf(id: string): string { return String(this.track(id)!.track.clipId); }
   setMeter(num: number, den: number): void { this.scene(IDS.verse)!.meter = { num, den }; }
   protected override apply(command: string, params: Json): ReturnType<FakeCore['apply']> {
     if (command !== 'track.insert') return super.apply(command, params);
@@ -81,7 +84,7 @@ beforeEach(() => {
   mockLLM.generateMIDI.mockReset().mockImplementation(async (...args) => spec((args[0] as Json).role === 'drums' ? 'drums' : 'lead'));
   mockLLM.generate.mockReset().mockResolvedValue('Keys');
   mockPreset.getRandomPreset.mockReset().mockResolvedValue({ name: 'Synthetic', category: 'keys-hi', state: 'synthetic-base64' });
-  mockHost.calls = []; mockHost.answer = async (method, args) => {
+  mockKinds.clear(); mockHost.calls = []; mockHost.answer = async (method, args) => {
     if (method === 'getGenerationContext') return context;
     if (method === 'createTrack') { const p = args[0] as Json; return fake.create(String(p.name), String(p.role)); }
     return undefined;
@@ -100,6 +103,20 @@ describe('B5 actual public definitions, core routing', () => {
     expect(fake.submits().map(c => c.command)).toEqual(['clip.editNotes']);
     expect(fake.clips.get(IDS.clipLead)).toHaveLength(2);
     expect(new Set([...mockHost.calls.map(c => c.group), ...fake.submits().map(c => c.group)]).size).toBe(1);
+  });
+  it('a track with a sound of its own keeps it and gets the notes; one drum sample plays them all at its own pitch', async () => {
+    mockKinds.set(IDS.lead, { kind: 'other', name: 'Felt Piano' });
+    mockKinds.set(IDS.drums, { kind: 'other', name: 'Kick 3' });
+    fake.own(IDS.drums, '@signalsandsorcery/drum-generator');
+    fake.give(IDS.drums, { id: 'kit', type: 'sampler', enabled: true, zones: [] });
+    const lead = await terminal(await run('dsl_generate_midi', { track: IDS.lead, description: 'bright keys', bars: 4 }));
+    expect(lead).toMatchObject({ status: 'completed', result: { success: true, changes: { notes_generated: 2, preset_loaded: false } } });
+    expect(fake.clips.get(IDS.clipLead)).toHaveLength(2);
+    const played = (await terminal(await run('dsl_generate_drums', { track: IDS.drums, style: 'house', bars: 4 })))!;
+    expect(played).toMatchObject({ status: 'completed', result: { success: true } });
+    expect((fake.clips.get(fake.clipOf(IDS.drums)) as { pitch: number }[]).map(({ pitch }) => pitch)).toEqual([60, 60]);
+    expect(mockHost.calls.map(({ method }) => method)).toEqual([]);
+    expect(mockLLM.generate).not.toHaveBeenCalled();
   });
   it('drum generation uses scene meter and a GM-safe register; invalid meter makes no LLM call', async () => {
     fake.setMeter(3, 4); installFakeCore(fake);

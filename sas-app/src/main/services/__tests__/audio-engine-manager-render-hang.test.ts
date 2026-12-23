@@ -144,6 +144,13 @@ jest.mock('../transition-render-lock', () => ({
 // Import after mocking
 import { AudioEngineManager } from '../audio-engine-manager';
 import { LOOP_STALL_EXCUSE_MS, RENDER_SILENCE_RESTART_MS } from '../audio-engine-manager';
+import { reserveRecordingProjectChange } from '../core-recording-store';
+import { audio_engine_restart } from '../../tools/app-care-tools';
+
+// The tool asks this suite's manager.
+let mockStarting = false;
+let mockManager: AudioEngineManager;
+jest.mock('../audio-engine-manager', () => ({ ...(jest.requireActual('../audio-engine-manager') as object), getAudioEngineManager: () => mockManager }));
 
 type Ping = { alive: boolean; messageThreadStallMs: number | null; pendingRequests: number | null };
 
@@ -259,5 +266,58 @@ describe('S-189: a hung engine during a render restarts; a busy one never does',
     runHealthCheck(m);
     expect(await msUntilRestart(stop, 3 * 60_000)).toBeNull();
     expect((m as unknown as { lastStatus: { status: string } }).lastStatus.status).toBe('error');
+  });
+});
+
+describe('a restart that is asked for while a recording runs', () => {
+  const heldByRecording = async (pings: Ping[]): Promise<{ answer: unknown; restarted: number; asked: number; tookMs: number; stillHeld: boolean }> => {
+    const { m, stop, start } = managerWith(missedPing);
+    const ping = jest.fn(async () => pings.length > 1 ? pings.shift()! : pings[0]!);
+    Object.assign(m, { pingDetailed: ping, lastStatus: { status: mockStarting ? 'starting' : 'running' } });
+    mockManager = m;
+    const recording = reserveRecordingProjectChange()!;
+    const begun = Date.now();
+    let answer: unknown;
+    void audio_engine_restart.handler({}).then((said) => { answer = said; });
+    for (let t = 0; t < 30_000 && answer === undefined; t += 100) await jest.advanceTimersByTimeAsync(100);
+    const stillHeld = reserveRecordingProjectChange() === undefined;
+    recording();
+    return { answer, restarted: Math.max(stop.mock.calls.length, start.mock.calls.length), asked: ping.mock.calls.length, tookMs: Date.now() - begun, stillHeld };
+  };
+  const answered = { alive: true, messageThreadStallMs: 0, pendingRequests: 0 };
+  const refused = { success: false, error: 'recording_in_progress' };
+  beforeEach(() => { mockInRender = false; mockStarting = false; mockLastHeardAt = Date.now() - 1_000; });
+
+  it.each([1, 2])('%s missed answers are a busy machine: refused, the recording goes on', async (missed) => {
+    const { answer, restarted, stillHeld } = await heldByRecording([...Array<Ping>(missed).fill(missedPing), answered]);
+    expect({ answer, restarted, stillHeld }).toEqual({ answer: expect.objectContaining(refused), restarted: 0, stillHeld: true });
+  });
+
+  it('an engine that says anything meanwhile is not hung', async () => {
+    const talking = setInterval(() => { mockLastHeardAt = Date.now(); }, 400);
+    const { answer, restarted } = await heldByRecording([missedPing]);
+    clearInterval(talking);
+    expect([answer, restarted]).toEqual([expect.objectContaining(refused), 0]);
+  });
+
+  it('nor is one that is just starting', async () => {
+    mockStarting = true;
+    const { answer, restarted } = await heldByRecording([missedPing]);
+    expect([answer, restarted]).toEqual([expect.objectContaining(refused), 0]);
+  });
+
+  it('a hung engine is restarted, after three misses spread over seconds', async () => {
+    const { answer, restarted, asked, tookMs } = await heldByRecording([missedPing]);
+    expect([answer, restarted, asked]).toEqual([expect.objectContaining({ success: true }), 1, 3]);
+    expect(tookMs).toBeGreaterThanOrEqual(3_000);
+  });
+
+  it('while something renders, the engine has to be silent for as long as the health timer wants', async () => {
+    const { m } = managerWith(missedPing);
+    mockInRender = true;
+    const ask = async (): Promise<boolean> => { const said = m.noLongerAnswers(); await jest.advanceTimersByTimeAsync(5_000); return said; };
+    expect(await ask()).toBe(false);
+    mockLastHeardAt = Date.now() - RENDER_SILENCE_RESTART_MS;
+    expect(await ask()).toBe(true);
   });
 });

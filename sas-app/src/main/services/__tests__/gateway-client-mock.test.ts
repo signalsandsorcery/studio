@@ -108,6 +108,17 @@ describe('mockChatCompletion', () => {
     expect(parsed.notes.length).toBeGreaterThan(0);
   });
 
+  it('answers each question with its own answer, and fails on one it has none for', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mock-llm-'));
+    const file = path.join(tmp, 'answers.json');
+    fs.writeFileSync(file, JSON.stringify({ answers: [{ when: 'which sound', content: 'Keys' }, { when: 'which notes', content: '[]' }] }));
+    process.env.MOCK_LLM_FIXTURE_FILE = file;
+    const ask = async (content: string) => (await mockChatCompletion({ ...REQUEST, messages: [{ role: 'user', content }] })).choices[0].message.content;
+    expect([await ask('Say which notes to play'), await ask('Say which sound fits')]).toEqual(['[]', 'Keys']);
+    await expect(ask('Something else')).rejects.toThrow('no answer for: Something else');
+    fs.rmSync(tmp, { recursive: true });
+  });
+
   it('reads MOCK_LLM_FIXTURE_FILE for every request when set', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mock-llm-'));
     const file = path.join(tmp, 'single.json');

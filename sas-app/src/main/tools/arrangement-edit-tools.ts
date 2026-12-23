@@ -635,6 +635,59 @@ function gainEnvelopeParam(value: unknown): GainPoint[] | null | undefined | 'in
   return points;
 }
 
+/** The musician's words for where a layer's loop starts from, and the document's. */
+const LAYER_PHASES = { section: 'host', entry: 'run', default: null } as const;
+
+export const arrangement_set_instance: ToolDefinition = {
+  name: 'arrangement_set_instance',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['arrangement:edited'],
+  cli: {
+    command: 'arrangement set-section',
+    examples: [
+      'sas run arrangement_set_instance -p index=2 -p label="Final chorus"',
+      'sas run arrangement_set_instance -p instance="the second chorus" -p unlink=true',
+      'sas run arrangement_set_instance -p index=0 -p saveAs="Sparse verse"',
+    ],
+  },
+  description: `Rename a section (instance) of a LOCAL arrangement, give a linked copy its own layers, or keep a section's layers in the library: the editor's Rename, Make unique and Save to library. One undoable step for a call.
+INPUTS: ${INSTANCE_INPUT}; label ('' or null = the scene's own name again); unlink (true = edits to it no longer change its linked copies); saveAs (a name in the library; arrangement_insert_instance puts it back with variantId).
+OUTPUTS: { changes: { created?: { variantId }, timeline } }.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      ...INSTANCE_PROPS,
+      label: { type: 'string', description: "The section's name ('' = the scene's own name)" },
+      unlink: { type: 'boolean', description: 'true = its own copy of the layers' },
+      saveAs: { type: 'string', description: 'Keep its layers in the library under this name' },
+    },
+    required: [],
+  },
+  outputSchema: commonOut({ created: { type: 'object' } }),
+  async handler(params): Promise<OperationResult> {
+    const action = 'arrangement_set_instance';
+    const gate = await requireProjectAsync(action);
+    if (!gate.ok) return gate.errorResult;
+    return withDoc(action, gate.project.id, params, ({ doc, catalog, editing, newId }) => {
+      const named = selectorOf(params.instance);
+      const found = named ? findInstanceBySelector(named, action, instanceCandidates(editing, doc, catalog)) : null;
+      if (found && !found.ok) return { refused: found.errorResult };
+      return editing.setInstance(
+        doc,
+        catalog,
+        found ? { instanceId: found.instanceId } : instanceRef(params),
+        {
+          ...(typeof params.label === 'string' || params.label === null ? { label: params.label } : {}),
+          ...(params.unlink === true ? { unlink: true } : {}),
+          ...(typeof params.saveAs === 'string' ? { saveAs: params.saveAs } : {}),
+        },
+        newId
+      );
+    });
+  },
+};
+
 export const arrangement_set_layer: ToolDefinition = {
   name: 'arrangement_set_layer',
   scope: 'project',
@@ -661,6 +714,8 @@ INPUTS:
 - fadeInCurve / fadeOutCurve — the fade's shape: 'equalPower' (the default) | 'linear' | 'exponential' | 'sCurve' ('default' or null resets);
 - gainDb — ±24 dB on top of the track fader (0 or null clears) — likewise the default for clips without their own level (arrangement_set_clip sets one clip's);
 - gainEnvelope — a list of { beat, db } points in quarter notes from the section's start, linear in dB between points, held beyond the ends, ±24 dB on top of gainDb, at most 256 ([] or null clears);
+- phase — where the layer's loop starts from: 'section' (at the section's first bar) | 'entry' (where the layer comes in) | 'default';
+- reset — true puts the layer back as the scene has it, before anything else in this call;
 OUTPUTS: { changes: { timeline, alsoAffects?, dropped } }.`,
   inputSchema: {
     type: 'object',
@@ -683,6 +738,8 @@ OUTPUTS: { changes: { timeline, alsoAffects?, dropped } }.`,
         items: { type: 'object', properties: { beat: { type: 'number' }, db: { type: 'number' } }, required: ['beat', 'db'] },
         description: 'Gain envelope points { beat (quarter notes from the section start), db (±24) } — [] clears; a JSON string works too',
       },
+      phase: { type: 'string', enum: ['section', 'entry', 'default'], description: "Where the layer's loop starts from" },
+      reset: { type: 'boolean', description: 'true = everything set on this layer here goes first' },
     },
     required: [],
   },
@@ -697,6 +754,11 @@ OUTPUTS: { changes: { timeline, alsoAffects?, dropped } }.`,
     if (!namedTrack && !(typeof params.trackId === 'string' && params.trackId)) {
       const remediation = mkRemediation('unsupported_value', { reason: 'Name the layer: trackId, or track (its name, e.g. "kick").', cli: GET_STEP.cli, mcp: GET_STEP.mcp });
       return { success: false, action, message: remediation.reason, error: 'missing_track', remediation };
+    }
+    const phase = params.phase === undefined ? undefined : LAYER_PHASES[String(params.phase) as keyof typeof LAYER_PHASES];
+    if (params.phase !== undefined && phase === undefined) {
+      const remediation = mkRemediation('unsupported_value', { reason: "phase must be 'section', 'entry' or 'default'." });
+      return { success: false, action, message: remediation.reason, error: 'invalid_phase', remediation };
     }
     const envelope = gainEnvelopeParam(params.gainEnvelope);
     if (envelope === 'invalid') {
@@ -739,6 +801,8 @@ OUTPUTS: { changes: { timeline, alsoAffects?, dropped } }.`,
           ...(curveParam(params.fadeInCurve) !== undefined ? { fadeInCurve: curveParam(params.fadeInCurve) } : {}),
           ...(curveParam(params.fadeOutCurve) !== undefined ? { fadeOutCurve: curveParam(params.fadeOutCurve) } : {}),
           ...(envelope !== undefined ? { gainEnvelope: envelope } : {}),
+          ...(phase !== undefined ? { phase } : {}),
+          ...(params.reset === true ? { reset: true } : {}),
         }
       );
     });
@@ -2240,16 +2304,52 @@ OUTPUTS: { changes: { status: applied | already-assigned | planned | nothing-to-
   },
 };
 
+export const arrangement_move_row: ToolDefinition = {
+  name: 'arrangement_move_row',
+  scope: 'project',
+  deferLoading: true,
+  emits: ['arrangement:edited'],
+  cli: {
+    command: 'arrangement move-row',
+    examples: ['sas run arrangement_move_row -p track=kick -p toIndex=0', 'sas run arrangement_move_row -p scene=Chorus -p toIndex=0'],
+  },
+  description: `Move a ROW (track) of the LOCAL arrangement within its scene's group, or a scene's whole group of rows: the editor's Move up / Move down. Only the order on screen changes, never the sound. Undoable.
+INPUTS: trackId, or track by name ("kick"), optionally scene; OR scene alone, for its group; toIndex (0 = the top).
+OUTPUTS: { changes: { timeline } }.`,
+  inputSchema: {
+    type: 'object',
+    properties: { ...ROW_PROPS, toIndex: { type: 'number', description: '0 = the top' } },
+    required: ['toIndex'],
+  },
+  outputSchema: commonOut(),
+  async handler(params): Promise<OperationResult> {
+    const action = 'arrangement_move_row';
+    const gate = await requireProjectAsync(action);
+    if (!gate.ok) return gate.errorResult;
+    return withDoc(action, gate.project.id, params, ({ doc, catalog, editing }) => {
+      const scene = selectorOf(params.scene ?? params.sceneName);
+      if (scene && !params.trackId && !selectorOf(params.track ?? params.trackName)) {
+        const group = findCatalogSceneBySelector(scene, action, sceneOptions(catalog));
+        return group.ok ? editing.moveRow(doc, catalog, { sceneId: group.sceneId }, Number(params.toIndex)) : { refused: group.errorResult };
+      }
+      const row = resolveRow(action, params, catalog);
+      return row.ok ? editing.moveRow(doc, catalog, { trackId: row.trackId }, Number(params.toIndex)) : { refused: row.refused };
+    });
+  },
+};
+
 export const arrangementEditTools: ToolDefinition[] = [
   arrangement_get,
   arrangement_set_track_mute,
   arrangement_set_track_solo,
   arrangement_restore_track,
+  arrangement_move_row,
   arrangement_insert_instance,
   arrangement_move_instance,
   arrangement_duplicate_instance,
   arrangement_delete_instance,
   arrangement_resize_instance,
+  arrangement_set_instance,
   arrangement_set_layer,
   arrangement_assign_takes,
   arrangement_fade_section,

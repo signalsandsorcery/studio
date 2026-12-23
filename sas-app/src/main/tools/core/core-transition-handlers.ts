@@ -11,6 +11,7 @@
  *   - loops sources (J8): v1's placeLoopInTransition on core (core-transitions.ts `coreCreateLoopTransitionLayer`):
  *     the loop placed as a loops-panel sample track in the transition, re-rendered with the audio effect (the panel's
  *     renderSampleEffect, a scratch render) or fitted to the transition, its curve and the panel's record, no bridge;
+ *   - `transition_move`: the slider of a pair or a fade, both curves of a pair and their records in one undo step;
  *   - `transition_remove`: a pair or a fade by group id, layer id or layer name, its layers out in ONE batch (their
  *     records are their own entity data, D27, and leave with them).
  * The render lock is checked as on the legacy engine (requireTransitionNotRendering). No music DB (D-488).
@@ -38,6 +39,9 @@ import {
   coreFamilyMembers,
   corePool,
   coreRemoveTracks,
+  coreFamilyCaller,
+  coreSetLayerCurve,
+  CORE_FAMILY_PLUGIN_IDS,
   coreTransitionContextBlock,
   coreTransitionOf,
   coreTransitionRecords,
@@ -52,6 +56,7 @@ import {
 import { buildCrossfadeVolumeCurves, type CrossfadeMeta } from '../../../shared/transition/crossfade-meta';
 import { buildFadeVolumeCurve, defaultFadeGesture, type FadeGesture, type FadeMeta } from '../../../shared/transition/fade-meta';
 import { findSceneBySelector, requireTransitionNotRendering } from '../lib/prerequisites';
+import { corePanelDataPort } from '../../services/core-panel-data-port';
 import { coreDocOr } from './core-panel-route';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
@@ -540,24 +545,30 @@ interface Entry {
   memberDbIds: string[];
   freedSourceDbIds: string[];
   label: string;
+  /** The curve of each member with the slider at `pos`, in the order of `memberDbIds`; none where the notes carry the fade. */
+  curves?(bars: number, bpm: number, pos: number, meter: string): Array<Array<{ time: number; db: number }>>;
+  sliderPos: number;
 }
 
-const transitionRemove: Handler = async (params) => {
-  const action = 'transition_remove';
+/** The crossfade or fade that `target` names, in the transition the call means. `verb`: what the caller is about to do with it. */
+async function findEntry(action: string, verb: 'remove' | 'move', params: Record<string, unknown>): Promise<{ ok: true; t: CoreTransition; entry: Entry } | { ok: false; result: OperationResult }> {
+  const no = (result: OperationResult): { ok: false; result: OperationResult } => ({ ok: false, result });
   const d = coreDocOr(action);
-  if (!d.ok) return d.fail;
+  if (!d.ok) return no(d.fail);
   const targetSel = String(params.target ?? '').trim();
-  if (!targetSel) return fail(action, 'validation_failed', 'target is required (a crossfade groupId, a fade track id, or a layer name).');
+  if (!targetSel) return no(fail(action, 'validation_failed', 'target is required (a crossfade groupId, a fade track id, or a layer name).'));
   const tr = await resolveTransition(action, d.doc, params, { target: targetSel });
-  if (!tr.ok) return tr.result;
+  if (!tr.ok) return no(tr.result);
   const t = tr.t;
   const records = await coreTransitionRecords(t.scene.id);
   if (records.pairs.length === 0 && records.fades.length === 0) {
-    return fail(action, 'track_not_found', `Transition '${t.scene.name}' has no crossfades or fades to remove.`, { fix: 'Nothing to do — add one first with transition_add_crossfade or transition_add_fade.' });
+    return no(fail(action, 'track_not_found', `Transition '${t.scene.name}' has no crossfades or fades to ${verb}.`, { fix: 'Nothing to do — add one first with transition_add_crossfade or transition_add_fade.' }));
   }
   const entries: Entry[] = [
-    ...records.pairs.map((p): Entry => ({ kind: 'crossfade', family: p.family, groupId: p.groupId, memberDbIds: [p.originDbId, p.targetDbId], freedSourceDbIds: [p.originSourceDbId, p.targetSourceDbId].filter((s) => s.length > 0), label: `crossfade ${p.originSourceName} → ${p.targetSourceName} (${p.family})` })),
-    ...records.fades.map((f): Entry => ({ kind: 'fade', family: f.family, memberDbIds: [f.dbId], freedSourceDbIds: f.meta.sourceTrackDbId ? [f.meta.sourceTrackDbId] : [], label: `fade ${f.meta.direction} ${f.meta.sourceName} (${f.family})` })),
+    ...records.pairs.map((p): Entry => ({ kind: 'crossfade', family: p.family, groupId: p.groupId, memberDbIds: [p.originDbId, p.targetDbId], freedSourceDbIds: [p.originSourceDbId, p.targetSourceDbId].filter((s) => s.length > 0), label: `crossfade ${p.originSourceName} → ${p.targetSourceName} (${p.family})`, sliderPos: p.sliderPos,
+      curves: (bars, bpm, pos, meter) => { const c = buildCrossfadeVolumeCurves(bars, bpm, pos, 32, meter); return [c.origin, c.target]; } })),
+    ...records.fades.map((f): Entry => ({ kind: 'fade', family: f.family, memberDbIds: [f.dbId], freedSourceDbIds: f.meta.sourceTrackDbId ? [f.meta.sourceTrackDbId] : [], label: `fade ${f.meta.direction} ${f.meta.sourceName} (${f.family})`, sliderPos: f.meta.sliderPos,
+      ...(f.meta.gesture === 'build' ? {} : { curves: (bars, bpm, pos, meter) => [buildFadeVolumeCurve(bars, bpm, f.meta.direction, pos, f.meta.gesture, 32, meter)] }) })),
   ];
   let matched = entries.find((e) => e.groupId === targetSel) ?? entries.find((e) => e.memberDbIds.includes(targetSel));
   if (!matched) {
@@ -577,23 +588,30 @@ const transitionRemove: Handler = async (params) => {
       const r = resolveTrack({ selector: targetSel }, candidates);
       if (r.status === 'resolved' && r.match) matched = byId.get(r.match.id);
       else if (r.status === 'ambiguous' && r.candidates) {
-        return fail(action, 'clarification_needed', `'${targetSel}' matches ${r.candidates.length} transition layers.`, {
+        return no(fail(action, 'clarification_needed', `'${targetSel}' matches ${r.candidates.length} transition layers.`, {
           fix: 'Pick one of the offered options.',
           clarification: {
-            question: 'Which crossfade/fade did you mean to remove?',
+            question: `Which crossfade/fade did you mean to ${verb}?`,
             options: r.candidates.map((c) => ({ label: `${c.candidate.name} — ${byId.get(c.candidate.id)?.label ?? ''}`, detail: `id: ${c.candidate.id}`, cli: `sas run ${action} -p target=${c.candidate.id} -p transitionScene=${t.scene.id}`, mcp: { tool: action, args: { target: c.candidate.id, transitionScene: t.scene.id } } })),
           },
-        });
+        }));
       }
     }
   }
   if (!matched) {
-    return fail(action, 'track_not_found', `'${targetSel}' does not match a crossfade, fade, or member layer in '${t.scene.name}'.`, {
+    return no(fail(action, 'track_not_found', `'${targetSel}' does not match a crossfade, fade, or member layer in '${t.scene.name}'.`, {
       fix: 'Pass a groupId, fade track DB id, or member layer name from the list.',
-      changes: { removable: entries.map((e) => ({ kind: e.kind, ...(e.groupId ? { groupId: e.groupId } : {}), memberDbIds: e.memberDbIds, label: e.label })) },
-    });
+      changes: { [verb === 'remove' ? 'removable' : 'movable']: entries.map((e) => ({ kind: e.kind, ...(e.groupId ? { groupId: e.groupId } : {}), memberDbIds: e.memberDbIds, label: e.label })) },
+    }));
   }
-  const m = matched;
+  return { ok: true, t, entry: matched };
+}
+
+const transitionRemove: Handler = async (params) => {
+  const action = 'transition_remove';
+  const found = await findEntry(action, 'remove', params);
+  if (!found.ok) return found.result;
+  const { t, entry: m } = found;
   try {
     const write = currentCoreWrite();
     if (write) write.stepName = m.kind === 'fade' ? 'Remove fade' : 'Remove crossfade';
@@ -610,9 +628,58 @@ const transitionRemove: Handler = async (params) => {
   }
 };
 
+// ---------------------------------------------------------------------------------------------------------------
+// transition_move: the row's own slider, after the crossfade or fade was made
+// ---------------------------------------------------------------------------------------------------------------
+
+const transitionMove: Handler = async (params) => {
+  const action = 'transition_move';
+  const lock = await requireTransitionNotRendering(action);
+  if (!lock.ok) return lock.errorResult;
+  if (params.sliderPos === undefined) return fail(action, 'validation_failed', 'sliderPos is required: 0 = early in the transition, 1 = late.');
+  const slider = sliderOf(action, params.sliderPos);
+  if (!slider.ok) return slider.result;
+  const found = await findEntry(action, 'move', params);
+  if (!found.ok) return found.result;
+  const { t, entry } = found;
+  const { curves: curvesAt } = entry;
+  if (!curvesAt) {
+    return fail(action, 'unsupported_value', `The ${entry.label} is made by its notes, not by its level: there is nothing for the slider to move.`, {
+      fix: "Edit its notes, or remove it and add it again with gesture='volume'.",
+    });
+  }
+  const pluginId = CORE_FAMILY_PLUGIN_IDS[entry.family];
+  const write = currentCoreWrite();
+  if (write) write.stepName = entry.kind === 'fade' ? 'Move fade' : 'Move crossfade';
+  const { bars, bpm, timeSignature } = await coreTransitionContextBlock(t.scene.id);
+  const draw = async (pos: number, ids: readonly string[]): Promise<void> => {
+    const curves = curvesAt(bars, bpm, pos, timeSignature);
+    for (const [i, id] of ids.entries()) await coreSetLayerCurve(id, t.scene.id, pluginId, curves[i]!);
+  };
+  try {
+    await draw(slider.v, entry.memberDbIds);
+    const data = await corePanelDataPort()!.getAll(coreFamilyCaller(pluginId), { kind: 'scene', sceneId: t.scene.id });
+    for (const id of entry.memberDbIds) {
+      const meta = data[`track:${id}:${entry.kind}`];
+      await coreWriteLayerRecord(pluginId, t.scene.id, id, entry.kind, { ...(meta as Record<string, unknown>), sliderPos: slider.v });
+    }
+  } catch (err: unknown) {
+    // Both sides of a crossfade move, or none does.
+    await draw(entry.sliderPos, entry.memberDbIds).catch((e: unknown) => console.warn(`[CoreTransition] the curves could not be put back: ${errText(e)}`));
+    return fail(action, 'engine_unreachable', `The ${entry.kind} was not moved.`, { error: errText(err), fix: 'Retry in a moment; if it persists, reopen the project.' });
+  }
+  return {
+    success: true,
+    action,
+    message: `Moved ${entry.label} from ${entry.sliderPos} to ${slider.v}`,
+    changes: { moved: entry.kind, ...(entry.groupId ? { groupId: entry.groupId } : {}), family: entry.family, transitionSceneId: t.scene.id, trackDbIds: entry.memberDbIds, sliderPos: slider.v, previousSliderPos: entry.sliderPos },
+  };
+};
+
 export const CORE_TRANSITION_TOOL_HANDLERS: Readonly<Record<string, Handler>> = {
   create_transition_scene: createTransitionScene,
   transition_add_crossfade: addCrossfade,
   transition_add_fade: addFade,
+  transition_move: transitionMove,
   transition_remove: transitionRemove,
 };
