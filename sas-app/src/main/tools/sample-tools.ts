@@ -197,7 +197,7 @@ export const import_samples: ToolDefinition = {
 WHEN TO USE: User points at a file or directory of audio to bring into the library ("import these samples", "I have samples in ~/drum-loops, use them", "add amen.wav to my library"). Run before add_sample_track when the sample isn't in the library yet.
 WHEN NOT TO USE: To use a sample already in the library, skip this and go straight to add_sample_track. For processing an existing audio file without adding to the library, use the sas-audio-tool MCP tools.
 INPUTS: paths=["/path/to/dir", "/path/to/file.wav"] (required — array of absolute paths; mix of files and dirs allowed).
-OUTPUTS: success → { changes: { imported, skipped, failed: [{file, error}], samples: [id...] }, events: [sample:imported] }. Partial: success=true with failed[] populated. Failure → { error } when no paths given or all paths invalid.`,
+OUTPUTS: success → { changes: { imported, skipped, failed: [{file, error}], samples: [{id, filename, ...}] (into the open project; into the library: [id...]) }, events: [sample:imported] }. Partial: success=true with failed[] populated. Failure → { error } when no paths given or all paths invalid.`,
   inputSchema: {
     type: 'object',
     properties: {

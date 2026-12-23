@@ -75,14 +75,15 @@ const sceneActivate: Handler = async (params) => {
   const { findSceneBySelector } = await import('../lib/prerequisites');
   const s = await findSceneBySelector(selector, action);
   if (!s.ok) return s.errorResult;
+  const sceneName = s.displayName ?? s.sceneName; // the resolver's own sceneName is the id
   const { coreDeckSetActiveScene } = await import('../../services/core-deck-play');
   const { shortId, traceSceneSwitchDecision } = await import('../../../audio-engine/scene-switch-trace');
-  traceSceneSwitchDecision(`tool ${action} '${s.sceneName}' ${shortId(s.sceneId)}: loop-a's active scene through deck:setActiveScene's path`);
+  traceSceneSwitchDecision(`tool ${action} '${sceneName}' ${shortId(s.sceneId)}: loop-a's active scene through deck:setActiveScene's path`);
   const r = await coreDeckSetActiveScene({
     deckId: 'loop-a', contentId: s.sceneId, byTool: params.byPage !== true,
     ...(typeof params.playbackOwner === 'number' ? { playbackOwner: params.playbackOwner } : {}),
   });
-  if (!r.success) return { success: false, action, message: `Could not select '${s.sceneName}' on loop-a${r.error ? `: ${r.error}` : ''}`, error: r.code ?? r.error ?? 'activate_failed' };
+  if (!r.success) return { success: false, action, message: `Could not select '${sceneName}' on loop-a${r.error ? `: ${r.error}` : ''}`, error: r.code ?? r.error ?? 'activate_failed' };
   // `scene.activate` is a session change with no seq: the held document keeps the old active scene until it is read
   // again, and the renderer's reload after this tool re-selects whatever it reads (s577-r1: it put Scene 1 back).
   // Re-read it before answering, as the default scene's seeding does (core-default-scene.ts).
@@ -106,9 +107,9 @@ const sceneActivate: Handler = async (params) => {
   return {
     success: true,
     action,
-    message: `'${s.sceneName}' is the active scene on loop-a; it plays ${sw.words} (other scenes are not muted on projects made with the new engine)`,
+    message: `'${sceneName}' is the active scene on loop-a; it plays ${sw.words} (other scenes are not muted on projects made with the new engine)`,
     changes: {
-      activatedScene: s.sceneName,
+      activatedScene: sceneName,
       activatedId: s.sceneId,
       mutedCount: 0,
       mutedIds: [],
