@@ -630,11 +630,11 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     // Trial 1 r3: deck:play is core-aware now (and safe on a read-only document); a DB-writing channel is still refused
     // (S-600: deck:setBPM, the example here before, is core-aware now: a deck's BPM is the project tempo)
     expect(coreIpcRefusal('deck:play')).toBeNull();
-    const r = coreIpcRefusal('arrangement:normalizeKickLevels');
+    const r = coreIpcRefusal('ableton:exportScene');
     expect(r).toMatchObject({
       ok: false,
       errorCode: 'unsupported_in_core_project',
-      userMessage: 'Matching the kick levels is not available yet. Set the level of the drum track, or of its scene, by hand.',
+      userMessage: 'Exporting to Ableton Live is not available yet. Export the scene as audio, or its tracks as audio or MIDI, instead.',
     });
     setCurrentCoreProject(st);
   });

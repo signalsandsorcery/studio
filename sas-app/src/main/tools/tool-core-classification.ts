@@ -244,6 +244,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'arrangement_set_track_solo',
   'arrangement_restore_track',
   'arrangement_set_scene_gain',
+  'arrangement_normalize_kick_levels', // "Match scene levels" (core-scene-match.ts)
   // S-704: the scene card's fader (scene:setLevel), the same core body as arrangement_set_scene_gain (the scene strip)
   'scene_set_level',
   'arranger_feedback',
@@ -657,9 +658,8 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   ),
   ...each(
     [
-      // Match (its measurement inputs read the music DB), and the cloud sync / push / share / status / Ableton hand-off (no
-      // sync or push pipeline on core projects yet) stay refused; the rest of the row is routed (CORE_ROUTED_TOOLS)
-      'arrangement_normalize_kick_levels',
+      // The cloud sync / push / share / status / Ableton hand-off (no sync or push pipeline on core projects yet) stay
+      // refused; the rest of the row is routed (CORE_ROUTED_TOOLS)
       'arranger_push',
       'arranger_create_draft',
       'arranger_status',

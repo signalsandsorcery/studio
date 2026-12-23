@@ -25,6 +25,7 @@
  */
 
 import type { AssignTakesOutcome, AssignTakesRequest } from '../../shared/types/assign-takes.types';
+import type { KickLevelsOutcome, KickLevelsRequest } from '../../shared/types/kick-levels.types';
 import type { Op } from '@signalsandsorcery/arranger-contract';
 
 import type { ArrangementEditResult, ArrangementIpcReply, ArrangementStemsStatusEvent, ArrangementViewState, ViewStemStatus } from '../../shared/types/arrangement-editor.types';
@@ -504,6 +505,12 @@ export async function coreIpcAssignTakes(req: AssignTakesRequest): Promise<Reply
     assignments: AssignTakesOutcome['groups'];
   };
   return { ok: true, data: { status, groups: assignments, applied, dropped, pruned, summary } };
+}
+
+/** "Match scene levels" (`arrangement:normalizeKickLevels`): the tool's body, awaited (the button shows it is measuring). */
+export async function coreIpcMatchSceneLevels(req: KickLevelsRequest): Promise<Reply<KickLevelsOutcome>> {
+  const { matchCoreScenes } = await import('./core-scene-match');
+  return matchCoreScenes(req, 'user');
 }
 
 /** `arrangement:setSceneGain` on a core project: arrangement_set_scene_gain's core handler (the scene strip). */

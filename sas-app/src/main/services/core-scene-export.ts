@@ -261,7 +261,7 @@ function shapeOf(scene: CoreScene, doc: CoreDocument): Pick<PerformanceDeckRende
  * v1's `renderTrackFilterExcluding` does (mgmt LOW 3 on #81; pinned in core-export-handlers.s638).
  * Throws a CoreExportError when nothing is left, or when the groups cannot be read (never an unfiltered export).
  */
-async function exportIncludeList(scene: CoreScene, exclude: ReadonlySet<string>): Promise<string[]> {
+export async function exportIncludeList(scene: CoreScene, exclude: ReadonlySet<string>): Promise<string[]> {
   const asked = scene.tracks.filter((t) => !exclude.has(t.id));
   if (asked.length === 0) throw new CoreExportError('empty_scene', 'Nothing to render: excludeTrackIds leaves no track to render');
   let resting = new Set<string>();

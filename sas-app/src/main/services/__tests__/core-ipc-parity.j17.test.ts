@@ -270,9 +270,9 @@ describe('J17 forks: the deck output', () => {
 
 describe('a refused button says it in words', () => {
   it('what is not there, and what to do instead', () => {
-    const r = coreIpcRefusal('arrangement:normalizeKickLevels');
+    const r = coreIpcRefusal('ableton:exportScene');
     expect(r).toMatchObject({ errorCode: 'unsupported_in_core_project' });
-    expect(r?.message).toBe('Matching the kick levels is not available yet. Set the level of the drum track, or of its scene, by hand.');
+    expect(r?.message).toBe('Exporting to Ableton Live is not available yet. Export the scene as audio, or its tracks as audio or MIDI, instead.');
   });
 
   it('never its own name, a code or an engine', () => {

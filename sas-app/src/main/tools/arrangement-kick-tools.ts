@@ -17,7 +17,7 @@ import { findSceneBySelector, requireProjectAsync } from './lib/prerequisites';
 import { legacyArrangementRefusal } from './lib/legacy-arrangement-refusal';
 
 /** The runner's refusal as a tool failure: busy states are retryable, the rest name the fix. */
-function refusal(code: string, message: string): { error: string; remediation: Remediation } {
+export function matchRefusal(code: string, message: string): { error: string; remediation: Remediation } {
   if (code === 'ARRANGEMENT_EMPTY') {
     return {
       error: message,
@@ -62,12 +62,12 @@ export const arrangement_normalize_kick_levels: ToolDefinition = {
       'sas run arrangement_normalize_kick_levels -p maxBoostDb=3 -p exclude=\'["Intro"]\'',
     ],
   },
-  description: `"Match scene levels": one gain per scene so every scene plays at the same perceived loudness (matchOn overall, the default) or the same kick loudness (matchOn kick); never above the current peak ceiling; track balances inside a scene are untouched. The arranger's one button. Measures every scene from its layer stems and sets each scene's LEVEL (the scene card's fader; the same value scene_set_level sets, heard wherever the scene plays), as loud as they all allow without any scene peaking above the arrangement's loudest current pre-master peak (or ceilingDbtp, −1 dBTP by default, if that is higher — nothing plays hotter than it does today) or rising more than maxBoostDb. On kick, scenes with no kick or an unclear one are matched on overall loudness instead (flagged). Not undoable (like a fader): a matched scene's previous level is replaced — exclude a scene to keep a hand-set level; re-running replaces the previous match, it never stacks (a re-run in the other mode is a new match).
+  description: `"Match scene levels": one gain per scene so every scene plays at the same perceived loudness (matchOn overall, the default) or the same kick loudness (matchOn kick); never above the current peak ceiling; track balances inside a scene are untouched. The arranger's one button. Measures every scene from its layer stems and sets each scene's LEVEL (the scene card's fader; the same value scene_set_level sets, heard wherever the scene plays), as loud as they all allow without any scene peaking above the arrangement's loudest current pre-master peak (or ceilingDbtp, −1 dBTP by default, if that is higher — nothing plays hotter than it does today) or rising more than maxBoostDb. On kick, scenes with no kick or an unclear one are matched on overall loudness instead (flagged). One undo step (user_undo). A matched scene's previous level is replaced — exclude a scene to keep a hand-set level; re-running replaces the previous match, it never stacks (a re-run in the other mode is a new match).
 
 WHEN TO USE: "the chorus is louder than the verse", "even out the scene levels", "make every section equally loud" (overall); "the kick is louder in the chorus", "match the kicks" (matchOn kick). For a hand-set level on one scene use arrangement_set_scene_gain.
 INPUTS: matchOn ("overall" default, or "kick"); apply (default true; false = dry run: measure and report, change nothing); maxBoostDb (default 6); maxCutDb (default 12, a positive number); ceilingDbtp (default −1: the LOWEST the peak ceiling can be — the ceiling is the arrangement's loudest current peak, or this, whichever is higher); exclude (scene names or ids left exactly as they are).
-TIMING: stale layer stems render first (refused while playback runs: stop it, then retry). Then ~0.5 s per scene.
-OUTPUTS: async job → { changes: { status: applied | already-matched | dry-run | no-kick (kick only) | empty, applied, match_on, target_lufs (the kick target, kick only), overall_target_lufs, summary, scenes: [{ scene, basis, kick_tracks, kick_lufs, overall_lufs, confidence, peak_dbtp, gain_db, flag }], not_measured?: [{ track, scene, reason: not-loaded (a loop of a scene not opened since the project was opened — open the scene, then call again) | no-stem (its stem did not render) }] } }.`,
+TIMING: every scene is rendered to measure it, a few seconds each (refused while playback runs: stop it, then retry).
+OUTPUTS: async job → { changes: { status: applied | already-matched | dry-run | no-kick (kick only) | empty, applied, match_on, target_lufs (the kick target, kick only), overall_target_lufs, summary, scenes: [{ scene, basis, kick_tracks, kick_lufs, overall_lufs, confidence, peak_dbtp, gain_db, flag }] } }.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -133,7 +133,7 @@ OUTPUTS: { changes: { scene, scene_id, gain_db } }.`,
     const { setSceneGain } = await import('../services/arranger/kick-levels-runner');
     const reply = await setSceneGain(projectGate.project.id, scene.sceneId, gainDb, 'agent');
     if (!reply.ok) {
-      const r = refusal(reply.errorCode, reply.userMessage);
+      const r = matchRefusal(reply.errorCode, reply.userMessage);
       return { success: false, action, message: reply.userMessage, error: reply.errorCode, remediation: r.remediation };
     }
     const applied = gainDb === null ? null : clampSceneLevelDb(gainDb);

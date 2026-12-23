@@ -192,6 +192,7 @@ export const CORE_AWARE_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'arrangement:renderStale',
   'arrangement:setSceneGain',
   'arrangement:assignTakes',
+  'arrangement:normalizeKickLevels', // "Match scene levels" (core-scene-match.ts)
   // S-729: the scene card's level fader (the handler forks to core-scene-level-ipc.ts: coalesced scene_set_level, one
   // mix.setLevel per send). A document write, NOT read-only safe. It was refused here, so the card sent nothing.
   'scene:setLevel',
@@ -316,7 +317,6 @@ const ABLETON_NOT_YET = 'Exporting to Ableton Live is not available yet. Export 
 
 /** What a refused button says: what is not there, and what to do instead. */
 const NOT_YET_WORDS: Readonly<Record<string, string>> = {
-  'arrangement:normalizeKickLevels': 'Matching the kick levels is not available yet. Set the level of the drum track, or of its scene, by hand.',
   'ableton:exportScene': ABLETON_NOT_YET,
   'ableton:exportProject': ABLETON_NOT_YET,
   'ableton:clearExports': 'There are no Ableton exports to clear: exporting to Ableton Live is not available yet.',

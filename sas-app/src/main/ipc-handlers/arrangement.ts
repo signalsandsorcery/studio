@@ -21,7 +21,7 @@ import type {
   ArrangementIpcReply,
   ArrangementPeaksRequest,
 } from '../../shared/types/arrangement-editor.types';
-import type { KickLevelsOutcome } from '../../shared/types/kick-levels.types';
+import type { KickLevelsOutcome, KickLevelsRequest } from '../../shared/types/kick-levels.types';
 import type { AssignTakesOutcome, AssignTakesRequest } from '../../shared/types/assign-takes.types';
 import { arrangementClipboard, isArrangementClipboard } from '../services/arranger/arrangement-clipboard';
 import { userIntentHandler, userProvenance } from '../services/user-intent';
@@ -167,8 +167,9 @@ export function registerArrangementHandlers(): void {
   // the kick) — the stems measured, each scene's level solved and set (D-167: not undoable, like bus volume; the same runner as arrangement_normalize_kick_levels); a
   // hand-set scene level; "Hear without" (playback only).
   ipcMain.handle('arrangement:normalizeKickLevels', userIntentHandler('arrangement:normalizeKickLevels', async (_e, req: unknown): Promise<ArrangementIpcReply<KickLevelsOutcome>> => {
-    void req;
-    return noLegacyArrangement<KickLevelsOutcome>();
+    const pane = corePane();
+    if (!pane) return noLegacyArrangement<KickLevelsOutcome>();
+    return (await pane).coreIpcMatchSceneLevels((typeof req === 'object' && req !== null ? req : {}) as KickLevelsRequest);
   }));
   // S-318 / S-320 (lyrics per verse): takes play by position (contract 0.11.0); this puts them back in order
   // (clears picks) or pins / unpins one section's take — the same runner as arrangement_assign_takes; one
