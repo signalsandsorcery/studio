@@ -298,7 +298,7 @@ export function TrackDrawer({
   const strip =
     enabledTabs.length > 1 ? (
       <div
-        className="flex items-center gap-1 border-b border-sas-border pb-1"
+        className="flex flex-wrap items-center gap-1 border-b border-sas-border pb-1"
         data-testid="sdk-drawer-tabs"
       >
         {enabledTabs.map((tab: DrawerTab) => (

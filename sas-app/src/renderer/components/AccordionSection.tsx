@@ -134,7 +134,7 @@ export function AccordionSection({
       style={backgroundStyle}
     >
       {/* Header - always visible. Its buttons stand beside the toggle: a screen reader finds none inside another button. */}
-      <div className="flex items-center min-w-0 flex-shrink-0 bg-sas-panel-alt border-b border-sas-border hover:bg-sas-border/30 transition-colors">
+      <div className="flex flex-wrap sm:flex-nowrap items-center min-w-0 flex-shrink-0 bg-sas-panel-alt border-b border-sas-border hover:bg-sas-border/30 transition-colors">
         <div
           data-testid={`accordion-header-${id}`}
           role="button"
@@ -144,7 +144,7 @@ export function AccordionSection({
           onClick={handleHeaderClick}
           onKeyDown={handleKeyDown}
           className={`
-            flex flex-1 items-center justify-between gap-2 px-2 min-w-0
+            flex flex-1 items-center justify-between gap-2 px-2 min-w-fit sm:min-w-0
             cursor-pointer select-none
             ${isExpanded ? 'h-[30px] py-1' : 'h-[22px] py-0'}
           `}
@@ -161,7 +161,7 @@ export function AccordionSection({
               {title}
             </span>
             {subtitle && !isExpanded && (
-              <span data-testid={`accordion-subtitle-${id}`} className="text-sas-muted/50 text-[10px] normal-case tracking-normal font-normal ml-1.5 truncate min-w-0">
+              <span data-testid={`accordion-subtitle-${id}`} className="text-sas-muted/50 text-[10px] normal-case tracking-normal font-normal ml-1.5 truncate min-w-0 hidden sm:inline">
                 — {subtitle}
               </span>
             )}
@@ -169,7 +169,7 @@ export function AccordionSection({
         </div>
         {headerContent && (
           <div
-            className="shrink-0 pr-2"
+            className="shrink-0 ml-auto pr-2"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
           >
