@@ -51,6 +51,7 @@ const KeyboardShortcuts: React.FC = () => {
             <h2 className="text-xl font-semibold text-gray-900">Keyboard Shortcuts</h2>
             <button
               onClick={() => setIsOpen(false)}
+              aria-label="Close"
               className="text-gray-400 hover:text-gray-600"
             >
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -70,6 +71,12 @@ const KeyboardShortcuts: React.FC = () => {
                 </kbd>
               </div>
             ))}
+            <div className="flex items-center justify-between py-2">
+              <span className="text-sm text-gray-700">Make the Arranger larger or smaller</span>
+              <kbd className="px-2 py-1 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded-lg">
+                {isMac ? '⌘⌥↑ ⌘⌥↓' : 'Ctrl+Alt+↑ Ctrl+Alt+↓'}
+              </kbd>
+            </div>
             {TRANSPORT_KEY_ROWS.map((row) => (
               <div key={row.keys} className="flex items-center justify-between py-2" data-testid="shortcut-transport-row">
                 <span className="text-sm text-gray-700">{row.description}</span>
