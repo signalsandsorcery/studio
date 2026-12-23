@@ -76,14 +76,14 @@ test.describe('Exports that cannot be finished, in a disposable desktop profile'
       expect(readWav(file).left.length, 'the new one is whole').toBeGreaterThan(48_000);
       expect(files(dir)).toEqual(['x.wav']);
 
-      // The folder goes while the export runs. One that was finished sooner is tried again.
+      // The folder goes while the export runs, and stays away. An export that was whole just before is tried again.
       let gone: End = { status: '', error: '' };
       for (let round = 0; round < 12 && gone.status !== 'failed'; round++) {
         const away = folder(`${tool} away ${round}`);
-        const started = call(page, tool, params(away));
-        await new Promise(resolve => setTimeout(resolve, 3 * round));
+        const started = await call(page, tool, params(away)); // it has made sure of the folder and runs now
+        const taking = setInterval(() => rmSync(away, { recursive: true, force: true }), 1);
         rmSync(away, { recursive: true, force: true });
-        gone = await ended(page, await started);
+        gone = await ended(page, started).finally(() => clearInterval(taking));
       }
       expect(gone, tool).toMatchObject({ status: 'failed', error: expect.stringMatching(/^The folder for this file is not there any more/) });
     }
