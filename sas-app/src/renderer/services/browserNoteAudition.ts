@@ -117,8 +117,8 @@ export class BrowserNoteAudition {
   }
 
   private async open(ctx: AudioContext, track: TrackControlState, run: number): Promise<Channel | null> {
-    const id = usesGrimoire() ? trackVoiceId(track) : 'web';
-    if (!id) throw Error('Track voice unavailable');
+    const id = usesGrimoire() ? await trackVoiceId(track) : 'web';
+    if (run !== this.run) return null;
     if (this.channel && this.channel.ctx === ctx && this.channel.id === id) return this.channel;
     if (this.channel) this.drop(this.channel);
     const voice = usesGrimoire() ? await openTrackVoice(ctx, id) : null;
