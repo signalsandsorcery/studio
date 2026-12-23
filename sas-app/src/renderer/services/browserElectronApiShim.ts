@@ -116,6 +116,7 @@ import { duckFrom, motionWith, NO_DUCK, NO_MOTION, type MotionSettings } from '.
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
+import { RECORDER_WORKLET } from './browserWorklets';
 import {
   barsToQn,
   barsToSeconds,
@@ -1708,7 +1709,7 @@ function createBrowserElectronAPI() {
     makeRoom: (recording) => lostTakes.makeRoom(recording),
     pass: (wrapped) => audioEngine.pass(wrapped),
     refusal: () => (changedInAnotherTab() ? 'This project changed in another tab. Load the latest version, then record.' : null),
-  }, './recorder/worklet.js');
+  }, RECORDER_WORKLET);
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
   recorder.onEnded((takes) => holdUnplacedRecording(takes));
   recorder.onEnded((_takes, recording) => { void lostTakes.end(recording); });
