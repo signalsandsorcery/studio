@@ -613,6 +613,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   getPluginPresets: { reason: 'plugin-runtime', note: 'the panel own presets, one file each (plugin-preset-service.ts); agent-level = the dsl_saved_sound_* tools' },
   savePluginPreset: { reason: 'plugin-runtime' },
   deletePluginPreset: { reason: 'plugin-runtime' },
+  renamePluginPreset: { reason: 'plugin-runtime' },
   classifyPresetCategory: { reason: 'plugin-runtime' },
   prewarmPresetDescriptions: { reason: 'plugin-runtime', note: 'embed-cache warmup for multi-voice shuffle; no observable state change' },
   loadSynthPlugin: { reason: 'plugin-runtime', note: 'low-level load; the capability is rack_set_instrument' },
