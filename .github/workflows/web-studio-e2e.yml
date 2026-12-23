@@ -14,6 +14,8 @@ on:
       - 'sas-app/src/renderer/**'
       - 'sas-app/tests/e2e-web/**'
       - 'sas-app/tests/flows/**'
+      - 'sas-app/src/shared/audio/**'
+      - 'sas-native-tools/loop-web/**'
 
 permissions:
   contents: read
@@ -48,6 +50,11 @@ jobs:
       - name: Install additional engines for the manual run
         if: inputs.authoring_parity
         run: npx playwright install --with-deps firefox webkit
+
+      - name: Build the loop engine
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
+          RUSTUP_TOOLCHAIN=1.100.1 npm run build:loop-web
 
       - name: Build browser bundle
         run: npx vite build --config vite.browser.config.mts
