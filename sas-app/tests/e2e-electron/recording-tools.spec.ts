@@ -46,12 +46,14 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     const others = (await sessions()).map(({ sid, sessionId }) => sid ?? sessionId);
     await tool(page, 'recording_start', {});
     await page.waitForTimeout(3000);
-    await tool(page, 'recording_stop', {});
-    await expect.poll(async () => JSON.stringify(await sessions()), 'the take is finished').not.toContain('"stopping"');
-    const session = (await sessions()).find(({ sid, sessionId }) => !others.includes(sid ?? sessionId));
-    const sessionId = String(session?.sid ?? session?.sessionId);
-    const { chunks } = await tool(page, 'recording_sessions', { sessionId }) as { chunks: { chunkIndex: number }[] };
-    expect(chunks.length, JSON.stringify(session)).toBeGreaterThan(0);
+    // The stop answers when the take is written: what comes next needs no wait.
+    const stopped = await tool(page, 'recording_stop', {}) as { sessionId: string; chunks: number; durationMs: number; finished: boolean };
+    const list = await sessions(), { sessionId } = stopped;
+    expect(list.map(({ sid, sessionId: id }) => sid ?? id).filter(id => !others.includes(id))).toEqual([sessionId]);
+    const { chunks, state } = await tool(page, 'recording_sessions', { sessionId }) as { chunks: { chunkIndex: number }[]; state: string };
+    expect({ state, chunks: chunks.length }, JSON.stringify(stopped)).toEqual({ state: 'stopped', chunks: stopped.chunks });
+    expect(stopped.finished && stopped.chunks > 0, JSON.stringify(stopped)).toBe(true);
+    expect(stopped.durationMs, 'the length of the take').toBeGreaterThan(2800);
     const { id: take } = await panel(page, RECORDER, sceneId, 'createTrack', { name: 'Take' }) as { id: string };
     await tool(page, 'recording_attach', { sessionId, chunkIndex: 1, trackId: take });
     await tool(page, 'dsl_track_mute', { trackId: synth, mute: true });

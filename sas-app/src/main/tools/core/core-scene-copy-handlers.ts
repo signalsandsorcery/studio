@@ -15,6 +15,7 @@ import { nameCorePanelEdit } from '../../services/core-step-labels';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import { buildAudioSceneCopy } from '../../services/core-audio-scene-copy';
 import { copyAudioIntents } from '../../services/core-copy-audio';
+import { noteSceneCopy } from '../../services/scene-after-undo';
 import { coreOperationBindingKey } from '../../services/core-operation-guard';
 import { corePanelDataPort } from '../../services/core-panel-data-port';
 import { captureSceneContractForCopy } from '../../services/core-scene-contract-service';
@@ -258,6 +259,7 @@ const sceneDuplicate: Handler = async (params) => {
   if (!newSceneId) {
     return { success: false, action, message: `scene.duplicate answered ${JSON.stringify(r.data).slice(0, 200)}`, error: 'engine_error', remediation: mkRemediation('engine_unreachable', { retryable: false }) };
   }
+  noteSceneCopy(newSceneId, source.id);
   const copy = findCoreScene(activeCoreDocument()?.doc.project ?? d.doc.project, newSceneId)?.scene;
   const tracksCopied = copy?.tracks.length ?? source.tracks.length;
   const position = deck.userScenes.length;

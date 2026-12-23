@@ -130,9 +130,9 @@ export const recording_stop: ToolDefinition = {
     command: 'recording stop',
     examples: ['sas recording stop'],
   },
-  description: `Stop the active recording session and finalize the WAV.
+  description: `Stop the active recording session and wait until the take is written (5 seconds at most).
 
-OUTPUTS: success → { changes: { filePath, durationMs } } plus a next step to fold the take into the scene via dsl_sample_add.`,
+OUTPUTS: success → { changes: { sessionId, chunks, durationMs, finished } } plus the next steps: recording_sessions to review the take, recording_attach to put a chunk on a track. finished=false: the take is still being written; ask recording_sessions with the sessionId until its state is "stopped".`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     const projectCheck = await requireProjectAsync('recording_stop');
