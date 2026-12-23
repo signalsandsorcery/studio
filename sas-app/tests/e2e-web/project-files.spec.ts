@@ -356,3 +356,44 @@ for (const target of ['archive', 'title', 'MIDI'] as const) {
     await errors.assertClean();
   });
 }
+
+test('a file with alternatives opens with them: one plays per loop, also after a reload', async ({ page }) => {
+  const { errors } = await start(page);
+  const beat = Array.from({ length: 16 }, (_, i) => ({ pitch: 64, velocity: 100, startBeat: i / 4, durationBeats: 0.25 }));
+  const zip = buildSasplayZip({
+    projectId: trialId, projectName: 'Trial', bpm: 120, activeSceneId: 'scene-1', scenes: [{ id: 'scene-1', bars: 1, color: '#ff8800' }],
+    tracks: [-1, 1].map((pan, i) => ({
+      id: `side-${i}`, pluginId: plugin, sceneId: 'scene-1', name: `Side ${i}`, pan, altGroupId: 'group', altGroupOrder: i, midiClip: { notes: beat },
+    })),
+  });
+  if (zip.blobUrl) URL.revokeObjectURL(zip.blobUrl);
+  expect(await importFile(page, Buffer.from(zip.bytes))).toMatchObject({ success: true });
+  // One alternative is hard left, the other hard right. Without the group both sides sound all the time.
+  const heard = () => page.evaluate(async id => {
+    const lab = window as unknown as Host & { __SAS_BROWSER_AUDIO__: {
+      play(): Promise<{ success: boolean }>; stop(): void; setMuted(muted: boolean): void;
+    } };
+    lab.__SAS_BROWSER_AUDIO__.setMuted(false);
+    if (!(await lab.__SAS_BROWSER_AUDIO__.play()).success) throw new Error('Play refused');
+    const count = { left: 0, right: 0, both: 0 };
+    for (let i = 0; i < 200; i += 1) {
+      const bus = (await lab.electronAPI.pluginHost.invoke(id, 'getPanelBusLevels', ['scene-1'])) as { leftDb: number; rightDb: number };
+      const [left, right] = [bus.leftDb > -50, bus.rightDb > -50];
+      if (left && right) count.both += 1; else if (left) count.left += 1; else if (right) count.right += 1;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    lab.__SAS_BROWSER_AUDIO__.stop();
+    return count;
+  }, plugin);
+  for (const when of ['opened', 'reloaded']) {
+    const count = await heard();
+    expect(count.left, when).toBeGreaterThan(30);
+    expect(count.right, when).toBeGreaterThan(30);
+    expect(count.both, when).toBeLessThan(30);
+    if (when === 'opened') {
+      await page.reload();
+      await expectProjectTitle(page, 'Trial');
+    }
+  }
+  await errors.assertClean();
+});

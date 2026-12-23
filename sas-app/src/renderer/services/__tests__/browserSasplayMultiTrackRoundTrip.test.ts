@@ -158,3 +158,43 @@ describe('Multi-track .sasplay round-trip (Drums + Bass + Pads, C:min, 140 BPM)'
     }
   });
 });
+
+describe('A saved file opens with its alternatives and scene colours', () => {
+  const SYNTH = '@signalsandsorcery/synth-generator';
+  const track = (id: string, altGroupId: unknown, altGroupOrder: unknown, pluginId = SYNTH, sceneId = 's1') =>
+    ({ id, pluginId, sceneId, name: id, role: 'lead', contentType: 'midi', volume: 0.8, pan: 0, muted: false, soloed: false, altGroupId, altGroupOrder });
+  const reopen = (tracks: Record<string, unknown>[], colors: unknown[] = ['#3B82F6', '#f00']) => {
+    const parsed = parseSasplayZip(buildSasplayZip({
+      projectId: 'p', projectName: 'P', bpm: 120, activeSceneId: 's1', tracks,
+      scenes: colors.map((color, i) => ({ id: `s${i + 1}`, color })),
+    }).bytes);
+    if (!parsed.ok) throw new Error(parsed.error);
+    const storage = createMemoryStorage();
+    const pluginStore = new BrowserPluginStateStore();
+    expect(restoreSasplayProject(parsed.project, { storage, pluginStore }).success).toBe(true);
+    return {
+      groups: pluginStore.listAllTracks().map(t => [t.id, t.altGroupId, t.altGroupOrder]),
+      colors: Object.values(loadProjectState('p', storage).scenes).map(scene => scene.color),
+    };
+  };
+
+  it('keeps a group, its order, and tracks that share a place', () => {
+    expect(reopen([track('a', 'g', 0), track('b', 'g', 2), track('c', 'g', 2), track('d', null, null)]).groups)
+      .toEqual([['a', 'g', 0], ['b', 'g', 2], ['c', 'g', 2], ['d', null, null]]);
+  });
+
+  it.each([
+    ['one alternative', [track('a', 'g', 0), track('b', null, null)]],
+    ['one place', [track('a', 'g', 1), track('b', 'g', 1)]],
+    ['two panels', [track('a', 'g', 0), track('b', 'g', 1, '@signalsandsorcery/bass-generator')]],
+    ['two scenes', [track('a', 'g', 0), track('b', 'g', 1, SYNTH, 's2')]],
+    ['no usable order', [track('a', 'g', 0), track('b', 'g', -1), track('c', 'g', 1.5), track('d', 'g', '1')]],
+    ['no usable id', [track('a', '__proto__', 0), track('b', '__proto__', 1), track('c', 7, 0), track('d', 7, 1)]],
+  ])('ungroups what is not a group: %s', (_what, tracks) => {
+    expect(reopen(tracks).groups).toEqual(tracks.map(t => [t.id, null, null]));
+  });
+
+  it('keeps a scene colour, and only a colour', () => {
+    expect(reopen([], ['#3B82F6', ' #f00 ', 'url(https://example.com/x)', 7]).colors).toEqual(['#3B82F6', '#f00', undefined, undefined]);
+  });
+});
