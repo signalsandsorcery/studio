@@ -10,6 +10,7 @@
  * - A file that cannot be read is skipped, never changed, and reported once; the others are still listed.
  */
 import { randomUUID } from 'crypto';
+import { retryOnBusySync } from '../../shared/retry-fs';
 import * as fs from 'fs';
 import * as path from 'path';
 import { DISK_SPACE_CODE, diskSpaceMessage } from '../../shared/disk-space-message';
@@ -65,7 +66,7 @@ function presetFolder(dir: () => string): PresetFiles {
         } finally {
           fs.closeSync(fd);
         }
-        fs.renameSync(tmp, fileOf(id));
+        retryOnBusySync(() => fs.renameSync(tmp, fileOf(id)));
       } catch (err: unknown) {
         fs.rmSync(tmp, { force: true });
         if (['ENOSPC', 'EDQUOT'].includes(codeOf(err))) {

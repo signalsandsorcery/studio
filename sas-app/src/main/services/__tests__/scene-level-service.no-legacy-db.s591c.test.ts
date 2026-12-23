@@ -50,7 +50,7 @@ describe('S-591C: the scene-level service is off the music DB', () => {
   it('imports nothing of the DB layer or the binding store (no require of the database, no better-sqlite3)', () => {
     const src = fs.readFileSync(SERVICE, 'utf8');
     const specs = [...src.matchAll(/(?:\bfrom\s*|\bimport\(\s*|\brequire\(\s*)'([^']+)'/g)].map((m) => m[1]);
-    expect([...new Set(specs)].sort()).toEqual(['../../audio-engine/bridge-interface', '../../audio-engine/engine-client', '../utils/wav-mastering', './deck-clone-name', '@signalsandsorcery/arranger-contract', 'fs/promises']);
+    expect([...new Set(specs)].sort()).toEqual(['../../audio-engine/bridge-interface', '../../audio-engine/engine-client', '../../shared/retry-fs', '../utils/wav-mastering', './deck-clone-name', '@signalsandsorcery/arranger-contract', 'fs/promises']);
     expect(src).not.toMatch(/\.prepare\(|getDatabase/);
   });
 

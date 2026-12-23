@@ -394,7 +394,7 @@ export class UserSampleLibraryService {
               'utf-8',
             );
           }
-          await fs.promises.rename(stagedPack, path.join(this.getKindRoot(kind), targetSlug));
+          await retryOnBusy(() => fs.promises.rename(stagedPack, path.join(this.getKindRoot(kind), targetSlug)));
           imported += 1;
           importedPackIds.push(manifest?.packId ?? `user-${kind}-${targetSlug}`);
         }

@@ -5,6 +5,7 @@
  * either no map or a whole one. Runs only when userData has no map yet; a later run finds it and does nothing.
  */
 import * as fs from 'fs';
+import { retryOnBusy } from '../../shared/retry-fs';
 import * as path from 'path';
 import { legacyReaperPresetMapDir, presetMapDir } from '../../shared/paths';
 
@@ -25,7 +26,7 @@ export async function migrateLegacyPresetMapOnce(deps: PresetMapMigrationDeps = 
     await fs.promises.mkdir(path.dirname(targetDir), { recursive: true });
     await fs.promises.rm(tmp, { recursive: true, force: true });
     await fs.promises.cp(legacyDir, tmp, { recursive: true, errorOnExist: false, force: false });
-    await fs.promises.rename(tmp, targetDir);
+    await retryOnBusy(() => fs.promises.rename(tmp, targetDir));
     console.log(`[PresetMap] Copied the preset map from ${legacyDir} into ${targetDir} (the source is left as it is)`);
     return 'copied';
   } catch (err: unknown) {

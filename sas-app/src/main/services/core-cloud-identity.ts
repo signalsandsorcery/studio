@@ -18,6 +18,7 @@
  */
 
 import * as fs from 'fs';
+import { retryOnBusySync } from '../../shared/retry-fs';
 import * as path from 'path';
 import { coreAppDataClient } from './core-app-data';
 import type { ArrangerLimitDetail } from './arranger/arranger-limit';
@@ -69,7 +70,7 @@ export class CoreCloudSyncStore {
       // N7: an unreadable file is set aside, never overwritten by the next set().
       const aside = `${this.file}.unreadable-${Date.now()}`;
       try {
-        fs.renameSync(this.file, aside);
+        retryOnBusySync(() => fs.renameSync(this.file, aside));
         console.warn(`[CoreCloud] the cloud sync state file was unreadable; kept as ${aside}`);
       } catch {
         /* best effort */
@@ -91,7 +92,7 @@ export class CoreCloudSyncStore {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(tmp, this.file);
+    retryOnBusySync(() => fs.renameSync(tmp, this.file));
     try {
       const dfd = fs.openSync(dir, 'r');
       try {

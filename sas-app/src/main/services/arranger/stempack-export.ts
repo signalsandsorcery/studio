@@ -25,6 +25,7 @@
  * no gain member, so a mix at or over full scale is clamped and said (`MIX_CLIPPED`).
  */
 import * as crypto from 'crypto';
+import { retryOnBusySync } from '../../../shared/retry-fs';
 import * as fs from 'fs';
 import * as path from 'path';
 import { FlacFileWriter } from './flac-encoder';
@@ -593,7 +594,7 @@ export async function writeStempack(input: WriteStempackInput): Promise<Stempack
     if (errors.length > 0) throw new StempackError('STEMPACK_INVALID', `the manifest breaks the format: ${errors.join('; ')}`);
     const manifestPath = path.join(folder, 'manifest.json');
     fs.writeFileSync(`${manifestPath}.tmp`, `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
-    fs.renameSync(`${manifestPath}.tmp`, manifestPath);
+    retryOnBusySync(() => fs.renameSync(`${manifestPath}.tmp`, manifestPath));
     progress(1, 'Stem package written', 'package');
     return {
       folder,

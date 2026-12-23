@@ -41,6 +41,7 @@
  * −144 dBFS).
  */
 import { createHash } from 'crypto';
+import { retryOnBusy } from '../../shared/retry-fs';
 import * as fsSync from 'fs';
 import * as fs from 'fs/promises';
 
@@ -305,7 +306,7 @@ async function writeStemFile(
   const bytes = encodePcmWav(samples, channels, sampleRate, bitDepth);
   const tmpPath = `${filePath}.tmp`;
   await fs.writeFile(tmpPath, bytes);
-  await fs.rename(tmpPath, filePath);
+  await retryOnBusy(() => fs.rename(tmpPath, filePath));
   return {
     path: filePath,
     sha256: createHash('sha256').update(bytes).digest('hex'),
@@ -449,6 +450,6 @@ export async function writeFloatWav(filePath: string, samples: Float64Array, cha
   const bytes = Buffer.concat([header, data]);
   const tmpPath = `${filePath}.tmp`;
   await fs.writeFile(tmpPath, bytes);
-  await fs.rename(tmpPath, filePath);
+  await retryOnBusy(() => fs.rename(tmpPath, filePath));
   return { path: filePath, sha256: createHash('sha256').update(bytes).digest('hex'), sizeBytes: bytes.length, frames };
 }
