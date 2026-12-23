@@ -20,6 +20,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import type { TransitionRenderLock } from '../../services/transition-render-lock';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import type { Remediation } from '../../../shared/types/tool-result';
 import { makeDomainEvent, type DomainEvent } from '../../../shared/types/domain-events';
@@ -221,14 +222,21 @@ export async function ensureCoreStems(
   withLock: <T>(fn: () => Promise<T>) => Promise<T> = defaultLock,
   signal?: AbortSignal
 ): Promise<CoreTransportResult<CoreStemsReport>> {
-  const cued = await cueCoreArrangement(t.arrangementId);
+  let cued = await cueCoreArrangement(t.arrangementId);
   if (!cued.ok) return cued;
+  // The layers may be rendering already (starting an arrangement does it in the background): wait for that render and
+  // look again, so an export or a Play right after it neither fails nor renders them twice.
+  while (layersNeedingStems(cued.data).length > 0 && (await otherPrepEnded(signal))) {
+    cued = await cueCoreArrangement(t.arrangementId);
+    if (!cued.ok) return cued;
+  }
   const need = layersNeedingStems(cued.data);
   let failed: CoreStemsReport['failed'] = [];
   let rendered = 0;
   let aborted = false;
   let pluginNotices: CoreStemsReport['pluginNotices'] = [];
-  if (need.length > 0) {
+  if (need.length > 0 && signal?.aborted) aborted = true;
+  else if (need.length > 0) {
     const out = await withLock(() => renderCoreStems(need, { projectId: t.projectId, onProgress: report, ...(signal ? { signal } : {}) }));
     rendered = out.registered.length;
     failed = out.failed;
@@ -252,14 +260,26 @@ export async function ensureCoreStems(
   };
 }
 
-async function defaultLock<T>(fn: () => Promise<T>): Promise<T> {
+/** True once another run's layer render has ended; false when there is none to wait for (or this run was cancelled). */
+async function otherPrepEnded(signal?: AbortSignal): Promise<boolean> {
+  const lock = await appRenderLock();
+  if (lock?.getActiveKind() !== 'arrangement-prep' || signal?.aborted) return false;
+  const cancelled = new Promise<boolean>((resolve) => signal?.addEventListener('abort', () => resolve(false), { once: true }));
+  return Promise.race([lock.whenReleased(), cancelled]);
+}
+
+/** The app's render lock, or null when none is configured (a test, a headless start): renders then run without it. */
+async function appRenderLock(): Promise<TransitionRenderLock | null> {
   const { getTransitionRenderLock } = await import('../../services/transition-render-lock');
-  let lock: ReturnType<typeof getTransitionRenderLock> | null = null;
   try {
-    lock = getTransitionRenderLock();
+    return getTransitionRenderLock();
   } catch {
-    lock = null; // not configured (a test, a headless start): render without the app's lock
+    return null;
   }
+}
+
+async function defaultLock<T>(fn: () => Promise<T>): Promise<T> {
+  const lock = await appRenderLock();
   return lock ? lock.withLock(() => fn(), { kind: 'arrangement-prep', silent: true }) : fn();
 }
 
