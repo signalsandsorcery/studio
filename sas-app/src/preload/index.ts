@@ -1881,24 +1881,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // ----------------------------------------------------------------
   scene: {
     /**
-     * Read the staged config + applied snapshot for a scene. Returns the
-     * default config (`master_gain_db: 0`, limiter enabled) when no row
-     * exists. UI compares `configVersion` and `appliedVersion` to decide
-     * whether to show the Render button.
-     */
-    getRenderConfig: (projectId: string, sceneId: string) =>
-      ipcRenderer.invoke('scene:getRenderConfig', projectId, sceneId) as Promise<{
-        success: boolean;
-        snapshot?: {
-          config: import('../shared/types/scene-render-config.types').SceneRenderConfig;
-          configVersion: number;
-          appliedConfig: import('../shared/types/scene-render-config.types').SceneRenderConfig | null;
-          appliedVersion: number;
-        };
-        error?: string;
-      }>,
-
-    /**
      * Read the bar length (loop_sections.length_bars) of a scene.
      * Returns 2, 4, or 8 (validated by migration 059's CHECK trigger).
      */
@@ -3196,16 +3178,6 @@ export interface ElectronAPI {
     }) => void) => (() => void);
   };
   scene: {
-    getRenderConfig: (projectId: string, sceneId: string) => Promise<{
-      success: boolean;
-      snapshot?: {
-        config: import('../shared/types/scene-render-config.types').SceneRenderConfig;
-        configVersion: number;
-        appliedConfig: import('../shared/types/scene-render-config.types').SceneRenderConfig | null;
-        appliedVersion: number;
-      };
-      error?: string;
-    }>;
     getBars: (sceneId: string) => Promise<{
       success: boolean;
       bars?: number;
