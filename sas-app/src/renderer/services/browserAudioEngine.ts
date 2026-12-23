@@ -276,9 +276,6 @@ export class BrowserAudioEngine {
   private chordProgression: string[] = [];
   private activeSources = new Map<ActiveAudioSource, ActiveAudioSource[]>();
   private activeChordSources = new Set<ActiveAudioSource>();
-  /** The scene is played between loop markers now, not from end to end. */
-  public hasLoopMarkers(): boolean { return this.loopWindow !== null; }
-
   private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
 
   public ensureContext(): AudioContext | null {
@@ -577,6 +574,8 @@ export class BrowserAudioEngine {
 
   private wrapListeners = new Set<(wrap: LoopWrap) => void>();
   private wrapsToldUntil = 0;
+  /** The passes that began at the last wraps, each with the loop markers of that moment. */
+  private begun: { at: number; from: number }[] = [];
 
   /** The loop began again, told soon after it did with the exact context time of the wrap. */
   public onLoopWrapped(cb: (wrap: LoopWrap) => void): () => void {
@@ -590,6 +589,7 @@ export class BrowserAudioEngine {
     this.wrapsToldUntil = now;
     if (!this.playing || this.scenePending || this.wrapListeners.size === 0) return;
     for (const wrap of wrapsBetween(this.stretches(), this.loopBeats(), since, now)) {
+      this.begun = [...this.begun.slice(-7), { at: wrap.at, from: this.passFrom() }];
       for (const cb of [...this.wrapListeners]) {
         try {
           cb(wrap);
@@ -600,9 +600,25 @@ export class BrowserAudioEngine {
     }
   }
 
-  /** The context time at which the pass that plays now began, or null while nothing plays. */
-  public passStartedAt(): number | null {
-    return this.ctx && this.playing && !this.scenePending ? passStart(this.stretches(), this.loopBeats(), this.ctx.currentTime) : null;
+  /** Where in the scene a pass begins, in seconds: at the first loop marker, or at the scene's start. */
+  private passFrom(): number { return ((this.loopWindow?.startBeat ?? 0) * 60) / safeEngineBpm(this.bpm); }
+
+  /** The loop markers were set, moved or taken off. A wrap before that is told first: its pass began between the old ones. */
+  private moveMarkers(window: LoopWindow | null): void {
+    if (window?.startBeat !== this.loopWindow?.startBeat || window?.beats !== this.loopWindow?.beats) this.tellWraps();
+    this.loopWindow = window;
+  }
+
+  /**
+   * The pass that plays now, or the one that began with the wrap at `wrapped`: the context time it began at, and where in
+   * the scene that is, in seconds. Null while nothing plays.
+   */
+  public pass(wrapped?: number): { at: number; from: number } | null {
+    const told = wrapped === undefined ? undefined : this.begun.find(({ at }) => Math.abs(at - wrapped) < 1e-6);
+    if (told) return told;
+    if (!this.ctx || !this.playing || this.scenePending) return null;
+    const at = passStart(this.stretches(), this.loopBeats(), this.ctx.currentTime);
+    return at === null ? null : { at, from: this.passFrom() };
   }
 
   private loopBeats(): number { return this.loopWindow?.beats ?? this.sceneBars * this.beatsPerBar; }
@@ -683,7 +699,7 @@ export class BrowserAudioEngine {
     if (this.currentScene) {
       const snapshot = this.currentScene();
       const key = JSON.stringify([snapshot.projectId, snapshot.activeSceneId]);
-      this.loopWindow = snapshot.activeSceneId ? this.loopWindowOf(snapshot.activeSceneId) : null;
+      this.moveMarkers(snapshot.activeSceneId ? this.loopWindowOf(snapshot.activeSceneId) : null);
       if (usesGrimoire()) {
         const scene = snapshot.activeSceneId ? snapshot.scenes[snapshot.activeSceneId] : undefined;
         const meter = tryParseTimeSignature(scene?.timeSignature);

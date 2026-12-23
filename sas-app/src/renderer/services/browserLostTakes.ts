@@ -29,8 +29,9 @@ export interface LostTakesHost {
   tell(count: number): void;
 }
 
-/** Where a take starts in its loop, in frames: the recorder panel's own rule (takePlacement.ts), at one sample rate. */
+/** Where a take starts in its scene, in frames: the recorder panel's own rule (takePlacement.ts), at one sample rate. */
 export function takeOffset(take: RecordingChunkFinalizedEvent, before: RecordingChunkFinalizedEvent | null, loopSeconds: number, latency: number): number {
+  if (take.deckPositionFrames !== undefined) return take.deckPositionFrames - latency || 0;
   const [from = 0, to = 0] = [take.recorderSampleStart, take.recorderSampleEnd];
   const opened = before !== null && (before.boundaryHostTimeNs ?? -1) >= 0 && before.recorderSampleEnd === from;
   const closed = (take.boundaryHostTimeNs ?? -1) >= 0;

@@ -6,6 +6,9 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 
 ## Next — My sounds, and alternatives say when they wait
 
+- **`RecordingChunkFinalizedEvent.deckPositionFrames?`**: where the deck was when
+  the chunk's first frame was captured, in engine frames from the scene's start.
+  A take starts there, less the latency. Absent on a host that does not say it.
 - **`PluginHost.onRecordingEnded?(listener)`** (`RecordingEndedEvent`: `reason`,
   `empty`): the recording ended and nobody pressed Stop. A panel ends its session
   as with Stop. Absent on a host that cannot tell.

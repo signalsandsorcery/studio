@@ -3,9 +3,9 @@
  *
  * State transitions:
  *
- *   idle ──Record──► arming ──onDeckBoundary──► recording (loop 0)
+ *   idle ──Record──► arming (the first pass, from where the input opened)
  *                       │
- *                       ├──onDeckBoundary──► markRecordingChunkBoundary
+ *                       ├──onDeckBoundary──► markRecordingChunkBoundary, at every wrap
  *                       │                     ↓ engine emits chunkFinalized
  *                       │                     hook BUFFERS the chunk
  *                       │                     ↓
@@ -124,26 +124,16 @@ export function useRecorder(
   const subscribeBoundaryListener = useCallback(() => {
     if (boundaryUnsubRef.current) return;  // Already subscribed.
     boundaryUnsubRef.current = host.onDeckBoundary((event) => {
-      if (stateRef.current === 'recording') {
-        // Forward the audio-thread-captured host-time so the engine
-        // can split the chunk at the EXACT recorder-sample (Path 2 /
-        // sample-perfect take alignment). When the engine couldn't
-        // capture an anchor (probe unavailable, or this is a
-        // legacy-event path), boundaryHostTimeNs is undefined and we
-        // fall back to the legacy "split wherever the writer is"
-        // behavior — chunks still arrive but with ~5–50 ms of jitter.
-        host
-          .markRecordingChunkBoundary(event.boundaryHostTimeNs)
-          .catch((err) => {
-            console.error('[useRecorder] markRecordingChunkBoundary failed:', err);
-          });
-      } else if (stateRef.current === 'arming') {
-        // First boundary after arming → flip to recording. The engine's
-        // chunk 0 already started at the call to startTrackRecording;
-        // calling markBoundary here would split off an empty chunk 0
-        // and start chunk 1, so we just transition state.
-        setState('recording');
-      }
+      if (stateRef.current !== 'recording' && stateRef.current !== 'arming') return;
+      // Every wrap ends a take, the first one too: each pass is a take of its own, and none is hidden behind another.
+      if (stateRef.current === 'arming') { stateRef.current = 'recording'; setState('recording'); }
+      // The time at which the wrap was heard, when the engine says it: the cut is then exact. Without it the cut is
+      // where the recorder is when this call arrives, 5 to 50 ms later.
+      host
+        .markRecordingChunkBoundary(event.boundaryHostTimeNs)
+        .catch((err) => {
+          console.error('[useRecorder] markRecordingChunkBoundary failed:', err);
+        });
     });
   }, [host]);
 

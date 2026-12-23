@@ -221,7 +221,7 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
       };
       // S-474: the sample-perfect fields reach the plugin as the engine sent them (they were
       // dropped). -1 = "no host-time anchor" (SDK 2.4.0 doc); the recorder handles it.
-      for (const k of ['recorderSampleStart', 'recorderSampleEnd', 'boundaryHostTimeNs'] as const) {
+      for (const k of ['recorderSampleStart', 'recorderSampleEnd', 'boundaryHostTimeNs', 'deckPositionFrames'] as const) {
         const v = p[k];
         if (typeof v === 'number' && Number.isFinite(v)) finalized[k] = v;
       }

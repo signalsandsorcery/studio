@@ -39,12 +39,13 @@ export class BrowserTakes {
     this.flush();
   }
 
-  /** The loop wrapped at this context time. It may lie in the past, or a little ahead of what has arrived. */
-  cutAt(ns: number): void {
+  /** The loop wrapped at this context time. It may lie in the past, or a little ahead of what has arrived. `cut`: it opens a take. */
+  cutAt(ns: number, cut?: () => void): void {
     const frame = Math.round((ns / 1e9) * this.rate);
     const last = this.cuts.at(-1)?.frame ?? this.from;
     if (this.first === null || frame <= last) return;
     this.cuts.push({ frame, ns });
+    cut?.();
     this.flush();
   }
 
