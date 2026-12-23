@@ -5,6 +5,7 @@ import { crc32 } from '../../shared/utils/crc32';
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
 import { readSasplayMidi } from './browserSasplayMidi';
+import { rowFieldsOf } from './browserSasplayRows';
 
 export interface SasplayExportInput {
   projectId: string;
@@ -25,10 +26,11 @@ export function exportSasplayTrack(
   store: BrowserPluginStateStore,
 ): Record<string, unknown> {
   const saved = store.get(track.pluginId, `track:${track.id}:midi`, track.sceneId);
-  if (saved == null) return { ...track };
+  const written = { ...track, ...rowFieldsOf(track, store) };
+  if (saved == null) return written;
   const midiClip = readSasplayMidi(saved);
   if (!midiClip) throw new Error(`Invalid MIDI in track ${track.name}`);
-  return { ...track, midiClip };
+  return { ...written, midiClip };
 }
 
 function writeU16(view: DataView, offset: number, val: number): void {
