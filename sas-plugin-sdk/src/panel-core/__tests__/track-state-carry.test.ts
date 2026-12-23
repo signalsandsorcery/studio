@@ -5,7 +5,7 @@
  * agent fired onAfterAgentMutation → loadTracks, which rebuilt every row with
  * drawerOpen:false while the user had the Edit-tab piano roll open.
  */
-import { newTrackState, carryTrackViewState, type GeneratorTrackState } from '../track-state';
+import { newTrackState, carryTrackViewState, keepNewerEdits, type GeneratorTrackState } from '../track-state';
 import type { PluginTrackHandle, PluginMidiNote } from '../../types/plugin-sdk.types';
 
 function handle(dbId: string, id = `eng-${dbId}`): PluginTrackHandle {
@@ -107,5 +107,23 @@ describe('carryTrackViewState', () => {
     carryTrackViewState(prev, next);
     expect(next[0]).toEqual(nextSnapshot);
     expect(prev[0].drawerOpen).toBe(true);
+  });
+});
+
+describe('keepNewerEdits', () => {
+  const mixed = (dbId: string, volume: number, muted = false): GeneratorTrackState =>
+    loaded(dbId, { runtimeState: { id: `eng-${dbId}`, muted, solo: false, volume, pan: 0 } });
+  const read = [mixed('a', 0.75), mixed('b', 0.75), mixed('new', 0.75)];
+
+  it('a load does not put back a fader moved while it read, and brings the others', () => {
+    const merged = keepNewerEdits([mixed('a', 0.5, true), mixed('b', 0.1)], read, (id) => id === 'a', false);
+    expect(merged.map(({ handle: { dbId }, runtimeState: { volume, muted } }) => [dbId, volume, muted]))
+      .toEqual([['a', 0.5, true], ['b', 0.75, false], ['new', 0.75, false]]);
+  });
+  it('nor rows moved while it read; a new track comes last', () => {
+    const ids = (changed: boolean): string[] =>
+      keepNewerEdits([mixed('b', 1), mixed('a', 1)], read, () => false, changed).map(({ handle: { dbId } }) => dbId);
+    expect(ids(true)).toEqual(['b', 'a', 'new']);
+    expect(ids(false)).toEqual(['a', 'b', 'new']);
   });
 });
