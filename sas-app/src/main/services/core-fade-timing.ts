@@ -7,12 +7,10 @@
  * Left as they are: a curve that ends elsewhere (it is not a fade over the scene), and one that Animate derived (its own
  * refresh follows the tempo).
  */
+import { laneAtNewLength } from '../../shared/sasplay/volume-lane';
 import { coreScenes, type CoreMeter, type CoreProjectModel } from './core-document';
 import type { CoreIntent } from './core-intents';
 import { CORE_LANE_DERIVED_META_KEY } from './core-meta';
-
-/** The curve's times are rounded to a millisecond. */
-const SAME_END_S = 0.002;
 
 const seconds = (bars: number, meter: CoreMeter, bpm: number): number => (bars * meter.num * 4 * 60) / (meter.den * bpm);
 
@@ -33,11 +31,9 @@ export function fadesThatFollow(project: CoreProjectModel, intents: readonly Cor
     const now = seconds(lengths.get(scene.id) ?? scene.lengthBars, meters.get(scene.id) ?? scene.meter, bpm);
     if (!(now > 0) || !Number.isFinite(now) || now === was) return [];
     return scene.tracks.flatMap((track): CoreIntent[] => {
-      const curve = track.volumeAutomation ?? [];
-      const end = curve.at(-1)?.time ?? 0;
-      if (curve.length < 2 || Math.abs(end - was) > SAME_END_S || track.meta[CORE_LANE_DERIVED_META_KEY] === true || curved.has(track.id)) return [];
-      const points = curve.map(({ time, db }) => ({ time: Math.round((time / end) * now * 1000) / 1000, db }));
-      return [{ command: 'mix.setVolumeAutomation', params: { strip: track.id, points } }];
+      if (track.meta[CORE_LANE_DERIVED_META_KEY] === true || curved.has(track.id)) return [];
+      const points = laneAtNewLength(track.volumeAutomation ?? [], was, now);
+      return points === null ? [] : [{ command: 'mix.setVolumeAutomation', params: { strip: track.id, points } }];
     });
   });
 }

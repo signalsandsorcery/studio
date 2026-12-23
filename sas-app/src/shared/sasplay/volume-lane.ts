@@ -29,3 +29,16 @@ export function toVolumeLane(raw: unknown): VolumeLanePoint[] {
 /** The curve as the engine moves it: straight lines between places of the fader, whose travel is 20 dB per factor e. */
 export const lanePlaces = (points: readonly VolumeLanePoint[]): Array<{ time: number; place: number }> =>
   points.map(({ time, db }) => ({ time, place: Math.exp((db - MAX_DB) / 20) }));
+
+/** The points' times are rounded to a millisecond. */
+const SAME_END_S = 0.002;
+
+/**
+ * A fade or a crossfade lasts as long as its scene, and its points are in seconds: when the scene's length in seconds
+ * goes from `was` to `now`, the curve that ends with the scene goes with it. Null for any other curve, which stays.
+ */
+export function laneAtNewLength(points: readonly VolumeLanePoint[], was: number, now: number): VolumeLanePoint[] | null {
+  const end = points.at(-1)?.time ?? 0;
+  if (points.length < 2 || !(now > 0) || !Number.isFinite(now) || now === was || Math.abs(end - was) > SAME_END_S) return null;
+  return points.map(({ time, db }) => ({ time: Math.round((time / end) * now * 1000) / 1000, db }));
+}

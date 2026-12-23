@@ -11,6 +11,7 @@ import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
  */
 
 import { PluginError } from '../../shared/types/plugin-sdk.types';
+import type { VolumeLanePoint } from '../../shared/sasplay/volume-lane';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { newBrowserEntityId } from './browserIds';
 import { unreadableProjectText } from './browserProjectPersistence';
@@ -654,6 +655,16 @@ export class BrowserPluginStateStore {
    * Set the preset a track plays, or take it off (undefined: the panel's default). `sample` also sets a drum track's
    * sample path, on the track and where its panel reads it. False when the track is gone.
    */
+  /** Save these volume curves together: all of them or, when the browser refuses, none. */
+  setVolumeLanes(lanes: ReadonlyArray<{ trackId: string; sceneId: string; points: readonly VolumeLanePoint[] }>): { success: boolean; error?: string } {
+    const next = this.snapshot();
+    for (const { trackId, sceneId, points } of lanes) {
+      const at = next.tracks.findIndex((t) => t.id === trackId && t.sceneId === sceneId);
+      if (at !== -1) next.tracks[at] = { ...next.tracks[at], meta: { ...next.tracks[at].meta, volumeLane: points }, updatedAt: new Date().toISOString() };
+    }
+    return this.replaceSnapshot(next);
+  }
+
   setTrackPreset(trackId: string, sceneId: string, presetId: string | undefined, sample?: { path: string | undefined }): boolean {
     const at = this.tracks.findIndex((t) => t.id === trackId && t.sceneId === sceneId);
     if (at === -1) return false;

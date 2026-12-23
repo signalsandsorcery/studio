@@ -109,7 +109,7 @@ import { sceneKicks } from './browserBusShape';
 import { clipLoopBeats } from './browserGrimoireControl';
 import { clipLength } from './browserLoopWindow';
 import { normalizeMidiNotes } from './browserAudioEngine';
-import { toVolumeLane, volumeLaneFrom } from '../../shared/sasplay/volume-lane';
+import { laneAtNewLength, toVolumeLane, volumeLaneFrom, type VolumeLanePoint } from '../../shared/sasplay/volume-lane';
 import { duckFrom, motionWith, NO_DUCK, NO_MOTION, type MotionSettings } from '../../shared/sasplay/panel-shape';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
@@ -1110,9 +1110,11 @@ function createBrowserElectronAPI() {
   type UndoSnap = ReturnType<typeof loadBrowserProjectState>;
   /** One track before and after an edit: null where the track did not exist (before an add). */
   type TrackStep = { pluginId: string; sceneId: string; id: string; before: RemovedTrack | null; after: RemovedTrack | null };
+  /** The volume curve of a fade that went with a change of its scene's length in seconds. */
+  type FadeStep = { trackId: string; sceneId: string; before: VolumeLanePoint[]; after: VolumeLanePoint[] };
   /** `step`: the page's name for the action this entry records; later saves with it join the entry. */
   type UndoEntry = { label: string; projectId: string; step?: string } & (
-    | { before: UndoSnap; after: UndoSnap }
+    | { before: UndoSnap; after: UndoSnap; fades?: FadeStep[] }
     | { removed: RemovedTrack }
     | { track: TrackStep }
     | { tracks: TrackStep[] }
@@ -1149,11 +1151,12 @@ function createBrowserElectronAPI() {
    * brings them all back. Only the last entry can be joined: any other edit in between ends the step. A save without
    * a step is its own entry, as before. The page names the step; nothing here joins edits by time.
    */
-  const recordBrowserUndo = (label: string, pid: string, before: UndoSnap, after: UndoSnap, step?: unknown): void => {
+  const recordBrowserUndo = (label: string, pid: string, before: UndoSnap, after: UndoSnap, step?: unknown, fades: FadeStep[] = []): void => {
     const named = isPageUndoStep(step) ? step : undefined;
     const last = undoStack.at(-1);
     if (named && last && last.step === named && last.projectId === pid && 'before' in last) {
       last.after = cloneSnap(after);
+      last.fades = [...fades, ...(last.fades ?? []).filter((held) => !fades.some((fade) => sameFade(fade, held)))];
       // Saves of different kinds in one page action are a scene's description; a slider's are all of one kind.
       if (last.label !== label) last.label = 'Describe scene';
       // Saves that brought the document back to where the action began leave nothing to undo.
@@ -1163,7 +1166,44 @@ function createBrowserElectronAPI() {
       return;
     }
     if (sameSnap(before, after)) return;
-    pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after), ...(named ? { step: named } : {}) });
+    pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after), ...(fades.length > 0 ? { fades } : {}), ...(named ? { step: named } : {}) });
+  };
+  const sameFade = (a: { trackId: string; sceneId: string }, b: { trackId: string; sceneId: string }): boolean =>
+    a.trackId === b.trackId && a.sceneId === b.sceneId;
+  const putFades = (fades: readonly FadeStep[], side: 'before' | 'after') =>
+    (fades.length === 0 ? { success: true } : plugins.setVolumeLanes(fades.map((fade) => ({ ...fade, points: fade[side] }))));
+  /**
+   * Save a change of the tempo, or of a scene's length or meter, and with it the fades that last as long as their scene:
+   * both or neither, and one Undo step. A drag saves many times in one step; each time the fades are taken from where the
+   * drag began, so no rounding adds up.
+   */
+  const saveTiming = <T extends { success: boolean; error?: string; state?: UndoSnap }>(label: string, pid: string, step: unknown, save: () => T): T | { success: false; error: string } => {
+    const before = cloneSnap(loadBrowserProjectState(pid));
+    const result = save();
+    if (!result.success || !result.state) return result;
+    const { state } = result;
+    const last = undoStack.at(-1);
+    const joined = last && isPageUndoStep(step) && last.step === step && last.projectId === pid && 'before' in last ? last : null;
+    const seconds = (snap: UndoSnap, sceneId: string): number => {
+      const scene = snap.scenes[sceneId];
+      const meter = tryParseTimeSignature(scene?.timeSignature)?.quarterNotesPerBar ?? 4;
+      return scene ? ((scene.bars ?? 4) * meter * 60) / (snap.bpm ?? DEFAULT_ENGINE_BPM) : 0;
+    };
+    const fades = plugins.listAllTracks().flatMap((track): FadeStep[] => {
+      const at = { trackId: track.id, sceneId: track.sceneId };
+      const held = joined?.fades?.find((fade) => sameFade(fade, at));
+      const [from, points] = held && joined ? [joined.before, held.before] : [before, toVolumeLane(track.meta?.volumeLane)];
+      const after = laneAtNewLength(points, seconds(from, track.sceneId), seconds(state, track.sceneId)) ?? held?.before;
+      return after ? [{ ...at, before: points, after }] : [];
+    });
+    const followed = putFades(fades, 'after');
+    if (!followed.success) {
+      saveBrowserProjectState(before);
+      return { success: false, error: followed.error ?? 'The project could not be saved' };
+    }
+    recordBrowserUndo(label, pid, before, state, step, fades);
+    if (fades.length > 0) audioEngine.syncTracks(plugins.listAllTracks());
+    return result;
   };
   let drag: { key: string; at: number; entry: UndoEntry } | null = null;
   /**
@@ -1404,10 +1444,8 @@ function createBrowserElectronAPI() {
   /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
   const setSceneLength = (sceneId: string, bars: number, undoStep?: string) => edit('scenes', () => {
     const pid = currentId();
-    const before = cloneSnap(loadBrowserProjectState(pid));
-    const res = persistSceneBars(pid, sceneId, bars);
-    if (res.success && res.state) recordBrowserUndo('Change scene bars', pid, before, res.state, undoStep);
-    if (res.success && res.state?.activeSceneId === sceneId) audioEngine.setSceneBars(bars);
+    const res = saveTiming('Change scene bars', pid, undoStep, () => persistSceneBars(pid, sceneId, bars));
+    if ('state' in res && res.success && res.state?.activeSceneId === sceneId) audioEngine.setSceneBars(bars);
     return res;
   });
   /**
@@ -1713,8 +1751,14 @@ function createBrowserElectronAPI() {
         const shown = loadBrowserProjectState(entry.projectId).scenes;
         // The Arranger owns its own history, independent of Compose edits.
         snap.arrangement = loadBrowserProjectState(entry.projectId).arrangement;
+        const [to, back] = direction === 'undo' ? ['before', 'after'] as const : ['after', 'before'] as const;
+        const faded = putFades(entry.fades ?? [], to);
+        if (!faded.success) throw new Error(faded.error);
         const saved = saveBrowserProjectState(snap);
-        if (!saved.success) throw new Error(saved.error);
+        if (!saved.success) {
+          putFades(entry.fades ?? [], back);
+          throw new Error(saved.error);
+        }
         if (typeof snap.bpm === 'number') audioEngine.setTempo(snap.bpm);
         const seeded = ensureDefaultBrowserScene(entry.projectId, audioEngine.getState().bpm);
         syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: seeded.activeSceneId });
@@ -1776,12 +1820,8 @@ function createBrowserElectronAPI() {
     return edit('tempo', () => {
       if (pid !== currentId()) return superseded;
       if (!isTempoInRange(bpm)) return { success: false, error: tempoRangeMessage(bpm) };
-      const before = cloneSnap(loadBrowserProjectState(pid));
-      const result = persistProjectBpm(pid, bpm);
-      if (result.success && result.state) {
-        audioEngine.setTempo(bpm);
-        recordBrowserUndo('Change tempo', pid, before, result.state, undoStep);
-      }
+      const result = saveTiming('Change tempo', pid, undoStep, () => persistProjectBpm(pid, bpm));
+      if (result.success) audioEngine.setTempo(bpm);
       return result;
     });
   }
@@ -3232,10 +3272,8 @@ function createBrowserElectronAPI() {
       setBars: setSceneLength,
       setTimeSignature: async (sceneId: string, timeSignature: string, undoStep?: string) => edit('scenes', () => {
         const pid = currentId();
-        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
-        const res = persistSceneTimeSignature(pid, sceneId, timeSignature);
-        if (res.success && res.state) {
-          recordBrowserUndo('Change time signature', pid, beforeSnap, res.state, undoStep);
+        const res = saveTiming('Change time signature', pid, undoStep, () => persistSceneTimeSignature(pid, sceneId, timeSignature));
+        if ('state' in res && res.success && res.state) {
           if (res.state.activeSceneId === sceneId) audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
         return res;
