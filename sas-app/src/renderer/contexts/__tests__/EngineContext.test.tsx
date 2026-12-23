@@ -172,9 +172,10 @@ describe('EngineContext', () => {
 
       await waitFor(() => {
         expect(mockElectronAPI.engineState.getState).toHaveBeenCalled();
+        // The answer comes a moment after the question.
+        expect(result.current.state.connected).toBe(true);
       });
 
-      expect(result.current.state.connected).toBe(true);
       expect(result.current.state.projectPath).toBe('/test/project.sas');
     });
 
