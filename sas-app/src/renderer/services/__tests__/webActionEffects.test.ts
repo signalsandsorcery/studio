@@ -64,6 +64,15 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['musical-context', 'musical-context: a tempo, key, chords and genre set through the page API are what the Contract section shows; a track locks the key @web', [
     'projectBinding.saveSceneGenre',
   ]],
+  ['panel-saves', 'panel saves: a copy, a name, a role and cleared notes are still there after a reload @web', [
+    'pluginHost:clearMidi', 'pluginHost:duplicateTrack', 'pluginHost:setTrackName', 'pluginHost:setTrackRole',
+  ]],
+  ['panel-saves', 'panel saves: data for a scene, for the project and a setting are kept, and deleted data stays deleted @web', [
+    'pluginHost:deleteSceneData', 'pluginHost:setProjectData', 'pluginHost:setSceneData', 'pluginHost:settings.set',
+  ]],
+  ['panel-saves', 'panel saves: a track taken out of its alternatives is on its own after a reload @web', [
+    'pluginHost:removeTrackAlternative',
+  ]],
   ['project-files', 'Save As exports exact MIDI timing and an independent Arranger document that survive a clean reload', [
     'arrangement.enterMode',
   ]],
@@ -91,6 +100,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['rack-tools', 'master-fx: open drawer -> search -> add -> bypass -> reorder -> reload -> remove @web', [
     'masterMonitor.loadFx', 'masterMonitor.moveFx', 'masterMonitor.removeFx', 'masterMonitor.setFxEnabled',
   ]],
+  ['scene-copy', 'a double click on Duplicate makes one copy with its tracks in the source order @web', [
+    'projectBinding.duplicateScene',
+  ]],
   ['scene-switching', 'scene switching keeps the selected scene and its synth audio isolated @web', [
     'deck.play', 'deck.setActiveScene',
   ]],
@@ -102,6 +114,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ]],
   ['stem-freeze', 'Freeze all counts the scenes too, and Play stays off between them @web', [
     'projectBinding.beginFreezeOperation', 'projectBinding.endFreezeOperation',
+  ]],
+  ['stem-freeze', 'The badge on a row freezes the track to its WAV, and a second click plays the synth again @web', [
+    'pluginHost:unfreezeTrack',
   ]],
   ['track-combinations', 'new Web project plays every generated MIDI track alone and in all combinations @web', [
     'trackControl.setMute',
@@ -133,11 +148,18 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['transport-tools', 'transport-tools: tempo through the page API, Play and Stop through the button @web', [
     'deck.stop', 'projectBinding.saveTempo',
   ]],
+  ['sample-track', 'sample-track: a loop from disk is fitted, heard, saved, undone and previewed @web', [
+    'pluginHost:createSampleTrack', 'pluginHost:deleteSampleTrack', 'pluginHost:fitSampleToScene',
+    'pluginHost:importSamples', 'pluginHost:previewSample', 'pluginHost:showOpenDialog', 'pluginHost:stopPreview',
+  ]],
   ['wasm-sampler', 'Grimoire plays real drum and pitched samples with no oscillator substitution @web', [
     'pluginHost:setTrackDrumKit', 'pluginHost:setTrackInstrumentSampler',
   ]],
   ['wasm-synth', 'Synth panel renders generated MIDI and shuffled presets through Grimoire WASM @web', [
     'pluginHost:persistTrackPresetState',
+  ]],
+  ['web-login', 'Copy login link puts the sign-in address on the clipboard, and says so when it cannot @web', [
+    'auth.copyPendingAuthUrl',
   ]],
   ['web-login', 'Web sign-in falls back to a new tab without claiming the pop-up was blocked @web', [
     'auth.clerkLogin',
@@ -147,19 +169,14 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
-    'masterMonitor.applyPersisted',
-    'masterMonitor.captureState', 'pluginHost:auditionNote', 'pluginHost:deckPlay', 'pluginHost:deckStop',
-    'pluginHost:removeTrackAlternative', 'pluginHost:renderSampleEffect',
-    'pluginHost:unfreezeTrack',
-   
+    'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'pluginHost:renderSampleEffect',
   ],
+  'plays nothing, on Desktop too: a note drawn in the editor is not heard': ['pluginHost:auditionNote'],
+  'only the Recorder panel calls it, and Web does not show that panel': ['pluginHost:deckPlay', 'pluginHost:deckStop'],
   'the saved project, and no test opens it again': [
     'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
-    'pluginHost:asOneUndoStep', 'pluginHost:clearMidi', 'pluginHost:deleteSceneData', 'pluginHost:duplicateTrack',
-    'pluginHost:loadSynthPlugin', 'pluginHost:postProcessMidi', 'pluginHost:setProjectData',
-    'pluginHost:setRawPluginState',
-    'pluginHost:setSceneData', 'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
-    'pluginHost:setTrackName', 'pluginHost:setTrackRole', 'pluginHost:settings.set', 'projectBinding.duplicateScene',
+    'pluginHost:asOneUndoStep', 'pluginHost:loadSynthPlugin', 'pluginHost:postProcessMidi',
+    'pluginHost:setRawPluginState', 'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
     'projectBinding.saveSceneExtractionAudit', 'store.clear', 'store.delete',
   ],
   'a page, a message or a link, and no test looks': [
@@ -177,16 +194,13 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'pluginHost:reportProgress',
     'scene.acquireLevelStream', 'scene.releaseLevelStream',
   ],
-  'TO DO: gives a fixed answer that hides something: the sign-in link is not copied, Surge XT is "installed"': [
-    'auth.copyPendingAuthUrl', 'setup.rescanSurgeXt',
-  ],
   'gives a fixed answer: a browser has no log file, app menu, folder or sound settings to open': [
     'appPaths.reveal', 'editMenu.native', 'logging.disable', 'logging.enable', 'logging.openFolder',
     'setup.openSoundSettings',
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 70;
+const UNSEEN_COUNT = 57;
 
 /** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
 const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;

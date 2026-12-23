@@ -226,7 +226,7 @@ export function _setProjectSampleAnalyzerForTests(fn: ProjectSampleAnalyzer | nu
  * an older record's filename), `audioPath` the file analysed.
  */
 export async function projectSampleTempo(labelPath: string, audioPath: string): Promise<{ folderBpm: number | null; bpm: number | null }> {
-  const { parseFolderBpm, parseLabeledBpm } = await import('./loop-bpm-label');
+  const { parseFolderBpm, parseLabeledBpm } = await import('../../shared/audio/loop-bpm-label');
   const folderBpm = parseFolderBpm(labelPath);
   const labeled = parseLabeledBpm(labelPath);
   if (labeled != null) return { folderBpm, bpm: labeled };

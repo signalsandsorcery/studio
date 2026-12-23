@@ -55,6 +55,7 @@ import { expandChordsToBeats } from '../../music-engine/services/contract-prompt
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { sanitizeDisplayName } from '../../shared/utils/sanitize-text';
 import { newBrowserEntityId } from './browserIds';
+import { isPlainObject, PROJECT_UNREADABLE, storageErrorWords } from './browserStoredRecords';
 
 const STATE_PREFIX = browserStorageKey('sas_browser_project_state::');
 export const projectStateKey = (id: string): string => STATE_PREFIX + id;
@@ -87,10 +88,6 @@ function isSafeProjectId(projectId: string): boolean {
   return isSafeKey(projectId);
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function sanitizeScenes(rawScenes: unknown): Record<string, BrowserSceneRecord> {
   const clean: Record<string, BrowserSceneRecord> = Object.create(null);
   if (!isPlainObject(rawScenes)) return clean;
@@ -113,73 +110,72 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
   return null;
 }
 
-function errorMessage(err: unknown): string {
-  if (err && typeof err === 'object') {
-    const { name, message } = err as { name?: unknown; message?: unknown };
-    if (typeof message === 'string' && message.trim().length > 0) return message;
-    if (typeof name === 'string' && name.trim().length > 0) return name;
+/** The last text that read well: an edit reads a record and then checks it before writing, and parses it once. */
+let lastRead = '';
+
+/** A project's record: null when nothing is stored, `unreadable` when something is and this Studio cannot read it. */
+function readRecord(projectId: string, store: StorageLike): Record<string, unknown> | 'unreadable' | null {
+  try {
+    const raw = store.getItem(projectStateKey(projectId));
+    if (!raw) return null;
+    const record: unknown = JSON.parse(raw);
+    if (!isPlainObject(record) || (record.scenes !== undefined && !isPlainObject(record.scenes))) return 'unreadable';
+    lastRead = raw;
+    return record;
+  } catch {
+    return 'unreadable';
   }
-  return String(err);
 }
 
+/** Whether the stored record, if any, must not be written over. */
+function isUnreadable(projectId: string, store: StorageLike): boolean {
+  try {
+    if (lastRead && store.getItem(projectStateKey(projectId)) === lastRead) return false;
+  } catch {
+    return true;
+  }
+  return readRecord(projectId, store) === 'unreadable';
+}
+
+/** The stored text of a project whose scenes cannot be read ('' when even the text cannot), or null. */
+export function unreadableProjectText(projectId: string, storage?: StorageLike): string | null {
+  const store = resolveStorage(storage);
+  if (!store || !isSafeProjectId(projectId) || !isUnreadable(projectId, store)) return null;
+  try {
+    return store.getItem(projectStateKey(projectId)) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** The stored project. One with nothing stored, or nothing that can be read, has no scenes; only the first can be saved. */
 export function loadProjectState(
   projectId: string,
   storage?: StorageLike,
 ): BrowserProjectState {
   const store = resolveStorage(storage);
-  if (!store || !isSafeProjectId(projectId)) {
-    return {
-      projectId,
-      activeSceneId: null,
-      scenes: {},
-      updatedAt: new Date().toISOString(),
-    };
+  const record = store && isSafeProjectId(projectId) ? readRecord(projectId, store) : null;
+  if (!record || record === 'unreadable') {
+    return { projectId, activeSceneId: null, scenes: {}, updatedAt: new Date().toISOString() };
   }
-  try {
-    const raw = store.getItem(`${STATE_PREFIX}${projectId}`);
-    if (!raw) {
-      return {
-        projectId,
-        activeSceneId: null,
-        scenes: {},
-        updatedAt: new Date().toISOString(),
-      };
-    }
-    const rawParsed: unknown = JSON.parse(raw);
-    if (!isPlainObject(rawParsed)) {
-      return {
-        projectId,
-        activeSceneId: null,
-        scenes: {},
-        updatedAt: new Date().toISOString(),
-      };
-    }
-    const parsed = rawParsed as Partial<BrowserProjectState>;
-    const scenes = sanitizeScenes(parsed.scenes);
-    const activeSceneId =
-      typeof parsed.activeSceneId === 'string' && isSafeSceneId(parsed.activeSceneId)
-        ? parsed.activeSceneId
-        : null;
-    return {
-      projectId,
-      bpm: typeof parsed.bpm === 'number' && Number.isFinite(parsed.bpm) ? parsed.bpm : undefined,
-      beatsPerBar:
-        typeof parsed.beatsPerBar === 'number' && Number.isFinite(parsed.beatsPerBar)
-          ? parsed.beatsPerBar
-          : undefined,
-      activeSceneId,
-      scenes,
-      ...(parsed.arrangement?.projectId === projectId ? { arrangement: parsed.arrangement } : {}),
-      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
-    };
-  } catch {
-    return {
-      projectId,
-      activeSceneId: null,
-      scenes: {},
-      updatedAt: new Date().toISOString(),
-    };
-  }
+  const parsed = record as Partial<BrowserProjectState>;
+  const scenes = sanitizeScenes(parsed.scenes);
+  const activeSceneId =
+    typeof parsed.activeSceneId === 'string' && isSafeSceneId(parsed.activeSceneId)
+      ? parsed.activeSceneId
+      : null;
+  return {
+    projectId,
+    bpm: typeof parsed.bpm === 'number' && Number.isFinite(parsed.bpm) ? parsed.bpm : undefined,
+    beatsPerBar:
+      typeof parsed.beatsPerBar === 'number' && Number.isFinite(parsed.beatsPerBar)
+        ? parsed.beatsPerBar
+        : undefined,
+    activeSceneId,
+    scenes,
+    ...(parsed.arrangement?.projectId === projectId ? { arrangement: parsed.arrangement } : {}),
+    updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+  };
 }
 
 export function deleteProjectState(projectId: string, storage?: StorageLike): { success: boolean } {
@@ -205,6 +201,7 @@ export function saveProjectState(
   if (!store) {
     return { success: false, error: 'localStorage unavailable' };
   }
+  if (isUnreadable(state.projectId, store)) return { success: false, error: PROJECT_UNREADABLE };
   const next: BrowserProjectState = {
     ...state,
     updatedAt: new Date().toISOString(),
@@ -213,12 +210,16 @@ export function saveProjectState(
     store.setItem(`${STATE_PREFIX}${next.projectId}`, JSON.stringify(next));
     return { success: true, state: next };
   } catch (err) {
-    return { success: false, error: errorMessage(err) };
+    return { success: false, error: storageErrorWords(err) };
   }
 }
 
 /** What every scene call answers for a scene the project does not have, as on Desktop. Nothing is written. */
 export const SCENE_NOT_FOUND = 'scene_not_found';
+
+/** The answer for a scene that is not in the project as read: the project may hold it and not be readable. */
+const sceneMissing = (projectId: string, storage?: StorageLike): PersistResult =>
+  ({ success: false, error: unreadableProjectText(projectId, storage) === null ? SCENE_NOT_FOUND : PROJECT_UNREADABLE });
 
 /**
  * One edit of one scene that the project has. An edit never changes which scene is active: only
@@ -240,7 +241,7 @@ function updateScene(
   if (!resolveStorage(storage)) return { success: false, error: 'localStorage unavailable' };
   const state = loadProjectState(projectId, storage);
   if (!Object.hasOwn(state.scenes, sceneId)) {
-    return { success: false, error: SCENE_NOT_FOUND };
+    return sceneMissing(projectId, storage);
   }
   const updated = mutate(state.scenes[sceneId], state);
   state.scenes[sceneId] = { ...updated, id: sceneId, updatedAt: new Date().toISOString() };
@@ -363,7 +364,7 @@ export function deleteScene(
   if (!resolveStorage(storage)) return { success: false, error: 'localStorage unavailable' };
   const state = loadProjectState(projectId, storage);
   if (!Object.hasOwn(state.scenes, sceneId)) {
-    return { success: false, error: SCENE_NOT_FOUND };
+    return sceneMissing(projectId, storage);
   }
   if (Object.keys(state.scenes).length <= 1) {
     return { success: false, error: 'Cannot delete the last remaining scene' };
@@ -390,7 +391,7 @@ export function duplicateScene(
   }
   const state = loadProjectState(projectId, storage);
   const src = state.scenes[sceneId];
-  if (!src || src.id !== sceneId) return { success: false, error: SCENE_NOT_FOUND };
+  if (!src || src.id !== sceneId) return sceneMissing(projectId, storage);
   // A copy gets its own id from the one generator, never one made from its source's id. `newSceneId` is for
   // stores that restore a known id (tests, a project file): the page API passes none.
   const base = newSceneId && newSceneId.length > 0 ? newSceneId : newBrowserEntityId();

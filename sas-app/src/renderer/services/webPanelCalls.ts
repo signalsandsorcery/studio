@@ -15,10 +15,8 @@ const NOT_BUILT: Record<string, string> = {
   'Track effects':
     'loadTrackExternalFx removeTrackExternalFx moveTrackExternalFx setTrackExternalFxEnabled showTrackExternalFxEditor copyTrackFxFrom applyManagedFxPreset rescanAvailableFx',
   'Volume automation': 'setTrackVolumeAutomation',
-  'Sample preview': 'previewSample',
-  'Sample tracks':
-    'createSampleTrack deleteSampleTrack importSamples getSampleById fitSampleToScene timeStretchSample replaceTrackAudio',
-  'Importing a track or file': 'listImportableTracks importTrack importFile showOpenDialog',
+  'Sample tracks': 'timeStretchSample replaceTrackAudio',
+  'Importing a track or file': 'listImportableTracks importTrack importFile',
   'Audio clips':
     'writeAudioClip setTrimWindow commitTrimWindow setCuePoints setRawCuePoints setRawAudioFilePath setAudioOffsetSamples getAudioFileInfo getAudioFileBytes readTrackOnsets getCuePoints getRawCuePoints getRawAudioFilePath getAudioOffsetSamples getTrimWindow listSceneAudioTracks',
   'Exporting tracks': 'exportTrackAudio exportTracksAsMidiBundle showSaveDialog',
@@ -45,9 +43,6 @@ const NOT_BUILT: Record<string, string> = {
 
 /** Reads, and undoing calls, whose truthful answer on Web is "nothing". */
 export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () => unknown; because: string }>> = {
-  getSamples: { answer: () => [], because: 'Web has no sample library, so it holds no samples.' },
-  getPluginSampleTracks: { answer: () => [], because: 'Web cannot create a sample track, so a scene has none.' },
-  stopPreview: { answer: () => null, because: 'Web cannot preview a sample, so none is playing.' },
   getAvailableFx: { answer: () => [], because: 'No installed effect can run in a browser.' },
   getTrackExternalFx: { answer: () => [], because: 'No installed effect can run in a browser, so a track has none.' },
   getTrackInstrument: { answer: () => null, because: 'Nothing means the built-in instrument, the only one on Web.' },
@@ -57,7 +52,6 @@ export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () =
 const PANEL_SPEAKS = new Set([
   'exportTracksAsMidiBundle',
   'showInstrumentEditor',
-  'showOpenDialog',
   'copyTrackFxFrom',
   'prewarmPresetDescriptions',
   'readTextFile',

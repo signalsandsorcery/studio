@@ -26,7 +26,6 @@ const NOTHING_TO_DO: Readonly<Record<string, string>> = {
   'setup.checkAudioTool': 'First-run setup asks: the page plays sound itself, so there is nothing to install.',
   'setup.checkPresets': 'First-run setup asks: the page brings its presets, so there is nothing to install.',
   'setup.checkSurgeXt': 'First-run setup asks: Web uses its own synth, so setup must not wait for Surge XT.',
-  'setupExtensions.rescanSurgeXt': 'First-run setup asks: Web uses its own synth, so setup must not wait for Surge XT.',
   'samplePack.cancelDownload': 'Web refuses to start a pack download, so none is running.',
   removeAllListeners: 'Each Web listener is removed by the function its own subscription returned.',
   acknowledgeNewLayer: 'Replaced by the arrangement host, which refuses it by name.',

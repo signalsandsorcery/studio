@@ -7,7 +7,7 @@
  */
 
 import { describe, it, expect } from '@jest/globals';
-import { altGroupsFromTracks, altGroupCandidates, type AltTrackCandidate } from '../alt-tracks';
+import { altGroupsFromTracks, altGroupCandidates, altTurns, type AltTrackCandidate } from '../alt-tracks';
 
 function track(dbId: string, altGroupId?: string | null, altGroupOrder?: number | null): AltTrackCandidate {
   return { handle: { dbId, altGroupId: altGroupId ?? null, altGroupOrder: altGroupOrder ?? null } };
@@ -75,5 +75,20 @@ describe('altGroupCandidates', () => {
     const self = track('a', 'g1', 0);
     const candidates = altGroupCandidates([self, track('b', 'g1', 1), track('c')], self);
     expect(candidates.map((c) => c.handle.dbId)).toEqual(['b', 'c']);
+  });
+});
+
+describe('altTurns', () => {
+  it('takes the host at its word when it sends waiting', () => {
+    expect(altTurns([{ muted: false, waiting: true }, { muted: false, waiting: false }])).toEqual(['waiting', 'playing']);
+    // Two tracks that share a place play together.
+    expect(altTurns([{ muted: false, waiting: false }, { muted: false, waiting: false }, { muted: false, waiting: true }]))
+      .toEqual(['playing', 'playing', 'waiting']);
+    expect(altTurns([{ muted: true, waiting: true }, { muted: false, waiting: false }])).toEqual(['muted', 'playing']);
+  });
+
+  it('with a host that does not, the first unmuted member plays', () => {
+    expect(altTurns([{ muted: true }, { muted: false }, { muted: false }])).toEqual(['waiting', 'playing', 'waiting']);
+    expect(altTurns([{ muted: true }, { muted: true }])).toEqual(['waiting', 'waiting']);
   });
 });

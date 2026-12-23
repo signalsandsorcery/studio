@@ -65,3 +65,27 @@ test('loop-markers: brackets dragged on the bar track loop only those bars, and 
   expect(cleared.to, 'the whole scene plays again').toBeGreaterThan(8);
   expect(cleared.quiet, 'with its silent bars').toBeGreaterThan(3000);
 });
+
+test('loop-markers: markers set in one project are not in the next one @web', async ({ page }) => {
+  await openNewProject(page, 'Marked');
+  // Both projects in one page, as the New button makes them: a reload would forget the markers anyway.
+  const seen = await page.evaluate(async () => {
+    type Range = { startBar: number; endBar: number };
+    const { binding, projectBinding, scene } = (window as unknown as { electronAPI: {
+      binding: { newProject(options: { name: string }): Promise<{ success: boolean }> };
+      projectBinding: { getCurrentProject(): Promise<{ project: { active_scene_id: string } }> };
+      scene: { setLoopRange(id: string, range: Range): Promise<{ success: boolean }>; getLoopRanges(ids: string[]): Promise<unknown> };
+    } }).electronAPI;
+    const active = async () => (await projectBinding.getCurrentProject()).project.active_scene_id;
+    const read = async () => JSON.stringify(await scene.getLoopRanges([await active()]));
+    const first = await active();
+    const clear = await read();
+    await scene.setLoopRange(first, { startBar: 1, endBar: 2 });
+    const marked = await read();
+    if (!(await binding.newProject({ name: 'Not marked' })).success) throw new Error('No new project');
+    return { first, clear, marked, second: await active(), next: await read() };
+  });
+  expect(seen.marked).not.toBe(seen.clear);
+  expect(seen.second, 'both projects start with the same scene id').toBe(seen.first);
+  expect(seen.next).toBe(seen.clear);
+});

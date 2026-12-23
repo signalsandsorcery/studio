@@ -1,7 +1,7 @@
 import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { browserStorageKey } from './browserClerkLoader';
-import { activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
+import { activeProjectId as activeId, activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
 import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
 /**
  * In-memory + localStorage-backed plugin host state for Web Lab browser mode.
@@ -12,6 +12,8 @@ import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
 import { PluginError } from '../../shared/types/plugin-sdk.types';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { newBrowserEntityId } from './browserIds';
+import { unreadableProjectText } from './browserProjectPersistence';
+import { isPlainObject, PROJECT_UNREADABLE, storageErrorWords } from './browserStoredRecords';
 
 const STORAGE_KEY = browserStorageKey('sas-web-plugin-state-v1');
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
@@ -60,8 +62,9 @@ interface PersistedPluginState extends PluginSnapshot {
   settings?: Record<string, Record<string, unknown>>;
 }
 
-const activeId = (): string => localStorage.getItem(ACTIVE_PROJECT) || 'browser-default';
 export const pluginSnapshotKey = (id: string): string => STORAGE_KEY + '::' + id;
+/** Where the tracks that could not be read are kept once their project is left: its last save stays beside them. */
+export const leftUnreadKey = (id: string): string => STORAGE_KEY + '::unread::' + id;
 
 function readSnapshot(id: string): PluginSnapshot {
   const value = localStorage.getItem(pluginSnapshotKey(id));
@@ -92,22 +95,27 @@ function emitBrowserEvent(name: string, detail: Record<string, unknown>): void {
   }
 }
 
-function readStorage(): PersistedPluginState {
+/** The open project's tracks, or the text that cannot be read as such. */
+function readStorage(): PersistedPluginState & { unread?: string } {
+  if (typeof localStorage === 'undefined') return { tracks: [], kv: {}, settings: {} };
+  let raw: string | null = null;
+  let settings: PersistedPluginState['settings'] = {};
+  const unreadable = (text: string | null) => ({ tracks: [], kv: {}, settings, unread: text ?? '' });
   try {
-    if (typeof localStorage === 'undefined') return { tracks: [], kv: {}, settings: {} };
-    const raw = localStorage.getItem(STORAGE_KEY);
+    raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { tracks: [], kv: {}, settings: {} };
-    const parsed = JSON.parse(raw) as Partial<PersistedPluginState>;
-    if (parsed.projectId && parsed.projectId !== activeId()) {
-      return { ...readSnapshot(activeId()), settings: parsed.settings };
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return unreadable(raw);
+    const { projectId, tracks = [], kv = {} } = parsed;
+    if (isPlainObject(parsed.settings)) settings = parsed.settings as PersistedPluginState['settings'];
+    if (projectId && projectId !== activeId()) {
+      raw = localStorage.getItem(pluginSnapshotKey(activeId()));
+      return { ...readSnapshot(activeId()), settings };
     }
-    return {
-      tracks: Array.isArray(parsed.tracks) ? parsed.tracks : [],
-      kv: parsed.kv && typeof parsed.kv === 'object' ? parsed.kv : {},
-      settings: parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {},
-    };
+    if (!Array.isArray(tracks) || !isPlainObject(kv)) return unreadable(raw);
+    return { tracks, kv, settings };
   } catch {
-    return { tracks: [], kv: {}, settings: {} };
+    return unreadable(raw);
   }
 }
 
@@ -130,6 +138,8 @@ export class BrowserPluginStateStore {
   private statusByPlugin = new Map<string, string>();
   private metricLog: BrowserMetricEntry[] = [];
   private onTrackRemoved?: (trackId: string) => void;
+  /** The stored text that could not be read, and whose it is. Nothing is written over it. */
+  private unread: { projectId: string; text: string } | null = null;
 
   /** Register a cleanup hook invoked when a track is deleted (e.g. AudioEngine track teardown). */
   setOnTrackRemoved(cb?: (trackId: string) => void): void {
@@ -142,6 +152,7 @@ export class BrowserPluginStateStore {
 
   private reload(): void {
     const saved = readStorage();
+    this.unread = saved.unread === undefined ? null : { projectId: activeId(), text: saved.unread };
     this.tracks = saved.tracks;
     this.kv = new Map(Object.entries(saved.kv));
     this.settings = saved.settings ?? {};
@@ -151,12 +162,31 @@ export class BrowserPluginStateStore {
     return JSON.parse(JSON.stringify({ tracks: this.tracks, kv: Object.fromEntries(this.kv) }));
   }
 
+  /** The text of this project's tracks when it cannot be read, or null. */
+  unreadText(projectId: string): string | null {
+    return this.unread?.projectId === projectId ? this.unread.text : null;
+  }
+
+  private assertReadable(projectId: string): void {
+    if (this.unreadText(projectId) !== null || unreadableProjectText(projectId) !== null) throw new Error(PROJECT_UNREADABLE);
+  }
+
   replaceSnapshot(snapshot: PluginSnapshot): { success: boolean; error?: string } {
+    try {
+      this.assertReadable(activeId());
+    } catch (err) {
+      return { success: false, error: storageErrorWords(err) };
+    }
+    return this.show(snapshot);
+  }
+
+  private show(snapshot: PluginSnapshot): { success: boolean; error?: string } {
     try {
       writeStorage({ ...snapshot, settings: this.settings });
     } catch (err) {
-      return { success: false, error: String(err) };
+      return { success: false, error: storageErrorWords(err) };
     }
+    this.unread = null;
     this.tracks = snapshot.tracks;
     this.kv = new Map(Object.entries(snapshot.kv));
     this.progressByPlugin.clear();
@@ -168,11 +198,43 @@ export class BrowserPluginStateStore {
   // Archive it under its own project ID before changing the active pointer.
   checkpoint(projectId: string): void {
     if (activeId() !== projectId) throw new Error('Project changed during save');
+    this.assertReadable(projectId);
+    this.archive(projectId);
+  }
+
+  private archive(projectId: string): void {
     localStorage.setItem(pluginSnapshotKey(projectId), JSON.stringify(this.snapshot()));
   }
 
+  /** Before another project opens: this one's tracks are saved, or, when they could not be read, their text is kept. */
+  leave(projectId: string): void {
+    if (activeId() !== projectId) throw new Error('Project changed during save');
+    const text = this.unreadText(projectId);
+    if (text === null) this.archive(projectId);
+    else if (text && text !== localStorage.getItem(pluginSnapshotKey(projectId))) localStorage.setItem(leftUnreadKey(projectId), text);
+  }
+
   openSnapshot(projectId: string): { success: boolean; error?: string } {
-    return this.replaceSnapshot(readSnapshot(projectId));
+    let snapshot: PluginSnapshot;
+    try {
+      snapshot = readSnapshot(projectId);
+    } catch {
+      return this.openUnread(projectId);
+    }
+    return this.show(snapshot);
+  }
+
+  /** Opens a project without its tracks: the open document says that it is no project's, so they are read, and refused, where they are. */
+  private openUnread(projectId: string): { success: boolean; error?: string } {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ tracks: [], kv: {}, settings: this.settings, projectId: `not ${projectId}` }));
+    } catch (err) {
+      return { success: false, error: storageErrorWords(err) };
+    }
+    this.reload();
+    this.progressByPlugin.clear();
+    this.statusByPlugin.clear();
+    return { success: true };
   }
 
   // A synchronous compensation boundary for multi-key browser storage operations.
@@ -200,16 +262,17 @@ export class BrowserPluginStateStore {
       }
       this.reload();
       if (recoveryFailed) return { success: false, error: 'Project storage recovery failed' };
-      return { success: false, error: err instanceof TransitionRefused ? err.message : String(err) };
+      return { success: false, error: err instanceof TransitionRefused ? err.message : storageErrorWords(err) };
     }
   }
 
   private persist(): void {
     try {
+      this.assertReadable(activeId());
       writeStorage({ tracks: this.tracks, kv: Object.fromEntries(this.kv), settings: this.settings });
     } catch (err) {
       this.reload();
-      throw err;
+      throw new Error(storageErrorWords(err));
     }
   }
 

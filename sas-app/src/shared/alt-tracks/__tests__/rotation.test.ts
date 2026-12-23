@@ -54,6 +54,11 @@ describe('normalizeActive', () => {
     expect(dead.changed).toBe(true);
   });
 
+  it('hands over to a sibling of the unit when one of its members is muted', () => {
+    const groups = [group('g1', [['a', 0], ['kick', 1, true], ['tom', 1], ['c', 2]])];
+    expect(normalizeActive({ g1: 'kick' }, groups)).toEqual({ active: { g1: 'tom' }, changed: true });
+  });
+
   it('skips groups whose members are all DB-muted', () => {
     const groups = [group('g1', [['a', 0, true], ['b', 1, true]])];
     const { active } = normalizeActive({}, groups);
@@ -68,6 +73,13 @@ describe('advanceActive', () => {
     expect(advanceActive({ g1: 'a' }, groups)).toEqual({ g1: 'b' });
     expect(advanceActive({ g1: 'b' }, groups)).toEqual({ g1: 'c' });
     expect(advanceActive({ g1: 'c' }, groups)).toEqual({ g1: 'a' });
+  });
+
+  it('steps on from the place of an active member that was just muted', () => {
+    const muted = (id: string) => [group('g1', [['a', 0, id === 'a'], ['b', 1, id === 'b'], ['c', 2, id === 'c']])];
+    expect(advanceActive({ g1: 'a' }, muted('a'))).toEqual({ g1: 'b' });
+    expect(advanceActive({ g1: 'b' }, muted('b'))).toEqual({ g1: 'c' });
+    expect(advanceActive({ g1: 'c' }, muted('c'))).toEqual({ g1: 'a' });
   });
 
   it('skips DB-muted members in the rotation', () => {

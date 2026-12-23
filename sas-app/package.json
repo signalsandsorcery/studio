@@ -26,6 +26,7 @@
     "build:native": "node ./scripts/build-native.js",
     "build:native:stem-splitter": "node ./scripts/build-native.js --stem-splitter",
     "build:native:tool": "node ./scripts/build-native.js --tool",
+    "build:loop-web": "node ./scripts/build-loop-web.js",
     "build:native:core": "node ./scripts/build-native.js --core",
     "build:renderer": "npm run clean:renderer && vite build",
     "build:main": "npm run clean:main && tsc -p tsconfig.main.json",

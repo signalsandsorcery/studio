@@ -2994,6 +2994,8 @@ export interface ListImportableTracksOptions {
 export interface PluginTrackInfo extends PluginTrackHandle {
   /** Is track muted? */
   muted: boolean;
+  /** As `PluginTrackRuntimeState.waiting`. */
+  waiting?: boolean;
   /** Is track soloed? */
   soloed: boolean;
   /** Volume (linear 0-1) */
@@ -3030,6 +3032,11 @@ export interface PluginTrackRuntimeState {
   solo: boolean;
   volume: number;
   pan: number;
+  /**
+   * For a track in a group of alternatives: another alternative plays this loop, so the host keeps this one silent.
+   * `muted` stays the musician's own Mute. Left out by a host that does not tell, and for a track in no group.
+   */
+  waiting?: boolean;
 }
 
 /** Listener for real-time track state changes */

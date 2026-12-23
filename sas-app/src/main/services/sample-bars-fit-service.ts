@@ -57,25 +57,33 @@ import {
 import {
   parseWavHeader,
   probeWavDurationSec,
-  buildWavBuffer,
   chopWavToDuration,
   chopWavRange,
   measureContentLength,
-  decodeSamples,
-  encodeSamples,
   computeSilenceSnap,
+  tileWavToDuration,
   DURATION_EQUALITY_TOLERANCE_SEC,
 } from './wav-loop-trim';
-import { parseFolderBpm as parseFolderBpmLabel, parseLabeledBpm } from './loop-bpm-label';
+import { parseFolderBpm as parseFolderBpmLabel, parseLabeledBpm } from '../../shared/audio/loop-bpm-label';
 import {
   decideLoopTempo,
   planLoopLength,
   musicalLengthSec,
   type LoopLengthPlan,
   type TempoDecision,
-} from './loop-length-plan';
+} from '../../shared/audio/loop-length-plan';
+import {
+  MUSICAL_BARS,
+  MIN_STRETCH_RATE,
+  MAX_STRETCH_RATE,
+  planContentStretch,
+  planPaddedLoop,
+  type ContentStretchPlan,
+} from '../../shared/audio/loop-stretch-plan';
 import type { DbSample } from '../../shared/types/sample-library.types';
 import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
+
+export { planContentStretch, planPaddedLoop, type ContentStretchPlan };
 
 export interface FitToBarsResult {
   success: boolean;
@@ -202,26 +210,6 @@ async function ingestFitResult(
   return { success: true, sample: getSampleLibraryService().createSample(params) };
 }
 
-/** Plausible whole-bar loop lengths a near-miss content span may snap to. */
-const MUSICAL_BARS: readonly number[] = [1, 2, 4, 8, 16];
-
-/** Snap a near-miss implied-bar count to a musical length within this tolerance (1/16 bar). */
-const FIT_SNAP_TOLERANCE_BARS = 0.0625;
-
-/**
- * Max distance (bars) between the measured content and the nearest whole-bar
- * count for the content-length stretch to apply. A clearly-fractional length
- * (e.g. a deliberate 2.3-bar phrase) sits outside this and is left to the legacy
- * path, which preserves it rather than forcing it onto whole bars. Quarter-bar:
- * absorbs tempo-detection + tail error on whole-bar loops without corrupting a
- * genuinely odd one.
- */
-const CONTENT_FIT_CONFIDENCE_BARS = 0.25;
-
-/** Legacy desktop engine time-stretch rate guard (mirrors cmd_time_stretch.cpp). */
-const MIN_STRETCH_RATE = 0.5;
-const MAX_STRETCH_RATE = 2.0;
-
 /**
  * The distributed loop library is uniformly **4-bar loops** (each carries a
  * short decay tail; a handful of bad renders run longer). When we recognise a
@@ -232,109 +220,6 @@ const MAX_STRETCH_RATE = 2.0;
  * pack ships a different loop length.
  */
 const LIBRARY_LOOP_BARS = 4;
-
-export interface ContentStretchPlan {
-  /** Whole-bar count the measured content represents (post octave-fold). */
-  impliedBars: number;
-  /** Source tempo that lands the stretched content exactly on the target grid. */
-  effectiveSourceBpm: number;
-  /** `targetBpm / effectiveSourceBpm` — guaranteed within [0.5, 2.0]. */
-  rate: number;
-  /** True when octave-folding was applied to bring the rate in range. */
-  octaveFolded: boolean;
-}
-
-/**
- * From a measured content span + the stored (possibly wrong/rounded) source BPM,
- * derive how many whole bars the content is and an EFFECTIVE source tempo that
- * makes the stretched content fill exactly `impliedBars` bars at the target —
- * independent of the stored BPM being wrong.
- *
- * `effectiveSourceBpm = impliedBars * 240 / contentSpanSec`. Feeding that as the
- * stretch source makes the post-stretch content span exactly `impliedBars` bars
- * at `targetBpm` (verified empirically: mean grid error 0.20 → 0.01 bars).
- *
- * Octave-folds (doubles/halves the bar count) to keep the rate inside the
- * engine's [0.5, 2.0] guard — which, as a useful side effect, tends to recover
- * the true tempo for half/double-time detection errors. Returns `null` when no
- * in-range plan exists (caller falls back to the legacy BPM-ratio path).
- *
- * Pure — no I/O. Exported for unit tests.
- */
-export function planContentStretch(
-  contentSpanSec: number,
-  storedBpm: number,
-  targetBpm: number,
-): ContentStretchPlan | null {
-  if (!(contentSpanSec > 0) || !(storedBpm > 0) || !(targetBpm > 0)) return null;
-
-  const barSecStored = 240 / storedBpm;
-  const rawBars = contentSpanSec / barSecStored;
-  let impliedBars = Math.max(1, Math.round(rawBars));
-  // Musical-set gate: snap a near-miss to {1,2,4,8,16} (absorbs measurement +
-  // rounding noise near a power-of-two), but leave a genuinely odd-length loop
-  // (e.g. a real 3- or 6-bar phrase) on its rounded value.
-  for (const m of MUSICAL_BARS) {
-    if (Math.abs(rawBars - m) <= FIT_SNAP_TOLERANCE_BARS) {
-      impliedBars = m;
-      break;
-    }
-  }
-
-  // Confidence gate: only treat the content as whole-bar when it sits within a
-  // quarter-bar of an integer count at the stored tempo. A clearly-fractional
-  // length is a deliberate odd loop → fall back to legacy (preserve it).
-  if (Math.abs(rawBars - impliedBars) > CONTENT_FIT_CONFIDENCE_BARS) return null;
-
-  let octaveFolded = false;
-  let bars = impliedBars;
-  let eff = (bars * 240) / contentSpanSec;
-  let rate = targetBpm / eff;
-  let guard = 0;
-  while (rate > MAX_STRETCH_RATE && guard < 8) {
-    bars *= 2;
-    eff = (bars * 240) / contentSpanSec;
-    rate = targetBpm / eff;
-    octaveFolded = true;
-    guard++;
-  }
-  while (rate < MIN_STRETCH_RATE && bars % 2 === 0 && bars >= 2 && guard < 8) {
-    bars /= 2;
-    eff = (bars * 240) / contentSpanSec;
-    rate = targetBpm / eff;
-    octaveFolded = true;
-    guard++;
-  }
-  if (rate < MIN_STRETCH_RATE || rate > MAX_STRETCH_RATE) return null;
-
-  return { impliedBars: bars, effectiveSourceBpm: eff, rate, octaveFolded };
-}
-
-/**
- * Plan for an ARBITRARY-length loop: pad it with silence up to the next
- * musical length instead of tiling its raw (off-grid) period.
- *
- * A 3.25-bar import becomes a 4-bar loop with 0.75 bar of silence appended; a
- * 6-bar phrase becomes 8; anything up to 16 bars is supported. `contentSpanSec`
- * is the full AUDIBLE span (silence stripped at both ends, decay tails kept —
- * padding must never cut audio), measured at `sourceBpm`. A span already within
- * 1/16 bar above a musical length rounds DOWN to it (4.03 → 4, not 8). Returns
- * null when the loop is longer than 16 bars or the stretch rate is out of the
- * engine's range (caller falls back to legacy). Pure — exported for tests.
- */
-export function planPaddedLoop(
-  contentSpanSec: number,
-  sourceBpm: number,
-  targetBpm: number,
-): ContentStretchPlan | null {
-  if (!(contentSpanSec > 0) || !(sourceBpm > 0) || !(targetBpm > 0)) return null;
-  const rawBars = contentSpanSec / (240 / sourceBpm);
-  const padded = MUSICAL_BARS.find((m) => m >= rawBars - FIT_SNAP_TOLERANCE_BARS);
-  if (padded == null) return null;
-  const rate = targetBpm / sourceBpm;
-  if (rate < MIN_STRETCH_RATE || rate > MAX_STRETCH_RATE) return null;
-  return { impliedBars: padded, effectiveSourceBpm: sourceBpm, rate, octaveFolded: false };
-}
 
 /** Options for a bars-fit run. */
 export interface FitOptions {
@@ -884,7 +769,7 @@ async function emitFit(
     } else {
       // LOOP-STITCH: concatenate copies with a short crossfade until ≥ target,
       // then truncate to exact target.
-      await loopStitchWavToDuration(effectiveSourcePath, tmpOut, targetDurationSec);
+      await tileWavToDuration(effectiveSourcePath, tmpOut, targetDurationSec);
     }
 
     const ingested = await ingestFitResult(tmpOut, workingSample, targetBars, targetBpm, targetDurationSec);
@@ -896,49 +781,6 @@ async function emitFit(
   } finally {
     await cleanupTempDir(tmpDir);
   }
-}
-
-// -----------------------------------------------------------------------------
-// Loop-stitch — tile copies of a clip back-to-back to fill the target duration.
-// The loop period is EXACTLY the source length, so every repeat's downbeat lands
-// on the bar grid. A bar-aligned loop is seamless by construction (its end flows
-// into its start), so no crossfade is used: the previous implementation
-// overlapped a 25ms equal-power seam, which shortened the period by 25ms per
-// repeat and dragged the groove ~75ms off-grid by the 4th copy. The generic WAV
-// helpers it relies on (parse/decode/encode/build) live in `./wav-loop-trim`.
-// -----------------------------------------------------------------------------
-
-async function loopStitchWavToDuration(
-  inputPath: string,
-  outputPath: string,
-  durationSec: number,
-): Promise<void> {
-  const buf = await fsp.readFile(inputPath);
-  const fmt = parseWavHeader(buf);
-  const sourceBytes = buf.slice(fmt.dataStart, fmt.dataStart + fmt.dataSize);
-  const targetFrames = Math.round(durationSec * fmt.sampleRate);
-
-  const srcSamples = decodeSamples(sourceBytes, fmt);
-  const channels = fmt.channels;
-  const srcFrames = Math.floor(srcSamples.length / channels); // EXACT loop period
-  if (srcFrames <= 0) {
-    throw new Error('loop-stitch: source clip has no frames');
-  }
-
-  // Butt-join: out[t] = src[t mod srcFrames]. The period stays exactly srcFrames
-  // so the downbeat of every copy lands on the bar grid with no accumulating
-  // drift. The trailing partial copy is the natural truncation of the loop.
-  const out = new Float64Array(targetFrames * channels);
-  for (let t = 0; t < targetFrames; t++) {
-    const srcBase = (t % srcFrames) * channels;
-    const dstBase = t * channels;
-    for (let c = 0; c < channels; c++) {
-      out[dstBase + c] = srcSamples[srcBase + c];
-    }
-  }
-
-  const outBytes = encodeSamples(out, fmt);
-  await fsp.writeFile(outputPath, buildWavBuffer(fmt, outBytes));
 }
 
 async function cleanupTempDir(dir: string): Promise<void> {

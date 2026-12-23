@@ -1,0 +1,423 @@
+/**
+ * The loops panel's sample calls on the Web. A file the user picks becomes a WAV in the browser's own storage, named by
+ * the SHA-256 of its bytes, and a line in this account's sample list. A sample track of the project names its audio by
+ * that digest (`meta.audio`), so the sound stays on this computer and the project says when it is missing.
+ */
+import { fitLoop } from '../../shared/audio/loop-fit';
+import { parseFilenameBpm } from '../../shared/audio/loop-bpm-label';
+import { buildWav, encodeSamples, parseWavHeader, type WavFmt } from '../../shared/audio/loop-wav';
+import { AUDIO_FILE_EXTENSIONS } from '../../shared/utils/audio-extensions';
+import type {
+  PluginFileDialogOptions, PluginSampleFilter, PluginSampleImportResult, PluginSampleInfo, PluginSampleTrackInfo,
+} from '../../shared/types/plugin-sdk.types';
+import { createByteStore } from './browserByteStore';
+import { browserStorageKey } from './browserClerkLoader';
+import type { LoopEngine } from './browserLoopEngine';
+import type { BrowserPluginTrack } from './browserPluginState';
+import { sha256Hex } from './browserWavImport';
+
+/** What a track's `meta.audio` names: a WAV of this browser. */
+export interface TrackAudio { sha256: string; storage: 'opfs' | 'idb' }
+
+interface StoredSample {
+  id: string;
+  /** The digest of the file as picked: the same file twice is one sample. */
+  source: string;
+  filename: string;
+  audio: TrackAudio;
+  bpm: number | null;
+  seconds: number;
+  bytes: number;
+  importedAt: string;
+}
+/** What a track's `meta.sample` says: the library's sample and how it was fitted. */
+interface SampleMeta { sampleId?: string; filename?: string; fit?: { bars: number; bpm: number } }
+interface FittedSample { sourceId: string; filename: string; wav: Uint8Array; bars: number; bpm: number }
+
+const store = createByteStore('sas-samples-v1');
+const listKey = (): string => browserStorageKey('sas-samples-v1');
+const FILES = 'browser-file://';
+const AUDIO = 'browser-audio://';
+const FITTED = 'web-fit:';
+const LOOPS = '@signalsandsorcery/loops';
+export const MAX_SAMPLE_BYTES = 200 * 1024 * 1024;
+const MISSING = 'its audio is not in this browser (import the file again)';
+
+/** An error with the code the panels read, as the desktop's plug-in host sends it. */
+export class SampleError extends Error {
+  override readonly name = 'PluginError';
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
+function isTrackAudio(value: unknown): value is TrackAudio {
+  if (!value || typeof value !== 'object') return false;
+  const { sha256, storage } = value as Record<string, unknown>;
+  return typeof sha256 === 'string' && /^[a-f0-9]{64}$/.test(sha256) && (storage === 'opfs' || storage === 'idb');
+}
+
+async function whereKept(sha256: string): Promise<TrackAudio | undefined> {
+  for (const storage of ['opfs', 'idb'] as const) {
+    if (await store.has(sha256, storage).catch(() => false)) return { sha256, storage };
+  }
+  return undefined;
+}
+
+/** The audio a track plays, or undefined for a track of notes. */
+export function trackAudioOf(meta: Record<string, unknown> | undefined): TrackAudio | undefined {
+  return isTrackAudio(meta?.audio) ? meta.audio : undefined;
+}
+
+export async function readTrackAudio(audio: TrackAudio | null): Promise<ArrayBuffer> {
+  // A song file from another browser names that browser's storage; here the same file may be in the other one.
+  const kept = audio && await whereKept(audio.sha256);
+  if (!kept) throw Error(MISSING);
+  try {
+    return await (await store.read(kept.sha256, kept.storage)).arrayBuffer();
+  } catch {
+    throw Error(MISSING);
+  }
+}
+
+const audioPath = (audio: TrackAudio): string => `${AUDIO}${audio.storage}/${audio.sha256}`;
+
+/** Keeps a finished WAV in this browser, once per content, and gives the path the panels name it by. */
+export async function keepAudio(wav: Uint8Array): Promise<string> {
+  return audioPath(await keep(wav));
+}
+
+/** The bytes behind such a path. */
+export async function readAudioPath(path: string): Promise<ArrayBuffer> {
+  const [storage, sha256] = path.startsWith(AUDIO) ? path.slice(AUDIO.length).split('/') : [];
+  const audio = { storage, sha256 };
+  if (!isTrackAudio(audio)) throw new SampleError('FILE_NOT_FOUND', path ? `Audio file not found: ${path}` : 'filePath is required');
+  return readTrackAudio(audio);
+}
+
+function readList(): StoredSample[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(listKey()) ?? '[]');
+    return Array.isArray(list) ? list.filter((s): s is StoredSample => typeof s?.id === 'string' && isTrackAudio(s.audio)) : [];
+  } catch {
+    return [];
+  }
+}
+
+const isFull = (error: unknown): boolean => error instanceof DOMException && error.name === 'QuotaExceededError';
+const words = (error: unknown): string => isFull(error)
+  ? 'this browser has no room left for more audio; nothing was added'
+  : error instanceof Error ? error.message : String(error);
+
+async function keep(wav: Uint8Array): Promise<TrackAudio> {
+  const sha256 = await sha256Hex(wav);
+  const kept = await whereKept(sha256);
+  if (kept) return kept;
+  const bytes = wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer;
+  try {
+    return { sha256, storage: await store.write(sha256, bytes) };
+  } catch (error) {
+    throw isFull(error) ? new SampleError('STORAGE_FULL', words(error)) : error;
+  }
+}
+
+/** A WAV stays as it is; any other file the browser can decode becomes a 32-bit float WAV. */
+async function asWav(bytes: Uint8Array): Promise<Uint8Array> {
+  let fmt: WavFmt | undefined;
+  try { fmt = parseWavHeader(bytes); } catch { /* not a WAV */ }
+  if (fmt && fmt.channels > 0 && fmt.sampleRate > 0 &&
+      ((fmt.audioFormat === 1 && [8, 16, 24].includes(fmt.bitsPerSample)) || (fmt.audioFormat === 3 && fmt.bitsPerSample === 32)) &&
+      fmt.dataStart + fmt.dataSize <= bytes.length && fmt.dataSize > 0) return bytes;
+  const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  let audio: AudioBuffer;
+  try {
+    audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(copy);
+  } catch {
+    throw Error('this browser cannot read the file as audio');
+  }
+  const channels = Math.min(2, audio.numberOfChannels);
+  const samples = new Float64Array(audio.length * channels);
+  for (let c = 0; c < channels; c++) {
+    const data = audio.getChannelData(c);
+    for (let i = 0; i < data.length; i++) samples[i * channels + c] = data[i];
+  }
+  const out: WavFmt = {
+    audioFormat: 3, channels, sampleRate: audio.sampleRate, byteRate: audio.sampleRate * channels * 4,
+    blockAlign: channels * 4, bitsPerSample: 32, dataStart: 44, dataSize: samples.length * 4, fmtChunkSize: 16,
+  };
+  return buildWav(out, encodeSamples(samples, out));
+}
+
+const secondsOf = (wav: Uint8Array): number => {
+  const fmt = parseWavHeader(wav);
+  return fmt.dataSize / fmt.byteRate;
+};
+
+const infoOf = (s: StoredSample): PluginSampleInfo => ({
+  id: s.id, filename: s.filename, filePath: audioPath(s.audio), category: null, bpm: s.bpm,
+  keyTonic: null, keyMode: null, durationSeconds: s.seconds, fileSizeBytes: s.bytes, tags: null,
+  importedAt: s.importedAt, origin: 'import',
+});
+
+function pickFiles(options: PluginFileDialogOptions | undefined): Promise<File[] | null> {
+  const wanted = options?.filters?.flatMap(f => f.extensions).filter(e => e !== '*') ?? [];
+  return new Promise(resolve => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = wanted.length ? wanted.map(e => '.' + e.replace(/^\./, '')).join(',') : AUDIO_FILE_EXTENSIONS.join(',');
+    input.multiple = options?.multiSelections === true;
+    input.style.display = 'none';
+    const done = (files: File[] | null): void => {
+      input.remove();
+      resolve(files);
+    };
+    input.addEventListener('change', () => done(input.files?.length ? Array.from(input.files) : null), { once: true });
+    input.addEventListener('cancel', () => done(null), { once: true });
+    document.body.appendChild(input);
+    input.click();
+  });
+}
+
+export interface SampleHost {
+  engine: LoopEngine;
+  audio: {
+    ensureContext(): AudioContext | null;
+    resume(): Promise<unknown>;
+    getState(): { playing: boolean; positionBeats: number; bpm: number; beatsPerBar: number };
+    previewOutput(): AudioNode | null;
+  };
+  /** The active scene's length and tempo. */
+  scene(sceneId: string | null | undefined): { bars: number; bpm: number; timeSignature?: string };
+  tracks(sceneId: string | null | undefined, pluginId: string): BrowserPluginTrack[];
+  warn(title: string, message: string): void;
+}
+
+export class BrowserSamples {
+  /** The picked files, by the path the page was given for them. */
+  private files = new Map<string, File>();
+  private fitted = new Map<string, FittedSample>();
+  private preview?: AudioBufferSourceNode;
+  private previewRequest = 0;
+
+  constructor(private readonly host: SampleHost) {}
+
+  readonly methods = new Set([
+    'showOpenDialog', 'importSamples', 'getSamples', 'getSampleById', 'fitSampleToScene', 'previewSample', 'stopPreview',
+    'getPluginSampleTracks', 'getSampleTrackInfo',
+  ]);
+
+  async call(method: string, args: unknown[], pluginId: string, sceneId: string | null | undefined): Promise<unknown> {
+    const [first] = args;
+    const text = typeof first === 'string' ? first : '';
+    switch (method) {
+      case 'showOpenDialog': return this.open(first as PluginFileDialogOptions | undefined);
+      case 'importSamples': return this.import(Array.isArray(first) ? first.filter((p): p is string => typeof p === 'string') : []);
+      case 'getSamples': return this.list(first as PluginSampleFilter | undefined);
+      case 'getSampleById': { const sample = this.find(text); return sample ? infoOf(sample) : null; }
+      case 'fitSampleToScene': return this.fit(text, sceneId);
+      case 'previewSample': return this.play(text);
+      case 'stopPreview': return this.stop();
+      case 'getPluginSampleTracks': return this.host.tracks(sceneId, pluginId).filter(t => t.contentType === 'sample').map(t => this.trackInfo(t));
+      default: return this.sampleOfTrack(this.host.tracks(null, pluginId).find(t => t.id === text));
+    }
+  }
+
+  private find(id: string): StoredSample | undefined {
+    return readList().find(s => s.id === id);
+  }
+
+  private async open(options?: PluginFileDialogOptions): Promise<string[] | null> {
+    const files = await pickFiles(options);
+    return files && files.map(file => {
+      const path = `${FILES}${crypto.randomUUID()}/${file.name}`;
+      this.files.set(path, file);
+      return path;
+    });
+  }
+
+  private async import(paths: string[]): Promise<PluginSampleImportResult> {
+    const result: Required<PluginSampleImportResult> = { imported: 0, skipped: 0, errors: [], samples: [] };
+    for (const path of paths) {
+      const file = this.files.get(path);
+      const name = path.slice(path.lastIndexOf('/') + 1);
+      try {
+        if (!file) throw Error('the file is not open in this page; pick it again');
+        const { id, duplicate } = await this.importFile(file);
+        result.samples.push({ id, sourcePath: path, duplicate });
+        result.imported++;
+        this.files.delete(path);
+      } catch (error) {
+        result.errors.push(`${name}: ${words(error)}`);
+        result.skipped++;
+      }
+    }
+    return result;
+  }
+
+  private async importFile(file: File): Promise<{ id: string; duplicate: boolean }> {
+    if (file.size > MAX_SAMPLE_BYTES) throw Error(`the file is larger than ${MAX_SAMPLE_BYTES / 1024 / 1024} MB`);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const source = await sha256Hex(bytes);
+    const id = 'web-sample:' + source;
+    const known = this.find(id);
+    const importedAt = new Date().toISOString();
+    if (known && await whereKept(known.audio.sha256)) {
+      this.save({ ...known, importedAt });
+      await this.restoreTracks(known);
+      return { id, duplicate: true };
+    }
+    const wav = await asWav(bytes);
+    // As on the desktop: a tempo in the file's name wins, else the analysis, rounded.
+    let bpm = parseFilenameBpm(file.name);
+    if (bpm == null) {
+      const heard = await this.host.engine.bpm(wav).catch((error: unknown) => {
+        console.warn('[BrowserSamples] tempo analysis failed:', error);
+        return null;
+      });
+      bpm = heard == null ? null : Math.round(heard);
+    }
+    const sample = { id, source, filename: file.name, audio: await keep(wav), bpm, seconds: secondsOf(wav), bytes: file.size, importedAt };
+    this.save(sample);
+    await this.restoreTracks(sample);
+    return { id, duplicate: false };
+  }
+
+  /** Tracks that lost this file's fitted audio (a song file opened in another browser) get it back: the fit is exact. */
+  private async restoreTracks(sample: StoredSample): Promise<void> {
+    for (const track of this.host.tracks(null, LOOPS)) {
+      const meta = track.meta?.sample as SampleMeta | undefined;
+      const audio = trackAudioOf(track.meta);
+      if (meta?.sampleId !== sample.id || !meta.fit || !audio || await whereKept(audio.sha256)) continue;
+      try {
+        const wav = new Uint8Array(await readTrackAudio(sample.audio));
+        const { wav: fitted } = await fitLoop({ wav, filename: sample.filename, bpm: sample.bpm }, meta.fit, this.host.engine.stretch);
+        if (!fitted || await sha256Hex(fitted) !== audio.sha256) throw Error('the file fits differently now; add the loop again');
+        await keep(fitted);
+      } catch (error) {
+        this.host.warn(`${track.name} is still silent`, words(error));
+      }
+    }
+  }
+
+  /** The list is read again at the write, so an import in another tab is kept. */
+  private save(sample: StoredSample): void {
+    try {
+      localStorage.setItem(listKey(), JSON.stringify([...readList().filter(s => s.id !== sample.id), sample]));
+    } catch (error) {
+      throw isFull(error) ? new SampleError('STORAGE_FULL', words(error)) : error;
+    }
+  }
+
+  private list(filter?: PluginSampleFilter): PluginSampleInfo[] {
+    const query = filter?.searchQuery?.trim().toLowerCase();
+    // A file from the Web has no key and no category, so those filters match nothing, as on the desktop.
+    if (filter?.key || filter?.category) return [];
+    return readList()
+      .filter(s => (filter?.bpm == null || s.bpm === filter.bpm) && (!query || s.filename.toLowerCase().includes(query)))
+      .sort((a, b) => a.filename.localeCompare(b.filename)).map(infoOf);
+  }
+
+  private async fit(id: string, sceneId: string | null | undefined): Promise<PluginSampleInfo> {
+    const sample = this.find(id);
+    if (!sample) throw new SampleError('FILE_NOT_FOUND', `Sample not found: ${id || '(no sample id)'}`);
+    const { bars, bpm, timeSignature = '4/4' } = this.host.scene(sceneId);
+    if (timeSignature !== '4/4') throw new SampleError('TIME_SIGNATURE_UNSUPPORTED', `Loops need a 4/4 scene; this scene is in ${timeSignature}.`);
+    if (![2, 4, 8, 16].includes(bars)) throw new SampleError('ENGINE_ERROR', `Active scene has bars=${bars}; expected one of {2, 4, 8, 16}`);
+    const wav = new Uint8Array(await readTrackAudio(sample.audio));
+    const result = await fitLoop({ wav, filename: sample.filename, bpm: sample.bpm }, { bars, bpm }, this.host.engine.stretch)
+      .catch((error: unknown) => { throw new SampleError('ENGINE_ERROR', `fitSampleToScene failed: ${words(error)}`); });
+    if (result.warning) this.host.warn('Loop added unfitted', result.warning);
+    if (!result.wav) return infoOf(sample);
+    // Only the newest fits wait for their track; one that is never placed must not hold its audio.
+    for (const old of [...this.fitted.keys()].slice(0, -7)) this.fitted.delete(old);
+    const fitId = FITTED + crypto.randomUUID();
+    const dot = sample.filename.lastIndexOf('.');
+    const base = dot > 0 ? sample.filename.slice(0, dot) : sample.filename;
+    const filename = `${base}_fit_v6_${bars}b_${Math.round(bpm)}bpm${dot > 0 ? sample.filename.slice(dot) : ''}`;
+    this.fitted.set(fitId, { sourceId: sample.id, filename, wav: result.wav, bars, bpm });
+    const { importedAt: _at, origin: _origin, ...info } = infoOf(sample);
+    return { ...info, id: fitId, filename, bpm, durationSeconds: secondsOf(result.wav), fileSizeBytes: result.wav.length };
+  }
+
+  /** The options of the track that plays a sample, its audio stored first: a full browser adds no track. */
+  async trackOptions(id: string, name?: unknown): Promise<Record<string, unknown>> {
+    const fit = this.fitted.get(id);
+    const sample = fit ? undefined : this.find(id);
+    if (!fit && !sample) throw new SampleError('FILE_NOT_FOUND', `Sample not found: ${id || '(no sample id)'}`);
+    let audio = sample?.audio;
+    if (fit) audio = await keep(fit.wav);
+    else if (audio && !await whereKept(audio.sha256)) throw new SampleError('FILE_NOT_FOUND', `${sample?.filename}: ${MISSING}`);
+    const filename = fit?.filename ?? sample?.filename ?? '';
+    this.fitted.delete(id);
+    return {
+      name: typeof name === 'string' && name.trim() ? name.trim() : filename,
+      contentType: 'sample', volume: 0.75, pan: 0,
+      meta: {
+        sample: { sampleId: fit?.sourceId ?? id, filename, ...(fit ? { fit: { bars: fit.bars, bpm: fit.bpm } } : {}) },
+        audio,
+      },
+    };
+  }
+
+  private async play(path: string): Promise<void> {
+    const request = ++this.previewRequest;
+    this.silence();
+    const { host } = this;
+    const ctx = host.audio.ensureContext();
+    if (!ctx) throw new SampleError('ENGINE_ERROR', 'This browser has no audio output');
+    await host.audio.resume();
+    const buffer = await ctx.decodeAudioData(await readAudioPath(path));
+    const output = host.audio.previewOutput();
+    if (request !== this.previewRequest || !output) return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(output);
+    source.onended = () => { if (this.preview === source) this.silence(); };
+    this.preview = source;
+    source.start(ctx.currentTime + secondsToNextBar(host.audio.getState()));
+  }
+
+  private silence(): void {
+    const source = this.preview;
+    this.preview = undefined;
+    if (!source) return;
+    source.onended = null;
+    try { source.stop(); } catch { /* it never started */ }
+    source.disconnect();
+  }
+
+  stop(): void {
+    this.previewRequest++;
+    this.silence();
+  }
+
+  private trackInfo(track: BrowserPluginTrack): PluginSampleTrackInfo {
+    const meta = track.meta?.sample as SampleMeta | undefined;
+    const sample = this.find(meta?.sampleId ?? '');
+    const audio = trackAudioOf(track.meta);
+    return {
+      track: { id: track.id, name: track.name, dbId: track.dbId ?? track.id },
+      sample: {
+        ...(sample ? infoOf(sample) : {
+          category: null, keyTonic: null, keyMode: null, durationSeconds: null, fileSizeBytes: null, tags: null,
+        }),
+        id: meta?.sampleId ?? '', filename: sample?.filename ?? meta?.filename ?? track.name,
+        filePath: audio ? audioPath(audio) : '', bpm: sample?.bpm ?? meta?.fit?.bpm ?? null,
+      },
+      volume: track.volume, pan: track.pan,
+    };
+  }
+
+  private sampleOfTrack(track: BrowserPluginTrack | undefined): { sampleId: string; fileName: string; bpm?: number } | null {
+    if (track?.contentType !== 'sample') return null;
+    const { sample } = this.trackInfo(track);
+    return { sampleId: sample.id, fileName: sample.filename, ...(sample.bpm != null ? { bpm: sample.bpm } : {}) };
+  }
+}
+
+/** A preview joins the playing scene on its next bar; within 40 ms of a bar line it starts at once. */
+export function secondsToNextBar(state: { playing: boolean; positionBeats: number; bpm: number; beatsPerBar: number }): number {
+  if (!state.playing || !(state.bpm > 0) || !(state.beatsPerBar > 0)) return 0;
+  const beat = 60 / state.bpm;
+  const into = (((state.positionBeats % state.beatsPerBar) + state.beatsPerBar) % state.beatsPerBar) * beat;
+  const left = state.beatsPerBar * beat - into;
+  return into <= 0.04 || left <= 0.04 ? 0 : left;
+}

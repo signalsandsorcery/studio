@@ -4,6 +4,7 @@ node_modules/
 .pnp.js
 
 # Production
+public/loop-web/*.wasm
 dist/
 dist-electron/
 release/

@@ -4301,7 +4301,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               onToggle={(id: string) => toggleSection(id as AccordionSectionId)}
               activeSceneId={effectiveSceneId}
               isAuthenticated={effectiveIsAuthenticated}
-              isConnected={isAllSystemsConnected}
+              // A loop is an audio file: it needs no synth and no presets.
+              isConnected={panelId === '@signalsandsorcery/loops' ? blockedFor('audio.import') === null : isAllSystemsConnected}
               deckId={deckId === 'left' ? 'left' : undefined}
               testId={panel.testId}
               sceneContext={synthSceneContext}

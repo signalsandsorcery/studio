@@ -19,7 +19,7 @@
  * @since SDK 2.66.0
  */
 
-import type { PluginTrackHandle } from '../types/plugin-sdk.types';
+import type { PluginTrackHandle, PluginTrackRuntimeState } from '../types/plugin-sdk.types';
 import type { TrackGroupMeta } from './group-meta';
 
 /** Per-member alt metadata, mirroring the host's two track columns. */
@@ -85,4 +85,19 @@ export function altGroupCandidates<T extends AltTrackCandidate>(
     if (groupId === null) return true;
     return groupId === currentGroupId;
   });
+}
+
+/** What the ● beside each alternative says. */
+export type AltTurn = 'playing' | 'waiting' | 'muted';
+
+/**
+ * Whose turn it is, from the members' runtime state in display order. A host that sends `waiting` is taken at its word.
+ * An older one mutes the members that wait, so there the first unmuted member is the one that plays.
+ */
+export function altTurns(states: readonly Pick<PluginTrackRuntimeState, 'muted' | 'waiting'>[]): AltTurn[] {
+  if (states.some((s) => typeof s.waiting === 'boolean')) {
+    return states.map((s) => (s.muted ? 'muted' : s.waiting ? 'waiting' : 'playing'));
+  }
+  const active = states.findIndex((s) => !s.muted);
+  return states.map((_s, i) => (i === active ? 'playing' : 'waiting'));
 }

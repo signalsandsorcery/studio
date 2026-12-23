@@ -148,10 +148,10 @@ test('auth, engine, projectBinding, and setup fallback extensions exist and are 
   // setup
   assert.equal(fb.setupExtensions.platform, 'web');
   assert.equal(typeof fb.setupExtensions.mcpDiscoveryFileHint, 'string');
-  assert.deepEqual(await fb.setupExtensions.rescanSurgeXt(), {
-    installed: true,
-    loadable: true,
-  });
+  // No installed plug-in runs in a browser, so a rescan finds nothing and says why.
+  const rescan = await fb.setupExtensions.rescanSurgeXt();
+  assert.deepEqual([rescan.success, rescan.installed, rescan.loadable], [false, false, false]);
+  assert.match(rescan.error, /not available in Web Studio/);
   assert.equal((await fb.setupExtensions.openSoundSettings()).opened, false);
 });
 

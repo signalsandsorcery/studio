@@ -1,14 +1,9 @@
 /**
  * Loop import planning: a CONFIDENT tempo, then the loop's MUSICAL length.
  *
- * Steve 2026-09-26 (D-006): "an important job of the import algorithm will be
- * to get the bpm ... and figure how many bars the loop/sample is ... if we are
- * confident of the BPM and its the 80% of 2 bars it would make sense to append
- * 20% silence to complete the two bars. conversly if its 110% of two bars and
- * we are sure of the bpm, then we need to trim" · "support *any bar length".
- * D-007: "Trim if over by ≤ ⅛" · sub-bar loops: "Repeat it to fill". The fitted
- * loop is always ¼ / ½ / 1 / 2 / 4 / 8 / 16 bars; ¼- and ½-bar loops tile the
- * scene with no silence.
+ * A loop of any length becomes a musical one when its tempo is certain: a short loop gets silence appended, one a little
+ * too long (at most ⅛) is trimmed. The fitted loop is always ¼ / ½ / 1 / 2 / 4 / 8 / 16 bars; ¼- and ½-bar loops repeat
+ * to fill the scene with no silence.
  *
  * Bars are counted from the FILE's frame 0 (never from trimmed content), so a
  * loop that starts on a rest keeps its downbeat on the grid.

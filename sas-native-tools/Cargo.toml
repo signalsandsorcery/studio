@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["audio-tool"]
+members = ["audio-tool", "loop-web"]
 
 [workspace.package]
 edition = "2021"

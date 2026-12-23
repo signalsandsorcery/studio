@@ -373,7 +373,7 @@ export class BrowserSamplers {
         slot.voice?.node.port.postMessage({type:'reset'});
       }
     }
-    this.failed = outcome.fatal ? [] : outcome.failed;
+    this.failed = outcome.fatal ? [] : [...outcome.failed, ...this.frozen.missing];
     if (outcome.fatal) throw outcome.fatal;
     for (const key of stems.keys()) {
       const live = this.slots.get(key);

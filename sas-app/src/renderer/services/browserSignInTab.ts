@@ -31,6 +31,23 @@ export function signInTabUrl(gatewayBase: string, returnTo: string): string {
   return `${gatewayBase}/sign-in?redirect_url=${encodeURIComponent(returnTo)}`;
 }
 
+/** Puts the sign-in address on the clipboard, for a browser in which the dialog or the tab never came. */
+export async function copySignInLink(
+  gatewayBase: string,
+  host: { location: { href: string }; navigator: { clipboard?: { writeText(text: string): Promise<void> } } } = window,
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    // A page that is not served over HTTPS has no clipboard, and a browser may refuse the write.
+    if (!host.navigator.clipboard) return { success: false, error: 'This browser does not let the page copy.' };
+    // The whole address: it is pasted into another tab or browser.
+    const link = new URL(signInTabUrl(gatewayBase, host.location.href), host.location.href).href;
+    await host.navigator.clipboard.writeText(link);
+    return { success: true };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export function openSignInTab(
   gatewayBase: string,
   host: SignInTabHost = window as unknown as SignInTabHost,

@@ -39,6 +39,36 @@ describe('the turns of a group', () => {
     expect(open(rotor.plan(tracks, none, at(1)))).toEqual(['b', 'c']);
   });
 
+  it('muting one layer of the alternative that plays leaves its other layers playing', () => {
+    const fills = (muted: boolean) => new Map([['a', alt(0)], ['kick', alt(1, { ownMuted: muted })], ['tom', alt(1)], ['c', alt(2)]]);
+    const rotor = new BrowserAltRotor();
+    rotor.plan(fills(false), none, at(0));
+    expect(open(rotor.plan(fills(false), none, at(1)))).toEqual(['kick', 'tom']);
+    // The gate leaves the muted layer to its own Mute.
+    expect(open(rotor.plan(fills(true), none, at(1)))).toEqual(['kick', 'tom']);
+    expect(open(rotor.plan(fills(true), none, at(2)))).toEqual(['kick', 'c']);
+  });
+
+  it('muting the whole alternative that plays leaves this loop silent; the one after it plays the next', () => {
+    const tracks = (muted: string) => new Map(['a', 'b', 'c'].map((id, i): [string, AltTrackState] => [id, alt(i, { ownMuted: id === muted })]));
+    // What is heard: the gate is open and the track is not muted.
+    const heard = (rotor: BrowserAltRotor, muted: string, clock: LoopClock | null) => open(rotor.plan(tracks(muted), none, clock)).filter(id => id !== muted);
+    for (const [first, muted, next] of [[0, 'a', 'b'], [1, 'b', 'c'], [2, 'c', 'a']] as const) {
+      const rotor = new BrowserAltRotor();
+      for (let loop = 0; loop <= first; loop += 1) rotor.plan(tracks(''), none, at(loop));
+      expect(heard(rotor, muted, at(first))).toEqual([]);
+      // The coming turn is already planned on the audio clock.
+      expect(rotor.plan(tracks(muted), none, at(first, 3)).turns.get(next)).toEqual({ open: false, later: [{ at: (first + 1) * 2, open: true }] });
+      expect(heard(rotor, muted, at(first + 1))).toEqual([next]);
+    }
+    // Stopped, nothing is cut short: Play begins with one that can be heard.
+    const stopped = new BrowserAltRotor();
+    stopped.plan(tracks(''), none, at(0));
+    stopped.plan(tracks(''), none, null);
+    expect(heard(stopped, 'a', null)).toEqual(['b']);
+    expect(heard(stopped, 'a', at(0))).toEqual(['b']);
+  });
+
   it('a pin holds the alternative; the turns go on after it', () => {
     const rotor = new BrowserAltRotor();
     rotor.plan(three(), none, at(0));

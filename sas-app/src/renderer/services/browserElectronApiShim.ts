@@ -18,16 +18,22 @@ import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireCont
 import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
-import { openSignInTab } from './browserSignInTab';
+import { copySignInLink, openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
+import { browserLoopEngine } from './browserLoopEngine';
+import { BrowserSamples, SampleError } from './browserSamples';
+import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
 import {
   beginFreezeOperation, endFreezeOperation, freezePlayRefusal, getFreezeOperationSnapshot, setFreezeOperationPush,
 } from '../../shared/freeze/freeze-operation-state';
 import type { FreezeOperationSnapshot } from '../../shared/types/freeze-operation.types';
+import {
+  beginProjectDocumentSave, configureProjectSaveProgressBroadcaster, type ProjectSaveProgressEvent,
+} from '../../main/services/project-save-progress';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
@@ -65,13 +71,14 @@ import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
-import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
+import { getBrowserPluginStateStore, leftUnreadKey, pluginSnapshotKey, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
+import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
 import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
-import { BrowserFreeze } from './browserFreeze';
+import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
@@ -254,8 +261,10 @@ function createBrowserStore() {
     set: async (key: string, value: unknown) => {
       try {
         localStorage.setItem(`${STORE_PREFIX}${key}`, JSON.stringify(value));
-      } catch {
-        // Ignore quota errors in browser preview
+      } catch (error) {
+        const words = storageErrorWords(error);
+        tellRefusedWrite(words);
+        throw new Error(words);
       }
     },
     delete: async (key: string) => {
@@ -446,7 +455,7 @@ function writeLocalProjects(projects: BrowserProjectRecord[]): { ok: boolean; er
     localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(projects));
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: toErrorMessage(err) };
+    return { ok: false, error: storageErrorWords(err) };
   }
 }
 
@@ -627,7 +636,7 @@ function writeActiveProjectId(id: string | null): { ok: boolean; error?: string 
     else localStorage.setItem(BROWSER_ACTIVE_PROJECT_KEY, id);
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: toErrorMessage(err) };
+    return { ok: false, error: storageErrorWords(err) };
   }
 }
 
@@ -887,6 +896,13 @@ function createBrowserElectronAPI() {
   const currentId = session.id;
   const refuse = (error: unknown) => ({ success: false as const, error: toErrorMessage(error) });
   const commit = <T>(apply: () => T) => session.write(apply).catch(refuse);
+  const saveListeners = new Set<(event: ProjectSaveProgressEvent) => void>();
+  configureProjectSaveProgressBroadcaster(event => { for (const listener of saveListeners) listener(event); });
+  /** A save the musician asked for. It can wait for another tab's write, and the page shows that. */
+  const commitSave = <T>(projectId: string, apply: () => T) => {
+    const filePath = readLocalProjects().find(p => p.id === projectId)?.fileName ?? 'browser storage';
+    return commit(apply).finally(beginProjectDocumentSave({ projectId, filePath }));
+  };
   // #683 3f: a call that changes the document tells the renderer on the channels Desktop's handlers use, so the
   // page shows the edit at once whoever made it. See ./browserChangeEvents.
   const changes = new BrowserChangeEvents();
@@ -923,13 +939,15 @@ function createBrowserElectronAPI() {
       return result;
     });
   };
+  /** An alternative says whether another one plays now. Its Mute stays the musician's own. */
+  const waitingOf = (track: BrowserPluginTrack): { waiting?: boolean } =>
+    (track.altGroupId ? { waiting: audioEngine.isWaitingForTurn(track.id) } : {});
   /** One track's Mute and Solo as its panel row shows them (the plug-in host's `trackStateChange`). */
   const tellTrackState = (trackId: string): void => {
     const track = getBrowserPluginStateStore().listAllTracks().find(t => t.id === trackId);
     if (!track) return;
     changes.trackState(track.pluginId, trackId, {
-      // An alternative that waits for its turn is silent, and its row shows it as Desktop's does.
-      id: trackId, muted: track.muted === true || audioEngine.isWaitingForTurn(trackId), solo: track.soloed === true, volume: track.volume, pan: track.pan,
+      id: trackId, muted: track.muted === true, ...waitingOf(track), solo: track.soloed === true, volume: track.volume, pan: track.pan,
     });
   };
   const plugins = getBrowserPluginStateStore();
@@ -942,19 +960,41 @@ function createBrowserElectronAPI() {
   const arrangement = createBrowserArrangement(session, audioEngine);
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
+  const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
+  const samples = new BrowserSamples({
+    engine: browserLoopEngine,
+    audio: audioEngine,
+    scene: (sceneId) => {
+      const state = loadBrowserProjectState(currentId());
+      const scene = state.scenes[sceneId ?? state.activeSceneId ?? ''];
+      return { bars: scene?.bars ?? 4, bpm: audioEngine.getState().bpm, timeSignature: scene?.timeSignature };
+    },
+    tracks: (sceneId, pluginId) => plugins.listAllTracks().filter(t => t.pluginId === pluginId && (sceneId == null || t.sceneId === sceneId)),
+    warn: (title, message) => window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+      detail: { pluginId: 'studio', type: 'warning', title, message },
+    })),
+  });
+  /** A refusal with a code reaches the panel as the desktop's host sends it; anything else is thrown. */
+  const asPluginError = (error: unknown): unknown => {
+    const envelope = encodePluginErrorForIpc(error);
+    if (!envelope) throw error;
+    return envelope;
+  };
   const freeze = new BrowserFreeze(session, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
     void arrangement.stop(true);
     audioEngine.stop();
-  });
+  }, event => { for (const listener of renderListeners) listener(event); });
   const freezeOperationListeners = new Set<(snapshot: FreezeOperationSnapshot) => void>();
   setFreezeOperationPush(snapshot => { for (const listener of freezeOperationListeners) listener(snapshot); });
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
   /** The scenes' loop markers. Playback only: never saved, copied or undone, as on Desktop. */
+  // Every project's first scene has the same id, so the project is part of the key.
   const loopRanges = new Map<string, SceneLoopRange>();
+  const loopRangeKey = (sceneId: string): string => JSON.stringify([currentId(), sceneId]);
   /** The markers of a scene as it is now: a scene made shorter pulls them in, or loses them. */
   const loopRangeOf = (sceneId: string): SceneLoopRange | null => {
-    const range = loopRanges.get(sceneId);
+    const range = loopRanges.get(loopRangeKey(sceneId));
     const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
     if (!range || !scene) return null;
     const bars = scene.bars ?? 4;
@@ -974,8 +1014,8 @@ function createBrowserElectronAPI() {
     const sceneBars = scene.bars ?? 4;
     const asked = range === null ? { kind: 'full' as const } : normalizeLoopRange(range.startBar, range.endBar, sceneBars);
     if (asked.kind === 'invalid') return { success: false, error: asked.error };
-    if (asked.kind === 'range') loopRanges.set(sceneId, asked.range);
-    else loopRanges.delete(sceneId);
+    if (asked.kind === 'range') loopRanges.set(loopRangeKey(sceneId), asked.range);
+    else loopRanges.delete(loopRangeKey(sceneId));
     if (state.activeSceneId === sceneId) audioEngine.syncTracks(plugins.listAllTracks());
     return { success: true, range: asked.kind === 'range' ? asked.range : null, sceneBars };
   };
@@ -1402,9 +1442,9 @@ function createBrowserElectronAPI() {
     const oldId = currentId();
     const { id } = rec;
     const switched = plugins.transition(
-      [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(oldId)],
+      [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(oldId), leftUnreadKey(oldId)],
       () => {
-        if (oldId !== id) plugins.checkpoint(oldId);
+        if (oldId !== id) plugins.leave(oldId);
         const list = writeLocalProjects([rec, ...checkedProjects().filter(p => p.id !== id)]);
         if (!list.ok) return { success: false, error: list.error };
         const pointer = writeActiveProjectId(id);
@@ -1519,7 +1559,7 @@ function createBrowserElectronAPI() {
         }
         return { success: true };
       },
-      copyPendingAuthUrl: async () => ({ success: false }),
+      copyPendingAuthUrl: async () => copySignInLink(getGatewayBase()),
       ...fallbacks.authExtensions,
     },
     invoke: unsupportedOnWeb('Desktop IPC'),
@@ -1717,7 +1757,11 @@ function createBrowserElectronAPI() {
           updatedAt: new Date().toISOString(),
         }, request));
       },
-      saveProject: async () => commit(() => {
+      onSaveProgress: (listener: (event: ProjectSaveProgressEvent) => void): Unsub => {
+        saveListeners.add(listener);
+        return () => { saveListeners.delete(listener); };
+      },
+      saveProject: async () => commitSave(currentId(), () => {
         const activeId = currentId();
         const projects = checkedProjects();
         const active = projects.find((p) => p.id === activeId);
@@ -1751,7 +1795,7 @@ function createBrowserElectronAPI() {
         }
         const projectName = entered.trim() || defaultName;
         const request = ++bindingRequest;
-        return commit(() => {
+        return commitSave(targetId, () => {
           if (request !== bindingRequest || targetId !== currentId()) return superseded;
           const existing = checkedProjects();
           const id = availableId('web');
@@ -1790,7 +1834,18 @@ function createBrowserElectronAPI() {
               });
             },
           );
-          if (saved.success) changedDocument(id);
+          if (saved.success) {
+            changedDocument(id);
+            const local = plugins.listAllTracks().filter(t => t.contentType === 'sample').map(t => t.name);
+            if (local.length) {
+              window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+                detail: {
+                  pluginId: 'studio', type: 'warning', title: 'The audio of your loops stays on this computer',
+                  message: `On another computer, import the files again to hear: ${local.join(', ')}.`,
+                },
+              }));
+            }
+          }
           return saved;
         });
       },
@@ -1803,11 +1858,12 @@ function createBrowserElectronAPI() {
         const nextId = remaining[0]?.id ?? 'browser-default';
         ++bindingRequest;
         const removed = plugins.transition(
-          [BROWSER_PROJECTS_KEY, projectStateKey(projectId), pluginSnapshotKey(projectId)],
+          [BROWSER_PROJECTS_KEY, projectStateKey(projectId), pluginSnapshotKey(projectId), leftUnreadKey(projectId)],
           () => {
             const saved = writeLocalProjects(remaining);
             if (!saved.ok) return { success: false, error: saved.error };
             localStorage.removeItem(pluginSnapshotKey(projectId));
+            localStorage.removeItem(leftUnreadKey(projectId));
             if (!deleteBrowserProjectState(projectId).success) return { success: false, error: 'Could not remove project' };
             if (!active) return { success: true };
             const pointer = writeActiveProjectId(remaining[0]?.id ?? null);
@@ -2184,12 +2240,32 @@ function createBrowserElectronAPI() {
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
+          if (method === 'getTrackInfo' && typeof args?.[0] === 'string') {
+            const info = plugins.getTrackInfo(pluginId, args[0], activeSceneId);
+            return info && { ...info, ...waitingOf(info) };
+          }
           if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
           if (altGroups.handles(method)) {
             const answer = await altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
             if (method === 'setAltGroupPinned') audioEngine.refreshTurns();
             return answer;
+          }
+          if (samples.methods.has(method)) {
+            return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);
+          }
+          // A sample track is a track of the project like any other once its audio is kept.
+          if (method === 'createSampleTrack') {
+            const projectId = currentId();
+            try {
+              args = [await samples.trackOptions(String(args?.[0] ?? ''), (args?.[1] as { name?: unknown } | undefined)?.name)];
+            } catch (error) {
+              return asPluginError(error);
+            }
+            if (projectId !== currentId()) return asPluginError(new SampleError('NO_ACTIVE_SCENE', 'The project changed; the loop was not added.'));
+            method = 'createTrack';
+          } else if (method === 'deleteSampleTrack') {
+            method = 'deleteTrack';
           }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
@@ -2199,7 +2275,8 @@ function createBrowserElectronAPI() {
           const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
           const mixing = beforeTrackMix(plugins, method, args?.[0]);
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
-          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
+          const edit = method;
+          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
           noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
@@ -2622,6 +2699,12 @@ function createBrowserElectronAPI() {
           if (res.success && res.state) recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
           return res;
         }),
+    },
+    transition: {
+      onRenderLockEvent: (listener: (event: FreezeRenderEvent) => void): Unsub => {
+        renderListeners.add(listener);
+        return () => { renderListeners.delete(listener); };
+      },
     },
     masterMonitor: {
       applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),

@@ -8,9 +8,6 @@ import { loadBrowserShim } from './loadBrowserShim';
  * is built, and a new name in the preload fails here until somebody builds it or writes down why not.
  */
 const GAPS: Readonly<Record<string, readonly string[]>> = {
-  'not built yet, and the page offers it': [
-    'transition.onRenderLockEvent', 'binding.onSaveProgress',
-  ],
   'not built yet, and nothing on the page calls it': [
     'scene.getRenderConfig', 'scene.getBars', 'scene.getTimeSignature', 'projectBinding.createTransitionScene',
     'projectBinding.saveTargetScene', 'projectBinding.updateSceneGenerationStatus', 'binding.importProject',

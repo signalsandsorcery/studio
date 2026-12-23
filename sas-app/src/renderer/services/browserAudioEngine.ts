@@ -22,6 +22,7 @@ import {
 import { BrowserSamplers, type FailedVoice } from './browserGrimoireSampler';
 import { BrowserAltRotor } from './browserAltRotor';
 import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
+import { trackAudioOf, type TrackAudio } from './browserSamples';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
@@ -76,6 +77,8 @@ export interface TrackControlState {
   loopBeats?: number;
   /** The scene's loop markers, while they are set. */
   window?: LoopWindow;
+  /** A sample track plays this file of the browser's storage in place of notes; null when it names none. */
+  audio?: TrackAudio | null;
 }
 
 type ActiveAudioSource = {
@@ -106,6 +109,7 @@ export interface PluginTrackSnapshot {
   solo?: boolean;
   altGroupId?: string | null;
   altGroupOrder?: number | null;
+  contentType?: string;
   meta?: Record<string, unknown>;
   midiNotes?: BrowserMidiNoteInput[];
 }
@@ -182,6 +186,11 @@ export function playFailure(state: 'unsupported' | 'engine-unavailable' | 'trans
 }
 
 export class BrowserAudioEngine {
+  /** Where a sample preview plays: into the master, past the scene's own fader. */
+  public previewOutput(): AudioNode | null {
+    return this.voiceBus;
+  }
+
   public arrangementOutput(): AudioNode | null {
     return this.voiceBus;
   }
@@ -495,11 +504,16 @@ export class BrowserAudioEngine {
     let at = 0;
     let beat = 0;
     let beatsPerSecond = 0;
+    // A new tempo starts a moment ahead. Until then the loop is counted at the tempo that still plays.
+    const old = ctx && rendered && this.anchor && now * ctx.sampleRate < this.anchor.frame ? this.previousAnchor : undefined;
+    const oldAt = old && ctx ? old.frame / ctx.sampleRate : 0;
+    const oldPerSecond = old ? safeEngineBpm(old.bpm) / 60 : 0;
     if (ctx && this.playing && !this.scenePending && (!rendered || this.anchor)) {
       at = rendered && this.anchor ? this.anchor.frame / ctx.sampleRate : this.nextStepTime;
       beat = rendered && this.anchor ? this.anchor.beat : this.positionBeats;
       beatsPerSecond = safeEngineBpm(rendered && this.anchor ? this.anchor.bpm : this.bpm) / 60;
-      loop = Math.max(0, Math.floor((beat + (now - at) * beatsPerSecond) / loopBeats + 1e-6));
+      const heard = old ? old.beat + (now - oldAt) * oldPerSecond : beat + (now - at) * beatsPerSecond;
+      loop = Math.max(0, Math.floor(heard / loopBeats + 1e-6));
     }
     const { planned } = this;
     if (!stale && loop === planned.loop && loopBeats === planned.loopBeats
@@ -508,8 +522,12 @@ export class BrowserAudioEngine {
     planned.loop = loop;
     planned.loopBeats = loopBeats;
     planned.until = now + TURNS_AHEAD_SECONDS;
+    const nextBeat = (loop + 1) * loopBeats;
+    const nextAt = old && nextBeat < beat
+      ? oldAt + (nextBeat - old.beat) / oldPerSecond
+      : at + (nextBeat - beat) / beatsPerSecond;
     const { turns, changed } = this.rotor.plan(this.tracks, id => this.altHost?.isPinned(id) === true, loop < 0 ? null : {
-      loop, nextAt: at + ((loop + 1) * loopBeats - beat) / beatsPerSecond,
+      loop, nextAt,
       loopSeconds: loopBeats / beatsPerSecond, until: planned.until,
     });
     for (const [id, turn] of turns) this.mixer.setTurns(id, turn);
@@ -633,6 +651,7 @@ export class BrowserAudioEngine {
         ...(t.altGroupId && typeof t.altGroupOrder === 'number' ? { altGroupId: t.altGroupId, altOrder: t.altGroupOrder } : {}),
         ...(midiNotes.length > 0 ? { midiNotes, loopBeats } : {}),
         ...(this.loopWindow ? { window: this.loopWindow } : {}),
+        ...(t.contentType === 'sample' && t.meta?.sample ? { audio: trackAudioOf(t.meta) ?? null } : {}),
       });
     }
     this.applyBuses();
@@ -714,6 +733,7 @@ export class BrowserAudioEngine {
     if (!usesGrimoire()) {
       const stems = await this.samplers.frozen.prepare(ctx, this.tracks, this.bpm, this.currentScene?.());
       if (revision !== this.syncRevision) return;
+      this.reportFailedVoices(this.samplers.frozen.missing);
       if (!this.playing || this.scenePending) this.nextStepTime = ctx.currentTime + 0.02;
       this.samplers.frozen.launch(ctx, stems, this.tracks,
         id => this.trackOutput(id, this.voiceBus ?? this.masterGain),
@@ -1449,8 +1469,9 @@ export class BrowserAudioEngine {
     osc.stop(when + 0.22);
   }
 
+  /** What is at the output now, playing or stopped: a preview sounds while the deck stands still. */
   public getLevels(): StereoLevels {
-    if (!this.analyserL || !this.analyserR || !this.playing || this.muted) {
+    if (!this.analyserL || !this.analyserR || this.muted) {
       return {
         left: 0,
         right: 0,
@@ -1497,7 +1518,7 @@ export class BrowserAudioEngine {
       peakRight: this.lastPeakR,
       leftDb,
       rightDb,
-      active: true,
+      active: this.playing || leftDb > -96 || rightDb > -96,
     };
   }
 }

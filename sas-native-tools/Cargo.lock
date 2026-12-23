@@ -101,6 +101,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sas-loop-web"
+version = "0.1.0"
+dependencies = [
+ "sas-native-audio-tool",
+]
+
+[[package]]
 name = "sas-native-audio-tool"
 version = "0.1.0"
 dependencies = [

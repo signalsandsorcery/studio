@@ -102,7 +102,7 @@ export async function expectPlayback(page: Page) {
   expect(level, 'A synth note should reach the master with the metronome off').toBeGreaterThan(0.0001);
 }
 
-export function trackFreezeState(page: Page, track: Track, method: 'getTrackFreezeState' | 'freezeTrack' = 'getTrackFreezeState') {
+export function trackFreezeState(page: Page, track: Track, method: 'getTrackFreezeState' | 'freezeTrack' | 'unfreezeTrack' = 'getTrackFreezeState') {
   return page.evaluate(({ pluginId, sceneId, id, method }) =>
     (window as Studio).electronAPI.pluginHost.invoke<FreezeState | null>(
       pluginId, method, [id], sceneId,
