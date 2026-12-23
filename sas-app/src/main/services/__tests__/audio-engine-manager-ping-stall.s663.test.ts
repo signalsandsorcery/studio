@@ -183,6 +183,11 @@ describe('S-663 cache rule: maxAgeMs readers reuse a miss only briefly, never ri
     expect(canReuseCachedPing({ at: late, result: dead }, late, 0, boot)).toBe(false);
   });
 
+  it('an answer from before the clock was set back is not reused: a dead engine is not shown alive for that hour', () => {
+    expect(canReuseCachedPing({ at: late, result: alive }, late - 3_600_000, HEALTH_PING_REUSE_MS, boot)).toBe(false);
+    expect(canReuseCachedPing({ at: late, result: dead }, late - 1, HEALTH_PING_REUSE_MS, boot)).toBe(false);
+  });
+
   describe('on the manager', () => {
     beforeEach(() => {
       jest.useFakeTimers();

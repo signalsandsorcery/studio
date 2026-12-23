@@ -133,6 +133,8 @@ describe('Play from a page that has not heard of a tool\'s choice yet', () => {
     const now = Date.now();
     const clock = jest.spyOn(Date, 'now');
     expect(await playedAfter(async () => { clock.mockReturnValue(now + 60_000); }, { contentId: IDS.verse, fromPage: true })).toBe(IDS.verse);
+    // the computer's clock set back an hour: the tool's choice does not rule the page for that hour
+    expect(await playedAfter(async () => { clock.mockReturnValue(now - 3_600_000); }, { contentId: IDS.verse, fromPage: true })).toBe(IDS.verse);
     clock.mockRestore();
   });
 });

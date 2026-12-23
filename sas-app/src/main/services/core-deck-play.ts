@@ -159,14 +159,14 @@ const stillOpening = (): CoreDeckReply => ({ success: false, code: PROJECT_OPENI
 /**
  * The scene a tool chose last. The page hears of it a moment later, and a Play pressed in between still names the scene
  * the page showed: it plays the tool's. A choice made on the page ends this, and so does the page's own limit for
- * following a tool (EXTERNAL_FOLLOW_GUARD_MS).
+ * following a tool (EXTERNAL_FOLLOW_GUARD_MS). (Either way: the computer's clock may be set back meanwhile.)
  */
 let chosenByTool: { owner: object; sceneId: string; at: number } | null = null;
 const PAGE_FOLLOWS_WITHIN_MS = 8_000;
 
 function pagesScene(contentId: string | undefined, deps: CoreDeckDeps): string | undefined {
   const chosen = chosenByTool;
-  if (!chosen || chosen.sceneId === contentId || Date.now() - chosen.at > PAGE_FOLLOWS_WITHIN_MS) return contentId;
+  if (!chosen || chosen.sceneId === contentId || Math.abs(Date.now() - chosen.at) > PAGE_FOLLOWS_WITHIN_MS) return contentId;
   const doc = deps.document();
   if (!doc || chosen.owner !== (deps.session ? deps.session() : doc) || !findCoreScene(doc.project, chosen.sceneId)) return contentId;
   return chosen.sceneId;
