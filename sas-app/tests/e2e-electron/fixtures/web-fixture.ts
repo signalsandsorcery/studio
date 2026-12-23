@@ -74,8 +74,19 @@ export const test = base.extend<WebFixtures>({
     const origin = getTargetOrigin(webLabUrl);
     const page = await webContext.newPage();
 
+    // WebKit refuses a read of stored bytes that starts while the page is closing, and reports it as an error. It is taken
+    // back only when the page's reload follows at once: the same error in a page that stays is a sound that did not load.
+    const refusedReads: Array<{ at: number; text: string }> = [];
     page.on('pageerror', (err) => {
-      diagnostics.pageErrors.push(err.message || String(err));
+      const text = err.message || String(err);
+      diagnostics.pageErrors.push(text);
+      if (/^(blob:h)?ttp:\/\/[^/ ]+\/[0-9a-f-]{36} due to access control checks\.$/.test(text)) refusedReads.push({ at: Date.now(), text });
+    });
+    page.on('framenavigated', (frame) => {
+      if (frame !== page.mainFrame()) return;
+      for (const { at, text } of refusedReads.splice(0)) {
+        if (Date.now() - at < 1000) diagnostics.pageErrors.splice(diagnostics.pageErrors.indexOf(text), 1);
+      }
     });
     page.on('console', (msg) => {
       // Firefox logs a font download that a reload cut off as an error; this status is its NS_BINDING_ABORTED. A font
