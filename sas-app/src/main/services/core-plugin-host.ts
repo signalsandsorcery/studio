@@ -24,6 +24,9 @@ export interface CorePluginHostEngine {
   pluginRestartHost(force: boolean): Promise<BridgeResult<{ ok: boolean; state: CorePluginHostState }>>;
 }
 
+/** One plugin that lost unsaved changes, with the track it is on (null: on no track that is there now). */
+export interface LostChanges { slotId: string; plugin: string; track: string | null; count: number }
+
 /** The host's state as the app shows it: the core's snapshot and its words (null words: nothing to show). */
 export interface PluginHostView {
   available: boolean;
@@ -32,6 +35,8 @@ export interface PluginHostView {
   pid: number | null;
   attempts: number;
   restartHelps: boolean;
+  /** The plugins whose last unsaved changes are gone since the project was opened: their saved setting is back. */
+  lostChanges: LostChanges[];
   severity: 'error' | 'warning' | 'info' | null;
   title: string | null;
   message: string | null;
@@ -39,6 +44,8 @@ export interface PluginHostView {
 
 let engineOverride: (() => Promise<CorePluginHostEngine>) | null = null;
 let last: PluginHostView | null = null;
+/** Per plugin slot, how many lost changes the musician has been told of in this project. */
+const told = new Map<string, number>();
 
 /** Tests: the fake core. */
 export function _setCorePluginHostEngineForTests(f: (() => Promise<CorePluginHostEngine>) | null): void {
@@ -47,7 +54,7 @@ export function _setCorePluginHostEngineForTests(f: (() => Promise<CorePluginHos
 
 /** Tests: forget the cached state. */
 export function _resetCorePluginHostForTests(): void {
-  last = null;
+  clearCorePluginHostView();
 }
 
 async function engine(): Promise<CorePluginHostEngine> {
@@ -70,7 +77,39 @@ export function parsePluginHostState(v: unknown): CorePluginHostState | null {
     pid: typeof o.pid === 'number' ? o.pid : null,
     attempts: typeof o.attempts === 'number' ? o.attempts : 0,
     restartHelps: o.restartHelps === true,
+    ...(Array.isArray(o.droppedEdits) ? { droppedEdits: o.droppedEdits.filter(isDropped) } : {}),
   };
+}
+
+const isDropped = (v: unknown): v is NonNullable<CorePluginHostState['droppedEdits']>[number] => {
+  const row = v as { slotId?: unknown; plugin?: unknown; count?: unknown } | null;
+  return typeof row?.slotId === 'string' && typeof row.plugin === 'string' && typeof row.count === 'number' && row.count > 0;
+};
+
+/** The track that holds a plugin slot, by name. */
+function trackNameOf(slotId: string): string | null {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { activeCoreDocument } = require('./core-document-runtime') as typeof import('./core-document-runtime');
+  const tracks = activeCoreDocument()?.doc.project.decks.flatMap((deck) => deck.scenes.flatMap((scene) => scene.tracks)) ?? [];
+  return tracks.find((track) => track.chain.some((slot) => slot.id === slotId))?.name ?? null;
+}
+
+const lostOf = (s: CorePluginHostState): LostChanges[] =>
+  (s.droppedEdits ?? []).map(({ slotId, plugin, count }) => ({ slotId, plugin, track: trackNameOf(slotId), count }));
+
+/** What the musician and an agent read about lost changes. */
+export function lostChangesText(lost: readonly LostChanges[]): string {
+  const names = lost.map(({ plugin, track }) => (track ? `${plugin} on "${track}"` : plugin));
+  const all = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `After a plugin crash, the last unsaved changes in ${all} could not be brought back. ` +
+    `${lost.length > 1 ? 'Their saved settings are' : 'Its saved setting is'} back.`;
+}
+
+/** The losses not told yet; they count as told from here on. */
+function newlyLost(lost: readonly LostChanges[]): LostChanges[] {
+  const fresh = lost.filter(({ slotId, count }) => count > (told.get(slotId) ?? 0));
+  for (const { slotId, count } of lost) told.set(slotId, count);
+  return fresh;
 }
 
 /** The words for a `down` (the user-facing line and what helps). */
@@ -110,7 +149,7 @@ function downWords(reason: string | null, restartHelps: boolean): { title: strin
 
 /** The app's view of a core snapshot. */
 export function viewOf(s: CorePluginHostState): PluginHostView {
-  const base = { available: true, state: s.state, reason: s.reason, pid: s.pid, attempts: s.attempts, restartHelps: s.restartHelps };
+  const base = { available: true, state: s.state, reason: s.reason, pid: s.pid, attempts: s.attempts, restartHelps: s.restartHelps, lostChanges: lostOf(s) };
   if (s.state === 'down') {
     return { ...base, severity: 'error', ...downWords(s.reason, s.restartHelps) };
   }
@@ -157,6 +196,10 @@ export async function relayCorePluginHostEvent(params: Record<string, unknown> |
     import('../../shared/types/domain-events'),
   ]);
   DomainEventBus.getInstance().emit(makeDomainEvent('plugin-host:changed', view, { provenance: 'system' }));
+  const lost = newlyLost(view.lostChanges);
+  if (lost.length === 0) return;
+  const { showToast } = await import('../toast-helper');
+  showToast({ type: 'warning', title: 'Plugin changes lost', message: lostChangesText(lost), duration: 15_000 });
 }
 
 const UNAVAILABLE: PluginHostView = {
@@ -166,6 +209,7 @@ const UNAVAILABLE: PluginHostView = {
   pid: null,
   attempts: 0,
   restartHelps: false,
+  lostChanges: [],
   severity: null,
   title: null,
   message: null,
@@ -230,6 +274,7 @@ export async function restartPluginHostForUser(): Promise<{ success: boolean; er
 /** Forget the cached state (a core project closed: its line must not outlive it). */
 export function clearCorePluginHostView(): void {
   last = null;
+  told.clear();
 }
 
 /** Seed the cached state from a `plugin.getHostState` snapshot read at a core project's open (ignored when absent). */

@@ -7,6 +7,11 @@
  * feature-detected (METHOD_NOT_FOUND: available false); each refusal of `plugin.restartHost` is told in its own words;
  * and the two tools answer in their envelopes.
  */
+const mockToasts: Array<{ title: string; message?: string }> = [];
+jest.mock('../../toast-helper', () => ({ showToast: (t: { title: string; message?: string }) => { mockToasts.push(t); } }));
+const mockProject = { decks: [{ scenes: [{ tracks: [{ name: 'Lead', chain: [{ id: 'one' }] }] }] }] };
+jest.mock('../core-document-runtime', () => ({ activeCoreDocument: () => ({ doc: { project: mockProject } }) }));
+
 import type { BridgeResult } from '../../../audio-engine/bridge-interface';
 import type { CorePluginHostState } from '../../../audio-engine/engine-mixins/plugin';
 import {
@@ -48,6 +53,7 @@ function fake(get: BridgeResult<CorePluginHostState>, restart?: BridgeResult<{ o
 afterEach(() => {
   _setCorePluginHostEngineForTests(null);
   _resetCorePluginHostForTests();
+  mockToasts.length = 0;
 });
 
 describe('core plugin host words (S-533)', () => {
@@ -237,5 +243,51 @@ describe('what a track says while its plugin is gone', () => {
     for (const state of ['none', 'starting', 'up']) { await tell(state); expect(trackSoundNotice(hosted)).toBeNull(); }
     clearCorePluginHostView();
     expect(trackSoundNotice(hosted)).toBeNull();
+  });
+});
+
+describe('unsaved changes that a crash cost', () => {
+  const up = (...droppedEdits: unknown[]) => ({ state: 'up', reason: null, pid: 7, attempts: 0, restartHelps: true, droppedEdits });
+  const surge = (count: number) => ({ slotId: 'one', plugin: 'Surge XT', count });
+  const delay = { slotId: 'two', plugin: 'Delay', count: 2 };
+
+  it('are told once for each loss: which plugin, what is gone and what is back', async () => {
+    await relayCorePluginHostEvent(up());
+    expect(mockToasts).toEqual([]);
+    await relayCorePluginHostEvent(up(surge(1)));
+    await relayCorePluginHostEvent(up(surge(1)));
+    expect(mockToasts).toHaveLength(1);
+    expect(mockToasts[0]!.message).toBe('After a plugin crash, the last unsaved changes in Surge XT on "Lead" could not be brought back. Its saved setting is back.');
+    await relayCorePluginHostEvent(up(surge(1), delay));
+    expect(mockToasts).toHaveLength(2);
+    expect(mockToasts[1]!.message).toContain('changes in Delay could not');
+    await relayCorePluginHostEvent(up(surge(4), { ...delay, count: 3 }));
+    expect(mockToasts).toHaveLength(3);
+    expect(mockToasts[2]!.message).toContain('in Surge XT on "Lead" and Delay could not be brought back. Their saved settings are back.');
+  });
+
+  it('are counted anew in the next project', async () => {
+    await relayCorePluginHostEvent(up(surge(1)));
+    clearCorePluginHostView();
+    await relayCorePluginHostEvent(up(surge(1)));
+    expect(mockToasts).toHaveLength(2);
+  });
+
+  it('are read by a tool without a window, which does not take the notice away', async () => {
+    _setCorePluginHostEngineForTests(async () => fake({ ok: true, data: up(surge(1)) as CorePluginHostState }).engine);
+    const read = await pluginHostStatus.handler({});
+    expect(read).toMatchObject({ success: true, changes: { state: 'up', lostChanges: [{ plugin: 'Surge XT', track: 'Lead', slotId: 'one', count: 1 }] } });
+    expect(read.message).toContain('Surge XT on "Lead"');
+    expect(mockToasts).toEqual([]);
+    await relayCorePluginHostEvent(up(surge(1)));
+    expect(mockToasts).toHaveLength(1);
+  });
+
+  it('an engine that does not count them, or counts them wrongly, changes nothing', async () => {
+    const { droppedEdits: _none, ...old } = up();
+    await relayCorePluginHostEvent(old);
+    await relayCorePluginHostEvent(up(null, { slotId: 'one' }, surge(0)));
+    expect(mockToasts).toEqual([]);
+    expect(currentPluginHostView()).toMatchObject({ state: 'up', lostChanges: [], message: null });
   });
 });
