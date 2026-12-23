@@ -4,12 +4,11 @@
  *
  *   - READS (`settings_get`) return any key except secret-bearing ones
  *     (provider/API-key config, analytics identity) — those are redacted.
- *   - WRITES (`settings_set`) are restricted to an explicit allowlist of
- *     user-preference namespaces. Device/input prefs are deliberately
- *     excluded — the audio_* / recording tools own those flows (they also
- *     apply the change to the engine; a bare store write would silently
- *     desync). Lifecycle flags (setupComplete, wizard, updateChecker,
- *     analytics) are not the agent's to touch.
+ *   - WRITES (`settings_set`) are the settings in `SETTABLE`, each applied the
+ *     way the Settings window applies it. A key that nothing reads is refused:
+ *     stored, it would be answered as done and change nothing. Device and
+ *     input settings belong to the audio_* / recording tools, which also apply
+ *     them to the engine.
  *
  * Covers the `settings:get` / `settings:set` / `store:get` / `store:set` /
  * `store:delete` IPC channels in the coverage ledger.
@@ -24,8 +23,6 @@ import { mkRemediation } from '../services/next-steps-engine';
 
 interface StoreLike {
   get(key: string): unknown;
-  set(key: string, value: unknown): void;
-  delete(key: string): void;
   store: Record<string, unknown>;
 }
 
@@ -40,8 +37,18 @@ async function getStore(): Promise<StoreLike> {
   return mod.store as unknown as StoreLike;
 }
 
-/** Write access: exact key or `<prefix>.…` (electron-store dot paths). */
-export const SETTINGS_WRITE_ALLOWLIST: readonly string[] = ['appSettings', 'settings'];
+/** The settings an agent may change, each with how the app reads and applies it. */
+const SETTABLE: Readonly<Record<string, { what: string; read(): Promise<boolean>; apply(on: boolean): Promise<void> }>> = {
+  loggingEnabled: {
+    what: 'the log file of the app',
+    read: async () => (await import('../logger')).isLoggingEnabled(),
+    apply: async (on) => {
+      const { enableLogging, disableLogging } = await import('../logger');
+      if (on) enableLogging();
+      else disableLogging();
+    },
+  },
+};
 
 /** Keys whose VALUES may embed credentials or stable identity — never
  *  surfaced to the agent. Prefix-matched like the write allowlist. */
@@ -124,21 +131,21 @@ export const settings_set: ToolDefinition = {
   cli: {
     command: 'settings set',
     examples: [
-      'sas run settings_set -p key=appSettings.theme -p value=dark',
+      'sas run settings_set -p key=loggingEnabled -p value=false',
     ],
   },
-  description: `Change one app setting (electron-store). Writes are restricted to user-preference namespaces (${SETTINGS_WRITE_ALLOWLIST.join(', ')}); device/input prefs go through the audio_* tools (which also apply the change to the engine), and lifecycle/analytics flags are not settable.
+  description: `Change one app setting, at once and for the next launch. The settings are: loggingEnabled (true or false: whether the app writes its log file; Settings → Enable Application Logs). Device and input settings go through the audio_* tools; any other key is refused.
 
-WHEN TO USE: The user asks to change an app preference.
-INPUTS: key (string, dot path, required), value (any JSON value, required; null deletes the key).
+WHEN TO USE: The user asks to turn the app's log file on or off.
+INPUTS: key ("loggingEnabled", required), value (true | false, required).
 OUTPUTS: success → { changes: { key, value, previousValue } }.`,
   inputSchema: {
     type: 'object',
     properties: {
-      key: { type: 'string', description: 'Setting key (dot path) within an allowed namespace' },
-      value: { description: 'New value (any JSON). null deletes the key.' },
+      key: { type: 'string', description: 'The setting: loggingEnabled' },
+      value: { type: 'boolean', description: 'true or false' },
     },
-    required: ['key'],
+    required: ['key', 'value'],
   },
   async handler(params): Promise<OperationResult> {
     const key = typeof params.key === 'string' ? params.key : '';
@@ -151,35 +158,32 @@ OUTPUTS: success → { changes: { key, value, previousValue } }.`,
         remediation: mkRemediation('validation_failed', { retryable: false }),
       };
     }
-    if (!matchesPrefix(key, SETTINGS_WRITE_ALLOWLIST)) {
+    const setting = Object.hasOwn(SETTABLE, key) ? SETTABLE[key] : undefined;
+    if (!setting) {
       return {
         success: false,
         action: 'settings_set',
-        message:
-          `Setting '${key}' is not agent-settable. Allowed namespaces: ` +
-          `${SETTINGS_WRITE_ALLOWLIST.join(', ')}. Device/input preferences go ` +
-          'through the audio_* tools instead.',
+        message: `There is no setting '${key}' to change here. There is: ${Object.entries(SETTABLE).map(([name, { what }]) => `${name} (${what})`).join(', ')}. Audio devices and inputs have the audio_* tools.`,
         error: 'setting_not_allowlisted',
         remediation: mkRemediation('unsupported_value', { retryable: false }),
       };
     }
-
-    const store = await getStore();
-    const previousValue = store.get(key);
-    if (params.value === null || params.value === undefined) {
-      store.delete(key);
-    } else {
-      store.set(key, params.value);
+    if (typeof params.value !== 'boolean') {
+      return {
+        success: false,
+        action: 'settings_set',
+        message: `${key} is true or false.`,
+        error: 'invalid_value',
+        remediation: mkRemediation('validation_failed', { retryable: false }),
+      };
     }
+    const previousValue = await setting.read();
+    await setting.apply(params.value);
     return {
       success: true,
       action: 'settings_set',
-      message: `Setting '${key}' updated`,
-      changes: {
-        key,
-        value: params.value ?? null,
-        previousValue: previousValue === undefined ? null : previousValue,
-      },
+      message: `Setting '${key}' is now ${params.value}`,
+      changes: { key, value: params.value, previousValue },
       events: [makeDomainEvent('settings:changed', { key })],
     };
   },

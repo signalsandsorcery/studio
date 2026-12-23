@@ -323,6 +323,8 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
   // ── ipc-handlers/system-misc.ts ────────────────────────────────────────
   'settings:get': { tools: ['settings_get'], kind: 'read' },
   'settings:set': { tools: ['settings_set'], kind: 'mutating' },
+  'logging:enable': { tools: ['settings_set'], kind: 'mutating' },
+  'logging:disable': { tools: ['settings_set'], kind: 'mutating' },
   'engine:getHealthMetrics': { tools: ['system_get_health'], kind: 'read' },
   // S-533: the project menu's Restart for the engine core's plugin host (never forced; the tool takes force).
   'coreProject:restartPluginHost': { tools: ['plugin_host_restart'], kind: 'mutating' },
@@ -682,8 +684,6 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'logging:get-path': { reason: 'engine-lifecycle' },
   'logging:get-directory': { reason: 'engine-lifecycle' },
   'logging:is-enabled': { reason: 'engine-lifecycle' },
-  'logging:enable': { reason: 'engine-lifecycle' },
-  'logging:disable': { reason: 'engine-lifecycle' },
   'logging:clear': { reason: 'engine-lifecycle' },
   // S-484: the engine core's diagnostic log (Settings → Diagnostics); the person's choice, not an agent's
   'diagnostics:get-state': { reason: 'engine-lifecycle', note: 'S-484 diagnostic log mode read' },

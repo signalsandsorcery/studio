@@ -83,7 +83,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
 
     const stored = await window.electronAPI.store.get('appSettings');
     if (stored) {
-      applySettings({ ...DEFAULT_SETTINGS, loggingEnabled, ...stored });
+      applySettings({ ...DEFAULT_SETTINGS, ...stored, loggingEnabled }); // whether the log runs, however it was switched
 
       // Sync feature flag with settings
       featureFlags.setFlags({
