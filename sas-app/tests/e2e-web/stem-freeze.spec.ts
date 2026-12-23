@@ -1,5 +1,6 @@
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { exerciseFreezeBatch, expectMissingSceneRefusal } from '../flows/freeze-batch';
+import { openPanel } from '../flows/studio-page';
 import { assertNoErrorBoundary } from './helpers/studio-harness';
 import {
   expectPlayback, freezeScene, freezeSnapshot, inspectStem, openFreezeProject, reopenProject, trackFreezeState,
@@ -479,5 +480,60 @@ test('A freeze says why playback stopped, and a render that fails is reported as
   await expect(trackFreezeState(page, first, 'freezeTrack')).rejects.toThrow('render broke');
   expect((await renders()).at(-1)).toMatchObject({ type: 'transition:render-finished', success: false, error: 'render broke' });
   await expect(page.getByTestId('deck-play-button')).toBeEnabled();
+  await errors.assertClean();
+});
+
+test('The badge on a row freezes the track to its WAV, and a second click plays the synth again @web', async ({ page }) => {
+  const { source, errors } = await openFreezeProject(page);
+  const [first, other] = source.tracks;
+  // The panels stay locked until the scene is described.
+  expect(await page.evaluate(id => (window as unknown as { electronAPI: { projectBinding: {
+    saveSceneContractPrompt(sceneId: string, prompt: string): Promise<{ success: boolean }>;
+  } } }).electronAPI.projectBinding.saveSceneContractPrompt(id, 'warm lofi'), source.sceneId)).toMatchObject({ success: true });
+  await reopenProject(page, source.projectId);
+  await openPanel(page, 'synths');
+  /** Plays, and counts what sounded: looped WAVs and synth voices. */
+  const played = async () => {
+    await page.evaluate(() => {
+      const lab = window as typeof window & { rowProbe?: { stems: number; voices: number } };
+      if (lab.rowProbe) { Object.assign(lab.rowProbe, { stems: 0, voices: 0 }); return; }
+      const probe = lab.rowProbe = { stems: 0, voices: 0 };
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args: Parameters<typeof start>): void {
+        if (this.buffer && this.loop) probe.stems++;
+        start.apply(this, args);
+      };
+      const oscillator = AudioContext.prototype.createOscillator;
+      AudioContext.prototype.createOscillator = function (): OscillatorNode {
+        probe.voices++;
+        return oscillator.call(this);
+      };
+      if (typeof AudioWorkletNode === 'undefined') return;
+      window.AudioWorkletNode = new Proxy(AudioWorkletNode, {
+        construct(target, args) {
+          if (args[1] === 'grimoire-sampler' && args[2]?.processorOptions?.synth) probe.voices++;
+          return Reflect.construct(target, args);
+        },
+      });
+    });
+    await expectPlayback(page);
+    const { stems, voices } = await page.evaluate(() =>
+      (window as typeof window & { rowProbe: { stems: number; voices: number } }).rowProbe);
+    return { stems, synth: voices > 0 };
+  };
+  // The other track stays silent, so each sound is the first one's.
+  await page.evaluate(track => (window as unknown as { electronAPI: { pluginHost: {
+    invoke(plugin: string, method: string, args: unknown[], scene: string): Promise<unknown>;
+  } } }).electronAPI.pluginHost.invoke(track.pluginId, 'deleteTrack', [track.id], track.sceneId), other);
+  const badge = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${first.id}"]`).getByTestId('sdk-track-freeze-badge');
+  expect(await played()).toEqual({ stems: 0, synth: true });
+  await badge.click();
+  await expect.poll(() => trackFreezeState(page, first).then(state => state?.frozen)).toBe(true);
+  expect(await played()).toEqual({ stems: 1, synth: false });
+  await badge.click();
+  await expect.poll(() => trackFreezeState(page, first).then(state => state?.frozen)).toBe(false);
+  expect(await played()).toEqual({ stems: 0, synth: true });
+  await reopenProject(page, source.projectId);
+  expect(await trackFreezeState(page, first)).toMatchObject({ frozen: false });
   await errors.assertClean();
 });

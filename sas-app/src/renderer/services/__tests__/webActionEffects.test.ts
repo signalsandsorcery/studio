@@ -115,6 +115,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['stem-freeze', 'Freeze all counts the scenes too, and Play stays off between them @web', [
     'projectBinding.beginFreezeOperation', 'projectBinding.endFreezeOperation',
   ]],
+  ['stem-freeze', 'The badge on a row freezes the track to its WAV, and a second click plays the synth again @web', [
+    'pluginHost:unfreezeTrack',
+  ]],
   ['track-combinations', 'new Web project plays every generated MIDI track alone and in all combinations @web', [
     'trackControl.setMute',
   ]],
@@ -163,9 +166,10 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
-    'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'pluginHost:auditionNote', 'pluginHost:deckPlay',
-    'pluginHost:deckStop', 'pluginHost:renderSampleEffect', 'pluginHost:unfreezeTrack',
+    'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'pluginHost:renderSampleEffect',
   ],
+  'plays nothing, on Desktop too: a note drawn in the editor is not heard': ['pluginHost:auditionNote'],
+  'only the Recorder panel calls it, and Web does not show that panel': ['pluginHost:deckPlay', 'pluginHost:deckStop'],
   'the saved project, and no test opens it again': [
     'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
     'pluginHost:asOneUndoStep', 'pluginHost:loadSynthPlugin', 'pluginHost:postProcessMidi',
@@ -196,7 +200,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 60;
+const UNSEEN_COUNT = 59;
 
 /** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
 const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;
