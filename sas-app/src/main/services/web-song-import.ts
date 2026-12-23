@@ -7,7 +7,9 @@
  *   1. submits `setup`, then each of `scenes` (one `scene.insert` holds a scene with its buses, tracks and notes);
  *   2. writes `prompts` (writeCoreSceneContract) and `panelData` (the panel data port, one write each);
  *   3. adds `arrangement` with the new project's id in `projectId` (`arrangement.insert`, never in a batch);
- *   4. loads an instrument for each of `instruments`, activates `activeSceneId`, and shows `left` to the musician.
+ *   4. makes each of `panelCalls` as the panel that owns it does (ducking, Motion, a track's volume curve), once the
+ *      notes and the tempo are there: ducking follows the kicks it finds;
+ *   5. loads an instrument for each of `instruments`, activates `activeSceneId`, and shows `left` to the musician.
  *
  * What the file holds and a desktop project has no place for is never dropped in silence: it is in `left`.
  */
@@ -15,6 +17,8 @@ import { randomUUID } from 'crypto';
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import type { CrossfadeMeta } from '../../shared/transition/crossfade-meta';
 import type { FadeMeta } from '../../shared/transition/fade-meta';
+import { toDuck, toMotion } from '../../shared/sasplay/panel-shape';
+import { toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { stripControlChars } from '../../shared/utils/sanitize-text';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { DB_MAX, DB_MIN, sliderToDb } from '../../shared/utils/volume-conversion';
@@ -59,7 +63,7 @@ export interface WebSongScene {
   timeSignature?: string;
   frozen?: boolean;
   levelDb?: number;
-  panelBuses?: Record<string, { volumeDb: number; muted: boolean; soloed: boolean; fx?: readonly unknown[]; duck?: { amount: number }; motion?: { amount: number } }>;
+  panelBuses?: Record<string, { volumeDb: number; muted: boolean; soloed: boolean; fx?: readonly unknown[]; duck?: unknown; motion?: unknown }>;
 }
 
 /** What the Web's reader of the file answers (parseSasplayZip), less the fields nothing here uses. */
@@ -83,6 +87,15 @@ export interface WebSongLeft {
   names: string[];
 }
 
+export interface WebSongPanelCall {
+  pluginId: string;
+  sceneId: string;
+  method: 'setPanelBusSidechain' | 'setPanelBusMotion' | 'setTrackVolumeAutomation';
+  args: unknown[];
+  /** What the musician reads when it did not come across. */
+  what: string;
+}
+
 export interface WebSongPlan {
   name: string;
   setup: CoreIntent[];
@@ -90,6 +103,7 @@ export interface WebSongPlan {
   activeSceneId: string;
   prompts: Array<{ sceneId: string; prompt: string }>;
   panelData: Array<{ pluginId: string; sceneId: string; key: string; value: unknown }>;
+  panelCalls: WebSongPanelCall[];
   /** `projectId` is empty: the caller writes the new project's. */
   arrangement: ArrangementDoc | null;
   /** Tracks with notes and no instrument yet. `webSound` is the Web's own name for the sound it played. */
@@ -117,7 +131,7 @@ const TEXT_BYTES = 64;
 const LEFT_MESSAGE: Record<WebSongLeftKind, string> = {
   sound: 'The Web\'s built-in sounds are not in the desktop app. These tracks play its default instrument: choose a sound for each.',
   effects: 'The Web\'s built-in effects are not in the desktop app. These tracks and panels play without theirs: add effects again there.',
-  shape: 'Ducking and Motion do not come across yet. Set them again on these panels.',
+  shape: 'Ducking, Motion or a volume curve could not be read here. Set it again.',
   audio: 'The file holds no audio. These loop and audio tracks were left out: add them again from your own files.',
   frozen: 'These scenes were frozen on the Web. They open unfrozen and play live.',
   channel: 'The desktop app keeps no MIDI channels. The notes of these tracks are all there, without their channel.',
@@ -264,6 +278,7 @@ export function planWebSongImport(song: WebSong, newId: () => string = randomUUI
   const scenes: CoreIntent[] = [];
   const prompts: WebSongPlan['prompts'] = [];
   const panelData: WebSongPlan['panelData'] = [];
+  const panelCalls: WebSongPanelCall[] = [];
   const instruments: WebSongPlan['instruments'] = [];
   const altGroups = new Map<string, Map<string, string>>();
   let busCount = 0;
@@ -285,7 +300,14 @@ export function planWebSongImport(song: WebSong, newId: () => string = randomUUI
       const levelDb = levelOf(bus.volumeDb);
       if (!mine.some((track) => track.pluginId === pluginId)) continue;
       if (bus.fx?.length) leave('effects', `${name}: ${pluginId.split('/').pop()}`);
-      if (bus.duck?.amount || bus.motion?.amount) leave('shape', `${name}: ${pluginId.split('/').pop()}`);
+      const about = `${name}: ${pluginId.split('/').pop()}`;
+      const duck = toDuck(bus.duck);
+      const motion = toMotion(bus.motion);
+      if ((bus.duck !== undefined && !duck) || (bus.motion !== undefined && !motion)) leave('shape', about);
+      if (duck && duck.amount > 0) {
+        panelCalls.push({ pluginId, sceneId, method: 'setPanelBusSidechain', args: [sceneId, duck.amount, duck.presetId, duck.source, duck.length], what: `Ducking (${about})` });
+      }
+      if (motion && motion.amount > 0) panelCalls.push({ pluginId, sceneId, method: 'setPanelBusMotion', args: [sceneId, motion], what: `Motion (${about})` });
       if (levelDb === 0 && !bus.muted && !bus.soloed) continue;
       const id = newId();
       busIds.set(pluginId, id);
@@ -316,6 +338,11 @@ export function planWebSongImport(song: WebSong, newId: () => string = randomUUI
         }
         else leave('alternatives', trackName);
       }
+
+      const curve = toVolumeLane(track.meta?.volumeLane);
+      if (curve.length > 0) {
+        panelCalls.push({ pluginId: track.pluginId, sceneId, method: 'setTrackVolumeAutomation', args: [id, curve], what: `The volume curve of ${trackName}` });
+      } else if (track.meta?.volumeLane !== undefined && !(Array.isArray(track.meta.volumeLane) && track.meta.volumeLane.length === 0)) leave('shape', trackName);
 
       const webSound = typeof track.meta?.presetId === 'string' && track.meta.presetId !== '' ? track.meta.presetId : null;
       instruments.push({ trackId: id, sceneId, pluginId: track.pluginId, webSound });
@@ -385,7 +412,7 @@ export function planWebSongImport(song: WebSong, newId: () => string = randomUUI
       ],
       scenes,
       activeSceneId: (song.activeSceneId && sceneIds.get(song.activeSceneId)) || (sceneIds.get(song.scenes[0].id) as string),
-      prompts, panelData, arrangement, instruments,
+      prompts, panelData, panelCalls, arrangement, instruments,
       left: [...left].map(([kind, names]) => ({ kind, message: LEFT_MESSAGE[kind], names: [...new Set(names)] })),
     },
   };
