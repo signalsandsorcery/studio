@@ -177,6 +177,21 @@ describe('producer_preferences (Phase 5c)', () => {
     expect(listed.result.stdout).toContain('1. [mix] Keep the bass low in the mix');
   });
 
+  it('two lessons, or two finished goals, in the same moment are both kept', async () => {
+    const host = makeHost();
+    const { executor } = await buildPanelTools({ host: host as unknown as PluginHost });
+    const add = (text: string) => executor(PRODUCER_PREFERENCES_TOOL_NAME, { op: 'add', category: 'mix', text });
+    await Promise.all([add('Quiet bass'), add('Wide pads')]);
+    const kept = (await executor(PRODUCER_PREFERENCES_TOOL_NAME, { op: 'list' })).stdout;
+    expect(kept).toContain('Quiet bass');
+    expect(kept).toContain('Wide pads');
+    await executor('chat_task_ledger', { op: 'set_goals', goals: ['a bass', 'a break'] });
+    const done = (index: number) => executor('chat_task_ledger', { op: 'update', index, status: 'done' });
+    const last = (await Promise.all([done(1), done(2)]))[1].stdout;
+    expect(last).toContain('1. [done] a bass');
+    expect(last).toContain('2. [done] a break');
+  });
+
   it('update and remove address entries by 1-based index', async () => {
     const host = makeHost();
     await exec({ op: 'add', category: 'fx', text: 'Light reverb only', source: 'inferred' }, host);

@@ -12,7 +12,7 @@
  * Drones), exactly like every other generator.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type {
   PluginUIProps,
   PluginHost,
@@ -31,6 +31,7 @@ import {
   parseLLMNoteResponse,
   promptEnterToGenerate,
   useRegenerateGuard,
+  useSceneRecord,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   PAD_DURATION_MODES,
@@ -65,6 +66,12 @@ import { createPadTransitionGroupAdapter } from './src/pad-transition';
 
 const ESTIMATED_GENERATION_MS = 25000; // one joint call + a possible guided retry
 
+/** The stored settings as the group's controls show them. */
+function headerConfig(stored: unknown): PadConfig | null {
+  const cfg = asPadConfig(stored);
+  return cfg && { ...cfg, voiceCount: Math.max(PAD_MIN_VOICES, Math.min(PAD_MAX_VOICES, cfg.voiceCount)) };
+}
+
 // ============================================================================
 // Group row — header (prompt + five controls + Generate + M/S/✕), patch rows
 // ============================================================================
@@ -82,37 +89,11 @@ function PadVoiceGroupRow({
   const host = ctx.services.host;
   const configKey = ctx.services.trackDataKey(anchor.dbId, PAD_CONFIG_KEY);
 
-  const [config, setConfig] = useState<PadConfig>(DEFAULT_PAD_CONFIG);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const isGenerating = group.members.some((m) => m.track.isGenerating);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!scene) return undefined;
-    void host
-      .getSceneData(scene, configKey)
-      .then((raw) => {
-        const cfg = asPadConfig(raw);
-        if (cfg && !cancelled) {
-          setConfig({
-            ...cfg,
-            voiceCount: Math.max(PAD_MIN_VOICES, Math.min(PAD_MAX_VOICES, cfg.voiceCount)),
-          });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-    // Read again when a run ends: it stores what the words asked for ("3 patches", "half notes"), and a control
-    // that still shows the old value would write that back with the next change.
-  }, [host, scene, configKey, group.members.length, isGenerating]);
-
-  const updateConfig = (patch: Partial<PadConfig>): void => {
-    const next = { ...config, ...patch };
-    setConfig(next);
-    if (scene) void host.setSceneData(scene, configKey, next).catch(() => {});
-  };
+  // Read again when a run ends: it stores what the words asked for ("3 patches", "half notes").
+  const [config, updateConfig] = useSceneRecord(host, scene, configKey, headerConfig, DEFAULT_PAD_CONFIG, `${group.members.length} ${isGenerating}`);
 
   // Per-patch delete (TrackRow's own ConfirmDialog gates the click): the
   // scene-data surgery runs FIRST — config shrink, contiguous renumber, and
@@ -139,16 +120,6 @@ function PadVoiceGroupRow({
         );
         return;
       }
-      // The header dropdown reads LOCAL config state, and its scene-data key
-      // only moves on an anchor handoff — mirror the shrink here so a later
-      // control change can't write the pre-delete count back.
-      setConfig((c) => ({
-        ...c,
-        voiceCount: Math.max(
-          PAD_MIN_VOICES,
-          Math.min(PAD_MAX_VOICES, group.members.length - 1)
-        ),
-      }));
       await ctx.deleteGroup(
         [{ engineId: member.track.handle.id, dbId: member.dbId }],
         [PAD_VOICE_META_KEY, PAD_CONFIG_KEY, 'prompt', 'soundHistory', 'role', 'groupUi']

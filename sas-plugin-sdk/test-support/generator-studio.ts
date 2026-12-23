@@ -126,6 +126,20 @@ export class GeneratorStudio {
     Object.assign(this.methods, methods);
   }
 
+  /** From now on this host method waits; the answer lets it go on, and gives the panel time to follow. */
+  hold(name: string): () => Promise<void> {
+    const method = this.methods[name] as (...args: unknown[]) => Promise<unknown>;
+    let go = (): void => undefined;
+    const held = new Promise<void>((done) => { go = done; });
+    this.methods[name] = async (...args: unknown[]) => { await held; return method(...args); };
+    return async () => {
+      this.methods[name] = method;
+      go();
+      await this.settle();
+      await this.settle();
+    };
+  }
+
   put(name: string): { id: string; dbId: string; name: string } {
     const n = ++this.made;
     this.tracks.push({ id: `eng-${n}`, dbId: `db-${n}`, name, sound: 'Init', notes: [], muted: false, solo: false });

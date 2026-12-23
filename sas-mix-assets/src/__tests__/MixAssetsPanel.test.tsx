@@ -70,8 +70,8 @@ class Studio {
     createTrack: async ({ name }: { name: string }) => { this.may('createTrack'); const { id, dbId } = this.put(name); return { id, dbId, name }; },
     deleteTrack: async (id: string) => { this.may('deleteTrack'); this.tracks = this.tracks.filter((t) => t !== this.find(id)); },
     setTrackRole: async () => undefined,
-    setTrackDrumKit: async (id: string, kit: { samplePath: string; restore?: boolean }) => { Object.assign(this.find(id), { sound: kit.samplePath, restored: kit.restore === true }); },
-    writeMidiClip: async (id: string, clip: { notes: Note[] }) => { this.find(id).notes = clip.notes; },
+    setTrackDrumKit: async (id: string, kit: { samplePath: string; restore?: boolean }) => { this.may('drumKit'); Object.assign(this.find(id), { sound: kit.samplePath, restored: kit.restore === true }); },
+    writeMidiClip: async (id: string, clip: { notes: Note[] }) => { this.may('clip'); this.find(id).notes = clip.notes; },
     setTrackMute: async (id: string, muted: boolean) => { this.may('mute'); this.find(id).muted = muted; },
     shufflePreset: async (id: string, exclude: string[]) => {
       if (this.find(id).sound === 'My rompler') throw new Error('Preset shuffle applies to Surge XT only');
@@ -218,6 +218,24 @@ describe('adding a sound from the library', () => {
     await waitFor(() => expect(s.toasts).toEqual(['createTrack refused']));
     expect(screen.queryByTestId('mix-asset-row-Hit 1')).toBeNull();
   });
+
+  it.each(['drumKit', 'clip'])('a sound the app refuses (%s) is told and leaves no silent track behind', async (what) => {
+    const { s } = await open();
+    s.refuse.add(what);
+    fireEvent.click(screen.getByTestId('mix-assets-add-hit'));
+    fireEvent.click(screen.getByRole('button', { name: 'From library' }));
+    await waitFor(() => expect(s.toasts).toEqual([`${what} refused`]));
+    expect(s.tracks).toEqual([]);
+    expect(Object.keys(s.data.verse).filter((key) => key.includes('db-1'))).toEqual([]);
+  });
+
+  it('a note track the app refuses to write leaves none behind', async () => {
+    const { s } = await open();
+    s.refuse.add('clip');
+    fireEvent.click(screen.getByTestId('mix-assets-add-midi-shot'));
+    await waitFor(() => expect(s.toasts).toEqual(['clip refused']));
+    expect(s.tracks).toEqual([]);
+  });
 });
 
 describe('one sound of a kind at a time', () => {
@@ -298,11 +316,11 @@ describe('changing a row', () => {
   it('🎲 all changes every row that is not locked, each to a sample of its own', async () => {
     const s = new Studio();
     s.files = ['a', 'b', 'c', 'd', 'e'].map((n) => file('impact', n));
+    const first = jest.spyOn(Math, 'random').mockReturnValue(0); // two picks at once would be the same one
     await open(s);
     for (const name of ['Hit 1', 'Hit 2', 'Hit 3']) await add('hit', name);
     press('Hit 1', '🔓');
     const before = s.tracks.map((t) => t.sound);
-    const first = jest.spyOn(Math, 'random').mockReturnValue(0); // two picks at once would be the same one
     fireEvent.click(within(screen.getByTestId('mix-assets-section-hit')).getByRole('button', { name: '🎲 all' }));
     await waitFor(() => expect(s.tracks.slice(1).every((t, i) => t.sound !== before[i + 1])).toBe(true));
     await idle('Hit 2');
@@ -310,6 +328,77 @@ describe('changing a row', () => {
     first.mockRestore();
     expect(s.track('Hit 1').sound).toBe(before[0]);
     expect(new Set(s.tracks.map((t) => t.sound)).size).toBe(3);
+  });
+
+  describe('two changes in the same moment', () => {
+    /** The next calls of this host method wait until the answer is called. */
+    const hold = (s: Studio, name: string): (() => void) => {
+      const host = s.host as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      const method = host[name];
+      let go = (): void => undefined;
+      const held = new Promise<void>((done) => { go = done; });
+      host[name] = async (...args) => { await held; return method(...args); };
+      return () => { host[name] = method; go(); };
+    };
+
+    it.each([
+      ['shot', 'Shot 1', (n: string) => add('shot', n), 'setTrackDrumKit'],
+      ['note shot', 'MIDI Shot 1', (n: string) => addMidi('shot', n), 'shufflePreset'],
+    ])('a %s locked while 🎲 loads its new sound has both, also when the project is opened again', async (_what, name, make, slow) => {
+      const { s, close } = await open();
+      await make(name);
+      const first = s.track(name).sound;
+      const go = hold(s, slow);
+      press(name, '🎲');
+      await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); // until the sound is on its way
+      press(name, '🔓');
+      go();
+      await waitFor(() => expect(s.track(name).sound).not.toBe(first));
+      await waitFor(() => expect(row(name)).toHaveTextContent(s.track(name).sound!.split('/').pop()!));
+      expect(within(row(name)).getByRole('button', { name: '🔒' })).toBeInTheDocument();
+      close();
+      await open(s);
+      const again = await screen.findByTestId(`mix-asset-row-${name}`);
+      expect(within(again).getByRole('button', { name: '🔒' })).toBeInTheDocument();
+      expect(again).toHaveTextContent(s.track(name).sound!.split('/').pop()!);
+    });
+
+    it.each(['setTrackDrumKit', 'writeMidiClip'])('a beat typed while 🎲 is busy (%s) is where the new sample plays', async (slow) => {
+      const { s, close } = await open();
+      await add('shot', 'Shot 1');
+      const first = s.track('Shot 1').sound;
+      const go = hold(s, slow);
+      press('Shot 1', '🎲');
+      await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+      fireEvent.change(within(row('Shot 1')).getByRole('spinbutton'), { target: { value: '6.5' } });
+      go();
+      await waitFor(() => expect(s.track('Shot 1').sound).not.toBe(first));
+      await waitFor(() => expect(s.track('Shot 1').notes).toMatchObject([{ startBeat: 6.5 }]));
+      close();
+      await open(s);
+      const again = await screen.findByTestId('mix-asset-row-Shot 1');
+      expect(within(again).getByRole('spinbutton')).toHaveValue(6.5);
+      expect(again).toHaveTextContent(s.track('Shot 1').sound!.split('/').pop()!);
+    });
+
+    it('🎲 on two rows gives each a sample of its own', async () => {
+      const s = new Studio();
+      s.files = ['a', 'b', 'c', 'd', 'e'].map((n) => file('impact', n));
+      const first = jest.spyOn(Math, 'random').mockReturnValue(0); // two picks at once would be the same one
+      await open(s);
+      for (const name of ['Hit 1', 'Hit 2']) await add('hit', name);
+      const before = s.tracks.map((t) => t.sound);
+      const go = hold(s, 'getProjectData');
+      press('Hit 1', '🎲');
+      press('Hit 2', '🎲');
+      go();
+      await waitFor(() => expect(s.tracks.every((t, i) => t.sound !== before[i])).toBe(true));
+      await idle('Hit 1');
+      await idle('Hit 2');
+      first.mockRestore();
+      expect(new Set(s.tracks.map((t) => t.sound)).size).toBe(2);
+      expect(s.project).toMatchObject(Object.fromEntries(Object.entries(s.project).filter(([k]) => k.includes('istory')).map(([k]) => [k, expect.arrayContaining(s.tracks.map((t) => t.sound))])));
+    });
   });
 
   it('🎲 on the only sample there is says so', async () => {
@@ -330,6 +419,10 @@ describe('changing a row', () => {
     fireEvent.change(beat, { target: { value: '99' } });
     await waitFor(() => expect(s.track('Shot 1').notes).toMatchObject([{ startBeat: 15.75 }]));
     expect(beat).toHaveValue(15.75);
+    s.refuse.add('clip');
+    fireEvent.change(beat, { target: { value: '3' } });
+    await waitFor(() => expect(s.toasts).toEqual(['clip refused']));
+    expect(beat).toHaveValue(15.75); // where it still plays
   });
 
   it('▶ previews the row\'s sample until ■', async () => {

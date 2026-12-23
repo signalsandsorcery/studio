@@ -113,7 +113,12 @@ export function useSoundHistory(
       const isCurrent = index === h.cursor;
       if (isCurrent && !retryCurrent) return false;
       await applyRef.current(trackId, h.entries[index].descriptor);
-      if (!isCurrent) commit(trackId, { entries: h.entries, cursor: index }, true);
+      if (!isCurrent) {
+        // A sound starred or added while this one loaded is kept: only the place in the list changes.
+        const { entries } = dataRef.current[trackId] ?? h;
+        const cursor = entries.findIndex((e) => e.descriptor === h.entries[index].descriptor);
+        if (cursor >= 0) commit(trackId, { entries, cursor }, true);
+      }
       return true;
     },
     [commit],

@@ -32,6 +32,8 @@ import type {
   LLMFunctionDeclaration,
 } from '@signalsandsorcery/plugin-sdk';
 import {
+  changeSceneData,
+  keepChangedSince,
   LLM_MODEL,
   formatConcurrentTracks,
   panelClipEndSeconds,
@@ -376,7 +378,8 @@ export async function generatePads(
       };
       await host.setSceneData(scene, services.trackDataKey(member.dbId, PAD_VOICE_META_KEY), meta);
     }
-    await host.setSceneData(scene, services.trackDataKey(anchorDbId, PAD_CONFIG_KEY), config);
+    await changeSceneData(host, scene, services.trackDataKey(anchorDbId, PAD_CONFIG_KEY), (now) =>
+      keepChangedSince(asPadConfig(now), stored ?? DEFAULT_PAD_CONFIG, config));
 
     // Surplus patches: delete track + its group/soundHistory keys.
     for (const surplus of plan.remove) {

@@ -54,6 +54,7 @@ import type {
   PluginUIProps,
 } from '@signalsandsorcery/plugin-sdk';
 import {
+  inTurn,
   PanelMasterStrip,
   panelClipEndSeconds,
   panelMaxBeats,
@@ -261,10 +262,11 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   );
 
   const pushHistory = useCallback(
-    async (kindKey: string, soundName: string): Promise<void> => {
-      const next = recordHistory(await getHistory(kindKey), soundName);
-      host.setProjectData(historyKey(kindKey), next).catch(() => {});
-    },
+    (kindKey: string, soundName: string): Promise<void> =>
+      inTurn(host, historyKey(kindKey), async () => {
+        const next = recordHistory(await getHistory(kindKey), soundName);
+        await host.setProjectData(historyKey(kindKey), next).catch(() => {});
+      }),
     [host, getHistory],
   );
 
@@ -309,34 +311,63 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
     [host],
   );
 
+  const membersRef = useRef<MemberState[]>([]);
+  membersRef.current = members;
+
+  const updateMember = useCallback((dbId: string, some: Partial<MixAssetMeta>): void => {
+    const changed = (list: MemberState[]): MemberState[] =>
+      list.map((m) => (m.handle.dbId === dbId ? { ...m, meta: { ...m.meta, ...some } } : m));
+    // Read again before the next render: by a shuffle of several rows, or by a second change of the same one.
+    membersRef.current = changed(membersRef.current);
+    setMembers(changed);
+  }, []);
+
+  /** A row's settings as they are now, not as they were when it was drawn; one that left the page keeps its last. */
+  const metaNow = useCallback(
+    (member: MemberState): MixAssetMeta =>
+      membersRef.current.find((m) => m.handle.dbId === member.handle.dbId)?.meta ?? member.meta,
+    [],
+  );
+
+  /** Changes some of a row's settings, on the page and in the scene, and leaves the others as they are now. */
+  const changeMember = useCallback(
+    async (sceneId: string, member: MemberState, some: Partial<MixAssetMeta>): Promise<void> => {
+      const next = { ...metaNow(member), ...some };
+      updateMember(member.handle.dbId, some);
+      await host.setSceneData(sceneId, metaKeyFor(member.handle.dbId), next);
+    },
+    [host, metaNow, updateMember],
+  );
+
   // ---------------------------------------------------------------------
   // Apply a sample to a member: sampler + meta + MIDI + history.
   // ---------------------------------------------------------------------
   const applySample = useCallback(
     async (
       handle: PluginTrackHandle,
-      meta: MixAssetMeta,
+      /** The row as it is now: it can be locked or moved while the sample loads. */
+      now: () => MixAssetMeta,
       samplePath: string,
       context: MusicalContext,
       sceneId: string,
     ): Promise<MixAssetMeta> => {
       const duration = await probeDuration(samplePath);
       await host.setTrackDrumKit(handle.id, { samplePath });
-      let nextMeta: MixAssetMeta = {
-        ...meta,
+      const sample: Partial<MixAssetMeta> = {
         samplePath,
         sampleName: basename(samplePath),
         sampleDurationSeconds: duration ?? undefined,
         truncated: false,
         appliedInSceneId: sceneId,
       };
-      const truncated = await writePlacement(handle, nextMeta, context);
-      nextMeta = { ...nextMeta, truncated };
+      sample.truncated = await writePlacement(handle, { ...now(), ...sample }, context);
+      const nextMeta = { ...now(), ...sample };
+      updateMember(handle.dbId, sample);
       await host.setSceneData(sceneId, metaKeyFor(handle.dbId), nextMeta);
-      await pushHistory(meta.kind, samplePath);
+      await pushHistory(nextMeta.kind, samplePath);
       return nextMeta;
     },
-    [host, probeDuration, writePlacement, pushHistory],
+    [host, probeDuration, writePlacement, pushHistory, updateMember],
   );
 
   // ---------------------------------------------------------------------
@@ -478,8 +509,6 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   // ---------------------------------------------------------------------
   // Load: tracks + scene data → repair duplication → re-arm samplers.
   // ---------------------------------------------------------------------
-  const membersRef = useRef<MemberState[]>([]);
-  membersRef.current = members;
 
   const reload = useCallback(async (): Promise<void> => {
     if (!activeSceneId) {
@@ -530,7 +559,8 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
               liveMembers,
             );
             if (picked) {
-              nextMeta = await applySample(handle, nextMeta, picked, context, activeSceneId);
+              const copied = nextMeta;
+              nextMeta = await applySample(handle, () => copied, picked, context, activeSceneId);
             } else {
               await host.setSceneData(activeSceneId, metaKeyFor(handle.dbId), nextMeta);
             }
@@ -682,30 +712,18 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         try {
           const truncated = await writePlacement(m.handle, m.meta, mc);
           if (truncated !== Boolean(m.meta.truncated)) {
-            const nextMeta = { ...m.meta, truncated };
-            await host.setSceneData(activeSceneId, metaKeyFor(m.handle.dbId), nextMeta);
-            setMembers((prev) =>
-              prev.map((p) => (p.handle.dbId === m.handle.dbId ? { ...p, meta: nextMeta } : p)),
-            );
+            await changeMember(activeSceneId, m, { truncated });
           }
         } catch (err) {
           console.warn('[MixAssets] re-placement failed:', err);
         }
       }
     })();
-  }, [mc, activeSceneId, host, writePlacement]);
+  }, [mc, activeSceneId, writePlacement, changeMember]);
 
   // ---------------------------------------------------------------------
   // Row actions
   // ---------------------------------------------------------------------
-  const updateMember = useCallback((dbId: string, meta: MixAssetMeta): void => {
-    // Read again before the next render by a shuffle of several rows.
-    membersRef.current = membersRef.current.map((m) =>
-      m.handle.dbId === dbId ? { ...m, meta } : m,
-    );
-    setMembers((prev) => prev.map((m) => (m.handle.dbId === dbId ? { ...m, meta } : m)));
-  }, []);
-
   const withBusy = useCallback(
     async (dbId: string, fn: () => Promise<void>): Promise<void> => {
       setBusy((prev) => ({ ...prev, [dbId]: true }));
@@ -736,13 +754,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
               membersRef.current,
             );
             if (!presetName) return;
-            const nextMeta: MixAssetMeta = {
-              ...member.meta,
-              sampleName: presetName,
-              appliedInSceneId: activeSceneId,
-            };
-            await host.setSceneData(activeSceneId, metaKeyFor(member.handle.dbId), nextMeta);
-            updateMember(member.handle.dbId, nextMeta);
+            await changeMember(activeSceneId, member, { sampleName: presetName, appliedInSceneId: activeSceneId });
           } catch (err: unknown) {
             if (isPresetIncompatible(err)) {
               host.showToast(
@@ -757,10 +769,11 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         });
         return;
       }
-      await withBusy(member.handle.dbId, async () => {
+      // One row of a kind after the other: two that choose in the same moment would take the same sample.
+      await withBusy(member.handle.dbId, () => inTurn(host, `shuffle:${member.meta.kind}`, async () => {
         const picked = await pickWithRotation(
           member.meta.kind,
-          member.meta.samplePath,
+          metaNow(member).samplePath,
           mc,
           membersRef.current,
         );
@@ -774,23 +787,21 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
           );
           return;
         }
-        const nextMeta = await applySample(member.handle, member.meta, picked, mc, activeSceneId);
-        updateMember(member.handle.dbId, nextMeta);
-      });
+        // In the row's turn: a beat typed meanwhile is written after this, or known to it.
+        await inTurn(host, `row:${member.handle.dbId}`, () =>
+          applySample(member.handle, () => metaNow(member), picked, mc, activeSceneId));
+      }));
     },
-    [mc, activeSceneId, withBusy, pickWithRotation, shuffleMidiPreset, applySample, updateMember, host, resolver],
+    [mc, activeSceneId, withBusy, pickWithRotation, shuffleMidiPreset, applySample, changeMember, metaNow, host, resolver],
   );
 
   const handleLockToggle = useCallback(
     (member: MemberState): void => {
       if (!activeSceneId) return;
-      const nextMeta = { ...member.meta, locked: !member.meta.locked };
-      updateMember(member.handle.dbId, nextMeta);
-      host
-        .setSceneData(activeSceneId, metaKeyFor(member.handle.dbId), nextMeta)
+      changeMember(activeSceneId, member, { locked: !metaNow(member).locked })
         .catch((err: unknown) => console.warn('[MixAssets] lock persist failed:', err));
     },
-    [activeSceneId, host, updateMember],
+    [activeSceneId, changeMember, metaNow],
   );
 
   const handleMuteToggle = useCallback(
@@ -854,13 +865,10 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   const handleInstrumentChanged = useCallback(
     (member: MemberState, name: string): void => {
       if (!activeSceneId) return;
-      const nextMeta: MixAssetMeta = { ...member.meta, sampleName: name };
-      updateMember(member.handle.dbId, nextMeta);
-      host
-        .setSceneData(activeSceneId, metaKeyFor(member.handle.dbId), nextMeta)
+      changeMember(activeSceneId, member, { sampleName: name })
         .catch((err: unknown) => console.warn('[MixAssets] instrument persist failed:', err));
     },
-    [activeSceneId, host, updateMember],
+    [activeSceneId, changeMember],
   );
 
   const handleOffsetChange = useCallback(
@@ -870,24 +878,42 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         Math.max(Number.isFinite(beats) ? beats : 0, 0),
         maxShotOffsetBeats(placementContext(mc)),
       );
-      const nextMeta = { ...member.meta, offsetBeats: clamped };
-      updateMember(member.handle.dbId, nextMeta);
-      void withBusy(member.handle.dbId, async () => {
-        await writePlacement(member.handle, nextMeta, mc);
-        await host.setSceneData(activeSceneId, metaKeyFor(member.handle.dbId), nextMeta);
-      });
+      const before = metaNow(member).offsetBeats;
+      updateMember(member.handle.dbId, { offsetBeats: clamped });
+      void withBusy(member.handle.dbId, () =>
+        inTurn(host, `row:${member.handle.dbId}`, async () => {
+          const wanted = metaNow(member);
+          try {
+            await writePlacement(member.handle, wanted, mc);
+          } catch (err: unknown) {
+            // It still plays where it was, unless another beat was typed meanwhile.
+            if (metaNow(member).offsetBeats === clamped) updateMember(member.handle.dbId, { offsetBeats: before });
+            throw err;
+          }
+          await changeMember(activeSceneId, member, {});
+        }));
     },
-    [mc, activeSceneId, updateMember, withBusy, writePlacement, host],
+    [mc, activeSceneId, updateMember, changeMember, metaNow, withBusy, writePlacement, host],
   );
 
   // ---------------------------------------------------------------------
   // Add flows
   // ---------------------------------------------------------------------
+  /** A new track that could not be finished would be silent, and listed only when the scene is opened again. */
+  const takeOut = useCallback(
+    async (handle: PluginTrackHandle, sceneId: string): Promise<void> => {
+      await host.deleteTrack(handle.id).catch(() => undefined);
+      await host.deleteSceneData(sceneId, metaKeyFor(handle.dbId)).catch(() => undefined);
+    },
+    [host],
+  );
+
   const addAsset = useCallback(
     (kind: MixAssetKind, source: 'library' | 'import'): void => {
       setAddMenuKind(null);
       if (!mc || !activeSceneId) return;
       void (async () => {
+        let made: PluginTrackHandle | null = null;
         try {
           let importedPath: string | null = null;
           if (source === 'import') {
@@ -909,6 +935,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
             name: `${trackPrefixFor(kind, 'audio')} ${kindCount + 1}`,
             role: 'fx',
           });
+          made = handle;
 
           let meta: MixAssetMeta = {
             version: 1,
@@ -926,7 +953,8 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
           const samplePath =
             importedPath ?? (await pickWithRotation(kind, null, mc, current));
           if (samplePath) {
-            meta = await applySample(handle, meta, samplePath, mc, activeSceneId);
+            const blank = meta;
+            meta = await applySample(handle, () => blank, samplePath, mc, activeSceneId);
           } else if (source === 'library') {
             host.showToast(
               'warning',
@@ -944,10 +972,11 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
           host.showToast('error', 'Mix Assets', message);
+          if (made) await takeOut(made, activeSceneId);
         }
       })();
     },
-    [mc, activeSceneId, host, pickWithRotation, applySample, setActiveAndEnforce],
+    [mc, activeSceneId, host, pickWithRotation, applySample, setActiveAndEnforce, takeOut],
   );
 
   /**
@@ -960,6 +989,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
     (kind: MixAssetKind): void => {
       if (!mc || !activeSceneId) return;
       void (async () => {
+        let made: PluginTrackHandle | null = null;
         try {
           const current = membersRef.current;
           const kindCount = current.filter(
@@ -972,6 +1002,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
             loadSynth: true,
             synthName: 'Surge XT',
           });
+          made = handle;
           // setTrackRole (unlike createTrack's role option) also stamps the
           // layer family — 'fx' keeps these neutral in transitions, matching
           // the audio rows.
@@ -1016,10 +1047,11 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         } catch (err: unknown) {
           const message = err instanceof Error ? err.message : String(err);
           host.showToast('error', 'Mix Assets', message);
+          if (made) await takeOut(made, activeSceneId);
         }
       })();
     },
-    [mc, activeSceneId, host, writePlacement, shuffleMidiPreset, setActiveAndEnforce],
+    [mc, activeSceneId, host, writePlacement, shuffleMidiPreset, setActiveAndEnforce, takeOut],
   );
 
   const handleShuffleAll = useCallback(
