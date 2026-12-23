@@ -1,7 +1,10 @@
 import { browserStorageKey } from './browserClerkLoader';
+import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
 
 export const activeProjectKey = browserStorageKey('sas-browser-active-project');
 const revisionKey = browserStorageKey('sas-browser-writer-revision');
+/** The project the browser opens next: a page that is still current shows this one. */
+export const activeProjectId = (): string => localStorage.getItem(activeProjectKey) || 'browser-default';
 const stale = 'This project changed in another tab. Reload Studio before editing.';
 
 // Use the same IndexedDB fence even when only one tab exposes Web Locks.
@@ -48,14 +51,14 @@ function rejected(result: unknown): boolean {
 /** A tab owns the revision it opened, never the last pointer another tab wrote. */
 export class BrowserProjectSession {
   private revision = localStorage.getItem(revisionKey);
-  private bound = localStorage.getItem(activeProjectKey) || 'browser-default';
+  private bound = activeProjectId();
   private generation = 0;
 
   id = (): string => this.bound;
 
   assertCurrent(): void {
     if (this.revision !== localStorage.getItem(revisionKey) ||
-        this.bound !== (localStorage.getItem(activeProjectKey) || 'browser-default')) throw Error(stale);
+        this.bound !== activeProjectId()) throw Error(stale);
   }
 
   // Protect a delayed edit even across A → B → A in the same tab. The
@@ -73,7 +76,20 @@ export class BrowserProjectSession {
     this.bound = id;
   }
 
+  /** Every edit comes through here, so here a full or unreadable storage is told to the user. */
   async write<T>(apply: () => T, generation = this.generation): Promise<T> {
+    try {
+      const result = await this.apply(apply, generation);
+      if (rejected(result)) tellRefusedWrite((result as { error?: unknown }).error);
+      return result;
+    } catch (error) {
+      const words = storageErrorWords(error);
+      tellRefusedWrite(words);
+      throw error instanceof Error && error.message === words ? error : new Error(words);
+    }
+  }
+
+  private apply<T>(apply: () => T, generation: number): Promise<T> {
     return exclusive(() => {
       if (generation !== this.generation) throw Error('Project changed during edit');
       this.assertCurrent();

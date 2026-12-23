@@ -1,0 +1,143 @@
+/**
+ * What a user has saved survives a record that cannot be read and a browser whose storage is full: nothing is written
+ * over it, and the user is told in words.
+ */
+import { PROJECT_UNREADABLE, STORAGE_FULL } from '../browserStoredRecords';
+
+interface Shim {
+  binding: Record<'newProject' | 'saveProject' | 'saveProjectAs' | 'openProject' | 'removeProject', (arg?: unknown) => Promise<{ success: boolean; error?: string; projectId: string }>>;
+  projectBinding: { createScene(name: string): Promise<{ success: boolean; error?: string }> };
+  scene: { setLevel(sceneId: string, db: number): Promise<{ success: boolean; error?: string }> };
+  pluginHost: { invoke(pluginId: string, method: string, args: unknown[], sceneId?: string): Promise<unknown> };
+}
+interface Track { id: string; name: string; volume: number }
+
+const BASS = '@signalsandsorcery/bass-generator';
+const TRACKS = 'sas-web-plugin-state-v1';
+const scenesKey = (id: string): string => `sas_browser_project_state::${id}`;
+const half = (text: string): string => text.slice(0, Math.floor(text.length / 2));
+const stored = (): Record<string, string> => Object.fromEntries(Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)!]));
+
+/** The page as a reload finds it: every module new, the storage as given. */
+function openPage(saved: Record<string, string> = {}) {
+  jest.resetModules();
+  const { loadBrowserShim } = require('./loadBrowserShim') as typeof import('./loadBrowserShim');
+  const api = loadBrowserShim<Shim>(() => { for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value); });
+  const { unreadableProject } = require('../browserUnreadableProject') as typeof import('../browserUnreadableProject');
+  return { api, unreadable: unreadableProject };
+}
+
+async function savedSong() {
+  const { api } = openPage();
+  const { projectId } = await api.binding.newProject({ name: 'Song' });
+  await api.projectBinding.createScene('Verse');
+  await api.pluginHost.invoke(BASS, 'createTrack', [{ name: 'Bass' }], 'scene-1');
+  await api.binding.saveProject();
+  await api.pluginHost.invoke(BASS, 'createTrack', [{ name: 'Not in the last save' }], 'scene-1');
+  return { projectId, saved: stored() };
+}
+const answer = async (call: Promise<unknown>): Promise<string | undefined> => {
+  try { return (await call as { error?: string } | null)?.error; } catch (error) { return (error as Error).message; }
+};
+const names = async (api: Shim) => (await api.pluginHost.invoke(BASS, 'getPluginTracks', [], 'scene-1') as Track[]).map((t) => t.name);
+
+let toasts: { title: string; message: string }[];
+const onToast = (event: Event): void => { toasts.push((event as CustomEvent).detail); };
+beforeEach(() => {
+  toasts = [];
+  window.addEventListener('sas:plugin-toast', onToast);
+  for (const level of ['log', 'warn', 'error'] as const) jest.spyOn(console, level).mockImplementation(() => undefined);
+});
+afterEach(() => { window.removeEventListener('sas:plugin-toast', onToast); jest.restoreAllMocks(); });
+
+describe('a project whose scenes cannot be read', () => {
+  it.each([['cut in half', half], ['not a project', () => '[]'], ['scenes of another shape', () => '{"scenes":7}']])(
+    '%s: opening the page and editing leave it as it is, and every edit says why', async (_name, damage) => {
+      const { projectId, saved } = await savedSong();
+      const key = scenesKey(projectId);
+      const damaged = damage(saved[key]);
+      const { api, unreadable } = openPage({ ...saved, [key]: damaged });
+      expect(localStorage.getItem(key)).toBe(damaged);
+      expect(unreadable(projectId)).toEqual({ left: false, text: damaged });
+
+      expect(await answer(api.scene.setLevel('scene-1', -3))).toBe(PROJECT_UNREADABLE);
+      expect(await answer(api.projectBinding.createScene('New'))).toBe(PROJECT_UNREADABLE);
+      expect(await answer(api.pluginHost.invoke(BASS, 'createTrack', [{ name: 'New' }], 'scene-1'))).toBe(PROJECT_UNREADABLE);
+      expect(await answer(api.binding.saveProject())).toBe(PROJECT_UNREADABLE);
+      expect(localStorage.getItem(key)).toBe(damaged);
+      expect(localStorage.getItem(TRACKS)).toBe(saved[TRACKS]);
+      expect(toasts.map((t) => t.message)).toContain(PROJECT_UNREADABLE);
+    });
+
+  it('another project opens and saves, and the damaged one is still there afterwards', async () => {
+    const { projectId, saved } = await savedSong();
+    const damaged = half(saved[scenesKey(projectId)]);
+    const { api, unreadable } = openPage({ ...saved, [scenesKey(projectId)]: damaged });
+    const other = await api.binding.newProject({ name: 'Other' });
+    expect(other.success).toBe(true);
+    expect(unreadable(other.projectId)).toBeNull();
+    expect((await api.scene.setLevel('scene-1', -3)).success).toBe(true);
+    expect(localStorage.getItem(scenesKey(projectId))).toBe(damaged);
+  });
+});
+
+describe('tracks and notes that cannot be read', () => {
+  it('no edit and no save replaces them', async () => {
+    const { projectId, saved } = await savedSong();
+    const damaged = half(saved[TRACKS]);
+    const { api, unreadable } = openPage({ ...saved, [TRACKS]: damaged });
+    expect(unreadable(projectId)).toEqual({ left: false, text: damaged });
+    expect(await answer(api.pluginHost.invoke(BASS, 'createTrack', [{ name: 'New' }], 'scene-1'))).toBe(PROJECT_UNREADABLE);
+    expect(await answer(api.pluginHost.invoke(BASS, 'setSceneData', ['k', 'v'], 'scene-1'))).toBe(PROJECT_UNREADABLE);
+    expect(await answer(api.binding.saveProject())).toBe(PROJECT_UNREADABLE);
+    jest.spyOn(window, 'prompt').mockReturnValue('Copy');
+    expect(await answer(api.binding.saveProjectAs())).toBe(PROJECT_UNREADABLE);
+    expect(localStorage.getItem(TRACKS)).toBe(damaged);
+  });
+
+  it('leaving keeps their text under its own key, and coming back opens the last save', async () => {
+    const { projectId, saved } = await savedSong();
+    const damaged = half(saved[TRACKS]);
+    const { api, unreadable } = openPage({ ...saved, [TRACKS]: damaged });
+    expect((await api.binding.newProject({ name: 'Other' })).success).toBe(true);
+    expect(await names(api)).toEqual([]);
+    expect(Object.values(stored())).toContain(damaged);
+
+    expect((await api.binding.openProject(projectId)).success).toBe(true);
+    expect(await names(api)).toEqual(['Bass']);
+    expect(unreadable(projectId)).toEqual({ left: true, text: damaged });
+    await api.pluginHost.invoke(BASS, 'createTrack', [{ name: 'After' }], 'scene-1');
+    expect(await names(api)).toEqual(['Bass', 'After']);
+    expect(Object.values(stored())).toContain(damaged);
+
+    expect((await api.binding.removeProject(projectId)).success).toBe(true);
+    expect(Object.values(stored())).not.toContain(damaged);
+  });
+});
+
+it('storage full: each refused write says so in words, once on screen, and nothing changes', async () => {
+  const { saved } = await savedSong();
+  const { api } = openPage(saved);
+  const [bass] = await api.pluginHost.invoke(BASS, 'getPluginTracks', [], 'scene-1') as Track[];
+  const before = stored();
+  const setItem = Storage.prototype.setItem;
+  jest.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+    if (/state/.test(key)) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    setItem.call(this, key, value);
+  });
+  const writes: [string, () => Promise<unknown>][] = [
+    ['scene level', () => api.scene.setLevel('scene-1', -3)],
+    ['new track', () => api.pluginHost.invoke(BASS, 'createTrack', [{ name: 'X' }], 'scene-1')],
+    ['volume', () => api.pluginHost.invoke(BASS, 'setTrackVolume', [bass.id, 0.2], 'scene-1')],
+    ['new scene', () => api.projectBinding.createScene('Three')],
+    ['panel data', () => api.pluginHost.invoke(BASS, 'setSceneData', ['k', 'v'], 'scene-1')],
+    ['save', () => api.binding.saveProject()],
+    ['new project', () => api.binding.newProject({ name: 'Other' })],
+  ];
+  for (const [name, write] of writes) {
+    toasts = [];
+    expect([name, await answer(write())]).toEqual([name, STORAGE_FULL]);
+    expect([name, toasts.map((t) => t.message)]).toEqual([name, [STORAGE_FULL]]);
+  }
+  expect(stored()).toEqual(before);
+});

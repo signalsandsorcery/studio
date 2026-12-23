@@ -70,7 +70,8 @@ import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
-import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
+import { getBrowserPluginStateStore, leftUnreadKey, pluginSnapshotKey, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
+import { storageErrorWords } from './browserStoredRecords';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
 import { renderTrackStem } from './browserFreezeRender';
@@ -451,7 +452,7 @@ function writeLocalProjects(projects: BrowserProjectRecord[]): { ok: boolean; er
     localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(projects));
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: toErrorMessage(err) };
+    return { ok: false, error: storageErrorWords(err) };
   }
 }
 
@@ -632,7 +633,7 @@ function writeActiveProjectId(id: string | null): { ok: boolean; error?: string 
     else localStorage.setItem(BROWSER_ACTIVE_PROJECT_KEY, id);
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: toErrorMessage(err) };
+    return { ok: false, error: storageErrorWords(err) };
   }
 }
 
@@ -1415,9 +1416,9 @@ function createBrowserElectronAPI() {
     const oldId = currentId();
     const { id } = rec;
     const switched = plugins.transition(
-      [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(oldId)],
+      [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(oldId), leftUnreadKey(oldId)],
       () => {
-        if (oldId !== id) plugins.checkpoint(oldId);
+        if (oldId !== id) plugins.leave(oldId);
         const list = writeLocalProjects([rec, ...checkedProjects().filter(p => p.id !== id)]);
         if (!list.ok) return { success: false, error: list.error };
         const pointer = writeActiveProjectId(id);
@@ -1831,11 +1832,12 @@ function createBrowserElectronAPI() {
         const nextId = remaining[0]?.id ?? 'browser-default';
         ++bindingRequest;
         const removed = plugins.transition(
-          [BROWSER_PROJECTS_KEY, projectStateKey(projectId), pluginSnapshotKey(projectId)],
+          [BROWSER_PROJECTS_KEY, projectStateKey(projectId), pluginSnapshotKey(projectId), leftUnreadKey(projectId)],
           () => {
             const saved = writeLocalProjects(remaining);
             if (!saved.ok) return { success: false, error: saved.error };
             localStorage.removeItem(pluginSnapshotKey(projectId));
+            localStorage.removeItem(leftUnreadKey(projectId));
             if (!deleteBrowserProjectState(projectId).success) return { success: false, error: 'Could not remove project' };
             if (!active) return { success: true };
             const pointer = writeActiveProjectId(remaining[0]?.id ?? null);

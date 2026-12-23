@@ -1,3 +1,4 @@
+import { STORAGE_FULL } from '../browserStoredRecords';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
   createSceneInBrowser,
@@ -97,7 +98,7 @@ describe('browserProjectPersistence + Save As fixes', () => {
     store.throwOnSet = new Error('QuotaExceededError');
     const res = saveSceneGenre('p1', 's1', 'techno', store);
     expect(res.success).toBe(false);
-    expect(res.error).toContain('QuotaExceededError');
+    expect(res.error).toBe(STORAGE_FULL);
   });
 
   it('includes activeSceneId and scenes metadata in buildSasplayZip', () => {
@@ -285,19 +286,19 @@ describe('browserProjectPersistence + Save As fixes', () => {
     expect(loaded.scenes).toEqual({});
   });
 
-  it('surfaces DOMException-style QuotaExceededError names even when message is empty', () => {
+  it('knows a full storage by its name even when the message is empty', () => {
     seedScenes('p-quota-dom', ['s1'], store);
     const quotaErr = Object.assign(new Error(''), { name: 'QuotaExceededError' });
     store.throwOnSet = quotaErr;
     const res = saveSceneGenre('p-quota-dom', 's1', 'dnb', store);
     expect(res.success).toBe(false);
-    expect(res.error).toBe('QuotaExceededError');
+    expect(res.error).toBe(STORAGE_FULL);
 
     const geckoQuota = Object.assign(new Error(''), { name: 'NS_ERROR_DOM_QUOTA_REACHED' });
     store.throwOnSet = geckoQuota;
     const res2 = saveSceneGenre('p-quota-dom', 's1', 'dnb', store);
     expect(res2.success).toBe(false);
-    expect(res2.error).toBe('NS_ERROR_DOM_QUOTA_REACHED');
+    expect(res2.error).toBe(STORAGE_FULL);
   });
 
   it('rejects whitespace-padded unsafe scene/project IDs and strips them on load', () => {
