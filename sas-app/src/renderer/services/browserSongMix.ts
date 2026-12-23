@@ -14,6 +14,7 @@ import { sliderToGain } from '../../shared/utils/volume-conversion';
 import { trackAnimations } from './browserAnimations';
 import { songShapes, songTrackShapes, type SongLayer } from './browserArrangementShape';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
+import { CUT_DONE_SECONDS, cutOut } from './browserFade';
 import { stemInputs } from './browserFreezeRender';
 import { renderLayer, TrackNotMade } from './browserLayerSound';
 import { clipLength } from './browserLoopWindow';
@@ -48,13 +49,6 @@ export interface PreparedSong {
   /** The tracks that could not be made, when the song may go on without them. */
   missing: TrackNotMade[];
 }
-
-/** Sound that is cut fades out first, as long as the Core's fade at 48 kHz: a step to silence is a click. */
-export const CUT_SECONDS = 0.003;
-export const fadeOut = (ctx: BaseAudioContext, { gain }: GainNode): void => {
-  gain.setValueAtTime(1, ctx.currentTime);
-  gain.linearRampToValueAtTime(0, ctx.currentTime + CUT_SECONDS);
-};
 
 /** Work out what plays when, and make every layer's sound. `done` hears how many of them are made. */
 export async function prepareSong(
@@ -157,14 +151,16 @@ export function mixSong(ctx: BaseAudioContext, out: AudioNode, song: PreparedSon
   const sources: AudioBufferSourceNode[] = [];
   /** One for each layer, before its effects. */
   const gates: GainNode[] = [];
+  const cuts: AudioBufferSourceNode[] = [];
   const endNotes = (): void => {
-    for (const gate of gates) fadeOut(ctx, gate);
-    for (const source of sources) source.stop(ctx.currentTime + CUT_SECONDS);
+    for (const gate of gates) cuts.push(cutOut(ctx, gate));
+    for (const source of sources) source.stop(ctx.currentTime + CUT_DONE_SECONDS);
     sources.length = gates.length = 0;
   };
   const close = (): void => {
     for (const { fader } of rows.values()) disconnectCoreFader(fader);
     for (const mixer of mixers.values()) mixer.dispose();
+    for (const cut of cuts.splice(0)) cut.stop();
     rows.clear();
   };
   const partOf = (track: BrowserPluginTrack, barQn: number): { notes: NonNullable<ReturnType<typeof stemInputs>['midiNotes']>; loopQn: number } => {

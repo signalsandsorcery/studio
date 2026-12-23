@@ -9,6 +9,7 @@ import { commandOfKey, DEDUPE_MS, EditCommandRouter, installEditCommandRouter, t
 
 let clock = 1000;
 let native: jest.Mock;
+let song: jest.Mock;
 let router: EditCommandRouter;
 let editor: HTMLElement;
 let rename: HTMLInputElement;
@@ -32,8 +33,9 @@ beforeEach(() => {
     seen.push({ key: e.key, meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
   });
   native = jest.fn(() => Promise.resolve(true));
+  song = jest.fn();
   clock = 1000;
-  router = new EditCommandRouter({ native, now: () => clock });
+  router = new EditCommandRouter({ native, song, now: () => clock });
 });
 
 const mac = (): boolean => /mac/i.test(navigator.platform);
@@ -92,6 +94,19 @@ describe('routing', () => {
     expect(native).not.toHaveBeenCalled();
     expect(commandOfKey({ key: 'e', metaKey: true, ctrlKey: false, shiftKey: false, altKey: false })).toBe('split');
     expect(commandOfKey({ key: 'j', metaKey: false, ctrlKey: true, shiftKey: false, altKey: false })).toBe('join');
+  });
+
+  it('Undo and Redo outside a text field are the song\'s, once; in a text field they are the text\'s', () => {
+    outside.focus();
+    expect(router.route('undo')).toBe('song');
+    expect(router.route('redo')).toBe('song');
+    outside.blur();
+    expect(router.route('undo')).toBe('song');
+    expect(song.mock.calls.map(([c]) => c)).toEqual(['undo', 'redo', 'undo']);
+    expect(router.route('undo', () => true)).toBe('ignored');
+    document.getElementById('notes')!.focus();
+    expect(router.route('undo')).toBe('native');
+    expect(song).toHaveBeenCalledTimes(3);
   });
 
   it('Paste Linked / Duplicate outside the editor do nothing (no standard command)', () => {

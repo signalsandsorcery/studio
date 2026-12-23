@@ -227,7 +227,7 @@ describe('ProjectSelector', () => {
       render(<ProjectSelector />);
 
       await waitFor(() => {
-        const projectButton = screen.getByRole('button', { name: /Missing Project/i });
+        const projectButton = screen.getByRole('button', { name: /^(?!Remove).*Missing Project/i });
         expect(projectButton.hasAttribute('disabled')).toBe(true);
       });
     });
@@ -244,7 +244,7 @@ describe('ProjectSelector', () => {
       render(<ProjectSelector />);
 
       await waitFor(() => {
-        const projectButton = screen.getByRole('button', { name: /My Song/i });
+        const projectButton = screen.getByRole('button', { name: /^(?!Remove).*My Song/i });
         fireEvent.click(projectButton);
       });
 
@@ -264,7 +264,7 @@ describe('ProjectSelector', () => {
       render(<ProjectSelector />);
 
       await waitFor(() => {
-        const projectButton = screen.getByRole('button', { name: /My Song/i });
+        const projectButton = screen.getByRole('button', { name: /^(?!Remove).*My Song/i });
         fireEvent.click(projectButton);
       });
 
@@ -382,7 +382,7 @@ describe('ProjectSelector', () => {
       render(<ProjectSelector onProjectBound={onProjectBound} />);
 
       await waitFor(() => {
-        const projectButton = screen.getByRole('button', { name: /My Song/i });
+        const projectButton = screen.getByRole('button', { name: /^(?!Remove).*My Song/i });
         fireEvent.click(projectButton);
       });
 
@@ -402,7 +402,7 @@ describe('ProjectSelector', () => {
       render(<ProjectSelector onProjectSwitched={onProjectSwitched} />);
 
       await waitFor(() => {
-        const projectButton = screen.getByRole('button', { name: /My Song/i });
+        const projectButton = screen.getByRole('button', { name: /^(?!Remove).*My Song/i });
         fireEvent.click(projectButton);
       });
 
@@ -424,7 +424,7 @@ describe('ProjectSelector', () => {
       render(<ProjectSelector onProjectBound={onProjectBound} onProjectSwitched={onProjectSwitched} />);
 
       await waitFor(() => {
-        const projectButton = screen.getByRole('button', { name: /My Song/i });
+        const projectButton = screen.getByRole('button', { name: /^(?!Remove).*My Song/i });
         fireEvent.click(projectButton);
       });
 
@@ -444,7 +444,7 @@ describe('ProjectSelector', () => {
       render(<ProjectSelector onProjectSwitched={onProjectSwitched} />);
 
       await waitFor(() => {
-        const projectButton = screen.getByRole('button', { name: /My Song/i });
+        const projectButton = screen.getByRole('button', { name: /^(?!Remove).*My Song/i });
         fireEvent.click(projectButton);
       });
 
@@ -465,7 +465,7 @@ describe('ProjectSelector', () => {
       render(<ProjectSelector onProjectSwitched={onProjectSwitched} />);
 
       await waitFor(() => {
-        const projectButton = screen.getByRole('button', { name: /My Song/i });
+        const projectButton = screen.getByRole('button', { name: /^(?!Remove).*My Song/i });
         fireEvent.click(projectButton);
       });
 

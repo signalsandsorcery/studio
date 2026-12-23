@@ -447,6 +447,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                 <input
                   ref={bpmInputRef}
                   type="number"
+                  aria-label="Tempo in BPM"
                   min={MIN_BPM}
                   max={MAX_BPM}
                   value={bpmEditValue}
@@ -512,6 +513,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
             readOnly
             placeholder="Set by contract prompt"
             data-testid="genre-input"
+            aria-label="Genre"
             className="flex-1 min-w-0 px-1 py-0.5 text-xs bg-sas-panel border border-sas-border rounded-sm text-sas-text placeholder-sas-muted/60 cursor-default opacity-75"
           />
         </div>

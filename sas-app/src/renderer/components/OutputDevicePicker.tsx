@@ -74,6 +74,7 @@ export function OutputDevicePicker(): JSX.Element | null {
       <select
         className="channel-select"
         data-testid="audio-routing-output-device-select"
+        aria-label="Output device"
         value={value}
         disabled={busy}
         onChange={(e) => void onChange(e.target.value)}

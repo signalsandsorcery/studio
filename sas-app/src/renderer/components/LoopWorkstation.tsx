@@ -4234,6 +4234,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                           type="button"
                           onClick={() => { void handleBarsChange(b); }}
                           data-testid={`scene-bars-option-${b}`}
+                          aria-label={`${b} bars`}
                           aria-pressed={btnState.ariaPressed}
                           data-pending={btnState.isPending ? 'true' : undefined}
                           className={btnState.className}

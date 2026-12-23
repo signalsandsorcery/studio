@@ -16,6 +16,11 @@ function showEngineLoadNotice(reason: string) {
   document.body.appendChild(notice);
 }
 
+// Names and other fields are stored when they are left. A page that goes away does not leave them by itself.
+window.addEventListener('pagehide', () => {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+});
+
 const SIGN_IN_PATIENCE_MS = 4000;
 
 /** The whole page says why Studio is not there, with a way to try again. */

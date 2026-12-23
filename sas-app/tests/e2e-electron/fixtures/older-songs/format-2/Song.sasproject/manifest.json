@@ -1,0 +1,52 @@
+{
+  "appVersion": "",
+  "arrangements": {
+    "main": "main"
+  },
+  "audio": {},
+  "coreVersion": "sas-core 0.1.0-L1",
+  "files": {
+    "README.txt": {
+      "sha256": "e24a4e9ff0ebe5639e11bdf377d127ae59d6b23279675998440b8265cab12403",
+      "size": 641
+    },
+    "arrangement/main/doc.json": {
+      "sha256": "e13a16f96401203afe5ed5275e4029801d19634bd7306518d156f3726014ee74",
+      "size": 82
+    },
+    "clips/741196f0-7ca3-4b12-94e3-d8a20650e633.json": {
+      "sha256": "eb4442fb0b2f51fcdec39034aab593d4af0cfdd6ac1c7f5e20ff7fb55213905d",
+      "size": 92
+    },
+    "clips/94febf78-8266-4109-b09f-89e04187877e.json": {
+      "sha256": "03fc822acb204de649a3bd456dc5585d270cb2e6f43ae88f5105450e48e2abec",
+      "size": 92
+    },
+    "project.json": {
+      "sha256": "1bab46cb519cce320537c2ef95639c6b7630905634c9e009aecee8738bb50e5d",
+      "size": 1459
+    },
+    "schema/ledger.json": {
+      "sha256": "a78e442f03989b3e86e19b4b081e4c91f84fd501d183bd1eaa1cf5af70407b7f",
+      "size": 201
+    }
+  },
+  "formatVersion": 2,
+  "generation": 3,
+  "logs": {
+    "arrangement/main/ops.jsonl": {
+      "firstSeq": 1,
+      "lastSeq": 2,
+      "sha256": "a742a1dcd38d16c0ef19a613f56e237cf33a55eb4aada046b430ac5bdf774b93",
+      "size": 258
+    },
+    "intents.jsonl": {
+      "firstSeq": 1,
+      "lastSeq": 4,
+      "sha256": "cdb09e65ae5414bb6998711eb00ea7fda93f4728f5879f3eb3943a38d22471ea",
+      "size": 1884
+    }
+  },
+  "savedAt": "2026-11-01T07:33:03Z",
+  "schema": "sas-project/1"
+}

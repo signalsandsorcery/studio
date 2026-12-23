@@ -40,7 +40,7 @@ test('undo, save, settings and help work with a slider or a text field in focus 
   await page.keyboard.press('ControlOrMeta+/');
   const help = page.getByTestId('keyboard-shortcuts');
   await expect(help).toContainText('Save project');
-  await expect(help, 'nothing to reconnect on the Web').not.toContainText('Reconnect');
+  await expect(help, 'nothing to reconnect on the Web').not.toContainText('audio engine');
   await page.keyboard.press('Escape');
   await expect(help).toHaveCount(0);
   await page.keyboard.press('ControlOrMeta+,');

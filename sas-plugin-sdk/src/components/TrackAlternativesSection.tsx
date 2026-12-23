@@ -90,6 +90,7 @@ export function TrackAlternativesSection({
         <div className="flex items-center gap-1">
           <select
             data-testid="sdk-alt-picker"
+            aria-label="Pair with"
             value={picked}
             disabled={disabled}
             onChange={(e) => setPicked(e.target.value)}

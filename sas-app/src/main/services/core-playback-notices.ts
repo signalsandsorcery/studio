@@ -1417,7 +1417,7 @@ export const CLIPS_NOT_HEARD_WARNING = 'CLIPS_NOT_HEARD';
 
 /** The warning code of a plugin whose present settings the render did not get in time (`pluginStateNotRead`). */
 export const PLUGIN_STATE_NOT_READ_WARNING = 'PLUGIN_STATE_NOT_READ';
-const PLUGIN_STATE_NOT_READ_CODE = 'pluginStateNotRead';
+export const PLUGIN_STATE_NOT_READ_CODE = 'pluginStateNotRead';
 /** What the render was for, so the sentence can say what to do again. */
 export type RenderPurpose = 'export' | 'freeze';
 

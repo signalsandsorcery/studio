@@ -240,10 +240,10 @@ export function LyricsTab({ boundProjectId, arrangementDoc, onSelectSection, onO
             if (state.descriptionDraft !== null) saveDescription(state.descriptionDraft, true);
           }}
         />
-        <button className={btn} data-testid="lyrics-undo" disabled={history.past.length === 0} title="Undo the last change of the words" onClick={(): void => undo(false)}>
+        <button className={btn} data-testid="lyrics-undo" disabled={history.past.length === 0} title="Undo the last change of the words" aria-label="Undo the last change of the words" onClick={(): void => undo(false)}>
           ↶
         </button>
-        <button className={btn} data-testid="lyrics-redo" disabled={history.future.length === 0} title="Redo the last change of the words" onClick={(): void => undo(true)}>
+        <button className={btn} data-testid="lyrics-redo" disabled={history.future.length === 0} title="Redo the last change of the words" aria-label="Redo the last change of the words" onClick={(): void => undo(true)}>
           ↷
         </button>
         {toRender > 0 && (
@@ -255,7 +255,7 @@ export function LyricsTab({ boundProjectId, arrangementDoc, onSelectSection, onO
       {state.error && (
         <div className="flex items-center gap-2 px-3 py-1 text-[11px] text-red-300 bg-red-950/40 border-b border-sas-border" data-testid="lyrics-error">
           <span className="whitespace-normal">{state.error}</span>
-          <button className="ml-auto text-sas-muted hover:text-sas-text" onClick={(): void => dispatch({ type: 'clearError' })}>
+          <button className="ml-auto text-sas-muted hover:text-sas-text" aria-label="Close" onClick={(): void => dispatch({ type: 'clearError' })}>
             ×
           </button>
         </div>
@@ -373,6 +373,7 @@ function SectionCard({ card, selected, busy, canRewrite, onSelect, onDraft, onVi
           <textarea
             className="w-full bg-sas-panel border border-sas-border rounded px-2 py-1 text-[12px] text-sas-text"
             data-testid={`lyrics-lines-${card.instanceId}`}
+            aria-label="Words of this section"
             rows={Math.max(2, card.text.split('\n').length)}
             placeholder="One line per sung phrase"
             value={card.text}
