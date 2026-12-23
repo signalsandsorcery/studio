@@ -505,11 +505,13 @@ export function setSceneName(
   name: string,
   storage?: StorageLike,
 ): PersistResult {
-  const sanitized = sanitizeDisplayName(name, 80);
+  // A cleared name is the scene's default one, from its place in the list, as on Desktop.
+  const place = Object.keys(loadProjectState(projectId, storage).scenes).indexOf(sceneId) + 1;
+  const saved = sanitizeDisplayName(name, 80) || `Scene ${place}`;
   return updateScene(
     projectId,
     sceneId,
-    (s) => ({ ...s, name: sanitized || s.name || sceneId }),
+    (s) => ({ ...s, name: saved }),
     storage,
   );
 }
