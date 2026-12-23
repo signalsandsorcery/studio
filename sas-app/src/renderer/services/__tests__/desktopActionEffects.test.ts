@@ -103,6 +103,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['user-presets', 'sound by name and put it on a track of another project', [
     'pluginHost:setTrackDrumKit',
   ]],
+  ['undo-limit', 'after a reopen at least the last thousand edits can be taken back, one by one, and the Undo button says where the others are', [
+    'undo.olderStepsGone',
+  ]],
 ];
 
 /** The actions no Desktop test sees. This only gets shorter: see UNSEEN_COUNT. */

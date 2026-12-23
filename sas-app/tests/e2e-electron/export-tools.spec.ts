@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { SYNTH } from '../flows/studio-page';
+import { project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
+import { enginePid } from './engine-call';
 import { isolated } from './isolated-profile';
 import { allow, compose, panel, PARTS, pitchOf, readWav, tool, type Studio } from './tones';
 
@@ -76,6 +78,64 @@ test.describe('Exports in a disposable desktop profile', () => {
     // The app is free for the next one.
     const next = await finished(page, (await tool(page, 'arrangement_export', { outputs: ['mix'], path: folder, name: 'Next', tail: '0' })).jobId);
     expect(next.error ?? next.status).toBe('completed');
+  });
+
+  test('the page says that the song is exported, how loud it is and where, also when another scene was opened meanwhile', async ({ page, electronApp }, info) => {
+    const { scenes } = await arrangeSong(page, name => info.outputPath(name));
+    await electronApp.evaluate(({ shell }) => { // Finder stays closed; the path that it would show is kept
+      shell.openPath = async (path: string) => { (globalThis as unknown as { shown: string }).shown = path; return ''; };
+    });
+    await page.getByTestId('arrangement-export').click();
+    // Nothing is chosen in the dialog: it exports as it is offered to a musician.
+    await expect(page.getByTestId('export-destination')).toHaveValue(/Signals/);
+    const folder = await page.getByTestId('export-destination').inputValue();
+    expect(folder, 'inside this disposable profile').toContain((await electronApp.evaluate(() => process.env.HOME!)).replace(/^\/private/, ''));
+    process.kill(enginePid(), 'SIGSTOP'); // the export is still running when the scene is opened
+    try {
+      await page.getByTestId('export-start').click();
+      await expect(page.getByTestId('export-running')).toBeVisible();
+      const opened = tool(page, 'scene_activate', { sceneId: scenes.A });
+      await page.waitForTimeout(500);
+      await expect(page.getByTestId('export-running')).toBeVisible();
+      process.kill(enginePid(), 'SIGCONT');
+      await opened;
+    } finally { process.kill(enginePid(), 'SIGCONT'); }
+    await expect.poll(async () => (await project(page)).active_scene_id).toBe(scenes.A);
+    await expect(page.getByTestId('export-done')).toContainText('Exported 2 files', { timeout: 60_000 });
+    const loudness = await page.getByTestId('export-report-lufsI').locator('td').allTextContents();
+    console.log('MEASURED', JSON.stringify(loudness), await page.getByTestId('export-report-gr').textContent());
+    expect(Math.abs(parseFloat(loudness[2]!.replace('−', '-')) + 14), 'the master is as loud as was asked').toBeLessThan(1);
+    await expect(page.getByTestId('export-report-gr')).toContainText(/[0-9.]+ dB \/ .*[0-9.]+ dB/);
+    await page.getByTestId('export-reveal').click();
+    const shown = () => electronApp.evaluate(() => (globalThis as unknown as { shown?: string }).shown ?? '');
+    await expect.poll(shown).toContain(folder);
+    const files = readdirSync(await shown()).filter(name => name.endsWith('.wav'));
+    expect(files, 'both files are where it points').toHaveLength(2);
+    const master = readWav(join(await shown(), files.find(name => name.includes('Master'))!));
+    expect(peak(master, 0.02, 0.1), 'and the master is heard').toBeGreaterThan(-40);
+  });
+
+  test('an export that ends because another song was opened says so on the page', async ({ page }, info) => {
+    await arrangeSong(page, name => info.outputPath(name));
+    const folder = info.outputPath('songs');
+    mkdirSync(folder, { recursive: true });
+    await page.getByTestId('arrangement-export').click();
+    await page.getByTestId('export-destination').fill(folder);
+    process.kill(enginePid(), 'SIGSTOP');
+    let opened;
+    try {
+      await page.getByTestId('export-start').click();
+      await expect(page.getByTestId('export-running')).toBeVisible();
+      opened = page.evaluate(() => (window as unknown as { electronAPI: { binding: { newProject(): Promise<{ success: boolean }> } } }).electronAPI.binding.newProject());
+      await page.waitForTimeout(500);
+    } finally { process.kill(enginePid(), 'SIGCONT'); }
+    expect((await opened).success).toBe(true);
+    const failed = page.getByTestId('export-failed');
+    await expect(failed).toBeVisible({ timeout: 20_000 });
+    await expect(failed).toContainText('ended because another project was opened. Open it again to export it.');
+    expect(readdirSync(folder), 'and no half song is left').toEqual([]);
+    await failed.getByRole('button', { name: 'Back' }).click();
+    await expect(page.getByTestId('arrangement-export-overlay'), 'nothing of the old song is offered in the new one').toHaveCount(0);
   });
 
   test('one track alone, and the notes of a scene, are in the files that the tools write', async ({ page, electronApp }, info) => {

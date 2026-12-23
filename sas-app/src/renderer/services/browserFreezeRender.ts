@@ -5,6 +5,7 @@ import { offlineVoice } from './browserGrimoireSampler';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import { playWebSynthNote } from './browserPolySynth';
 import type { BrowserSceneRecord } from './browserProjectPersistence';
+import { renderOffline } from './browserLoadWatch';
 
 export function stemInputs(track: BrowserPluginTrack): TrackControlState {
   const clip = getBrowserPluginStateStore().get(track.pluginId, `track:${track.id}:midi`, track.sceneId);
@@ -46,7 +47,7 @@ export async function renderTrackStem(
         });
       }
     }
-    return ctx.startRendering();
+    return renderOffline(ctx);
   }
 
   const api = new WebAssembly.Instance(await grimoireModule()).exports;

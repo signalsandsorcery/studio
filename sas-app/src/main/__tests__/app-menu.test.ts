@@ -167,7 +167,33 @@ describe('the menu bar', () => {
   it("keeps Electron's standard menus around ours (the app menu on macOS only)", () => {
     const roles = (t: MenuItemConstructorOptions[]): string[] => t.map((m) => String(m.role ?? m.label));
     expect(roles(appMenuTemplate('darwin', jest.fn()))).toEqual(['Signals & Sorcery Studio', 'fileMenu', 'Edit', 'viewMenu', 'windowMenu']);
-    expect(roles(appMenuTemplate('win32', jest.fn()))).toEqual(['fileMenu', 'Edit', 'viewMenu', 'windowMenu']);
+    expect(roles(appMenuTemplate('win32', jest.fn()))).toEqual(['fileMenu', 'Edit', 'viewMenu', 'Window']);
+  });
+
+  it('the shipped app reloads its page from the menu only, and off the Mac no key closes the window (which quits)', () => {
+    const window = Object.assign(newWindow(), { close: jest.fn() });
+    const page = Object.assign(window.webContents, { reload: jest.fn(), reloadIgnoringCache: jest.fn() });
+    const choose = (item: MenuItemConstructorOptions | undefined): void => (item!.click as (a: unknown, b: unknown) => void)(null, window);
+    for (const platform of ['darwin', 'win32', 'linux'] as const) {
+      const menus = appMenuTemplate(platform, jest.fn(), true);
+      const view = items(menus.find((m) => m.label === 'View')!);
+      for (const label of ['Reload', 'Force Reload']) {
+        const item = view.find((m) => m.label === label);
+        expect(item).toMatchObject({ label });
+        expect(item).not.toHaveProperty('role'); // a role brings its key with it
+        expect(item).not.toHaveProperty('accelerator');
+        choose(item);
+      }
+      expect(view.map((m) => m.role).filter(Boolean)).toEqual(['toggleDevTools', 'resetZoom', 'zoomIn', 'zoomOut', 'togglefullscreen']);
+      if (platform === 'darwin') continue;
+      const close = items(menus.find((m) => m.label === 'Window')!).find((m) => m.label === 'Close');
+      expect(close).not.toHaveProperty('role');
+      expect(close).not.toHaveProperty('accelerator');
+      choose(close);
+    }
+    expect(page.reload).toHaveBeenCalledTimes(3);
+    expect(page.reloadIgnoringCache).toHaveBeenCalledTimes(3);
+    expect(window.close).toHaveBeenCalledTimes(2);
   });
 
   it('installAppMenu sets the About panel options and the application menu', () => {

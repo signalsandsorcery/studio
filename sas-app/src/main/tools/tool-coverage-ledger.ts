@@ -559,6 +559,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   // button-state polls stay renderer-only.
   'undo:canUndo': { reason: 'pure-ui', note: 'nav button enabled state (agent reads canUndo/canRedo off user_undo results)' },
   'undo:canRedo': { reason: 'pure-ui', note: 'nav button enabled state' },
+  'undo:olderStepsGone': { reason: 'pure-ui', note: 'nav button title (agent reads the same words off user_undo)' },
 
   // ── native dialogs / shell ─────────────────────────────────────────────
   'dialog:select-directory': { reason: 'dialog-shell' },

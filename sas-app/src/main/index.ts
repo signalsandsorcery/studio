@@ -1,13 +1,14 @@
 import './packaged-smoke-bootstrap';
 import { StartupFailureBoundary } from './services/startup-failure-boundary';
 import { storeBeforeQuit } from './services/store-before-quit';
-import { app, BrowserWindow, ipcMain, shell, dialog, nativeImage } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, powerMonitor } from 'electron';
 import path from 'path';
 import * as dns from 'dns';
 import * as os from 'os';
 import { setupIPC } from './ipc';
 import { localRendererRecovery, rendererLaunchPolicy, makeRestartRequest, recordingCloseGuard, routeWindowClose, shouldReuseExistingWindow } from './window-lifecycle-policy';
 import { hideWindowOnClose } from './window-hide-on-close';
+import { sessionEnd } from './session-end';
 import { registerSetupHandlers } from './setup-handlers';
 import { ConnectionManager } from './connection-manager';
 import { installPresetsAndNotify } from './services/presets-status-events';
@@ -132,6 +133,21 @@ let isQuitting = false;
 let holdRecordingClose: () => boolean = () => false;
 let reserveQuit: (() => (() => void) | undefined) | undefined;
 let startupRecovery: ReturnType<typeof localRendererRecovery> | undefined;
+
+/** Shutdown, restart or sign-out: what Quit would save, saved without a question. */
+const systemEnd = sessionEnd(async () => {
+  if (isCleaningUp) return;
+  await storeBeforeQuit(ipcMain, mainWindow?.webContents);
+  const { getCurrentCoreProject } = await import('./services/core-project-state');
+  if (getCurrentCoreProject()) {
+    const { saveCoreProject } = await import('./services/core-project-session');
+    const saved = await saveCoreProject();
+    if (!saved.success) throw new Error(saved.error);
+  } else {
+    const { flushPendingProjectSave } = await import('./services/debounced-project-save');
+    await flushPendingProjectSave();
+  }
+}, (message, error) => console.warn(message, error));
 const startupBoundary = new StartupFailureBoundary(
   code => app.exit(code),
   error => console.error('[Main] Fatal startup failure:', error),
@@ -786,6 +802,8 @@ async function createWindow() {
   // was left dead in an endless ECONNREFUSED reconnect loop. Instead we hide the
   // single window and re-show it on 'activate'. The engine is stopped only on a
   // real quit, in the 'before-quit' handler below.
+  systemEnd.watch(mainWindow, 'query-session-end', 'session-end');
+  if (process.platform !== 'win32') systemEnd.watch(powerMonitor, 'shutdown');
   mainWindow.on('close', (event) => {
     if (restartCommitted) return;
     routeWindowClose(event, process.platform, isQuitting, holdRecordingClose, () => {
@@ -1616,9 +1634,9 @@ app.on('before-quit', (event) => {
 });
 
 async function prepareExit(restarting = false): Promise<boolean> {
-  if (startupBoundary.failed || isCleaningUp || holdRecordingClose()) return false;
+  if (startupBoundary.failed || isCleaningUp || (!systemEnd.ending() && holdRecordingClose())) return false;
   const releaseRecording = reserveQuit?.();
-  if (reserveQuit && !releaseRecording) return false;
+  if (reserveQuit && !releaseRecording && !systemEnd.ending()) return false;
   isCleaningUp = true;
   isQuitting = true;
   startupRecovery?.hidden();

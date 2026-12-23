@@ -111,6 +111,7 @@ import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
 import { plainError } from '../../shared/plain-error';
 import { isComposingKey } from '../services/edit-command-router';
+import { offerCursor } from '../utils/offer-cursor';
 
 /** A scene was chosen while the project changed underneath, as when it was still opening. */
 const SCENE_NOT_CHOSEN = 'The project was still opening or changing. Choose the scene again.';
@@ -912,8 +913,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     if (deckId !== 'left' || !visible || !openedProjectId || openedProjectId === 'default' || !effectiveSceneId) return;
     if (contractOpenedForProject.current === openedProjectId) return;
     contractOpenedForProject.current = openedProjectId;
-    openContractWithFocus();
-  }, [deckId, visible, openedProjectId, effectiveSceneId, openContractWithFocus]);
+    setExpanded('chords' as AccordionSectionId, true);
+    offerCursor(() => contractInputRef.current, 350);
+  }, [deckId, visible, openedProjectId, effectiveSceneId, setExpanded]);
 
   // S-921: the queue state is loop-a's (this workstation's deck when it is the composition deck).
   const queueOnThisDeck = !deckId || uiDeckIdToEngineId(deckId) === 'loop-a';
@@ -2148,7 +2150,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           // Extra delay for new-project event — state needs to settle before accordion renders
           setTimeout(() => {
             setExpanded('chords' as AccordionSectionId, true);
-            setTimeout(() => contractInputRef.current?.focus(), 400);
+            offerCursor(() => contractInputRef.current, 400);
           }, 500);
         }
       }
@@ -2726,7 +2728,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           const sceneHasContract = !!(switchedScene?.genre || switchedScene?.contractPrompt) && !!(cp?.chords?.length);
           if (!sceneHasContract) {
             setExpanded('chords' as AccordionSectionId, true);
-            setTimeout(() => contractInputRef.current?.focus(), 400);
+            offerCursor(() => contractInputRef.current, 400);
           }
         }
       } catch (error) {
@@ -4282,6 +4284,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               );
             })()}
 
+            {/* Until the song is here there is only a stand-in, whose key and tempo are made up. */}
+            {(project.scenes?.length ?? 0) > 0 && (
             <ChordProgressionBar
               bars={(getActiveScene()?.bars ?? 4) as 2 | 4 | 8 | 16}
               timeSignature={getActiveScene()?.timeSignature ?? '4/4'}
@@ -4303,6 +4307,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               onChordChange={handleChordChange}
               livePlaybackBarIndex={livePlaybackBarIndex}
             />
+            )}
           </div>
           )}
         </AccordionSection>

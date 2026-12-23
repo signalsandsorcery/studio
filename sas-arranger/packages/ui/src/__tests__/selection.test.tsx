@@ -329,6 +329,41 @@ describe('The sections by keyboard', () => {
     expect(edits).toEqual([]);
   });
 
+  it('Home and End choose the first and the last section; ⇧ takes all between along', () => {
+    const { key, root } = setup(base());
+    const [a, b, c] = order(base());
+    key('End');
+    expect(chosen(root)).toEqual([c]);
+    key('Home');
+    expect(chosen(root)).toEqual([a]);
+    key('End', { shiftKey: true });
+    expect(chosen(root)).toEqual([a, b, c]);
+    key('Home', { shiftKey: true });
+    expect(chosen(root)).toEqual([a]);
+  });
+
+  it('the menu key and ⇧F10 open the chosen section’s menu, walked with ↑ and ↓; Escape gives the editor the keys back', () => {
+    const { key, root } = setup(base());
+    const menu = () => root.querySelector<HTMLElement>('[data-sas-part="instance-menu"]');
+    key('ContextMenu');
+    expect(menu()).toBeNull(); // nothing chosen
+    key('End');
+    for (const press of [() => key('ContextMenu'), () => key('F10', { shiftKey: true })]) {
+      press();
+      const items = [...menu()!.querySelectorAll('button')];
+      expect(document.activeElement).toBe(items[0]);
+      fireEvent.keyDown(items[0], { key: 'ArrowDown' });
+      expect(document.activeElement).toBe(items[1]);
+      fireEvent.keyDown(items[1], { key: 'Home' });
+      fireEvent.keyDown(items[0], { key: 'ArrowUp' });
+      expect(document.activeElement).toBe(items[items.length - 1]);
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(root.closest('[data-sas-part="arranger"]') ?? root.querySelector('[data-sas-part="arranger"]'));
+      expect(chosen(root)).toEqual([order(base())[2]]);
+    }
+  });
+
   it('Alt + ← / → move the chosen section one place, as one edit each, and not past the ends', () => {
     const { key, root, edits, current } = setup(base());
     const [a, b, c] = order(base());

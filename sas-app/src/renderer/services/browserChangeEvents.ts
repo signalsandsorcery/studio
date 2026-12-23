@@ -32,6 +32,7 @@ export interface TrackRuntimeState {
   solo: boolean;
   volume: number;
   pan: number;
+  soundNotice?: { title: string; message: string };
 }
 
 type DomainCallback = (event: DomainEventMessage) => void;

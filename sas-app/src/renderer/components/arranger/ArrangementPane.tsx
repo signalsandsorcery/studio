@@ -118,7 +118,8 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   useCommandTarget('arranger', { selection: (): unknown => ({ instanceIds: selection }) });
   const [editing, setEditing] = useState<Editing>(null);
   const [opened, setOpened] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
+  /** What the export dialog is about: it stays to its end when another project is opened meanwhile. */
+  const [exporting, setExporting] = useState<{ projectId: string | null; id: string | null; name: string; stale: number } | null>(null);
 
   const arrangeMode = !!view?.arrangeMode;
   useEffect(() => onModeChange?.(arrangeMode), [arrangeMode, onModeChange]);
@@ -204,10 +205,13 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
     (e: React.KeyboardEvent): void => {
       const target = e.target as HTMLElement;
       if (isTextField(target)) return; // its own undo
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      const key = e.key.toLowerCase();
+      const again = key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey; // Ctrl+Y, Redo off the Mac
+      if (((e.metaKey || e.ctrlKey) && key === 'z') || again) {
         e.preventDefault();
-        if (tab === 'lyrics') lyricsUndo.current?.(e.shiftKey);
-        else if (tab === 'arrangement') void (e.shiftKey ? editor.redo() : editor.undo());
+        const redo = again || e.shiftKey;
+        if (tab === 'lyrics') lyricsUndo.current?.(redo);
+        else if (tab === 'arrangement') void (redo ? editor.redo() : editor.undo());
       }
     },
     [editor, tab]
@@ -409,7 +413,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                   data-testid="arrangement-export"
                   disabled={!doc || total === 0}
                   title="Export the Mix, a master, stems or an Ableton hand-off (rendered offline)"
-                  onClick={(): void => setExporting(true)}
+                  onClick={(): void => setExporting({ projectId: boundProjectId, id: view?.selectedId ?? null, name: doc?.name ?? '', stale: stems ? stems.stale : 0 })}
                 >
                   Export…
                 </button>
@@ -472,12 +476,13 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           </button>
         </div>
       )}
-      {exporting && doc && (
+      {exporting && (
         <ArrangementExportDialog
-          arrangementId={view?.selectedId ?? null}
-          arrangementName={doc.name}
-          staleStems={stems ? stems.stale : 0}
-          onClose={(): void => setExporting(false)}
+          arrangementId={exporting.id}
+          arrangementName={exporting.name}
+          staleStems={exporting.stale}
+          projectClosed={exporting.projectId !== boundProjectId}
+          onClose={(): void => setExporting(null)}
         />
       )}
       {opened && (

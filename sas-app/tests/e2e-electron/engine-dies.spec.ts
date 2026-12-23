@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { apiReady, openPanel, project, SYNTH } from '../flows/studio-page';
-import { engine } from './engine-call';
+import { arrangeSong } from './arranged';
+import { engine, enginePid } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated, isolatedWithPlugins } from './isolated-profile';
 import { allow, compose, heard, master, panel, PARTS, play, readWav, recordTheEngine, tool } from './tones';
@@ -11,10 +11,6 @@ import { allow, compose, heard, master, panel, PARTS, play, readWav, recordTheEn
 /** The audio engine ends by itself while it works: what is heard, what the musician reads, what is on disk, and how soon it goes on. */
 
 const RECORDER = '@signalsandsorcery/recorder';
-/** The engine of this profile, found by the port only it listens on. */
-const enginePid = (): number => {
-  try { return Number(execFileSync('/usr/sbin/lsof', ['-nPt', `-iTCP:${process.env.SAS_AUDIO_ENGINE_PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()); } catch { return 0; }
-};
 /** Keeps every message the page shows from now on. */
 const listen = (page: Page) => page.evaluate(() => {
   const w = window as unknown as { said: string[] };
@@ -61,6 +57,54 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     expect(quiet).toBeLessThan(-60);
     expect(after, 'one press on Play, and it is as loud as before').toBeCloseTo(before, 0);
     expect((await said(page)).map(words => words.replace(/^\d+ /, ''))).toEqual([expect.stringContaining('Audio engine restarted'), expect.stringContaining('is back')]);
+  });
+
+  test('again and again, each time as soon as the song is back: Studio stops starting it, says so, and one press starts it', async ({ page }, info) => {
+    await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    await listen(page);
+    const back = async () => (await said(page)).filter(words => words.includes('Press Play to continue.')).length;
+    const gaveUp = async () => (await said(page)).some(words => words.includes('The audio engine keeps stopping'));
+    let ended = 0, last = 0;
+    while (ended < 8 && !(await gaveUp())) {
+      const pid = enginePid();
+      if (pid > 1 && pid !== last && (ended === 0 || (await back()) >= ended)) { process.kill(last = pid, 'SIGKILL'); ended++; }
+      await page.waitForTimeout(100);
+      if (ended >= 4) await page.waitForTimeout(1_000);
+    }
+    expect(ended, 'three new starts, not one after the other for ever').toBe(4);
+    await page.waitForTimeout(5_000);
+    expect(enginePid(), 'and none after that').toBe(0);
+    const before = await back();
+    await page.getByRole('button', { name: 'Start it again' }).click();
+    await expect.poll(back, { timeout: 30_000 }).toBe(before + 1);
+    await play(page);
+    expect((await heard(page)).level, 'the song is heard').toBeGreaterThan(-40);
+  });
+
+  test('while the arrangement is exported: the dialog says it, leaves no half file, and the next export is whole', async ({ page }, info) => {
+    await arrangeSong(page, name => info.outputPath(name));
+    const folder = info.outputPath('songs');
+    mkdirSync(folder, { recursive: true });
+    await listen(page);
+    await page.getByTestId('arrangement-export').click();
+    const files = () => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
+    await page.getByTestId('export-destination').fill(folder);
+    process.kill(enginePid(), 'SIGSTOP');
+    await page.getByTestId('export-start').click();
+    await expect(page.getByTestId('export-running')).toBeVisible();
+    await page.waitForTimeout(600);
+    await endEngine(page);
+    await expect(page.getByTestId('export-failed')).toContainText('The audio engine stopped before this was done. Please try again.', { timeout: 10_000 });
+    expect(files(), 'no half file').toEqual([]);
+    await page.getByTestId('arrangement-export-overlay').getByRole('button', { name: 'Close' }).click();
+    await page.getByTestId('arrangement-export').click();
+    await page.getByTestId('export-destination').fill(folder);
+    await page.getByTestId('export-start').click();
+    await expect(page.getByTestId('export-done')).toBeVisible({ timeout: 60_000 });
+    const mix = files().find(name => /\.wav$/.test(name))!;
+    const { left, rate } = readWav(mix);
+    expect(left.length / rate, 'four bars, a second each').toBeGreaterThanOrEqual(4);
+    expect(left.subarray(rate * 0.5, rate).reduce((most, v) => Math.max(most, Math.abs(v)), 0), 'and heard').toBeGreaterThan(0.01);
   });
 
   test('while the Recorder records', async ({ page, electronApp }, info) => {

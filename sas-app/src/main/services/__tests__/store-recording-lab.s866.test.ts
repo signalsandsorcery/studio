@@ -23,7 +23,7 @@ jest.mock('../core-recording-store', () => ({
     return { ok: true, data: { sessionId: 'a'.repeat(32) } };
   },
   waitedForSong: async () => false,
-  stopStoreTake: async () => ({ ok: true, data: { finalChunkPath: '/x/chunk-1.wav', durationMs: 1000 } }),
+  stopTakeForPanel: async () => ({ ok: true, data: { finalChunkPath: '/x/chunk-1.wav', durationMs: 1000 } }),
 }));
 jest.mock('../../../music-engine/services/project-binding-service', () => ({
   projectBindingService: { getCurrentProject: jest.fn(() => null), listScenesInCurrentProject: jest.fn(() => []) },

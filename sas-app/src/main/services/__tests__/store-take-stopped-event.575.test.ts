@@ -30,7 +30,7 @@ let acquire = async () => engine;
 let hear: (event: { eventName: string; params: Record<string, unknown> }) => void = () => undefined;
 jest.mock('../../../audio-engine/engine-client', () => ({ getSharedEngine: () => acquire(), peekSharedEngine: () => connected ? engine : null, onSharedEngineEvent: (listener: typeof hear) => { hear = listener; return () => undefined; } }));
 
-import { _resetCoreRecordingStoreForTesting, liveStoreSession, reserveRecordingProjectChange, startStoreTake, stopStoreTake, storeTakeTiming } from '../core-recording-store';
+import { _resetCoreRecordingStoreForTesting, liveStoreSession, onPanelTakeStopped, reserveRecordingProjectChange, startStoreTake, stopStoreTake, stopTakeForPanel, storeTakeTiming } from '../core-recording-store';
 
 beforeEach(() => {
   _resetCoreRecordingStoreForTesting();
@@ -47,6 +47,21 @@ describe('#575: a store take that stops tells the UI', () => {
     await startStoreTake('p', 'alsa:default', {});
     await stopStoreTake();
     expect(emitted).toEqual([{ type: 'recording:stopped', payload: { durationMs: 4100 } }]);
+  });
+  it("a panel's take that someone else stops: the panel is told, and its own Stop then gets that stop's answer", async () => {
+    engine.stopRecording.mockResolvedValueOnce({ ok: true, data: { chunkIndex: 2, durationMs: 900, finalChunkPath: '/b' } });
+    const told: string[] = [];
+    onPanelTakeStopped((panel) => told.push(panel));
+    await startStoreTake('p', 'alsa:default', {}, undefined, 'recorder');
+    await stopStoreTake();
+    expect(told).toEqual(['recorder']);
+    expect(await stopTakeForPanel('recorder')).toMatchObject({ ok: true, data: { chunkIndex: 2 } });
+    expect(engine.stopRecording).toHaveBeenCalledTimes(1);
+    engine.stopRecording.mockResolvedValue({ ok: true, data: { chunkIndex: 1, durationMs: 5 } });
+    await startStoreTake('p', 'alsa:default', {}); // a tool's own
+    await stopTakeForPanel('recorder');
+    expect(engine.stopRecording).toHaveBeenCalledTimes(2);
+    expect(told).toEqual(['recorder']);
   });
   const part = (chunkIndex: number, durationMs: number) => hear({ eventName: 'recording.chunkFinalized',
     params: { filePath: `/store/${'a'.repeat(32)}/chunk-${chunkIndex}.wav`, chunkIndex, durationMs, sampleRate: 48_000, channels: 1 } });

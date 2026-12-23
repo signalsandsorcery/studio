@@ -224,6 +224,19 @@ export interface ArrangementLoudnessSummary {
   plrDb: number | null;
 }
 
+/** The master of an export, as main reports it and the page shows it: declared here only. */
+export interface ArrangementExportMaster {
+  preset: string;
+  targetLufs: number;
+  ceilingDbtp: number;
+  input: ArrangementLoudnessSummary;
+  output: ArrangementLoudnessSummary & { bitDepth: number; sampleRate: number };
+  gainReduction: { peakDb: number | null; meanDb: number | null };
+  dither: 'tpdf' | 'none';
+  resampled: { fromRate: number; toRate: number; resampler: string } | null;
+  warnings: Array<{ code: string; message: string }>;
+}
+
 /** An arrangement_export job's result (`job.result.changes`). */
 export interface ArrangementExportSummary {
   folder: string;
@@ -239,23 +252,15 @@ export interface ArrangementExportSummary {
   }>;
   lengthSeconds: number | null;
   sampleRate: number;
-  master: {
-    preset: string;
-    targetLufs: number;
-    ceilingDbtp: number;
-    input: ArrangementLoudnessSummary;
-    output: ArrangementLoudnessSummary & { bitDepth: number; sampleRate: number };
-    gainReduction: { peakDb: number | null; meanDb: number | null };
-    dither: 'tpdf' | 'none';
-    resampled: { fromRate: number; toRate: number; resampler: string } | null;
-    warnings: Array<{ code: string; message: string }>;
-  } | null;
+  master: ArrangementExportMaster | null;
   nullTest: { pass: boolean; residualPeakDbfs: number | null; residualRelativeDb: number | null; thresholdDb: number } | null;
-  monoContent: boolean;
+  /** Null: not looked at. */
+  monoContent: boolean | null;
   abletonBundle: string | null;
   /** Null on a project of the engine core (it writes no metadata file yet). */
   metadataPath: string | null;
-  staleStemsRendered: number;
+  /** Absent: not counted. */
+  staleStemsRendered?: number;
   warnings: string[];
 }
 

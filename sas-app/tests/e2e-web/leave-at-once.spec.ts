@@ -21,6 +21,7 @@ const drawer = async (page: Page): Promise<void> => {
 /** The fader is pulled down by a hand that has not let go for long when the page is gone. */
 const pull = async (page: Page): Promise<void> => {
   const slider = row(page).locator('input[type="range"]').first();
+  await slider.hover(); // waits until the panel has unfolded; before, its rows still move
   const box = (await slider.boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
   await page.mouse.down();

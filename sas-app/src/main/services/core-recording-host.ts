@@ -10,7 +10,7 @@ import { findCoreScene } from './core-document';
 import { getCurrentCoreProject } from './core-project-state';
 import { isTransitionRenderInProgress } from './transition-render-lock';
 import { recordingReader, recordingReadError, readInputDevices, readCurrentInput, readInputLevel, type RecordingReader } from './core-recording-reads';
-import { reserveStoreStart, startStoreTake, stopStoreTake, waitedForSong } from './core-recording-store';
+import { reserveStoreStart, startStoreTake, stopTakeForPanel, waitedForSong } from './core-recording-store';
 import { getSharedEngine } from '../../audio-engine/engine-client';
 
 async function readerFor(call: CoreHostCall, capture = false): Promise<RecordingReader> {
@@ -122,7 +122,7 @@ const stopTrackRecording: CoreHostHandler = async (call) => {
   if (!call.assertAudioCapture) throw new PluginError('CAPABILITY_DENIED', 'audioCapture capability check is required.');
   call.assertAudioCapture();
   if (await waitedForSong()) return { finalChunkPath: '', durationMs: 0 }; // nothing is left to stop
-  const r = await stopStoreTake();
+  const r = await stopTakeForPanel(call.pluginId);
   if (!r.ok || !r.data) throw refused('ENGINE_ERROR', 'Engine refused stopRecording', r);
   return { finalChunkPath: r.data.finalChunkPath, durationMs: r.data.durationMs };
 };

@@ -467,7 +467,7 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect(files.length).toBe(outputs.length + 1);
     expect(files.filter((f) => f.kind === 'master').map((f) => f.path)).toEqual([mastered[0].output]);
     expect(fs.existsSync(mastered[0].output)).toBe(true);
-    expect(ch.master).toMatchObject({ preset: 'Streaming', resampled: null, applied: { targetLufs: -14 } });
+    expect(ch.master).toMatchObject({ preset: 'Streaming', resampled: null, targetLufs: -14, input: { lufsI: -20 }, output: { lufsI: -14, truePeakDbtp: -1.2, bitDepth: 24, sampleRate: 48000 }, gainReduction: { peakDb: 1, meanDb: 0.2 } });
     expect(ch.warnings).toEqual(expect.arrayContaining(['NOTE: synthetic master']));
   });
 

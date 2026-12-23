@@ -7,7 +7,7 @@
  */
 
 import { ipcMain } from 'electron';
-import { undo, redo, canUndo, canRedo } from '../services/undo-service';
+import { undo, redo, canUndo, canRedo, olderStepsGone } from '../services/undo-service';
 import { userIntentHandler } from '../services/user-intent';
 import { broadcastMutation } from '../services/mutation-broadcaster';
 
@@ -26,4 +26,5 @@ export function registerUndoHandlers(): void {
   ipcMain.handle('undo:redo', userIntentHandler('undo:redo', async () => andTellThePanels('redo')));
   ipcMain.handle('undo:canUndo', async () => canUndo());
   ipcMain.handle('undo:canRedo', async () => canRedo());
+  ipcMain.handle('undo:olderStepsGone', async () => olderStepsGone());
 }

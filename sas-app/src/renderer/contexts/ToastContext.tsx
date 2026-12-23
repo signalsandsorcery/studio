@@ -90,7 +90,15 @@ export function ToastProvider({ children }: ToastProviderProps): JSX.Element {
           if (was) hideToast(was);
         }
         // #613: main names a toast's button (it cannot send a function); map the id to its call here.
-        const onClick = action?.id === 'surge-rescan' ? (): void => { void window.electronAPI?.setup?.rescanSurgeXt?.(); } : undefined;
+        const calls: Record<string, () => void> = {
+          'surge-rescan': () => { void window.electronAPI?.setup?.rescanSurgeXt?.(); },
+          'engine-restart': () => {
+            void window.electronAPI?.setup?.restartAudioEngine?.().then((done) => {
+              if (done?.status !== 'running') showToast({ type: 'error', title: 'The audio engine did not start', message: plainError(done?.error, 'Quit Studio and open it again.'), duration: 0 });
+            });
+          },
+        };
+        const onClick = action ? calls[action.id] : undefined;
         const shown = showToast({
           ...rest,
           type: (options.type as ToastOptions['type']) || 'info',

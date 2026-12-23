@@ -56,6 +56,7 @@ import { writeCoreSceneContract, requireCoreSceneContract, coreSceneContractSnap
 import { coreContractViewFields } from '../../../../music-engine/services/core-scene-contract-view';
 import { getSharedEngine } from '../../../../audio-engine/engine-client';
 import type { BridgeResult } from '../../../../audio-engine/bridge-interface';
+import { until } from '../../../services/__tests__/fixtures/until';
 type Json = Record<string, unknown>;
 const EPOCH = 'aaaaaaaaaaaaaaaa';
 class CompositionCore extends FakeCoreS6 {
@@ -166,8 +167,9 @@ describe('core public composition', () => {
   it('cancellation during contract is monotonic and retains only already acknowledged resources', async () => {
     let release!: (v: Json) => void; mockContract.mockImplementation(() => new Promise(resolve => { release = resolve; }));
     const reply = await run('compose_contract', { name: 'Cancel', description: 'funk' });
-    while (!release) await new Promise(resolve => setImmediate(resolve));
-    const id = String(reply.changes!.jobId); manager.cancel(id); release(contract());
+    const id = String(reply.changes?.jobId);
+    await until(() => release, () => `${reply.message}; the job: ${JSON.stringify(manager.getJob(id))}`);
+    manager.cancel(id); release(contract());
     await new Promise(resolve => setImmediate(resolve));
     const job = manager.getJob(id)!; expect(job.status).toBe('cancelled'); expect((job.result as OperationResult).changes).toMatchObject({ createdSceneIds: [expect.any(String)] });
     expect(fake.submits()).toHaveLength(1); expect(mockSave).not.toHaveBeenCalled();

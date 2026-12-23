@@ -2,7 +2,7 @@ import { expect, test } from './fixtures/electron-fixture';
 import { arrangement, arrangeSong, listenToBars, expectBars } from './arranged';
 import { isolated } from './isolated-profile';
 import { SYNTH } from '../flows/studio-page';
-import { master, panel, tool } from './tones';
+import { master, panel, silent, tool } from './tones';
 
 /*
  * The agent's arrangement tools on Desktop, judged by which track sounds in which bar when the Arranger plays, by how
@@ -102,7 +102,7 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     await run('arrangement_play');
     await expect.poll(() => master(page), 'Play is heard').toBeGreaterThan(-60);
     await run('arrangement_stop');
-    await expect.poll(() => master(page), 'Stop is silence').toBeLessThan(-90);
+    await silent(page, 'Stop is silence');
 
     // Arrange mode is one thing, whoever asks for it: the page follows the tools, and the composition stops for it.
     const mode = page.getByTestId('arrangement-mode');
@@ -112,7 +112,7 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     await expect.poll(() => master(page), 'the composition is heard').toBeGreaterThan(-60);
     await run('arrangement_start');
     await expect(mode).toHaveText('Arranging');
-    await expect.poll(() => master(page), 'and stops').toBeLessThan(-90);
+    await silent(page, 'and stops');
   });
 
   test('pickup bars, linked and kept sections and their names, by tools: heard, or seen on the page', async ({ page }, info) => {

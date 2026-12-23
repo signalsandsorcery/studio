@@ -16,6 +16,8 @@ export type OpenFileOpener = (packagePath: string) => Promise<void>;
 
 let opener: OpenFileOpener | null = null;
 let pending: string | null = null;
+/** One is being opened: a later one waits for it, and the last asked for is the one that is open in the end. */
+let opening = false;
 
 /** True when the path is one this router handles (the caller then preventDefault()s the event). */
 export function isOpenFileCandidate(filePath: string): boolean {
@@ -26,7 +28,7 @@ export function isOpenFileCandidate(filePath: string): boolean {
 /** Queue or run an open-file request. Returns false for a path this router does not handle. */
 export function requestOpenFile(filePath: string): boolean {
   if (!isOpenFileCandidate(filePath)) return false;
-  if (!opener) {
+  if (!opener || opening) {
     pending = filePath;
     return true;
   }
@@ -54,17 +56,22 @@ export function markOpenFileReady(fn: OpenFileOpener): void {
 }
 
 async function run(fn: OpenFileOpener, filePath: string): Promise<void> {
-  try {
-    await fn(filePath);
-  } catch (err) {
-    console.warn(`[OpenFile] opening ${filePath} failed: ${err instanceof Error ? err.message : String(err)}`);
+  opening = true;
+  for (let next: string | null = filePath, last = ''; next && next !== last; last = next, next = pending, pending = null) {
+    try {
+      await fn(next);
+    } catch (err) {
+      console.warn(`[OpenFile] opening ${next} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
+  opening = false;
 }
 
 /** Test seam. */
 export function _resetOpenFileForTests(): void {
   opener = null;
   pending = null;
+  opening = false;
 }
 
 /** What the Finder opener needs (index.ts wires the app's; re-read S-H: testable here). */

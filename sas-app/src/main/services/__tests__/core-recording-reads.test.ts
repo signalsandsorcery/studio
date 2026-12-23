@@ -25,6 +25,7 @@ import { CORE_RECORDING_READ_HANDLERS as tools } from '../../tools/core/core-rec
 import { CoreOperationCancelledError, runInCoreOperationGuard } from '../core-operation-guard';
 import { PluginError } from '../../../shared/types/plugin-sdk.types';
 import type { CoreHostCall } from '../core-host-methods';
+import { until } from './fixtures/until';
 
 const device = { deviceId: 'mic-1', label: 'Test microphone', isDefault: true, channelCount: 2 };
 const level = { peakDb: -12, peakLinear: 0.25, clipped: false, active: true };
@@ -152,7 +153,7 @@ it.each(['switch', 'reopen', 'closing', 'opening'])('rejects a %s during a pendi
   const gate = deferred();
   mockEngine.getRecordingInputLevel.mockImplementationOnce(async () => { await gate.promise; return { ok: true, data: level }; });
   const result = tools.recording_get_input_level({});
-  while (!mockEngine.getRecordingInputLevel.mock.calls.length) await Promise.resolve();
+  await until(() => mockEngine.getRecordingInputLevel.mock.calls.length, () => 'the input level was not read');
   if (change === 'switch') mockProject = { id: 'core:other', openedAt: 2, openEpoch: 2 };
   if (change === 'reopen') mockProject = { id: 'core:test', openedAt: 1, openEpoch: 2 };
   if (change === 'closing') mockClosing = true;

@@ -237,6 +237,18 @@ export async function redo(): Promise<UndoResult> {
   throw new LegacyDatabaseRetiredError('undo-service: the music DB rows');
 }
 
+/**
+ * Why there is no step to take back, when the history once had more: the words that an Undo in vain gives too. Null: it
+ * never had more, or it is not known. A read, nothing is changed.
+ */
+export async function olderStepsGone(): Promise<string | null> {
+  if (!isCoreProjectOpen() || coreCan('depth')) return null;
+  const { coreIntentClient } = await import('./core-intents');
+  const r = await coreIntentClient().history(1);
+  if (!r.ok || r.data.undoDepth > 0 || (r.data.firstSeq ?? 1) <= 1) return null;
+  return `The older steps are no longer kept${r.data.cut === 'bytes' ? ': the plug-in sounds they held took too much room' : ''}.`;
+}
+
 export function canUndo(): boolean {
   if (isCoreProjectOpen()) return coreCan('depth');
   const project = projectBindingService.getCurrentProject();

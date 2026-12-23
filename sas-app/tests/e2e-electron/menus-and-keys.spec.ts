@@ -4,13 +4,13 @@ import { apiReady, openPanel, project, standsStill, SYNTH } from '../flows/studi
 import { arrangement, arrangeSong, box } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { compose, master, panel, PARTS, tool } from './tones';
+import { compose, heard, master, panel, PARTS, silent, tool } from './tones';
 
 /** Every entry of the menu bar and every key that Studio lists, once, judged by what it does. */
 
 /** What macOS does by itself; Studio only names it. */
 const BY_THE_SYSTEM = ['About Signals & Sorcery Studio', 'Services', 'Hide Signals & Sorcery Studio', 'Hide Others', 'Show All', 'Quit Signals & Sorcery Studio', 'Bring All to Front', 'Zoom',
-  'Close Window', 'Minimize', 'Toggle Full Screen'] // the window's own calls stand in for these three
+  'Close Window', 'Minimize', 'Toggle Full Screen'] // window-entries.spec.ts chooses these three
 const HERE = ['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Paste Linked Copies', 'Duplicate', 'Delete', 'Split', 'Join', 'Select All',
   'Stop Recording', // recorder.spec.ts presses it
   'Reload', 'Force Reload', 'Toggle Developer Tools', 'Actual Size', 'Zoom In', 'Zoom Out'];
@@ -117,6 +117,26 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     await does('Delete', now => expect(count(now), 'Select All had chosen every section').toBe(0));
   });
 
+  test('a scene without a description offers its field; the cursor stays with a musician who has gone on to the Arranger', async ({ page, electronApp }, info) => {
+    await arrangeSong(page, name => info.outputPath(name));
+    const empty = String((await tool(page, 'scene_create', { name: 'Empty' })).sceneId);
+    const sections = page.getByTestId('arrangement-pane').locator('[data-sas-part="instance"]');
+    await expect(sections).toHaveCount(2);
+    await standsStill(sections.last());
+    const row = page.locator(`[data-scene-id="${empty}"]`).first(), field = page.getByRole('textbox', { name: 'Describe your scene' });
+    await row.click();
+    await expect(field, 'nobody went elsewhere').toBeFocused();
+    await page.locator('[data-scene-id]').first().click();
+    await page.waitForTimeout(1_000);
+    const b = await box(sections.first());
+    await row.click();
+    await page.mouse.click(b.x + b.width / 4, b.y + b.height / 2);
+    await page.waitForTimeout(1_200);
+    await expect(field).not.toBeFocused();
+    await choose(electronApp, 'Duplicate');
+    await expect(sections, 'the menu still works on the arrangement').toHaveCount(3);
+  });
+
   test('View and Window: the size, a reload and a closed window leave the song as it is', async ({ page, electronApp }, info) => {
     const { sceneId, ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     const itself = (what: 'close' | 'minimize' | 'restore') => electronApp.evaluate(({ BrowserWindow }, what) => BrowserWindow.getAllWindows()[0]![what](), what);
@@ -151,7 +171,8 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     await expect.poll(() => master(page)).toBeGreaterThan(-40);
     await itself('close');
     await expect.poll(() => windowIs(electronApp, 'isVisible')).toBe(false);
-    await expect.poll(() => master(page), 'a closed window is silent').toBeLessThan(-60);
+    await page.waitForTimeout(300);
+    expect((await heard(page, 1.5)).level, 'a closed window is silent').toBeLessThan(-60);
     await electronApp.evaluate(({ app }) => { app.emit('activate'); }); // a click in the Dock
     await expect.poll(() => windowIs(electronApp, 'isVisible')).toBe(true);
     await expect.poll(async () => { await page.getByTestId('deck-play-button').first().click(); await page.waitForTimeout(1_500); return master(page); }, 'and plays again when it is back').toBeGreaterThan(-40);
@@ -166,8 +187,8 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     // The keys of an editor stand in a section of their own; the editors' own page tests press them.
     const editor = (name: string) => help.getByRole('region', { name }).locator('kbd').allTextContents();
     expect(await editor('In the piano roll')).toEqual(['← → ↑ ↓', '⇧ ↑ ↓', 'Enter', '⌥ ← → ↑ ↓', '⇧ ← →']);
-    expect(await editor('In the Arranger')).toEqual(['← →', '⇧ ← →', '⌥ ← →', 'F2', 'Delete']);
-    const listed = (await help.locator('kbd').allTextContents()).slice(0, -11); // those ten, and the sentence under the list
+    expect(await editor('In the Arranger')).toEqual(['← →', '⇧ ← →', 'Home End', '⌥ ← →', 'F2', 'Delete']);
+    const listed = (await help.locator('kbd').allTextContents()).slice(0, -12); // those eleven, and the sentence under the list
     expect(listed).toEqual(['⌘,', '⌘/', '⌘⇧R', '⌘S', '⌘⇧S', '⌘O', '⌘Z', '⌘⇧Z', 'Esc', '⌘⌥↑ ⌘⌥↓', 'Space', 'Space Space']);
     await page.keyboard.press('Escape');
     await expect(help, 'Esc closes').toHaveCount(0);
@@ -206,7 +227,7 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     await expect.poll(() => master(page), 'Space plays').toBeGreaterThan(-40);
     await page.waitForTimeout(500);
     await page.keyboard.press('Space');
-    await expect.poll(() => master(page), 'and stops').toBeLessThan(-60);
+    await silent(page, 'and stops');
 
     const arranger = page.getByTestId('workstation-row-arrangement');
     const height = async () => Math.round((await box(arranger)).height);
