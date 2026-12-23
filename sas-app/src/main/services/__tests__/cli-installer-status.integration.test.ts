@@ -8,6 +8,7 @@ import type { Configuration, PlatformSpecificBuildOptions } from 'app-builder-li
 import type { FileMatcher } from 'app-builder-lib/out/fileMatcher';
 import { build } from '../../../../package.json';
 import { spawnSync } from 'node:child_process';
+import { wholeAsar } from '../../../test/helpers/whole-asar';
 
 // These runtime exports are missing from the pinned builder declarations.
 const { copyFiles, getMainFileMatchers } = jest.requireActual<{
@@ -148,6 +149,7 @@ it('checks real ASAR members in Electron mode and leaves a plain Node lookup unc
   await copyFiles(matchers, undefined, false);
   expect(actualFs.readFileSync(path.join(copyRoot, member), 'utf8')).toBe('// packaged fixture member');
   await asar.createPackage(copyRoot, bundle);
+  await wholeAsar(bundle);
   const entry = path.join(bundle, member);
   expect(actualFs.existsSync(entry)).toBe(false);
   expect(asar.statFile(bundle, member)).toMatchObject({ size: expect.any(Number) });
@@ -159,6 +161,7 @@ it('checks real ASAR members in Electron mode and leaves a plain Node lookup unc
   write(path.join(packageRoot, 'other.js'), '// keep the archive present');
   const withoutCli = path.join(path.dirname(bundle), 'missing-member', 'app.asar');
   await asar.createPackage(packageRoot, withoutCli);
+  await wholeAsar(withoutCli);
   wrapper(path.join(withoutCli, member));
   expect(await fromSettings()).toMatchObject({ state: 'stale', reason: 'cli-entry-unavailable' });
 
