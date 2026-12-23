@@ -98,9 +98,9 @@ async function logAndPanel(page: Page): Promise<void> {
   expect(await grows(page)).toBeGreaterThan(0);
   expect(await shown()).toBe(true);
 
-  const section = page.getByTestId('accordion-section-loops');
+  const section = page.getByTestId('accordion-section-samples');
   const listed = async () => ((await tool(page, 'plugin_list', { nonce: Math.random() })) as { plugins: { id: string; enabled: boolean }[] }).plugins.find(({ id }) => id === LOOPS)?.enabled;
-  await openPanel(page, 'loops');
+  await openPanel(page, 'samples');
   expect(await listed()).toBe(true);
   await tool(page, 'plugin_disable', { pluginId: LOOPS });
   await expect(section, 'the panel is gone').toHaveCount(0);

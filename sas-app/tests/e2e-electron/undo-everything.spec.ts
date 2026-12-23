@@ -8,9 +8,12 @@ import { allow, panel, readWav, tool } from './tones';
 /**
  * Thirty edits through every panel. Each press of Undo takes back exactly one of them, down to the song as it was; each
  * press of Redo brings one back, up to the song as it had become; and the exported song sounds the same as before.
+ * The Arranger has a history and an Undo of its own: its six edits are taken back there, in their turn.
  */
 
 type Api = { electronAPI: { undo: { undo(): Promise<{ ok: boolean; label?: string; error?: string }>; redo(): Promise<{ ok: boolean; label?: string; error?: string }> } } };
+
+const ARRANGERS: readonly string[] = ['a section more', 'a layer later', 'a section moved', 'section name', 'pickup', 'row moved'];
 
 /** What changes by itself: clocks, meters and counters. */
 const PASSING = /(At|Ms|Seq|seq|Db|dirty|time|timestamp|revision|isPlaying|undo|redo|nextSteps)$/;
@@ -54,7 +57,8 @@ test.describe('Undo and Redo through every panel in a disposable desktop profile
     await tool(page, 'plugin_enable', { pluginId: '@signalsandsorcery/animate' });
     const A = song.scenes.A!, B = song.scenes.B!, a = song.tracks.A!, b = song.tracks.B!;
     await tool(page, 'scene_activate', { sceneId: A });
-    const press = async (way: 'undo' | 'redo') => {
+    const press = async (way: 'undo' | 'redo', what: string) => {
+      if (ARRANGERS.includes(what)) { await tool(page, `arrangement_${way}`, { nonce: Math.random() }); return what; }
       const answer = await page.evaluate(w => (window as unknown as Api).electronAPI.undo[w](), way);
       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
       return answer.label ?? '';
@@ -110,13 +114,13 @@ test.describe('Undo and Redo through every panel in a disposable desktop profile
 
     const labels: string[] = [];
     for (let i = EDITS.length; i > 0; i--) {
-      labels.push(await press('undo'));
+      labels.push(await press('undo', EDITS[i - 1]![0]));
       await expect.poll(() => songNow(page), `Undo of "${EDITS[i - 1]![0]}"`).toBe(at[i - 1]!);
     }
     console.log('MEASURED', JSON.stringify(labels.reverse()));
     expect(apart(before, await exported(page, folder, 'Undone')), 'the song as it was').toBeLessThan(1e-4);
     for (let i = 1; i <= EDITS.length; i++) {
-      await press('redo');
+      await press('redo', EDITS[i - 1]![0]);
       await expect.poll(() => songNow(page), `Redo of "${EDITS[i - 1]![0]}"`).toBe(at[i]!);
     }
     expect(apart(after, await exported(page, folder, 'Redone')), 'the song as it had become').toBeLessThan(1e-4);

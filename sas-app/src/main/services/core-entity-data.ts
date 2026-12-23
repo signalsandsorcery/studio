@@ -85,6 +85,8 @@ interface Slot {
   /** S4: the value being sent (or sleeping in a busy retry): read-your-writes until the core answers. */
   sending: unknown;
   lastSentAt: number;
+  /** A tool is done with it: the next value does not wait for its turn. */
+  now?: boolean;
   timer: unknown;
   /** Re-read NS1: the stored-class retry was used (once per key). */
   classRetried?: boolean;
@@ -215,6 +217,21 @@ export class CoreEntityDataWriter {
   }
 
   /**
+   * Send now what waits only for its turn, and resolve when it is answered: a tool's change is in the history before
+   * the next edit is. A write that the engine refused as busy keeps its own pace.
+   */
+  async sendWaiting(): Promise<void> {
+    await Promise.all([...this.slots].filter(([, s]) => s.hasWaiting).map(([id, s]) => new Promise<void>((resolve) => {
+      s.idle.push(resolve);
+      s.now = true;
+      if (s.timer === null) return; // one is on its way: this one follows at once
+      this.deps.clearTimer(s.timer);
+      s.timer = null;
+      void this.send(id, s);
+    })));
+  }
+
+  /**
    * Send everything waiting now (the close is about to start: §8.1), cutting busy-retry sleeps short (S2: their one
    * last try lands inside the close's bound), then resolve when every key is idle.
    */
@@ -255,7 +272,7 @@ export class CoreEntityDataWriter {
 
   private schedule(id: string, slot: Slot): void {
     if (slot.inFlight || slot.timer !== null) return;
-    const wait = slot.lastSentAt + PER_KEY_INTERVAL_MS - this.deps.now();
+    const wait = slot.now ? 0 : slot.lastSentAt + PER_KEY_INTERVAL_MS - this.deps.now();
     if (wait > 0) {
       slot.timer = this.deps.setTimer(() => {
         slot.timer = null;
@@ -273,6 +290,7 @@ export class CoreEntityDataWriter {
     slot.sendingGuard = slot.waitingGuard;
     slot.waiting = undefined;
     slot.hasWaiting = false;
+    slot.now = false;
     slot.inFlight = true;
     slot.lastSentAt = this.deps.now();
     const outcome = await this.sendWithRetry(slot, gen);

@@ -1,4 +1,6 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { SYNTH } from '../flows/studio-page';
@@ -16,6 +18,14 @@ const rendered = async (page: Page, sceneId: string): Promise<string> => {
   const path = /"filePath":"([^"]+)"/.exec(JSON.stringify(job))?.[1];
   expect(path, JSON.stringify(job).slice(0, 600)).toBeTruthy();
   return path!;
+};
+
+/** What a measuring that runs in the background comes back with. */
+const answered = async (page: Page, name: string, params: Record<string, unknown>): Promise<Record<string, unknown>> => {
+  const { jobId } = await tool(page, name, params);
+  let job: { status?: string; error?: string; result?: { changes?: Record<string, unknown> } } = {};
+  await expect.poll(async () => { job = await tool(page, 'wait_for_job', { jobId, timeoutSeconds: 5 }); return job.error ?? job.status; }, { timeout: 60_000 }).toBe('completed');
+  return job.result!.changes!;
 };
 
 test.describe('Rendering and measuring by tools in a disposable desktop profile', () => {
@@ -46,7 +56,7 @@ test.describe('Rendering and measuring by tools in a disposable desktop profile'
     const { sceneId } = await compose(page, name => info.outputPath(name), PARTS);
     const file = info.outputPath('known.wav');
     writeFileSync(file, tone(440, 0.25, 3));
-    const { features } = await tool(page, 'sas_analyze_audio', { path: file, analyses: ['bpm', 'loudness'] }) as { features: Record<string, number> };
+    const { features } = await answered(page, 'sas_analyze_audio', { path: file, analyses: ['bpm', 'loudness'] }) as { features: Record<string, number> };
     expect(features).toMatchObject({ sampleRate: 48_000, channels: 1 });
     expect(features.durationSeconds).toBeCloseTo(3, 1);
     expect(features.peakDb, 'a quarter of full scale').toBeCloseTo(-12, 0);
@@ -54,7 +64,12 @@ test.describe('Rendering and measuring by tools in a disposable desktop profile'
     const { measurements } = await tool(page, 'sas_measure', { sceneId, ids: ['structural-1', 'silence-1'] }) as { measurements: { id: string; values: Record<string, unknown> | null }[] };
     const values = Object.fromEntries(measurements.map(one => [one.id, one.values]));
     expect(values['structural-1']).toMatchObject({ bars: 4 });
-    const own = peakOf(await rendered(page, sceneId));
+    // It measures the mix as it plays, not brought to the level of a file for the musician.
+    const cache = join(process.env.HOME ?? homedir(), 'Library/Application Support/sas-core/render-cache-core');
+    const mix = readdirSync(cache).filter(name => name.startsWith(sceneId) && name.includes('_nonorm_'));
+    expect(mix).toHaveLength(1);
+    const own = peakOf(join(cache, mix[0]!));
+    expect(own, 'it has the tones').toBeGreaterThan(-40);
     expect(Number(values['silence-1']?.peakDb), 'as loud as the file').toBeCloseTo(own, 0);
     const verdict = async (value: number) => (await tool(page, 'sas_verify_outcome', { sceneId, outcome: { version: 'outcome-1', clauses: [{ kind: 'bars', mode: 'required', evidence: [{ id: 'structural-1', field: 'bars', op: 'eq', value }] }] } })).verdict;
     expect(await verdict(4)).toBe('achieved');

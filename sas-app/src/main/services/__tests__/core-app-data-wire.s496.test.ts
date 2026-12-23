@@ -225,6 +225,36 @@ describe('the host entity-data writer (D27 host rules)', () => {
     expect(notes).toHaveLength(1); // PROJECT_CLOSING itself is not shown
   });
 
+  it('what waits only for its turn is sent when a tool is done; a busy engine is not asked sooner', async () => {
+    jest.useFakeTimers();
+    const { w } = writer();
+    w.put({ kind: 'project' }, '@sas/pad/a', 1);
+    w.put({ kind: 'project' }, '@sas/pad/a', 2);
+    const sent = w.sendWaiting();
+    await jest.advanceTimersByTimeAsync(0);
+    await sent;
+    expect(puts().map((p) => p.value)).toEqual([1, 2]);
+    w.put({ kind: 'project' }, '@sas/pad/a', 3);
+    void w.sendWaiting();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(puts().map((p) => p.value)).toEqual([1, 2, 3]);
+    w.put({ kind: 'project' }, '@sas/pad/a', 4);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(puts()).toHaveLength(3); // a hand that drags is still kept to its pace
+    await jest.advanceTimersByTimeAsync(PER_KEY_INTERVAL_MS);
+    expect(puts()).toHaveLength(4);
+    const refused = jest.spyOn(fake, 'coreEntityPutData').mockResolvedValue({ ok: false as const, errorCode: 'ENGINE_BUSY', error: 'busy', details: { retryable: true } });
+    w.put({ kind: 'project' }, '@sas/pad/a', 5);
+    void w.sendWaiting();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(refused).toHaveBeenCalledTimes(1); // it sleeps
+    w.put({ kind: 'project' }, '@sas/pad/a', 6);
+    void w.sendWaiting();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(refused).toHaveBeenCalledTimes(1);
+    refused.mockRestore();
+  });
+
   it('reads: a value still waiting here wins over the core\'s answer', async () => {
     jest.useFakeTimers();
     const { w } = writer();

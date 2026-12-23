@@ -161,7 +161,7 @@ export function makeCorePanelDataStorage(writer?: CoreEntityDataWriter): PanelDa
     });
   // Queued writes are sent before a close starts and dropped (and reported) at the close (core-app-data.ts hooks).
   const activity = new Map<string, { revision: number; pending: number }>();
-  addCoreAppDataCloseHook({ flush: () => w.flush(), reset: () => { w.reset(); activity.clear(); notATrack.clear(); } });
+  addCoreAppDataCloseHook({ flush: () => w.flush(), sendWaiting: () => w.sendWaiting(), reset: () => { w.reset(); activity.clear(); notATrack.clear(); } });
 
   // Count mapping and accepted writes as well as queued values. A scene can
   // receive another edit while the mapper waits for a track identity probe.

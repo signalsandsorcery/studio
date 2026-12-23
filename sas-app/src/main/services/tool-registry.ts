@@ -42,6 +42,7 @@ import { ConsentLedger, runWithConsentScope, type ConsentScope } from './consent
 // S-487 (L5 S4, doc 12 §4): the core-project gate. None of these touch the engine or the DB (core-write-context pulls in
 // the S3 document runtime, which is engine- and DB-free); the legacy path pays one or two state reads per call, and the
 // core handlers are imported lazily, only while a core project is open.
+import { coreAppDataSendWaiting } from './core-app-data';
 import { currentBindingRevision, getCurrentCoreProject, isCoreProjectOpen } from './core-project-state';
 import {
   CORE_ONLY_TOOLS,
@@ -509,6 +510,7 @@ export class ToolRegistry {
     const executeHandler = async (): Promise<OperationResult> => {
       try {
         const result = await runHandler();
+        if (coreOpen && inheritedContext === undefined && !policy.readOnly) await coreAppDataSendWaiting();
         policy.assertCurrent();
         // Relay typed domain events to the in-process bus. Api-server and the
         // main process IPC bridge subscribe here to fan out to SSE / renderer.
