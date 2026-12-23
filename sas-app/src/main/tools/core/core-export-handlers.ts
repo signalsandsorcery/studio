@@ -192,10 +192,10 @@ const exportAudio: Handler = async (params) => {
     },
     async (reportProgress) => {
       try {
-        const { coreExportSceneToFile, CoreExportFileError } = await import('../../services/core-scene-export');
+        const { coreExportSceneToFile, CoreExportFileError, refuseTakenName } = await import('../../services/core-scene-export');
         let r: Awaited<ReturnType<typeof coreExportSceneToFile>>;
         try {
-          r = await coreExportSceneToFile(scene.id, outputPath, excludeTrackIds, reportProgress);
+          r = await coreExportSceneToFile(scene.id, outputPath, excludeTrackIds, reportProgress, overwrite ? undefined : () => refuseTakenName(outputPath));
         } catch (err: unknown) {
           if (err instanceof CoreExportFileError) {
             return {
@@ -286,11 +286,11 @@ const exportTrackAudio: Handler = async (params) => {
     async (reportProgress) => {
       try {
         reportProgress(15, `Rendering "${t.trackName}"…`);
-        const { coreBounceTrack } = await import('../../services/core-scene-export');
+        const { coreBounceTrack, refuseTakenName, writeExportBeside } = await import('../../services/core-scene-export');
         const b = await coreBounceTrack(t.trackId);
         reportProgress(85, 'Copying WAV to output path…');
         try {
-          await fs.copyFile(b.renderedPath, outputPath);
+          await writeExportBeside(outputPath, (staged) => fs.copyFile(b.renderedPath, staged), overwrite ? undefined : () => refuseTakenName(outputPath));
         } catch (err: unknown) {
           return { ok: false, error: writeFailure(errorText(err), '') };
         }

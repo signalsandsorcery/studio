@@ -15,6 +15,7 @@
  */
 
 import * as path from 'path';
+import { retryOnBusySync } from '../../shared/retry-fs';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execFile } from 'child_process';
@@ -166,7 +167,7 @@ export async function installFromGitHub(repoUrl: string): Promise<PluginInstallR
     }
 
     // Move from temp to plugins dir
-    fs.renameSync(tempDir, resolvedDest);
+    retryOnBusySync(() => fs.renameSync(tempDir, resolvedDest));
 
     // 7. Update DB with source tracking
     try {

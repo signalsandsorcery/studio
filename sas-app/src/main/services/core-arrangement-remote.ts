@@ -39,6 +39,7 @@
  */
 
 import * as fs from 'fs';
+import { retryOnBusySync } from '../../shared/retry-fs';
 import * as path from 'path';
 import { replaceDocOps, type ArrangementDoc, type Op } from '@signalsandsorcery/arranger-contract';
 
@@ -168,7 +169,7 @@ export class InFlightChunkStore {
       // r2 (S4): set aside, never overwritten; every arrangement without a record of its own now owes a resync.
       const aside = `${this.file}.unreadable-${Date.now()}`;
       try {
-        fs.renameSync(this.file, aside);
+        retryOnBusySync(() => fs.renameSync(this.file, aside));
       } catch (err) {
         // r3 (R2-N5): the evidence could not be set aside: never overwrite it. Refuse to run on this store.
         throw new Error(`the in-flight file is unreadable and could not be set aside (${(err as NodeJS.ErrnoException).code ?? String(err)}); nothing was overwritten`);
@@ -202,7 +203,7 @@ export class InFlightChunkStore {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(tmp, this.file);
+    retryOnBusySync(() => fs.renameSync(tmp, this.file));
     try {
       const dfd = fs.openSync(dir, 'r');
       try {
