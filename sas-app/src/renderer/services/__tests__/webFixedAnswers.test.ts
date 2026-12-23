@@ -33,7 +33,7 @@ const NOTHING_TO_DO: Readonly<Record<string, string>> = {
   acknowledgeNewLayer: 'Replaced by the arrangement host, which refuses it by name.',
   renderStale: 'Replaced by the arrangement host, which refuses it by name.',
   getPeaks: 'Replaced by the arrangement host, which draws the lanes from its own render.',
-  exportCancel: 'Replaced by the arrangement host, which refuses it by name.',
+  exportCancel: 'Replaced by the arrangement host, which stops its own export.',
   getView: 'Replaced by the arrangement host, which keeps the real view.',
   clipboardGet: 'Replaced by the arrangement host, which keeps the real clipboard.',
   'namespaces.reconcile.scan': 'There is one copy of the tracks, so none is missing or left over.',
@@ -91,7 +91,7 @@ describe('a Web call that always answers "success"', () => {
 
   it('is not what the arrangement host answers: those are refused by name', async () => {
     const { arrangement } = loadBrowserShim<{ arrangement: Record<string, () => Promise<{ success: boolean; error?: unknown }>> }>();
-    for (const method of ['acknowledgeNewLayer', 'renderStale', 'exportCancel']) {
+    for (const method of ['acknowledgeNewLayer', 'renderStale']) {
       const answer = await arrangement[method]();
       expect({ method, success: answer.success }).toEqual({ method, success: false });
       expect(JSON.stringify(answer)).toContain('only available in the desktop app');

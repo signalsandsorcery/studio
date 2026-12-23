@@ -1,0 +1,36 @@
+/** One track's dry sound over its scene's loop, whatever it plays: notes, a sample or a recording. */
+import { barsToSeconds } from '../../shared/utils/time-signature';
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
+import { toErrorMessage } from '../../shared/utils/error-message';
+import { placed } from './browserFreezePlayback';
+import { renderTrackStem, stemInputs } from './browserFreezeRender';
+import type { BrowserPluginTrack } from './browserPluginState';
+import type { BrowserSceneRecord } from './browserProjectPersistence';
+import { readTrackAudio, trackAudioOf } from './browserSamples';
+
+/** One track could not be made: a song without it would sound whole. */
+export class TrackNotMade extends Error {
+  constructor(readonly track: { id: string; name: string }, reason: string) { super(`${track.name || 'A track'}: ${reason}`); }
+}
+
+/** All that a layer's sound is made from, or null for a track that has nothing to play. */
+export function layerSource(track: BrowserPluginTrack): unknown {
+  if (track.contentType !== 'midi') return trackAudioOf(track.meta) ?? track.meta?.sample ?? null;
+  const input = stemInputs(track);
+  return input.midiNotes?.length ? input : null;
+}
+
+/** The sound before its fader and effects, as long as the scene's loop. Null: nothing to play. */
+export async function renderLayer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number): Promise<AudioBuffer | null> {
+  if (layerSource(track) === null) return null;
+  try {
+    if (track.contentType === 'midi') return await renderTrackStem(track, scene, bpm, rate);
+    const audio = trackAudioOf(track.meta);
+    const decoder = new OfflineAudioContext(2, 1, rate);
+    const sound = await decoder.decodeAudioData(await readTrackAudio(audio ?? null));
+    const frames = Math.round(barsToSeconds(clampSceneBars(scene.bars), bpm, scene.timeSignature) * rate);
+    return placed(decoder, sound, frames, Math.round(((audio?.offset ?? 0) / (audio?.rate ?? rate)) * rate));
+  } catch (error: unknown) {
+    throw new TrackNotMade({ id: track.id, name: track.name }, toErrorMessage(error));
+  }
+}

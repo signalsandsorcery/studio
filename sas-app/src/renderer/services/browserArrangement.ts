@@ -6,7 +6,7 @@ import {
 import { planAssignTakes, plannedStatus } from '../../shared/arrangement/assign-takes';
 import { freezePlayRefusal } from '../../shared/freeze/freeze-operation-state';
 import type {
-  ArrangementClipboardChangedEvent, ArrangementDocChangedEvent, ArrangementEditResult,
+  ArrangementClipboardChangedEvent, ArrangementDocChangedEvent, ArrangementEditResult, ArrangementExportContext,
   ArrangementEngineStateEvent, ArrangementIpcReply, ArrangementLevelsEvent, ArrangementModeChangedEvent,
   ArrangementPeaksReply, ArrangementPeaksRequest, ArrangementPlaybackEventPayload, ArrangementPlayheadSample, ArrangementStemsStatusEvent, ArrangementUndoState, ArrangementViewState,
 } from '../../shared/types/arrangement-editor.types';
@@ -21,6 +21,7 @@ import { LanePeaksCache } from './browserLanePeaks';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import { loadProjectState, saveProjectState, type BrowserProjectState } from './browserProjectPersistence';
 import type { BrowserProjectSession } from './browserProjectSession';
+import { BrowserSongExport, type SongExportAnswer } from './browserSongExport';
 
 type Reply<T> = ArrangementIpcReply<T>;
 type Failure = Extract<Reply<never>, { ok: false }>;
@@ -95,7 +96,10 @@ class BrowserArrangement {
   private readonly lanes = new LanePeaksCache();
   private meterTimer?: ReturnType<typeof setInterval>;
 
-  constructor(private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine) {
+  constructor(
+    private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine,
+    private readonly songName: () => string | undefined,
+  ) {
     // The system took the audio away: the song waits where it was, and no tail comes out later, when the audio is back.
     engine.setArranger({
       plays: () => this.plays(),
@@ -129,6 +133,7 @@ class BrowserArrangement {
     this.projectId = undefined;
     this.past.length = this.future.length = 0;
     this.lanes.clear();
+    this.songExport.cancel();
     if (this.arrangeMode) this.mode(false);
   }
 
@@ -331,7 +336,7 @@ class BrowserArrangement {
       this.emit('engine:playbackOwnerChanged', { owner: 'arrangement' });
       this.emit('engine:arrangementStateChanged', { property: 'playing', value: true });
       this.updateMeters();
-      return ok(true);
+      return player.notice ? { ok: true, data: true, userMessage: player.notice } : ok(true);
     } catch (error) {
       return request.signal.aborted ? cancelled() : fail(toErrorMessage(error));
     } finally {
@@ -424,12 +429,41 @@ class BrowserArrangement {
   normalizeKickLevels = unavailable('Normalizing kick levels');
   setSceneGain = unavailable('Adjusting scene gain');
   setSceneGainsBypassed = unavailable('Bypassing scene gain');
-  exportContext = unavailable('Arrangement export');
-  export = unavailable('Arrangement export');
-  exportCancel = unavailable('Arrangement export');
+
+  // The Mix as a file. The dialog asks how far it is through the two job tools, as on Desktop.
+  readonly songExport = new BrowserSongExport();
+
+  private bounceName(): string { return `${this.songName() ?? 'Song'} Bounce`; }
+
+  async exportContext(): Promise<Reply<ArrangementExportContext>> {
+    const read = this.read();
+    if (!read.ok) return read;
+    const { arrangement } = read.data;
+    if (!arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+    const catalog = catalogOf(read.data);
+    const names = new Map<string, string | null | undefined>(catalog.tracks.map(track => [track.id, track.name]));
+    return ok({
+      defaultFolder: '', mixDownload: true, defaultName: this.bounceName(), runningJobId: this.songExport.runningId(),
+      silencedRows: (lowerLiteral(arrangement, catalog).silentStems ?? []).map(id => ({ name: names.get(id) ?? 'Track' })),
+    });
+  }
+
+  // Arrow functions: the dialog takes these two off their object before it calls them.
+  export = async (params: Record<string, unknown> = {}): Promise<SongExportAnswer> => {
+    await this.session.settled();
+    const read = this.read();
+    if (!read.ok) return { success: false, action: 'arrangement_export', message: read.error, error: read.error };
+    const state = read.data;
+    return this.songExport.begin(state, catalogOf(state), safeEngineBpm(state.bpm, this.engine.getState().bpm), { name: this.bounceName(), ...params });
+  };
+
+  exportCancel = async (jobId?: string): Promise<SongExportAnswer> => this.songExport.cancel(jobId);
+
   chooseExportFolder = unavailable('Arrangement export');
 }
 
-export function createBrowserArrangement(session: BrowserProjectSession, engine: BrowserAudioEngine): BrowserArrangement {
-  return new BrowserArrangement(session, engine);
+export function createBrowserArrangement(
+  session: BrowserProjectSession, engine: BrowserAudioEngine, songName: () => string | undefined = () => undefined,
+): BrowserArrangement {
+  return new BrowserArrangement(session, engine, songName);
 }

@@ -99,8 +99,8 @@ export async function renderTrackStem(
 
 // Browser OPFS persists the dry stereo stem as IEEE float WAV, preserving
 // headroom and avoiding a second application of the track's gain or pan.
-export function stemWav(audio: AudioBuffer): ArrayBuffer {
-  const bytes = new ArrayBuffer(44 + audio.length * 8);
+export function stemWav(audio: AudioBuffer, from = 0, frames = audio.length - from): ArrayBuffer {
+  const bytes = new ArrayBuffer(44 + frames * 8);
   const data = new DataView(bytes);
   const tag = (i: number, text: string): void => new Uint8Array(bytes, i, 4).set(new TextEncoder().encode(text));
   tag(0, 'RIFF');
@@ -117,7 +117,7 @@ export function stemWav(audio: AudioBuffer): ArrayBuffer {
   tag(36, 'data');
   data.setUint32(40, bytes.byteLength - 44, true);
   for (const channel of [0, 1]) {
-    const pcm = audio.getChannelData(channel);
+    const pcm = audio.getChannelData(channel).subarray(from, from + frames);
     for (let i = 0; i < pcm.length; i++) {
       if (!Number.isFinite(pcm[i])) throw Error('Invalid stem sample');
       data.setFloat32(44 + i * 8 + channel * 4, pcm[i], true);

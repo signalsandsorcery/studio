@@ -1045,7 +1045,7 @@ function createBrowserElectronAPI() {
     window.addEventListener('pagehide', storeStepsNow);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeStepsNow(); });
   }
-  const arrangement = createBrowserArrangement(session, audioEngine);
+  const arrangement = createBrowserArrangement(session, audioEngine, () => readLocalProjects().find((p) => p.id === currentId())?.name);
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
   const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
@@ -1666,9 +1666,10 @@ function createBrowserElectronAPI() {
       ...appTools.list(options), ...lyrics.list(options),
       ...(options?.scope === 'project' ? [] : [...animateTools.map(({ name, description, inputSchema }) => ({ name, description, scope: 'scene' as const, inputSchema })), { ...EXPORT_TOOL }]),
     ],
-    has: name => name === EXPORT_TOOL.name || appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
+    has: name => name === EXPORT_TOOL.name || arrangement.songExport.has(name) || appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
     run: (name, params) => {
       if (name === EXPORT_TOOL.name) return runExportTool(sceneExport, params);
+      if (arrangement.songExport.has(name)) return arrangement.songExport.run(name, params);
       const animated = animateTools.find((one) => one.name === name);
       return animated ? runAnimateTool(animated, params) : (lyrics.has(name) ? lyrics : appTools).run(name, params);
     },

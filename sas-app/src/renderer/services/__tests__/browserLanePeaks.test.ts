@@ -84,6 +84,22 @@ describe('the waveforms of the lanes on Web', () => {
     expect(made).toHaveLength(5);
   });
 
+  it('come for a sample or a recording too, by its file', async () => {
+    const { project, bass } = await song();
+    const store = getBrowserPluginStateStore();
+    const track = { ...store.listAllTracks().find(({ id }) => id === bass)!, contentType: 'sample' as const, meta: { sample: { id: 'kick' } } as Record<string, unknown> };
+    const all = jest.spyOn(store, 'listAllTracks').mockReturnValue([track]);
+    const made = jest.fn(async () => sound(0.25));
+    const lanes = new LanePeaksCache(made);
+    expect((await lanes.answer(project, 120, { trackIds: [bass] }, yes)).tracks[bass]).toHaveProperty('levels');
+    track.meta = { audio: { storage: 'opfs', sha256: 'a'.repeat(64), rate: 48_000, frames: 10 } };
+    await lanes.answer(project, 120, { trackIds: [bass] }, yes);
+    expect(made).toHaveBeenCalledTimes(2);
+    track.meta = {};
+    expect((await lanes.answer(project, 120, { trackIds: [bass] }, yes)).tracks).toEqual({});
+    all.mockRestore();
+  });
+
   it('leave out a scene the arrangement does not play and a sound that cannot be made', async () => {
     const { project, lead, bass } = await song();
     const said = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
