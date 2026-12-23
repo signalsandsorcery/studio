@@ -17,6 +17,7 @@
  */
 
 import * as fs from 'fs';
+import { retryOnBusy } from '../../shared/retry-fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 import { computeMD5 } from './sample-ingestion-service';
@@ -368,7 +369,7 @@ export class UserSampleImportService {
 
       // Atomic publish: rename staging → final. The slug is unique, so the
       // destination does not exist.
-      await fs.promises.rename(stagingRoot, finalRoot);
+      await retryOnBusy(() => fs.promises.rename(stagingRoot, finalRoot));
 
       // Persist the user's role corrections so future scans suggest them.
       await this.persistLearnedAliases(kind, scanned, commit);

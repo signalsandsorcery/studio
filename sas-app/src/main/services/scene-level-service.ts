@@ -20,6 +20,7 @@
  * An engine from before S-374 answers METHOD_NOT_FOUND: logged once, the control is disabled (`support === 'no'`).
  */
 import * as fs from 'fs/promises';
+import { retryOnBusy } from '../../shared/retry-fs';
 
 import type { BridgeResult, SceneInfo } from '../../audio-engine/bridge-interface';
 import type { SceneGain, SceneGainMatch } from '@signalsandsorcery/arranger-contract';
@@ -243,7 +244,7 @@ export async function applySceneLevelToFile(filePath: string, levelDb: number): 
       gainDb: levelDb,
       limiter: { enabled: false, ceilingDbfs: -0.3, softKneeFactor: 0.9 },
     });
-    await fs.rename(tmp, filePath);
+    await retryOnBusy(() => fs.rename(tmp, filePath));
   } catch (err) {
     await fs.unlink(tmp).catch(() => undefined);
     throw err;

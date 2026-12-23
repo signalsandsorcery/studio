@@ -10,6 +10,7 @@
  *   rename), cancellable by an AbortSignal, and resumable: a row whose key was analysed is never analysed again.
  */
 import * as crypto from 'crypto';
+import { retryOnBusySync } from '../../shared/retry-fs';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -121,7 +122,7 @@ export function writeLibraryIndex(packRoot: string, index: LibraryIndex): void {
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(tmp, target);
+  retryOnBusySync(() => fs.renameSync(tmp, target));
 }
 
 /** The pack's index, or null when it is missing, unreadable or of another schema (the caller rebuilds it). */

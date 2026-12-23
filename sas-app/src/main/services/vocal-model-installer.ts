@@ -22,6 +22,7 @@
  */
 
 import { spawn } from 'child_process';
+import { retryOnBusySync } from '../../shared/retry-fs';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as https from 'https';
@@ -382,7 +383,7 @@ async function downloadVerifyExtract(
 
     // Atomic arrival: any previous install is replaced whole.
     fs.rmSync(targetDir, { recursive: true, force: true });
-    fs.renameSync(extracted, targetDir);
+    retryOnBusySync(() => fs.renameSync(extracted, targetDir));
   } finally {
     fs.rmSync(tmpArchive, { force: true });
     fs.rmSync(tmpExtract, { recursive: true, force: true });

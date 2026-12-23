@@ -17,6 +17,7 @@
  * path is overridable (`SAS_API_DISCOVERY_FILE`).
  */
 import * as crypto from 'crypto';
+import { retryOnBusySync } from '../../shared/retry-fs';
 import * as fs from 'fs';
 import { getRuntimeDir } from '../../shared/paths';
 import * as path from 'path';
@@ -165,7 +166,7 @@ export class ApiDoor {
     const tmp = `${filePath}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
     fs.chmodSync(tmp, 0o600);
-    fs.renameSync(tmp, filePath);
+    retryOnBusySync(() => fs.renameSync(tmp, filePath));
     this.writtenPath = filePath;
     return filePath;
   }

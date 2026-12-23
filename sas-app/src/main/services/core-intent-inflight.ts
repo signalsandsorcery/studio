@@ -1,4 +1,5 @@
 import { hasCoreMutationObserver, assertCoreMutationContinuation } from './core-mutation-evidence';
+import { retryOnBusySync } from '../../shared/retry-fs';
 /**
  * S-504 (S-486 track B, ADR 0006 D31; doc 12 §8.4; App obligation 8 as amended by the 2026-11-06 openEpoch build
  * note; r2 after mgmt's red team `reviews/s504-intent-batch-red-team-2026-11-06.md` and mgmt's rulings B1-B2, S1-S7):
@@ -227,7 +228,7 @@ export class IntentInFlightStore {
     } catch {
       const aside = `${this.file}.unreadable-${Date.now()}`;
       try {
-        fs.renameSync(this.file, aside);
+        retryOnBusySync(() => fs.renameSync(this.file, aside));
       } catch (err) {
         // Never overwrite the evidence: run without the file (S1: never block writes on it).
         const why = `the in-flight intent file is unreadable and could not be set aside (${errText(err)})`;
@@ -262,7 +263,7 @@ export class IntentInFlightStore {
     } finally {
       fs.closeSync(fd);
     }
-    fs.renameSync(tmp, this.file);
+    retryOnBusySync(() => fs.renameSync(tmp, this.file));
     try {
       const dfd = fs.openSync(dir, 'r');
       try {
