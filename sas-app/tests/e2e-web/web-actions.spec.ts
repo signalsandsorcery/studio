@@ -93,7 +93,14 @@ test('a new order of the panels is the order on the page, at once and after a re
   await openNewProject(page, 'Order');
   const shown = () => page.locator('[data-testid^="accordion-section-"]').evaluateAll((all) =>
     all.map((panel) => panel.getAttribute('data-testid')?.replace('accordion-section-', '')));
-  const before = await shown();
+  // The panels are drawn one after the other: read the order once it no longer grows.
+  let before = await shown();
+  await expect(async () => {
+    const last = before;
+    before = await shown();
+    expect(before).toContain('bass');
+    expect(before).toEqual(last);
+  }).toPass({ intervals: [300], timeout: 15_000 });
   const bass = before.indexOf('bass');
   const drums = before.indexOf('drums');
   expect(drums).toBeGreaterThan(-1);
