@@ -477,7 +477,11 @@ test('A freeze says why playback stopped, and a render that fails is reported as
       return Promise.reject(new Error('render broke'));
     };
   });
-  await expect(trackFreezeState(page, first, 'freezeTrack')).rejects.toThrow('render broke');
+  // Caught in the page: Firefox reports a rejection handed back through evaluate as a page error.
+  expect(await page.evaluate(({ pluginId, sceneId, id }) => (window as unknown as { electronAPI: { pluginHost: {
+    invoke(pluginId: string, method: string, args: unknown[], sceneId: string): Promise<unknown>;
+  } } }).electronAPI.pluginHost.invoke(pluginId, 'freezeTrack', [id], sceneId)
+    .then(() => 'froze', (error: Error) => error.message), first)).toContain('render broke');
   expect((await renders()).at(-1)).toMatchObject({ type: 'transition:render-finished', success: false, error: 'render broke' });
   await expect(page.getByTestId('deck-play-button')).toBeEnabled();
   await errors.assertClean();
