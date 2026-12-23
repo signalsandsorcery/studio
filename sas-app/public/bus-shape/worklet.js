@@ -16,6 +16,7 @@ const wrap = (value, length) => (length > 0 ? ((value % length) + length) % leng
 
 const same = (place) => place;
 const timeOf = (point) => point.time;
+const startOf = (pass) => pass.at;
 
 /** How many of the sorted `places` are at or before `qn`. A song has thousands of them, so not one by one. */
 function passed(places, qn, at = same) {
@@ -27,6 +28,12 @@ function passed(places, qn, at = same) {
     else high = middle;
   }
   return low;
+}
+
+/** Where in its scene a track is, `qn` into the song. After a pass it stays at the pass's end, for what still rings out. */
+function inScene(passes, qn) {
+  const { at, from, length } = passes[Math.max(0, passed(passes, qn, startOf) - 1)];
+  return from + clamp(0, length - 1e-6, qn - at);
 }
 
 /** How ducked, 0 to 1, `elapsed` quarter notes after a kick. A set length stretches the hold and release to it. */
@@ -144,7 +151,7 @@ class BusShape extends AudioWorkletProcessor {
       if (from) output[c].set(from);
     }
     const { clock } = this;
-    const { duck, motion, lane, loopQn } = this.shape;
+    const { duck, motion, lane, passes, loopQn } = this.shape;
     if (!clock) {
       // A curve holds its first value while nothing plays, for a note heard as it is drawn.
       if (lane) this.laneNow = laneGain(lane, 0);
@@ -161,6 +168,7 @@ class BusShape extends AudioWorkletProcessor {
     const start = part.qn + (first - part.frame) * perFrame;
     const place = (i) => {
       const qn = Math.max(0, start + i * perFrame);
+      if (passes) return inScene(passes, qn);
       return wrap(clock.window ? clock.window.startBeat + (qn % clock.window.beats) : qn, loopQn);
     };
 

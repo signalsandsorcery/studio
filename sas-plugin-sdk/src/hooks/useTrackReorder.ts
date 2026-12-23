@@ -11,8 +11,8 @@
  * Persisted ids should be STABLE (use `getId: t => t.handle.dbId`) — engine
  * track ids are not stable across project reopen.
  */
-import { useCallback, useRef, useState } from 'react';
-import type { DragEvent, Dispatch, SetStateAction } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import type { DragEvent, Dispatch, KeyboardEvent, SetStateAction } from 'react';
 import type { PluginHost } from '../types/plugin-sdk.types';
 
 /**
@@ -25,6 +25,8 @@ export interface TrackRowDragProps {
     draggable: true;
     onDragStart: (e: DragEvent<HTMLElement>) => void;
     onDragEnd: (e: DragEvent<HTMLElement>) => void;
+    /** The up and down arrow keys move the row by one place. */
+    onKeyDown?: (e: KeyboardEvent<HTMLElement>) => void;
   };
   rowProps: {
     onDragEnter: (e: DragEvent<HTMLElement>) => void;
@@ -57,6 +59,14 @@ export function moveItem<T>(arr: readonly T[], from: number, to: number): T[] {
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved);
   return next;
+}
+
+/** The items in the order of `ids`; one that is not named stays behind them. The same array when nothing moves. */
+function inOrder<T>(items: T[], ids: readonly string[], getId: (item: T) => string): T[] {
+  const place = new Map(ids.map((id, i) => [id, i]));
+  const at = (item: T): number => place.get(getId(item)) ?? ids.length;
+  const sorted = items.slice().sort((a, b) => at(a) - at(b));
+  return sorted.every((item, i) => item === items[i]) ? items : sorted;
 }
 
 export interface UseTrackReorderOptions<T> {
@@ -101,6 +111,35 @@ export function useTrackReorder<T>({
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
+  // Moving a row in the page takes the focus from its handle. It is given back in the same update, so that a quick
+  // second press is not lost.
+  const refocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    refocus.current?.focus();
+    refocus.current = null;
+  });
+
+  const latest = useRef(0);
+  const move = useCallback(
+    (from: number, to: number): void => {
+      const prev = itemsRef.current;
+      const next = moveItem(prev, from, to);
+      itemsRef.current = next;
+      setItems(next);
+      const ids = next.map(getId);
+      const turn = ++latest.current;
+      Promise.resolve(host.reorderTracks(ids)).then(() => {
+        // A panel that loaded its tracks while this was being saved shows the order from before it.
+        if (turn === latest.current) setItems((now) => inOrder(now, ids, getId));
+      }, (err) => {
+        // Persistence failed — roll back to the order before the move.
+        setItems(prev);
+        onError?.(err);
+      });
+    },
+    [host, setItems, getId, onError]
+  );
+
   const dragPropsFor = useCallback(
     (index: number): TrackRowDragProps => ({
       handleProps: {
@@ -122,6 +161,14 @@ export function useTrackReorder<T>({
           fromRef.current = null;
           setDraggingIndex(null);
           setDragOverIndex(null);
+        },
+        onKeyDown: (e) => {
+          const to = index + (e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0);
+          if (to === index) return;
+          e.preventDefault(); // the page would scroll
+          if (to < 0 || to >= itemsRef.current.length) return;
+          refocus.current = e.currentTarget;
+          move(index, to);
         },
       },
       rowProps: {
@@ -147,21 +194,13 @@ export function useTrackReorder<T>({
           setDragOverIndex(null);
           if (from === null || from === index) return;
 
-          const prev = itemsRef.current;
-          const next = moveItem(prev, from, index);
-          setItems(next);
-          const ids = next.map(getId);
-          Promise.resolve(host.reorderTracks(ids)).catch((err) => {
-            // Persistence failed — roll back to the pre-drag order.
-            setItems(prev);
-            onError?.(err);
-          });
+          move(from, index);
         },
       },
       isDragging: draggingIndex === index,
       isDragTarget: dragOverIndex === index && draggingIndex !== index,
     }),
-    [host, setItems, getId, onError, draggingIndex, dragOverIndex]
+    [move, draggingIndex, dragOverIndex]
   );
 
   return { dragPropsFor, draggingIndex, dragOverIndex };

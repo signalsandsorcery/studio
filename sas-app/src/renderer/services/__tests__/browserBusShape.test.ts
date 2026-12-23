@@ -176,10 +176,27 @@ describe('in a song, which never comes round', () => {
     expect(left[at(2.4)]).toBeGreaterThan(0.99);
     expect(left[at(2.7)]).toBeLessThan(0.01);
   });
+  // As the engine has it: a sweep's progress is its place in the loop, and a song has none. A change would alter songs already made.
+  it('a sweep stands still at its start, though in a scene it travels', () => {
+    const motion = { ...NO_MOTION, amount: 1, target: 'amp', mode: 'sweep', barQn: 4, patternQn: [] } as const;
+    const song = play({ duck: null, motion: { ...motion, patternQn: [], anchors: [0] }, loopQn: 0 }, clock(), 2)[0];
+    const scene = play({ duck: null, motion: { ...motion, patternQn: [] }, loopQn: 4 }, clock(), 2)[0];
+    expect(song[at(1.8)]).toBeCloseTo(0, 5);
+    expect(scene[at(1.8)]).toBeCloseTo(0.9, 1);
+  });
   it('a kick late in the song does not duck its start', () => {
     const [left] = play({ ...duck({ onsets: [0.5, 3.9] }), loopQn: 0 }, clock(), 2.2);
     expect(left[at(0.2)]).toBeCloseTo(1, 5);
     expect(left[at(0.3)]).toBeLessThan(0.6);
     expect(left[at(2)]).toBeLessThan(0.6);
+  });
+  it("a track's curve is read at each pass's place in the scene, and holds after the last", () => {
+    const lane = [{ time: 0, db: 0 }, { time: 1, db: 0 }, { time: 1, db: -40 }, { time: 2, db: -40 }];
+    const passes = [{ at: 0, from: 2, length: 2 }, { at: 2, from: 0, length: 1 }];
+    const [left] = play({ duck: null, motion: null, lane: lanePlaces(lane), loopQn: 4, passes }, clock(), 3);
+    // Half a second is one quarter note: the second half of the scene first, then its first quarter.
+    expect(db(left[at(0.5)])).toBeCloseTo(-40, 0);
+    expect(db(left[at(1.4)])).toBeCloseTo(0, 0);
+    expect(db(left[at(2.8)])).toBeCloseTo(0, 0);
   });
 });

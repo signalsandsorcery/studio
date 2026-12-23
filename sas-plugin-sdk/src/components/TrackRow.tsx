@@ -342,6 +342,10 @@ export function TrackRow({
   const fxTabOpen = drawerOpen && drawerTab === 'fx';
   const soundTabOpen = drawerOpen && drawerTab !== 'fx';
 
+  // What a screen reader calls this row's controls, which show one letter or a sign.
+  const spokenName = track.name?.trim() || 'track';
+  const freezeLabel = freezeState?.frozen ? `Unfreeze ${spokenName}` : `Freeze ${spokenName}`;
+
   const handleKeyDown = promptEnterToGenerate(regenerate.request, !onGenerate);
 
   // Amber pulse class for "needs generation" state
@@ -379,8 +383,9 @@ export function TrackRow({
             data-testid="sdk-drag-handle"
             {...drag.handleProps}
             className="flex-shrink-0 self-stretch flex items-center -ml-0.5 pr-0.5 text-sas-muted/40 hover:text-sas-muted cursor-grab active:cursor-grabbing relative z-30"
-            title="Drag to reorder"
-            aria-label="Drag to reorder track"
+            title={drag.handleProps.onKeyDown ? 'Drag to reorder, or press the up and down arrow keys' : 'Drag to reorder'}
+            {...(drag.handleProps.onKeyDown ? { role: 'button', tabIndex: 0 } : {})}
+            aria-label={drag.handleProps.onKeyDown ? `Move ${spokenName}: up and down arrow keys` : 'Drag to reorder track'}
           >
             <GripVertical className="w-3.5 h-3.5" strokeWidth={2} />
           </div>
@@ -422,6 +427,7 @@ export function TrackRow({
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => onPromptChange(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Describe your part..."
+              aria-label={`Describe ${spokenName}`}
               disabled={isGenerating}
               className="sas-input w-full px-2 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
             />
@@ -439,6 +445,7 @@ export function TrackRow({
             )}
             <span className="text-[9px] text-sas-muted/50 flex-shrink-0">vol:</span>
             <VolumeSlider
+              label={`Volume of ${spokenName}`}
               value={currentVolume}
               onChange={onVolumeChange}
               disabled={isGenerating}
@@ -446,6 +453,7 @@ export function TrackRow({
             />
             <span className="text-[9px] text-sas-muted/50 flex-shrink-0">pan:</span>
             <PanSlider
+              label={`Pan of ${spokenName}`}
               value={currentPan}
               onChange={onPanChange}
               disabled={isGenerating}
@@ -532,6 +540,8 @@ export function TrackRow({
                   : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
               }`}
               title={isMuted ? 'Unmute track' : 'Mute track'}
+              aria-label={`Mute ${spokenName}`}
+              aria-pressed={isMuted}
             >
               M
             </button>
@@ -541,6 +551,7 @@ export function TrackRow({
                 onClick={() => setConfirmDelete(true)}
                 className="text-sas-danger/70 hover:text-sas-danger px-1 py-0.5 transition-colors text-sm"
                 title="Delete track"
+                aria-label={`Delete ${spokenName}`}
               >
                 x
               </button>
@@ -598,6 +609,7 @@ export function TrackRow({
             {showFreeze && freezeBadge && (
               <button
                 data-testid="sdk-track-freeze-badge"
+                aria-label={freezeLabel}
                 disabled={freezeBusy || freezeBlocked || isGenerating}
                 onClick={() => {
                   void (freezeState?.frozen ? freeze.unfreeze() : freeze.freeze());
@@ -647,6 +659,8 @@ export function TrackRow({
                       : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                 }`}
                 title={fxTabOpen ? 'Hide FX controls' : 'Show FX controls'}
+                aria-label={`FX of ${spokenName}`}
+                aria-expanded={fxTabOpen}
               >
                 FX
               </button>
@@ -663,6 +677,8 @@ export function TrackRow({
                     : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
               }`}
               title={isSoloed ? 'Unsolo track' : 'Solo track'}
+              aria-label={`Solo ${spokenName}`}
+              aria-pressed={isSoloed}
             >
               S
             </button>
@@ -681,6 +697,8 @@ export function TrackRow({
                         : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
                 }`}
                 title={`Sound — presets & history${instrumentMissing ? ' (instrument missing)' : ''}`}
+                aria-label={`Sound of ${spokenName}${instrumentMissing ? ' (instrument missing)' : ''}`}
+                aria-expanded={soundTabOpen}
               >
                 <ChevronDown className="w-3 h-3" strokeWidth={2.5} />
               </button>

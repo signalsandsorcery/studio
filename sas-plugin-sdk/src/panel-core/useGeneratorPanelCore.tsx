@@ -32,7 +32,7 @@ import { useTrackLevels, type TrackLevelsHandle } from '../hooks/useTrackLevels'
 import { parseCrossfadePairs, type CrossfadePairMeta } from '../crossfade-meta';
 import { parseFades, splitFadeEntries, type FadeEntry } from '../fade-meta';
 import type { DrawerTab } from '../components/TrackDrawer';
-import { type GeneratorTrackState, newTrackState, carryTrackViewState } from './track-state';
+import { type GeneratorTrackState, newTrackState, carryTrackViewState, keepNewerEdits } from './track-state';
 import { usePromptDrafts } from './prompt-drafts';
 import { useSoundEdits } from './sound-edits';
 import { generationBlockedBy, trackDataKey } from './panel-helpers';
@@ -291,6 +291,8 @@ export function useGeneratorPanelCore({
   const saveTimeoutRefs = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const promptDrafts = usePromptDrafts(host, activeSceneId);
   const soundEdits = useSoundEdits();
+  const mixEdits = useSoundEdits();
+  const orderEdits = useSoundEdits();
   // Tracks whose piano-roll notes have already been loaded (or seeded from a
   // fresh generation). Guards the Edit tab against re-fetching on every open
   // and against clobbering unsaved edits.
@@ -331,8 +333,12 @@ export function useGeneratorPanelCore({
 
   // Drag-to-reorder rows: optimistic local reorder + persist via
   // host.reorderTracks by the stable dbId so order survives project reopen.
+  const orderHost = useMemo(
+    () => ({ reorderTracks: (ids: string[]) => orderEdits.run('rows', () => host.reorderTracks(ids)) }),
+    [host, orderEdits],
+  );
   const reorder = useTrackReorder<GeneratorTrackState>({
-    host,
+    host: orderHost,
     items: tracks,
     setItems: setTracks,
     getId: (t) => t.handle.dbId,
@@ -373,6 +379,8 @@ export function useGeneratorPanelCore({
       if (!incremental) setIsLoadingTracks(true);
       const promptShown = promptDrafts.beginLoad();
       const soundChanged = soundEdits.beginLoad();
+      const mixChanged = mixEdits.beginLoad();
+      const orderChanged = orderEdits.beginLoad();
       try {
         await host.adoptSceneTracks();
         if (isStale()) return;
@@ -454,7 +462,7 @@ export function useGeneratorPanelCore({
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.
         for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
-        setTracks((prev) => carryTrackViewState(prev, trackStates));
+        setTracks((prev) => keepNewerEdits(prev, carryTrackViewState(prev, trackStates), mixChanged, orderChanged('rows')));
         // Restore persisted history so it survives reopen.
         for (const ts of trackStates) {
           const persisted = sceneData[trackDataKey(ts.handle.dbId, 'soundHistory')];
@@ -489,7 +497,12 @@ export function useGeneratorPanelCore({
         }
       }
     },
-    [host, activeSceneId, soundHistory, adapter, logTag, tracksChanged, promptDrafts, soundEdits],
+    [host, activeSceneId, soundHistory, adapter, logTag, tracksChanged, promptDrafts, soundEdits, mixEdits, orderEdits],
+  );
+  /** Saves a change of a track's mix, so that a load that is reading meanwhile leaves it alone. */
+  const saveMix = useCallback(
+    (trackId: string, save: () => Promise<void>): Promise<void> => mixEdits.run(engineToDbIdRef.current.get(trackId) ?? trackId, save),
+    [mixEdits],
   );
 
   useEffect(() => {
@@ -1475,7 +1488,7 @@ export function useGeneratorPanelCore({
           t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, muted: newMuted } } : t,
         ),
       );
-      host.setTrackMute(trackId, newMuted).catch(() => {
+      saveMix(trackId, () => host.setTrackMute(trackId, newMuted)).catch(() => {
         setTracks((prev) =>
           prev.map((t) =>
             t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, muted: !newMuted } } : t,
@@ -1483,7 +1496,7 @@ export function useGeneratorPanelCore({
         );
       });
     },
-    [host, tracks],
+    [host, tracks, saveMix],
   );
 
   const handleSoloToggle = useCallback(
@@ -1496,7 +1509,7 @@ export function useGeneratorPanelCore({
           t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, solo: newSolo } } : t,
         ),
       );
-      host.setTrackSolo(trackId, newSolo).catch(() => {
+      saveMix(trackId, () => host.setTrackSolo(trackId, newSolo)).catch(() => {
         setTracks((prev) =>
           prev.map((t) =>
             t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, solo: !newSolo } } : t,
@@ -1504,7 +1517,7 @@ export function useGeneratorPanelCore({
         );
       });
     },
-    [host, tracks],
+    [host, tracks, saveMix],
   );
 
   const handleVolumeChange = useCallback(
@@ -1512,9 +1525,9 @@ export function useGeneratorPanelCore({
       setTracks((prev) =>
         prev.map((t) => (t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, volume } } : t)),
       );
-      host.setTrackVolume(trackId, volume).catch(() => {});
+      saveMix(trackId, () => host.setTrackVolume(trackId, volume)).catch(() => {});
     },
-    [host],
+    [host, saveMix],
   );
 
   const handlePanChange = useCallback(
@@ -1522,9 +1535,9 @@ export function useGeneratorPanelCore({
       setTracks((prev) =>
         prev.map((t) => (t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, pan } } : t)),
       );
-      host.setTrackPan(trackId, pan).catch(() => {});
+      saveMix(trackId, () => host.setTrackPan(trackId, pan)).catch(() => {});
     },
-    [host],
+    [host, saveMix],
   );
 
   // --- Shuffle sound (keep MIDI, new sound) -------------------------------
@@ -1926,10 +1939,10 @@ export function useGeneratorPanelCore({
         setTracks((prev) =>
           prev.map((t) => (t.handle.id === id ? { ...t, runtimeState: { ...t.runtimeState, muted } } : t)),
         );
-        host.setTrackMute(id, muted).catch(() => {});
+        saveMix(id, () => host.setTrackMute(id, muted)).catch(() => {});
       }
     },
-    [host],
+    [host, saveMix],
   );
   const setGroupSolo = useCallback(
     (trackIds: string[], solo: boolean): void => {
@@ -1937,10 +1950,10 @@ export function useGeneratorPanelCore({
         setTracks((prev) =>
           prev.map((t) => (t.handle.id === id ? { ...t, runtimeState: { ...t.runtimeState, solo } } : t)),
         );
-        host.setTrackSolo(id, solo).catch(() => {});
+        saveMix(id, () => host.setTrackSolo(id, solo)).catch(() => {});
       }
     },
-    [host],
+    [host, saveMix],
   );
   const deleteGroup = useCallback(
     async (

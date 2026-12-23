@@ -22,14 +22,16 @@
  *
  * Pure: no I/O. The session decides where a banner goes (toast + the binding state).
  *
- * Red team S2: the core refuses `project.saveAs` with READ_ONLY in every read-only state but one: a failed upgrade
- * commit (mode `readOnly`, why `upgradeCommitFailed`; ADR 0006 C-8a "the way out"). So only that banner offers Save
- * As. A write failure and recovery mode name the cause and the next step the user really has.
+ * Red team S2: the core refuses `project.saveAs` with READ_ONLY in every read-only state but two: a failed upgrade
+ * commit (mode `readOnly`, why `upgradeCommitFailed`; ADR 0006 C-8a "the way out") and a failed write (its D7
+ * amendment: the copy gets the changes the package did not take). So only those banners offer Save As. Recovery mode
+ * names the cause and the next step the user really has.
  */
 
 import type { CoreDocumentMode, CoreProjectNotice } from './core-project-state';
 import { IDENTITY_NOTICE_KINDS, identityNoticeBanner } from './core-identity';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { isDiskFullText } from '../../shared/disk-space-message';
 import type { CoreNoticeNames } from './core-playback-notices';
 
 export type CoreBannerSeverity = 'error' | 'warning' | 'info';
@@ -415,10 +417,12 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       return checkpointDeferredBanner(n);
     case 'writeFailed': {
       const edits = count(n.unsaved);
+      const cause = isDiskFullText(n.why) ? 'The disk is full' : "The project's folder can't be written";
+      const kept = edits === 0 ? '' : ` ${edits === 1 ? 'Your last change is' : `Your last ${edits} changes are`} still here, but not saved.`;
       return {
         severity: 'error',
         title: "Changes can't be saved",
-        message: `${edits === 1 ? '1 edit is' : `${edits} edits are`} only in memory and can't be written: closing the project loses ${edits === 1 ? 'it' : 'them'}. The project is read-only from now on. Fix the cause (for example free up disk space), then reopen the project.`,
+        message: `${cause}.${kept} Before you close this project, use Save As… and choose a place with free space: the copy gets every change and you can go on working in it. Until then nothing more can be changed here.`,
         sticky: true,
       };
     }

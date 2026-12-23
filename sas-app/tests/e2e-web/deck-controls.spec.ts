@@ -126,3 +126,40 @@ test('deck: a panel that lets go of its bus is heard at full level again @web', 
   await bus('disengagePanelBus');
   expect(Math.abs(before.left - (await loudest(page, SYNTH)).left)).toBeLessThan(1.5);
 });
+
+test('deck: the page is told of each new pass of the loop when it begins, with the scene\'s length and meter @web', async ({ page }) => {
+  // The page's stand-in voices, in a build without the engine, know only four beats a bar.
+  const [meter, seconds] = process.env.WEB_STUDIO_SAMPLER === '1' ? ['3/4', 2] : ['4/4', 8 / 3];
+  await openNewProject(page, 'Passes');
+  const { asked, passes, clock } = await page.evaluate(async (meter) => {
+    type Pass = { loopCount: number; boundaryTime: number; nextBoundaryTime: number; loopBars: number; bpm: number };
+    const { engine, scene, deck, projectBinding } = (window as unknown as { electronAPI: {
+      engine: { onDeckBoundary(cb: (pass: Pass) => void): () => void };
+      scene: { setBars(id: string, bars: number): Promise<unknown>; setTimeSignature(id: string, meter: string): Promise<unknown>; getBars(id: string): Promise<unknown>; getTimeSignature(id: string): Promise<unknown> };
+      deck: Lab['electronAPI']['deck'];
+      projectBinding: { getCurrentProject(): Promise<{ project: { active_scene_id: string } }> };
+    } }).electronAPI;
+    const id = (await projectBinding.getCurrentProject()).project.active_scene_id;
+    await scene.setBars(id, 2);
+    await scene.setTimeSignature(id, meter);
+    await deck.setBPM('loop-a', 180);
+    const passes: Pass[] = [];
+    const clock: number[] = [];
+    const off = engine.onDeckBoundary((pass) => { passes.push(pass); clock.push(performance.now() / 1000); });
+    await deck.play();
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    await deck.stopAll();
+    off();
+    return { asked: [await scene.getBars(id), await scene.getTimeSignature(id), await scene.getBars('gone')], passes, clock };
+  }, meter);
+  expect(asked).toEqual([{ success: true, bars: 2 }, { success: true, timeSignature: meter }, { success: false, error: 'Scene not found' }]);
+  expect(passes.length).toBeGreaterThanOrEqual(2);
+  for (const [i, pass] of passes.entries()) {
+    expect(pass).toMatchObject({ loopBars: 2, bpm: 180, loopCount: passes[0].loopCount + i });
+    expect(pass.nextBoundaryTime - pass.boundaryTime).toBeCloseTo(seconds, 3);
+    if (i > 0) {
+      expect(pass.boundaryTime).toBeCloseTo(passes[i - 1].nextBoundaryTime, 3);
+      expect(Math.abs(clock[i] - clock[i - 1] - seconds)).toBeLessThan(0.3);
+    }
+  }
+});

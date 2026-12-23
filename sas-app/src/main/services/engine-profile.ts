@@ -257,6 +257,14 @@ export const CORE_HEALTH_POLICY: EngineHealthPolicy = Object.freeze({
   cpuCriticalPercent: 85,
 });
 
+/** What Windows gives a process that aborted itself (`abort()`, a failed runtime check): no handler of its own runs. */
+export const WINDOWS_ABORT_EXIT = 0xc0000409;
+
+/** The engine ended itself on Windows, so it wrote no crash log. The code may arrive signed. */
+export function endedItselfOnWindows(code: number | null): boolean {
+  return code !== null && code >>> 0 === WINDOWS_ABORT_EXIT;
+}
+
 function classifyCommonExit(code: number | null, signal: NodeJS.Signals | string | null): EngineExitKind {
   if (code === null && signal !== null) return 'crash';
   if (code !== null && code !== 0) return 'crash';

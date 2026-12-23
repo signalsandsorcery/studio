@@ -84,8 +84,22 @@ test("the Arranger plays the track's effects, the panel's effects and level, and
 
   await call(page, 'setTrackVolumeAutomation', id, [{ time: 0, db: -12 }]);
   await near(-12, "the track's volume curve");
+  // In Compose a curve stands in for the fader. In a song Desktop plays the fader on top of it, and so does Web: a change
+  // would alter songs already made.
+  await call(page, 'setTrackVolume', id, 0.5625);
+  await near(-18, 'the fader at -6 dB on top of the curve');
+  await call(page, 'setTrackVolume', id, 0.75);
   await call(page, 'setTrackVolumeAutomation', id, []);
   await near(0, 'without the curve');
+
+  const animate = (method: string, ...args: unknown[]): Promise<unknown> => page.evaluate(([m, a]) =>
+    (window as unknown as Lab).electronAPI.pluginHost.invoke('@signalsandsorcery/animate', m, a), [method, args] as const);
+  await animate('setAnimation', sceneId, {
+    id: 'pump', type: 'duck', enabled: true, targets: [id], listen: { sources: [], derive: 'ghost-eighths' }, params: { amount: 1 },
+  });
+  expect(await heard(page), "Animate's duck on the track").toBeLessThan(plain - 3);
+  await animate('removeAnimation', sceneId, 'pump');
+  await near(0, 'without the animation');
 
   // Play is pressed at once after each change: it waits until the song has the change.
   // The bass is almost all low, so one closed band is heard whichever chain holds it.

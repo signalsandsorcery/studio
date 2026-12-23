@@ -1,6 +1,6 @@
 /** Ducking and Motion while the song plays: the kicks each panel hears, and where Motion starts over. */
 import type { ArrangementGeometry, GeometryRun, LoweredArrangement } from '@signalsandsorcery/arranger-contract';
-import { motionAnchors, songKicks, songLanes, songShapes, type SongLayer } from '../browserArrangementShape';
+import { motionAnchors, songKicks, songShapes, songTrackShapes, type SongLayer } from '../browserArrangementShape';
 import { toPanelBus } from '../../../shared/sasplay/panel-bus';
 
 const run = (blockId: string, startBeat: number, lengthBeats: number, over: Partial<GeometryRun> = {}): GeometryRun => ({
@@ -63,19 +63,21 @@ it('a panel gets its own ducking and Motion over the whole song, and a plain pan
   });
 });
 
-describe('a volume curve in a song', () => {
-  // At 120 a scene of four quarter notes lasts two seconds.
-  const lane = [{ time: 0, place: 1 }, { time: 1, place: 0.5 }, { time: 2, place: 0 }];
-  const along = (runs: GeometryRun[]): Array<[number, number]> | undefined =>
-    songLanes([{ ...layer('p', 'pads', 'pad', runs), lane }], 120).get('p')?.lane?.map(({ time, place }) => [time, place]);
+describe("a track's curve and animations in a song", () => {
+  const duck = { amount: 1, presetId: 'hard', onsets: [0], velocities: [], lengthQn: 0 };
+  const drawn = [{ time: 0, place: 1 }];
+  const fade = [{ time: 0, place: 0.5 }];
+  const shapeOf = (lane: SongLayer['lane'], animated: Parameters<typeof songTrackShapes>[1]) =>
+    songTrackShapes([{ ...layer('p', 'pads', 'pad', [run('b2', 8, 8), run('b0', 1, 3, { passes: [{ startBeat: 1, lengthBeats: 3, sourceOffsetBeats: 1 }] })]), lane }], animated).get('p');
 
-  it('starts again with each pass of its scene, wherever the section is', () => {
-    expect(along([run('b1', 4, 8)])).toEqual([[2, 1], [3, 0.5], [4, 0], [4, 1], [5, 0.5], [6, 0]]);
+  it('play in each pass at its place in the scene', () => {
+    expect(shapeOf([], new Map([['p', { duck, lane: fade }]]))).toEqual({
+      duck, motion: null, lane: fade, loopQn: 4,
+      passes: [{ at: 1, from: 1, length: 3 }, { at: 8, from: 0, length: 4 }, { at: 12, from: 0, length: 4 }],
+    });
   });
-  it('is taken up in the middle where the run is', () => {
-    expect(along([run('b0', 0, 1, { passes: [{ startBeat: 0, lengthBeats: 1, sourceOffsetBeats: 1 }] })])).toEqual([[0, 0.75], [0.5, 0.5]]);
-  });
-  it('is absent for a track without one', () => {
-    expect(songLanes([layer('p', 'pads', 'pad', [run('b0', 0, 4)])], 120).size).toBe(0);
+  it('a drawn curve stands before a fade, and a track with neither has no shape', () => {
+    expect(shapeOf(drawn, new Map([['p', { lane: fade }]]))?.lane).toBe(drawn);
+    expect(shapeOf([], new Map())).toBeUndefined();
   });
 });

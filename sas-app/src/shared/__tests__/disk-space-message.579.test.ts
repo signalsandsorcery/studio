@@ -27,7 +27,10 @@ describe('#579 disk-space message', () => {
   it('tells the OS "disk full" errors apart from other failures', () => {
     expect(isDiskFullText('No space left on device (os error 28)')).toBe(true);
     expect(isDiskFullText("ENOSPC: no space left on device, write")).toBe(true);
+    expect(isDiskFullText('There is not enough space on the disk. (os error 112)')).toBe(true);
+    expect(isDiskFullText('Es steht nicht genug Speicherplatz auf dem Datenträger zur Verfügung. (os error 112)')).toBe(true);
     expect(isDiskFullText('Permission denied (os error 13)')).toBe(false);
+    expect(isDiskFullText('Access is denied. (os error 5)')).toBe(false);
     expect(isDiskFullText('os error 280')).toBe(false);
     expect(isDiskFullText(undefined)).toBe(false);
   });

@@ -205,6 +205,8 @@ export function PanelMasterStrip({
   return (
     <div
       data-testid="panel-master-strip"
+      role="group"
+      aria-label="Panel mix bus"
       className={`flex flex-col gap-1 px-2 py-1.5 rounded-sm border border-sas-border border-l-2 border-l-sas-accent/50 bg-sas-accent/5 transition-opacity ${
         soloedOut ? 'opacity-40' : ''
       }`}
@@ -220,6 +222,7 @@ export function PanelMasterStrip({
 
         <div className="flex-1 min-w-[4.5rem] sm:min-w-[8rem] flex flex-col gap-0.5">
           <VolumeSlider
+            label="Panel volume"
             value={dbToSlider(bus.volume)}
             onChange={(sliderValue: number) => onVolumeChange(sliderToDb(sliderValue))}
             disabled={disabled}
@@ -251,6 +254,8 @@ export function PanelMasterStrip({
             bus.muted ? 'bg-red-600 text-white' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
           } disabled:opacity-50`}
           title={bus.muted ? 'Unmute panel bus' : 'Mute panel bus (silences the whole panel)'}
+          aria-label="Mute panel"
+          aria-pressed={bus.muted}
         >
           M
         </button>
@@ -262,6 +267,8 @@ export function PanelMasterStrip({
             bus.soloed ? 'bg-amber-500 text-black' : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
           } disabled:opacity-50`}
           title={bus.soloed ? 'Unsolo panel bus' : 'Solo this panel (silences other panels/tracks in scope)'}
+          aria-label="Solo panel"
+          aria-pressed={bus.soloed}
         >
           S
         </button>
@@ -530,7 +537,13 @@ export function PanelMasterStrip({
               }${draggingFx === fx.index ? ' opacity-50' : ''}${
                 dragOverFx === fx.index && draggingFx !== fx.index ? ' ring-1 ring-sas-accent' : ''
               }${canReorderFx ? ' cursor-grab' : ''}`}
-              title={`${fx.name}${fx.enabled ? '' : ' (bypassed)'}${canReorderFx ? ' — drag to reorder' : ''}`}
+              title={`${fx.name}${fx.enabled ? '' : ' (bypassed)'}${canReorderFx ? ' — drag to reorder, or press Shift with the left and right arrow keys' : ''}`}
+              onKeyDown={(e) => {
+                const to = fx.index + (e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0);
+                if (!canReorderFx || !onMoveFx || !e.shiftKey || to === fx.index) return;
+                e.preventDefault();
+                if (bus.fx.some((other) => other.index === to)) onMoveFx(fx.index, to);
+              }}
             >
               <button
                 data-testid={`bus-fx-toggle-${fx.index}`}
@@ -538,6 +551,8 @@ export function PanelMasterStrip({
                 disabled={disabled}
                 className="hover:opacity-70 disabled:opacity-50"
                 title={fx.enabled ? `Bypass ${fx.name}` : `Enable ${fx.name}`}
+                aria-label={`${fx.name} on`}
+                aria-pressed={fx.enabled}
               >
                 {fx.enabled ? '●' : '○'}
               </button>
@@ -560,6 +575,7 @@ export function PanelMasterStrip({
                 disabled={disabled}
                 className="text-sas-muted/60 hover:text-sas-danger disabled:opacity-50"
                 title={`Remove ${fx.name} from the bus`}
+                aria-label={`Remove ${fx.name}`}
               >
                 ✕
               </button>
@@ -577,6 +593,8 @@ export function PanelMasterStrip({
               : 'border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
           } disabled:opacity-50`}
           title={fxPickerOpen ? 'Close the FX picker' : 'Add an FX plugin to the panel bus'}
+          aria-label="Add FX to the panel"
+          aria-expanded={fxPickerOpen}
         >
           {fxPickerOpen ? 'FX \u25B4' : 'FX +'}
         </button>
@@ -591,6 +609,7 @@ export function PanelMasterStrip({
               value={search}
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
               placeholder="Search FX..."
+              aria-label="Search FX"
               className="sas-input flex-1 px-2 py-1 text-xs"
             />
             {onRefreshFx && (

@@ -110,6 +110,9 @@ jest.mock('../../music-engine/services/note-range-analyzer', () => ({
   buildPresetCategory: jest.fn(),
 }));
 
+const mockShowToast = jest.fn();
+jest.mock('../toast-helper', () => ({ showToast: (t: unknown) => mockShowToast(t) }));
+
 // ---- Tests ----
 
 import type { BrowserWindow } from 'electron';
@@ -173,5 +176,15 @@ describe('Desktop deck events today (docs/deck-event-ordering.md)', () => {
     expect(sendsOn('engine:allDecksStopped')).toEqual([{}]);
     expect(esm.getState().decks['loop-a']?.playing).toBe(false);
     expect(mockSyncPlayingState).not.toHaveBeenCalled();
+  });
+});
+
+describe('a recording the engine had to end', () => {
+  it('is told to the musician, once; an ordinary file of a take is not', async () => {
+    const chunk = { filePath: '/takes/1/chunk-2.wav', chunkIndex: 2, durationMs: 1000 };
+    engineEmits('recording.chunkFinalized', chunk);
+    engineEmits('recording.chunkFinalized', { ...chunk, chunkIndex: 3, interrupted: 'noSpace' });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(mockShowToast.mock.calls).toEqual([[expect.objectContaining({ title: 'Recording stopped', message: expect.stringMatching(/^The disk is full\./) })]]);
   });
 });

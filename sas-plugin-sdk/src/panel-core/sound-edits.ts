@@ -5,6 +5,7 @@ import { useMemo } from 'react';
  *
  * A panel loads its tracks again after an agent's edit or the engine's return, and what it reads then can be older than
  * a Shuffle pressed meanwhile. Putting that older sound back would undo the press.
+ * The panel keeps two more of these: for each track's mix, and for the order of its rows.
  */
 export interface SoundEdits {
   /** Runs one change of a track's sound, or the save of one. */

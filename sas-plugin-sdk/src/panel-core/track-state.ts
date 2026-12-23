@@ -94,6 +94,27 @@ export function newTrackState(
 }
 
 /**
+ * A load must not put back what the user changed while it read: the mute, solo, volume and pan of the tracks `mixChanged`
+ * names, and the order of the rows when `orderChanged`. A track that is new to the panel stays behind the ordered ones.
+ */
+export function keepNewerEdits(
+  prev: readonly GeneratorTrackState[],
+  next: readonly GeneratorTrackState[],
+  mixChanged: (dbId: string) => boolean,
+  orderChanged: boolean,
+): GeneratorTrackState[] {
+  const shown = new Map(prev.map((track, at) => [track.handle.dbId, { at, state: track.runtimeState }]));
+  const kept = next.map((track): GeneratorTrackState => {
+    const state = shown.get(track.handle.dbId)?.state;
+    if (!state || !mixChanged(track.handle.dbId)) return track;
+    const { muted, solo, volume, pan } = state;
+    return { ...track, runtimeState: { ...track.runtimeState, muted, solo, volume, pan } };
+  });
+  const place = ({ handle }: GeneratorTrackState): number => shown.get(handle.dbId)?.at ?? prev.length;
+  return orderChanged ? kept.sort((a, b) => place(a) - place(b)) : kept;
+}
+
+/**
  * Merge a freshly loaded track list with the previous in-memory one, keyed by
  * the stable DB UUID. `loadTracks` rebuilds every row from engine/DB state
  * (`newTrackState` → `editNotes: []`, `drawerOpen: false`), so three kinds of
