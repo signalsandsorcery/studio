@@ -55,7 +55,7 @@ const deckLoadScene: CorePerfDeckToolHandler = async (params) => {
   const nextSteps = [{ description: `Play ${deckId}`, cli: `sas run deck_play -p deckId=${deckId}`, mcp: { tool: 'deck_play', args: { deckId } }, priority: 'primary' as const }];
   // On a core project deck A plays the project's scenes in place: its "load" selects the scene (no clone).
   const { coreDeckSetActiveScene } = await import('../../services/core-deck-play');
-  const r = await coreDeckSetActiveScene({ deckId, contentId: sceneId });
+  const r = await coreDeckSetActiveScene({ deckId, contentId: sceneId, byTool: true });
   if (!r.success) {
     const remediation = mkRemediation('engine_unreachable', { retryable: true });
     return { success: false, action, message: `Failed to load scene '${label}' to ${deckId}: ${r.error ?? 'unknown'}`, error: r.code ?? r.error ?? 'load_failed', remediation };

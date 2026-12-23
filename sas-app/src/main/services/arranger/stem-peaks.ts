@@ -20,23 +20,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { PeakCollector, type PeakLevelData, type StemPeaksData } from '../../../shared/audio/peak-levels';
 import { CHUNK_FRAMES, WavReader } from './wav-stream';
 
-/** Frames per peak, finest first. */
-export const PEAK_LEVELS: readonly number[] = [16, 64, 256, 1024, 4096];
-
-export interface PeakLevelData {
-  samplesPerPeak: number;
-  min: Float32Array;
-  max: Float32Array;
-}
-
-export interface StemPeaksData {
-  /** Frames in the stem (one loop pass). */
-  loopFrames: number;
-  sampleRate: number;
-  levels: PeakLevelData[];
-}
+export { PEAK_LEVELS } from '../../../shared/audio/peak-levels';
+export type { PeakLevelData, StemPeaksData } from '../../../shared/audio/peak-levels';
 
 const MAGIC = 'SASPEAK1';
 const HEADER_BYTES = 8 + 4 * 3 + 8 + 8; // magic, sampleRate, loopFrames, levelCount, wavBytes, wavMtimeMs
@@ -68,66 +56,16 @@ export async function computeStemPeaks(stemPath: string): Promise<StemPeaksData>
   const reader = new WavReader(stemPath);
   try {
     const { frames, channels, sampleRate } = reader.info;
-    const finest = PEAK_LEVELS[0];
-    const count = Math.ceil(frames / finest);
-    const min = new Float32Array(count).fill(0);
-    const max = new Float32Array(count).fill(0);
-    const seen = new Uint8Array(count);
+    const peaks = new PeakCollector(frames);
     for (let start = 0; start < frames; start += CHUNK_FRAMES) {
       const block = reader.read(start, CHUNK_FRAMES);
-      const n = block.length / channels;
-      for (let f = 0; f < n; f++) {
-        const bucket = Math.floor((start + f) / finest);
-        let lo = min[bucket];
-        let hi = max[bucket];
-        if (!seen[bucket]) {
-          lo = Infinity;
-          hi = -Infinity;
-          seen[bucket] = 1;
-        }
-        for (let c = 0; c < channels; c++) {
-          const v = block[f * channels + c];
-          if (v < lo) lo = v;
-          if (v > hi) hi = v;
-        }
-        min[bucket] = lo;
-        max[bucket] = hi;
-      }
+      for (let c = 0; c < channels; c++) peaks.add(start, block, block.length / channels, c, channels);
       await yieldNow();
     }
-    const levels: PeakLevelData[] = [{ samplesPerPeak: finest, min: clamp(min), max: clamp(max) }];
-    for (let i = 1; i < PEAK_LEVELS.length; i++) {
-      const prev = levels[i - 1];
-      const factor = PEAK_LEVELS[i] / PEAK_LEVELS[i - 1];
-      levels.push(mergeLevel(prev, PEAK_LEVELS[i], factor, frames));
-    }
-    return { loopFrames: frames, sampleRate, levels };
+    return { loopFrames: frames, sampleRate, levels: peaks.levels() };
   } finally {
     reader.close();
   }
-}
-
-function clamp(values: Float32Array): Float32Array {
-  for (let i = 0; i < values.length; i++) values[i] = Math.max(-1, Math.min(1, values[i]));
-  return values;
-}
-
-/** A coarser level from a finer one (each bucket = `factor` finer buckets). */
-function mergeLevel(finer: PeakLevelData, samplesPerPeak: number, factor: number, frames: number): PeakLevelData {
-  const count = Math.ceil(frames / samplesPerPeak);
-  const min = new Float32Array(count);
-  const max = new Float32Array(count);
-  for (let b = 0; b < count; b++) {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let k = b * factor; k < Math.min((b + 1) * factor, finer.min.length); k++) {
-      if (finer.min[k] < lo) lo = finer.min[k];
-      if (finer.max[k] > hi) hi = finer.max[k];
-    }
-    min[b] = Number.isFinite(lo) ? lo : 0;
-    max[b] = Number.isFinite(hi) ? hi : 0;
-  }
-  return { samplesPerPeak, min, max };
 }
 
 /** Write the sidecar (atomic: temp + rename), beside the stem or at `sidecarPath`. */

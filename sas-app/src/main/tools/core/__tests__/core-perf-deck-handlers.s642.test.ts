@@ -58,6 +58,8 @@ import { classifyHostMethodForCore } from '../../../services/plugin-host-core-cl
 import { dispatchCoreHostMethod } from '../../../services/core-host-methods';
 import { _setCoreDeckBDepsForTests } from '../../../services/core-perf-deck';
 import { resetPerformanceQueueService } from '../../../services/performance-queue-service';
+import { activeCoreDocument } from '../../../services/core-document-runtime';
+import { registerDeckHandlers } from '../../../ipc-handlers/deck';
 import { coreIpcRefusal } from '../../../services/project-write-gate';
 import { loadSceneToDeck } from '../../../services/deck-load-service';
 
@@ -357,6 +359,30 @@ describe('deck A and the transport tools', () => {
     expect(main).toMatchObject({ success: false, action: 'play_scene', error: 'DECK_B_RETIRED' });
     expect(fake.playingB).toBe(false);
     expect(fake.bounces).toEqual([]);
+  });
+
+  describe('Play for another scene right after a tool chose one: who names a scene gets it, only the button gets the choice', () => {
+    const page = (request: Json): Promise<unknown> => {
+      const { ipcMain } = jest.requireMock('electron') as { ipcMain: { handle: jest.Mock } };
+      registerDeckHandlers();
+      const handler = ipcMain.handle.mock.calls.filter(([channel]) => channel === 'deck:play').at(-1)![1] as (event: unknown, request: Json) => Promise<unknown>;
+      return handler({}, request);
+    };
+    const verse = { deckId: 'loop-a', contentId: IDS.verse, contentType: 'scene' };
+    it.each<[string, () => Promise<unknown>, string]>([
+      ['the page\'s button, which still shows the other scene', () => page({ ...verse, fromPage: true }), IDS.chorus],
+      ['a panel in the page', () => page(verse), IDS.verse],
+      ['a panel\'s deckPlay through its host', () => host('deckPlay', ['loop-a', IDS.verse, 'scene']), IDS.verse],
+      ['play_scene by name', () => run('play_scene', { sceneName: 'Verse' }), IDS.verse],
+      ['dsl_play, which names none', () => run('dsl_play'), IDS.chorus],
+      ['deck_play, which names none', () => run('deck_play', { deckId: 'loop-a' }), IDS.chorus],
+    ])('%s', async (_who, play, scene) => {
+      expect(await run('scene_activate', { sceneId: 'Chorus' })).toMatchObject({ success: true });
+      activeCoreDocument()!.doc.session.decks['loop-a'].activeSceneId = IDS.chorus; // the store's re-read
+      expect(await play()).toMatchObject({ success: true });
+      expect(fake.deckCalls).toContain('transport.play');
+      expect(fake.deckCalls.filter((call) => call.startsWith('scene.activate')).at(-1)).toBe(`scene.activate ${scene}`);
+    });
   });
 
   it('scene_queue is scene_activate; deck_set_global_bpm is the project tempo (its own tempo is a no-op)', async () => {

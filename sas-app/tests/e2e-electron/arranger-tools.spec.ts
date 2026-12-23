@@ -115,7 +115,7 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     await expect.poll(() => master(page), 'and stops').toBeLessThan(-90);
   });
 
-  test('pickup bars, linked and kept sections, loop starts, names and rows, by tools: heard, or seen on the page', async ({ page }, info) => {
+  test('pickup bars, linked and kept sections and their names, by tools: heard, or seen on the page', async ({ page }, info) => {
     const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
     const run = (name: string, params: Record<string, unknown> = {}) => tool(page, name, params);
     const hears = (what: string, bars: string) => expectBars(page, song, what, bars, { bars: bars.split(' ').length });
@@ -142,8 +142,12 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     await hears('put back first', '1B 2- 3A 4A 5B 6B');
     await run('arrangement_set_instance', { index: 0, label: 'Opening' });
     await expect(page.getByTestId('arrangement-pane').getByText('Opening').first()).toBeVisible();
-    await run('arrangement_delete_instance', { index: 0 });
+  });
 
+  test('where a layer\'s loop starts, and the order of the rows, by tools: heard, or seen on the page', async ({ page }, info) => {
+    const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
+    const run = (name: string, params: Record<string, unknown> = {}) => tool(page, name, params);
+    const hears = (what: string, bars: string) => expectBars(page, song, what, bars, { bars: bars.split(' ').length });
     // B plays in the first bar of its loop only; a layer that comes in later starts there with the loop, or not.
     await run('arrangement_stop', { leaveArrangeMode: true });
     await panel(page, SYNTH, song.scenes.B!, 'writeMidiClip', song.tracks.B!, { notes: Array.from({ length: 4 }, (_, startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.5, velocity: 100 })) });

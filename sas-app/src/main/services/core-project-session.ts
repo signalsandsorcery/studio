@@ -592,7 +592,7 @@ export function describeOpenFailure(code: string, error: string): string {
     case 'PROJECT_LOCKED':
       return `This project is open somewhere else (another ${APP_DISPLAY_NAME} window or machine).`;
     case 'PROJECT_CLOUD_SYNCED':
-      return 'This project is in a cloud-synced folder (iCloud Drive, Dropbox). Move it to a local folder to work on it.';
+      return `This project is in a cloud-synced folder (${process.platform === 'win32' ? 'OneDrive' : 'iCloud Drive'}, Dropbox). Move it to a local folder to work on it.`;
     case 'NOT_A_PACKAGE':
       return `That is not a .${SASPROJECT_EXTENSION} project folder.`;
     case 'PATH_REFUSED':
@@ -618,13 +618,23 @@ export type PreflightResult = { ok: true } | { ok: false; errorCode: string; err
 /**
  * Why a path is in a cloud-synced folder, or null. Cheap and conservative, by path only: iCloud Drive and the File
  * Provider folders (`~/Library/Mobile Documents`, `~/Library/CloudStorage`), and `~/Desktop` / `~/Documents` when
- * iCloud "Desktop & Documents" is on (its `com~apple~CloudDocs/Desktop|Documents` folders exist). The core makes the
- * full check (`writer.rs`), and its refusal after the close is rolled back.
+ * iCloud "Desktop & Documents" is on (its `com~apple~CloudDocs/Desktop|Documents` folders exist). On Windows the
+ * folders that OneDrive names in the environment: it may hold Documents and Desktop unasked. The core makes the full
+ * check (`writer.rs`), and its refusal after the close is rolled back.
  */
 export function cloudSyncedReason(packagePath: string, home: string): string | null {
   const p = canonicalPackagePath(packagePath);
   const h = canonicalPackagePath(home);
   const under = (dir: string): boolean => p === dir || p.startsWith(dir + path.sep);
+  if (process.platform === 'win32') {
+    const lower = p.toLowerCase();
+    for (const key of ['OneDrive', 'OneDriveConsumer', 'OneDriveCommercial']) {
+      const dir = process.env[key];
+      if (!dir) continue;
+      const root = canonicalPackagePath(dir).toLowerCase();
+      if (lower === root || lower.startsWith(root + path.sep)) return 'OneDrive';
+    }
+  }
   const mobile = path.join(h, 'Library', 'Mobile Documents');
   if (under(mobile)) return 'iCloud Drive';
   if (under(path.join(h, 'Library', 'CloudStorage'))) return 'a cloud storage folder';

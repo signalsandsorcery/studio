@@ -8,7 +8,7 @@ import { freezePlayRefusal } from '../../shared/freeze/freeze-operation-state';
 import type {
   ArrangementClipboardChangedEvent, ArrangementDocChangedEvent, ArrangementEditResult,
   ArrangementEngineStateEvent, ArrangementIpcReply, ArrangementLevelsEvent, ArrangementModeChangedEvent,
-  ArrangementPlaybackEventPayload, ArrangementPlayheadSample, ArrangementUndoState, ArrangementViewState,
+  ArrangementPeaksReply, ArrangementPeaksRequest, ArrangementPlaybackEventPayload, ArrangementPlayheadSample, ArrangementStemsStatusEvent, ArrangementUndoState, ArrangementViewState,
 } from '../../shared/types/arrangement-editor.types';
 import type { AssignTakesOutcome, AssignTakesRequest } from '../../shared/types/assign-takes.types';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
@@ -17,6 +17,7 @@ import { toErrorMessage } from '../../shared/utils/error-message';
 import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { playArrangement, type ArrangementPlayback } from './browserArrangementPlayback';
 import type { BrowserAudioEngine } from './browserAudioEngine';
+import { LanePeaksCache } from './browserLanePeaks';
 import { getBrowserPluginStateStore } from './browserPluginState';
 import { loadProjectState, saveProjectState, type BrowserProjectState } from './browserProjectPersistence';
 import type { BrowserProjectSession } from './browserProjectSession';
@@ -29,6 +30,7 @@ interface Events {
   'arrangement:doc-changed': ArrangementDocChangedEvent;
   'arrangement:clipboard-changed': ArrangementClipboardChangedEvent;
   'arrangement:playback-event': ArrangementPlaybackEventPayload;
+  'arrangement:stems-status': ArrangementStemsStatusEvent;
   'engine:arrangementLevels': ArrangementLevelsEvent;
   'engine:arrangementStateChanged': ArrangementEngineStateEvent;
   'engine:arrangementEnded': Record<string, unknown>;
@@ -90,6 +92,7 @@ class BrowserArrangement {
   private pending?: AbortController;
   private seconds = 0;
   private streaming = false;
+  private readonly lanes = new LanePeaksCache();
   private meterTimer?: ReturnType<typeof setInterval>;
 
   constructor(private readonly session: BrowserProjectSession, private readonly engine: BrowserAudioEngine) {
@@ -97,6 +100,10 @@ class BrowserArrangement {
     engine.setArranger({
       plays: () => this.plays(),
       cut: () => { this.halt(false); this.cutTail(); },
+    });
+    // Notes or a sound changed in Compose: the lanes ask for their waveforms again, as after a stem render on Desktop.
+    session.afterEdit = () => this.emit('arrangement:stems-status', {
+      projectId: this.activeProject(), layers: [], staleCount: 0, renderingCount: 0, upToDate: false, rendering: false,
     });
   }
 
@@ -121,6 +128,7 @@ class BrowserArrangement {
     this.cutTail();
     this.projectId = undefined;
     this.past.length = this.future.length = 0;
+    this.lanes.clear();
     if (this.arrangeMode) this.mode(false);
   }
 
@@ -394,9 +402,22 @@ class BrowserArrangement {
     return ok(true);
   }
 
+  /** The lanes' waveforms, from the saved song as Play renders it. */
+  async getPeaks(req: ArrangementPeaksRequest = {}): Promise<Reply<ArrangementPeaksReply>> {
+    try {
+      await this.session.settled();
+      const read = this.read();
+      if (!read.ok) return read;
+      const { projectId } = read.data;
+      const bpm = safeEngineBpm(read.data.bpm, this.engine.getState().bpm);
+      return ok(await this.lanes.answer(read.data, bpm, req, () => this.activeProject() === projectId));
+    } catch (error) {
+      return fail(toErrorMessage(error));
+    }
+  }
+
   undoRemote = unavailable('Undoing a remote edit');
   renderStale = unavailable('Preparing stems separately from playback');
-  getPeaks = unavailable('The arrangement waveform');
   setLoop = unavailable('Looping an arrangement section');
   setLoopRange = unavailable('Setting a loop on the arrangement ruler');
   acknowledgeNewLayer = unavailable('Reviewing new layers');

@@ -44,8 +44,46 @@ export function _setCoreParamEngineForTests(get: (() => Promise<CoreParamEngine>
   engineOverride = get;
 }
 
-export function coreParamEngine(): Promise<CoreParamEngine> {
-  return engineOverride ? engineOverride() : defaultEngine();
+/** The parameter names of a slot as last listed, for the words of an Undo step. */
+const listed = new Map<string, readonly (string | undefined)[]>();
+
+/** The slot at a chain index of a track or a panel's bus, with what a musician calls the two. */
+function placeOf(ownerId: string, index: number): { slotId: string; plugin: string; on: string } | null {
+  const project = activeCoreDocument()?.doc.project;
+  if (!project) return null;
+  const track = findCoreTrack(project, ownerId)?.track;
+  const bus = track ? undefined : project.decks.flatMap((deck) => deck.scenes.flatMap((scene) => scene.buses)).find(({ id }) => id === ownerId);
+  const slot = (track ?? bus)?.chain[index];
+  if (!slot) return null;
+  return { slotId: slot.id, plugin: typeof slot.fields.name === 'string' && slot.fields.name ? slot.fields.name : 'Plug-in', on: track?.name ?? 'the panel' };
+}
+
+/** The parameter wire; every value that is set is also told to the names of the Undo steps. */
+export async function coreParamEngine(): Promise<CoreParamEngine> {
+  const engine = await (engineOverride ? engineOverride() : defaultEngine());
+  const list: CoreParamEngine['listPluginParameters'] = async (id, index) => {
+    const place = placeOf(id, index);
+    const reply = await engine.listPluginParameters(id, index);
+    if (reply.ok && reply.data && place) {
+      listed.delete(place.slotId);
+      listed.set(place.slotId, reply.data.map(({ name }) => name));
+      if (listed.size > 32) listed.delete(listed.keys().next().value!);
+    }
+    return reply;
+  };
+  return {
+    listPluginParameters: list,
+    setPluginParameter: async (id, index, param, value) => {
+      const place = placeOf(id, index);
+      const reply = await engine.setPluginParameter(id, index, param, value);
+      if (reply.ok && place) {
+        const { noteKnob } = await import('./core-step-labels');
+        noteKnob(place.slotId, param, { plugin: place.plugin, on: place.on, nameOf: (at) => listed.get(place.slotId)?.[at] });
+        if (!listed.has(place.slotId)) void list(id, index).catch(() => undefined);
+      }
+      return reply;
+    },
+  };
 }
 
 /** A refused parameter call, by what the caller can do about it. */

@@ -152,7 +152,24 @@ async function acquireTransport(deps: CoreDeckDeps, operation: 'play' | 'stop') 
 const superseded = (): CoreDeckReply => ({ success: false, code: 'DECK_REQUEST_SUPERSEDED', error: 'Deck request superseded' });
 
 /** Play a deck on a core project (see the header). */
-export async function coreDeckPlay(req: { deckId: string; contentId?: string }, deps: CoreDeckDeps = defaultCoreDeckDeps()): Promise<CoreDeckReply> {
+/**
+ * The scene a tool chose last. The page hears of it a moment later, and a Play pressed in between still names the scene
+ * the page showed: it plays the tool's. A choice made on the page ends this, and so does the page's own limit for
+ * following a tool (EXTERNAL_FOLLOW_GUARD_MS).
+ */
+let chosenByTool: { owner: object; sceneId: string; at: number } | null = null;
+const PAGE_FOLLOWS_WITHIN_MS = 8_000;
+
+function pagesScene(contentId: string | undefined, deps: CoreDeckDeps): string | undefined {
+  const chosen = chosenByTool;
+  if (!chosen || chosen.sceneId === contentId || Date.now() - chosen.at > PAGE_FOLLOWS_WITHIN_MS) return contentId;
+  const doc = deps.document();
+  if (!doc || chosen.owner !== (deps.session ? deps.session() : doc) || !findCoreScene(doc.project, chosen.sceneId)) return contentId;
+  return chosen.sceneId;
+}
+
+/** `fromPage`: the button's Play, whose scene is the one the page shows. */
+export async function coreDeckPlay(req: { deckId: string; contentId?: string; fromPage?: boolean }, deps: CoreDeckDeps = defaultCoreDeckDeps()): Promise<CoreDeckReply> {
   if (req.deckId === 'loop-b') {
     const b = await deps.deckB.play(req.contentId);
     return b.success ? { success: true, ...(b.sceneId ? { sceneId: b.sceneId } : {}) } : { success: false, error: b.error, code: b.engineCode ?? b.code };
@@ -160,7 +177,7 @@ export async function coreDeckPlay(req: { deckId: string; contentId?: string }, 
   if (req.deckId !== 'loop-a') return { success: false, error: `Deck not found: ${req.deckId}` };
   const doc = deps.document();
   if (!doc) return { success: false, error: 'The project document is not loaded yet.', code: 'PROJECT_NOT_LOADED' };
-  const scene = sceneToPlay(doc, req.contentId);
+  const scene = sceneToPlay(doc, req.fromPage ? pagesScene(req.contentId, deps) : req.contentId);
   if ('error' in scene) return { success: false, error: scene.error };
   const { engine, current: ownsTransport } = await acquireTransport(deps, 'play');
   const current = () => ownsTransport() && !!deps.document();
@@ -192,6 +209,8 @@ export async function coreDeckPlay(req: { deckId: string; contentId?: string }, 
     return startRefusal(t, 'The new engine did not start the transport', scene.id);
   }
   if (!current()) return superseded();
+  const session = deps.session ? deps.session() : doc;
+  if (session && !req.fromPage) chosenByTool = { owner: session, sceneId: scene.id, at: Date.now() };
   return { success: true, sceneId: scene.id };
 }
 
@@ -235,7 +254,7 @@ const pendingSelections = new WeakMap<object, object>();
 
 /** `deck:setActiveScene` on a core project: loop-a's active scene; loop-b sends nothing. */
 export async function coreDeckSetActiveScene(
-  req: { deckId: string; contentId: string; playbackOwner?: number },
+  req: { deckId: string; contentId: string; playbackOwner?: number; byTool?: boolean },
   deps: CoreDeckDeps = defaultCoreDeckDeps()
 ): Promise<CoreDeckReply & { deferTrackLoading?: boolean }> {
   if (req.deckId === 'loop-b') return { success: true, deferTrackLoading: false };
@@ -246,6 +265,7 @@ export async function coreDeckSetActiveScene(
   if ('error' in scene) return { success: false, error: scene.error };
   const owner = deps.session ? deps.session() : doc;
   if (!owner || (req.playbackOwner !== undefined && playbackOwnerId(owner) !== req.playbackOwner)) return superseded();
+  chosenByTool = null;
   const token = {};
   pendingSelections.set(owner, token);
   const current = () => pendingSelections.get(owner) === token &&
@@ -259,6 +279,7 @@ export async function coreDeckSetActiveScene(
     if ('error' in target) return { success: false, error: target.error };
     const activated = await activateOnLoopA(engine, latest, target, 'deck:setActiveScene');
     if (!current()) return superseded();
+    if (!activated && req.byTool) chosenByTool = { owner, sceneId: target.id, at: Date.now() };
     return activated ?? { success: true, sceneId: target.id, deferTrackLoading: false };
   } catch (error) {
     if (!current()) return superseded();

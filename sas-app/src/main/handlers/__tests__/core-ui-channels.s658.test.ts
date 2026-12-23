@@ -195,7 +195,7 @@ describe('S-658: the Scenes list on a core project reaches the core handlers of 
     const { coreSwitchActiveScene } = await import('../../services/core-scene-ipc');
     const old = playbackOwnerId(activeCoreDocument()!.store.getPlaybackSession()!);
     const ok = await coreSwitchActiveScene(IDS.chorus, async (action, params) => {
-      expect(params).toEqual({ sceneId: IDS.chorus, playbackOwner: old });
+      expect(params).toEqual({ sceneId: IDS.chorus, playbackOwner: old, byPage: true });
       uninstallFakeCore();
       installFakeCore(new FakeSceneCopyCore());
       return { action, success: true, message: 'accepted' };

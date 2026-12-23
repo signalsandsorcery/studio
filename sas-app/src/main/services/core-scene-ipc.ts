@@ -326,7 +326,7 @@ export async function coreSwitchActiveScene(
   };
   if (!ownsSession()) return false;
   traceSceneSwitchDecision(`project-binding:switch-active-scene ${shortId(sceneId)}: via the scene_activate tool`);
-  const r = await execute('scene_activate', { sceneId, ...(playbackOwner === undefined ? {} : { playbackOwner }) });
+  const r = await execute('scene_activate', { sceneId, byPage: true, ...(playbackOwner === undefined ? {} : { playbackOwner }) });
   if (!ownsSession()) return false;
   if (!r.success) console.warn(`[CoreProject] switch-active-scene ${sceneId} refused: ${r.message || r.error || 'unknown'}`);
   return r.success;

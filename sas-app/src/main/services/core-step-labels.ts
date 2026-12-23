@@ -124,7 +124,7 @@ const PANEL_EDITS: Readonly<Record<string, string | null>> = {
 
 const KEPT = 512;
 /** `name` null: bookkeeping, which never changes what the rest of its step is called. */
-type Entry = { name: string | null; given: boolean; mark?: string | null };
+type Entry = { name: string | null; given: boolean; mark?: string | null; knobs?: Knobs };
 const names = new Map<string, Entry>();
 const keyOf = (seq: number): string => `${peekCoreDocumentStore()?.basePoint()?.openEpoch ?? ''}#${seq}`;
 
@@ -136,6 +136,34 @@ function keep(seq: number, entry: Entry): void {
     if (oldest.done) break;
     names.delete(oldest.value);
   }
+}
+
+/** The knobs of one plug-in that were turned and whose step the engine has not made yet; it makes it by itself, a moment after the last one. */
+interface Knobs { at: number; turned: Set<number>; plugin: string; on: string; nameOf(index: number): string | undefined }
+const turning = new Map<string, Knobs>();
+const STEP_COMES_WITHIN_MS = 10_000;
+
+/** A knob of the plug-in in this slot was turned by a tool or a panel. `nameOf` is asked when the step is called. */
+export function noteKnob(slotId: string, index: number, words: Pick<Knobs, 'plugin' | 'on' | 'nameOf'>): void {
+  const before = turning.get(slotId);
+  const open = before && Date.now() - before.at <= STEP_COMES_WITHIN_MS;
+  turning.set(slotId, { ...words, at: Date.now(), turned: new Set([...(open ? before.turned : []), index]) });
+}
+
+/** Name the steps the engine makes itself, from its event: turned knobs, and a plug-in's whole sound. */
+export function nameCoreEvent(seq: number, command: unknown, scope: readonly string[]): void {
+  if (command !== 'plugin.setStateRef' || names.has(keyOf(seq))) return;
+  const slotId = scope.map((key) => /^slot:([^:]+)/.exec(key)?.[1]).find((id) => id !== undefined);
+  const knobs = slotId === undefined ? undefined : turning.get(slotId);
+  if (slotId !== undefined) turning.delete(slotId);
+  keep(seq, { name: 'Change sound', given: false, ...(knobs && Date.now() - knobs.at <= STEP_COMES_WITHIN_MS ? { knobs } : {}) });
+}
+
+/** "Cutoff on Lead"; several knobs of one plug-in are called by the plug-in. */
+function nameOfEntry(entry: Entry | undefined): string | null | undefined {
+  if (!entry?.knobs) return entry?.name;
+  const { turned, nameOf, plugin, on } = entry.knobs;
+  return `${(turned.size === 1 ? nameOf([...turned][0]!) : undefined) ?? plugin} on ${on}`;
 }
 
 /** Name the step that holds the write the engine acknowledged as `seq`. */
@@ -181,7 +209,7 @@ export function coreStepLabel(step: Pick<CoreStepReply, 'steps'>): string {
   const known = [...step.steps].sort((a, b) => b - a).map((seq) => names.get(keyOf(seq)));
   const given = known.find((entry) => entry?.given);
   if (given?.name) return given.name;
-  const together = oneName(new Set(known.map((entry) => entry?.name).filter((name) => name !== null)));
+  const together = oneName(new Set(known.map(nameOfEntry).filter((name) => name !== null)));
   const marks = known.every((entry) => entry?.name === null) ? oneName(new Set(known.map((entry) => entry?.mark).filter((mark) => mark))) : null;
   return together ?? marks ?? (step.steps.length > 1 ? `${step.steps.length} changes` : '1 change');
 }
@@ -189,5 +217,6 @@ export function coreStepLabel(step: Pick<CoreStepReply, 'steps'>): string {
 /** Tests only. */
 export function forgetCoreStepNames(): void {
   names.clear();
+  turning.clear();
   newestOf.clear();
 }

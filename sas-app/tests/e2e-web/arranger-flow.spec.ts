@@ -1,7 +1,8 @@
 import type { Page } from '@playwright/test';
 import type { Op } from '@signalsandsorcery/arranger-contract';
 import type {
-  ArrangementEditResult, ArrangementIpcReply, ArrangementLevelsEvent, ArrangementPlayheadSample, ArrangementViewState,
+  ArrangementEditResult, ArrangementIpcReply, ArrangementLevelsEvent, ArrangementPeaksReply, ArrangementPeaksRequest,
+  ArrangementPlayheadSample, ArrangementViewState,
 } from '../../src/shared/types/arrangement-editor.types';
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { launchStudio } from './helpers/studio-harness';
@@ -23,6 +24,7 @@ type Studio = Window & {
     pluginHost: { invoke<T>(plugin: string, method: string, args: unknown[], scene: string): Promise<T> };
     arrangement: {
       getView(id: string): Promise<ArrangementIpcReply<ArrangementViewState>>;
+      getPeaks(req?: ArrangementPeaksRequest): Promise<ArrangementIpcReply<ArrangementPeaksReply>>;
       getPosition(): Promise<ArrangementIpcReply<ArrangementPlayheadSample>>;
       enterMode(id: string): Promise<ArrangementIpcReply<ArrangementViewState>>;
       applyOps(id: string, ops: Op[], label: string): Promise<ArrangementIpcReply<ArrangementEditResult>>;
@@ -97,6 +99,57 @@ test.describe('Local Arranger parity @web', () => {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Show arranger' }).click();
     await exerciseArrangementPlayback(page, project.id, trackId);
+    await errors.assertClean();
+  });
+
+  test('the lanes draw each layer, and draw it again when its notes change in Compose', async ({ webContext }) => {
+    const page = await webContext.newPage();
+    const { errors, project } = await freshProject(page);
+    const trackId = await page.evaluate(async scene => {
+      const { pluginHost } = (window as unknown as Studio).electronAPI;
+      const synth = '@signalsandsorcery/synth-generator';
+      const { id } = await pluginHost.invoke<{ id: string }>(synth, 'createTrack', [{
+        name: 'Drawn lead', role: 'lead', meta: { presetId: 'lead-bright-square' },
+      }], scene);
+      await pluginHost.invoke(synth, 'writeMidiClip', [id, { notes: [{ startBeat: 0, durationBeats: 1, pitch: 60, velocity: 110 }] }], scene);
+      return id;
+    }, project.activeSceneId);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Show arranger' }).click();
+    await page.getByTestId('arrangement-start').click();
+    await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
+    /** The highest peak in each quarter of the layer's loop. */
+    const quarters = () => page.evaluate(async id => {
+      const reply = await (window as unknown as Studio).electronAPI.arrangement.getPeaks({ trackIds: [id] });
+      const drawn = reply.ok ? reply.data.tracks[id] : undefined;
+      if (!drawn || !('levels' in drawn)) return [];
+      const max = Array.from(drawn.levels[0].max);
+      return [0, 1, 2, 3].map(q => Math.max(...max.slice(q * max.length / 4, (q + 1) * max.length / 4)));
+    }, trackId);
+    const canvases = page.getByTestId('arrangement-pane').locator('canvas');
+    const drawing = () => canvases.evaluateAll(all => all.map(canvas => (canvas as HTMLCanvasElement).toDataURL()).join());
+    /** The drawing once it has stayed the same for a second. */
+    const settled = async (): Promise<string> => {
+      let last = await drawing();
+      for (let same = 0; same < 4;) {
+        await page.waitForTimeout(250);
+        const now = await drawing();
+        same = now === last ? same + 1 : 0;
+        last = now;
+      }
+      return last;
+    };
+    const before = await quarters();
+    expect(before).toHaveLength(4);
+    expect(Math.max(...before)).toBeGreaterThan(0.01);
+    const first = await settled();
+    // Nothing of the arrangement itself changes here.
+    await page.evaluate(async ({ id, scene }) => {
+      const notes = [0, 4, 8, 12].map(startBeat => ({ startBeat: startBeat + 2, durationBeats: 0.25, pitch: 48, velocity: 60 }));
+      await (window as unknown as Studio).electronAPI.pluginHost.invoke('@signalsandsorcery/synth-generator', 'writeMidiClip', [id, { notes }], scene);
+    }, { id: trackId, scene: project.activeSceneId });
+    await expect.poll(drawing).not.toBe(first);
+    expect(await quarters()).not.toEqual(before);
     await errors.assertClean();
   });
 

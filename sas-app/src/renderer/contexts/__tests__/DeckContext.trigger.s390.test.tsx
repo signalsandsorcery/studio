@@ -183,7 +183,7 @@ describe('bound desktop scene continuation', () => {
         expect(activate).toHaveBeenCalledTimes(1);
         expect(setActiveScene).not.toHaveBeenCalled();
         expect(play).toHaveBeenCalledTimes(mode === 'accepted' ? 1 : 0);
-        if (mode === 'accepted') expect(play).toHaveBeenCalledWith('loop-a', 'b', 'scene');
+        if (mode === 'accepted') expect(play).toHaveBeenCalledWith('loop-a', 'b', 'scene', true);
       } finally { w.electronAPI = api; }
     },
   );

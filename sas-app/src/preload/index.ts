@@ -1768,8 +1768,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     /** Get state of a specific deck */
     getState: (deckId: string) => ipcRenderer.invoke('deck:getState', { deckId }),
     /** Start playback on a deck with optional scene ID for track muting */
-    play: (deckId: string, contentId?: string, contentType?: 'scene') =>
-      ipcRenderer.invoke('deck:play', { deckId, contentId, contentType }),
+    play: (deckId: string, contentId?: string, contentType?: 'scene', fromPage?: boolean) =>
+      ipcRenderer.invoke('deck:play', { deckId, contentId, contentType, ...(fromPage ? { fromPage } : {}) }),
     /** Set the active scene for a deck (for track muting when switching while playing) */
     // S-390: `trigger` = the intent a UI reaction answers (main attributes the write to it).
     setActiveScene: (deckId: string, contentId: string, contentType: 'scene', trigger?: IntentTrigger, playbackOwner?: number) =>
@@ -3132,7 +3132,7 @@ export interface ElectronAPI {
   deck: {
     list: () => Promise<{ success: boolean; data?: any; error?: string }>;
     getState: (deckId: string) => Promise<{ success: boolean; data?: any; error?: string }>;
-    play: (deckId: string, contentId?: string, contentType?: 'scene') => Promise<{ success: boolean; error?: string; code?: string }>;
+    play: (deckId: string, contentId?: string, contentType?: 'scene', fromPage?: boolean) => Promise<{ success: boolean; error?: string; code?: string }>;
     setActiveScene: (deckId: string, contentId: string, contentType: 'scene', trigger?: IntentTrigger, playbackOwner?: number) => Promise<{ success: boolean; error?: string }>;
     stop: (deckId: string) => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;
     stopAll: () => Promise<{ success: boolean; error?: string; code?: string; warning?: string }>;
