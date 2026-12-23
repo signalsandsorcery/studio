@@ -1,4 +1,8 @@
-import { expect, test } from './fixtures/electron-fixture';
+import { readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, restartApp, test } from './fixtures/electron-fixture';
+import { apiReady, project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
 
@@ -57,5 +61,44 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await reopen(page, sceneId);
     await play(page);
     expect(Math.abs((await heard(page)).level - alone), 'the song keeps the take').toBeLessThan(1);
+  });
+
+  test('a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', async ({ page, electronApp }, info) => {
+    await allow(electronApp);
+    expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
+    const { sceneId, ids: [synth] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    const { path } = await project(page) as unknown as { path: string };
+    await tool(page, 'audio_set_input_device', { deviceId: 'simulated-input' });
+    await play(page);
+    const plain = (await heard(page)).level;
+    await tool(page, 'recording_start', {});
+    await page.waitForTimeout(3000);
+    await tool(page, 'recording_stop', {});
+    await tool(page, 'project_save', {});
+    const waiting = async (at: Page) => JSON.stringify((await tool(at, 'recording_sessions', { nonce: Math.random() })).sessions);
+    const before = await waiting(page);
+    const sessionId = String(/"sid":"([0-9a-f]{32})"/.exec(before)?.[1]);
+    // The store keeps its notes under the app's folder of this run's own home.
+    const notes = join(await electronApp.evaluate(() => String(process.env.HOME)), 'Library/Application Support/signals-and-sorcery/recordings/meta');
+    const files = () => readdirSync(notes, { recursive: true }).map(String).sort().map(name => `${name} ${statSync(join(notes, name)).size}`);
+    const written = files();
+    await tool(page, 'recording_store_resolve', { kind: 'compact' });
+    expect(files(), 'the notes are written anew').not.toEqual(written);
+    expect(await waiting(page), 'the recording is as it was').toBe(before);
+
+    const { newApp, newPage } = await restartApp(electronApp);
+    try {
+      await apiReady(newPage);
+      await tool(newPage, 'project_open', { path });
+      await tool(newPage, 'scene_activate', { sceneId });
+      expect(await waiting(newPage), 'also after a restart').toBe(before);
+      const { id: take } = await panel(newPage, RECORDER, sceneId, 'createTrack', { name: 'Take' }) as { id: string };
+      await tool(newPage, 'recording_attach', { sessionId, chunkIndex: 1, trackId: take });
+      await tool(newPage, 'dsl_track_mute', { trackId: synth, mute: true });
+      await play(newPage);
+      expect(Math.abs((await heard(newPage)).level - plain), 'and it sounds as it was played').toBeLessThan(2);
+    } finally {
+      await newApp.close();
+    }
   });
 });

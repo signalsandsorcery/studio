@@ -145,31 +145,27 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['everyday-tools', 'a file is taken down an octave by a tool, and the file it came from stays', ['process_audio']],
   ['everyday-tools', 'a plan made and carried out by tools is one step of Undo, and a plan that fails leaves nothing', ['sas_apply_plan', 'sas_create_plan']],
   ['generated-tools', 'the notes that come back are heard: written, revised, and for every empty track of the scene', ['dsl_generate_midi', 'generate_scene_midi_bulk', 'revise_track']],
+  ['generated-tools', 'drums and a whole scene, revised, keep their sound and get the notes', ['dsl_generate_drums', 'revise_scene']],
+  ['generated-tools', 'a description becomes a scene\'s key, chords and tempo, for a scene there is and for a new one, and the summary tells the song', [
+    'compose_contract', 'scene_generate_contract', 'summarize_project',
+  ]],
+  ['generated-tools', 'drums, a fill and an instrument part are written with the sounds of a library, and heard', [
+    'plugin:@signalsandsorcery/drum-generator:drum_fills', 'plugin:@signalsandsorcery/drum-generator:generate_drums', 'plugin:@signalsandsorcery/instrument-generator:generate_instrument',
+  ]],
+  ['hosted-tools', 'a part, a fill and a whole beat are made with sounds of the plug-in, and each is heard', ['dsl_generate_fill', 'generate_track', 'make_beat']],
+  ['hosted-tools', 'Create in the synth panel, pressed by a tool, writes the part that is heard', ['ui_panel_generate_click']],
+  ['plugin-scan', 'a scan that a tool cancels ends, says how far it came, and goes on at the next start', ['plugin_scan_cancel']],
+  ['recording-tools', 'a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', ['recording_store_resolve']],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
 export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
-  'asks a model or an account for notes, sound or words': [
-    'compose_contract', 'dsl_generate_drums',
-    'dsl_generate_fill', 'generate_track', 'make_beat',
-    'plugin:@signalsandsorcery/drum-generator:drum_fills',
-    'plugin:@signalsandsorcery/drum-generator:generate_drums',
-    'plugin:@signalsandsorcery/instrument-generator:generate_instrument', 'revise_scene',
-    'scene_generate_contract',
-    'summarize_project', 'ui_panel_generate_click',
-  ],
-  'records, or needs an input or output device': [
-    'recording_store_resolve',
-  ],
   'changes a track, its sound or its effects, and no test hears it or reads it back': [
     'fx_open_editor', 'instrument_close_editor', 'instrument_open_editor',
   ],
-  'installs, removes or restarts something': [
-    'plugin_scan_cancel',
-  ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 17;
+export const UNSEEN_COUNT = 3;
 
 /** Cannot be seen on a machine with no sound output, account or network of its own: what is missing, for each. */
 export const TO_VALIDATE_LATER: Readonly<Record<string, string>> = {

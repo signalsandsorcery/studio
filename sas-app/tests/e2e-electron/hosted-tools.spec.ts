@@ -1,6 +1,9 @@
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { SYNTH } from '../flows/studio-page';
+import { openPanel, SYNTH } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { isolatedWithPlugins } from './isolated-profile';
 import { compose, heard, panel, play, reopen, tool } from './tones';
@@ -56,5 +59,60 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
     await tool(page, 'plugin_host_restart', { force: true });
     await expect.poll(async () => { const now = await engine('plugin.getHostState'); return now.state === 'up' && now.pid !== pid; }, { timeout: 30_000 }).toBe(true);
     await expect.poll(async () => (await heard(page, 0.5)).level, { timeout: 30_000 }).toBeGreaterThan(-60);
+  });
+
+  test.describe('with a stand-in for the model', () => {
+    const ANSWERS = join(tmpdir(), 'hosted-answers.json');
+    test.beforeAll(() => {
+      process.env.MOCK_LLM_BACKEND = '1'; process.env.MOCK_LLM_FIXTURE_FILE = ANSWERS;
+      writeFileSync(ANSWERS, JSON.stringify({ answers: [
+        { when: 'music theory engine', content: JSON.stringify({ reasoning: 'x', genre: 'techno', key: 'A minor', progression: 'i-VI-III-VII', bpm: 126 }) },
+        { when: 'preset category', content: 'Keys' },
+        { when: '', content: JSON.stringify({ length_beats: 16, notes: Array.from({ length: 16 }, (_, beat) => ({ pitch: 60, start_beat: beat, duration_beats: 0.9, velocity: 100, startBeat: beat, durationBeats: 0.9 })) }) },
+      ] }));
+    });
+    test.afterAll(() => { delete process.env.MOCK_LLM_BACKEND; delete process.env.MOCK_LLM_FIXTURE_FILE; });
+    type Track = { id: string; name: string };
+    const tracks = async (page: Page, sceneId: string) => (await tool(page, 'sas_inspect_scene', { sceneId, nonce: Math.random() })).tracks as Track[];
+    /** The scene, with every other track of it muted. */
+    async function alone(page: Page, sceneId: string, id: string): Promise<number> {
+      for (const other of await tracks(page, sceneId)) await tool(page, 'dsl_track_mute', { trackId: other.id, mute: other.id !== id, nonce: Math.random() });
+      return (await heard(page)).level;
+    }
+
+    test('a part, a fill and a whole beat are made with sounds of the plug-in, and each is heard', async ({ page }) => {
+      const { sceneId } = await compose(page, name => name, []);
+      await done(page, (await tool(page, 'generate_track', { role: 'keys', prompt: 'steady keys', name: 'Part' })).jobId);
+      await tool(page, 'dsl_generate_fill', { family: 'snare-roll', density: 'dense', bars: 4, seed: 'one' });
+      const made = await tracks(page, sceneId);
+      expect(made.map(({ name }) => name)).toEqual(['Part', 'Fill (snare-roll)']);
+      await play(page);
+      for (const { id, name } of made) expect(await alone(page, sceneId, id), name).toBeGreaterThan(-60);
+
+      await done(page, (await tool(page, 'make_beat', { vibe: 'dark techno', sceneName: 'Beat', roles: ['bass', 'keys'], bars: 4 })).jobId);
+      const { scenes } = await tool(page, 'sas_inspect_project_summary', { nonce: Math.random() }) as { scenes: { id?: string; sceneId?: string; name: string; key: string }[] };
+      const beat = scenes.find(({ name }) => name === 'Beat')!;
+      expect(beat.key).toBe('A minor');
+      const beatId = String(beat.id ?? beat.sceneId);
+      await reopen(page, beatId);
+      expect(await tracks(page, beatId), 'after a reopen').toHaveLength(2);
+      await play(page);
+      for (const { id, name } of await tracks(page, beatId)) expect(await alone(page, beatId, id), name).toBeGreaterThan(-60);
+    });
+
+    test('Create in the synth panel, pressed by a tool, writes the part that is heard', async ({ page }) => {
+      const { sceneId } = await compose(page, name => name, []);
+      const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Lead', role: 'lead' }) as { id: string };
+      await openPanel(page, 'synths');
+      await tool(page, 'ui_panel_prompt_type', { panelId: SYNTH, text: 'steady keys' });
+      await play(page);
+      expect((await heard(page)).level, 'no notes yet').toBeLessThan(-90);
+      await tool(page, 'ui_panel_generate_click', { panelId: SYNTH });
+      expect((await heard(page)).level).toBeGreaterThan(-60);
+      await reopen(page, sceneId);
+      expect(await panel(page, SYNTH, sceneId, 'readMidiNotes', id), 'the notes are saved').toBeTruthy();
+      await play(page);
+      expect((await heard(page)).level, 'after a reopen').toBeGreaterThan(-60);
+    });
   });
 });
