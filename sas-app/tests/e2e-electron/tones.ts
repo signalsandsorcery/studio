@@ -30,7 +30,7 @@ export async function panel(page: Page, plugin: string, sceneId: string, method:
 }
 
 /** A steady sine, longer than the scene: a mono 16-bit WAV. */
-function tone(hertz: number, amplitude: number): Buffer {
+export function tone(hertz: number, amplitude: number): Buffer {
   const frames = RATE * 20;
   const b = Buffer.alloc(44 + frames * 2);
   b.write('RIFF', 0); b.writeUInt32LE(36 + frames * 2, 4); b.write('WAVEfmt ', 8);

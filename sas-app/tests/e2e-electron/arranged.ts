@@ -1,0 +1,124 @@
+import { writeFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import type { ArrangementViewState } from '../../src/shared/types/arrangement-editor.types';
+import { expect } from './fixtures/electron-fixture';
+import { apiReady, project, SYNTH } from '../flows/studio-page';
+import { panel, tone, tool } from './tones';
+
+/** An arranged song on Desktop, and which of its tracks sound in which bar when the Arranger plays it. */
+
+type Levels = { positionSeconds?: number; master: { leftDb: number; rightDb: number }; tracks: Record<string, { peakDb: number }> };
+type Api = { electronAPI: {
+  arrangement: {
+    getView(projectId: string): Promise<{ ok: boolean; data: ArrangementViewState }>;
+    getPosition(): Promise<{ ok: boolean; data: { positionSeconds: number; playing: boolean } | null }>;
+    seek(seconds: number): Promise<{ ok: boolean }>;
+    on(channel: 'engine:arrangementLevels', heard: (levels: Levels) => void): () => void;
+  };
+  masterMonitor: { getLevels(): Promise<{ leftDb: number; rightDb: number }> };
+  projectBinding: { deleteScene(id: string): Promise<{ success: boolean }> };
+} };
+
+/** Beats a minute: a 4/4 bar is one second. */
+const BPM = 240;
+export interface Song { projectId: string; scenes: Record<string, string>; tracks: Record<string, string> }
+
+/** A song of two-bar scenes, one track each, named by one letter, arranged in that order: A is loud and B is softer. */
+export async function arrangeSong(page: Page, fileFor: (name: string) => string, names: readonly string[] = ['A', 'B'], start: 'page' | 'tool' = 'page'): Promise<Song> {
+  type New = { electronAPI: { binding: { newProject(): Promise<{ success: boolean }> } } };
+  expect((await page.evaluate(() => (window as unknown as New).electronAPI.binding.newProject())).success).toBe(true);
+  const blank = (await project(page)).scenes.map(scene => scene.id);
+  const song: Song = { projectId: '', scenes: {}, tracks: {} };
+  for (const [i, name] of names.entries()) {
+    const sceneId = song.scenes[name] = String((await tool(page, 'scene_create', { name })).sceneId);
+    await tool(page, 'scene_activate', { sceneId });
+    await expect.poll(async () => (await project(page)).active_scene_id).toBe(sceneId);
+    await tool(page, 'set_musical_context', { bpm: BPM, key: 'C major', chords: 'C - F', genre: 'house' });
+    await tool(page, 'scene_set_bars', { sceneId, barLength: 2 });
+    const file = fileFor(`${name}.wav`);
+    writeFileSync(file, tone(480 + 120 * i, 0.1 / 2 ** i));
+    const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name, role: 'pads' }) as { id: string };
+    await panel(page, SYNTH, sceneId, 'setTrackInstrumentSampler', id, { name, zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
+    // Short notes: the engine tells the meters only when a level changes, and a bar's last note is over before its end.
+    await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: Array.from({ length: 8 }, (_, startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.5, velocity: 100 })) });
+    song.tracks[name] = id;
+  }
+  for (const id of blank) {
+    expect(await page.evaluate(scene => (window as unknown as Api).electronAPI.projectBinding.deleteScene(scene), id)).toMatchObject({ success: true });
+  }
+  await page.reload();
+  await apiReady(page);
+  song.projectId = (await project(page)).id;
+  await page.getByRole('button', { name: 'Show arranger' }).click();
+  if (start === 'page') await page.getByTestId('arrangement-start').click();
+  else await tool(page, 'arrangement_start', {});
+  await expect(page.getByTestId('arrangement-mode')).toHaveText('Arranging');
+  return song;
+}
+
+/** The arrangement as the project has it. */
+export async function arrangement(page: Page): Promise<NonNullable<ArrangementViewState['doc']>> {
+  const { id } = await project(page);
+  const reply = await page.evaluate(projectId => (window as unknown as Api).electronAPI.arrangement.getView(projectId), id);
+  expect(reply.ok && reply.data.doc, 'the project has an arrangement').toBeTruthy();
+  return reply.data.doc!;
+}
+
+export interface Bar { bar: number; heard: string; /** The loudest the arrangement's master reads in it, in dB. */ level: number }
+
+/**
+ * Press Play and write down the bars that go by, in order, with the tracks that sound in each, read from the engine's
+ * own meters: a row's meter reads before its Mute and Solo, so a bar counts only where the master sounds too. Without `seconds` it plays the song once from the start; with it, it follows a loop for that long.
+ */
+export async function listenToBars(page: Page, song: Song, { bars, seconds }: { bars: number; seconds?: number }): Promise<Bar[]> {
+  const names = Object.fromEntries(Object.entries(song.tracks).map(([name, id]) => [id, name]));
+  const play = page.getByTestId('arrangement-play');
+  await expect(play).toHaveText('Play');
+  await expect(play).toBeEnabled();
+  if (seconds === undefined) await page.evaluate(() => (window as unknown as Api).electronAPI.arrangement.seek(0));
+  const listening = page.evaluate(async ({ names, bars, seconds }) => {
+    const { arrangement, masterMonitor } = (window as unknown as Api).electronAPI;
+    const passed: { bar: number; heard: string[]; level: number }[] = [];
+    let over = false, last = -1, output = -120;
+    // A silent bar has no levels to tell, so the bars come from the playhead too.
+    const at = (position: number) => {
+      const bar = Math.floor(position) + 1;
+      const back = last - position;
+      if (seconds === undefined && (back > 0.5 || bar > bars)) over = true;
+      if (over || (back > 0 && back <= 0.5)) return undefined; // the end, or a level that comes late
+      last = position;
+      if (passed.at(-1)?.bar !== bar) passed.push({ bar, heard: [], level: -120 });
+      return passed.at(-1);
+    };
+    const off = arrangement.on('engine:arrangementLevels', ({ positionSeconds, tracks, master }) => {
+      const now = positionSeconds === undefined ? undefined : at(positionSeconds);
+      // The start of a bar still holds the peak of the bar before it.
+      if (!now || positionSeconds! % 1 < 0.2) return;
+      now.level = Math.max(now.level, master.leftDb, master.rightDb);
+      for (const [key, { peakDb }] of Object.entries(tracks)) {
+        const name = names[key.slice(key.indexOf('|') + 1)] ?? '?';
+        if (peakDb > -50 && !now.heard.includes(name)) now.heard.push(name);
+      }
+    });
+    const limit = (seconds ?? bars + 6) * 1000;
+    for (const begun = performance.now(); !over && performance.now() - begun < limit; await new Promise(next => setTimeout(next, 25))) {
+      const { leftDb, rightDb } = await masterMonitor.getLevels();
+      output = Math.max(output, leftDb, rightDb);
+      const { data } = await arrangement.getPosition();
+      if (data?.playing) at(data.positionSeconds);
+    }
+    off();
+    return { output, passed: passed.map(({ bar, heard, level }) => ({ bar, level, heard: (level > -50 && heard.sort().join('')) || '-' })) };
+  }, { names, bars, seconds });
+  await play.click();
+  const { passed, output } = await listening;
+  if (seconds !== undefined) expect(await play.textContent(), 'a loop goes on').toBe('Stop');
+  if ((await play.textContent()) === 'Stop') await play.click();
+  await expect(play).toHaveText('Play');
+  expect(output, `the master output hears it: ${JSON.stringify(passed)}`).toBeGreaterThan(-40);
+  return passed;
+}
+
+/** The same in one line: `1A 2A 3B 4-` is two bars of A, one of B and one of silence. */
+export const playedBars = async (page: Page, song: Song, how: { bars: number; seconds?: number }): Promise<string> =>
+  (await listenToBars(page, song, how)).map(({ bar, heard }) => `${bar}${heard}`).join(' ');
