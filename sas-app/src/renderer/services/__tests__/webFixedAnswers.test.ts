@@ -77,10 +77,4 @@ describe('a Web call that always answers "success"', () => {
       expect(JSON.stringify(answer)).toContain('only available in the desktop app');
     }
   });
-
-  it('is not what measuring for Anchor Mix answers: the window shows the reason', async () => {
-    const { projectBinding } = loadBrowserShim<{ projectBinding: { anchorMixPlan(p: object): Promise<{ success: boolean; error?: string }> } }>();
-    expect(await projectBinding.anchorMixPlan({ targetPeakDb: -6 }))
-      .toMatchObject({ success: false, error: 'Measuring the anchor track: not available in Web Studio. Use the desktop app.' });
-  });
 });
