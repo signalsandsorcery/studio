@@ -12,6 +12,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useBinding } from '../contexts/BindingContext';
 import { SamplePacksDialog } from './SamplePacksDialog';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 
 /**
  * Project info from the list API
@@ -444,7 +445,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
             {isCreatingNew ? 'Creating...' : '+ New Project'}
           </button>
         )}
-        <SamplePacksDialog disabled={isTransitioning} />
+        {!isBrowserShimActive(window.electronAPI) && <SamplePacksDialog disabled={isTransitioning} />}
       </div>
 
       {/* Cancel button - only shown when opened manually (onCancel provided) */}

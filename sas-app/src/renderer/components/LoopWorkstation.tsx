@@ -4007,8 +4007,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 sceneFreezeStates={sceneFreezeStates}
                 onSceneFreeze={handleSceneFreeze}
                 freezingSceneId={freezingSceneId}
-                onExportSceneToAbleton={handleExportSceneToAbleton}
-                onExportSceneAudio={handleExportSceneAudio}
+                // The desktop app writes these files; Web would only answer that it cannot.
+                onExportSceneToAbleton={isBrowserShimActive(window.electronAPI) ? undefined : handleExportSceneToAbleton}
+                onExportSceneAudio={isBrowserShimActive(window.electronAPI) ? undefined : handleExportSceneAudio}
                 exportingSceneId={exportingSceneId}
                 onSceneDisplayNameChange={handleSceneDisplayNameChange}
                 pendingSceneId={pendingSceneId}
