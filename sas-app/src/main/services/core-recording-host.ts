@@ -99,7 +99,7 @@ const startTrackRecording: CoreHostHandler = async (call, [deviceId]) => {
     const sr = await engine.getEngineSampleRate();
     if (sr.ok && sr.data && sr.data.sampleRate > 0) sampleRate = sr.data.sampleRate;
     if (!admission.current()) throw denied();
-    const r = await startStoreTake(call.projectRef, typeof deviceId === 'string' ? deviceId : '', { channels: 1, bitDepth: 16, sampleRate }, admission);
+    const r = await startStoreTake(call.projectRef, typeof deviceId === 'string' ? deviceId : '', { channels: 1, bitDepth: 16, sampleRate }, admission, call.pluginId);
     if (!r.ok) throw refused('AUDIO_CAPTURE_DENIED', 'Engine refused startRecording', r);
   } finally {
     admission.release();

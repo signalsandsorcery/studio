@@ -132,6 +132,19 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     expect((await heard(page)).level, 'the scene again').toBeCloseTo(scene, 0);
   });
 
+  test('turned off in Settings during a recording, the Recorder ends it, and Studio quits', async ({ page, electronApp }, info) => {
+    await studio(page, electronApp, info.outputPath('store'));
+    await recorder(page).getByTestId('recorder-record-button').click();
+    await expect.poll(() => calls(electronApp, 'start')).toBe(1);
+    expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, false), RECORDER)).success).toBe(true);
+    expect(await calls(electronApp, 'stop')).toBe(1);
+    const gone = new Promise<boolean>(resolve => electronApp.process().once('exit', () => resolve(true)));
+    void electronApp.close().catch(() => undefined);
+    const quit = await Promise.race([gone, new Promise<boolean>(resolve => setTimeout(() => resolve(false), 20_000))]);
+    if (!quit) electronApp.process().kill('SIGKILL');
+    expect(quit, 'Studio quits').toBe(true);
+  });
+
   test('a take the store will not give out waits under the panel, and leaves no empty track', async ({ page, electronApp }, info) => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
     await refuseTakes(electronApp, true);

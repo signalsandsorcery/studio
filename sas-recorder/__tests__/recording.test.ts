@@ -244,6 +244,8 @@ it('a recording outlives a panel that is closed: its takes are added once, when 
   await studio.settle();
   expect(studio.takes()).toEqual(['Take 1 · chunk 1', 'Take 2 · chunk 2']);
   expect(studio.tracks.slice(1).map((t) => [t.muted, studio.home[t.id]])).toEqual([[true, 'verse'], [true, 'verse']]);
+  // By the names they were finished under: Web keeps a take until a clip is made from that very name.
+  expect(Object.values(studio.files)).toEqual(['/takes/0.wav', '/takes/1.wav']);
   await studio.close();
   await studio.open(Panel);
   await studio.settle();

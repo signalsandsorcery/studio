@@ -296,7 +296,12 @@ export class PluginRegistry {
 
     try {
       await Promise.race([
-        reg.plugin.deactivate(),
+        (async (): Promise<void> => {
+          // Without its panel a recording could not be stopped any more, and would keep the app from quitting.
+          const { stopTakeOfPanel } = await import('./core-recording-store');
+          await stopTakeOfPanel(pluginId);
+          await reg.plugin.deactivate();
+        })(),
         new Promise<void>((_, reject) =>
           setTimeout(
             () => reject(new Error('Plugin deactivation timed out')),
