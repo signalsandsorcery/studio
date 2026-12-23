@@ -51,7 +51,7 @@ describe('the headless server mode (E12)', () => {
     expect(enter).toBeGreaterThan(refuse);
     expect(index).toBeGreaterThan(enter);
     const main = fs.readFileSync(path.join(__dirname, '../index.ts'), 'utf8');
-    expect(main).toContain("if (!isServerMode()) import('./mcp-server')");
+    expect(main).toContain("if (!isServerMode()) Promise.all([import('./mcp-server')");
     expect(main).toContain("if (!isServerMode()) import('./services/update-checker')");
   });
 });
