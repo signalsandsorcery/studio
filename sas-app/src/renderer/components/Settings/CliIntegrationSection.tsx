@@ -20,6 +20,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { APP_DISPLAY_NAME } from '../../../shared/constants/app-display-name';
+import { ToolPortNotice, useToolPortNotice } from '../ToolPortNotice';
 
 type InstallLocation = 'system' | 'user';
 
@@ -152,6 +153,8 @@ export const CliIntegrationSection: React.FC = () => {
     }
   }, [refresh]);
 
+  const toolPortTaken = useToolPortNotice(true);
+
   const runUninstall = useCallback(async () => {
     const bridge = getBridge();
     if (!bridge) return;
@@ -182,9 +185,10 @@ export const CliIntegrationSection: React.FC = () => {
   if (!IS_MAC) {
     return (
       <div className="text-xs text-gray-400">
-        The `sas` CLI installer is currently macOS-only. On Windows and Linux, drive
+        The `sas` CLI installer is currently macOS-only. On Windows and Linux, drive{' '}
         {APP_DISPLAY_NAME} via the local HTTP API (<code>localhost:7655/api/v1/execute</code>)
         or MCP (<code>localhost:19100/sse</code>).
+        <ToolPortNotice notice={toolPortTaken} />
       </div>
     );
   }

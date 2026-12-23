@@ -318,7 +318,7 @@ const panelCreateTrack: Handler = async (params) => {
     const s = await findSceneBySelector(String(params.sceneId), action);
     if (!s.ok) return s.errorResult;
     if (s.sceneId !== scene.id) {
-      return fail(action, `A panel makes tracks in the active scene ('${scene.name}'), not in '${s.sceneName}'`, 'scene_not_active', 'Omit sceneId, or make that scene the active one first.');
+      return fail(action, `A panel makes tracks in the active scene ('${scene.name}'), not in '${s.displayName ?? s.sceneName}'`, 'scene_not_active', 'Omit sceneId, or make that scene the active one first.');
     }
   }
   const options: Record<string, unknown> = {};

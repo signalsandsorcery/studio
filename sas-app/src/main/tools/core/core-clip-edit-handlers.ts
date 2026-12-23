@@ -205,7 +205,7 @@ const fitSampleToScene: Handler = async (params) => {
       fittedSampleName: fitted.filename,
       originalSampleId: original.id,
       sceneId: sc.sceneId,
-      sceneName: sc.sceneName,
+      sceneName: sc.displayName ?? sc.sceneName,
       sceneBars: ctx.bars,
       projectBpm: ctx.bpm,
       operation,
