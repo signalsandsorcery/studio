@@ -36,7 +36,7 @@ export interface SDKTrackRowProps {
    *  `data-track-db-id` on the row wrapper so the host can find the row to
    *  reveal it (agent auto-reveal). */
   track: { id: string; name: string; role?: string; dbId?: string };
-  /** Current prompt text (optional — omit when using contentSlot) */
+  /** Current prompt text (optional — omit when using contentSlot). Without `onPromptChange` it is shown as the part's name. */
   prompt?: string;
   /** Playback state */
   runtimeState: { muted: boolean; solo: boolean; volume: number; pan: number; soundNotice?: TrackSoundNotice };
@@ -425,6 +425,10 @@ export function TrackRow({
               disabled={isGenerating}
               className="sas-input w-full px-2 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
             />
+          ) : prompt ? (
+            <div className="px-2 py-0.5 text-xs text-sas-text truncate" data-testid="sdk-part-label" title={prompt}>
+              {prompt}
+            </div>
           ) : null}
           {/* Track name, volume slider, and pan slider in horizontal row */}
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1">

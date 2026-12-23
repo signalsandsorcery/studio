@@ -18,7 +18,7 @@
  * the controls exist BEFORE the first expensive generation.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   PluginUIProps,
   PluginHost,
@@ -41,6 +41,7 @@ import {
   DELIVERY_DESCRIPTIONS,
   HARMONY_STYLES,
   HARMONY_DESCRIPTIONS,
+  isComposedHarmony,
   MAX_VOICES,
   MIN_VOICES,
   normalizeCharacter,
@@ -135,6 +136,9 @@ const SELECT_CLASS =
 // Group row — header (controls + Generate + M/S/✕), text area, voice rows
 // ============================================================================
 
+/** The scene's tempo, length and key as text: a row that sees it change asks the host for the scene's shape again. */
+const SceneShapeText = createContext('');
+
 function Text2VoiceGroupRow({
   group,
   ctx,
@@ -195,6 +199,7 @@ function Text2VoiceGroupRow({
   const seededAnchor = useRef<string | null>(null);
 
   const isGenerating = group.members.some((m) => m.track.isGenerating);
+  const sceneShapeText = useContext(SceneShapeText);
 
   // Load stored config + the last composition (for the "sang:" caption).
   useEffect(() => {
@@ -245,6 +250,17 @@ function Text2VoiceGroupRow({
         if (!cancelled) setWords(asText2VoiceWords(raw));
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // isGenerating: re-read the caches when a run finishes, so the plan label
+    // and the "sang:" caption reflect what was just written.
+  }, [host, scene, configKey, melodyKey, wordsKey, group.members.length, isGenerating]);
+
+  // The scene's shape decides what the next run does: read it again when the musician changes the scene.
+  useEffect(() => {
+    let cancelled = false;
+    if (!scene) return undefined;
     void host
       .getMusicalContext()
       .then((mc) => {
@@ -261,9 +277,7 @@ function Text2VoiceGroupRow({
     return () => {
       cancelled = true;
     };
-    // isGenerating: re-read the caches when a run finishes, so the plan label
-    // and the "sang:" caption reflect what was just written.
-  }, [host, scene, configKey, melodyKey, wordsKey, group.members.length, isGenerating]);
+  }, [host, scene, sceneShapeText, isGenerating]);
 
   // Scene tracks for the melody-source picker (host-gated; a run adding lanes
   // refreshes the list via isGenerating).
@@ -555,6 +569,12 @@ function Text2VoiceGroupRow({
     void ctx.deleteGroup(plan.members, plan.cleanupKeySuffixes);
   };
   const handleVoiceDelete = (member: (typeof group.members)[number]): void => {
+    if (member.meta.voiceIndex !== 0) {
+      // One voice fewer from now on: the next run would else bring it back.
+      const left = normalizeVoiceCount(group.members.length - 1);
+      setVoiceCount(left);
+      void persist({ voiceCount: left });
+    }
     runVoiceDelete({ dbId: member.dbId, engineId: member.track.handle.id, voiceIndex: member.meta.voiceIndex });
   };
 
@@ -605,6 +625,7 @@ function Text2VoiceGroupRow({
           onChange={(e) => setRealism(Number(e.target.value))}
           onMouseUp={() => void persist({ realism })}
           onTouchEnd={() => void persist({ realism })}
+          onKeyUp={() => void persist({ realism })}
           title={`Realism ${Math.round(realism * 100)}% — scoops, vibrato, glides, ensemble looseness. 0 is the pure machine; changing it re-renders voices without recomposing.`}
           className="w-16 accent-sas-accent"
           data-testid="text2voice-realism"
@@ -615,7 +636,12 @@ function Text2VoiceGroupRow({
             value={importedTrackDbId}
             onChange={(e) => {
               setImportedTrackDbId(e.target.value);
+              // A harmony that is composed with its melody cannot be made for a given one: the run sings unison, so
+              // the control says it.
+              const sung = e.target.value && isComposedHarmony(harmony) ? 'unison' : harmony;
+              setHarmony(sung);
               void persist({
+                harmony: sung,
                 melodySource: e.target.value ? 'imported' : 'composed',
                 importedTrackDbId: e.target.value,
               });
@@ -1174,7 +1200,13 @@ function createText2VoiceAdapter(host: PluginHost): GeneratorPanelAdapter<Text2V
 export function Text2VoiceGeneratorPanel(props: PluginUIProps): React.ReactElement {
   const adapter = useMemo(() => createText2VoiceAdapter(props.host), [props.host]);
   const core = useGeneratorPanelCore({ ui: props, adapter: adapter as GeneratorPanelAdapter });
-  return <GeneratorPanelShell core={core} />;
+  const sc = props.sceneContext;
+  const shape = sc ? [sc.bpm, sc.bars, sc.timeSignature, sc.key?.tonic, sc.key?.mode].join('|') : '';
+  return (
+    <SceneShapeText.Provider value={shape}>
+      <GeneratorPanelShell core={core} />
+    </SceneShapeText.Provider>
+  );
 }
 
 export default Text2VoiceGeneratorPanel;

@@ -169,7 +169,7 @@ function asRoundRobinMembers(memberList: readonly MemberState[]): RoundRobinMemb
 }
 
 export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
-  const { host, activeSceneId } = props;
+  const { host, activeSceneId, sceneContext } = props;
 
   const [mc, setMc] = useState<MusicalContext | null>(null);
   const [members, setMembers] = useState<MemberState[]>([]);
@@ -436,6 +436,8 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         host.setProjectData(historyKey(kind), []).catch(() => {});
         picked = await pickSample(kind, buildExcludeSet([], sceneSameKind, currentPath), context);
       }
+      // Fewer samples than rows: one that another row has is better than silence.
+      if (!picked) picked = await pickSample(kind, buildExcludeSet([], [], currentPath), context);
       return picked;
     },
     [getHistory, pickSample, host],
@@ -644,6 +646,25 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
     return unsubscribe;
   }, [host, activeSceneId, setActiveAndEnforce]);
 
+  // The musician changed the scene's tempo, length or meter: read it again, and the effect below moves the notes.
+  const geometry = sceneContext
+    ? `${sceneContext.bpm}|${sceneContext.bars}|${sceneContext.timeSignature ?? ''}`
+    : null;
+  useEffect(() => {
+    if (!activeSceneId || geometry === null) return;
+    let current = true;
+    host
+      .getMusicalContext()
+      .then((next) => {
+        // The first read is the load's: it knows the rows the notes belong to.
+        if (current) setMc((prev) => (prev ? next : prev));
+      })
+      .catch((err: unknown) => console.warn('[MixAssets] scene context read failed:', err));
+    return () => {
+      current = false;
+    };
+  }, [host, activeSceneId, geometry]);
+
   // Riser placement depends on bpm/bars/meter — rewrite when they change.
   const placementKeyRef = useRef<string | null>(null);
   useEffect(() => {
@@ -678,6 +699,10 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   // Row actions
   // ---------------------------------------------------------------------
   const updateMember = useCallback((dbId: string, meta: MixAssetMeta): void => {
+    // Read again before the next render by a shuffle of several rows.
+    membersRef.current = membersRef.current.map((m) =>
+      m.handle.dbId === dbId ? { ...m, meta } : m,
+    );
     setMembers((prev) => prev.map((m) => (m.handle.dbId === dbId ? { ...m, meta } : m)));
   }, []);
 
@@ -700,10 +725,10 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   );
 
   const handleShuffle = useCallback(
-    (member: MemberState): void => {
+    async (member: MemberState): Promise<void> => {
       if (!mc || !activeSceneId || member.meta.locked) return;
       if (mediumOf(member.meta) === 'midi') {
-        void withBusy(member.handle.dbId, async () => {
+        await withBusy(member.handle.dbId, async () => {
           try {
             const presetName = await shuffleMidiPreset(
               member.handle,
@@ -732,7 +757,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         });
         return;
       }
-      void withBusy(member.handle.dbId, async () => {
+      await withBusy(member.handle.dbId, async () => {
         const picked = await pickWithRotation(
           member.meta.kind,
           member.meta.samplePath,
@@ -743,7 +768,9 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
           host.showToast(
             'warning',
             'Mix Assets',
-            'No samples available for this kind — download the drum pack or import a sample folder.',
+            (await resolver.getPoolSizes())[member.meta.kind] > 0
+              ? 'This is the only sample there is for this kind — import more to shuffle.'
+              : 'No samples available for this kind — download the drum pack or import a sample folder.',
           );
           return;
         }
@@ -751,7 +778,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
         updateMember(member.handle.dbId, nextMeta);
       });
     },
-    [mc, activeSceneId, withBusy, pickWithRotation, shuffleMidiPreset, applySample, updateMember, host],
+    [mc, activeSceneId, withBusy, pickWithRotation, shuffleMidiPreset, applySample, updateMember, host, resolver],
   );
 
   const handleLockToggle = useCallback(
@@ -996,15 +1023,14 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
   );
 
   const handleShuffleAll = useCallback(
-    (kind: MixAssetKind, medium: MixAssetMedium): void => {
-      for (const member of membersRef.current) {
-        if (
-          member.meta.kind === kind &&
-          mediumOf(member.meta) === medium &&
-          !member.meta.locked
-        ) {
-          handleShuffle(member);
-        }
+    async (kind: MixAssetKind, medium: MixAssetMedium): Promise<void> => {
+      const rows = membersRef.current
+        .filter((m) => m.meta.kind === kind && mediumOf(m.meta) === medium)
+        .map((m) => m.handle.dbId);
+      // One after the other: at the same time, two rows could pick the same sound.
+      for (const dbId of rows) {
+        const member = membersRef.current.find((m) => m.handle.dbId === dbId);
+        if (member) await handleShuffle(member);
       }
     },
     [handleShuffle],
@@ -1041,7 +1067,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
               type="button"
               style={styles.iconButton}
               title={`Shuffle every unlocked ${KIND_LABELS[kind].toLowerCase()} row`}
-              onClick={() => handleShuffleAll(kind, medium)}
+              onClick={() => void handleShuffleAll(kind, medium)}
             >
               🎲 all
             </button>
@@ -1063,7 +1089,7 @@ export function MixAssetsPanel(props: PluginUIProps): React.ReactElement {
             soundOpen={soundOpenDbId === member.handle.dbId}
             maxOffsetBeats={maxOffset}
             onPreviewToggle={() => handlePreviewToggle(member)}
-            onShuffle={() => handleShuffle(member)}
+            onShuffle={() => void handleShuffle(member)}
             onLockToggle={() => handleLockToggle(member)}
             onMuteToggle={() => handleMuteToggle(member)}
             onFxToggle={() =>
