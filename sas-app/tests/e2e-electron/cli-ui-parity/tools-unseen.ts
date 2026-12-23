@@ -8,7 +8,7 @@
 /** A spec elsewhere in tests/e2e-electron, the title of its test, and the tools whose effect that test sees. */
 export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, tools: readonly string[]])[] = [
   ['user-presets', 'the tools save a track\'s sound by name and put it on a track of another project', [
-    'dsl_saved_sound_apply', 'dsl_saved_sound_delete', 'dsl_saved_sound_save',
+    'dsl_saved_sound_apply', 'dsl_saved_sound_delete', 'dsl_saved_sound_rename', 'dsl_saved_sound_save',
   ]],
   ['core-lifecycle', 'close and reopen the package keeps the document', [
     'project_close', 'project_open',
@@ -96,6 +96,39 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     'create_project', 'lyrics_set_description', 'lyrics_set_section', 'project_create_new_engine', 'project_export',
     'project_save', 'project_switch', 'project_verify_backup', 'sas_project_notes_write',
   ]],
+  ['library-tools', 'a folder of ${kind} becomes a library by tools, a track plays from it, and it is backed up, removed and brought back', [
+    'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample', 'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'user_sample_backup', 'user_sample_import', 'user_sample_remove', 'user_sample_restore', 'user_sample_scan',
+  ]],
+  ['library-tools', 'of a folder of loops, those at a tempo come into the project; one that is used stays, and one that is not used can go', [
+    'import_samples_by_criteria', 'remove_project_sample', 'scan_audio_directory',
+  ]],
+  ['library-tools', 'a text is written, added to, found and read, and a program is run, by tools', [
+    'fs_read_file', 'fs_search', 'fs_write_file', 'shell_exec',
+  ]],
+  ['sound-history-tools', 'a track takes the sound of another scene\'s, goes back to the one before, and keeps its marks after a reopen', [
+    'dsl_import_sound', 'dsl_sound_favorite', 'dsl_sound_history', 'dsl_sound_restore',
+  ]],
+  ['render-tools', 'a scene is rendered at the level that was set, and its stale files are deleted', [
+    'render_cleanup_stale', 'render_ensure', 'render_mark_stale', 'scene_set_render_config',
+  ]],
+  ['render-tools', 'what the measuring tools say is what the files and the scene are', [
+    'project_dependencies', 'sas_analyze_audio', 'sas_deck_snapshot', 'sas_history_list', 'sas_measure', 'sas_verify_outcome',
+  ]],
+  ['own-samples', 'a folder is imported by hand, a track plays from it, and the song keeps the sound without it', [
+    'sas_render_preview',
+  ]],
+  ['agent-memory', 'goals, decisions, memories and a run are kept after a restart', [
+    'goal_abandon', 'goal_activate', 'goal_create', 'goal_decide', 'goal_park', 'goal_rebuild', 'goal_update', 'memory_retire', 'memory_write', 'run_end', 'run_start',
+  ]],
+  ['agent-memory', 'the log file stops and starts, and a panel goes and comes, by tools, and the page shows it', [
+    'plugin_disable', 'plugin_list', 'settings_set',
+  ]],
+  ['recording-tools', 'the input is chosen and metered, a take is recorded, placed, heard and kept, and its recording is deleted', [
+    'audio_set_input_device', 'input_monitoring_start', 'input_monitoring_stop', 'input_set_latency', 'recording_attach', 'recording_audio_delete', 'recording_session_retire', 'recording_start', 'recording_stop',
+  ]],
+  ['arranger-tools', 'pickup bars, linked and kept sections, loop starts, names and rows, by tools: heard, or seen on the page', [
+    'arrangement_move_row', 'arrangement_set_instance', 'arrangement_set_pickup',
+  ]],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
@@ -109,39 +142,23 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'revise_track', 'sas_apply_plan', 'sas_create_plan', 'sas_split_stems', 'scene_generate_contract',
     'summarize_project', 'ui_panel_generate_click',
   ],
-  'the arrangement: no test hears it or reads it back': [
-    'arrangement_set_pickup',
-  ],
   'records, or needs an input or output device': [
-    'audio_set_input_device', 'audio_set_output_device', 'audio_test_tone', 'audio_use_output_device',
-    'input_monitoring_start', 'input_monitoring_stop', 'input_set_latency', 'recording_attach',
-    'recording_audio_delete', 'recording_clear_input_clip_indicator', 'recording_session_retire', 'recording_start',
-    'recording_stop', 'recording_store_resolve',
+    'audio_set_output_device', 'audio_test_tone', 'audio_use_output_device', 'recording_clear_input_clip_indicator',
+    'recording_store_resolve',
   ],
   'changes a track, its sound or its effects, and no test hears it or reads it back': [
-    'audio_track_delete', 'dsl_import_sound', 'dsl_set_preset', 'dsl_shuffle_preset', 'dsl_sound_favorite',
-    'dsl_sound_history', 'dsl_sound_restore', 'fx_open_editor', 'instrument_close_editor', 'instrument_open_editor',
-    'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample',
-    'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'track_audio_cues', 'track_set_output',
+    'audio_track_delete', 'dsl_set_preset', 'dsl_shuffle_preset', 'fx_open_editor', 'instrument_close_editor',
+    'instrument_open_editor', 'track_audio_cues', 'track_set_output',
   ],
   'changes a scene or a project, and no test reads it back': [
-    'lyrics_pin_takes', 'project_dependencies', 'render_cleanup_stale', 'render_ensure', 'render_mark_stale',
-    'scene_set_collapsed', 'scene_set_render_config',
+    'lyrics_pin_takes',
   ],
   'writes, reads or removes files outside the open project': [
-    'fs_read_file', 'fs_search', 'fs_write_file', 'import_samples_by_criteria', 'library_import_directory',
-    'library_sync', 'pi_ai_export_conversation', 'remove_project_sample', 'scan_audio_directory', 'shell_exec',
-    'user_sample_backup', 'user_sample_disable_factory', 'user_sample_import', 'user_sample_remove',
-    'user_sample_restore', 'user_sample_scan',
+    'library_import_directory', 'library_sync', 'pi_ai_export_conversation', 'user_sample_disable_factory',
   ],
   'installs, removes or restarts something': [
-    'plugin_disable', 'plugin_host_restart', 'plugin_install', 'plugin_list', 'plugin_remove', 'synth_engine_rescan',
-  ],
-  'keeps goals, memories, runs or settings of an agent': [
-    'goal_abandon', 'goal_activate', 'goal_create', 'goal_decide', 'goal_park', 'goal_rebuild', 'goal_update',
-    'memory_retire', 'memory_write', 'run_end', 'run_start', 'sas_analyze_audio', 'sas_deck_snapshot',
-    'sas_history_list', 'sas_measure', 'sas_render_preview', 'sas_verify_outcome', 'settings_set',
+    'plugin_host_restart', 'plugin_install', 'plugin_remove', 'synth_engine_rescan',
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 100;
+export const UNSEEN_COUNT = 46;
