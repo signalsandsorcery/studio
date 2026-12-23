@@ -30,6 +30,8 @@ export interface EngineRecoveryDeps {
   switchToProject(projectId: string): Promise<{ success: boolean; error?: string }>;
   /** Suppress no-path auto-saves until the next clean load (engine-save-guard). */
   suppressSaves(projectId: string, reason: string): void;
+  /** Read before the reload; the answer puts the arrange editor back on the reopened project. */
+  arrangeAgain(): () => Promise<void>;
   toast(t: EngineRecoveryToast): void;
 }
 
@@ -50,6 +52,7 @@ export async function recoverAfterEngineRestart(deps: EngineRecoveryDeps): Promi
   });
   // The fresh engine holds an EMPTY Edit: nothing may save it over the project before the reload.
   deps.suppressSaves(current.id, 'the audio engine restarted (reloading)');
+  const arrangeAgain = deps.arrangeAgain();
   let result: { success: boolean; error?: string };
   try {
     deps.resetLoadToEngineState();
@@ -68,6 +71,11 @@ export async function recoverAfterEngineRestart(deps: EngineRecoveryDeps): Promi
     return 'failed';
   }
   console.log(`[EngineRecovery] "${current.name}" reopened`);
+  try {
+    await arrangeAgain();
+  } catch (err) {
+    console.warn(`[EngineRecovery] the arrangement was not cued again: ${err instanceof Error ? err.message : String(err)}`);
+  }
   deps.toast({
     type: 'success',
     title: `"${current.name}" is back`,

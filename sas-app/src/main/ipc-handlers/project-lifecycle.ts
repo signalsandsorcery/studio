@@ -253,15 +253,17 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
     getAudioEngineManager().setRecoveryHandler(async () => {
       // S-182: every auto-restart (crash, failed health check, deadlock) — calm, saves held, the
       // project reopened through the open path (engine-recovery.ts).
-      const [{ projectBindingService }, { resetLoadToEngineState }, { recoverAfterEngineRestart }, { markEngineLoadFailed }, { showToast }] =
+      const [{ projectBindingService }, { resetLoadToEngineState }, { recoverAfterEngineRestart }, { markEngineLoadFailed }, { showToast }, { arrangeAgainAfterRestart }] =
         await Promise.all([
           import('../../music-engine/services/project-binding-service'),
           import('../setup-handlers'),
           import('../services/engine-recovery'),
           import('../services/engine-save-guard'),
           import('../toast-helper'),
+          import('../services/core-arrangement-pane'),
         ]);
       await recoverAfterEngineRestart({
+        arrangeAgain: arrangeAgainAfterRestart,
         currentProject: () => {
           // S-483: a core project reopens through the same path (`core:<path>` → project.open; the core replays
           // its durable tail, ADR 0006 D5).

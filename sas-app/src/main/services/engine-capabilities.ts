@@ -100,6 +100,9 @@ export function capabilitiesFromMethods(reply: unknown, kind: EngineKind = 'core
   const usable = (m: string): boolean => served.has(m) && !earlySet.has(m);
   const flags = {} as EngineCapabilityFlags;
   for (const f of ENGINE_CAPABILITY_FLAGS) flags[f] = CAPABILITY_METHODS[f].every(usable);
+  // The core marks the output's effects early whether or not a plugin host runs, and serves them with one. It marks
+  // `plugin.scan` early only without a host, so that is the sign to read.
+  flags.masterMonitor ||= CAPABILITY_METHODS.masterMonitor.every((m) => served.has(m)) && usable('plugin.scan');
   return { kind, source: 'system.methods', flags, methods: [...r.methods].sort(), early: [...early].sort() };
 }
 

@@ -73,11 +73,6 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'recording_audio_delete', 'recording_clear_input_clip_indicator', 'recording_session_retire', 'recording_start',
     'recording_stop', 'recording_store_resolve',
   ],
-  'starts, stops or sets what is heard, and no test listens': [
-    'clip_launcher_set_enabled', 'clip_launcher_set_quantisation', 'deck_load_scene', 'deck_play', 'deck_set_bpm',
-    'deck_set_global_bpm', 'deck_set_loop_bars', 'deck_set_mute', 'deck_stop', 'deck_stop_all', 'deck_unload',
-    'master_monitor_set_fx', 'sample_preview', 'sample_preview_stop', 'sas_audition',
-  ],
   'changes a track, its sound or its effects, and no test hears it or reads it back': [
     'anchor_mix', 'audio_track_delete', 'dsl_animate_add', 'dsl_animate_remove', 'dsl_animate_update',
     'dsl_bus_inspect', 'dsl_bus_motion', 'dsl_bus_set_fx', 'dsl_bus_sidechain', 'dsl_bus_volume', 'dsl_fx_remove',
@@ -118,4 +113,4 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 196;
+export const UNSEEN_COUNT = 181;
