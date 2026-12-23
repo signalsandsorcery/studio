@@ -258,6 +258,14 @@ export function startAsyncJob<T>(
     // plugins / helpers down the call stack can call
     // `reportProgressForCurrentJob(...)` without knowing the jobId.
     await jobContextStorage.run({ jobId }, async () => {
+      const { enginesEnded } = await import('./engine-gone');
+      const engine = enginesEnded();
+      /** What failed when the engine ended under it is only a consequence ("Request timeout: …"): the reason is told. */
+      const reason = (error: string): string => {
+        if (enginesEnded() === engine || error.startsWith('CANCELLED')) return error;
+        console.warn(`[AsyncJob] ${opts.toolName} was cut off by the end of the audio engine: ${error}`);
+        return 'The audio engine stopped before this was done. Please try again.';
+      };
       try {
         jobMgr.updateProgress(jobId, 0, `Starting ${opts.toolName}…`);
         const outcome = await workflow(reportProgress, resolvedDeps);
@@ -269,10 +277,10 @@ export function startAsyncJob<T>(
             [];
           jobMgr.completeWithNextSteps(jobId, outcome.data, steps);
         } else {
-          jobMgr.fail(jobId, outcome.error, outcome.remediation, outcome.data);
+          jobMgr.fail(jobId, reason(outcome.error), outcome.remediation, outcome.data);
         }
       } catch (err) {
-        jobMgr.fail(jobId, err instanceof Error ? err.message : String(err));
+        jobMgr.fail(jobId, reason(err instanceof Error ? err.message : String(err)));
       }
     });
   });

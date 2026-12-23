@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { apiReady, openPanel, project, SYNTH } from '../flows/studio-page';
+import { arrangeSong } from './arranged';
 import { engine } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated, isolatedWithPlugins } from './isolated-profile';
@@ -61,6 +62,45 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     expect(quiet).toBeLessThan(-60);
     expect(after, 'one press on Play, and it is as loud as before').toBeCloseTo(before, 0);
     expect((await said(page)).map(words => words.replace(/^\d+ /, ''))).toEqual([expect.stringContaining('Audio engine restarted'), expect.stringContaining('is back')]);
+  });
+
+  test('again and again, each time as soon as the song is back: Studio stops starting it, says so, and one press starts it', async ({ page }, info) => {
+    await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    await listen(page);
+    const back = async () => (await said(page)).filter(words => words.includes('Press Play to continue.')).length;
+    const gaveUp = async () => (await said(page)).some(words => words.includes('The audio engine keeps stopping'));
+    let ended = 0, last = 0;
+    while (ended < 8 && !(await gaveUp())) {
+      const pid = enginePid();
+      if (pid > 1 && pid !== last && (ended === 0 || (await back()) >= ended)) { process.kill(last = pid, 'SIGKILL'); ended++; }
+      await page.waitForTimeout(100);
+      if (ended >= 4) await page.waitForTimeout(1_000);
+    }
+    expect(ended, 'three new starts, not one after the other for ever').toBe(4);
+    await page.waitForTimeout(5_000);
+    expect(enginePid(), 'and none after that').toBe(0);
+    const before = await back();
+    await page.getByRole('button', { name: 'Start it again' }).click();
+    await expect.poll(back, { timeout: 30_000 }).toBe(before + 1);
+    await play(page);
+    expect((await heard(page)).level, 'the song is heard').toBeGreaterThan(-40);
+  });
+
+  test('while the arrangement is exported: the dialog says it, and leaves no half file', async ({ page }, info) => {
+    await arrangeSong(page, name => info.outputPath(name));
+    const folder = info.outputPath('songs');
+    mkdirSync(folder, { recursive: true });
+    await listen(page);
+    await page.getByTestId('arrangement-export').click();
+    const files = () => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
+    await page.getByTestId('export-destination').fill(folder);
+    process.kill(enginePid(), 'SIGSTOP');
+    await page.getByTestId('export-start').click();
+    await expect(page.getByTestId('export-running')).toBeVisible();
+    await page.waitForTimeout(600);
+    await endEngine(page);
+    await expect(page.getByTestId('export-failed')).toContainText('The audio engine stopped before this was done. Please try again.', { timeout: 10_000 });
+    expect(files(), 'no half file').toEqual([]);
   });
 
   test('while the Recorder records', async ({ page, electronApp }, info) => {
