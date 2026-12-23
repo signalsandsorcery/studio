@@ -229,6 +229,45 @@ describe('exportSceneToAbletonBundle', () => {
     expect(byName['Texture'].mix).toBeUndefined();
   });
 
+  it('names musicians give: every file is where the manifest says, by names other programs open, with its sound and notes', async () => {
+    const project = seedProject(db, { name: 'Names', tempo: 120 });
+    const scene = seedScene(db, project.id, { name: 'wait', display_name: 'Wait...', length_bars: 4 });
+    const names = ['Aux', 'aux', '\u30d9\u30fc\u30b9 \u4f4e\u97f3', 'Caf\u00e9 Pad', 'AC/DC: "Lead"?'];
+    const wavs = new Map<string, string>();
+    const midi = new Set<string>();
+    for (const [i, name] of names.entries()) {
+      const t = seedTrack(db, { project_id: project.id, scene_id: scene.id, engine_track_id: `eng-${i}`, display_name: name, plugin_id: SYNTH, role: 'lead', content_type: 'midi' });
+      const wav = makeWav(`src-${i}`);
+      fs.writeFileSync(wav, `sound ${i}`);
+      wavs.set(t.id, wav);
+      midi.add(`eng-${i}`);
+    }
+    const outputDir = path.join(tmpRoot, `out ${uuidv4()} \u00fc`);
+    const result = await exportSceneToAbletonBundle(
+      { ...makeDeps(db, wavs, midi), readMidiNotes: async () => [{ ...midiClip(), notes: [60, 64, 67].map((pitch) => ({ ...midiClip().notes[0], pitch })) }] },
+      { projectId: project.id, sceneId: scene.id, outputDir }
+    );
+    expect(result.warnings).toEqual([]);
+    const tracks = readManifest(outputDir).scenes[0].tracks;
+    expect(tracks.map((t) => t.name).sort()).toEqual([...names].sort());
+    expect(new Set(tracks.map((t) => t.audio!.toLowerCase())).size).toBe(names.length);
+    for (const t of tracks) {
+      for (const rel of [t.audio!, t.midi!]) {
+        expect(rel).not.toContain('\\');
+        for (const part of rel.split('/')) {
+          expect(part).not.toMatch(/[. ]$/);
+          expect(part).not.toMatch(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i);
+        }
+      }
+      expect(fs.readFileSync(path.join(outputDir, t.audio!), 'utf8')).toBe(`sound ${names.indexOf(t.name)}`);
+      const smf = fs.readFileSync(path.join(outputDir, t.midi!));
+      expect(smf.includes(Buffer.from(t.name, 'utf8'))).toBe(true);
+      // The first chord starts together (no time between its notes), and the file ends once.
+      expect(smf.includes(Buffer.from([0, 0x90, 60, 100, 0, 0x90, 64, 100, 0, 0x90, 67, 100]))).toBe(true);
+      expect(smf.indexOf(Buffer.from([0xff, 0x2f, 0]))).toBe(smf.length - 3);
+    }
+  });
+
   it('produces a manifest with the 8-clip layout (audio+MIDI for the 3 MIDI layers, audio-only for loops/stems)', async () => {
     const project = seedProject(db, { name: 'My Set', tempo: 128 });
     const wavByTrackId = new Map<string, string>();

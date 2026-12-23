@@ -30,6 +30,7 @@
  */
 
 import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
+import { withoutDeviceName } from '../../shared/path-name';
 import { randomUUID } from 'crypto';
 import { newProjectScene } from './core-default-scene';
 import { clearCorePluginHostView, currentPluginHostView, seedCorePluginHostView } from './core-plugin-host';
@@ -1843,7 +1844,7 @@ async function openAdmitted(d: CoreProjectSessionDeps, ref: Extract<ProjectRef, 
 export function sanitizeProjectName(name: string): string {
   const visible = Array.from(name, (ch) => (ch.charCodeAt(0) < 0x20 ? ' ' : ch)).join('');
   const cleaned = visible.replace(/[/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
-  return cleaned.length > 0 ? cleaned.slice(0, 120) : 'Untitled';
+  return cleaned.length > 0 ? withoutDeviceName(cleaned.slice(0, 120)) : 'Untitled';
 }
 
 /** `<folder>/<name>.sasproject`, or `<name> 2.sasproject` … when taken. */

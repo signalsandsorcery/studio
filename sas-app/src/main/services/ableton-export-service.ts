@@ -49,6 +49,7 @@ import {
   sanitizeFilename,
   type MidiClipInput,
 } from '../utils/midi-file-writer';
+import { folderName } from '../../shared/path-name';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 
@@ -503,7 +504,7 @@ async function buildOneScene(
 
   // 4. Write files + build manifest entries. Collision-free base names cover
   //    both the WAV and MID for a track.
-  const sceneFolder = `${String(scene.position + 1).padStart(2, '0')}-${sanitizeFilename(sceneName)}`;
+  const sceneFolder = folderName(`${String(scene.position + 1).padStart(2, '0')}-${sanitizeFilename(sceneName)}`);
   const bases = assignUniqueBases(pending.map((p) => p.name));
   const entries: AbletonTrackEntry[] = [];
 

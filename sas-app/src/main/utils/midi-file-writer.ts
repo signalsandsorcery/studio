@@ -6,6 +6,7 @@
  * tracks into a ZIP for handoff to other DAWs.
  */
 
+import { withoutDeviceName } from '../../shared/path-name';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
 
 export interface MidiNoteInput {
@@ -121,7 +122,7 @@ export function sanitizeFilename(name: string): string {
     .replace(/^\.+/, '')
     .substring(0, 200)
     .trim();
-  return cleaned || 'track';
+  return withoutDeviceName(cleaned || 'track');
 }
 
 /**
