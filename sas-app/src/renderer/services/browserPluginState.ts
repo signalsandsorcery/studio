@@ -12,6 +12,7 @@ import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
 
 import { PluginError } from '../../shared/types/plugin-sdk.types';
 import type { VolumeLanePoint } from '../../shared/sasplay/volume-lane';
+import { presetCategoryOf } from '../../shared/utils/preset-category';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { newBrowserEntityId } from './browserIds';
 import { unreadableProjectText } from './browserProjectPersistence';
@@ -138,8 +139,6 @@ export class BrowserPluginStateStore {
   private tracks: BrowserPluginTrack[] = [];
   private kv = new Map<string, unknown>();
   private settings: Record<string, Record<string, unknown>> = {};
-  private progressByPlugin = new Map<string, { progress: number; message?: string }>();
-  private statusByPlugin = new Map<string, string>();
   private metricLog: BrowserMetricEntry[] = [];
   private onTrackRemoved?: (trackId: string) => void;
   /** The stored text that could not be read, and whose it is. Nothing is written over it. */
@@ -229,8 +228,6 @@ export class BrowserPluginStateStore {
     this.unread = null;
     this.tracks = snapshot.tracks;
     this.kv = new Map(Object.entries(snapshot.kv));
-    this.progressByPlugin.clear();
-    this.statusByPlugin.clear();
     return { success: true };
   }
 
@@ -272,8 +269,6 @@ export class BrowserPluginStateStore {
       return { success: false, error: storageErrorWords(err) };
     }
     this.reload();
-    this.progressByPlugin.clear();
-    this.statusByPlugin.clear();
     return { success: true };
   }
 
@@ -333,8 +328,6 @@ export class BrowserPluginStateStore {
     const removedIds = this.tracks.map((t) => t.id);
     this.tracks = [];
     this.kv.clear();
-    this.progressByPlugin.clear();
-    this.statusByPlugin.clear();
     this.persist();
     if (this.onTrackRemoved) {
       for (const id of removedIds) {
@@ -856,22 +849,6 @@ export class BrowserPluginStateStore {
     return { success: true };
   }
 
-  setProgress(pluginId: string, progress: number, message?: string): { success: boolean } {
-    const entry = {
-      progress: Number.isFinite(progress) ? progress : 0,
-      ...(typeof message === 'string' ? { message } : {}),
-    };
-    this.progressByPlugin.set(pluginId, entry);
-    emitBrowserEvent('sas:plugin-progress', { pluginId, ...entry });
-    return { success: true };
-  }
-
-  setStatusMessage(pluginId: string, message: string): { success: boolean } {
-    this.statusByPlugin.set(pluginId, message);
-    emitBrowserEvent('sas:plugin-status', { pluginId, message });
-    return { success: true };
-  }
-
   logMetric(pluginId: string, name: string, data?: unknown): { success: boolean } {
     this.metricLog.push({ pluginId, name, data: data ?? null, ts: new Date().toISOString() });
     if (this.metricLog.length > MAX_METRIC_LOG) {
@@ -1059,7 +1036,7 @@ export class BrowserPluginStateStore {
         return { handled: false, result: undefined };
       }
       case 'classifyPresetCategory':
-        return { handled: true, result: 'synth' };
+        return { handled: true, result: presetCategoryOf(String(args[0] ?? '')) };
       case 'scanInstrumentLibrary': {
         const rawRoot = typeof args[0] === 'string' ? args[0].trim() : '';
         const safeRoot =
@@ -1136,15 +1113,6 @@ export class BrowserPluginStateStore {
         return { handled: true, result: this.getAllSettings(pluginId) };
       case 'showToast':
         return { handled: true, result: this.showToast(pluginId, args[0], args[1], args[2]) };
-      case 'setProgress': {
-        const progress = typeof args[0] === 'number' ? args[0] : 0;
-        const message = typeof args[1] === 'string' ? args[1] : undefined;
-        return { handled: true, result: this.setProgress(pluginId, progress, message) };
-      }
-      case 'setStatusMessage': {
-        const message = typeof args[0] === 'string' ? args[0] : '';
-        return { handled: true, result: this.setStatusMessage(pluginId, message) };
-      }
       case 'logMetric': {
         const name = typeof args[0] === 'string' ? args[0] : 'unknown';
         return { handled: true, result: this.logMetric(pluginId, name, args[1]) };

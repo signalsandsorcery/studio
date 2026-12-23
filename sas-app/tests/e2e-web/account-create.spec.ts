@@ -6,6 +6,7 @@ import { launchStudio } from './helpers/studio-harness';
 
 const DRUMS = '@signalsandsorcery/drum-generator';
 const BASS = '@signalsandsorcery/bass-generator';
+const SYNTH = '@signalsandsorcery/synth-generator';
 type Note = { pitch: number; velocity: number; startBeat: number; durationBeats: number };
 type Lab = { electronAPI: { pluginHost: { invoke<T>(plugin: string, method: string, args?: unknown[], scene?: string): Promise<T> } } };
 type Sent = { messages: { role: string; content: string }[] };
@@ -49,6 +50,23 @@ test('account-create: Create sends the notes of the other parts and keeps the an
   expect(prompts[0]).toContain('User request: "follow the kick"');
   expect(prompts[0]).toContain('RHYTHM ANCHORS');
   expect(prompts[0]).toContain('{"pitch":60,"startBeat":2.75,"durationBeats":0.25,"velocity":100}');
+});
+
+test('account-create: the model hears what kind of sound a synth part asks for, and the page API gets its answer @web', async ({ page, webLabUrl }) => {
+  const prompts = await signedIn(page, webLabUrl, () => ({ notes: [note(60, 0, 1)] }));
+  const { id, sceneId } = await invoke<{ id: string; sceneId: string }>(page, SYNTH, 'createTrack', [{ name: 'Keys', role: 'lead' }]);
+  await openPanel(page, 'synths');
+  const section = page.getByTestId('accordion-section-synths');
+  await section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first().fill('a warm piano ballad');
+  await section.getByTestId('sdk-generate-button').first().click();
+  await expect.poll(async () => (await invoke<{ notes: Note[] }>(page, SYNTH, 'readMidiNotes', [id], sceneId)).notes.length).toBe(1);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain('Classified preset category: Pianos');
+
+  const answer = await page.evaluate(() => (window as unknown as { electronAPI: { gateway: { geminiChatCompletion(request: object): Promise<unknown> } } })
+    .electronAPI.gateway.geminiChatCompletion({ messages: [{ role: 'user', content: 'asked by a script' }] }));
+  expect(prompts[1]).toBe('asked by a script');
+  expect(JSON.stringify(answer)).toContain('durationBeats');
 });
 
 test('account-create: three fills answer the groove, differ from one another and stay after a reload @web', async ({ page, webLabUrl }) => {

@@ -3061,7 +3061,7 @@ function createBrowserElectronAPI() {
       list: panels.list,
       reorder: panels.reorder,
       setEnabled: panels.setEnabled,
-      refresh: panels.list,
+      refresh: unsupportedOnWeb('Looking for new panels'),
       install: unsupportedOnWeb('Installing panel plugins'),
       remove: unsupportedOnWeb('Removing panel plugins'),
       scan: async () => ({
@@ -3074,11 +3074,11 @@ function createBrowserElectronAPI() {
       relaunchApp: unsupportedOnWeb('Relaunching the app'),
     },
     logging: {
-      enable: async () => ({ enabled: false }),
-      disable: async () => ({ enabled: false }),
+      enable: unsupportedOnWeb('Log files'),
+      disable: unsupportedOnWeb('Log files'),
       isEnabled: async () => ({ enabled: false }),
       getPath: async () => ({ path: '' }),
-      openFolder: async () => ({ success: false }),
+      openFolder: unsupportedOnWeb('Log files'),
       tag: async () => {},
     },
     shell: {
@@ -3097,7 +3097,7 @@ function createBrowserElectronAPI() {
     },
     appPaths: {
       getPaths: async () => [],
-      reveal: async () => ({ success: false }),
+      reveal: unsupportedOnWeb('Opening a folder'),
       clearAbletonExports: unsupportedDesktopTool,
     },
     cli: {

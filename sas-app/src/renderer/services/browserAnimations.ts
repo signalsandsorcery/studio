@@ -65,7 +65,7 @@ export interface AnimateHost {
   save(sceneId: string, change: () => AnimationEdit | null, step: unknown): Promise<{ success: boolean; error?: string }>;
 }
 
-const METHODS = new Set(['getAnimateState', 'setAnimation', 'removeAnimation', 'refreshAnimations']);
+const METHODS = new Set(['getAnimateState', 'setAnimation', 'removeAnimation']);
 const refuse = (message: string, details?: Record<string, unknown>): never => { throw new PluginError('VALIDATION_ERROR', message, details); };
 
 export class BrowserAnimate {
@@ -76,8 +76,6 @@ export class BrowserAnimate {
   async invoke(method: string, args: readonly unknown[], activeSceneId: string | null, step?: unknown): Promise<AnimateState | undefined> {
     const sceneId = typeof args[0] === 'string' ? args[0] : '';
     if (method === 'getAnimateState') return this.state(sceneId);
-    // Everything that follows from the notes is worked out as the scene is loaded: there is nothing to send again.
-    if (method === 'refreshAnimations') return undefined;
     if (!sceneId) throw new PluginError('NO_ACTIVE_SCENE', 'Animate needs a scene id');
     if (activeSceneId && sceneId !== activeSceneId) refuse(`Animate edits target the active scene (${activeSceneId}), got ${sceneId}`);
     if (method === 'removeAnimation') return this.keep(sceneId, () => this.without(sceneId, args[1]), step);

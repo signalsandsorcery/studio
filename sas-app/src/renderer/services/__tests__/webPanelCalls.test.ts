@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { decodePluginErrorFromIpc } from '../../../shared/plugin-error-ipc';
 import { RendererPluginHost, _resetPlatformToastThrottleForTests } from '../renderer-plugin-host';
-import { WEB_CALLS_REFUSED_BY_THEIR_FAMILY, WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS, WEB_UNSUPPORTED_CALLS } from '../webPanelCalls';
+import { WEB_CALLS_PANELS_LACK, WEB_CALLS_REFUSED_BY_THEIR_FAMILY, WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS, WEB_UNSUPPORTED_CALLS } from '../webPanelCalls';
 import { loadBrowserShim } from './loadBrowserShim';
 
 type Invoke = (pluginId: string, method: string, args: unknown[], scene?: string | null) => Promise<unknown>;
@@ -17,7 +17,9 @@ const sent = ((): string[] => {
   const sites = source.match(/this\.invoke\b/g) ?? [];
   const names = [...source.matchAll(/this\.invoke(?:<(?:[^()]|\([^()]*\))*?>)?\(\s*'([\w.]+)'/g)].map((m) => m[1]);
   expect(names.length).toBeGreaterThanOrEqual(sites.length - 2);
-  return [...new Set(names)];
+  // Messages are sent past `invoke`, so that a panel never waits for them.
+  const messages = [...source.matchAll(/pluginHost\.invoke\(this\.pluginId, '(\w+)'/g)].map((m) => m[1]);
+  return [...new Set([...names, ...messages])];
 })();
 
 /** Built calls that answer nothing here, because there is nothing to find. */
@@ -130,9 +132,12 @@ describe('a panel call Web has not built', () => {
     await expect(host.duplicateTrack('gone')).rejects.toMatchObject({ code: 'TRACK_NOT_FOUND' });
   });
 
-  it('is not offered to a panel that shows a button for it', () => {
+  it('is not offered to a panel that shows a button for it', async () => {
     const host = new RendererPluginHost(PLUGIN) as unknown as Record<string, unknown>;
-    expect(['startSamplePackDownload'].filter((name) => host[name] !== undefined)).toEqual([]);
+    expect(WEB_CALLS_PANELS_LACK.filter((name) => host[name] !== undefined)).toEqual([]);
+    for (const name of WEB_CALLS_PANELS_LACK) {
+      expect(decodePluginErrorFromIpc(await api.pluginHost.invoke(PLUGIN, name, []))).toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
+    }
     expect(typeof host.openSampleImportWizard).toBe('function');
     expect(typeof host.listImportableTracks).toBe('function');
   });
