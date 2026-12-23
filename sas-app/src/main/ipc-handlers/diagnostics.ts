@@ -8,6 +8,7 @@
 import { ipcMain } from 'electron';
 import type { DiagnosticsService } from '../services/diagnostics/diagnostics-service';
 import { isDiagMode } from '../services/diagnostics/diag-common';
+import { SYSTEM_WORDS } from '../../shared/system-words';
 
 export const DIAGNOSTICS_CHANNELS = ['diagnostics:get-state', 'diagnostics:set-mode', 'diagnostics:save-bundle'] as const;
 
@@ -41,7 +42,7 @@ export function installDiagnosticsIpc(deps: DiagnosticsIpcDeps): boolean {
     });
     ipcMain.handle('diagnostics:save-bundle', async (_event, opts: unknown) => {
       const includeNames = typeof opts === 'object' && opts !== null && (opts as { includeNames?: unknown }).includeNames === true;
-      if (!service.hasLogs()) return { ok: false, error: 'There are no engine core logs on this Mac yet.' };
+      if (!service.hasLogs()) return { ok: false, error: `There are no engine core logs on ${SYSTEM_WORDS.thisComputer} yet.` };
       const file = await deps.pickSavePath(service.defaultBundlePath());
       if (!file) return { ok: false, cancelled: true };
       try {

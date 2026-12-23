@@ -83,6 +83,7 @@ import type { CoreProjectBanner } from './core-project-notices';
 import { panelBusLabel, pluginIdOfBusKey } from '../../shared/utils/panel-bus-label';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import * as fs from 'fs';
+import { SYSTEM_WORDS } from '../../shared/system-words';
 
 /** E12 (Steve, D-861): the memory-lock limit the Linux .deb's install writes for the audio group. */
 export const LINUX_INSTALLED_LIMITS = '/etc/security/limits.d/95-signals-and-sorcery.conf';
@@ -257,11 +258,11 @@ function slotPhrase(slotId: string | null, ownerId: string | null, names: CoreNo
 function unresolvedWhy(code: string | null, reason: string | null): { why: string; rescan: boolean } {
   switch (code) {
     case 'notInScanRecord':
-      return { why: "isn't in this Mac's plugin list (not installed, or not found by the last scan)", rescan: true };
+      return { why: `isn't in ${SYSTEM_WORDS.thisComputer}'s plugin list (not installed, or not found by the last scan)`, rescan: true };
     case 'scanRecordAbsent':
-      return { why: "can't be found yet: plugins haven't been scanned on this Mac", rescan: true };
+      return { why: `can't be found yet: plugins haven't been scanned on ${SYSTEM_WORDS.thisComputer}`, rescan: true };
     case 'scanRecordInvalid':
-      return { why: "can't be found: this Mac's plugin list can't be read", rescan: true };
+      return { why: `can't be found: ${SYSTEM_WORDS.thisComputer}'s plugin list can't be read`, rescan: true };
     case 'ambiguous':
       return { why: 'matches more than one installed copy of the plugin', rescan: false };
     default:
@@ -1120,7 +1121,7 @@ function deviceWhy(reason: unknown, platform: NodeJS.Platform = 'darwin'): strin
     case 'noDevice':
       return 'no audio output was found';
     case 'noBuiltInSpeaker':
-      return "this Mac's built-in speakers weren't found";
+      return `${SYSTEM_WORDS.thisComputer}'s built-in speakers weren't found`;
     case 'ambiguousSpeaker':
       return 'more than one built-in output matches';
     case 'notAlive':
@@ -1294,7 +1295,7 @@ export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platfo
       return {
         severity: 'warning',
         title: 'Audio settings not loaded',
-        message: `The new engine couldn't read this Mac's saved audio settings${str(n.reason) ? ` (${str(n.reason)})` : ''}, so it runs with defaults (no recording latency offset) and won't change them this run. Quit and reopen ${APP_DISPLAY_NAME} to try again.`,
+        message: `The new engine couldn't read ${SYSTEM_WORDS.thisComputer}'s saved audio settings${str(n.reason) ? ` (${str(n.reason)})` : ''}, so it runs with defaults (no recording latency offset) and won't change them this run. Quit and reopen ${APP_DISPLAY_NAME} to try again.`,
         sticky: false,
       };
     default:
