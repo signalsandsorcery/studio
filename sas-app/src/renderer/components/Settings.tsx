@@ -4,6 +4,7 @@ import { logoutFromClerk } from '../store/slices/authSlice';
 import CollapsibleSection from './CollapsibleSection';
 import { TokenUsageDisplay } from './TokenUsageDisplay';
 import { AudioRoutingPanel } from './AudioRoutingPanel';
+import { WebMicrophoneSettings } from './WebMicrophoneSettings';
 import { PluginManagerPanel } from './PluginManagerPanel';
 import { CliIntegrationSection } from './Settings/CliIntegrationSection';
 import { TrackSyncPanel } from './Settings/TrackSyncPanel';
@@ -295,6 +296,12 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                 </div>
               </CollapsibleSection>
             </>
+          )}
+
+          {isBrowserMode && (
+            <CollapsibleSection title="Audio In / Out" defaultOpen={false} forceOpen={initialSection === 'Audio In / Out'}>
+              <WebMicrophoneSettings />
+            </CollapsibleSection>
           )}
 
           {/* General Settings */}

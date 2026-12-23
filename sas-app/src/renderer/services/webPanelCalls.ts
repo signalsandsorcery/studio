@@ -22,8 +22,6 @@ const NOT_BUILT: Record<string, string> = {
   'Exporting tracks': 'exportTrackAudio exportTracksAsMidiBundle showSaveDialog',
   'Sounds and presets':
     'getPresetByName getRandomPreset prewarmPresetDescriptions isPluginAvailable',
-  Recording:
-    'startTrackRecording stopTrackRecording getRecordingInputLevel clearRecordingInputClipIndicator getRecordingLatencyOffsetSamples getRecordingTargetInfo markRecordingChunkBoundary getAudioInputDevices getCurrentInputDevice',
   'Controlling other apps': 'automateExternalApp',
   'Saved passwords':
     'credentialDeleteProfile credentialGetProfile credentialGetStatus credentialSetProfile storeSecret getSecret deleteSecret',

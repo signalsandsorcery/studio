@@ -100,6 +100,14 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['rack-tools', 'master-fx: open drawer -> search -> add -> bypass -> reorder -> reload -> remove @web', [
     'masterMonitor.loadFx', 'masterMonitor.moveFx', 'masterMonitor.removeFx', 'masterMonitor.setFxEnabled',
   ]],
+  ['recording', 'a take begins on the frame the loop began, and the microphone closes afterwards @web', [
+    'audioDevice.setInput', 'pluginHost:markRecordingChunkBoundary', 'pluginHost:startTrackRecording',
+    'pluginHost:stopTrackRecording',
+  ]],
+  ['recording', 'the input meter opens the microphone, shows a clip until it is cleared, and lets go; the latency is kept @web', [
+    'audioDevice.clearInputClipIndicator', 'audioDevice.setRecordingLatencyOffset', 'audioDevice.stopInputMonitoring',
+    'pluginHost:clearRecordingInputClipIndicator',
+  ]],
   ['scene-copy', 'a double click on Duplicate makes one copy with its tracks in the source order @web', [
     'projectBinding.duplicateScene',
   ]],

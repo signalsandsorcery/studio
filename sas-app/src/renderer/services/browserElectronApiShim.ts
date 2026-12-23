@@ -22,7 +22,7 @@ import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
-import { BrowserSamples, SampleError } from './browserSamples';
+import { BrowserSamples, keepAudio, SampleError } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
@@ -76,6 +76,8 @@ import { createBrowserArrangement, copyArrangement } from './browserArrangement'
 import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
 import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
+import { BrowserRecorder } from './browserRecorder';
+import { BrowserRecordingCalls } from './browserRecordingCalls';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
@@ -1240,6 +1242,35 @@ function createBrowserElectronAPI() {
     write: apply => session.write(apply),
     record: step => pushUndo({ label: 'Change panel data', projectId: currentId(), projectData: step }),
   });
+  const recorder = new BrowserRecorder({
+    context: () => audioEngine.ensureContext(),
+    save: keepAudio,
+    refusal: () => audioEngine.hasLoopMarkers()
+      ? 'Take the loop markers off the scene before you record: a take is placed by the whole scene.' : null,
+  }, './recorder/worklet.js');
+  recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
+  audioEngine.onLoopWrapped(({ loop, at }) => changes.deckBoundary({
+    deckId: 'loop-a', bar: 1, beat: 1, loopCount: loop, boundaryHostTimeNs: at * 1e9,
+  }));
+  const recording = new BrowserRecordingCalls(recorder, () => {
+    const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
+    const scene = activeSceneId ? scenes[activeSceneId] : undefined;
+    const meter = tryParseTimeSignature(scene?.timeSignature);
+    return {
+      sceneId: scene ? activeSceneId ?? null : null, bars: scene?.bars ?? null, bpm: audioEngine.getState().bpm,
+      timeSignature: meter ? formatMeter(meter) : DEFAULT_TIME_SIGNATURE,
+      sampleRate: audioEngine.ensureContext()?.sampleRate ?? 48000,
+    };
+  });
+  /** Desktop's deck event, for the one deck Web has. */
+  const onDeckPlaying = (cb: (event: { deckId: string; property: string; value: unknown }) => void): Unsub => {
+    let { playing } = audioEngine.getState();
+    return audioEngine.onStateChanged((state) => {
+      if (state.playing === playing) return;
+      playing = state.playing;
+      cb({ deckId: 'loop-a', property: 'playing', value: playing });
+    });
+  };
   const altGroups = new BrowserAltGroups({
     store: plugins,
     projectId: currentId,
@@ -2145,20 +2176,11 @@ function createBrowserElectronAPI() {
       list: async () => ({
         devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
       }),
-      listInputs: async () => ({ devices: [] }),
-      getCurrentInput: async () => ({ deviceId: null }),
-      getInputGain: async () => ({ gain: 1 }),
-      getInputLevel: async () => ({ level: 0, peak: 0, clipping: false }),
-      getRecordingLatencyOffset: async () => ({ offsetMs: 0 }),
+      ...recording.inputSettings,
+      getInputGain: async () => ({ db: 0 }),
       setBufferSize: unsupportedDesktopTool,
-      setInput: unsupportedDesktopTool,
       setInputGain: unsupportedDesktopTool,
-      setRecordingLatencyOffset: unsupportedDesktopTool,
       autoSetInputGain: unsupportedDesktopTool,
-      clearInputClipIndicator: unsupportedDesktopTool,
-      startInputMonitoring: unsupportedDesktopTool,
-      stopInputMonitoring: unsupportedDesktopTool,
-      onInputDeviceChanged: () => noopUnsub,
     },
     audioRouting: {
       getConfig: async () => ({ mode: 'stereo', inputId: null, outputId: 'browser-default' }),
@@ -2221,6 +2243,7 @@ function createBrowserElectronAPI() {
             return info && { ...info, ...waitingOf(info) };
           }
           if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
+          if (recording.handles(method)) return recording.invoke(pluginId, method, args ?? []);
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
           if (altGroups.handles(method)) {
             const answer = await altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
@@ -2611,9 +2634,9 @@ function createBrowserElectronAPI() {
         xruns: null,
         audioContextState: audioEngine.getState().contextState,
       }),
-      onAllDecksStopped: () => noopUnsub,
+      onAllDecksStopped: (cb: () => void): Unsub => onDeckPlaying(({ value }) => { if (value === false) cb(); }),
       onAudioDevicesChanged: () => noopUnsub,
-      onDeckStateChanged: () => noopUnsub,
+      onDeckStateChanged: onDeckPlaying,
       onGraphReady: () => noopUnsub,
       onPerformanceDeckStateChanged: () => noopUnsub,
       // The Web engine stopping itself (a scene that can no longer be armed) reaches the deck as Electron's stall
@@ -2650,7 +2673,7 @@ function createBrowserElectronAPI() {
       refreshState: async () => ({ success: true }),
       onStateChanged: (cb?: (st: unknown) => void) =>
         typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
-      onDeckStateChanged: () => noopUnsub,
+      onDeckStateChanged: onDeckPlaying,
       onProjectLoaded: onBrowserProjectLoaded,
       onProjectLoadingState: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
