@@ -513,6 +513,15 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     expect(fake.levelStreaming).toBe(true);
   });
 
+  it('Play starts the song again when it has ended', async () => {
+    const d = docNow();
+    if (!d) throw new Error('no doc');
+    expect((await ensureCoreStems({ projectId: d.state.id, arrangementId: ARR, doc: d.doc }, undefined, passLock)).ok).toBe(true);
+    expect(await coreIpcSeek(1e6)).toEqual({ ok: true, data: true });
+    expect(await coreIpcPlay()).toEqual({ ok: true, data: true });
+    expect(await coreIpcPosition()).toEqual({ ok: true, data: { positionSeconds: 0, playing: true } });
+  });
+
   it('a refusal carries the core\'s words as userMessage', async () => {
     fake.lockHolders = 1;
     expect(await coreIpcPlay()).toEqual({ ok: false, error: 'A render lock is held; arrangement play is refused', errorCode: 'ARRANGEMENT_RENDER_LOCKED', userMessage: 'A render lock is held; arrangement play is refused' });
