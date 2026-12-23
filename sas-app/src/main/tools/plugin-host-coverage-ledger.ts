@@ -634,7 +634,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   // ── panel-ui: interactive, ear/eye-driven affordances ────────────────────
   auditionNote: {
     reason: 'panel-ui',
-    note: 'keyboard-preview while sound-designing; the host method is currently a LOG-ONLY STUB — nothing to wrap until the engine grows a note-audition RPC',
+    note: 'a drawn note is heard with its track\'s sound (the engine\'s track.auditionNote): feedback for the hand that drew it',
   },
   showToast: { reason: 'panel-ui' },
   setProgress: { reason: 'panel-ui' },
