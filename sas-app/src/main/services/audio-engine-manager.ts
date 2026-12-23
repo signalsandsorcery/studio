@@ -42,6 +42,7 @@ import {
   CORE_LAB_ROOT_ENV,
   CORE_PROFILE,
   coreLabRootFromEnv,
+  endedItselfOnWindows,
   labPluginHostingFromEnv,
   LAB_PLUGIN_ROOT_ENV,
   isCoreProcessName,
@@ -1105,8 +1106,10 @@ export class AudioEngineManager {
             : `lost port ${this.port} to another listener (exit ${code}); the restart first reaps an S&S engine on that port (D-335: even another app instance's), then moves to the next free port only if the winner is not an engine`
           : kind === 'locked'
             ? `found its engine lock held (exit ${code}, retryable)`
-            : `exited (code ${code}, signal ${signal})`;
-    const log = pid ? profile.crashLogPath(pid, { crashLogDir: this.crashLogDir }) : null;
+            : endedItselfOnWindows(code)
+              ? 'stopped by itself after an internal error (code 0xC0000409; Windows keeps no crash log for this)'
+              : `exited (code ${code}, signal ${signal})`;
+    const log = pid && !endedItselfOnWindows(code) ? profile.crashLogPath(pid, { crashLogDir: this.crashLogDir }) : null;
     return `The ${profile.displayName} ${what}${log ? `; crash log: ${log}` : ''}`;
   }
 
