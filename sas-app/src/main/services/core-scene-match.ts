@@ -66,8 +66,10 @@ const realDeps: SceneMatchDeps = {
   },
   async isPlaying() {
     const { getSharedEngine } = await import('../../audio-engine/engine-client');
-    const r = await (await getSharedEngine()).transportGetState();
-    return r.ok && r.data ? r.data.isPlaying === true : false;
+    const engine = await getSharedEngine();
+    // The transport is the scene deck's: the arrangement answers for itself.
+    const [deck, song] = await Promise.all([engine.transportGetState(), engine.arrangementGetPosition()]);
+    return (deck.ok && deck.data?.isPlaying === true) || (song.ok && song.data?.playing === true);
   },
   async withRenderLock<T>(fn: () => Promise<T>): Promise<T> {
     const { getTransitionRenderLock } = await import('./transition-render-lock');
