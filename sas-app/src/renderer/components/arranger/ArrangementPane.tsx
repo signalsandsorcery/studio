@@ -375,6 +375,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                   <input
                     autoFocus
                     data-testid="arrangement-library-input"
+                    aria-label="Name in the library"
                     className="w-36 px-1 py-0.5 text-[11px] bg-sas-panel border border-sas-accent rounded text-sas-text"
                     value={editing.value}
                     onChange={(e): void => setEditing({ ...editing, value: e.target.value })}
@@ -395,10 +396,10 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                   </button>
                 )
               )}
-              <button className={btn} data-testid="arrangement-undo" disabled={!view.undo.canUndo} title={view.undo.undoLabel ? `Undo ${view.undo.undoLabel}` : 'Undo'} onClick={(): void => void editor.undo()}>
+              <button className={btn} data-testid="arrangement-undo" disabled={!view.undo.canUndo} title={view.undo.undoLabel ? `Undo ${view.undo.undoLabel}` : 'Undo'} aria-label={view.undo.undoLabel ? `Undo ${view.undo.undoLabel}` : 'Undo'} onClick={(): void => void editor.undo()}>
                 ↶
               </button>
-              <button className={btn} data-testid="arrangement-redo" disabled={!view.undo.canRedo} title={view.undo.redoLabel ? `Redo ${view.undo.redoLabel}` : 'Redo'} onClick={(): void => void editor.redo()}>
+              <button className={btn} data-testid="arrangement-redo" disabled={!view.undo.canRedo} title={view.undo.redoLabel ? `Redo ${view.undo.redoLabel}` : 'Redo'} aria-label={view.undo.redoLabel ? `Redo ${view.undo.redoLabel}` : 'Redo'} onClick={(): void => void editor.redo()}>
                 ↷
               </button>
               {arrangeMode && (
@@ -436,7 +437,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           >
             Copy
           </button>
-          <button className="text-sas-muted hover:text-sas-text" onClick={editor.clearError}>
+          <button className="text-sas-muted hover:text-sas-text" aria-label="Close" onClick={editor.clearError}>
             ×
           </button>
         </div>
@@ -465,7 +466,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
               Undo
             </button>
           )}
-          <button className="text-sas-muted hover:text-sas-text" onClick={editor.clearNotice}>
+          <button className="text-sas-muted hover:text-sas-text" aria-label="Close" onClick={editor.clearNotice}>
             ×
           </button>
         </div>
@@ -481,7 +482,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
       {opened && (
         <div className="flex items-center gap-2 px-3 py-1 text-[11px] text-sas-text bg-sas-panel border-b border-sas-border" data-testid="arrangement-opened">
           <span className="truncate">{opened}</span>
-          <button className="ml-auto text-sas-muted hover:text-sas-text" onClick={(): void => setOpened(null)}>
+          <button className="ml-auto text-sas-muted hover:text-sas-text" aria-label="Close" onClick={(): void => setOpened(null)}>
             ×
           </button>
         </div>

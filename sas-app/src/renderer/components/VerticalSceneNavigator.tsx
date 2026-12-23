@@ -510,6 +510,7 @@ export function VerticalSceneNavigator({
                   {/* Top row: Editable display name - auto-sizes to fit content */}
                   <input
                     type="text"
+                    aria-label="Scene name"
                     className={`
                       text-sm font-medium bg-transparent border-none outline-none
                       focus:ring-1 focus:ring-sas-accent/50 rounded px-0.5 -mx-0.5

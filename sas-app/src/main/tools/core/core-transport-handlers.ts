@@ -66,6 +66,7 @@ import {
   coreTransportEngine,
   cueCoreArrangement,
   layersNeedingStems,
+  layersWithUnreadSettings,
   renderCoreStems,
   runCoreRender,
   runningCoreRenderJobId,
@@ -233,7 +234,10 @@ export async function ensureCoreStems(
     cued = await cueCoreArrangement(t.arrangementId);
     if (!cued.ok) return cued;
   }
-  const need = layersNeedingStems(cued.data);
+  const need: Array<{ sceneId: string; trackId: string }> = layersNeedingStems(cued.data);
+  for (const l of layersWithUnreadSettings(t.projectId, cued.data)) {
+    if (!need.some((n) => n.sceneId === l.sceneId && n.trackId === l.trackId)) need.push(l);
+  }
   let failed: CoreStemsReport['failed'] = [];
   let rendered = 0;
   let aborted = false;

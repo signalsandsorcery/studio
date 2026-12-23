@@ -1,0 +1,24 @@
+{
+  "data": {},
+  "decks": [
+    {
+      "id": "loop-a",
+      "scenes": [],
+      "vcaDb": 0
+    },
+    {
+      "id": "loop-b",
+      "scenes": [],
+      "vcaDb": 0
+    }
+  ],
+  "id": "93ed5ab2-5ff5-4a71-944d-99fc381ab171",
+  "meta": {},
+  "meter": {
+    "den": 4,
+    "num": 4
+  },
+  "name": "Song",
+  "schema": "sas-project/1",
+  "tempo": 120
+}

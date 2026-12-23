@@ -165,6 +165,7 @@ export const MasterFxDrawer: React.FC<MasterFxDrawerProps> = ({
                 onClick={() => onRemoveFx(entry.index)}
                 className="text-sas-muted/60 hover:text-sas-danger"
                 title={`Remove ${entry.name} from the monitor chain`}
+                aria-label={`Remove ${entry.name} from the monitor chain`}
               >
                 ✕
               </button>

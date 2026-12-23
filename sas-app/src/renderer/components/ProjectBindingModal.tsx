@@ -155,7 +155,7 @@ export function ProjectBindingModal({
 
   return (
     // S-609: ui_view_state lists this test id in `modals` (the Project Selector / engine-down step).
-    <div className="binding-modal-overlay" data-testid="project-binding-modal" data-mode={mode}>
+    <div className="binding-modal-overlay" data-testid="project-binding-modal" data-mode={mode} role="dialog" aria-modal="true" aria-label={mode === 'select' ? 'Select a project' : 'Audio engine not connected'}>
       <div
         className="absolute inset-0 pointer-events-none"
         style={{

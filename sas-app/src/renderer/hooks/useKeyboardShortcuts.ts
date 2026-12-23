@@ -51,10 +51,9 @@ export function useKeyboardShortcuts() {
       cmd: true,
       shift: true,
       handler: () => {
-        // Reconnect (legacy MCP target)
         void commandBus().dispatch('ui.engine.reconnect', {}, { source: 'keyboard' });
       },
-      description: 'Reconnect MCP'
+      description: 'Check the connection to the audio engine'
     },
     {
       key: 's',

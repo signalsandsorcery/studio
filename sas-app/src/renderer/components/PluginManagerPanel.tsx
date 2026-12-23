@@ -274,6 +274,9 @@ export function PluginManagerPanel(): React.ReactElement {
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 overflow-y-auto"
           data-testid="plugin-restart-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Restart required"
         >
           <div className="max-w-sm w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto mx-4 p-4 rounded bg-sas-panel border border-sas-border shadow-xl space-y-3">
             <div className="text-sm font-medium text-sas-text">Restart Required</div>
@@ -353,6 +356,7 @@ export function PluginManagerPanel(): React.ReactElement {
               placeholder="https://github.com/user/plugin-name"
               className="flex-1 min-w-0 text-base sm:text-xs px-2 py-1 rounded bg-sas-bg border border-sas-border text-sas-text placeholder-sas-muted focus:outline-none focus:border-sas-accent"
               data-testid="plugin-install-url-input"
+              aria-label="Plugin address"
               disabled={installing}
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
                 if (e.key === 'Enter') void handleInstall();
@@ -487,6 +491,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             disabled={isFirst}
             className="text-[9px] leading-none px-1 py-0.5 text-sas-muted hover:text-sas-text transition-colors disabled:opacity-30 disabled:hover:text-sas-muted disabled:cursor-default"
             title="Move up"
+            aria-label="Move up"
             data-testid={`plugin-move-up-${plugin.id}`}
           >
             ▲
@@ -496,6 +501,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             disabled={isLast}
             className="text-[9px] leading-none px-1 py-0.5 text-sas-muted hover:text-sas-text transition-colors disabled:opacity-30 disabled:hover:text-sas-muted disabled:cursor-default"
             title="Move down"
+            aria-label="Move down"
             data-testid={`plugin-move-down-${plugin.id}`}
           >
             ▼
@@ -527,6 +533,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             }
             className="sr-only peer"
             data-testid={`plugin-toggle-${plugin.id}`}
+            aria-label={plugin.displayName}
           />
           <div
             className="w-9 h-5 rounded-full bg-sas-bg/60 border border-sas-border peer

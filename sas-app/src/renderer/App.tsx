@@ -13,6 +13,7 @@ import { ToastProvider } from './contexts/ToastContext';
 import { ToastContainer } from './components/ToastContainer';
 import { RenderLockToastListener } from './components/RenderLockToastListener';
 import { PluginBusyToastListener } from './components/PluginBusyToastListener';
+import { DroppedFilesNotice } from './components/DroppedFilesNotice';
 import { CorePluginScanToastListener } from './components/CorePluginScanToastListener';
 import { BrowserToastHost } from './components/BrowserToastHost';
 import { OtherTabNotice, UnsavedRecordingNotice } from './components/OtherTabNotice';
@@ -244,6 +245,7 @@ function App() {
             <CommandLayer />
             <RenderLockToastListener />
             <PluginBusyToastListener />
+            <DroppedFilesNotice />
             <CorePluginScanToastListener />
             {(window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim && (
               <><BrowserToastHost autoDismissMs={6000} /><UnreadableProjectNotice /><OtherTabNotice /><UnsavedRecordingNotice /><StorageRoomNotice /><WebFxEditor /></>

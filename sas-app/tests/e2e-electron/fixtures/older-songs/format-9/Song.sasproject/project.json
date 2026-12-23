@@ -1,0 +1,66 @@
+{
+  "data": {},
+  "decks": [
+    {
+      "id": "loop-a",
+      "scenes": [
+        {
+          "buses": [],
+          "chords": {
+            "locked": false,
+            "seed": null,
+            "segments": []
+          },
+          "data": {},
+          "id": "72e8eb6a-962e-4804-acfa-1cffeb88d8c2",
+          "key": null,
+          "kind": {
+            "type": "scene"
+          },
+          "lengthBars": 4,
+          "levelDb": 0,
+          "meta": {},
+          "meter": {
+            "den": 4,
+            "num": 4
+          },
+          "muted": false,
+          "name": "Verse",
+          "tracks": [
+            {
+              "audioClips": [],
+              "busId": null,
+              "chain": [],
+              "clipId": "55dd29f4-8263-4054-873e-880cfc605c76",
+              "data": {},
+              "id": "bc89b05e-f833-422f-989e-6a5ec1dc9132",
+              "kind": "midi",
+              "levelDb": 0,
+              "meta": {},
+              "muted": false,
+              "name": "Kick 1",
+              "pan": 0,
+              "role": null,
+              "soloed": false
+            }
+          ]
+        }
+      ],
+      "vcaDb": 0
+    },
+    {
+      "id": "loop-b",
+      "scenes": [],
+      "vcaDb": 0
+    }
+  ],
+  "id": "fd897f9e-e550-4b73-b88a-2bb5feb83e2a",
+  "meta": {},
+  "meter": {
+    "den": 4,
+    "num": 4
+  },
+  "name": "Song",
+  "schema": "sas-project/1",
+  "tempo": 120
+}

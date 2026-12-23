@@ -227,6 +227,7 @@ export function AudioRoutingPanel(): JSX.Element {
             <select
               className="channel-select"
               data-testid="audio-routing-output-pair"
+              aria-label="Output channels"
               value={getCurrentPairIndex(effectivePair)}
               onChange={(e) => handleOutputPairChange(Number(e.target.value))}
             >
@@ -256,6 +257,7 @@ export function AudioRoutingPanel(): JSX.Element {
         <select
           className="channel-select"
           data-testid="audio-routing-buffer-select"
+          aria-label="Buffer size"
           value={bufferSize}
           onChange={(e) => handleBufferSizeChange(e.target.value)}
         >
@@ -297,6 +299,7 @@ export function AudioRoutingPanel(): JSX.Element {
         <select
           className="channel-select"
           data-testid="audio-routing-input-select"
+          aria-label="Input device"
           value={config.inputDeviceId}
           onChange={async (e) => {
             try {

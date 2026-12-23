@@ -246,6 +246,7 @@ export function UnownedTracksSection({
                 className={btn(t.muted)}
                 aria-pressed={t.muted}
                 title={t.muted ? 'Unmute' : 'Mute'}
+                aria-label={t.muted ? 'Unmute' : 'Mute'}
                 data-testid={`unowned-mute-${key}`}
                 onClick={(): void => void act(t, scope, 'dsl_track_mute', { mute: !t.muted })}
               >
@@ -256,6 +257,7 @@ export function UnownedTracksSection({
                 className={btn(t.soloed)}
                 aria-pressed={t.soloed}
                 title={t.soloed ? 'Unsolo' : 'Solo'}
+                aria-label={t.soloed ? 'Unsolo' : 'Solo'}
                 data-testid={`unowned-solo-${key}`}
                 onClick={(): void => void act(t, scope, 'dsl_track_solo', { solo: !t.soloed })}
               >

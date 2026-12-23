@@ -117,6 +117,8 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
     >
       <input
         type="range"
+        aria-label="Volume"
+        aria-valuetext={formatDb(localValue)}
         min="0"
         max="1"
         step="0.01"

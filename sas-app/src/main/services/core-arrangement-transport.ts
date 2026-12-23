@@ -35,7 +35,7 @@ import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, type CoreArra
 import { PLAY_CANCELLED } from './play-cancelled';
 import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
 import { layerTrackKey } from './arranger/arrangement-planner-keys';
-import { arrangementBusFxRef, parseRenderPluginNotices, type ArrangementBusFxRef, type CoreRenderPluginNotice } from './core-playback-notices';
+import { arrangementBusFxRef, parseRenderPluginNotices, PLUGIN_STATE_NOT_READ_CODE, type ArrangementBusFxRef, type CoreRenderPluginNotice } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
 // The engine seam
@@ -514,9 +514,23 @@ export function coreSessionStemPaths(projectId: string): ReadonlyMap<string, str
   return sessionStems.get(projectId) ?? new Map();
 }
 
+/**
+ * The stems whose render did not get a plugin's last settings in time (`pluginStateNotRead`), by project. The engine
+ * calls such a stem fresh until the plugin answers, and it may have been made in the background, where nobody was
+ * told: an export makes it again, and says so again when the plugin still does not answer.
+ */
+const unreadStems = new Map<string, Map<string, { sceneId: string; trackId: string }>>();
+
+/** The planned layers of `projectId` whose stem was made without a plugin's last settings. */
+export function layersWithUnreadSettings(projectId: string, s: CoreArrangementState): Array<{ sceneId: string; trackId: string }> {
+  const planned = new Set(s.tracks.map((t) => `${t.sceneId}\u0000${t.trackId}`));
+  return [...(unreadStems.get(projectId) ?? [])].filter(([key]) => planned.has(key)).map(([, layer]) => layer);
+}
+
 /** Test seam. */
 export function _resetCoreSessionStemsForTests(): void {
   sessionStems.clear();
+  unreadStems.clear();
 }
 
 /**
@@ -558,7 +572,12 @@ export async function renderCoreStems(
               if (!m) sessionStems.set(opts.projectId, (m = new Map()));
               m.set(`${l.sceneId}\u0000${l.trackId}`, regPath);
             }
-            for (const n of parseRenderPluginNotices(d.pluginNotices)) out.pluginNotices.push({ ...l, ...n });
+            const notices = parseRenderPluginNotices(d.pluginNotices);
+            for (const n of notices) out.pluginNotices.push({ ...l, ...n });
+            const unread = unreadStems.get(opts.projectId) ?? new Map<string, { sceneId: string; trackId: string }>();
+            if (notices.some((n) => n.code === PLUGIN_STATE_NOT_READ_CODE)) unread.set(`${l.sceneId}\u0000${l.trackId}`, { sceneId: l.sceneId, trackId: l.trackId });
+            else unread.delete(`${l.sceneId}\u0000${l.trackId}`);
+            unreadStems.set(opts.projectId, unread);
           } else if (!r.ok) {
             out.failed.push({ ...l, errorCode: r.errorCode ?? 'ENGINE_ERROR', error: r.error ?? 'scene.renderOnly failed' });
           } else {

@@ -3270,6 +3270,15 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
                                 ? 'Looping — click to stop'
                                 : 'Loop this instance (L)'
                           }
+                          aria-label={
+                            props.loop
+                              ? loopedId === inst.id
+                                ? 'Looping this section — click to loop the whole arrangement'
+                                : 'Loop this section'
+                              : loopedId === inst.id
+                                ? 'Looping — click to stop'
+                                : 'Loop this instance (L)'
+                          }
                           aria-pressed={loopedId === inst.id}
                           onPointerDown={(event) => event.stopPropagation()}
                           onClick={() => (props.loop ? loopSection(inst.id) : props.onLoopInstance?.(inst.id))}

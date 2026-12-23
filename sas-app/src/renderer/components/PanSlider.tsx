@@ -119,6 +119,8 @@ export const PanSlider: React.FC<PanSliderProps> = ({
     >
       <input
         type="range"
+        aria-label="Pan"
+        aria-valuetext={toPanDisplay(localValue)}
         min="-1"
         max="1"
         step="0.01"

@@ -1,0 +1,63 @@
+{
+  "decks": [
+    {
+      "id": "loop-a",
+      "scenes": [
+        {
+          "buses": [],
+          "id": "fc291125-ae24-4450-93cf-ba6a7d179455",
+          "lengthBars": 4,
+          "levelDb": 0,
+          "meter": {
+            "den": 4,
+            "num": 4
+          },
+          "muted": false,
+          "name": "Verse",
+          "tracks": [
+            {
+              "busId": null,
+              "chain": [],
+              "clipId": "741196f0-7ca3-4b12-94e3-d8a20650e633",
+              "id": "bc593f64-e800-4ea7-a8ab-9c8f6c7ee4b9",
+              "kind": "midi",
+              "levelDb": 0,
+              "muted": false,
+              "name": "Snare",
+              "pan": 0,
+              "role": null,
+              "soloed": false
+            },
+            {
+              "busId": null,
+              "chain": [],
+              "clipId": "94febf78-8266-4109-b09f-89e04187877e",
+              "id": "17d0e6f4-dc4b-4e13-a390-d54b4c1ae23b",
+              "kind": "midi",
+              "levelDb": 0,
+              "muted": false,
+              "name": "Kick",
+              "pan": 0,
+              "role": null,
+              "soloed": false
+            }
+          ]
+        }
+      ],
+      "vcaDb": 0
+    },
+    {
+      "id": "loop-b",
+      "scenes": [],
+      "vcaDb": 0
+    }
+  ],
+  "id": "213a3995-32df-4f3a-b169-75e25406f03c",
+  "meter": {
+    "den": 4,
+    "num": 4
+  },
+  "name": "Song",
+  "schema": "sas-project/1",
+  "tempo": 120
+}
