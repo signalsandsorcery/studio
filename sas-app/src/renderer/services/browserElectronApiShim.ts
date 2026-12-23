@@ -2,7 +2,7 @@ import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models'
 import { isPageUndoStep } from '../../shared/utils/page-undo-step';
 import { afterTrackMix, beforeTrackMix, putTrackMix, sameTrackMix, type TrackMixStep } from './browserTrackMixUndo';
 import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
-import { browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
+import { browserFill, browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
 import { BrowserChangeEvents } from './browserChangeEvents';
 import { drumFiles } from './browserGrimoireSampler';
@@ -87,6 +87,7 @@ import { BrowserRecorder } from './browserRecorder';
 import { BrowserRecordingCalls } from './browserRecordingCalls';
 import { BrowserTrackCopies } from './browserTrackCopies';
 import { animateToolsOf } from '../../main/tools/animate-tool-handlers';
+import { assembleGenerationContext } from '../../main/services/generation-context-service';
 import type { PluginAppToolResult } from '../../shared/types/plugin-sdk.types';
 import { newBrowserEntityId } from '../../shared/utils/browser-ids';
 import { BrowserPluginPresets } from './browserPluginPresets';
@@ -2743,10 +2744,20 @@ function createBrowserElectronAPI() {
         }
         if (method === 'getMusicalContext') return sceneMusic(activeSceneId);
         if (method === 'getGenerationContext') {
-          const pid = currentId();
-          const st = loadBrowserProjectState(pid);
-          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
-          return { sceneId: sid, concurrentTracks: [] };
+          // The scene's other parts, chosen and cut into chords as on Desktop. Another panel's prompt is that panel's own.
+          const { sceneId, key, mode, genre, chordProgression } = sceneMusic(activeSceneId);
+          const parts = plugins.listSceneTracks(sceneId).flatMap((track) => {
+            const notes = track.id === args?.[0] ? [] : normalizeMidiNotes(plugins.get(track.pluginId, `track:${track.id}:midi`, sceneId))
+              .map((n) => ({ ...n, velocity: Math.max(1, Math.round(n.velocity * 127)) }));
+            return notes.length === 0 ? [] : [{
+              trackId: track.id, dbId: track.dbId ?? track.id, name: track.name, role: track.role ?? null, pluginId: track.pluginId,
+              prompt: null, noteCount: notes.length, notes,
+            }];
+          });
+          const pins = (args?.[1] as { pinTrackDbIds?: unknown } | undefined)?.pinTrackDbIds;
+          return assembleGenerationContext(parts, { key, mode, genre: genre || null, chordProgression }, {
+            ...(Array.isArray(pins) ? { pinTrackDbIds: pins.filter((id): id is string => typeof id === 'string') } : {}), logTag: pluginId ?? 'Web',
+          });
         }
         if (method === 'isLLMAvailable') {
           return true;
@@ -2789,7 +2800,7 @@ function createBrowserElectronAPI() {
             return { content, model, tokensUsed: 0 };
           }
           return {
-            content: JSON.stringify(browserPattern(pluginId ?? '', userText, sc)),
+            content: JSON.stringify(browserFill(String(req.system ?? ''), String(req.user ?? ''), sc) ?? browserPattern(pluginId ?? '', userText, sc)),
             model: 'browser-offline-pattern',
             usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
           };
