@@ -16,6 +16,7 @@
  */
 
 import { promises as fs } from 'fs';
+import { retryOnBusy } from '../../shared/retry-fs';
 import path from 'path';
 import os from 'os';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
@@ -510,7 +511,7 @@ OUTPUTS: success → { changes: { resolvedPath, bytesWritten, mode, replacedSize
         // Atomic: write to .tmp sibling, rename. Survives partial writes.
         const tmpPath = `${resolved}.sas-tmp-${process.pid}-${Date.now()}`;
         await fs.writeFile(tmpPath, content, 'utf-8');
-        await fs.rename(tmpPath, resolved);
+        await retryOnBusy(() => fs.rename(tmpPath, resolved));
       }
       return {
         success: true,

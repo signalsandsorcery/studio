@@ -2,7 +2,7 @@
 import type { CoreProjectModel } from '../core-document';
 import { coreStepLabel, forgetCoreStepNames, knobsLanded, nameCoreEdit, nameCoreEvent, nameCoreGroup, nameCorePanelEdit, nameCoreStep, nameOfIntents, noteCoreGroupWrite, noteKnob } from '../core-step-labels';
 
-const project = { decks: [{ id: 'loop-a', scenes: [{ id: 'scene', tracks: [{ id: 'track' }] }] }] } as unknown as CoreProjectModel;
+const project = { decks: [{ id: 'loop-a', scenes: [{ id: 'scene', tracks: [{ id: 'track', chain: [{ id: 'three', type: 'external', enabled: true, fields: { name: 'Synth' } }] }] }] }] } as unknown as CoreProjectModel;
 const mockDocument = { project };
 jest.mock('../core-document-runtime', () => ({
   peekCoreDocumentStore: () => ({ basePoint: () => ({ seq: 1, openEpoch: 'e' }), getDocument: () => mockDocument }),
@@ -115,6 +115,14 @@ describe('what an Undo step is called', () => {
     nameCoreEvent(7, 'plugin.setStateRef', ['slot:one:stateRef']);
     await wait;
     expect(seqs).toEqual([1, 7]);
+  });
+
+  it('a knob turned in the window of a plug-in is called by the plug-in; one turned by a tool keeps its own words', () => {
+    const step = (seq: number) => { nameCoreEvent(seq, 'plugin.setStateRef', ['slot:three:stateRef']); return coreStepLabel({ steps: [seq] }); };
+    expect(step(4)).toBe('Change sound in Synth');
+    noteKnob('three', 0, { plugin: 'Synth', on: 'Lead', nameOf: () => 'Cutoff' });
+    expect(step(5)).toBe('Cutoff on Lead');
+    expect(coreStepLabel({ steps: [4, 6] })).toBe('2 changes');
   });
 
   it('an edit without a name does not borrow one left on its number', () => {

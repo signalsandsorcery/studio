@@ -11,6 +11,7 @@
  */
 
 import * as fs from 'fs/promises';
+import { retryOnBusy } from '../../shared/retry-fs';
 import * as fsSync from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
@@ -293,7 +294,7 @@ export class SampleIngestionService {
               if (snap.trimToSec != null && snap.snappedBars != null) {
                 const trimmedPath = `${destPath}.trim.wav`;
                 await chopWavToDuration(destPath, trimmedPath, snap.trimToSec);
-                await fs.rename(trimmedPath, destPath);
+                await retryOnBusy(() => fs.rename(trimmedPath, destPath));
                 durationSeconds = snap.trimToSec;
                 durationBars = snap.snappedBars;
                 console.log(

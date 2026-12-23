@@ -27,7 +27,12 @@ jest.mock('electron', () => ({
 }));
 
 const engineReadyListeners: Array<() => void> = [];
+const levelListeners = new Set<() => void>();
 const mockHost = {
+  onPanelBusLevels: jest.fn((listener: () => void) => {
+    levelListeners.add(listener);
+    return (): void => { levelListeners.delete(listener); };
+  }) as MockFn,
   onEngineReady: jest.fn((listener: () => void) => {
     engineReadyListeners.push(listener);
     return (): void => {
@@ -49,6 +54,8 @@ jest.mock('../services/plugin-registry', () => ({
 jest.mock('../services/plugin-host-impl', () => ({
   PluginHostImpl: jest.fn(),
 }));
+
+jest.mock('../services/panel-bus-level-stream', () => ({ wirePanelBusStreamWindow: jest.fn() }));
 
 import { registerPluginHostHandlers, cleanupPluginHostSubscriptions } from '../ipc-plugin-host';
 
@@ -106,6 +113,16 @@ describe('pluginHost subscription refcount', () => {
     expect(send).toHaveBeenCalledTimes(1);
     await unsubscribe();
     expect(engineReadyListeners).toHaveLength(0);
+  });
+
+  it('a meter that goes before its subscription is made leaves nobody listening', async () => {
+    const call = (what: 'subscribe' | 'unsubscribe'): Promise<unknown> => ipcHandlers[`pluginHost:${what}`]({}, PLUGIN, 'panelBusLevels');
+    await Promise.all([call('subscribe'), call('unsubscribe')]);
+    expect(levelListeners.size).toBe(0);
+    await Promise.all([call('subscribe'), call('unsubscribe'), call('subscribe')]);
+    expect(levelListeners.size).toBe(1);
+    await call('unsubscribe');
+    expect(levelListeners.size).toBe(0);
   });
 
   it('cleanup resets the counts', async () => {

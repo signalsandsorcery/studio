@@ -75,16 +75,21 @@ test.describe('The Recorder with the engine\'s own recording', () => {
     await recorder(page).getByTestId('recorder-record-button').click();
     await expect(status(page)).toContainText('Recording');
     await page.waitForTimeout(3_000);
-    const leave = await page.evaluate(async file => {
-      const { tools, binding } = (window as unknown as { electronAPI: { tools: { execute(name: string, a: unknown): Promise<unknown> }; binding: { newProject(): Promise<unknown> } } }).electronAPI;
-      return [await tools.execute('project_close', {}), await tools.execute('project_open', { path: file, nonce: 1 }), await binding.newProject()].map(answer => JSON.stringify(answer));
-    }, path);
-    for (const answer of leave) expect(answer, 'refused in words the musician can use').toContain('finish the current take');
-    expect((await project(page)).id).toBe(id);
-    await expect(status(page), 'the take goes on').toContainText('Recording');
-    await page.waitForTimeout(2_000);
-    await recorder(page).getByTestId('recorder-stop-button').click();
-    await expect(status(page)).toHaveText('Ready to record', { timeout: 20_000 });
+    try {
+      const leave = await page.evaluate(async file => {
+        const { tools, binding } = (window as unknown as { electronAPI: { tools: { execute(name: string, a: unknown): Promise<unknown> }; binding: { newProject(): Promise<unknown> } } }).electronAPI;
+        return [await tools.execute('project_close', {}), await tools.execute('project_open', { path: file, nonce: 1 }), await binding.newProject()].map(answer => JSON.stringify(answer));
+      }, path);
+      for (const answer of leave) expect(answer, 'refused in words the musician can use').toContain('finish the current take');
+      expect((await project(page)).id).toBe(id);
+      await expect(status(page), 'the take goes on').toContainText('Recording');
+      await page.waitForTimeout(2_000);
+      await recorder(page).getByTestId('recorder-stop-button').click();
+      await expect(status(page)).toHaveText('Ready to record', { timeout: 20_000 });
+    } finally {
+      // Studio does not quit under a running take, so a failure above ends it too.
+      await tool(page, 'recording_stop', {}).catch(() => undefined);
+    }
     await expect.poll(() => rows(page).count()).toBeGreaterThanOrEqual(2);
     const count = await rows(page).count();
     await expect(page.getByTestId('accordion-section-recorder')).toContainText(/[5-9] s long.* 0 waiting/);

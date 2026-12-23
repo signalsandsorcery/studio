@@ -18,6 +18,7 @@
  * never writes, so their sidecars go to the machine's cache instead (core-stem-peaks.ts).
  */
 import * as fs from 'fs';
+import { retryOnBusySync } from '../../../shared/retry-fs';
 import * as path from 'path';
 
 import { PeakCollector, type PeakLevelData, type StemPeaksData } from '../../../shared/audio/peak-levels';
@@ -90,7 +91,7 @@ export function writePeaksSidecar(stemPath: string, data: StemPeaksData, sidecar
   if (sidecarPath !== undefined) fs.mkdirSync(path.dirname(sidecarPath), { recursive: true });
   const tmp = `${target}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, Buffer.concat(parts));
-  fs.renameSync(tmp, target);
+  retryOnBusySync(() => fs.renameSync(tmp, target));
 }
 
 /** The sidecar's peaks when it matches the stem file (size + mtime), else null. */
