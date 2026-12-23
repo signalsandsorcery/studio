@@ -22,6 +22,7 @@ import {
   type LyricsCard,
   type ToolReply,
 } from './lyrics-tab-model';
+import { isComposingKey } from '../../../services/edit-command-router';
 import type { SongLyricsView } from '../../../../shared/types/song-lyrics.types';
 
 export interface LyricsTabProps {
@@ -410,6 +411,7 @@ function SectionCard({ card, selected, busy, canRewrite, onSelect, onDraft, onVi
               value={card.hintText}
               onChange={(e): void => onHintDraft(e.target.value)}
               onKeyDown={(e): void => {
+                if (isComposingKey(e.nativeEvent)) return;
                 if (e.key === 'Enter') onHint();
               }}
             />

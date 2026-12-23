@@ -555,6 +555,18 @@ describe('VerticalSceneNavigator', () => {
       blurSpy.mockRestore();
     });
 
+    it('the Enter that takes a word from an input method does not end the renaming', () => {
+      render(<VerticalSceneNavigator {...defaultProps} />);
+      const input = screen.getByDisplayValue('Intro') as HTMLInputElement;
+
+      // Mock blur
+      const blurSpy = jest.spyOn(input, 'blur');
+      fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+
+      expect(blurSpy).not.toHaveBeenCalled();
+      blurSpy.mockRestore();
+    });
+
     it('should reset to original value and blur on Escape key press', () => {
       render(<VerticalSceneNavigator {...defaultProps} />);
       const input = screen.getByDisplayValue('Intro') as HTMLInputElement;

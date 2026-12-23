@@ -169,6 +169,19 @@ describe('ContractPromptInput', () => {
       expect(button.disabled).toBe(false);
     });
 
+    it('the Enter that takes a word from an input method (Japanese, Chinese) submits nothing; the next one does', async () => {
+      const onSubmit = jest.fn().mockResolvedValue(undefined);
+      render(<ContractPromptInput {...defaultProps} onSubmit={onSubmit} />);
+      const input = screen.getByTestId('contract-prompt-input');
+      fireEvent.change(input, { target: { value: '静かなジャズ' } });
+      fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 }); // Safari
+      await waitFor(() => expect((input as HTMLInputElement).value).toBe('静かなジャズ'));
+      expect(onSubmit).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    });
+
     it('should submit on Enter key press', async () => {
       const onSubmit = jest.fn().mockResolvedValue(undefined);
       render(<ContractPromptInput {...defaultProps} onSubmit={onSubmit} />);

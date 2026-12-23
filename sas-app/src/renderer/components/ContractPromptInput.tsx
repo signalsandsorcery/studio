@@ -7,6 +7,7 @@
  */
 
 import React, { useState, useCallback } from 'react';
+import { isComposingKey } from '../services/edit-command-router';
 
 /**
  * Loading spinner SVG component
@@ -62,6 +63,7 @@ export const ContractPromptInput: React.FC<ContractPromptInputProps> = ({
   }, [inputValue, isLocked, isGenerating, onSubmit]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>): void => {
+    if (isComposingKey(e.nativeEvent)) return;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       const form = e.currentTarget.form;
