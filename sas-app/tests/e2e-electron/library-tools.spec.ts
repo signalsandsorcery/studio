@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
-import { allow, compose, heard, panel, pitchOf, play, tone, tool, type Studio } from './tones';
+import { allow, compose, heard, panel, PARTS, pitchOf, play, tone, tool, type Studio } from './tones';
 
 /** An agent with the files of a musician on Desktop: their own sounds as a library, and samples for one project. Heard, or read from the disk. */
 
@@ -120,6 +120,27 @@ test.describe('A musician\'s files, by tools, in a disposable desktop profile', 
     await panel(page, LOOPS, sceneId, 'deleteSampleTrack', trackId);
     await tool(page, 'remove_project_sample', { sampleId: ids[0], again: 1 });
     expect(await refused(page, 'add_sample_track', { sampleId: ids[0], again: 1 }), 'the project has it no more').toMatch(/not.found|no.*sample/i);
+  });
+
+  test('the import and the sync of the sample library are refused in words, and nothing is changed', async ({ page, electronApp }, info) => {
+    await allow(electronApp);
+    const folder = info.outputPath('breaks');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'break.wav'), tone(480, 0.1));
+    const { sceneId, ids: [synth] } = await compose(page, file => info.outputPath(file), [PARTS[0]]);
+    expect(sceneId).toBeTruthy();
+    const state = async () => ({
+      packs: await packs(page), found: await tool(page, 'search_samples', { limit: 50, nonce: Math.random() }),
+      steps: (await tool(page, 'sas_history_list', { nonce: Math.random() })).history, pitch: await pitch(page, synth!), files: readdirSync(folder),
+    });
+    const before = await state();
+    expect(before.steps, 'the song\'s own steps').not.toHaveLength(0);
+    for (const [name, params] of [['library_import_directory', { path: folder }], ['library_sync', {}]] as const) {
+      const words = await refused(page, name, params);
+      expect(words, name).toContain('library_import_not_on_new_engine');
+      expect(words, name).toContain("isn't available yet; add the file to a track directly");
+    }
+    expect(await state()).toEqual(before);
   });
 
   test('a text is written, added to, found and read, and a program is run, by tools', async ({ page, electronApp }, info) => {

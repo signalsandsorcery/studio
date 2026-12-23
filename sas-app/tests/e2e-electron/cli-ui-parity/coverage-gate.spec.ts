@@ -1,6 +1,7 @@
 /**
  * Every agent tool that changes something is called by a test in this folder, is seen by a test elsewhere, or is on the
- * written list of tools no test sees (tools-unseen.ts). That list may only get shorter.
+ * written list of tools no test sees (tools-unseen.ts). That list may only get shorter. A tool that needs a device, an
+ * account or a network says so in TO_VALIDATE_LATER.
  *
  * The tools come from the running app (GET /api/v1/actions?all=true). A tool only reads when the app marks it
  * `readOnly`, or when its name says so.
@@ -9,7 +10,7 @@
 import { test, expect } from './_harness';
 import * as fs from 'fs/promises';
 import * as path from 'path';
-import { SEEN_ELSEWHERE, UNSEEN, UNSEEN_COUNT } from './tools-unseen';
+import { SEEN_ELSEWHERE, TO_VALIDATE_LATER, UNSEEN, UNSEEN_COUNT } from './tools-unseen';
 
 const QUERY_PATTERNS: RegExp[] = [
   /_get_/,
@@ -59,11 +60,12 @@ test.describe('CLI ↔ UI parity · coverage gate', () => {
     const tested = await readSpecActions();
     const elsewhere = SEEN_ELSEWHERE.flatMap(([, , tools]) => tools);
     const unseen = Object.values(UNSEEN).flat();
-    const listed = [...elsewhere, ...unseen];
+    const later = Object.keys(TO_VALIDATE_LATER);
+    const listed = [...elsewhere, ...unseen, ...later];
 
     expect.soft(mutations.filter((name) => !tested.has(name) && !listed.includes(name)).sort(), 'in no list and without a test').toEqual([]);
     expect.soft(listed.filter((name) => !mutations.includes(name)), 'listed, but not a tool that changes something').toEqual([]);
-    expect.soft(unseen.filter((name) => tested.has(name)), 'has a test now: take it off the list').toEqual([]);
+    expect.soft([...unseen, ...later].filter((name) => tested.has(name)), 'has a test now: take it off the list').toEqual([]);
     expect.soft(listed.filter((name, i) => listed.indexOf(name) !== i), 'listed twice').toEqual([]);
     expect(unseen, 'the list may only get shorter').toHaveLength(UNSEEN_COUNT);
   });
