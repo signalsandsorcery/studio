@@ -35,15 +35,18 @@ test('desktop setup and hardware requests cannot pretend to route or monitor aud
     const before = await audioDevice.getCurrentInput();
     const replies = [
       await setup.installBundledDeps(), await setup.reinstallAudioTool(),
-      await audioDevice.setInput('missing'), await audioDevice.startInputMonitoring('missing'),
+      await audioDevice.startInputMonitoring('missing'),
       await audioDevice.setBufferSize(123), await audioDevice.autoSetInputGain(),
       await deck.setOutputDevice('loop-a', 'missing'), await audioRouting.applyConfig({ outputDeviceId: 'missing' }),
     ];
-    return { before, replies, after: await audioDevice.getCurrentInput() };
+    // Web can choose a microphone, but not one that is not there.
+    const noSuchInput = await audioDevice.setInput('missing');
+    return { before, replies, noSuchInput, after: await audioDevice.getCurrentInput() };
   });
   for (const reply of result.replies) {
     expect(reply).toMatchObject({ success: false, unsupported: true, error: expect.stringMatching(/\S/) });
   }
+  expect(result.noSuchInput).toMatchObject({ success: false, error: expect.stringMatching(/\S/) });
   expect(result.after).toEqual(result.before);
   await errors.assertClean();
 });

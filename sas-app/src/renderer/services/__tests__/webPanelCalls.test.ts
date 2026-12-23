@@ -48,7 +48,6 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getCurrentInputDevice: 'No microphone is chosen.',
   markRecordingChunkBoundary: 'No recording is running, so there is no take to cut.',
   clearRecordingInputClipIndicator: 'It turns the light off and promises no answer.',
-  listAppTools: 'Web offers a panel no app tools.',
   listImportableTracks: 'No other scene has a track this panel could take.',
   listSceneFamilyTracks: 'There is no such scene.',
 };

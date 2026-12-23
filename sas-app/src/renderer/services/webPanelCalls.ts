@@ -75,7 +75,6 @@ export const WEB_REFUSED_CALLS: readonly string[] = [...FEATURE_OF.keys()].sort(
 export const WEB_CALLS_REFUSED_BY_THEIR_FAMILY: readonly string[] = [
   'composeScene',
   'deletePluginPreset',
-  'executeAppTool',
   'removeAnimation',
   'removePlugin',
   'savePluginPreset',

@@ -15,6 +15,7 @@ import {
   type PluginSceneInfo, type PluginTransportState,
 } from '../../shared/types/plugin-sdk.types';
 import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
+import type { BrowserAppTools } from './browserAppTools';
 import { catalogOf } from './browserArrangement';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
@@ -26,6 +27,7 @@ export interface ProjectDataStep { pluginId: string; key: string; before: unknow
 export interface SongCallsHost {
   project(): BrowserProjectState;
   store: BrowserPluginStateStore;
+  tools: Pick<BrowserAppTools, 'list' | 'has' | 'run'>;
   transport(): { playing: boolean; bpm: number; positionBeats: number };
   write<T>(apply: () => T): Promise<T>;
   record(step: ProjectDataStep): void;
@@ -73,8 +75,8 @@ export class BrowserSongCalls {
       case 'removeAnimation': return unavailable('Animations');
       // Nothing is animated, so there is nothing to push again.
       case 'refreshAnimations': return undefined;
-      case 'listAppTools': return [];
-      default: return this.executeAppTool(args[0]);
+      case 'listAppTools': return this.host.tools.list(args[0] as { scope?: string } | undefined);
+      default: return this.executeAppTool(args[0], args[1]);
     }
   }
 
@@ -122,8 +124,9 @@ export class BrowserSongCalls {
     return { success: false, tracksCreated: 0, error: unsupportedOnWebMessage('Composing a whole scene') };
   }
 
-  private executeAppTool(name: unknown): PluginAppToolResult {
+  private async executeAppTool(name: unknown, params: unknown): Promise<PluginAppToolResult> {
     const action = String(name);
+    if (this.host.tools.has(action)) return this.host.tools.run(action, params);
     return {
       success: false, action, message: unsupportedOnWebMessage(`The tool "${action}"`),
       error: `Tool "${action}" is not registered`,

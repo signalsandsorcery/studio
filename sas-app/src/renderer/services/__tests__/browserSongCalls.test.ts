@@ -107,7 +107,7 @@ describe('Web: what has nothing behind it says so', () => {
     expect(await call('getSongLyrics')).toBeNull();
     expect(await call('getAnimateState', ['s1'])).toEqual({ animations: [] });
     expect(await call('refreshAnimations', ['s1'])).toBeUndefined();
-    expect(await call('listAppTools', [{ scope: 'scene' }])).toEqual([]);
+    expect(await call('listAppTools', [{ scope: 'project' }])).toEqual([]);
   });
 
   it('refuses the rest by name, in the shape each call promises', async () => {
