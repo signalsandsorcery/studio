@@ -240,10 +240,10 @@ export function LyricsTab({ boundProjectId, arrangementDoc, onSelectSection, onO
             if (state.descriptionDraft !== null) saveDescription(state.descriptionDraft, true);
           }}
         />
-        <button className={btn} data-testid="lyrics-undo" disabled={history.past.length === 0} title="Undo the last change of the words" onClick={(): void => undo(false)}>
+        <button className={btn} data-testid="lyrics-undo" disabled={history.past.length === 0} title="Undo the last change of the words" aria-label="Undo the last change of the words" onClick={(): void => undo(false)}>
           ↶
         </button>
-        <button className={btn} data-testid="lyrics-redo" disabled={history.future.length === 0} title="Redo the last change of the words" onClick={(): void => undo(true)}>
+        <button className={btn} data-testid="lyrics-redo" disabled={history.future.length === 0} title="Redo the last change of the words" aria-label="Redo the last change of the words" onClick={(): void => undo(true)}>
           ↷
         </button>
         {toRender > 0 && (

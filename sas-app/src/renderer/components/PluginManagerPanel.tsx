@@ -491,6 +491,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             disabled={isFirst}
             className="text-[9px] leading-none px-1 py-0.5 text-sas-muted hover:text-sas-text transition-colors disabled:opacity-30 disabled:hover:text-sas-muted disabled:cursor-default"
             title="Move up"
+            aria-label="Move up"
             data-testid={`plugin-move-up-${plugin.id}`}
           >
             ▲
@@ -500,6 +501,7 @@ function PluginRow({ plugin, onToggle, onMove, isFirst, isLast, onRemove }: Plug
             disabled={isLast}
             className="text-[9px] leading-none px-1 py-0.5 text-sas-muted hover:text-sas-text transition-colors disabled:opacity-30 disabled:hover:text-sas-muted disabled:cursor-default"
             title="Move down"
+            aria-label="Move down"
             data-testid={`plugin-move-down-${plugin.id}`}
           >
             ▼

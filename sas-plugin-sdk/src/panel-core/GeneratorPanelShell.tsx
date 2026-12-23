@@ -176,6 +176,7 @@ function AltTrackGroup({
                 data-testid={`sdk-alt-remove-${member.dbId}`}
                 onClick={() => onRemoveMember(member.track.handle.id)}
                 title="Remove from this alternatives group (it plays with the mix again)"
+                aria-label="Remove from this alternatives group (it plays with the mix again)"
                 className="mt-1 px-1 text-[10px] text-sas-muted hover:text-sas-accent transition-colors"
               >
                 ✕

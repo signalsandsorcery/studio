@@ -521,6 +521,7 @@ export function TransitionDesigner({
             data-testid={`${testIdPrefix}-${col}-remove-gap-${index}`}
             onClick={() => removeGap(col, index)}
             title="Remove gap"
+            aria-label="Remove gap"
             className="text-[10px] text-sas-muted hover:text-sas-danger"
           >
             ✕
@@ -801,6 +802,7 @@ export function TransitionDesigner({
                       <div className="flex items-center gap-1" data-testid={`${testIdPrefix}-type-${i}`}>
                         <select
                           data-testid={`${testIdPrefix}-effect-${i}`}
+                          aria-label="Kind of fade"
                           value={rowEffects[(row.originId ?? row.targetId) as string] ?? 'fade'}
                           onChange={(e) => {
                             const id = row.originId ?? row.targetId;

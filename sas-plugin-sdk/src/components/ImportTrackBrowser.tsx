@@ -205,6 +205,7 @@ export function ImportTrackBrowser({
                 className="text-sas-muted hover:text-sas-accent text-xs"
                 onClick={() => setSelectedSceneId(null)}
                 data-testid={`${testIdPrefix}-back`}
+                aria-label="Back to the scenes"
               >
                 ←
               </button>

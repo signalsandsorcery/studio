@@ -280,6 +280,7 @@ export function OffsetScrubber({
             : 'border-sas-border text-sas-muted/70 hover:border-sas-accent hover:text-sas-accent'
         }`}
         title="Reset offset to 0 (bar 1)"
+        aria-label="Reset offset to 0 (bar 1)"
       >
         ⌖
       </button>

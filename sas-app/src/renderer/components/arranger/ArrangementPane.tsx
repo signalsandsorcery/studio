@@ -396,10 +396,10 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                   </button>
                 )
               )}
-              <button className={btn} data-testid="arrangement-undo" disabled={!view.undo.canUndo} title={view.undo.undoLabel ? `Undo ${view.undo.undoLabel}` : 'Undo'} onClick={(): void => void editor.undo()}>
+              <button className={btn} data-testid="arrangement-undo" disabled={!view.undo.canUndo} title={view.undo.undoLabel ? `Undo ${view.undo.undoLabel}` : 'Undo'} aria-label={view.undo.undoLabel ? `Undo ${view.undo.undoLabel}` : 'Undo'} onClick={(): void => void editor.undo()}>
                 ↶
               </button>
-              <button className={btn} data-testid="arrangement-redo" disabled={!view.undo.canRedo} title={view.undo.redoLabel ? `Redo ${view.undo.redoLabel}` : 'Redo'} onClick={(): void => void editor.redo()}>
+              <button className={btn} data-testid="arrangement-redo" disabled={!view.undo.canRedo} title={view.undo.redoLabel ? `Redo ${view.undo.redoLabel}` : 'Redo'} aria-label={view.undo.redoLabel ? `Redo ${view.undo.redoLabel}` : 'Redo'} onClick={(): void => void editor.redo()}>
                 ↷
               </button>
               {arrangeMode && (

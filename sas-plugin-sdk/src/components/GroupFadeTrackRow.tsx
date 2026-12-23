@@ -142,6 +142,7 @@ export function GroupFadeTrackRow({
                 : 'border-sas-border text-sas-muted hover:text-sas-text'
             }`}
             title={allMuted ? 'Unmute all members' : 'Mute all members'}
+            aria-label={allMuted ? 'Unmute all members' : 'Mute all members'}
           >
             M
           </button>
@@ -154,6 +155,7 @@ export function GroupFadeTrackRow({
                 : 'border-sas-border text-sas-muted hover:text-sas-text'
             }`}
             title={allSolo ? 'Unsolo all members' : 'Solo all members'}
+            aria-label={allSolo ? 'Unsolo all members' : 'Solo all members'}
           >
             S
           </button>

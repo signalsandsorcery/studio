@@ -173,6 +173,7 @@ export function TrackExternalFxSection({
                 disabled={disabled}
                 className="text-sas-muted/60 hover:text-sas-danger disabled:opacity-50"
                 title={`Remove ${entry.name} from this track`}
+                aria-label={`Remove ${entry.name} from this track`}
               >
                 ✕
               </button>

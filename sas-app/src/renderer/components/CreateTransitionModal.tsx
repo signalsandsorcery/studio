@@ -152,6 +152,7 @@ export function CreateTransitionModal({
               onClick={() => setBarLength(b)}
               aria-pressed={barLength === b}
               data-testid={`${testIdPrefix}-bars-option-${b}`}
+              aria-label={`${b} bars`}
               className={`px-2 py-1 text-xs font-medium rounded-sm border transition-colors ${
                 barLength === b
                   ? 'bg-sas-accent border-sas-accent text-sas-bg'
