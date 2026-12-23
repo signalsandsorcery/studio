@@ -134,6 +134,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
   useCommandTarget('arrangement-transport', {
     isPlaying: (): boolean => view?.playing === true,
     isPending: (): boolean => editor.playPending,
+    justEnded: (): boolean => editor.justEnded(),
     freezeBusy: (): boolean => freezeOperation.busy,
     canPlay: (): boolean => doc !== null,
     play: (): Promise<void> => editor.play(),
@@ -277,7 +278,10 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                     ? 'bg-yellow-600/80 text-white hover:bg-yellow-500 animate-pulse'
                     : 'bg-sas-accent text-sas-bg hover:bg-sas-accent-hover'
               }`}
-              onClick={(): void => void (view.playing || editor.playPending ? editor.stop() : editor.play())}
+              onClick={(): void => {
+                if (view.playing || editor.playPending) void editor.stop();
+                else if (!editor.justEnded()) void editor.play();
+              }}
             >
               {/* S-192: a queued Play shows itself, with its cancel */}
               {view.playing

@@ -30,6 +30,7 @@ const calls: string[] = [];
 const arrangement: ArrangementTransportTarget = {
   isPlaying: (): boolean => arr.playing,
   isPending: (): boolean => arr.pending,
+  justEnded: () => false,
   freezeBusy: (): boolean => arr.freezing,
   canPlay: (): boolean => true,
   play: async (): Promise<void> => {

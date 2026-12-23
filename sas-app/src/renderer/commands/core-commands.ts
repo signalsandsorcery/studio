@@ -134,7 +134,10 @@ async function arrangementStop(ctx: CommandContext, t: ArrangementTransportTarge
 
 /** The arrangement row's Play/Stop button: a queued Play is cancelled like a playing one is stopped (S-192). */
 function arrangementToggle(ctx: CommandContext, t: ArrangementTransportTarget): Promise<CommandOutcome> {
-  return arrangementActive(t) ? arrangementStop(ctx, t) : arrangementPlay(ctx, t);
+  if (arrangementActive(t)) return arrangementStop(ctx, t);
+  // The song ended by itself as the key was pressed: that press was a Stop.
+  if (t.justEnded()) return Promise.resolve(ok(false, { context: 'arrangement', playing: false }));
+  return arrangementPlay(ctx, t);
 }
 
 /**

@@ -213,3 +213,34 @@ describe('S-192 #7: a queued Play shows on the button, with its cancel', () => {
     await waitFor(() => expect(playButton().textContent).toBe('Play'));
   });
 });
+
+describe('a press on Stop as the song ends', () => {
+  const state = (value: boolean): void => emit('engine:arrangementStateChanged', { property: 'playing', value });
+  it('stays a Stop when it comes just late, and is a Play again half a second later', async () => {
+    const clock = jest.spyOn(performance, 'now');
+    clock.mockReturnValue(10_000);
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => state(true));
+    expect(playButton().textContent).toBe('Stop');
+    act(() => state(false));
+    clock.mockReturnValue(10_020);
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).not.toHaveBeenCalled();
+    clock.mockReturnValue(10_600);
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
+  });
+
+  it('after a Stop by hand, Play plays at once', async () => {
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => state(true));
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.stop).toHaveBeenCalledTimes(1);
+    act(() => state(false));
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).toHaveBeenCalledTimes(1);
+  });
+});

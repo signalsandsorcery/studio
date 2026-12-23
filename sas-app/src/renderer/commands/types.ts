@@ -59,6 +59,8 @@ export interface ArrangementTransportTarget {
   isPlaying(): boolean;
   /** A Play queued behind the arrangement's audio prep (S-176/S-192). */
   isPending(): boolean;
+  /** The song ended by itself a moment ago: a press meant as Stop is still a Stop. */
+  justEnded(): boolean;
   /** A freeze operation is running (S-255): Play is refused until it ends. */
   freezeBusy(): boolean;
   /** There is an arrangement to play. */

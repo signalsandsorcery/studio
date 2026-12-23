@@ -58,6 +58,8 @@ export interface ArrangementEditor {
   clearNotice(): void;
   /** S-192: a Play waits for the arrangement's audio prep (starts by itself; stop() cancels it). */
   playPending: boolean;
+  /** The song ended by itself a moment ago: a press on Stop that comes just late still means Stop, not Play. */
+  justEnded(): boolean;
   playhead: ArrangementPlayheadStore;
   /** S-331: the gutter meters, per layer (track id) 0..1 — a store the timeline reads in a frame (no render per tick). */
   levelsStore: ArrangementLevelsStore;
@@ -112,6 +114,9 @@ function patchView(f: (cur: ArrangementViewState) => ArrangementViewState): (cur
   return (cur: ArrangementViewState | null): ArrangementViewState | null => (cur ? f(cur) : cur);
 }
 
+/** How long after the song's own end a press still counts as the Stop it was meant to be. */
+const LATE_STOP_MS = 500;
+
 export function useArrangementEditor(boundProjectId: string | null): ArrangementEditor {
   const api = typeof window !== 'undefined' ? window.electronAPI?.arrangement : undefined;
   const [view, setView] = useState<ArrangementViewState | null>(null);
@@ -132,6 +137,9 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
   /** S-176: the queued Play's notice while it waits (cleared when playback starts or is cancelled). */
   const pendingNoticeRef = useRef<string | null>(null);
   const [playPending, setPlayPending] = useState(false);
+  /** When playback last ended without a Stop from here, in `performance.now()` time. */
+  const endedAtRef = useRef(-Infinity);
+  const stoppingRef = useRef(false);
   const [prep, setPrep] = useState<PrepProgress | null>(null);
   const [starting, setStarting] = useState(false);
   // S-217 (D-092): the playhead resyncs to the engine's real position (one read at a time).
@@ -385,6 +393,8 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
             setNotice((cur: string | null): string | null => (cur === shown ? null : cur));
           }
           const playing = e.value;
+          if (playing) stoppingRef.current = false;
+          else if (v?.playing && !stoppingRef.current) endedAtRef.current = performance.now();
           if (v) setView(patchView((cur) => ({ ...cur, playing, owner: playing ? 'arrangement' : cur.owner })));
           if (!e.value) levelsStore.set({});
         } else if (e.property === 'cleared') {
@@ -407,6 +417,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       api.on('engine:arrangementEnded', (): void => {
         playhead.setPlaying(false);
         const v = viewRef.current;
+        if (v?.playing && !stoppingRef.current) endedAtRef.current = performance.now();
         if (v) setView(patchView((cur) => ({ ...cur, playing: false })));
       })
     );
@@ -472,6 +483,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     notice,
     noticeUndoLabel,
     playPending,
+    justEnded: useCallback((): boolean => performance.now() - endedAtRef.current < LATE_STOP_MS, []),
     clearNotice: (): void => {
       setNotice(null);
       setNoticeUndoLabel(null);
@@ -536,7 +548,8 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     stop: useCallback(
       async (returnToStart = false): Promise<void> => {
         if (!api) return;
-        setPlayPending(false); // S-192: Stop cancels a queued Play
+        stoppingRef.current = true;
+        setPlayPending(false); // Stop cancels a queued Play
         unwrap(await api.stop(returnToStart));
         playhead.setPlaying(false);
         if (returnToStart) playhead.report(0);

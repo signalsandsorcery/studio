@@ -109,7 +109,17 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
     await seek(2.5);
     await play.click();
     await expect(play).toHaveText('Stop');
-    await expect(play, 'the song ends').toHaveText('Play', { timeout: 5000 });
+    // A Stop that comes 20 ms after the song's own end: it must not start the song again.
+    await play.evaluate(button => new Promise<void>(done => {
+      const watch = new MutationObserver(() => {
+        if (button.textContent !== 'Play') return;
+        watch.disconnect();
+        setTimeout(() => { (button as HTMLButtonElement).click(); done(); }, 20);
+      });
+      watch.observe(button, { childList: true, characterData: true, subtree: true });
+    }));
+    await page.waitForTimeout(800);
+    await expect(play, 'the song has ended and a late Stop is no Play').toHaveText('Play');
     await play.click();
     await expect(play, 'and Play starts it again').toHaveText('Stop', { timeout: 5000 });
     await play.click();
