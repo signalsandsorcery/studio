@@ -209,12 +209,13 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['web-login', 'Web sign-in falls back to a new tab without claiming the pop-up was blocked @web', [
     'auth.clerkLogin',
   ]],
+  ['loop-effects', 'loop effects: a filtered copy of a loop fades out of the lows, is undone, and plays again after a reload @web', ['pluginHost:renderSampleEffect']],
 ];
 
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
-    'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'pluginHost:renderSampleEffect',
+    'masterMonitor.applyPersisted', 'masterMonitor.captureState',
   ],
   'the saved project, and no test opens it again': [
     'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
@@ -243,7 +244,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 53;
+const UNSEEN_COUNT = 52;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {

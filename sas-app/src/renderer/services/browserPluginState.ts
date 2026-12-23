@@ -890,27 +890,6 @@ export class BrowserPluginStateStore {
     };
   }
 
-  renderSampleEffect(
-    pluginId: string,
-    optsOrTrackId?: unknown,
-    activeSceneId?: string | null,
-  ): { success: boolean; unsupported: boolean; browserMode: boolean; reason: string; trackFound: boolean } {
-    const trackId =
-      typeof optsOrTrackId === 'string'
-        ? optsOrTrackId
-        : optsOrTrackId && typeof optsOrTrackId === 'object' && typeof (optsOrTrackId as Record<string, unknown>).trackId === 'string'
-          ? ((optsOrTrackId as Record<string, unknown>).trackId as string)
-          : '';
-    const trackFound = trackId ? this.getSampleTrackInfo(pluginId, trackId, activeSceneId) !== null : false;
-    return {
-      success: false,
-      unsupported: true,
-      browserMode: true,
-      reason: 'Offline sample effect rendering requires the desktop audio engine.',
-      trackFound,
-    };
-  }
-
   invoke(
     pluginId: string,
     method: string,
@@ -1162,8 +1141,6 @@ export class BrowserPluginStateStore {
         const trackId = typeof args[0] === 'string' ? args[0] : '';
         return { handled: true, result: this.getSampleTrackInfo(pluginId, trackId, activeSceneId) };
       }
-      case 'renderSampleEffect':
-        return { handled: true, result: this.renderSampleEffect(pluginId, args[0], activeSceneId) };
       default:
         return { handled: false, result: undefined };
     }

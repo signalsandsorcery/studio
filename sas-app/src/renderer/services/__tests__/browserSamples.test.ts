@@ -309,3 +309,29 @@ describe('audio on a track', () => {
     await expect(samples.offsetChange(LOOPS, 'scene-1', ['t1', 5])).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
   });
 });
+
+it('an effect on a loop is placed as made, fits its scene as it is, and comes back with the file', async () => {
+  const { add, call, samples, setTracks, warn } = setup();
+  const loop = file('a_120bpm.wav', wav(3));
+  const { samples: [{ id }] } = await add(loop);
+  const spec = { effect: 'stutter', bars: 2, bpm: 120 };
+  const made = await call<{ id: string; filename: string; durationSeconds: number }>('renderSampleEffect', id, spec);
+  expect(made).toMatchObject({ filename: 'a_120bpm_stutter.wav', durationSeconds: 4, bpm: 120 });
+  expect(await call('fitSampleToScene', made.id)).toEqual(made);
+  const { meta } = await samples.trackOptions(made.id) as { meta: Record<string, unknown> };
+  expect(meta.sample).toMatchObject({ sampleId: id, effect: spec });
+  const audio = trackAudioOf(meta)!;
+  const sound = new Uint8Array(await readTrackAudio(audio));
+  mockFiles.clear();
+  setTracks([{ id: 't1', name: 'Loop', volume: 0.75, pan: 0, contentType: 'sample', meta } as unknown as BrowserPluginTrack]);
+  await add(loop);
+  expect(new Uint8Array(await readTrackAudio(audio))).toEqual(sound);
+  expect(warn).not.toHaveBeenCalled();
+});
+
+it('refuses an effect it does not know and a loop that is not there', async () => {
+  const { add, call } = setup();
+  const { samples: [{ id }] } = await add(file('a_120bpm.wav', wav(3)));
+  await expect(call('renderSampleEffect', id, { effect: 'melt', bars: 2, bpm: 120 })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  await expect(call('renderSampleEffect', 'gone', { effect: 'delay', bars: 2, bpm: 120 })).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
+});

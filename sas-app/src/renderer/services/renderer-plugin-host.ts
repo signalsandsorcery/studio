@@ -12,6 +12,7 @@ import { isBrowserShimActive } from './browserModeAuth';
 import { asReadMidiResult } from './read-midi-result';
 import { editStep, hostSliderStep } from './slider-press';
 import { UNSUPPORTED_ON_WEB } from './unsupportedOnWeb';
+import type { LoopEffect } from '../../shared/audio/loop-effects';
 import type {
   PluginHost,
   CreateTrackOptions,
@@ -1231,7 +1232,7 @@ export class RendererPluginHost implements PluginHost {
   }
   async renderSampleEffect(
     sampleId: string,
-    spec: { effect: 'stutter' | 'chopped'; bars: number; bpm: number; repeats?: number; slices?: number },
+    spec: LoopEffect,
   ): Promise<PluginSampleInfo> {
     return this.invoke('renderSampleEffect', sampleId, spec);
   }
