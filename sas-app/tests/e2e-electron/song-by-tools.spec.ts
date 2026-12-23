@@ -1,0 +1,107 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures/electron-fixture';
+import { isolated } from './isolated-profile';
+import { allow, readWav, tone, tool } from './tones';
+
+/** A whole song the way an agent makes it: every step a tool, not one press in the window, and the file as the judge. */
+
+const BARS = 2;
+const BAR_FRAMES = 48_000 * 2; // 120 BPM
+
+async function finished(page: Page, jobId: unknown): Promise<Record<string, unknown>> {
+  let job: { status?: string; error?: string; result?: { changes?: Record<string, unknown> } } = {};
+  await expect.poll(async () => { job = await tool(page, 'wait_for_job', { jobId, timeoutSeconds: 5, nonce: Math.random() }); return job.error ?? job.status; }, { timeout: 60_000 }).toBe('completed');
+  return job.result?.changes ?? {};
+}
+async function mix(page: Page, path: string, name: string): Promise<Float64Array> {
+  const { files } = await finished(page, (await tool(page, 'arrangement_export', { outputs: ['mix'], path, name, tail: '0' })).jobId) as { files: { kind: string; path: string }[] };
+  return readWav(files.find(({ kind }) => kind === 'mix')!.path).left;
+}
+/** How much of one tone a stretch holds: its amplitude. */
+function amount(sound: Float64Array, hertz: number, from: number, to: number): number {
+  let sin = 0, cos = 0;
+  for (let i = from; i < to; i++) { const w = 2 * Math.PI * hertz * i / 48_000; sin += sound[i]! * Math.sin(w); cos += sound[i]! * Math.cos(w); }
+  return 2 * Math.hypot(sin, cos) / (to - from);
+}
+
+test.describe('A song made by tools alone, in a disposable desktop profile', () => {
+  test.skip(!isolated, 'Dedicated isolated native runner required');
+  test.setTimeout(170_000);
+
+  // The model is a stand-in: whatever it is asked for, it answers one long note a bar.
+  const answers = join(tmpdir(), 'song-answers.json');
+  test.beforeAll(() => {
+    process.env.MOCK_LLM_BACKEND = '1'; process.env.MOCK_LLM_FIXTURE_FILE = answers;
+    writeFileSync(answers, JSON.stringify({ answers: [{ when: '', content: JSON.stringify({ meta: { role: 'pads', key: 'C', mode: 'major', bars: BARS, time_signature: '4/4', swing: 0 },
+      notes: Array.from({ length: BARS }, (_, bar) => ({ pitch: 60, start_qn: bar * 4, dur_qn: 4, vel: 100, startBeat: bar * 4, durationBeats: 4, velocity: 100 })) }) }] }));
+  });
+  test.afterAll(() => { delete process.env.MOCK_LLM_BACKEND; delete process.env.MOCK_LLM_FIXTURE_FILE; });
+
+  test('project, scenes, tracks, sounds, notes, mixer, movement, a transition and an arrangement: exported, opened again, exported the same', async ({ page, electronApp }, info) => {
+    await allow(electronApp);
+    const folder = info.outputPath('songs');
+    mkdirSync(folder);
+    await finished(page, (await tool(page, 'create_project', { name: 'By tools' })).jobId);
+    const { path } = await tool(page, 'project_get_status', {}) as { path?: string };
+    const blank = (await tool(page, 'scene_get_all', {})).scenes as { id?: string; sceneId?: string }[];
+
+    const made: Record<string, { sceneId: string; track: string; hertz: number }> = {};
+    for (const [name, hertz] of [['Night', 480], ['Day', 720]] as const) {
+      const sceneId = String((await tool(page, 'scene_create', { name })).sceneId);
+      await tool(page, 'scene_activate', { sceneId });
+      await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F', genre: 'house' });
+      await tool(page, 'scene_set_bars', { sceneId, barLength: BARS });
+      const { trackId } = await tool(page, 'panel_create_track', { panel: 'synths', name: `${name} pad`, loadSynth: false });
+      const samplePath = info.outputPath(`${name}.wav`);
+      writeFileSync(samplePath, tone(hertz, 0.2));
+      await tool(page, 'dsl_set_instrument_sampler', { track: trackId, name: `${name} tone`, zones: [{ samplePath, rootKey: 60, minKey: 0, maxKey: 127 }] });
+      if (name === 'Night') await tool(page, 'midi_write_notes', { track: trackId, notes: [{ pitch: 60, startBeat: 0, durationBeats: BARS * 4, velocity: 100 }] });
+      else await finished(page, (await tool(page, 'dsl_generate_midi', { track: trackId, description: 'one long note a bar', bars: BARS })).jobId);
+      made[name] = { sceneId, track: String(trackId), hertz };
+    }
+    const { Night, Day } = made as { Night: typeof made[string]; Day: typeof made[string] };
+    for (const scene of blank) await tool(page, 'scene_delete', { sceneId: scene.sceneId ?? scene.id });
+
+    await tool(page, 'dsl_track_volume', { trackId: Night.track, volume: 0.5 });
+    await tool(page, 'scene_set_level', { scene: Day.sceneId, levelDb: -6 });
+    await tool(page, 'scene_activate', { sceneId: Day.sceneId });
+    await tool(page, 'plugin_enable', { pluginId: '@signalsandsorcery/animate' });
+    await tool(page, 'dsl_animate_add', { type: 'tremolo', targets: 'Day pad', amount: 0.5, rate: '1/4' });
+
+    const bridge = String((await tool(page, 'create_transition_scene', { fromScene: 'Night', toScene: 'Day', barLength: BARS })).sceneId);
+    await finished(page, (await tool(page, 'transition_add_fade', { track: 'Night pad', direction: 'out', gesture: 'volume', transitionScene: bridge })).jobId);
+    await finished(page, (await tool(page, 'transition_add_fade', { track: 'Day pad', direction: 'in', gesture: 'volume', transitionScene: bridge })).jobId);
+
+    await tool(page, 'arrangement_start', {});
+    const sections = async () => ((await tool(page, 'arrangement_get', { nonce: Math.random() })).instances as { sceneId: string }[]).map(({ sceneId }) => sceneId);
+    const at = (await sections()).indexOf(bridge);
+    if (at !== 1) await tool(page, 'arrangement_move_instance', { index: at, toIndex: 1 });
+    const order = [Night.sceneId, bridge, Day.sceneId];
+    expect(await sections()).toEqual(order);
+    await tool(page, 'arrangement_place_treatment', { index: 0, track: 'Night pad', type: 'gap', bar: 2 });
+
+    const first = await mix(page, folder, 'First');
+    const quarter = BAR_FRAMES / 4;
+    expect(first.length).toBe(3 * BARS * BAR_FRAMES);
+    const loud = (hertz: number) => Array.from({ length: 24 }, (_, i) => amount(first, hertz, i * quarter, (i + 1) * quarter));
+    const night = loud(Night.hertz), day = loud(Day.hertz);
+    const silent = (part: number[]) => expect(Math.max(...part)).toBeLessThan(0.001);
+    const steady = (part: number[]) => { expect(Math.min(...part)).toBeGreaterThan(0.03); expect(Math.max(...part) / Math.min(...part)).toBeLessThan(1.1); };
+    const rising = (part: number[]) => expect([...part].sort((a, b) => a - b)).toEqual(part);
+    steady(night.slice(0, 6)); silent(night.slice(6, 8)); silent(day.slice(0, 8)); // Night, and its gap
+    rising(night.slice(8, 16).reverse()); rising(day.slice(8, 16)); // the bridge: one goes, the other comes
+    expect(Math.min(night[8]!, day[15]!)).toBeGreaterThan(5 * Math.max(night[15]!, day[8]!));
+    silent(night.slice(16)); steady(day.slice(16)); // Day
+
+    await tool(page, 'project_save', {});
+    await tool(page, 'project_close', {});
+    await tool(page, 'project_open', { path });
+    await expect.poll(sections).toEqual(order);
+    const again = await mix(page, folder, 'Again');
+    expect(again.length).toBe(first.length);
+    expect(again.reduce((most, v, i) => Math.max(most, Math.abs(v - first[i]!)), 0), 'the song as it was before it was closed').toBeLessThan(1e-4);
+  });
+});
