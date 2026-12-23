@@ -74,13 +74,13 @@ export const test = base.extend<WebFixtures>({
     const origin = getTargetOrigin(webLabUrl);
     const page = await webContext.newPage();
 
-    // WebKit refuses a read of stored bytes that starts while the page is closing, and reports it as an error. It is taken
+    // WebKit refuses a read of stored bytes, or of the sign-in settings, that a closing page cuts off, and reports it as an error. It is taken
     // back only when the page's reload follows at once: the same error in a page that stays is a sound that did not load.
     const refusedReads: Array<{ at: number; text: string }> = [];
     page.on('pageerror', (err) => {
       const text = err.message || String(err);
       diagnostics.pageErrors.push(text);
-      if (/^(blob:h)?ttp:\/\/[^/ ]+\/[0-9a-f-]{36} due to access control checks\.$/.test(text)) refusedReads.push({ at: Date.now(), text });
+      if (/^((blob:h)?ttp:\/)?\/[^/ ]+\/([0-9a-f-]{36}|s\/_\/config\.json) due to access control checks\.$/.test(text)) refusedReads.push({ at: Date.now(), text });
     });
     page.on('framenavigated', (frame) => {
       if (frame !== page.mainFrame()) return;
