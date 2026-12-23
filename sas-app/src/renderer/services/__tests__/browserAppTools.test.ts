@@ -25,7 +25,7 @@ describe('Web: an agent works on effects', () => {
     const { api } = await open();
     const tools = await api.pluginHost.invoke(CHAT, 'listAppTools', [{ scope: 'scene' }]) as Array<{ name: string; inputSchema: { required: string[] } }>;
     expect(tools.map(({ name }) => name)).toEqual(['list_effects', 'fx_list_plugins', 'fx_add_plugin', 'fx_remove_plugin', 'fx_set_bypass',
-      'fx_move_plugin', 'fx_list_params', 'fx_set_param', 'dsl_animate_list', 'dsl_animate_add', 'dsl_animate_update', 'dsl_animate_remove']);
+      'fx_move_plugin', 'fx_list_params', 'fx_set_param', 'dsl_animate_list', 'dsl_animate_add', 'dsl_animate_update', 'dsl_animate_remove', 'export_audio']);
     expect(tools.find(({ name }) => name === 'fx_set_param')?.inputSchema.required).toEqual(['pluginIndex', 'paramIndex', 'value']);
   });
 

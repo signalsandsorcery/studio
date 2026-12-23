@@ -190,13 +190,12 @@ describe.each(['cpp', 'core'] as const)('S-512 D-383: the deck source mute carri
 
   // Off a core project the deck's assignment was the retired music DB's (D-672): the loop-a load and deck_unload refuse in
   // their envelopes, so no source is muted or unmuted. On a core project both are core-routed (S-642).
-  it('off a core project a loop-a load and deck_unload refuse and mute nothing', async () => {
+  it('off a core project a loop-a load refuses, deck_unload says it changes nothing, and neither mutes', async () => {
     const loaded = await deck_load_scene.handler({ scene: 'Chorus' });
     expect(loaded.success).toBe(false);
     expect(engine.cloneSceneToDeck).not.toHaveBeenCalled();
     const unloaded = await deck_unload.handler({});
-    expect(unloaded).toMatchObject({ success: false, action: 'deck_unload' });
-    expect(unloaded.error).toMatch(/deck_unload: loop-a/);
+    expect(unloaded).toMatchObject({ success: true, action: 'deck_unload', changes: {} });
     expect(muteCalls()).toEqual([]);
   });
 

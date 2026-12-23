@@ -90,6 +90,8 @@ import { animateToolsOf } from '../../main/tools/animate-tool-handlers';
 import type { PluginAppToolResult } from '../../shared/types/plugin-sdk.types';
 import { newBrowserEntityId } from '../../shared/utils/browser-ids';
 import { BrowserPluginPresets } from './browserPluginPresets';
+import { EXPORT_TOOL, runExportTool, type ExportToolHost } from './browserExportTool';
+import { exportSceneFile } from './browserSceneExport';
 import { animationsOnCopy, BrowserAnimate } from './browserAnimations';
 import { animateToolScene, BrowserAppTools, type AppToolsHost } from './browserAppTools';
 import { BrowserPanels } from './browserPanels';
@@ -1513,13 +1515,26 @@ function createBrowserElectronAPI() {
     if (result.success && name !== 'dsl_animate_list') changes.toolExecuted(name, result);
     return { ...result, message: result.message ?? '', data: result.changes };
   };
+  const sceneExport: ExportToolHost = {
+    settled: () => session.settled(),
+    read: (sceneId) => {
+      const state = loadBrowserProjectState(currentId());
+      const scene = Object.hasOwn(state.scenes, sceneId) ? state.scenes[sceneId] : undefined;
+      return scene ? { scene, tracks: plugins.listSceneTracks(sceneId), bpm: state.bpm } : null;
+    },
+    scenes: () => {
+      const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
+      return { active: activeSceneId ?? null, all: Object.values(scenes).map(({ id, name }) => ({ id, name: name ?? id })) };
+    },
+  };
   const tools: SongCallsHost['tools'] = {
     list: options => [
       ...appTools.list(options), ...lyrics.list(options),
-      ...(options?.scope === 'project' ? [] : animateTools.map(({ name, description, inputSchema }) => ({ name, description, scope: 'scene' as const, inputSchema }))),
+      ...(options?.scope === 'project' ? [] : [...animateTools.map(({ name, description, inputSchema }) => ({ name, description, scope: 'scene' as const, inputSchema })), { ...EXPORT_TOOL }]),
     ],
-    has: name => appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
+    has: name => name === EXPORT_TOOL.name || appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
     run: (name, params) => {
+      if (name === EXPORT_TOOL.name) return runExportTool(sceneExport, params);
       const animated = animateTools.find((one) => one.name === name);
       return animated ? runAnimateTool(animated, params) : (lyrics.has(name) ? lyrics : appTools).run(name, params);
     },
@@ -2528,7 +2543,7 @@ function createBrowserElectronAPI() {
     },
     audio: {
       getStoragePath: async () => ({ path: '', success: true }),
-      exportScene: unsupportedOnWeb('WAV export'),
+      exportScene: (params: { sceneId: string; defaultFilename?: string }) => exportSceneFile(sceneExport, params),
     },
     audioTrack: {
       loadToEngine: async () => ({ success: true, tracksLoaded: 0 }),

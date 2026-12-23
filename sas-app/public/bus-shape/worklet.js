@@ -107,11 +107,11 @@ function laneGain(lane, seconds) {
 }
 
 class BusShape extends AudioWorkletProcessor {
-  constructor() {
+  constructor({ processorOptions = {} } = {}) {
     super();
     this.open = true;
-    this.shape = { duck: null, motion: null, loopQn: 0 };
-    this.clock = null;
+    this.shape = processorOptions.shape || { duck: null, motion: null, loopQn: 0 };
+    this.clock = processorOptions.clock || null;
     this.laneNow = null;
     this.duckGain = 1;
     this.duckStep = 1 - Math.exp(-1 / (0.001 * sampleRate));

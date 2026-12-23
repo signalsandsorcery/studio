@@ -79,15 +79,13 @@ test.describe('CLI ↔ UI parity · what is heard', () => {
     done(await cli.execute('deck_stop_all'));
     await silent(page, 'deck_stop_all');
 
-    // The deck plays the project's own scenes, so there is no copy to unload: the call says so, and the music goes on.
+    // Two tools that agents are not offered: a direct call says that it changed nothing, and the music goes on.
     done(await cli.execute('deck_play', { deckId: 'loop-a' }));
-    await heard(page, 'played for the unload');
-    expect(done(await cli.execute('deck_unload', { deck: 'loop-a' })).changes).toEqual({ deckId: 'loop-a', count: 0 });
-    await heard(page, 'deck_unload');
-
-    // The engine keeps the launcher's quantisation and gives it back; nothing plays by it.
-    done(await cli.execute('clip_launcher_set_quantisation', { type: 'fourBar' }));
-    expect(await engine('clipLauncher.getQuantisation')).toEqual({ quantisation: 'fourBar' });
+    await heard(page, 'played again after both decks stopped');
+    for (const [name, params] of [['deck_unload', { deck: 'loop-a' }], ['clip_launcher_set_quantisation', { type: 'fourBar' }]] as const) {
+      expect(done(await cli.execute(name, params)).message).toContain('Nothing was changed');
+      await heard(page, name);
+    }
     // A change of the launcher's switch stops what plays; the value it has already changes nothing.
     done(await cli.execute('clip_launcher_set_enabled', { enabled: false }));
     await heard(page, 'the launcher was off already');

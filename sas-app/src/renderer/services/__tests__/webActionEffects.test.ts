@@ -154,6 +154,7 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['sound-history', 'sound-history: a sound from before Shuffle is put back from the History tab, and Undo takes that back @web', [
     'pluginHost:setPluginState', 'pluginHost:shufflePreset',
   ]],
+  ['scene-export', 'scene-export: the Scenes list writes a WAV with the scene\'s bars, mix and level @web', ['audio.exportScene']],
   ['saved-sounds', 'saved-sounds: a sound is saved by name, put on a track of another project, undone, renamed and deleted @web', [
     'pluginHost:deletePluginPreset', 'pluginHost:renamePluginPreset', 'pluginHost:savePluginPreset',
   ]],
@@ -292,7 +293,7 @@ describe('every action on Web has a test that sees its effect, or is listed as u
     expect(app.length).toBeGreaterThan(150);
     expect(panel.length).toBeGreaterThan(40);
     expect(kinds.get('scene.setLevel')).toBe('other');
-    expect(kinds.get('audio.exportScene')).toBe('refuses');
+    expect(kinds.get('binding.exportSceneToAbleton')).toBe('refuses');
     expect(kinds.get('synthTrack.loadToEngine')).toBe('fixed');
     expect(kinds.get('window.close')).toBe('fixed');
   });

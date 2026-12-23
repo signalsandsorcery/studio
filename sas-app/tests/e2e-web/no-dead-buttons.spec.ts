@@ -2,17 +2,14 @@
 import { expect, test } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 
-test('the page offers no scene export, which Web cannot do @web', async ({ page }) => {
+test('the page offers no Ableton export, which Web cannot do @web', async ({ page }) => {
   await bootstrapWorkstation(page);
   // The scene's other buttons are there, and so is each panel's own Add.
   await expect(page.getByTestId('vertical-scene-nav-duplicate-btn').first()).toBeVisible();
   for (const add of ['add-drum-track-button', 'add-instrument-track-button', 'add-synth-track-button', 'add-bass-track-button']) {
     await expect(page.getByTestId(add).first()).toBeVisible();
   }
-  const dead = page.locator(
-    '[data-testid*="-export-audio-btn-"], [data-testid*="-export-ableton-btn-"]',
-  );
-  await expect(dead).toHaveCount(0);
+  await expect(page.locator('[data-testid*="-export-ableton-btn-"]')).toHaveCount(0);
 });
 
 test('an empty loop library offers loop files from disk and no download @web', async ({ page }) => {

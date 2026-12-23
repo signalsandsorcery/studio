@@ -618,12 +618,6 @@ export type ClipLauncherEnabledChangedEvent = BaseDomainEvent<
   { enabled: boolean }
 >;
 
-/** Launch quantisation changed. Emitted by clip_launcher_set_quantisation. */
-export type ClipLauncherQuantisationChangedEvent = BaseDomainEvent<
-  'clip-launcher:quantisation-changed',
-  { quantisation: string }
->;
-
 export type RenderCacheUpdatedEvent = BaseDomainEvent<
   'render:cache-updated',
   { sourceType: 'scene' | 'transition'; sourceId: string; renderPath?: string }
@@ -864,7 +858,6 @@ export type DomainEvent =
   | DeckQueueChangedEvent
   | DeckLoopBarsChangedEvent
   | ClipLauncherEnabledChangedEvent
-  | ClipLauncherQuantisationChangedEvent
   | RenderCacheUpdatedEvent
   | RenderCacheStaleEvent
   | RenderCachePrunedEvent

@@ -322,11 +322,15 @@ describe('D-674: Deck B is retired on core projects too', () => {
     expect(fake.deckCalls).not.toContain('deck.stopAll');
   });
 
-  it('deck_load_scene and deck_unload default to deck A', async () => {
+  it('deck_load_scene defaults to deck A; deck_unload changes nothing and says so', async () => {
     const r = await run('deck_load_scene', { scene: 'Chorus' });
     expect(r).toMatchObject({ success: true, changes: { deckId: 'loop-a', sceneId: IDS.chorus } });
     expect(fake.bounces).toEqual([]);
-    expect(await run('deck_unload')).toMatchObject({ success: true, changes: { deckId: 'loop-a', count: 0 } });
+    const calls = [...fake.deckCalls];
+    const unload = await run('deck_unload');
+    expect(unload).toMatchObject({ success: true, changes: {} });
+    expect(unload.message).toMatch(/^Nothing was changed: .*deck_stop/);
+    expect(fake.deckCalls).toEqual(calls);
   });
 });
 

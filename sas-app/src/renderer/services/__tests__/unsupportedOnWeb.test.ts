@@ -26,8 +26,8 @@ describe('unsupportedOnWeb: the one Web refusal', () => {
       expect(text.match(/success:\s*false,\s*unsupported:\s*true\s*\}/g) ?? []).toEqual([]);
     }
     const src = fs.readFileSync(path.resolve(__dirname, '../browserElectronApiShim.ts'), 'utf8');
-    // The WAV and Ableton exports, the sample-pack download and the plugin-folder calls go through the helper.
-    for (const feature of ['WAV export', 'Ableton project export', 'Ableton scene export', 'Sample pack downloads']) {
+    // The Ableton exports, the sample-pack download and the plugin-folder calls go through the helper.
+    for (const feature of ['Ableton project export', 'Ableton scene export', 'Sample pack downloads']) {
       expect(src).toContain(`unsupportedOnWeb('${feature}')`);
     }
   });

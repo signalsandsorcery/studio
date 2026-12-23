@@ -32,7 +32,6 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   stopPreview: 'No preview is playing.',
   getSceneData: 'Nothing was saved under this key.',
   getPluginPresets: 'There is no preset category "no-such-track".',
-  deletePluginPreset: 'There is no such sound, as on Desktop; browserPluginPresets.test.ts deletes one.',
   getTrackLevels: 'Nothing is playing.',
   getPanelBusLevels: 'The scene is not the open one.',
   postProcessMidi: 'It was given no notes.',

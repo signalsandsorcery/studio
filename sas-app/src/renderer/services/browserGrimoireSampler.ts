@@ -1,5 +1,5 @@
 import { clipLength, windowNotes } from './browserLoopWindow';
-import { fetchWebSamplePackIndex, type WebSamplePackManifest, type SamplePackSlice } from '../../shared/audio/webSamplePackManifest';
+import { fetchWebSamplePackIndex, validateWebSamplePackManifest, type WebSamplePackManifest, type SamplePackSlice } from '../../shared/audio/webSamplePackManifest';
 import { fetchAndCacheSamplePack } from './browserSamplePackCache';
 import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine';
 
@@ -31,13 +31,30 @@ export function presetForSample(path: string, category: WebSamplePackManifest['c
   return stock.get(id)?.pack?.category === category ? id : undefined;
 }
 
+/** The last list of sounds that came. Their audio is kept too, so what was heard once plays when the server does not answer. */
+const LIST_KEY = 'sas-sampler-list-v1';
+function keptList(): WebSamplePackManifest[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(LIST_KEY) ?? '[]');
+    return Array.isArray(kept) ? kept.flatMap((entry: unknown) => {
+      const checked = validateWebSamplePackManifest(entry);
+      return checked.ok ? [checked.manifest] : [];
+    }) : [];
+  } catch { return []; }
+}
+function keepList(packs: readonly WebSamplePackManifest[]): void {
+  try { localStorage.setItem(LIST_KEY, JSON.stringify(packs)); } catch { /* Full or refused storage: the list is asked for each time. */ }
+}
+
 // Same folder/role and ordered zone contracts as the desktop plug-in resolvers.
 // This fetches metadata only. Audio is requested for selected voices on play.
 export async function initSamplerCatalog() {
   if (typeof AudioWorkletNode === 'undefined' || typeof WebAssembly === 'undefined') return;
-  const packs = await fetchWebSamplePackIndex(base + 'packs.json', {
+  const came = await fetchWebSamplePackIndex(base + 'packs.json', {
     fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(5000) }),
   });
+  if (came.length > 0) keepList(came);
+  const packs = came.length > 0 ? came : keptList();
   for (const pack of packs) {
     if (pack.baseUrl !== base || pack.format !== 'wav') continue;
     if (pack.category === 'drums') {

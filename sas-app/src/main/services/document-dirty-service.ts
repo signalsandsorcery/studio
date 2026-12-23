@@ -112,7 +112,6 @@ export const TRANSIENT_EVENTS: ReadonlySet<string> = new Set<string>([
   'plugin-host:changed',
   // Clip launcher / performance session
   'clip-launcher:enabled-changed',
-  'clip-launcher:quantisation-changed',
   // Decks = live performance + playback surface
   'deck:loop-bars-changed',
   'deck:play',

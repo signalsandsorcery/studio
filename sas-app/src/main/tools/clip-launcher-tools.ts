@@ -13,6 +13,7 @@ import type {
 import type { LaunchQuantisationType } from '../../shared/types/deck.types';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { mkRemediation } from '../services/next-steps-engine';
+import { nothingHeard } from './lib/nothing-heard';
 import { requireProjectAsync } from './lib/prerequisites';
 
 // ---------------------------------------------------------------------------
@@ -129,8 +130,7 @@ PREREQUISITES: project_bound.`,
 export const clip_launcher_set_quantisation: ToolDefinition = {
   name: 'clip_launcher_set_quantisation',
   scope: 'project',
-  deferLoading: true,
-  emits: ['clip-launcher:quantisation-changed'],
+  notOffered: true,
   cli: {
     command: 'clip-launcher set-quantisation',
     examples: [
@@ -138,13 +138,10 @@ export const clip_launcher_set_quantisation: ToolDefinition = {
       'sas run clip_launcher_set_quantisation -p type=fourBar',
     ],
   },
-  description: `Set the engine's clip-launcher launch quantisation setting (e.g. 'bar', 'fourBar', 'none'). It is stored and reported back, but no deck playback reads it: deck_play and scene_activate keep their own timing. Session-only: not saved with the project and not an undo step.
+  description: `Changes nothing that is heard: no deck reads a launch quantisation. deck_play and scene_activate keep their own timing.
 
-WHEN TO USE: The user explicitly asks to change the clip-launcher quantisation setting.
-WHEN NOT TO USE: To make a scene switch land sooner or later: this setting does not change when decks switch.
 INPUTS: type — one of: ${LAUNCH_QUANTISATION_VALUES.join(', ')} (required).
-OUTPUTS: success → { changes: { quantisation }, events: [clip-launcher:quantisation-changed] }. Invalid type → unsupported_value listing the allowed values.
-PREREQUISITES: project_bound.`,
+OUTPUTS: success → a message that nothing was changed. Invalid type → unsupported_value listing the allowed values.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -157,9 +154,6 @@ PREREQUISITES: project_bound.`,
     required: ['type'],
   },
   async handler(params): Promise<OperationResult> {
-    const projectCheck = await requireProjectAsync('clip_launcher_set_quantisation');
-    if (!projectCheck.ok) return projectCheck.errorResult;
-
     const rawType = String(params.type ?? '');
     if (!(LAUNCH_QUANTISATION_VALUES as string[]).includes(rawType)) {
       return {
@@ -173,42 +167,7 @@ PREREQUISITES: project_bound.`,
         }),
       };
     }
-    const type = rawType as LaunchQuantisationType;
-
-    try {
-      const { getSharedEngine } = await import('../../audio-engine/engine-client');
-      const engine = await getSharedEngine();
-      const result = await engine.clipLauncherSetQuantisation(type);
-      if (!result.ok) {
-        return {
-          success: false,
-          action: 'clip_launcher_set_quantisation',
-          message: `Failed to set launch quantisation: ${result.error}`,
-          error: result.error,
-          remediation: mkRemediation('engine_unreachable', { retryable: true }),
-        };
-      }
-      return {
-        success: true,
-        action: 'clip_launcher_set_quantisation',
-        message: `Launch quantisation set to '${type}'`,
-        changes: { quantisation: result.data?.quantisation ?? type },
-        events: [
-          makeDomainEvent('clip-launcher:quantisation-changed', {
-            quantisation: result.data?.quantisation ?? type,
-          }),
-        ],
-      };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      return {
-        success: false,
-        action: 'clip_launcher_set_quantisation',
-        message: `Failed to set launch quantisation: ${msg}`,
-        error: msg,
-        remediation: mkRemediation('engine_unreachable', { retryable: true }),
-      };
-    }
+    return nothingHeard('clip_launcher_set_quantisation', 'no deck reads this setting. deck_play and scene_activate keep their own timing.');
   },
 };
 

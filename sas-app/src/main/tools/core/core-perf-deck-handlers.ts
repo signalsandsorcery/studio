@@ -70,22 +70,7 @@ const deckLoadScene: CorePerfDeckToolHandler = async (params) => {
   };
 };
 
-const deckUnload: CorePerfDeckToolHandler = async (params) => {
-  const action = 'deck_unload';
-  const retired = refuseDeckB(action, params.deck);
-  if (retired) return retired;
-  if (!activeCoreDocument()) return notLoaded(action);
-  // Deck A holds no assignment on a core project (its load selects the scene in place): nothing to unload.
-  const deckId = 'loop-a';
-  const count = 0;
-  return {
-    success: true,
-    action,
-    message: `Unloaded ${count} assignment(s) from ${deckId}`,
-    changes: { deckId, count },
-    events: [makeDomainEvent('deck:queue-changed', { deckId, queued: null })],
-  };
-};
+const deckUnload: CorePerfDeckToolHandler = async (params) => (await import('../deck-load-tools')).deck_unload.handler(params);
 
 // ---------------------------------------------------------------------------------------------------------------
 // scene_queue
