@@ -450,18 +450,21 @@ export function PluginMethods<TBase extends GConstructor<EngineClientCore>>(Base
    * @param pluginIndex - Position in FX chain
    * @param paramIndex - Index of the parameter
    * @param value - New value for the parameter
+   * @param group - The Undo step the value is part of
    */
   async setPluginParameter(
     trackId: string,
     pluginIndex: number,
     paramIndex: number,
-    value: number
+    value: number,
+    group?: string
   ): Promise<BridgeResult<{ success: boolean }>> {
     return this.callMethod<{ success: boolean }>('plugin.setParameter', {
       trackId,
       pluginIndex,
       paramIndex,
       value,
+      ...(group !== undefined ? { group } : {}),
     });
   }
 

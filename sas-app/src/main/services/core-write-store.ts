@@ -20,6 +20,8 @@ export interface CoreWriteContext {
    * the core accepted), so a sound edit lifts a freeze only after it wrote.
    */
   wrote?: boolean;
+  /** Another call ran inside this one (a plan, a batch): what it writes is part of a larger step. */
+  partOfMore?: boolean;
   /** What the musician calls the whole call: the name of its Undo step. */
   stepName?: string;
 }

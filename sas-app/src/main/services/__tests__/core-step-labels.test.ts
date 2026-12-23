@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import type { CoreProjectModel } from '../core-document';
-import { coreStepLabel, forgetCoreStepNames, nameCoreEdit, nameCoreEvent, nameCoreGroup, nameCorePanelEdit, nameCoreStep, nameOfIntents, noteCoreGroupWrite, noteKnob } from '../core-step-labels';
+import { coreStepLabel, forgetCoreStepNames, knobsLanded, nameCoreEdit, nameCoreEvent, nameCoreGroup, nameCorePanelEdit, nameCoreStep, nameOfIntents, noteCoreGroupWrite, noteKnob } from '../core-step-labels';
 
 const project = { decks: [{ id: 'loop-a', scenes: [{ id: 'scene', tracks: [{ id: 'track' }] }] }] } as unknown as CoreProjectModel;
 const mockDocument = { project };
@@ -95,6 +95,26 @@ describe('what an Undo step is called', () => {
     expect(step(7)).toBe('Change sound');
     noteKnob('one', 7, words);
     expect(step(8)).toBe('Synth on Lead');
+  });
+
+  it('an edit that also lifts a freeze is called by the edit, and lifting it alone by itself', () => {
+    nameCorePanelEdit(3, 'track.unfreezeSwap');
+    expect(coreStepLabel({ steps: [3] })).toBe('Unfreeze track');
+    noteKnob('one', 0, { plugin: 'Synth', on: 'Lead', nameOf: () => 'Cutoff' });
+    nameCoreEvent(4, 'plugin.setStateRef', ['slot:one:stateRef']);
+    expect(coreStepLabel({ steps: [3, 4] })).toBe('Cutoff on Lead');
+  });
+
+  it('the line the engine makes for a plan\'s knob is one of the plan\'s writes, and the plan can wait for it', async () => {
+    const seqs = [1];
+    noteKnob('one', 0, { plugin: 'Synth', on: 'Lead', nameOf: () => 'Cutoff', partOf: { group: 'plan:a', seqs } });
+    let landed = false;
+    const wait = knobsLanded('plan:a').then(() => { landed = true; });
+    await knobsLanded('plan:b');
+    expect(landed).toBe(false);
+    nameCoreEvent(7, 'plugin.setStateRef', ['slot:one:stateRef']);
+    await wait;
+    expect(seqs).toEqual([1, 7]);
   });
 
   it('an edit without a name does not borrow one left on its number', () => {

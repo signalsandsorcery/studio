@@ -26,6 +26,7 @@
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import type { Plan, PlanApplyResult, PlanStep } from '../../../shared/types/agent-plan';
 import { startCoreWorkflow, type CoreWorkflowControl } from '../../services/core-workflow-job';
+import { knobsLanded } from '../../services/core-step-labels';
 import { currentCoreWrite, stepCore } from '../../services/core-write-context';
 import { coreIntentClient } from '../../services/core-intents';
 import { inCoreWriteLane } from '../../services/core-intent-inflight';
@@ -195,6 +196,8 @@ export async function corePlanApply(params: Params, metadata?: CorePlanningMetad
         changes: { plan, apply, perStep, undo: CORE_PLAN_UNDO, ...ignored },
       };
     }
+    const group = currentCoreWrite()?.group;
+    if (group !== undefined) await knobsLanded(group);
     const planSeqs = [...(currentCoreWrite()?.seqs ?? [])];
     const applied = plan.steps.filter((s) => s.status === 'completed').map((s) => s.id);
     if (strategy !== 'checkpoint_undo') {
