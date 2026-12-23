@@ -84,6 +84,7 @@ import { BrowserRecorder } from './browserRecorder';
 import { BrowserRecordingCalls } from './browserRecordingCalls';
 import { BrowserTrackCopies } from './browserTrackCopies';
 import { BrowserAppTools } from './browserAppTools';
+import { BrowserPanels } from './browserPanels';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
@@ -370,7 +371,8 @@ function createBrowserDeck(
     list: async () => ({ decks: [] }),
     mute: async () => audio.setMuted(true),
     unmute: async () => audio.setMuted(false),
-    onLoopBoundary: () => noopUnsub,
+    onLoopBoundary: (cb: (data: { deckId: string; loopCount: number; boundaryTime: number }) => void): Unsub =>
+      audio.onLoopWrapped(({ loop, at }) => cb({ deckId: 'loop-a', loopCount: loop, boundaryTime: at })),
     onPhaseUpdate: (cb: (p: unknown) => void): Unsub => phaseController.onPhaseUpdate(cb),
     onSceneQueueChanged: () => noopUnsub,
     play: async (deckId?: string) => {
@@ -1419,6 +1421,7 @@ function createBrowserElectronAPI() {
       changes.toolExecuted(`pluginHost.${method}`, undefined);
     },
   });
+  const panels = new BrowserPanels(STORE_PREFIX, changes.panelsChanged);
   const appTools = new BrowserAppTools({
     scene: () => {
       const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
@@ -2750,68 +2753,22 @@ function createBrowserElectronAPI() {
       },
       subscribe: changes.subscribeHost,
     },
-    pluginManager: (() => {
-      const ORDER_KEY = `${STORE_PREFIX}browser-plugin-order`;
-      const ENABLED_KEY = `${STORE_PREFIX}browser-plugin-enabled`;
-      const readOrder = (): string[] => {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]');
-          return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-        } catch {
-          return [];
-        }
-      };
-      const readEnabled = (): Record<string, boolean> => {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(ENABLED_KEY) ?? '{}');
-          return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, boolean>) : {};
-        } catch {
-          return {};
-        }
-      };
-      return {
-        list: async () => {
-          const enabled = readEnabled();
-          return readOrder().map((id) => ({ id, enabled: enabled[id] !== false }));
-        },
-        install: unsupportedOnWeb('Installing panel plugins'),
-        remove: unsupportedOnWeb('Removing panel plugins'),
-        reorder: async (ids: string[]) => {
-          if (Array.isArray(ids)) {
-            try {
-              localStorage.setItem(ORDER_KEY, JSON.stringify(ids));
-            } catch {
-              // ignore storage errors
-            }
-          }
-          return { success: true };
-        },
-        setEnabled: async (id: string, enabled: boolean) => {
-          if (typeof id === 'string' && id) {
-            const map = readEnabled();
-            map[id] = Boolean(enabled);
-            try {
-              localStorage.setItem(ENABLED_KEY, JSON.stringify(map));
-            } catch {
-              // ignore storage errors
-            }
-          }
-          return { success: true };
-        },
-        refresh: async () => {
-          const enabled = readEnabled();
-          return readOrder().map((id) => ({ id, enabled: enabled[id] !== false }));
-        },
-        scan: async () => ({
-          success: false,
-          unsupported: true,
-          plugins: [],
-          message: 'Native VST3/AU plugin scanning is available in the desktop app.',
-        }),
-        openFolder: unsupportedOnWeb('Opening the plugins folder'),
-        relaunchApp: unsupportedOnWeb('Relaunching the app'),
-      };
-    })(),
+    pluginManager: {
+      list: panels.list,
+      reorder: panels.reorder,
+      setEnabled: panels.setEnabled,
+      refresh: panels.list,
+      install: unsupportedOnWeb('Installing panel plugins'),
+      remove: unsupportedOnWeb('Removing panel plugins'),
+      scan: async () => ({
+        success: false,
+        unsupported: true,
+        plugins: [],
+        message: 'Native VST3/AU plugin scanning is available in the desktop app.',
+      }),
+      openFolder: unsupportedOnWeb('Opening the plugins folder'),
+      relaunchApp: unsupportedOnWeb('Relaunching the app'),
+    },
     logging: {
       enable: async () => ({ enabled: false }),
       disable: async () => ({ enabled: false }),

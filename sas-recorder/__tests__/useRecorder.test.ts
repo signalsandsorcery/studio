@@ -240,6 +240,26 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
     });
   });
 
+  it('keeps the takes when the deck, stopped by the same press, asks to stop again before React has rendered', async () => {
+    const { host, state } = createMockHost();
+    const onSession = jest.fn();
+    const { result } = renderHook(() => useRecorder(host, { onSessionFinalized: onSession }));
+    await act(async () => { await result.current.start('mic-1'); });
+    // A host refuses to stop a recording that is over.
+    (host.stopTrackRecording as jest.Mock).mockImplementation(async () => {
+      state.stopCallCount++;
+      if (state.stopCallCount > 1) throw new Error('No recording is running.');
+      await Promise.resolve();
+      fireChunkFinalized(state, 0);
+      return { finalChunkPath: '/tmp/take-0.wav', durationMs: 100 };
+    });
+    await act(async () => { await Promise.all([result.current.stop(), result.current.stop()]); });
+    expect(state.stopCallCount).toBe(1);
+    expect(onSession).toHaveBeenCalledTimes(1);
+    expect(onSession.mock.calls[0][0]).toHaveLength(1);
+    expect(result.current).toMatchObject({ state: 'idle', error: null });
+  });
+
   it('transitions to error state when startTrackRecording rejects', async () => {
     const { host, state } = createMockHost();
     state.startResolves = false;

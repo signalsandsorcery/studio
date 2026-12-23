@@ -172,6 +172,9 @@ export function useRecorder(
     if (stateRef.current !== 'recording' && stateRef.current !== 'arming') {
       return;
     }
+    // Now, not at the next render: Stop also stops the deck, and that calls stop() again before React has rendered. The
+    // second call found no recording, put the hook in 'error', and the finished takes were dropped.
+    stateRef.current = 'stopping';
     setState('stopping');
     unsubscribeBoundaryListener();
     try {

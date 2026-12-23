@@ -702,7 +702,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         subtitle: sceneGated('loop-aware microphone recording'),
         supportedTimeSignatures: (recorderManifest as PluginManifest).supportedTimeSignatures,
         // S-866 A1+A2: the store-recording lab switch mounts the panel (main: store-recording-lab.ts).
-        recordingRefused: isRecordingPanelManifest(recorderManifest as PluginManifest) && !storeRecordingLabInRenderer(),
+        // Web records with the browser's own microphone, so the preview's refusal is not for it.
+        recordingRefused: isRecordingPanelManifest(recorderManifest as PluginManifest) && !storeRecordingLabInRenderer()
+          && !isBrowserShimActive(window.electronAPI),
         // S-866 A3: the recording store's takes under the panel (renders nothing with the switch off).
         footer: storeRecordingLabInRenderer() ? <PendingTakesPanel /> : undefined,
       },
