@@ -43,6 +43,10 @@ describe('public core read-only planning tools', () => {
     expect((r.changes!.plan as Plan).type).toBe(params.type); expect((r.changes!.plan as Plan).metadata.plan_schema_version).toBe(1);
     expect(begin).not.toHaveBeenCalled(); expect(fake.calls).toHaveLength(0);
   });
+  it.each([{ type: 'render_preview' }, { intent: 'play it' }])('a plan to hear something names the tool that renders it, and the chosen scene: %s', async params => {
+    const p = (await registry.execute('sas_create_plan', params)).changes!.plan as Plan;
+    expect(p.steps).toMatchObject([{ type: 'sas_render_preview', inputs: { sceneId: IDS.verse } }]);
+  });
   it.each([
     [{ type: 'scene_revise', sceneId: IDS.verse, direction: 'darker' }, 'revise_scene'],
     [{ type: 'mix_balance' }, 'dsl_track_volume'],
@@ -51,7 +55,7 @@ describe('public core read-only planning tools', () => {
     expect(r).toMatchObject({ success: false, error: 'plan_type_unavailable' });
     expect(r.changes?.plan).toBeUndefined(); expect(r.message).toContain(tool);
   });
-  it.each([{ type: 'composite' }, { type: 'track_revise' }, { roles: [3], intent: 'beat' }, { intent: 'revise bass' }, { intent: 'summary' }, { type: [] }])('refuses malformed or misleading builder routing %s', async params => {
+  it.each([{ type: 'composite' }, { type: 'track_revise' }, { roles: [3], intent: 'beat' }, { intent: 'revise bass' }, { intent: 'summary' }, { intent: 'balance the mix' }, { intent: 'a transition please' }, { type: [] }])('refuses malformed or misleading builder routing %s', async params => {
     expect((await registry.execute('sas_create_plan', params)).success).toBe(false); expect(begin).not.toHaveBeenCalled();
   });
   it('works document-free/read-only, preserving the original explicit-key artifact and caller policy', async () => {
@@ -93,7 +97,7 @@ describe('public core read-only planning tools', () => {
     p.preconditions = { scene_id: scenes[0].name }; expect(validation(await registry.execute('sas_validate_plan', { plan: p })).errors.map(e => e.code)).toContain('ambiguous_selector');
   });
   it('refuses synthetics, unknown/backend/UI tools and missing registered core handlers', async () => {
-    const p = buildRenderPreviewPlan({ intent: 'preview' }, { createdBy: 'cli' });
+    const p = buildRenderPreviewPlan({ intent: 'preview' }, { createdBy: 'cli' }); p.steps[0].type = 'audio_preview';
     const r = await registry.execute('sas_validate_plan', { plan: p }); expect(validation(r).errors.map(e => e.code)).toContain('synthetic_executor_unavailable');
     p.steps = [{ id: 'x', type: 'scene_create', inputs: {} }];
     const missing = await CORE_PLANNING_READ_HANDLERS.sas_validate_plan({ plan: p }, { has: () => true, getOutputProperties: () => undefined, handlerNames: new Set() });
