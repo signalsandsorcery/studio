@@ -22,7 +22,7 @@ import {
 } from './browserGrimoireControl';
 import { BrowserSamplers, type FailedVoice } from './browserGrimoireSampler';
 import { BrowserAltRotor } from './browserAltRotor';
-import { wrapsBetween, type LoopWrap, type TempoStretch } from './browserLoopWraps';
+import { passStart, wrapsBetween, type LoopWrap, type TempoStretch } from './browserLoopWraps';
 import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
 import { trackAudioOf, type TrackAudio } from './browserSamples';
 import { type BusClock, type BusShape, type KickTrack } from './browserBusShape';
@@ -588,15 +588,8 @@ export class BrowserAudioEngine {
     const now = this.ctx?.currentTime ?? 0;
     const since = this.wrapsToldUntil;
     this.wrapsToldUntil = now;
-    const { ctx, anchor, previousAnchor } = this;
-    if (!ctx || !this.playing || this.scenePending || this.wrapListeners.size === 0) return;
-    const stretch = (a: RenderAnchor, to: number): TempoStretch =>
-      ({ at: a.frame / ctx.sampleRate, beat: a.beat, bpm: safeEngineBpm(a.bpm), from: a.frame / ctx.sampleRate, to });
-    const stretches = anchor
-      ? [...(previousAnchor ? [stretch(previousAnchor, anchor.frame / ctx.sampleRate)] : []), stretch(anchor, Infinity)]
-      : [{ at: this.nextStepTime, beat: this.positionBeats, bpm: safeEngineBpm(this.bpm), from: 0, to: Infinity }];
-    const loopBeats = this.loopWindow?.beats ?? this.sceneBars * this.beatsPerBar;
-    for (const wrap of wrapsBetween(stretches, loopBeats, since, now)) {
+    if (!this.playing || this.scenePending || this.wrapListeners.size === 0) return;
+    for (const wrap of wrapsBetween(this.stretches(), this.loopBeats(), since, now)) {
       for (const cb of [...this.wrapListeners]) {
         try {
           cb(wrap);
@@ -605,6 +598,23 @@ export class BrowserAudioEngine {
         }
       }
     }
+  }
+
+  /** The context time at which the pass that plays now began, or null while nothing plays. */
+  public passStartedAt(): number | null {
+    return this.ctx && this.playing && !this.scenePending ? passStart(this.stretches(), this.loopBeats(), this.ctx.currentTime) : null;
+  }
+
+  private loopBeats(): number { return this.loopWindow?.beats ?? this.sceneBars * this.beatsPerBar; }
+
+  private stretches(): TempoStretch[] {
+    const { ctx, anchor, previousAnchor } = this;
+    if (!ctx) return [];
+    const stretch = (a: RenderAnchor, to: number): TempoStretch =>
+      ({ at: a.frame / ctx.sampleRate, beat: a.beat, bpm: safeEngineBpm(a.bpm), from: a.frame / ctx.sampleRate, to });
+    return anchor
+      ? [...(previousAnchor ? [stretch(previousAnchor, anchor.frame / ctx.sampleRate)] : []), stretch(anchor, Infinity)]
+      : [{ at: this.nextStepTime, beat: this.positionBeats, bpm: safeEngineBpm(this.bpm), from: 0, to: Infinity }];
   }
 
   private emitState(): void {

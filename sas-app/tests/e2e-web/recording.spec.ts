@@ -142,6 +142,54 @@ test('a take begins on the frame the loop began, and the microphone closes after
   await errors.assertClean();
 });
 
+test('a take that Stop ends lies where it was heard, though the microphone opened after the loop began @web', async ({ webContext, webLabUrl }) => {
+  const page = await webContext.newPage();
+  await simulateMicrophone(page);
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  const result = await page.evaluate(async (plugin) => {
+    const api = window.electronAPI;
+    const call = <T>(method: string, ...args: unknown[]): Promise<T> => api.pluginHost.invoke(plugin, method, args) as Promise<T>;
+    const scene = (await api.projectBinding.getCurrentProject()).project!.activeSceneId!;
+    await api.scene.setBars(scene, 2);
+    await api.audioDevice.setInput('desk');
+    const { bpm, bars, engineSampleRate: rate } = await call<{ bpm: number; bars: number; engineSampleRate: number }>('getRecordingTargetInfo');
+    const seconds = (bars * 4 * 60) / bpm;
+    // A microphone that takes its time.
+    const { mediaDevices } = navigator;
+    const open = mediaDevices.getUserMedia;
+    Object.assign(mediaDevices, { getUserMedia: async (wanted: MediaStreamConstraints) => { await new Promise((r) => setTimeout(r, 370)); return open(wanted); } });
+    await (api.audioDevice as unknown as { stopInputMonitoring(): Promise<unknown> }).stopInputMonitoring();
+    const out = [];
+    // Stopped in the first pass, and after a wrap.
+    for (const passes of [0.6, 1.3]) {
+      let take: { filePath: string; boundaryHostTimeNs: number } | undefined;
+      let wrap = 0;
+      const off = [
+        api.pluginHost.subscribe(plugin, 'recordingChunkFinalized', (event) => { take = event as never; }),
+        api.pluginHost.subscribe(plugin, 'deckBoundary', (event) => { wrap ||= (event as { boundaryHostTimeNs: number }).boundaryHostTimeNs / 1e9; }),
+      ];
+      await api.deck.play('loop-a', scene, 'scene');
+      await call('startTrackRecording');
+      await new Promise((resolve) => setTimeout(resolve, passes * seconds * 1000));
+      await call('stopTrackRecording');
+      // The first wrap tells when the loop began.
+      while (!wrap) await new Promise((resolve) => setTimeout(resolve, 50));
+      await api.deck.stop('loop-a');
+      for (const end of off) (end as unknown as () => void)();
+      out.push({ path: take!.filePath, ended: take!.boundaryHostTimeNs, began: Math.round((wrap - seconds) * rate) });
+    }
+    return { out, rate };
+  }, RECORDER);
+  const sounds = await hearKept(page, result.out.map(({ path }) => path));
+  result.out.forEach(({ ended, began }, i) => {
+    expect(ended).toBe(-1);
+    expect(sounds[i].clicks.length).toBeGreaterThan(0);
+    // The panel puts this take on the loop's start. A click left on a whole second, and is heard a little later.
+    const late = (began + sounds[i].clicks[0]) % result.rate;
+    expect(late).toBeLessThan(result.rate / 10);
+  });
+});
+
 test('the input meter opens the microphone, shows a clip until it is cleared, and lets go; the latency is kept @web', async ({ webContext, webLabUrl }) => {
   const page = await webContext.newPage();
   await simulateMicrophone(page);
@@ -174,6 +222,7 @@ test('the input meter opens the microphone, shows a clip until it is cleared, an
     first: true, afterSettings: false, second: true, afterPanel: false, whileShown: 1, afterwards: 0, latency: { success: true },
   });
   await page.reload();
+  await page.waitForFunction(() => !!window.electronAPI?.audioDevice);
   await expect.poll(() => page.evaluate(async (plugin) => [
     (await window.electronAPI.audioDevice.getRecordingLatencyOffset()).samples,
     await window.electronAPI.pluginHost.invoke(plugin, 'getRecordingLatencyOffsetSamples', []),

@@ -1,4 +1,4 @@
-import { wrapsBetween, type TempoStretch } from '../browserLoopWraps';
+import { passStart, wrapsBetween, type TempoStretch } from '../browserLoopWraps';
 
 const steady: TempoStretch = { at: 10, beat: 0, bpm: 120, from: 10, to: Infinity };
 
@@ -24,5 +24,14 @@ describe('the times a loop began again', () => {
   it('do not exist before playback was started or moved', () => {
     expect(wrapsBetween([{ at: 10, beat: 20, bpm: 120, from: 10, to: Infinity }], 8, 0, 10.5)).toEqual([]);
     expect(wrapsBetween([steady], 0, 10, 20)).toEqual([]);
+  });
+
+  it('tell when the pass that plays began, also across a tempo change and before the first', () => {
+    expect(passStart([steady], 8, steady.at + 9)).toBeCloseTo(steady.at + 8);
+    expect(passStart([steady], 8, steady.at - 0.01)).toBeCloseTo(steady.at);
+    const changed: TempoStretch[] = [{ ...steady, to: 12 }, { at: 12, beat: 4, bpm: 60, from: 12, to: Infinity }];
+    expect(passStart(changed, 8, 11)).toBe(10);
+    expect(passStart(changed, 8, 17)).toBe(16);
+    expect(passStart([], 8, 1)).toBeNull();
   });
 });

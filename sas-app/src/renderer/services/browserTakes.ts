@@ -23,10 +23,15 @@ export class BrowserTakes {
   private cuts: { frame: number; ns: number }[] = [];
   private index = 0;
 
-  constructor(private readonly rate: number, private readonly finished: (take: Take) => void) {}
+  /** `opening`: the context frame the loop began on, asked when the first sound arrives; null when nothing plays. */
+  constructor(private readonly rate: number, private readonly finished: (take: Take) => void, private readonly opening: () => number | null = () => null) {}
 
   add(block: MicrophoneBlock): void {
-    if (this.first === null) this.first = this.from = block.frame;
+    // The first take begins where the loop did, though the microphone opened later: a take that Stop ends is placed there.
+    if (this.first === null) this.first = this.from = this.opening() ?? block.frame;
+    const early = this.from + this.held - block.frame;
+    if (early >= block.samples.length) return;
+    if (early > 0) block = { ...block, frame: block.frame + early, samples: block.samples.subarray(early) };
     const gap = block.frame - (this.from + this.held);
     // Frames that never came are silence, so that everything after them keeps its place.
     if (gap > 0) this.keep(new Int16Array(gap));

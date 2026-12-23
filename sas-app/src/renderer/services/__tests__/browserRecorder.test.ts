@@ -41,9 +41,9 @@ function studio(change: Partial<RecorderHost> = {}) {
       opened.push(audio.deviceId?.exact);
       asked.push(audio);
       const target = new EventTarget();
-      const track = { stopped: false, end: () => void target.dispatchEvent(new Event('ended')) };
+      const track = { stopped: false, end: () => { live.readyState = 'ended'; target.dispatchEvent(new Event('ended')); } };
       tracks.push(track);
-      const live = Object.assign(target, { stop: () => { track.stopped = true; }, getSettings: () => ({ latency: 0.005 }) });
+      const live = Object.assign(target, { stop: () => { track.stopped = true; }, getSettings: () => ({ latency: 0.005 }), readyState: 'live' });
       return { getAudioTracks: () => [live], getTracks: () => [live] };
     },
   });
@@ -215,6 +215,53 @@ describe('recording in a browser', () => {
     full.hear(0, 300);
     await expect(full.recorder.stop()).rejects.toMatchObject({ code: 'STORAGE_FULL' });
     expect(full.events).toEqual([]);
+  });
+
+  it('ends by itself when the microphone is pulled out or the browser is full: the takes come first, once, and Stop is answered', async () => {
+    const settle = async (): Promise<void> => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+    const watch = (s: ReturnType<typeof studio>): unknown[] => {
+      const told: unknown[] = [];
+      s.recorder.onTakeFinished((_, take) => void told.push(take.filePath));
+      s.recorder.onInterrupted((panel, event) => void told.push([panel, event]));
+      return told;
+    };
+    const pulled = studio();
+    const told = watch(pulled);
+    await pulled.recorder.start('panel', 'desk');
+    pulled.hear(0, 300);
+    pulled.tracks[0].end();
+    await settle();
+    expect(told).toEqual(['file-1', ['panel', { reason: 'deviceLost', empty: false }]]);
+    expect(await pulled.recorder.stop()).toMatchObject({ finalChunkPath: 'file-1' });
+    await expect(pulled.recorder.stop()).rejects.toThrow('No recording is running.');
+    // Before its first sound: no file.
+    await pulled.recorder.start('panel', 'desk');
+    pulled.tracks[1].end();
+    await settle();
+    expect(told.slice(2)).toEqual([['panel', { reason: 'deviceLost', empty: true }]]);
+    await pulled.recorder.start('panel', 'desk');
+
+    let room = 1;
+    const full = studio({ save: async () => { if (room-- > 0) return 'first'; throw new Error('The browser has no room.'); } });
+    const heard = watch(full);
+    await full.recorder.start('panel', 'desk');
+    full.hear(0, RATE);
+    full.recorder.boundary(0.25e9);
+    full.recorder.boundary(0.5e9);
+    await settle();
+    expect(heard).toEqual(['first', ['panel', { reason: 'noSpace', empty: false }]]);
+    expect(full.tracks[0].stopped).toBe(true);
+  });
+
+  it('does not start on a microphone that went while it was opened', async () => {
+    const s = studio();
+    const { getUserMedia } = s.media;
+    s.media.getUserMedia = async (wanted) => { const stream = await getUserMedia(wanted); queueMicrotask(() => s.tracks[0].end()); return stream; };
+    await expect(s.recorder.start('panel', 'desk')).rejects.toThrow('The microphone was disconnected.');
+    s.media.getUserMedia = getUserMedia;
+    await s.recorder.start('panel', 'desk');
+    s.hear(0, 10);
+    expect(await s.recorder.stop()).toMatchObject({ finalChunkPath: 'file-1' });
   });
 
   it('names an input that is gone, and tells the page when one comes or goes', async () => {

@@ -1566,6 +1566,7 @@ function createBrowserElectronAPI() {
   const recorder = new BrowserRecorder({
     context: () => audioEngine.ensureContext(),
     save: keepAudio,
+    loopStartedAt: () => audioEngine.passStartedAt(),
     refusal: () => {
       if (changedInAnotherTab()) return 'This project changed in another tab. Load the latest version, then record.';
       return audioEngine.hasLoopMarkers()
@@ -1574,6 +1575,13 @@ function createBrowserElectronAPI() {
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
   recorder.onEnded(holdUnplacedRecording);
+  recorder.onInterrupted((pluginId, event, failure) => {
+    changes.recordingEnded(pluginId, event);
+    const cause = event.reason === 'deviceLost' ? 'The microphone was disconnected. Connect it again, or choose another one.'
+      : failure instanceof Error ? failure.message : 'The recording could not be saved in this browser.';
+    const kept = event.empty ? 'Nothing was recorded.' : failure ? 'The takes saved before that are kept.' : 'What you played until then is kept.';
+    warnMusician('Recording stopped', `${cause} ${kept}`);
+  });
   const lostTakes = new BrowserLostTakes({
     place: () => {
       const { sceneId, bars, bpm, timeSignature } = recordedScene();
