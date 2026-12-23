@@ -2,10 +2,11 @@
  * What an Undo or Redo step is called when it is answered: in the Undo button's toast, in the undo tools' answers.
  *
  * The engine answers a step with the sequence numbers it moved and nothing about what they were, so a step of
- * several writes reads "<n> changes" and a single one "change <seq>". A writer that knows what its write means to
+ * several writes reads "<n> changes" and a single one "1 change". A writer that knows what its write means to
  * the musician names it here when the engine acknowledges it, and the step that holds that write is called by the
  * name. An ordinary edit is named by what it does ({@link nameOfIntents}), in the words Web uses; such a name is the
- * step's only when every write of the step has the same one, as the values of one slider press have. Names live as long as this process and are kept per open of a project (the open epoch the document store
+ * step's only when every write of the step has the same one, as the values of one slider press have, or when one of
+ * them made or deleted what the others belong to: a new track with its sound and level is "Add track". Names live as long as this process and are kept per open of a project (the open epoch the document store
  * holds, read the same way when naming and when labelling), so a number from another project never borrows one; a
  * step made before a restart reads as it did before.
  */
@@ -32,17 +33,42 @@ const EDITS: Readonly<Record<string, string>> = {
   'track.insert': 'Add track',
   'track.remove': 'Delete track',
   'track.rename': 'Rename track',
+  'track.move': 'Move track',
+  'track.setAltGroup': 'Change alternatives',
+  'track.setDormant': 'Unfreeze track',
+  'audioClip.insert': 'Add audio',
+  'audioClip.remove': 'Delete audio',
   'clip.editNotes': 'Write notes',
+  'scene.insert': 'Add scene',
+  'scene.remove': 'Delete scene',
+  'scene.move': 'Move scene',
+  'scene.setKind': 'Change scene type',
+  'scene.setKey': 'Change key',
   'scene.rename': 'Rename scene',
   'scene.setLength': 'Change scene bars',
   'scene.setMeter': 'Change time signature',
   'scene.setChords': 'Change chords',
   'project.setTempo': 'Change tempo',
+  'project.setMeter': 'Change time signature',
+  'mix.setVolumeAutomation': 'Change volume curve',
+  'arrangement.insert': 'Start arrangement',
 };
 /** The bookkeeping that travels with an edit and does not change what the musician did. */
 const BESIDE = new Set(['meta.patch', 'entity.setData']);
 
-/** What these writes are called when all of them are the same kind of edit, else null. */
+/** What makes or deletes the thing the other edits of its step belong to, the largest first. */
+const MAKES = ['Duplicate scene', 'Add scene', 'Copy track', 'Add track', 'Unfreeze track'];
+const DELETES = ['Delete scene', 'Delete track'];
+
+/** One name for edits of several names, or null: never that of a new thing when another one was deleted. */
+function oneName(found: ReadonlySet<string | null | undefined>): string | null {
+  if (found.size === 1) return [...found][0] ?? null;
+  const made = MAKES.find((name) => found.has(name));
+  const deleted = DELETES.find((name) => found.has(name));
+  return made && deleted ? null : made ?? deleted ?? null;
+}
+
+/** What these writes are called together, or null. */
 export function nameOfIntents(intents: readonly CoreIntent[], project: CoreProjectModel | null): string | null {
   const found = new Set(intents.filter(({ command }) => !BESIDE.has(command)).map(({ command, params }) => {
     const strip = STRIP_EDITS[command];
@@ -51,14 +77,30 @@ export function nameOfIntents(intents: readonly CoreIntent[], project: CoreProje
     if (findCoreTrack(project, params.strip)) return strip.track;
     return (coreSceneById(project, params.strip) && strip.scene) || null;
   }));
-  return found.size === 1 ? [...found][0]! : null;
+  return oneName(found);
 }
 
-/** The panel strip's calls, which the engine answers without a sequence number, and the calls that make the strip. */
+/** The calls the engine answers without a sequence number: plug-ins, freezing, copies, and the panel strip. */
 const PANEL_EDITS: Readonly<Record<string, string | null>> = {
   'panelBus.setVolume': 'Change panel volume',
   'panelBus.setMute': 'Mute panel',
   'panelBus.setSolo': 'Solo panel',
+  'panelBus.loadFx': 'Add panel effect',
+  'panelBus.removeFx': 'Delete panel effect',
+  'panelBus.setFxEnabled': 'Switch panel effect',
+  'panelBus.reorderFx': 'Move panel effect',
+  'panelBus.setSidechain': 'Change sidechain',
+  'plugin.load': 'Add plug-in',
+  'plugin.loadBuiltIn': 'Add plug-in',
+  'plugin.remove': 'Delete plug-in',
+  'plugin.setEnabled': 'Switch plug-in',
+  'plugin.move': 'Move plug-in',
+  'sampler.setSingleSound': 'Change sound',
+  'sampler.setMultiZone': 'Change sound',
+  'track.copyToScene': 'Copy track',
+  'track.freezeSwap': 'Freeze track',
+  'track.unfreezeSwap': 'Unfreeze track',
+  'scene.duplicate': 'Duplicate scene',
   'panelBus.create': null,
   'panelBus.routeTrack': null,
 };
@@ -114,17 +156,15 @@ export function nameCorePanelEdit(seq: number, method: string): void {
 }
 
 /**
- * The label of an answered step: the name one of its writes was given (the newest wins), else what all its writes are,
+ * The label of an answered step: the name one of its writes was given (the newest wins), else what its writes are,
  * else the count.
  */
-export function coreStepLabel(step: Pick<CoreStepReply, 'steps' | 'target'>): string {
+export function coreStepLabel(step: Pick<CoreStepReply, 'steps'>): string {
   const known = [...step.steps].sort((a, b) => b - a).map((seq) => names.get(keyOf(seq)));
   const given = known.find((entry) => entry?.given);
   if (given?.name) return given.name;
-  const edits = known.filter((entry) => entry?.name !== null);
-  const first = edits[0]?.name;
-  if (first && edits.every((entry) => entry?.name === first)) return first;
-  return step.steps.length > 1 ? `${step.steps.length} changes` : `change ${step.target}`;
+  const together = oneName(new Set(known.map((entry) => entry?.name).filter((name) => name !== null)));
+  return together ?? (step.steps.length > 1 ? `${step.steps.length} changes` : '1 change');
 }
 
 /** Tests only. */
