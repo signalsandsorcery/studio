@@ -1,4 +1,4 @@
-import { generationBlockedBy } from '../panel-helpers';
+import { generationBlockedBy, promptEnterToGenerate } from '../panel-helpers';
 
 describe('generationBlockedBy — prompt and auth are separate gates', () => {
   const normal = {};
@@ -36,5 +36,19 @@ describe('generationBlockedBy — prompt and auth are separate gates', () => {
 
   it('a local family with a prompt box still needs a prompt', () => {
     expect(generationBlockedBy(local, '', false)).toBe('prompt');
+  });
+});
+
+describe('promptEnterToGenerate — Enter in a prompt', () => {
+  it('generates; the Enter that takes a word from an input method does not', () => {
+    const generate = jest.fn();
+    const press = (native: object, more: object = {}): void =>
+      promptEnterToGenerate(generate)({ key: 'Enter', shiftKey: false, preventDefault: () => undefined, nativeEvent: native, ...more } as never);
+    press({ isComposing: true });
+    press({ isComposing: false, keyCode: 229 });
+    press({ isComposing: false, keyCode: 13 }, { shiftKey: true });
+    expect(generate).not.toHaveBeenCalled();
+    press({ isComposing: false, keyCode: 13 });
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 });

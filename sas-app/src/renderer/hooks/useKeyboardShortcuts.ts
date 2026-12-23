@@ -3,7 +3,7 @@ import { commandBus, commandTargets } from '../commands';
 import { focusModality } from '../commands/focus-modality';
 import { SpaceTransportMachine, spaceDisposition } from '../commands/space-transport';
 import { installTransportContextTracking, transportContext } from '../commands/transport-context';
-import { isTextField } from '../services/edit-command-router';
+import { isComposingKey, isTextField } from '../services/edit-command-router';
 
 interface ShortcutHandler {
   key: string;
@@ -113,7 +113,10 @@ export function useKeyboardShortcuts() {
       description: 'Close modals'
     }
   ];
-  const shortcuts = onWeb() ? all.filter((s) => s.key !== 'r') : all;
+  // Redo's second usual key off the Mac. On Desktop the Edit menu has it.
+  const redoAgain: ShortcutHandler[] = navigator.platform.toUpperCase().includes('MAC') ? []
+    : all.filter((s) => s.description === 'Redo').map((s) => ({ ...s, key: 'y', shift: false }));
+  const shortcuts = onWeb() ? [...all.filter((s) => s.key !== 'r'), ...redoAgain] : all;
 
   // S-419 (D-223): Space plays/stops the active row; a double Space plays/stops the selected scene. The first press
   // acts at once; the commands of successive presses run in order (a second press waits for the first's Play to be
@@ -170,6 +173,7 @@ export function useKeyboardShortcuts() {
   }, [handleSpace, handleSpaceUp]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
+    if (isComposingKey(e)) return; // its Escape drops a word and closes no window
     const target = e.target instanceof Element ? e.target : null;
     // A text field keeps the keys that edit text (its own undo). A slider or a menu that still has focus after a click
     // is no text field: the shortcuts work there.

@@ -19,6 +19,7 @@ import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
 import { plainError } from '../../shared/plain-error';
+import { isComposingKey } from '../services/edit-command-router';
 
 interface SettingsProps {
   isOpen: boolean;
@@ -111,6 +112,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
     // the modal instead of remaining on the triggering toolbar button.
     dialogRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (isComposingKey(event)) return;
       if (
         event.key === 'Escape' ||
         event.key === 'Esc' ||

@@ -342,7 +342,11 @@ export class BrowserRecorder {
     if (!ctx?.audioWorklet || !media?.getUserMedia) throw denied('This browser cannot record. It has no access to a microphone.');
     let loaded = this.modules.get(ctx);
     if (!loaded) {
-      loaded = ctx.audioWorklet.addModule(this.workletUrl).catch((error: unknown) => { this.modules.delete(ctx); throw error; });
+      loaded = ctx.audioWorklet.addModule(this.workletUrl).catch((error: unknown) => {
+        this.modules.delete(ctx);
+        console.warn('The recorder was not loaded:', error);
+        throw denied('The recorder could not be loaded. Check your connection, then record again.');
+      });
       this.modules.set(ctx, loaded);
     }
     await loaded;

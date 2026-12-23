@@ -23,6 +23,19 @@ describe('InputBox', () => {
       expect(onSend).toHaveBeenCalledWith('hi');
     });
 
+    it('the Enter that takes a word from an input method sends nothing and keeps the text', () => {
+      const onSend = jest.fn();
+      render(<InputBox onSend={onSend} />);
+
+      const textarea = screen.getByRole('textbox') as HTMLTextAreaElement;
+      fireEvent.change(textarea, { target: { value: '静かな' } });
+      fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+      fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 229 });
+
+      expect(onSend).not.toHaveBeenCalled();
+      expect(textarea.value).toBe('静かな');
+    });
+
     it('does NOT send on Shift+Enter', () => {
       const onSend = jest.fn();
       render(<InputBox onSend={onSend} />);

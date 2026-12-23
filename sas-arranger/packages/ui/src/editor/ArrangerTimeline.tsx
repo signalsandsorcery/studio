@@ -736,7 +736,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
         ? { boxShadow: `${inset ? 'inset ' : ''}0 0 0 2px ${theme.flash}` }
         : { boxShadow: `${inset ? 'inset ' : ''}0 0 0 2px transparent`, transition: `box-shadow ${FLASH_FADE_MS}ms ease-out` };
   /** The instance context menu: which instance, where (root-relative px). */
-  const [instanceMenu, setInstanceMenu] = useState<{ instanceId: InstanceId; x: number; y: number } | null>(null);
+  const [instanceMenu, setInstanceMenu] = useState<{ instanceId: InstanceId; x: number; y: number; byKey?: true } | null>(null);
   /** The run context menu (right-click a run or a selected region): its runs, where, and the cell for the settings. */
   const [runMenu, setRunMenu] = useState<{
     runs: LaneRun[];
@@ -2863,9 +2863,25 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     }
     // Keys that a button, a menu or a slider inside the editor has for itself.
     if (mod || !(event.target instanceof Element) || event.target.closest('button, textarea, [role="menu"], [role="slider"]')) return;
+    // The menu key (Windows, Linux) and Shift+F10: the chosen section's menu, under its header.
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      const id = sectionCursorRef.current && selectionSet.has(sectionCursorRef.current) ? sectionCursorRef.current : selection[0];
+      const header = id && [...(rootRef.current?.querySelectorAll('[data-instance-id]') ?? [])].find((x) => x.getAttribute('data-instance-id') === id);
+      if (!id || !header) return;
+      event.preventDefault();
+      const [box, own] = [header.getBoundingClientRect(), rootRef.current!.getBoundingClientRect()];
+      setInspector(null);
+      setInstanceMenu({ instanceId: id, x: Math.max(0, box.left - own.left), y: box.bottom - own.top, byKey: true });
+      return;
+    }
     if (event.key === 'Enter' && selection.length === 1 && props.onOpenInstance) {
       event.preventDefault();
       props.onOpenInstance(selection[0]);
+      return;
+    }
+    if (!event.altKey && (event.key === 'Home' || event.key === 'End') && model.instances.length > 0) {
+      event.preventDefault();
+      stepSections(event.key === 'Home' ? -Infinity : Infinity, event.shiftKey ? 'extend' : 'select');
       return;
     }
     if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && model.instances.length > 0) {
@@ -2874,8 +2890,8 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     }
   };
 
-  /** ← / →: the section before or after; ⇧ takes it along; Alt moves the selected sections one place. */
-  const stepSections = (step: -1 | 1, how: 'select' | 'extend' | 'move'): void => {
+  /** ← / →: the section before or after, Home / End (±Infinity): the first or last; ⇧ takes them along; Alt moves the selected sections one place. */
+  const stepSections = (step: number, how: 'select' | 'extend' | 'move'): void => {
     const all = model.instances;
     const picked = all.filter((x) => selectionSet.has(x.id));
     if (how === 'move') {
@@ -2887,7 +2903,8 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     }
     const last = sectionCursorRef.current ? model.byId.get(sectionCursorRef.current) : undefined;
     const from = last && selectionSet.has(last.id) ? last : step < 0 ? picked[0] : picked[picked.length - 1];
-    const to = from ? all[Math.min(all.length - 1, Math.max(0, from.index + step))] : step < 0 ? all[all.length - 1] : all[0];
+    const start = from?.index ?? (step === -1 ? all.length : -1);
+    const to = all[Math.min(all.length - 1, Math.max(0, start + step))];
     const anchor = sectionAnchorRef.current ? model.byId.get(sectionAnchorRef.current) : undefined;
     if (how === 'extend' && anchor && picked.length > 0) {
       setSelection(all.slice(Math.min(anchor.index, to.index), Math.max(anchor.index, to.index) + 1).map((x) => x.id));
@@ -3277,6 +3294,8 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
                         setRenaming(null);
                       }}
                       onKeyDown={(event) => {
+                        // An input method's own Enter and Escape: Safari says so by the key code alone.
+                        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                         if (event.key === 'Enter') event.currentTarget.blur();
                         if (event.key === 'Escape') setRenaming(null);
                       }}
@@ -3897,6 +3916,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
           part="instance-menu"
           label={`${model.byId.get(instanceMenu.instanceId)!.handle} ${model.byId.get(instanceMenu.instanceId)!.label}`}
           at={instanceMenu}
+          byKey={instanceMenu.byKey}
           thumb={menuThumb}
           header={menuThumb ? sectionSummary(model.byId.get(instanceMenu.instanceId)!, props.tempo?.bpm) : undefined}
           theme={theme}
@@ -4431,6 +4451,8 @@ function ContextMenu(props: {
   onClose: () => void;
   /** Opened by a finger (S-197): items sized for a thumb, placed beside the finger instead of under it. */
   thumb?: boolean;
+  /** Opened with the keyboard: the first item has the focus, ↑ ↓ Home End walk the items, and the editor gets it back. */
+  byKey?: boolean;
 }): JSX.Element | null {
   const { theme, onClose } = props;
   const items = tidyEntries(props.items.filter((item): item is MenuEntry => !!item));
@@ -4445,10 +4467,34 @@ function ContextMenu(props: {
     window.addEventListener('pointerdown', away, true);
     return () => window.removeEventListener('pointerdown', away, true);
   }, [onClose]);
+  const byKey = props.byKey === true;
+  useEffect(() => {
+    const editor = ref.current?.closest<HTMLElement>('[data-sas-part="arranger"]');
+    if (!byKey) return undefined;
+    ref.current?.querySelector('button')?.focus();
+    // An item that opened a field gave the focus to that.
+    return () => void ((document.activeElement ?? document.body) === document.body && editor?.focus({ preventScroll: true }));
+  }, [byKey]);
+  const onKeyDown = (event: ReactKeyboardEvent): void => {
+    if (event.key === 'Escape') {
+      event.stopPropagation(); // the sections stay chosen
+      onClose();
+      return;
+    }
+    const list = (event.target as Element).closest('[role="menu"]');
+    const all = [...(list?.querySelectorAll<HTMLElement>('button') ?? [])].filter((x) => x.closest('[role="menu"]') === list);
+    const at = all.indexOf(event.target as HTMLElement);
+    const to = { ArrowDown: (at + 1) % all.length, ArrowUp: (at - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    all[to].focus();
+  };
   if (!items.some((item) => item !== 'separator')) return null;
   return (
     <div
       ref={ref}
+      onKeyDown={onKeyDown}
       className={props.className}
       data-sas-part={props.part}
       role="menu"

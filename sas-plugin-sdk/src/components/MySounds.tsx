@@ -9,6 +9,7 @@
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { isComposingKey } from '../panel-core/panel-helpers';
 import type { PluginHost, PluginPresetInfo, TrackSoundSnapshot } from '../types/plugin-sdk.types';
 
 /** The category of the presets that hold a track's sound; a panel may keep presets of its own beside them. */
@@ -151,8 +152,8 @@ function NameField({ initial, label, action, busy, testId, onDone, onCancel, onE
         }}
         onKeyDown={(e: React.KeyboardEvent) => {
           e.stopPropagation();
-          // Enter that ends an input method's word is not yet the end of the name.
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          if (isComposingKey(e)) return;
+          if (e.key === 'Enter') {
             e.preventDefault();
             done();
           } else if (e.key === 'Escape') {

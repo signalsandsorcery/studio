@@ -48,6 +48,7 @@ import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampMidiPitch, normalizeMidiVelocityUnit } from '../../shared/utils/midi-clamp';
 import { linearToDbFloored } from '../../shared/utils/db-linear';
 import { CoreBallistics, coefficients } from './browserCoreMeter';
+import { LoadWatch } from './browserLoadWatch';
 import { isTempoInRange } from '../../shared/constants/tempo-range';
 
 export interface BrowserMidiNoteInput {
@@ -307,6 +308,7 @@ export class BrowserAudioEngine {
       if (!created) return null;
       this.ctx = created;
       this.watchContextState(created);
+      void this.load.attach(created).catch((error: unknown) => console.warn('[load watch]', error));
       this.voiceBus = this.ctx.createGain();
       this.voiceBus.gain.value = 1;
       this.masterPan = typeof this.ctx.createStereoPanner === 'function' ? this.ctx.createStereoPanner() : null;
@@ -492,6 +494,8 @@ export class BrowserAudioEngine {
       positionBeats: shownBeat(this.position(), this.loopWindow),
     };
   }
+
+  private readonly load = new LoadWatch(() => this.playing || !!this.arranger?.plays());
 
   private voicesFailedListeners = new Set<(failed: readonly FailedVoice[]) => void>();
   private reportedFailures = '';

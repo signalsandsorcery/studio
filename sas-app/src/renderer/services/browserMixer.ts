@@ -11,6 +11,7 @@ import type { TrackTurns } from './browserAltRotor';
 import { BrowserFxInsert, type TrackSound } from './browserFxInsert';
 import { panelFxLatency, type PanelFx } from './browserPanelFx';
 import type { BusClock, BusShape } from './browserBusShape';
+import { BUS_SHAPE_WORKLET } from './browserWorklets';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus } from '../../shared/sasplay/panel-bus';
 
 export { BUS_MAX_DB, BUS_MIN_DB, NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus } from '../../shared/sasplay/panel-bus';
@@ -115,7 +116,7 @@ export class BrowserMixer {
   private loadShaper(ctx: BaseAudioContext): Promise<void> | null {
     if (!ctx.audioWorklet) return null;
     if (!this.shaping) {
-      const loading = ctx.audioWorklet.addModule('./bus-shape/worklet.js');
+      const loading = ctx.audioWorklet.addModule(BUS_SHAPE_WORKLET);
       this.shaping = loading;
       loading.catch(() => { if (this.shaping === loading) this.shaping = null; });
     }

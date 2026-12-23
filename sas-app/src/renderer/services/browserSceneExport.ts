@@ -23,6 +23,7 @@ import { toPanelFxChain } from './browserPanelFx';
 import type { BrowserPluginTrack } from './browserPluginState';
 import type { BrowserSceneRecord } from './browserProjectPersistence';
 import { sceneShapes } from './browserSceneMix';
+import { renderOffline } from './browserLoadWatch';
 
 const RATE = 48000;
 /** The Core measures its level over blocks of this many frames. */
@@ -129,7 +130,7 @@ export async function renderScene(scene: BrowserSceneRecord, tracks: readonly Br
     if (!(await mixer.shapesReady())) throw Error('The ducking and curves could not be loaded. Try again.');
     const late = Math.round(mixer.latency() * RATE);
     if (late > wait) throw Error('The effects hold the sound back too long.');
-    const made = await ctx.startRendering();
+    const made = await renderOffline(ctx);
     return [made.getChannelData(0).slice(late, late + frames), made.getChannelData(1).slice(late, late + frames)];
   } finally {
     mixer.dispose();

@@ -25,6 +25,7 @@ import { useArcaneBackgrounds } from '../hooks/useArcaneBackgrounds';
 import { useDocumentDirty } from '../hooks/useDocumentDirty';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
+import { isComposingKey } from '../services/edit-command-router';
 
 // Same platform derivation as useKeyboardShortcuts — Windows/Linux users get
 // Ctrl-based tooltip hints, not mac glyphs.
@@ -140,6 +141,7 @@ const WorkstationPage: React.FC = () => {
       setShowProjectSelector(false);
     };
     const handleEscapeKey = (event: KeyboardEvent): void => {
+      if (isComposingKey(event)) return;
       if (
         event.key === 'Escape' ||
         event.key === 'Esc' ||

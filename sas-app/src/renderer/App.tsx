@@ -17,6 +17,7 @@ import { DroppedFilesNotice } from './components/DroppedFilesNotice';
 import { CorePluginScanToastListener } from './components/CorePluginScanToastListener';
 import { BrowserToastHost } from './components/BrowserToastHost';
 import { OtherTabNotice, UnsavedRecordingNotice } from './components/OtherTabNotice';
+import { LoadNotice } from './components/LoadNotice';
 import { StorageRoomNotice } from './components/StorageRoomNotice';
 import { UnreadableProjectNotice } from './components/UnreadableProjectNotice';
 import { WebFxEditor } from './components/WebFxEditor';
@@ -248,7 +249,7 @@ function App() {
             <DroppedFilesNotice />
             <CorePluginScanToastListener />
             {(window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim && (
-              <><BrowserToastHost autoDismissMs={6000} /><UnreadableProjectNotice /><OtherTabNotice /><UnsavedRecordingNotice /><StorageRoomNotice /><WebFxEditor /></>
+              <><BrowserToastHost autoDismissMs={6000} /><UnreadableProjectNotice /><OtherTabNotice /><UnsavedRecordingNotice /><StorageRoomNotice /><LoadNotice /><WebFxEditor /></>
             )}
             </EngineProvider>
           </AudioRoutingProvider>
