@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
-  anchorMixApply,
   createSceneInBrowser,
   deleteScene,
   duplicateScene,
@@ -59,14 +58,13 @@ describe('browserProjectPersistence + Save As fixes', () => {
     store = new MemoryStorage();
   });
 
-  it('persists scene genre, contractPrompt, bars, timeSignature, freeze, anchorMix, duplicate, and delete', () => {
+  it('persists scene genre, contractPrompt, bars, timeSignature, freeze, duplicate, and delete', () => {
     seedScenes('p1', ['s1'], store);
     expect(saveSceneGenre('p1', 's1', 'ambient', store).success).toBe(true);
     expect(saveSceneContractPrompt('p1', 's1', 'warm analog pad', store).success).toBe(true);
     expect(setSceneBars('p1', 's1', 8, store).success).toBe(true);
     expect(setSceneTimeSignature('p1', 's1', '3/4', store).success).toBe(true);
     expect(freezeScene('p1', 's1', true, store).success).toBe(true);
-    expect(anchorMixApply('p1', 's1', { lufs: -14 }, store).success).toBe(true);
 
     const dup = duplicateScene('p1', 's1', 's2', store);
     expect(dup.success).toBe(true);
@@ -81,7 +79,6 @@ describe('browserProjectPersistence + Save As fixes', () => {
       bars: 8,
       timeSignature: '3/4',
       frozen: true,
-      anchorMix: { lufs: -14 },
     });
     expect(loaded.scenes.s2).toMatchObject({
       id: 's2',
@@ -338,7 +335,6 @@ describe('browserProjectPersistence + Save As fixes', () => {
       ['saveSceneChordProgression', id => saveSceneChordProgression('p-edit', id,
         { key: { tonic: 'A', mode: 'minor' }, chords: ['A:min'] }, store)],
       ['freezeScene', id => freezeScene('p-edit', id, true, store)],
-      ['anchorMixApply', id => anchorMixApply('p-edit', id, { lufs: -14 }, store)],
       ['setSceneBars', id => setSceneBars('p-edit', id, 8, store)],
       ['setSceneTimeSignature', id => setSceneTimeSignature('p-edit', id, '3/4', store)],
       ['saveSceneExtractionAudit', id => saveSceneExtractionAudit('p-edit', id, { tempo: 140 }, store)],

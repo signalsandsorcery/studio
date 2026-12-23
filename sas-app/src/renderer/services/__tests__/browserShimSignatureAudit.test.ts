@@ -108,7 +108,7 @@ describe('browserElectronApiShim canonical signature audit', () => {
 
     // anchorMixApply({ targetPeakDb, anchorTrackId })
     expect(await api.projectBinding.anchorMixApply({ targetPeakDb: -6, anchorTrackId: 'trk-kick' })).toMatchObject({
-      success: true,
+      success: false, error: 'This scene has no tracks to anchor',
     });
 
     // loopProject.* and scene.*
@@ -129,7 +129,6 @@ describe('browserElectronApiShim canonical signature audit', () => {
       genre: 'dubstep',
       contractPrompt: 'dark dubstep 140 bpm',
       extractionAudit: { tempo: 140 },
-      anchorMix: { targetPeakDb: -6, anchorTrackId: 'trk-kick' },
       bars: 8,
       timeSignature: '3/4',
     });

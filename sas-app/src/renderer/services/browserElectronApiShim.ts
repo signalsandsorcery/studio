@@ -35,7 +35,6 @@ import {
   subscribeBrowserSurgeStatus,
 } from './browserConnectionStatus';
 import {
-  anchorMixApply as persistAnchorMixApply,
   createSceneInBrowser as persistCreateScene,
   deleteProjectState as deleteBrowserProjectState,
   deleteScene as persistDeleteScene,
@@ -62,6 +61,8 @@ import { expandChordsToBeats } from '../../music-engine/services/contract-prompt
 import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
+import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
+import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze } from './browserFreeze';
@@ -993,6 +994,7 @@ function createBrowserElectronAPI() {
     | { before: UndoSnap; after: UndoSnap }
     | { removed: RemovedTrack }
     | { track: TrackStep }
+    | { tracks: TrackStep[] }
     | { alternatives: AltGroupStep }
     | { sound: SoundStep }
     | { projectData: ProjectDataStep }
@@ -1143,6 +1145,33 @@ function createBrowserElectronAPI() {
     if (before && after && sameTrackState(before, after)) return;
     pushUndo({ label, projectId: currentId(), track: { pluginId, sceneId, id, before, after } });
   };
+  /** Put several tracks back to one side of their steps: all of them, or none. */
+  const setTracks = (steps: readonly TrackStep[], side: 'before' | 'after'): boolean => {
+    const put = (step: TrackStep, to: 'before' | 'after'): boolean => plugins.setTrackState(step.pluginId, step.id, step.sceneId, step[to]);
+    const failed = steps.findIndex((step) => !put(step, side));
+    if (failed >= 0) for (const step of steps.slice(0, failed)) put(step, side === 'before' ? 'after' : 'before');
+    for (const pluginId of new Set(steps.map((step) => step.pluginId))) notifyTracks(pluginId, steps[0].sceneId);
+    audioEngine.syncTracks(plugins.listAllTracks());
+    return failed < 0;
+  };
+  const anchorMix = new BrowserAnchorMix({
+    project: () => loadBrowserProjectState(currentId()),
+    tracks: (sceneId) => plugins.listSceneTracks(sceneId),
+    busDb: (scene, pluginId) => toPanelBus(scene.panelBuses?.[pluginId]).volumeDb,
+    render: (track, scene) => renderTrackStem(track, scene, audioEngine.getState().bpm, 48000),
+    move: (sceneId, volumes) => edit('tracks', () => {
+      const steps: TrackStep[] = [];
+      for (const { id, pluginId } of plugins.listSceneTracks(sceneId)) {
+        const volume = volumes.get(id);
+        const before = volume === undefined ? null : plugins.captureTrack(pluginId, id, sceneId);
+        if (volume === undefined || !before) continue;
+        steps.push({ pluginId, sceneId, id, before, after: { ...before, track: { ...before.track, volume } } });
+      }
+      if (!setTracks(steps, 'after')) return { success: false, error: 'The project could not be saved, so no fader was moved' };
+      pushUndo({ label: 'Anchor mix', projectId: currentId(), tracks: steps });
+      return { success: true };
+    }),
+  });
   const trackSound = new BrowserTrackSound({
     store: plugins,
     write: apply => session.write(apply),
@@ -1195,6 +1224,10 @@ function createBrowserElectronAPI() {
         audioEngine.syncTracks(plugins.listAllTracks());
         // Notes changed under any frozen render: the same signal a note write sends.
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+      } else if ('tracks' in entry) {
+        if (!setTracks(entry.tracks, direction === 'undo' ? 'before' : 'after')) {
+          throw new Error('Could not ' + direction + ' ' + entry.label.toLowerCase());
+        }
       } else if ('alternatives' in entry) {
         const { pluginId, sceneId, before, after } = entry.alternatives;
         if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
@@ -1964,21 +1997,8 @@ function createBrowserElectronAPI() {
       beginFreezeOperation: async () => ({ success: true }),
       endFreezeOperation: async () => ({ success: true }),
       getSceneFreezeStates: (projectId?: string) => freeze.states(projectId),
-      anchorMixPlan: async () => ({ success: true, plan: null }),
-      anchorMixApply: async (
-        paramsOrProjectId: Record<string, unknown> | string,
-        sceneId?: string,
-        plan?: Record<string, unknown>,
-      ) => edit('tracks', () => {
-        // Canonical preload signature: anchorMixApply({ targetPeakDb, anchorTrackId? }).
-        if (typeof paramsOrProjectId === 'object' && paramsOrProjectId !== null) {
-          const pid = currentId();
-          const sid = loadBrowserProjectState(pid).activeSceneId || 'scene-1';
-          return persistAnchorMixApply(pid, sid, paramsOrProjectId);
-        }
-        const pid = paramsOrProjectId || currentId();
-        return persistAnchorMixApply(pid, sceneId || 'scene-1', plan ?? {});
-      }),
+      anchorMixPlan: (request: AnchorMixRequest) => anchorMix.plan(request),
+      anchorMixApply: (request: AnchorMixRequest) => anchorMix.apply(request),
       ...fallbacks.projectBindingExtensions,
       onFreezeTrackChanged: freeze.subscribe,
     },

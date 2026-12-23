@@ -427,14 +427,6 @@ export function freezeScene(
   return updateScene(projectId, sceneId, (s) => ({ ...s, frozen }), storage);
 }
 
-export function anchorMixApply(
-  projectId: string,
-  sceneId: string,
-  anchorMix: Record<string, unknown>,
-  storage?: StorageLike,
-): PersistResult {
-  return updateScene(projectId, sceneId, (s) => ({ ...s, anchorMix }), storage);
-}
 
 export function setSceneBars(
   projectId: string,

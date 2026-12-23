@@ -30,17 +30,6 @@
  *   Derived constants (LLM_PROMPT_ROLES, ARRANGEMENT_ROLES) pick it up automatically.
  */
 
-import { getModelsForProvider } from '../../config/llm-models';
-import type { LLMProvider } from '../../renderer/services/llm/types';
-
-/**
- * The app is single-provider (Gemini). OpenAI/GPT support was removed — Gemini
- * is the best fit for MIDI generation and we don't want two LLM providers.
- */
-async function getCurrentProvider(): Promise<LLMProvider> {
-  return 'gemini';
-}
-
 // Debug flag to control verbose logging
 const DEBUG_INSTRUMENT_CLASSIFICATION = false;
 
@@ -765,109 +754,6 @@ export function normalizePluginRole(raw: string | null | undefined): InstrumentT
   if (DRUM_FOLDER_TO_INSTRUMENT[hyphenated]) return DRUM_FOLDER_TO_INSTRUMENT[hyphenated];
   if (INSTRUMENT_CATEGORY_TO_INSTRUMENT[hyphenated]) return INSTRUMENT_CATEGORY_TO_INSTRUMENT[hyphenated];
   return getInstrumentTypeFromPresetCategory(lower);
-}
-
-// ============================================================================
-// LLM Classification
-// ============================================================================
-
-/**
- * Classify instrument type from a generation prompt using LLM via gateway proxy
- *
- * @param prompt - User's generation prompt (e.g., "funky bass line with slap")
- * @param presetCategory - Optional preset category hint from preset selection
- * @returns Classified instrument type
- * @throws Error if LLM classification fails
- */
-export async function classifyInstrumentFromPrompt(
-  prompt: string,
-  presetCategory?: string
-): Promise<InstrumentType> {
-  console.log('[InstrumentClassification] 🎯 classifyInstrumentFromPrompt CALLED', { prompt, presetCategory });
-
-  // If we have a preset category, use it as a strong hint
-  if (presetCategory && PRESET_CATEGORY_TO_INSTRUMENT[presetCategory]) {
-    console.log('[InstrumentClassification] Using preset category mapping:', presetCategory, '->', PRESET_CATEGORY_TO_INSTRUMENT[presetCategory]);
-    return PRESET_CATEGORY_TO_INSTRUMENT[presetCategory];
-  }
-
-  console.log('[InstrumentClassification] No preset category, using LLM classification');
-
-  // Use LLM via gateway proxy to classify the prompt
-  // This function is called from renderer process
-  if (typeof window === 'undefined' || !window.electronAPI) {
-    console.error('[InstrumentClassification] ERROR: Not in renderer context');
-    throw new Error('Cannot classify instrument: not in renderer context');
-  }
-
-  const instrumentTypes = Object.keys(INSTRUMENT_LABELS).filter(t => t !== 'unclassified');
-  const instrumentDescriptions = instrumentTypes.map(type =>
-    `- ${type}: ${getInstrumentDescription(type as InstrumentType)}`
-  ).join('\n');
-
-  // Imported dynamically because this file is also bundled into the main process
-  // (via src/main/services/bulk-add-service.ts → ARRANGEMENT_ROLES). gateway-client
-  // uses window.electronAPI and is renderer-only — a static import would pull
-  // renderer code into the main bundle and crash at module load. The runtime guard
-  // above (window/electronAPI check) ensures classifyInstrument() is only called
-  // from the renderer, where this dynamic resolve succeeds.
-  const gatewayClient = await import('../../renderer/services/api/gateway-client');
-
-  // Get current provider and model
-  const provider = await getCurrentProvider();
-  const models = getModelsForProvider(provider);
-  console.log(`[InstrumentClassification] Using provider: ${provider}, model: ${models.LIGHTWEIGHT}`);
-
-  // Start timing for LLM Call #2 (Classification)
-  const startTime = Date.now();
-
-  const request = {
-    model: models.LIGHTWEIGHT,  // Use lightweight model for simple classification
-    messages: [
-      {
-        role: 'system' as const,
-        content: `You are an expert music producer. Classify the instrument type from a music generation prompt.
-
-Available instrument types:
-${instrumentDescriptions}
-
-Respond with ONLY the instrument type name (e.g., "bass", "drums", "keys"). No explanation.`
-      },
-      {
-        role: 'user' as const,
-        content: `Classify this music prompt: "${prompt}"`
-      }
-    ],
-    temperature: 0.3,
-    max_tokens: 20,
-  };
-
-  // Single-provider: always Gemini.
-  const result = await gatewayClient.geminiChatCompletion(request);
-
-  const endTime = Date.now();
-  const duration = endTime - startTime;
-
-  console.log('[InstrumentClassification] LLM Call #2 (Classification) took:', duration + 'ms');
-  console.log('[InstrumentClassification] classification result:', { success: result.success, error: result.error });
-
-  if (!result.success || !result.data) {
-    console.error('[InstrumentClassification] ❌ Classification failed:', result.error);
-    throw new Error(`Instrument classification failed: ${result.error || 'Unknown error'}`);
-  }
-
-  const classification = result.data.choices[0]?.message?.content?.trim().toLowerCase();
-  console.log('[InstrumentClassification] LLM response:', classification);
-
-  // Validate that the classification is a valid instrument type
-  if (classification && instrumentTypes.includes(classification)) {
-    console.log('[InstrumentClassification] ✅ Valid classification:', classification);
-    return classification as InstrumentType;
-  }
-
-  // Invalid response from LLM
-  console.error('[InstrumentClassification] ❌ Invalid LLM response:', classification);
-  throw new Error(`Invalid LLM classification response: "${classification}"`);
 }
 
 /**

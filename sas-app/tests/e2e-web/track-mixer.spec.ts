@@ -4,6 +4,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { SLIDER_UNITY, sliderToDb } from '../../src/shared/utils/volume-conversion';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 import { mockGeminiContract, still } from './helpers/studio-harness';
 
@@ -103,13 +104,17 @@ test('mixer: a panel fader moved down 12 dB is 12 dB less sound, saved and undon
   expect(Math.abs(before - (await busPeak(page, SYNTH, sceneId)))).toBeLessThan(1.5);
 });
 
-test('mixer: a track fader moved down is less sound at once @web', async ({ page }) => {
+test('mixer: a track fader plays the level its label shows, up to +6 dB, and silence at the bottom @web', async ({ page }) => {
   const { sceneId, synth } = await twoPanels(page);
-  await call(page, SYNTH, 'setTrackVolume', synth, 0.8);
-  const loud = await busPeak(page, SYNTH, sceneId);
-  await call(page, SYNTH, 'setTrackVolume', synth, 0.2);
-  // 0.8 to 0.2 is a quarter of the amplitude: 12 dB.
-  expect(Math.abs(loud - (await busPeak(page, SYNTH, sceneId)) - 12)).toBeLessThan(1.5);
+  await call(page, SYNTH, 'setTrackVolume', synth, SLIDER_UNITY);
+  const unity = await busPeak(page, SYNTH, sceneId);
+  for (const slider of [1, 0.5, 0.2]) {
+    await call(page, SYNTH, 'setTrackVolume', synth, slider);
+    expect(Math.abs((await busPeak(page, SYNTH, sceneId)) - unity - sliderToDb(slider)), `the slider at ${slider}`).toBeLessThan(1.5);
+  }
+  await call(page, SYNTH, 'setTrackVolume', synth, 0);
+  // Silent but for the tail of a note that was already ringing in the development synth.
+  expect(await busPeak(page, SYNTH, sceneId)).toBeLessThan(-60);
 });
 
 test('mixer: muting a panel is silence, soloing one silences the other @web', async ({ page }) => {
@@ -216,4 +221,28 @@ test('mixer: the faders, buttons and meters on the page act on the sound @web', 
   await expect(value).not.toHaveText(moved);
   expect(Math.abs(open - (await masterPeak(page))), 'one Undo gives the scene level back').toBeLessThan(1.5);
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+});
+
+test('mixer: Anchor Mix moves every fader so that the anchor peaks at the target, as one Undo step @web', async ({ page }) => {
+  const { sceneId, synth, bass } = await twoPanels(page);
+  await call(page, BASS, 'setTrackVolume', bass, 0.5);
+  const before = { synth: await trackPeak(page, SYNTH, synth), bass: await trackPeak(page, BASS, bass) };
+  // Down a known distance, whatever this build's synth peaks at; the dialog goes no lower than -24.
+  const target = Math.max(-24, Math.round(before.synth - 9));
+  expect(before.synth - target, 'far enough to hear').toBeGreaterThan(3);
+  await page.getByTestId('anchor-mix-btn').click();
+  await page.getByTestId('anchor-mix-modal-anchor-select').selectOption(synth);
+  await page.getByTestId('anchor-mix-modal-target-custom').fill(String(target));
+  await page.getByTestId('anchor-mix-modal-target-custom').blur();
+  await expect(page.getByTestId('anchor-mix-modal-preview-row')).toHaveCount(2);
+  await page.getByTestId('anchor-mix-modal-apply-btn').click();
+  await expect(page.getByTestId('anchor-mix-modal')).toHaveCount(0);
+
+  const after = { synth: await trackPeak(page, SYNTH, synth), bass: await trackPeak(page, BASS, bass) };
+  expect(Math.abs(after.synth - target), 'the anchor peaks at the target').toBeLessThan(1.5);
+  expect(Math.abs((before.synth - after.synth) - (before.bass - after.bass)), 'the balance is kept').toBeLessThan(1.5);
+  expect(await page.evaluate(() => (window as unknown as Lab).electronAPI.undo.undo())).toMatchObject({ success: true, label: 'Anchor mix' });
+  expect(Math.abs((await trackPeak(page, SYNTH, synth)) - before.synth)).toBeLessThan(1.5);
+  expect(Math.abs((await trackPeak(page, BASS, bass)) - before.bass)).toBeLessThan(1.5);
+  expect(await busPeak(page, SYNTH, sceneId)).toBeGreaterThan(-50);
 });
