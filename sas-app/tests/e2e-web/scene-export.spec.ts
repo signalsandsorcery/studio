@@ -22,10 +22,10 @@ async function pressExport(page: Page, sceneId: string): Promise<void> {
   await page.getByTestId(`vertical-scene-nav-export-audio-btn-${sceneId}`).click();
 }
 
-async function exported(page: Page, sceneId: string) {
+/** The file that `make` gives, read back; by default the one of the Scenes list's button. */
+async function exported(page: Page, sceneId: string, make: () => Promise<unknown> = () => pressExport(page, sceneId)) {
   const saved = page.waitForEvent('download');
-  await pressExport(page, sceneId);
-  const download = await saved;
+  const [download] = await Promise.all([saved, make()]);
   const wav = new Uint8Array(await readFile(await download.path()));
   const fmt = parseWavHeader(wav);
   const samples = decodeSamples(wav.subarray(fmt.dataStart, fmt.dataStart + fmt.dataSize), fmt);
@@ -34,7 +34,7 @@ async function exported(page: Page, sceneId: string) {
     const part = samples.subarray(Math.round(from * RATE) * 2, Math.min(samples.length, Math.round(to * RATE) * 2));
     return 10 * Math.log10(part.reduce((sum, x) => sum + x * x, 0) / part.length);
   };
-  return { name: download.suggestedFilename(), fmt, frames: samples.length / 2, db, first: samples.findIndex((x) => Math.abs(x) > 0.02) / 2 };
+  return { name: download.suggestedFilename(), bytes: wav.byteLength, samples, fmt, frames: samples.length / 2, db, first: samples.findIndex((x) => Math.abs(x) > 0.02) / 2 };
 }
 
 test("scene-export: the Scenes list writes a WAV with the scene's bars, mix and level @web", async ({ page }) => {
@@ -78,4 +78,39 @@ test('scene-export: a scene without notes says so and gives no file @web', async
   const { sceneId } = (await call(page, 'createTrack', { name: 'Low' })) as { sceneId: string };
   await pressExport(page, sceneId);
   await expect(page.getByText('This scene has nothing to hear yet.')).toBeVisible();
+});
+
+test("scene-export: an agent's export_audio makes the button's file and answers with what is in it @web", async ({ page }) => {
+  await bootstrapWorkstation(page);
+  const { id, sceneId } = (await call(page, 'createTrack', { name: 'Low' })) as { id: string; sceneId: string };
+  await call(page, 'writeMidiClip', id, { notes: [{ pitch: 40, velocity: 110, startBeat: 0, durationBeats: 16 }] });
+  const second = (await call(page, 'createTrack', { name: 'High' })) as { id: string };
+  await call(page, 'writeMidiClip', second.id, { notes: [{ pitch: 52, velocity: 110, startBeat: 0, durationBeats: 1 }] });
+
+  type Answer = { success: boolean; error?: string; changes: Record<string, number | string> };
+  const tool = (params: Record<string, unknown>): Promise<Answer> => page.evaluate(([p]) => (window as unknown as Lab).electronAPI.pluginHost
+    .invoke('@signalsandsorcery/chat-plugin', 'executeAppTool', ['export_audio', p]) as Promise<never>, [params] as const);
+  const byAgent = async (params: Record<string, unknown>) => {
+    let answer: Answer | undefined;
+    const file = await exported(page, sceneId, async () => { answer = await tool(params); });
+    return { file, answer: answer! };
+  };
+  const { file, answer } = await byAgent({ output: '~/Desktop/my take.wav' });
+  expect(answer.success).toBe(true);
+  expect(file.name).toBe(answer.changes.outputPath);
+  expect(file.name).toMatch(/^my.take\.wav$/);
+  expect(answer.changes).toMatchObject({ fileSizeBytes: file.bytes, sampleRate: RATE, bitDepth: 24, durationSeconds: file.frames / RATE });
+  expect(Math.abs(Number(answer.changes.rmsDb) - file.db())).toBeLessThan(0.1);
+  const peak = file.samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+  expect(Math.abs(Number(answer.changes.peakDb) - 20 * Math.log10(peak))).toBeLessThan(0.1);
+
+  /** The loudest difference between two files. */
+  const apart = (a: ArrayLike<number>, b: ArrayLike<number>): number => Array.from(a).reduce((max, x, i) => Math.max(max, Math.abs(x - b[i])), 0);
+  const pressed = await exported(page, sceneId);
+  expect(pressed.samples.length).toBe(file.samples.length);
+  expect(apart(pressed.samples, file.samples), "the button's file").toBeLessThan(0.001);
+  const without = await byAgent({ output: 'low only', excludeTrackIds: [second.id] });
+  expect(without.answer.changes.excludedTrackIds).toBe(1);
+  expect(apart(without.file.samples, file.samples), 'the track left out').toBeGreaterThan(0.05);
+  expect(await tool({ output: 'x', excludeTrackIds: [id, second.id] })).toMatchObject({ success: false, error: 'export_failed' });
 });
