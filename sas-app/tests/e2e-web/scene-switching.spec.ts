@@ -26,15 +26,21 @@ test('scene switching keeps the selected scene and its synth audio isolated @web
       pluginHost: { invoke<T>(plugin: string, method: string, args: unknown[], scene: string): Promise<T> };
     };
     const taps = new Map<string, AnalyserNode>();
+    const feeds = new Map<string, AudioNode>();
     Object.assign(window, {
       sceneTaps: taps,
-      __SAS_TEST_TRACK_METER__(id: string, bus: GainNode) {
+      __SAS_TEST_TRACK_METER__(id: string, bus: AudioNode) {
         let tap = taps.get(id);
         if (!tap) {
           tap = bus.context.createAnalyser();
           tap.fftSize = 512;
-          tap.connect(bus);
           taps.set(id, tap);
+        }
+        // A scene that is opened again gets a new input in the mixer: the tap must feed that one.
+        if (feeds.get(id) !== bus) {
+          tap.disconnect();
+          tap.connect(bus);
+          feeds.set(id, bus);
         }
         return tap;
       },
@@ -90,13 +96,18 @@ test('scene switching keeps the selected scene and its synth audio isolated @web
       const { sceneTaps } = window as unknown as { sceneTaps: Map<string, AnalyserNode> };
       const buf = new Float32Array(512);
       const peaks = [0, 0];
+      const last = ['', ''];
       for (let sample = 0; sample < 24; sample++) {
         await new Promise(resolve => setTimeout(resolve, 20));
         for (const [i, id] of trackIds.entries()) {
           const tap = sceneTaps.get(id);
           if (!tap) continue;
           tap.getFloatTimeDomainData(buf);
-          for (const value of buf) peaks[i] = Math.max(peaks[i], Math.abs(value));
+          // A tap that nothing plays through any more keeps its last samples: only a signal that moves is a sound.
+          const now = buf.join();
+          const moved = last[i] !== '' && last[i] !== now;
+          last[i] = now;
+          if (moved) for (const value of buf) peaks[i] = Math.max(peaks[i], Math.abs(value));
         }
       }
       return peaks.map(peak => peak > 0.0001);
