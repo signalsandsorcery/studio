@@ -519,12 +519,6 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
   'analytics:wizard-step': { reason: 'analytics' },
   'analytics:signup-gate-shown': { reason: 'analytics' },
   'analytics:signup-browser-abandoned': { reason: 'analytics' },
-  'conversation-tracker:track': { reason: 'analytics' },
-  'conversation-tracker:track-loop-generation': { reason: 'analytics' },
-  'conversation-tracker:track-loop-step': { reason: 'analytics' },
-  'conversation-tracker:track-chord-change': { reason: 'analytics' },
-  'conversation-tracker:generate-report': { reason: 'analytics' },
-  'conversation-tracker:get-session-file': { reason: 'analytics' },
 
   // ── user approval only (S-037, D-025) ──────────────────────────────────
   // The duplicate-Sampler repair: Steve clicks Fix / Mark unfrozen per track.

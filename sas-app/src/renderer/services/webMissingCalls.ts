@@ -16,7 +16,6 @@ export const WEB_MISSING_CALLS: Readonly<Record<string, readonly string[]>> = {
   'The clip launcher': ['clipLauncher.isEnabled', 'clipLauncher.getQuantisation'],
   'Audio textures': ['audioTexture.generate'],
   'The chat panel': ['chatPlugin.sendMessage', 'chatPlugin.sendClarificationResponse', 'chatPlugin.stop', 'chatPlugin.getHistory'],
-  'Conversation reports': ['conversationTracker.track', 'conversationTracker.generateReport', 'conversationTracker.getSessionFile'],
   'Loading scenes onto a second deck': [
     'deckAssignment.getActive', 'deckAssignment.getAllActive', 'deckAssignment.markLoaded', 'deckAssignment.loadSceneToDeck',
   ],

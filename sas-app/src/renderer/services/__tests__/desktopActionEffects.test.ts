@@ -191,8 +191,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
   'a window, a page, a message or a log, and no test looks': [
     'analytics.signupBrowserAbandoned', 'analytics.signupGateShown', 'analytics.wizardCompleted',
-    'analytics.wizardStarted', 'analytics.wizardStep', 'connection.reconnect', 'conversationTracker.generateReport',
-    'conversationTracker.track', 'diagnostics.setMode', 'editMenu.native', 'engineState.refreshState',
+    'analytics.wizardStarted', 'analytics.wizardStep', 'connection.reconnect', 'diagnostics.setMode', 'editMenu.native', 'engineState.refreshState',
     'logging.clear', 'logging.disable', 'logging.enable', 'logging.openFolder', 'logging.tag', 'openLogFolder',
     'pluginHost:automateExternalApp', 'pluginHost:confirmAction', 'pluginHost:hideInstrumentEditor',
     'pluginHost:openExternalPath', 'pluginHost:reportProgress', 'pluginHost:setProgress',
@@ -203,7 +202,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 264;
+const UNSEEN_COUNT = 262;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

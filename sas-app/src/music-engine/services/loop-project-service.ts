@@ -136,7 +136,6 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
   private playingSceneId: string | null = null;
   protected autoSaveEnabled: boolean = true;
   protected autoSaveTimeout: NodeJS.Timeout | null = null;
-  protected trackerEnabled: boolean = false;
   protected hasInitialized: boolean = false;
   protected initializationAttempts: number = 0;
   protected maxInitializationAttempts: number = 20;
@@ -181,49 +180,6 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
     // Start transport state polling for playback progress
     this.startTransportPolling();
-  }
-
-  /**
-   * Initialize conversation tracker for debugging
-   */
-  private initializeTracker(): void {
-    try {
-      // Check if we have IPC available for tracking
-      if (typeof window !== 'undefined' && (window as any).electronAPI?.conversationTracker) {
-        this.trackerEnabled = true;
-        DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Tracker enabled via IPC');
-      } else {
-        DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Tracker not available - using console logging only');
-      }
-    } catch (error) {
-      console.warn('[LoopProjectService] Failed to initialize tracker:', error);
-    }
-  }
-
-  /**
-   * Send tracking data to main process
-   */
-  protected async trackToMain(type: string, data: any): Promise<void> {
-    if (this.trackerEnabled && (window as any).electronAPI?.conversationTracker) {
-      try {
-        const tracker = (window as any).electronAPI.conversationTracker;
-        switch(type) {
-          case 'track-loop-generation':
-            await tracker.trackLoopGeneration(data);
-            break;
-          case 'track-loop-step':
-            await tracker.trackLoopStep(data);
-            break;
-          case 'track-chord-change':
-            await tracker.trackChordChange(data);
-            break;
-          default:
-            console.warn(`[LoopProjectService] Unknown tracking type: ${type}`);
-        }
-      } catch (error) {
-        console.warn(`[LoopProjectService] Failed to track ${type}:`, error);
-      }
-    }
   }
 
   /**
@@ -799,7 +755,6 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
     // Initialize other services
     await this.initializeMCP();
-    this.initializeTracker();
   }
 
   /**
@@ -1505,10 +1460,6 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         .catch((err: Error) => console.warn('[LoopProjectService] Failed to set scene generation in_progress:', err));
     }
 
-    // Initialize tracking data
-    const generationStartTime = Date.now();
-    const trackingSteps: any[] = [];
-
     try {
       // Use dsl_generate_midi to generate MIDI with LLM
       const startTime = Date.now();
@@ -1587,20 +1538,8 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         const parallelStart = Date.now();
 
       // First, clear any existing MIDI items on the track
-        const clearStepStart = Date.now();
         try {
           console.log(`[LoopProjectService] Clearing existing items on track ${track.index}`);
-
-          // Track and log the clear step
-          const clearStepData = {
-            stepName: 'Clear Track Items',
-            trackId,
-            method: 'dsl_delete_item',
-            params: { track: track.index, all: true },
-            result: null
-          };
-          console.log('[LOOP-TRACK-STEP] Clear Track Items:', clearStepData);
-          await this.trackToMain('track-loop-step', clearStepData);
 
           // Use DSL tool to delete all items on this track
           const clearResult = await this.mcpClient!.callTool('dsl_delete_item', {
@@ -1610,21 +1549,11 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
           if (clearResult?.success) {
             console.log(`[LoopProjectService] Cleared items from track ${track.index}`);
-            trackingSteps.push({
-              step: 'clear_track',
-              duration: Date.now() - clearStepStart,
-              itemsCleared: clearResult.itemsDeleted || 0
-            });
           } else {
             console.warn('[LoopProjectService] Failed to clear track items:', clearResult?.error);
           }
         } catch (clearError) {
           console.warn(`[LoopProjectService] Failed to clear track items:`, clearError);
-          trackingSteps.push({
-            step: 'clear_track',
-            duration: Date.now() - clearStepStart,
-            error: clearError
-          });
           // Continue with generation even if clear fails
         }
 
@@ -1657,22 +1586,6 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         console.log(`[LoopProjectService]   Context: ${musicalContext}`);
         console.log(`[LoopProjectService]   Key: ${chordProgression.key.tonic} ${chordProgression.key.mode}`);
 
-        // Track and log LLM prompt step
-        const promptStepData = {
-          stepName: 'Prepare LLM Prompt',
-          trackId,
-          method: 'buildPrompt',
-          params: {
-            userPrompt: promptSnapshot,
-            key: `${chordProgression.key.tonic} ${chordProgression.key.mode}`,
-            chords: chordProgressionStr,
-            bars: 4
-          },
-          result: { promptLength: promptSnapshot.length + musicalContext.length }
-        };
-        console.log('[LOOP-TRACK-STEP] Prepare LLM Prompt:', promptStepData);
-        await this.trackToMain('track-loop-step', promptStepData);
-
         // IMPORTANT: Set a flag to prevent duplicate generation on timeout
         // Even if we timeout, the MCP server might still complete the operation
         const generationId = `${trackId}-${Date.now()}`;
@@ -1694,18 +1607,8 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
           console.log(`[LoopProjectService] Built generation context with ${generationContext.concurrentTracks.length} concurrent tracks in ${Date.now() - contextBuildStart}ms`);
 
-          trackingSteps.push({
-            step: 'build_context',
-            duration: Date.now() - contextBuildStart,
-            concurrentTrackCount: generationContext.concurrentTracks.length
-          });
         } catch (contextError) {
           console.error(`[LoopProjectService] Failed to build generation context:`, contextError);
-          trackingSteps.push({
-            step: 'build_context',
-            duration: Date.now() - contextBuildStart,
-            error: contextError
-          });
           // Continue with undefined context - generation will still work
         }
 
@@ -1756,12 +1659,6 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         console.log(`[LoopProjectService] Total time: ${generationDuration}ms`);
         console.log(`[LoopProjectService] MIDI result: ${midiResult.success ? 'SUCCESS' : 'FAILED'}`);
         console.log(`[LoopProjectService] ═══════════════════════════════════════════════════`);
-
-        trackingSteps.push({
-          step: 'midi_generation',
-          duration: midiResult.duration,
-          success: midiResult.success
-        });
 
         // Handle MIDI generation result
         if (!midiResult.success) {
@@ -1832,42 +1729,6 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         // Emit IMMEDIATELY so React clears the spinner before persistence work
         this.emit('track-updated', currentTrack || track);
         this.emit('project-updated', this.currentProject);
-
-        const llmDuration = midiResult.duration;
-
-        // Fire-and-forget: tracking log to main process
-        this.trackToMain('track-loop-step', {
-          stepName: 'MIDI Generation',
-          trackId,
-          method: 'dsl_generate_midi',
-          params: { track: track.engineTrack!.trackName, bars: 4, key: this.currentProject!.currentLoop.chordProgression.key.tonic },
-          result: { midi: { success: midiResult.success, error: midiResult.error } },
-          duration: generationDuration
-        }).catch((err: Error) => console.warn('[LoopProjectService] Failed to track step:', err));
-
-        this.trackToMain('track-loop-generation', {
-          trackId,
-          trackIndex: track.index,
-          trackName: track.engineTrack?.trackName || `Track ${track.index}`,
-          prompt: track.prompt,
-          role: track.role,
-          key: this.currentProject!.currentLoop.chordProgression.key,
-          chordProgression: this.currentProject!.currentLoop.chordProgression.chords
-            .filter((c: string, i: number, arr: string[]) => i === 0 || c !== arr[i - 1]),
-          tempo: this.currentProject!.tempo,
-          bars: 4,
-          timeSignature: this.currentProject!.timeSignature,
-          steps: trackingSteps,
-          llmPrompt: `${track.prompt} (Context: ${musicalContext})`,
-          llmResponse: result,
-          midiGenerated: true,
-          engineUpdated: true,
-          startTime: generationStartTime,
-          endTime: Date.now(),
-          llmDuration,
-          success: true,
-          midiTracking: result.tracking
-        }).catch((err: Error) => console.warn('[LoopProjectService] Failed to track generation:', err));
 
       // Extract generated MIDI notes from the response and save to database
       console.log(`[LoopProjectService] Generation result structure:`, JSON.stringify(result, null, 2));
@@ -1998,27 +1859,6 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
             .catch((err: Error) => console.warn('[LoopProjectService] Failed to set scene generation failed:', err));
         }
 
-        // Track and log the error
-        const errorData = {
-          trackId,
-          trackIndex: track.index,
-          trackName: track.engineTrack?.trackName || `Track ${track.index}`,
-          prompt: track.prompt,
-          role: track.role,
-          key: this.currentProject.currentLoop.chordProgression.key,
-          chordProgression: this.currentProject.currentLoop.chordProgression.chords
-            .filter((c: string, i: number, arr: string[]) => i === 0 || c !== arr[i - 1]),
-          tempo: this.currentProject.tempo,
-          bars: 4,
-          timeSignature: this.currentProject.timeSignature,
-          steps: trackingSteps,
-          startTime: generationStartTime,
-          endTime: Date.now(),
-          error: (error as any).message || error,
-          success: false
-        };
-        console.log('[LOOP-TRACK] Generation FAILED:', errorData);
-        await this.trackToMain('track-loop-generation', errorData);
       }
     } finally {
       console.log(`[LoopProjectService] Removing ${trackId} from generation queue`);
