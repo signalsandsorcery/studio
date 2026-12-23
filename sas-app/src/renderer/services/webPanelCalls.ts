@@ -75,10 +75,8 @@ export const WEB_REFUSED_CALLS: readonly string[] = [...FEATURE_OF.keys()].sort(
 export const WEB_CALLS_REFUSED_BY_THEIR_FAMILY: readonly string[] = [
   'composeScene',
   'deletePluginPreset',
-  'removeAnimation',
   'removePlugin',
   'savePluginPreset',
-  'setAnimation',
 ];
 
 /** The host's list of what it does not support: all of these, less the one that works for every drum sound the page has. */

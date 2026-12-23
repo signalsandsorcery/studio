@@ -11,7 +11,7 @@ import { summarizeArrangement } from '../../main/services/arranger/arrangement-e
 import { outlineFromSummary } from '../../main/services/arranger/outline-from-summary';
 import { undoClassForPanelKey } from '../../main/services/core-data-undo-ledger';
 import {
-  PluginError, type AnimateState, type ArrangementOutline, type ComposeSceneResult, type PluginAppToolResult,
+  PluginError, type ArrangementOutline, type ComposeSceneResult, type PluginAppToolResult,
   type PluginSceneInfo, type PluginTransportState,
 } from '../../shared/types/plugin-sdk.types';
 import { DEFAULT_TIME_SIGNATURE, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -20,7 +20,7 @@ import { catalogOf } from './browserArrangement';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
 import type { BrowserSongLyrics } from './browserSongLyrics';
-import { UNSUPPORTED_ON_WEB, unsupportedOnWebMessage } from './unsupportedOnWeb';
+import { unsupportedOnWebMessage } from './unsupportedOnWeb';
 
 /** One saved value of a panel's project-wide data. `undefined`: nothing was stored. */
 export interface ProjectDataStep { pluginId: string; key: string; before: unknown; after: unknown }
@@ -38,13 +38,9 @@ export interface SongCallsHost {
 const METHODS = new Set([
   'getSceneList', 'getSceneName', 'getSceneKey', 'getTransportState', 'getArrangementOutline',
   'getProjectData', 'setProjectData', 'getSongLyrics', 'setSectionLyrics', 'setSongDescription',
-  'composeScene', 'getAnimateState', 'setAnimation', 'removeAnimation', 'refreshAnimations',
+  'composeScene',
   'listAppTools', 'executeAppTool',
 ]);
-
-function unavailable(feature: string): never {
-  throw new PluginError('NOT_IMPLEMENTED', unsupportedOnWebMessage(feature), { reason: UNSUPPORTED_ON_WEB, retryable: false });
-}
 
 function keyArg(method: string, key: unknown): string {
   if (typeof key !== 'string' || key.length === 0) {
@@ -71,11 +67,6 @@ export class BrowserSongCalls {
       case 'setSectionLyrics': return this.host.lyrics.setSection(pluginId, args[0], args[1]);
       case 'setSongDescription': return this.host.lyrics.setDescription(pluginId, args[0]);
       case 'composeScene': return this.composeScene(args[0]);
-      case 'getAnimateState': return { animations: [] } satisfies AnimateState;
-      case 'setAnimation':
-      case 'removeAnimation': return unavailable('Animations');
-      // Nothing is animated, so there is nothing to push again.
-      case 'refreshAnimations': return undefined;
       case 'listAppTools': return this.host.tools.list(args[0] as { scope?: string } | undefined);
       default: return this.executeAppTool(args[0], args[1]);
     }

@@ -210,6 +210,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
     'auth.clerkLogin',
   ]],
   ['loop-effects', 'loop effects: a filtered copy of a loop fades out of the lows, is undone, and plays again after a reload @web', ['pluginHost:renderSampleEffect']],
+  ['animate-panel', 'animate panel: turned on in Settings, a duck and a fade made by hand are heard, copied, undone and kept @web', [
+    'pluginHost:setAnimation', 'pluginHost:removeAnimation',
+  ]],
   ['song-lyrics', 'song lyrics: words typed for a section are kept, repeat with their role, and come back with a deleted section @web', [
     'pluginHost:setSectionLyrics', 'pluginHost:setSongDescription',
   ]],
