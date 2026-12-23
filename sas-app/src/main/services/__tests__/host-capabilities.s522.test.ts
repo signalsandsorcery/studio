@@ -64,12 +64,10 @@ afterEach(() => {
 describe('the snapshot', () => {
   it('none → legacy → core (with every unsupported method and its reason) → none', () => {
     // S-903 (LOW-2): the preview's recording methods are refused in every state, so listed in every kind
-    // S-903 AMEND 2: so are the two sample-library writers (their legacy bodies would write the v1 library)
     const recording = previewRefusedHostMethods();
-    // #608: the stock folder packs' install (startSamplePackDownload) runs in every state; the import wizard stays held
-    expect(recording).toEqual(['getRecordingInputLevel', 'markRecordingChunkBoundary', 'openSampleImportWizard', 'startTrackRecording', 'stopTrackRecording']);
-    const library = new Set(['openSampleImportWizard']);
-    const reasons = Object.fromEntries(recording.map((m) => [m, library.has(m) ? coreHostUnavailableReason(m) : RECORDING_PREVIEW_MESSAGE]));
+    // The stock folder packs' install and the import wizard for the user's own packs run in every state: files only
+    expect(recording).toEqual(['getRecordingInputLevel', 'markRecordingChunkBoundary', 'startTrackRecording', 'stopTrackRecording']);
+    const reasons = Object.fromEntries(recording.map((m) => [m, RECORDING_PREVIEW_MESSAGE]));
     expect(currentHostCapabilities()).toEqual({ projectKind: 'none', unsupported: recording, reasons, revision: 1 });
     bound = true;
     expect(currentHostCapabilities()).toEqual({ projectKind: 'legacy', unsupported: recording, reasons, revision: 2 });

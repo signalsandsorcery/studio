@@ -209,7 +209,7 @@ export const SampleLibrarySection: React.FC = () => {
                             : ' (in undo history only).'}
                         </>
                       ) : (
-                        'No tracks currently use this pack.'
+                        'Your songs keep their own copies of its sounds. You can no longer pick them for a track.'
                       )}
                     </p>
                     <div className="flex gap-2 mt-2">

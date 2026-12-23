@@ -614,15 +614,11 @@ const removeProjectSample: Handler = async (params) => {
 };
 
 /**
- * Every sample-LIBRARY writer on core (the user packs, the library import/sync, the pack download): routed tools whose
+ * Every sample-LIBRARY writer on core (the library import and sync, which write the music database): routed tools whose
  * core body refuses in words. S-903 (review HIGH-2): the preview list's `sample-library` item names exactly these
  * (guard: preview-limitations.s871.test.ts), and the answer names that item (`changes.previewLimitation`).
  */
 export const CORE_LIBRARY_WRITE_REFUSED_TOOLS = [
-  'user_sample_import',
-  'user_sample_remove',
-  'user_sample_restore',
-  'user_sample_disable_factory',
   'library_import_directory',
   'library_sync',
 ] as const;

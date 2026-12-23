@@ -193,7 +193,7 @@ describe('the ledger', () => {
       expect([m, classifyHostMethodForCore(m)]).toEqual([m, { core: 'route' }]);
       expect(CORE_HOST_HANDLERS[m]).toBe(CORE_SAMPLE_HANDLERS[m]);
     }
-    expect(classifyHostMethodForCore('openSampleImportWizard')).toEqual(expect.objectContaining({ core: 'unsupported', family: 'samples' }));
+    expect(classifyHostMethodForCore('openSampleImportWizard')).toEqual({ core: 'as-is', why: 'ui' });
     // #608: a stock folder pack's install (files only) runs on core
     expect(classifyHostMethodForCore('startSamplePackDownload')).toEqual({ core: 'as-is', why: 'machine' });
     // the index is bookkeeping: an undo never drops an import (the blobs it keeps)
@@ -511,7 +511,7 @@ describe('the tools (D-499: the same path headless)', () => {
   });
 
   it('the library writers stay refused in words, pointing at import_samples', async () => {
-    for (const name of ['user_sample_import', 'library_import_directory', 'library_sync']) {
+    for (const name of ['library_import_directory', 'library_sync']) {
       const r = await tool(name, { path: dir, paths: [dir], packId: 'x' });
       expect([name, r.success, r.error]).toEqual([name, false, 'library_import_not_on_new_engine']);
       expect(JSON.stringify(r.remediation)).toMatch(/import_samples/);

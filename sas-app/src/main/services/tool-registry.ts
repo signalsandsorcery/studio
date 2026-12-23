@@ -331,7 +331,7 @@ export class ToolRegistry {
       return refused;
     }
     // S-903 AMEND 2: the sample-library writers refuse with no project open too (the welcome screen), with the same
-    // answer as on a core project; their legacy bodies would write the v1 user-samples library.
+    // answer as on a core project; their legacy bodies would write the retired database.
     if (!coreOpen && PREVIEW_SAMPLE_LIBRARY_TOOLS.has(name)) {
       const { CORE_SAMPLE_TOOL_HANDLERS } = await import('../tools/core/core-sample-handlers');
       const refused = await CORE_SAMPLE_TOOL_HANDLERS[name]({});

@@ -179,20 +179,15 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     kind: 'not-yet',
     title: 'Sample library',
     text:
-      'Importing your own sample packs into the library is not available yet (the Drum, Instrument and Loop & Sample ' +
-      'libraries install as usual). Add a sample file straight onto a track instead.',
+      'Importing a folder of loops into the Loop & Sample library is not available yet. Your own drum and instrument ' +
+      'folders can be imported; add a loop straight onto a track instead.',
     decision: 'D-488',
     inApp: true,
     tools: [],
     routedRefusals: [
-      'user_sample_import',
-      'user_sample_remove',
-      'user_sample_restore',
-      'user_sample_disable_factory',
       'library_import_directory',
       'library_sync',
     ],
-    hostMethods: ['openSampleImportWizard'],
   },
   {
     id: 'arranger-cloud',
@@ -348,9 +343,9 @@ export const PREVIEW_ROUTED_REFUSALS: readonly string[] = PREVIEW_LIMITATIONS.fl
 
 /**
  * S-903 AMEND 2 (the welcome-screen question): the sample-library writers refuse in EVERY state, a project open or
- * not, as recording does. With no project open their legacy bodies would still write the v1 user-samples library
- * (UserSampleImportService copies files into <userData>/user-samples and indexes them; the pack download installs a
- * pack). The tools are the item's routed refusals; the host methods its `hostMethods`.
+ * not, as recording does: their legacy bodies write the retired music database. A user's own drum and instrument packs
+ * do not: they are files under <userData>/user-samples, so their import, restore and removal run. The tools are the
+ * item's routed refusals; the host methods its `hostMethods`.
  */
 const SAMPLE_LIBRARY_ITEM = PREVIEW_LIMITATIONS.find((item: PreviewLimitation): boolean => item.id === 'sample-library');
 export const PREVIEW_SAMPLE_LIBRARY_TOOLS: ReadonlySet<string> = new Set(SAMPLE_LIBRARY_ITEM?.routedRefusals ?? []);

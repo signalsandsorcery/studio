@@ -319,8 +319,8 @@ describe('user_sample_remove', () => {
     expect(result.remediation?.mcp?.tool).toBe('user_sample_list');
   });
 
-  it('tells the agent to check usage first in its description', () => {
-    expect(user_sample_remove.description).toMatch(/user_sample_usage FIRST/);
+  it('tells the agent that a removal is final and that no project loses a sound by it', () => {
+    expect(user_sample_remove.description).toMatch(/IRREVERSIBLE.*Projects keep their own copy/);
   });
 });
 

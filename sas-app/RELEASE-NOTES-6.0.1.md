@@ -19,7 +19,7 @@ Some built-in audio processing (mixer levels, fades, the sampler, the compressor
 ## Not in this preview yet
 
 - **Recording.** Recording is coming in the next update. This preview cannot record audio or use the microphone: the Recorder panel, auto-set input gain, latency calibration, choosing an input device, input gain, input monitoring and the input level meter are off.
-- **Sample library.** Importing your own sample packs into the library is not available yet (the Drum, Instrument and Loop & Sample libraries install as usual). Add a sample file straight onto a track instead.
+- **Sample library.** Importing a folder of loops into the Loop & Sample library is not available yet. Your own drum and instrument folders can be imported; add a loop straight onto a track instead.
 - **Arranger cloud.** Syncing, sharing and pushing the arrangement to the cloud (and cloud drafts and proposals) are not available yet. Play, edit and export the arrangement on this Mac instead.
 - **Arrangement treatments, takes and Match.** Placing treatments, choosing takes and Match scene levels in the arrangement are not available yet.
 - **Ableton Live hand-off.** Sending scenes or the arrangement to Ableton Live is not available yet. Export audio instead.
