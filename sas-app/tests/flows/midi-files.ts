@@ -17,11 +17,12 @@ export function unzip(zip: Buffer): Map<string, Buffer> {
   return files;
 }
 
-/** The notes that start in a MIDI file, in quarter notes from its start, and its tempo. */
-export function readMidiFile(file: Buffer): { bpm: number | null; notes: { pitch: number; beat: number }[] } {
+/** The notes that start in a MIDI file, in quarter notes from its start, its tempo, and the end marks of each of its tracks. */
+export function readMidiFile(file: Buffer): { bpm: number | null; notes: { pitch: number; beat: number }[]; ends: number[] } {
   if (file.toString('latin1', 0, 4) !== 'MThd') throw Error('not a MIDI file');
   const ticks = file.readUInt16BE(12);
   const notes: { pitch: number; beat: number }[] = [];
+  const ends: number[] = [];
   let bpm: number | null = null;
   let at = 14;
   const number = (): number => {
@@ -37,12 +38,14 @@ export function readMidiFile(file: Buffer): { bpm: number | null; notes: { pitch
     at += 8;
     let now = 0;
     let status = 0;
+    let marks = 0;
     while (at < end) {
       now += number();
       if (file[at] >= 0x80) status = file[at++];
       if (status === 0xff) {
         const type = file[at++];
         const length = number();
+        if (type === 0x2f) marks++;
         if (type === 0x51) bpm = 60_000_000 / file.readUIntBE(at, 3);
         at += length;
       } else if (status >= 0xf0) {
@@ -52,7 +55,8 @@ export function readMidiFile(file: Buffer): { bpm: number | null; notes: { pitch
         at += status >> 4 === 0xc || status >> 4 === 0xd ? 1 : 2;
       }
     }
+    ends.push(marks);
     at = end;
   }
-  return { bpm, notes };
+  return { bpm, notes, ends };
 }
