@@ -236,7 +236,7 @@ export async function generateContractPromptViaGateway(
     if (res.errorCategory === 'no_token' && params.allowOfflineFallback === true) {
       return parseContractPromptOffline(prompt, params);
     }
-    return { success: false, error: res.error ?? 'Gateway request failed' };
+    return { success: false, error: res.error ?? 'The AI service had a problem, so nothing was made. Wait a moment, then try again.' };
   }
 
   const rawData = res.data as {

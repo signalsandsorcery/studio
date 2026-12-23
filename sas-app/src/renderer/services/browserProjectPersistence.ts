@@ -39,7 +39,7 @@ import { expandChordsToBeats } from '../../music-engine/services/contract-prompt
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { sanitizeDisplayName } from '../../shared/utils/sanitize-text';
 import { newBrowserEntityId } from './browserIds';
-import { isPlainObject, PROJECT_UNREADABLE, storageErrorWords } from './browserStoredRecords';
+import { isPlainObject, PROJECT_UNREADABLE, STORAGE_BLOCKED, storageErrorWords } from './browserStoredRecords';
 
 const STATE_PREFIX = browserStorageKey('sas_browser_project_state::');
 export const projectStateKey = (id: string): string => STATE_PREFIX + id;
@@ -196,7 +196,7 @@ export function saveProjectState(
   }
   const store = resolveStorage(storage);
   if (!store) {
-    return { success: false, error: 'localStorage unavailable' };
+    return { success: false, error: STORAGE_BLOCKED };
   }
   if (isUnreadable(state.projectId, store)) return { success: false, error: PROJECT_UNREADABLE };
   const next: BrowserProjectState = {
@@ -235,7 +235,7 @@ function updateScene(
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
-  if (!resolveStorage(storage)) return { success: false, error: 'localStorage unavailable' };
+  if (!resolveStorage(storage)) return { success: false, error: STORAGE_BLOCKED };
   const state = loadProjectState(projectId, storage);
   if (!Object.hasOwn(state.scenes, sceneId)) {
     return sceneMissing(projectId, storage);
@@ -358,7 +358,7 @@ export function deleteScene(
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
-  if (!resolveStorage(storage)) return { success: false, error: 'localStorage unavailable' };
+  if (!resolveStorage(storage)) return { success: false, error: STORAGE_BLOCKED };
   const state = loadProjectState(projectId, storage);
   if (!Object.hasOwn(state.scenes, sceneId)) {
     return sceneMissing(projectId, storage);

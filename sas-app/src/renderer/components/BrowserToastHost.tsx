@@ -4,6 +4,7 @@
  * (bottom offset above the transport bar, clamped to viewport width on 360px).
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { plainError } from '../../shared/plain-error';
 import { installBrowserToastBridge, type BrowserToastPayload } from '../services/browserToastBridge';
 
 export interface BrowserToastHostProps {
@@ -21,6 +22,17 @@ const TYPE_STYLES: Record<BrowserToastPayload['type'], string> = {
   error: 'border-red-500/70 bg-sas-panel text-red-200',
 };
 
+/** A failure takes longer to read than "Saved". */
+const FAILURE_STAYS = 2;
+
+/** Whatever failed says it in a musician's words, as on Desktop; the log keeps the original. */
+function inWords(payload: BrowserToastPayload): BrowserToastPayload {
+  if ((payload.type !== 'error' && payload.type !== 'warning') || !payload.message) return payload;
+  const message = plainError(payload.message);
+  if (message !== payload.message) console.warn(`[Toast] ${payload.title}: ${payload.message}`);
+  return { ...payload, message };
+}
+
 export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissMs = 4000 }) => {
   const [toasts, setToasts] = useState<ActiveToast[]>([]);
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -37,7 +49,8 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
 
   useEffect(() => {
     const timers = timersRef.current;
-    const uninstall = installBrowserToastBridge((payload) => {
+    const uninstall = installBrowserToastBridge((sent) => {
+      const payload = inWords(sent);
       if (!payload.title && !payload.message) return;
       const id = `browser-toast-${seqRef.current++}`;
       setToasts((prev) => {
@@ -69,7 +82,7 @@ export const BrowserToastHost: React.FC<BrowserToastHostProps> = ({ autoDismissM
       const timer = setTimeout(() => {
         timers.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, autoDismissMs);
+      }, payload.type === 'error' || payload.type === 'warning' ? autoDismissMs * FAILURE_STAYS : autoDismissMs);
       timers.set(id, timer);
     });
 

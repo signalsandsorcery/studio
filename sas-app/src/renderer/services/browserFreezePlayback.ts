@@ -140,7 +140,7 @@ export class BrowserFreezePlayback {
       source.buffer = buffer;
       source.loop = true;
       const bus = output(id);
-      if (!bus) throw Error('Missing frozen track output');
+      if (!bus) throw Error('The track could not be frozen. Try again.');
       // A stem is the instrument alone, so a frozen track's effects still play and can still be changed.
       const insert = this.insertOf(id, 'frozen');
       source.connect(insert?.input ?? fader.input);

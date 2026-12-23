@@ -29,7 +29,7 @@ export function exportSasplayTrack(
   const written = { ...track, ...rowFieldsOf(track, store) };
   if (saved == null) return written;
   const midiClip = readSasplayMidi(saved);
-  if (!midiClip) throw new Error(`Invalid MIDI in track ${track.name}`);
+  if (!midiClip) throw new Error(`The notes of the track "${track.name}" cannot be read, so the file was not made.`);
   return { ...written, midiClip };
 }
 

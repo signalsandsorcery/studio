@@ -22,6 +22,12 @@ let lastLoadError: string | undefined;
 /** Why the last engine load failed, or undefined when it loaded (or has not been tried). */
 export function grimoireLoadError() { return lastLoadError; }
 
+/** The page says what happened; the log keeps why. */
+function notDownloaded(why: string): Error {
+  console.warn('Grimoire WASM was not downloaded:', why);
+  return Error('the audio engine could not be downloaded');
+}
+
 export function grimoireModule() {
   if (modulePromise) return modulePromise;
   // A response that hangs must fail like one that errors: abort it and say so, never wait forever.
@@ -34,18 +40,26 @@ export function grimoireModule() {
     }, GRIMOIRE_LOAD_TIMEOUT_MS);
   });
   const response = fetch('/studio/sampler/grimoire_web_sampler.wasm?v=5', { signal: abort.signal }).then(reply => {
-    if (!reply.ok) throw Error(`the audio engine could not be downloaded (HTTP ${reply.status})`);
+    if (!reply.ok) throw notDownloaded(`HTTP ${reply.status}`);
     // The gateway answers a missing file under /studio/ with the app's page and status 200, never 404. Say that in
     // the same words, before the compiler refuses the page for its type.
     const type = reply.headers?.get?.('content-type');
     if (type && !type.toLowerCase().startsWith('application/wasm')) {
-      throw Error(`the audio engine could not be downloaded (the server sent ${type.split(';')[0].trim()}, not the engine)`);
+      throw notDownloaded(`the server sent ${type.split(';')[0].trim()}`);
     }
     return reply;
   });
   return modulePromise = Promise.race([WebAssembly.compileStreaming(response), timedOut])
     .finally(() => clearTimeout(timer))
-    .catch(error => { modulePromise = undefined; throw error; });
+    .catch(error => {
+      modulePromise = undefined;
+      const ours = error instanceof Error && error.message.startsWith('the audio engine ');
+      if (ours) throw error;
+      // A fetch that finds no server is a TypeError; anything else came from the compiler.
+      if (error instanceof TypeError) throw notDownloaded(String(error));
+      console.warn('Grimoire WASM did not compile:', error);
+      throw Error('the audio engine could not be started in this browser');
+    });
 }
 
 export function usesGrimoire() { return enabled; }
@@ -72,7 +86,7 @@ export async function initGrimoire() {
   try {
     const module = await grimoireModule();
     const api = new WebAssembly.Instance(module).exports as unknown as Control;
-    if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length || !api.transport_position) throw Error('Incompatible Grimoire module');
+    if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length || !api.transport_position) throw Error('the audio engine that was downloaded does not fit this page');
     control = api;
     lastLoadError = undefined;
   } catch (error) {
@@ -88,7 +102,7 @@ export interface RenderAnchor {
 }
 
 export function beatAt(anchor: RenderAnchor, rate: number, frame: number) {
-  if (!control) throw Error('Transport unavailable');
+  if (!control) throw Error('Playback is not ready yet. Try again in a moment.');
   return control.transport_position(rate, anchor.bpm, anchor.beat, Math.max(0, frame - anchor.frame));
 }
 
@@ -108,14 +122,14 @@ export function launchGrimoireScene(snapshot: SceneSnapshot, tracks: PluginTrack
   };
   const input = new TextEncoder().encode(JSON.stringify({jsonrpc:'2.0', id, method:'studio.scene.launch', params}));
   const address = control.rpc_input(input.length);
-  if (!address) throw Error('Scene snapshot exceeds engine limit');
+  if (!address) throw Error('This scene is too large for the audio engine. Remove some tracks or scenes, then try again.');
   new Uint8Array(control.memory.buffer, address, input.length).set(input);
   const ptr = control.rpc_dispatch();
   const reply = JSON.parse(new TextDecoder().decode(
     new Uint8Array(control.memory.buffer, ptr, control.rpc_length())
   ));
   if (reply.id !== id || !reply.result?.launched || reply.result.sceneId !== params.sceneId ||
-      !Array.isArray(reply.result.activeTracks)) throw Error('Grimoire scene launch rejected');
+      !Array.isArray(reply.result.activeTracks)) throw Error('The audio engine did not take this scene. Reload the page, then press Play again.');
   const byId = new Map(tracks.map(t => [t.id, t]));
   return (reply.result.activeTracks as string[]).map(key => byId.get(key)!);
 }
