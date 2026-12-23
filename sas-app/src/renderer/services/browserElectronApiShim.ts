@@ -1489,7 +1489,10 @@ function createBrowserElectronAPI() {
         }),
       };
     },
-    save: (sceneId, animations, label, dragKey, step) => edit('scenes', () => {
+    save: (sceneId, change, step) => edit('scenes', () => {
+      const made = change();
+      if (!made) return { success: true };
+      const { animations, label, dragKey } = made;
       const pid = currentId();
       const before = cloneSnap(loadBrowserProjectState(pid));
       const res = persistSceneAnimations(pid, sceneId, animations);

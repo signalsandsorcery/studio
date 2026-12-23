@@ -1,5 +1,5 @@
 /** Animate on Web through the real shim: what a scene keeps, what each track gets, the refusals, Undo, copies and an agent. */
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { AnimateState, AnimationSpec } from '../../../shared/types/plugin-sdk.types';
 import { animationsOnCopy, hitsOf, trackAnimations } from '../browserAnimations';
 import { getBrowserPluginStateStore } from '../browserPluginState';
@@ -123,4 +123,29 @@ describe('Web: a scene\'s animations', () => {
     expect(types(await get())).toEqual([]);
     expect(heard.filter(a => a.startsWith('dsl_'))).toEqual(['dsl_animate_add', 'dsl_animate_update', 'dsl_animate_remove']);
   });
+});
+
+it('keeps every one of the edits made in one moment', async () => {
+  // As in a browser, an edit waits for its turn: the shared stand-in runs it at once.
+  let turn: Promise<unknown> = Promise.resolve();
+  const request = jest.spyOn(navigator.locks, 'request').mockImplementation(((_: string, apply: () => unknown) => {
+    const mine = turn.then(apply);
+    turn = mine.catch(() => undefined);
+    return mine;
+  }) as never);
+  const { api, pad, sceneId, set, get, call } = await open();
+  const fade = { type: 'fade-out' as const, params: { amount: 1, lengthBars: 1 } };
+  const names = async () => (await get()).animations.map(({ spec: { id, params } }) => [id, params.amount]);
+  await Promise.all([set({ id: 'one', targets: [pad] }), set({ id: 'two', targets: [pad], ...fade })]);
+  expect(await names()).toEqual([['one', 0.5], ['two', 1]]);
+  await Promise.all([set({ id: 'one', targets: [pad], params: { amount: 0.2 } }), set({ id: 'two', targets: [pad], ...fade, params: { amount: 0.4, lengthBars: 1 } })]);
+  expect(await names()).toEqual([['one', 0.2], ['two', 0.4]]);
+  // The second is refused by what the first left, not by what was there when both were sent.
+  const both = await Promise.allSettled([set({ id: 'three', type: 'autopan', targets: [pad] }), set({ id: 'four', type: 'autopan', targets: [pad] })]);
+  expect(both.map(({ status }) => status)).toEqual(['fulfilled', 'rejected']);
+  await Promise.all(['one', 'two', 'three'].map((id) => call('removeAnimation', sceneId, id)));
+  expect(await names()).toEqual([]);
+  await api.undo.undo();
+  expect(await names()).toEqual([['three', 0.5]]);
+  request.mockRestore();
 });
