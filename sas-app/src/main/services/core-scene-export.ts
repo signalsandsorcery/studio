@@ -307,6 +307,35 @@ export async function coreRenderSceneForExport(sceneId: string, excludeTrackIds:
   return { ...r, sceneName: scene.name, levelDb: scene.levelDb };
 }
 
+const STAGING_PREFIX = '.scene-export-';
+/** What a staging folder of ours may hold: the staged file (`render.wav` in earlier versions) and its level pass. */
+const STAGED_NAME = /^(export(\.[a-z0-9]+)?|render\.wav)(\.scene-level\.tmp)?$/i;
+const STAGING_STALE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * An app that was killed during an export leaves its staging folder beside the target. The next export there takes
+ * away those older than a day that hold nothing but a staged file. Anything else stays, and a failure is no matter.
+ */
+async function sweepStaleStaging(parent: string): Promise<void> {
+  const names = await fsp.readdir(parent).catch(() => [] as string[]);
+  for (const name of names) {
+    if (!name.startsWith(STAGING_PREFIX)) continue;
+    const dir = path.join(parent, name);
+    try {
+      if (!(await fsp.lstat(dir)).isDirectory()) continue;
+      const held = await fsp.readdir(dir);
+      const files = held.map((f) => path.join(dir, f));
+      const facts = await Promise.all([dir, ...files].map((f) => fsp.lstat(f)));
+      const fresh = facts.some((f) => Date.now() - f.mtimeMs < STAGING_STALE_MS);
+      if (fresh || !held.every((f, i) => STAGED_NAME.test(f) && facts[i + 1].isFile())) continue;
+      for (const f of files) await fsp.unlink(f);
+      await fsp.rmdir(dir);
+    } catch {
+      // held open, or gone meanwhile: the next export looks again
+    }
+  }
+}
+
 /**
  * An exported file gets its name only when it is whole: `write` fills a file in a folder of its own beside `target`,
  * then that file takes the name. A full disk, a folder that goes away, a cancel or the end of the app leave an earlier
@@ -315,7 +344,8 @@ export async function coreRenderSceneForExport(sceneId: string, excludeTrackIds:
  * between it and the rename.
  */
 export async function writeExportBeside<T>(target: string, write: (staged: string) => Promise<T>, beforeCommit?: () => void): Promise<T> {
-  const dir = await fsp.mkdtemp(path.join(path.dirname(target), '.scene-export-'));
+  await sweepStaleStaging(path.dirname(target));
+  const dir = await fsp.mkdtemp(path.join(path.dirname(target), STAGING_PREFIX));
   const staged = path.join(dir, `export${path.extname(target)}`);
   try {
     const result = await write(staged);
