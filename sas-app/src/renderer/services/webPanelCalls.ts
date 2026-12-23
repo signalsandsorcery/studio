@@ -10,7 +10,6 @@ import { UNSUPPORTED_ON_WEB, unsupportedOnWebResult, type UnsupportedOnWeb } fro
 const NOT_BUILT: Record<string, string> = {
   'Renaming a preset': 'renamePluginPreset',
   'The safety limiter': 'applyManagedFxPreset',
-  'Volume automation': 'setTrackVolumeAutomation',
   'Sample tracks': 'timeStretchSample replaceTrackAudio',
   'Importing a file': 'importFile',
   'Audio clips':

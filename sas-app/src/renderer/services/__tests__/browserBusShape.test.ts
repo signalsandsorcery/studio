@@ -3,6 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { busShape, sceneKicks, type BusClock, type BusShape } from '../browserBusShape';
 import { toPanelBus } from '../../../shared/sasplay/panel-bus';
+import { lanePlaces, toVolumeLane, volumeLaneFrom } from '../../../shared/sasplay/volume-lane';
 import { duckFrom, motionWith, NO_MOTION } from '../../../shared/sasplay/panel-shape';
 
 const RATE = 48000;
@@ -141,5 +142,26 @@ describe('Motion, as it sounds', () => {
     const [swept] = play(motion({ mode: 'sweep' }), clock(), 2, tone(6000));
     expect(peak(swept, 0.05, 0.1)).toBeLessThan(0.05);
     expect(peak(swept, 1.9, 1.95)).toBeGreaterThan(0.8);
+  });
+});
+
+describe("a track's volume curve", () => {
+  const curve = (points: Array<{ time: number; db: number }>): BusShape => ({ duck: null, motion: null, loopQn: 4, lane: lanePlaces(points) });
+
+  it('is refused whole for one bad point, is put in time order, and keeps inside the fader', () => {
+    expect(volumeLaneFrom([{ time: 0, db: 0 }, { time: 'x', db: 0 }])).toMatch(/point 1 must be/);
+    expect(volumeLaneFrom([{ time: 2, db: -200 }, { time: -1, db: 40 }])).toEqual([{ time: 0, db: 6 }, { time: 2, db: -80 }]);
+    expect(toVolumeLane({ time: 0 })).toEqual([]);
+  });
+
+  it('is the level at each second of the loop, straight in fader travel between two points, in every pass', () => {
+    const [level] = play(curve([{ time: 0, db: 0 }, { time: 1, db: -20 }, { time: 1.5, db: -20 }]), clock(), 4);
+    expect(db(level[at(0.005)])).toBeCloseTo(0, 0);
+    // Half way: the middle of the two fader places, not of the two levels.
+    const middle = 20 * Math.log((Math.exp(-6 / 20) + Math.exp(-26 / 20)) / 2) + 6;
+    expect(db(level[at(0.5)])).toBeCloseTo(middle, 1);
+    expect(db(level[at(1.8)])).toBeCloseTo(-20, 1);
+    expect(db(level[at(2.5)])).toBeCloseTo(middle, 1);
+    expect(db(play(curve([{ time: 0, db: -12 }]), null, 0.1)[0][at(0.05)])).toBeCloseTo(-12, 1);
   });
 });

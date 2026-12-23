@@ -397,7 +397,7 @@ export class BrowserSamplers {
       }
       jobKeys.push(key);
       const { window, midiNotes } = track;
-      jobs.push(stage(key, voiceId(track), window
+      jobs.push(stage(key, findSound(track), window
         ? { bpm, barBeats, loopBeats: window.beats, notes: windowNotes(midiNotes, clipLength(midiNotes, track.loopBeats, barBeats), window) }
         : { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: midiNotes }));
     }

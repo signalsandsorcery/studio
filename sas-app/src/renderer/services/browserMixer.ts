@@ -20,6 +20,7 @@ export const METER_FLOOR_DB = -120;
 const TRACK_WINDOW = 2048;
 // The bus strips read every 66 ms or more.
 const BUS_WINDOW = 4096;
+const NO_SHAPE: BusShape = { duck: null, motion: null, loopQn: 0 };
 /** An alternative fades over the last 3 ms before its turn, so the first note of the loop is whole. */
 const TURN_SECONDS = 0.003;
 
@@ -39,6 +40,12 @@ export type Peak = { left: number; right: number };
 
 const toDb = (peak: number): number => (peak > 0 ? Math.max(METER_FLOOR_DB, 20 * Math.log10(peak)) : METER_FLOOR_DB);
 
+function closeInput({ node, lane, gate }: { node: AudioNode; lane?: AudioWorkletNode; gate?: AudioNode }): void {
+  node.disconnect();
+  closeShaper(lane);
+  gate?.disconnect();
+}
+
 function closeShaper(shaper: AudioWorkletNode | undefined): void {
   shaper?.port.postMessage({ close: true });
   shaper?.disconnect();
@@ -54,7 +61,11 @@ export class BrowserMixer {
   private states = new Map<string, BrowserPanelBus>();
   private inserts = new Map<string, { id: string; insert: BrowserFxInsert }>();
   private trackFx = new Map<string, { pluginId?: string; fx: PanelFx[] }>();
-  private inputs = new Map<string, { node: GainNode; bus: string; gate?: GainNode }>();
+  /** A track's part of the graph: its sum, its volume curve once it has had one, and its turn among alternatives. */
+  private inputs = new Map<string, { node: GainNode; bus: string; lane?: AudioWorkletNode; gate?: GainNode }>();
+  private lanes: ReadonlyMap<string, BusShape> = new Map();
+  /** How long each panel's tracks wait for the slowest of them, in frames. */
+  private trackLags = new Map<string, number>();
   private silent = new Set<string>();
   private turns = new Map<string, TrackTurns>();
   private meters = new Map<string, Meter>();
@@ -78,7 +89,7 @@ export class BrowserMixer {
 
   dispose(): void {
     for (const key of [...this.meters.keys()]) this.dropMeter(key);
-    for (const { node, gate } of this.inputs.values()) { node.disconnect(); gate?.disconnect(); }
+    for (const input of this.inputs.values()) closeInput(input);
     for (const { insert, fader, shaper } of this.buses.values()) { insert.close(); closeShaper(shaper); fader.disconnect(); }
     this.shaping = null;
     for (const { insert } of this.inserts.values()) insert.close();
@@ -145,11 +156,9 @@ export class BrowserMixer {
       insert.set(fx, (slowest.get(pluginId) ?? 0) - panelFxLatency(fx, rate));
     }
     for (const [id, bus] of this.buses) bus.insert.set(busFx(id), longest - upTo(id));
-    const lag = Math.round(longest * rate);
-    if (lag !== this.lag) {
-      this.lag = lag;
-      this.sendClock();
-    }
+    this.lag = Math.round(longest * rate);
+    this.trackLags = new Map([...slowest].map(([id, seconds]) => [id, Math.round(seconds * rate)]));
+    this.sendClock();
   }
 
   /** What each panel's ducking and Motion do now. A panel that is not named has neither. */
@@ -165,30 +174,66 @@ export class BrowserMixer {
   }
 
   private sendClock(): void {
-    const clock = this.clock && { ...this.clock, lag: this.lag };
-    for (const { shaper } of this.buses.values()) shaper?.port.postMessage({ clock });
+    for (const { shaper } of this.buses.values()) shaper?.port.postMessage({ clock: this.clockAt(this.lag) });
+    for (const { lane, bus } of this.inputs.values()) lane?.port.postMessage({ clock: this.clockAt(this.trackLags.get(bus) ?? 0) });
+  }
+
+  private clockAt(lag: number): (BusClock & { lag: number }) | null {
+    return this.clock && { ...this.clock, lag };
+  }
+
+  /** The tracks' volume curves. A track that is not named has none. */
+  setLanes(lanes: ReadonlyMap<string, BusShape>): void {
+    this.lanes = lanes;
+    for (const id of this.inputs.keys()) this.applyLane(id);
+  }
+
+  private applyLane(id: string): void {
+    const input = this.inputs.get(id);
+    if (!input) return;
+    const shape = this.lanes.get(id);
+    if (input.lane) input.lane.port.postMessage({ shape: shape ?? NO_SHAPE });
+    else if (shape) {
+      this.withShaper((lane) => {
+        const next = input.gate ?? this.buses.get(input.bus)?.insert.input;
+        if (input.lane || this.inputs.get(id) !== input || !next) return false;
+        input.lane = lane;
+        lane.port.postMessage({ shape: this.lanes.get(id) ?? NO_SHAPE, clock: this.clockAt(this.trackLags.get(input.bus) ?? 0) });
+        lane.connect(next);
+        input.node.disconnect(next);
+        input.node.connect(lane);
+        return true;
+      });
+    }
+  }
+
+  /** Hand `place` a node that shapes the sound, once its code is here. Until then, and if it cannot load, none. */
+  private withShaper(place: (node: AudioWorkletNode) => boolean): void {
+    const { ctx } = this;
+    if (!ctx?.audioWorklet) return;
+    this.shaping ??= ctx.audioWorklet.addModule('./bus-shape/worklet.js');
+    void this.shaping.then(() => {
+      if (this.ctx !== ctx) return;
+      const node = new AudioWorkletNode(ctx, 'bus-shape', {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
+      });
+      if (!place(node)) closeShaper(node);
+    }, () => { this.shaping = null; });
   }
 
   private shape(id: string, bus: Bus): void {
     const shape = this.shapes.get(id);
-    if (bus.shaper) {
-      bus.shaper.port.postMessage({ shape: shape ?? { duck: null, motion: null, loopQn: 0 } });
-      return;
-    }
-    const { ctx } = this;
-    if (!shape || !ctx?.audioWorklet) return;
-    // The first panel to use either loads the code. Until then, and if it cannot load, the panel sounds without them.
-    this.shaping ??= ctx.audioWorklet.addModule('./bus-shape/worklet.js');
-    void this.shaping.then(() => {
-      if (this.ctx !== ctx || bus.shaper || this.buses.get(id) !== bus) return;
-      const shaper = new AudioWorkletNode(ctx, 'bus-shape', {
-        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
+    if (bus.shaper) bus.shaper.port.postMessage({ shape: shape ?? NO_SHAPE });
+    else if (shape) {
+      this.withShaper((shaper) => {
+        if (bus.shaper || this.buses.get(id) !== bus) return false;
+        bus.shaper = shaper;
+        shaper.port.postMessage({ shape: this.shapes.get(id) ?? NO_SHAPE, clock: this.clockAt(this.lag) });
+        shaper.connect(bus.fader);
+        bus.insert.routeTo(shaper);
+        return true;
       });
-      bus.shaper = shaper;
-      shaper.port.postMessage({ shape: this.shapes.get(id) ?? shape, clock: this.clock && { ...this.clock, lag: this.lag } });
-      shaper.connect(bus.fader);
-      bus.insert.routeTo(shaper);
-    }, () => { this.shaping = null; });
+    }
   }
 
   private busGain(id: string): number {
@@ -218,7 +263,7 @@ export class BrowserMixer {
     const busId = pluginId ?? '';
     const existing = this.inputs.get(id);
     if (existing?.bus === busId) return existing.node;
-    if (existing) { existing.node.disconnect(); existing.gate?.disconnect(); }
+    if (existing) closeInput(existing);
     const bus = this.busInput(busId);
     if (!bus) return null;
     const node = this.ctx.createGain();
@@ -229,6 +274,7 @@ export class BrowserMixer {
     node.connect(bus);
     this.inputs.set(id, { node, bus: busId });
     if (this.turns.has(id)) this.applyTurns(id);
+    this.applyLane(id);
     return node;
   }
 
@@ -258,8 +304,9 @@ export class BrowserMixer {
       // A track in no group has no gate node.
       input.gate = this.ctx.createGain();
       input.gate.gain.setValueAtTime(turns.open ? 1 : 0, now);
-      input.node.disconnect(bus);
-      input.node.connect(input.gate);
+      const from = input.lane ?? input.node;
+      from.disconnect(bus);
+      from.connect(input.gate);
       input.gate.connect(bus);
     }
     let open = turns.open;
@@ -288,10 +335,9 @@ export class BrowserMixer {
       insert.close();
       this.inserts.delete(key);
     }
-    for (const [id, { node, gate }] of this.inputs) {
+    for (const [id, input] of this.inputs) {
       if (ids.has(id)) continue;
-      node.disconnect();
-      gate?.disconnect();
+      closeInput(input);
       this.inputs.delete(id);
       this.dropMeter(`track:${id}`);
     }
@@ -340,7 +386,9 @@ export class BrowserMixer {
 
   /** `tap` is the track's own post-fader, pre-mute point where its voice has one. */
   trackLevel(id: string, tap?: AudioNode): { trackId: string; peakDb: number; clipped: boolean } {
-    const source = tap ?? this.inputs.get(id)?.node;
+    const input = this.inputs.get(id);
+    // With a volume curve, the meter reads after it, as the curve is the fader then.
+    const source = input?.lane && this.lanes.has(id) ? input.lane : tap ?? input?.node;
     if (!source) return { trackId: id, peakDb: METER_FLOOR_DB, clipped: false };
     const { left, right } = this.peak(`track:${id}`, source, TRACK_WINDOW);
     const peak = Math.max(left, right);
