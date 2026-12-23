@@ -14,6 +14,7 @@
  * The app keeps no ledger and no file of its own (D-674): the store is the record. Only the core's `recStore.deleteAudio`
  * removes anything under `recordings/` (section 1 rule 6).
  */
+import { diskSpaceMessage } from '../../shared/disk-space-message';
 import path from 'path';
 import { captureCoreOperationGuard } from './core-operation-guard';
 import { getCurrentCoreProject, onCoreProjectMoved, onCoreProjectStateChanged } from './core-project-state';
@@ -220,6 +221,17 @@ let starting: StartRequest | undefined;
 let startUncertain: StartRequest | undefined;
 let activeStart: StartRequest | undefined;
 
+/** Why no take began, in the musician's words where the engine's name its own parts. */
+function notStarted(r: { error?: string; details?: unknown }): string {
+  const { need, free } = (r.details ?? {}) as { need?: number; free?: number };
+  switch (whyOf(r.details)) {
+    case 'noSpace': return diskSpaceMessage('record', need, free);
+    case 'storeFull': return 'There are too many recorded takes. Discard some under "Recorded takes" in the Recorder, then record again.';
+    case 'storeBlocked': return 'The place for recordings could not be opened. Check the disk, then record again.';
+    default: return r.error ?? 'startRecording failed';
+  }
+}
+
 export async function startStoreTake(
   projectId: string,
   deviceId: string,
@@ -288,7 +300,7 @@ async function startOwnedTake(
   if (!r.ok) {
     const unavailable = inputOpenFailure(r.error, deviceId);
     if (unavailable) return { ok: false, ...unavailable, retryable: true };
-    return { ok: false, error: r.error ?? 'startRecording failed', errorCode: r.errorCode, retryable: r.retryable, details: r.details };
+    return { ok: false, error: notStarted(r), errorCode: r.errorCode, retryable: r.retryable, details: r.details };
   }
   const sid = r.data?.sessionId;
   if (typeof sid !== 'string' || !/^[0-9a-f]{32}$/.test(sid)) {
