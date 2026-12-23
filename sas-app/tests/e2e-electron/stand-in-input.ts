@@ -19,7 +19,17 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
   const RATE = 48_000, DEVICE = { deviceId: 'stand-in', label: 'Stand-in input', isDefault: true, channelCount: 1 };
   const calls: string[] = [], sessions = new Map<string, Session>(), attaching = new Map<unknown, { operationId: unknown }>();
   let live: Session | undefined, made = 0, refusing = false;
-  Object.assign(globalThis, { refuseTakes: (on: boolean) => { refusing = on; }, standIn: () => ({ calls, sessions: [...sessions.values()].map(s => ({ sid: s.sid, state: s.state, chunks: s.chunks.size })) }) });
+  /** An event of the engine, on the connection that the recording calls came by. */
+  let tellApp = (_event: string, _params: unknown): void => {};
+  /** The engine ends the take: with a last file, or before the first sound with a notice and no file. */
+  const endTake = (why: string, empty: boolean) => {
+    if (!live) throw new Error('no take is recording');
+    calls.push('ended');
+    if (empty) tellApp('projectNotice', { kind: 'takeEndedEmpty', why });
+    else tellApp('recording.chunkFinalized', { ...cut(live), interrupted: why });
+    live.state = 'stopped'; live = undefined;
+  };
+  Object.assign(globalThis, { endTake, refuseTakes: (on: boolean) => { refusing = on; }, standIn: () => ({ calls, sessions: [...sessions.values()].map(s => ({ sid: s.sid, state: s.state, chunks: s.chunks.size })) }) });
 
   const cut = (session: Session) => {
     const now = performance.now(), frames = Math.max(1, Math.round((now - session.from) / 1000 * RATE)), chunkIndex = session.chunks.size + 1;
@@ -56,7 +66,8 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
         return { result: { success: true } };
       case 'audio.stopRecording': {
         calls.push('stop');
-        if (!live) return { error: { code: -32000, message: 'No take is recording', data: { code: 'NOT_RECORDING' } } };
+        // The engine's answer when no take runs: a success with nothing in it.
+        if (!live) return { result: { finalChunkPath: '', chunkIndex: 0, durationMs: 0, sampleRate: 0, channels: 0, recorderSampleStart: -1, recorderSampleEnd: -1, boundaryHostTimeNs: -1 } };
         const { filePath, ...last } = cut(live);
         tell('recording.chunkFinalized', { filePath, ...last });
         live.state = 'stopped'; live = undefined;
@@ -84,6 +95,7 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
     const send = (text: unknown) => (write as (...all: unknown[]) => boolean).call(this, text, ...rest);
     if (this.remoteAddress !== '127.0.0.1' || typeof data !== 'string' || !/"(audio\.\w*(nput|ecording|outing)\w*|recStore\.\w+)"/.test(data)) return send(data);
     const reply = (message: unknown) => setImmediate(() => this.emit('data', Buffer.from(`${JSON.stringify(message)}\n`)));
+    tellApp = (event, told) => reply({ jsonrpc: '2.0', method: `event.${event}`, params: told });
     const onward = data.split('\n').filter(line => {
       if (!line) return false;
       const { id, method = '', params = {} } = JSON.parse(line) as Message;
@@ -126,6 +138,9 @@ export const standInInput = (app: ElectronApplication, folder: string): Promise<
     return (emit as (...every: unknown[]) => boolean).call(this, event, ...all);
   } as typeof emit;
 }, folder);
+
+/** The engine ends the running take by itself, as when the input is unplugged. `empty`: before its first sound. */
+export const endTake = (app: ElectronApplication, why: string, empty = false): Promise<void> => app.evaluate((_electron, [cause, nothing]) => (globalThis as unknown as { endTake(why: string, empty: boolean): void }).endTake(cause, nothing), [why, empty] as const);
 
 /** From now on (or no longer) the store refuses to put a take on a track. */
 export const refuseTakes = (app: ElectronApplication, on: boolean): Promise<void> => app.evaluate((_electron, refuse) => (globalThis as unknown as { refuseTakes(on: boolean): void }).refuseTakes(refuse), on);

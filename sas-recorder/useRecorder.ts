@@ -162,11 +162,16 @@ export function useRecorder(
       setError(null);
       setChunksFinalized(0);
       chunksBufferRef.current = [];
+      // Now, not at the next render: a recording can end by itself before that, and its end would go unheard.
+      stateRef.current = 'arming';
       setState('arming');
+      // A Stop, or an end, that came while the start was on its way has the last word.
+      const over = (): boolean => (stateRef.current as RecorderState) !== 'arming';
       try {
         await host.startTrackRecording(deviceId);
-        subscribeBoundaryListener();
+        if (!over()) subscribeBoundaryListener();
       } catch (err: unknown) {
+        if (over()) return;
         const msg = err instanceof Error ? err.message : String(err);
         setError(msg);
         setState('error');
