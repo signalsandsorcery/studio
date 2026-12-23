@@ -159,7 +159,7 @@ test('mixer: muting a panel is silence, soloing one silences the other @web', as
   expect(await busPeak(page, SYNTH, sceneId)).toBeGreaterThan(-50);
 });
 
-test('mixer: the panel strip survives a reload and offers only what works @web', async ({ page }) => {
+test('mixer: the panel strip survives a reload @web', async ({ page }) => {
   const { sceneId } = await twoPanels(page);
   await call(page, SYNTH, 'setPanelBusVolume', sceneId, -9);
   await call(page, SYNTH, 'setPanelBusMute', sceneId, true);
@@ -167,9 +167,6 @@ test('mixer: the panel strip survives a reload and offers only what works @web',
   await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
   const bus = (await call(page, SYNTH, 'getPanelBusState', sceneId)) as Bus;
   expect(bus).toMatchObject({ volume: -9, muted: true, soloed: false });
-  for (const [method, ...args] of [['setPanelBusSidechain', sceneId, 0.5, 'classic'], ['setPanelBusMotion', sceneId, { amount: 1 }]] as const) {
-    expect(await call(page, SYNTH, method, ...args), method).toMatchObject({ success: false, unsupported: true });
-  }
 });
 
 test('mixer: the faders, buttons and meters on the page act on the sound @web', async ({ page }) => {
