@@ -22,6 +22,9 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['metronome', 'the switch is kept when the app is quit and started again, on and off', [
     'metronome_set',
   ]],
+  ['arranger-tools', 'a placed bar loop is heard, and taken away again', [
+    'arrangement_place_treatment', 'arrangement_remove_treatment',
+  ]],
   ['alternatives', 'a song plays the take chosen for a section, also after the project is opened again', [
     'arrangement_assign_takes',
   ]],
@@ -64,7 +67,7 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'ui_track_solo', 'ui_transport_toggle',
   ],
   'the arrangement: no test hears it or reads it back': [
-    'arrangement_export', 'arrangement_export_cancel', 'arrangement_remove_treatment', 'arrangement_set_pickup',
+    'arrangement_export', 'arrangement_export_cancel', 'arrangement_set_pickup',
     'import_track_from_scene',
   ],
   'records, or needs an input or output device': [
@@ -118,4 +121,4 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 196;
+export const UNSEEN_COUNT = 195;

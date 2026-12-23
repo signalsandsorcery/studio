@@ -1,7 +1,8 @@
 import { expect, test } from './fixtures/electron-fixture';
 import { arrangement, arrangeSong, listenToBars, expectBars } from './arranged';
 import { isolated } from './isolated-profile';
-import { master, tool } from './tones';
+import { SYNTH } from '../flows/studio-page';
+import { master, panel, tool } from './tones';
 
 /*
  * The agent's arrangement tools on Desktop, judged by which track sounds in which bar when the Arranger plays, by how
@@ -112,5 +113,28 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     await run('arrangement_start');
     await expect(mode).toHaveText('Arranging');
     await expect.poll(() => master(page), 'and stops').toBeLessThan(-90);
+  });
+
+  test('a placed bar loop is heard, and taken away again', async ({ page }, info) => {
+    const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
+    const run = (name: string, params: Record<string, unknown> = {}) => tool(page, name, params);
+    /** How far the second bar is below the first, in dB. */
+    const drop = async () => {
+      const [first, second] = await listenToBars(page, song, { bars: 4 });
+      return first!.level - second!.level;
+    };
+    await run('arrangement_stop', { leaveArrangeMode: true });
+    await panel(page, SYNTH, song.scenes.A!, 'writeMidiClip', song.tracks.A!, {
+      // Loud notes in the first bar, one soft note in the second.
+      notes: Array.from({ length: 5 }, (_, i) => ({ pitch: 60, startBeat: i < 4 ? i : 7, durationBeats: 0.5, velocity: i < 4 ? 100 : 1 })),
+    });
+    await run('arrangement_start');
+    expect(await drop(), 'the second bar is soft').toBeGreaterThan(10);
+    const plain = await arrangement(page);
+    const { treatmentId } = await run('arrangement_place_treatment', { index: 0, track: 'A', type: 'loop', bar: 1, bars: 2 });
+    expect(Math.abs(await drop()), 'the first bar, looped over the second').toBeLessThan(1);
+    expect(await arrangement(page), 'the bar loop is in the project').not.toEqual(plain);
+    await run('arrangement_remove_treatment', { index: 0, track: 'A', treatmentId });
+    expect(await drop(), 'without the bar loop').toBeGreaterThan(10);
   });
 });
