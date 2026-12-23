@@ -34,6 +34,8 @@ import type {
   LLMFunctionDeclaration,
 } from '@signalsandsorcery/plugin-sdk';
 import {
+  changeSceneData,
+  keepChangedSince,
   LLM_MODEL,
   formatConcurrentTracks,
   defaultVoiceSpecs,
@@ -428,14 +430,9 @@ export async function generateEnsemble(
       };
       await host.setSceneData(scene, services.trackDataKey(member.dbId, ENSEMBLE_VOICE_META_KEY), meta);
     }
-    await host.setSceneData(scene, services.trackDataKey(anchorDbId, ENSEMBLE_CONFIG_KEY), {
-      voiceCount,
-      style,
-      instrumentation,
-      // Carry 🔗 Apply All through the rewrite — the validator strips unknown
-      // fields, so dropping it here would silently turn the toggle off.
-      ...(stored?.linkSounds === undefined ? {} : { linkSounds: stored.linkSounds }),
-    });
+    const before = stored ?? { voiceCount: DEFAULT_VOICE_COUNT, style: DEFAULT_STYLE, instrumentation: 'strings', linkSounds: false };
+    await changeSceneData(host, scene, services.trackDataKey(anchorDbId, ENSEMBLE_CONFIG_KEY), (now) =>
+      keepChangedSince(asEnsembleConfig(now), before, { ...stored, voiceCount, style, instrumentation }));
 
     // Surplus voices: delete track + its group/soundHistory keys.
     for (const surplus of plan.remove) {

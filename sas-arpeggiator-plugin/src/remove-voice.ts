@@ -15,6 +15,7 @@
  * either moved here already or belong to the last remaining voice.
  */
 
+import { inTurn } from '@signalsandsorcery/plugin-sdk';
 import { ARP_MAX_VOICES, ARP_MIN_VOICES } from './arp-core';
 import {
   ARP_CONFIG_KEY,
@@ -80,15 +81,11 @@ export async function prepareVoiceRemoval(opts: {
   if (plan.survivors.length === 0 || plan.anchorDbId === null) return; // last voice
 
   const configHolder = plan.newAnchorDbId ?? plan.anchorDbId;
-  const cfg = asArpConfig(
-    await host.getSceneData(sceneId, keyFor(plan.anchorDbId, ARP_CONFIG_KEY)),
-  );
-  if (cfg) {
-    await host.setSceneData(sceneId, keyFor(configHolder, ARP_CONFIG_KEY), {
-      ...cfg,
-      voiceCount: clampVoiceCount(plan.survivors.length),
-    });
-  }
+  // A control changed a moment before is saved first, and goes with the settings.
+  await inTurn(host, `${sceneId}\n${keyFor(plan.anchorDbId, ARP_CONFIG_KEY)}`, async () => {
+    const cfg = asArpConfig(await host.getSceneData(sceneId, keyFor(plan.anchorDbId!, ARP_CONFIG_KEY)));
+    if (cfg) await host.setSceneData(sceneId, keyFor(configHolder, ARP_CONFIG_KEY), { ...cfg, voiceCount: clampVoiceCount(plan.survivors.length) });
+  });
 
   if (plan.newAnchorDbId) {
     const prompt = await host.getSceneData(sceneId, keyFor(plan.anchorDbId, 'prompt'));

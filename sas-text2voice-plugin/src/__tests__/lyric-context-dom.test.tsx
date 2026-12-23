@@ -77,6 +77,48 @@ it('a host with no file picker says so when Choose a file… is pressed', async 
   expect(q('text2voice-lyric-file-status').textContent).toBe(FILE_HOST_MISSING_MESSAGE);
 });
 
+describe('two changes in the same moment', () => {
+  const doc = (id: string) => ({ id, title: id, text: `about ${id}`, source: 'paste' as const, addedAt: 1 });
+  const titles = (f: { project: Map<string, unknown> }): string[] => (f.project.get(TEXT2VOICE_LYRIC_PACK_KEY) as LyricPack).documents.map((d) => d.title);
+  const type = async (id: string, words: string): Promise<void> => {
+    const box = q(id) as HTMLTextAreaElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box) as object, 'value')!.set!.call(box, words);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  function gate(host: Record<string, unknown>, name: string): () => Promise<void> {
+    const method = host[name] as (...args: unknown[]) => Promise<unknown>;
+    let go = (): void => undefined;
+    const held = new Promise<void>((done) => { go = done; });
+    host[name] = async (...args: unknown[]) => { await held; return method(...args); };
+    return () => act(async () => { go(); await new Promise((r) => setTimeout(r, 5)); });
+  }
+
+  it('a text added before the documents were read leaves them there', async () => {
+    const f = fake({});
+    f.project.set(TEXT2VOICE_LYRIC_PACK_KEY, { version: 1, documents: [doc('world')], updatedAt: 1 });
+    const go = gate(f.host, 'getProjectData');
+    await mount(f.host, true);
+    await type('text2voice-lyric-paste', 'The bell rings at dusk.');
+    await click('text2voice-lyric-add');
+    await go();
+    expect(titles(f)).toHaveLength(2);
+    expect(titles(f)[0]).toBe('world');
+  });
+
+  it('a document removed while a file is read stays away, and the file is added', async () => {
+    const f = fake({ '/notes/harbour.md': 'Boats.' }, ['/notes/harbour.md']);
+    f.project.set(TEXT2VOICE_LYRIC_PACK_KEY, { version: 1, documents: [doc('world'), doc('old')], updatedAt: 1 });
+    await mount(f.host, true);
+    const go = gate(f.host, 'readTextFile');
+    await click('text2voice-lyric-choose-file');
+    await click('text2voice-lyric-remove-old');
+    await go();
+    expect(titles(f)).toEqual(['world', 'harbour']);
+  });
+});
+
 it('a chosen file becomes a document named after the file, with its path kept', async () => {
   const f = fake({ '/notes/harbour_town.md': 'The bell in the square rings at dusk.' }, ['/notes/harbour_town.md']);
   await mount(f.host, true);

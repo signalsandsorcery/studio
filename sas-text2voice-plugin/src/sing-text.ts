@@ -27,6 +27,7 @@ import type {
   ResolvedTrackGroup,
 } from '@signalsandsorcery/plugin-sdk';
 import {
+  changeSceneData,
   newTrackState,
   parseTrackGroups,
   resolveTrackGroups,
@@ -306,8 +307,7 @@ export async function singText(host: PluginHost, input: SingTextInput): Promise<
   try {
     // --- the words and hints, ONE merged persist (the panel's applyStyle rule) ---
     const configKey = trackDataKey(anchor.dbId, TEXT2VOICE_CONFIG_KEY);
-    const existing = asText2VoiceConfig(await h.getSceneData(sceneId, configKey).catch(() => null));
-    await h.setSceneData(sceneId, configKey, configForRun(existing, input));
+    await changeSceneData(h, sceneId, configKey, (stored) => configForRun(asText2VoiceConfig(stored), input));
     if (input.newMelody) await h.setSceneData(sceneId, trackDataKey(anchor.dbId, TEXT2VOICE_FORCE_KEY), true);
 
     // --- Sing --------------------------------------------------------------

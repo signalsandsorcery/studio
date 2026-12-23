@@ -34,6 +34,8 @@ import {
   GroupCollapseChevron,
   panelQuarterNotesPerBar,
   useRegenerateGuard,
+  changeSceneData,
+  inTurn,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   CHARACTERS,
@@ -201,15 +203,20 @@ function Text2VoiceGroupRow({
   const isGenerating = group.members.some((m) => m.track.isGenerating);
   const sceneShapeText = useContext(SceneShapeText);
 
+  const configLine = `${scene ?? ''}\n${configKey}`;
+  /** Changes of the settings that are not saved yet. */
+  const unsaved = useRef<object[]>([]);
+
   // Load stored config + the last composition (for the "sang:" caption).
   useEffect(() => {
     let cancelled = false;
     if (!scene) return undefined;
-    void host
-      .getSceneData(scene, configKey)
+    void inTurn(host, configLine, () => host.getSceneData(scene, configKey))
       .then((raw) => {
-        const cfg = asText2VoiceConfig(raw);
-        if (!cfg || cancelled) return;
+        const stored = asText2VoiceConfig(raw);
+        if (!stored || cancelled) return;
+        // What was changed since and is not saved yet stays on the page.
+        const cfg = asText2VoiceConfig(Object.assign({}, stored, ...unsaved.current)) ?? stored;
         // The box FOLLOWS the stored text whenever the user is not mid-edit:
         // typing-in-flight is protected by textDirty, and ✍-written lyrics
         // must appear in the box the moment their run finishes.
@@ -363,10 +370,17 @@ function Text2VoiceGroupRow({
         sceneText,
         ...patch,
       };
+      const typed = textDirty.current && patch.text === undefined ? { text } : {};
       if (patch.text !== undefined) textDirty.current = false;
-      return host.setSceneData(scene, configKey, next).catch(() => {});
+      // Put on what is stored when its turn comes: a change made before the settings were read would else write the
+      // first settings of a new voice over them.
+      const change = { ...typed, ...patch };
+      unsaved.current = [...unsaved.current, change];
+      return changeSceneData(host, scene, configKey, (stored) => ({ ...(asText2VoiceConfig(stored) ?? next), ...change }))
+        .catch(() => {})
+        .finally(() => { unsaved.current = unsaved.current.filter((one) => one !== change); });
     },
-    [scene, host, configKey, text, harmony, delivery, character, voiceCount, ttsVoice, pace, realism, styleId, sourceMode, topic, rhymeScheme, importedTrackDbId, view, sceneText],
+    [scene, host, configKey, configLine, text, harmony, delivery, character, voiceCount, ttsVoice, pace, realism, styleId, sourceMode, topic, rhymeScheme, importedTrackDbId, view, sceneText],
   );
 
   // S-443 Song view: the song's sections, and the one this scene sings (its

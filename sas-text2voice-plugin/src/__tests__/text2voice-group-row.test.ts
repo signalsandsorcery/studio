@@ -149,6 +149,19 @@ describe('the words', () => {
 });
 
 describe('how it is sung', () => {
+  it('a setting changed before the project\'s own were read leaves the others, and the words, as they were', async () => {
+    await s.enter('text2voice-text', 'kept words', true);
+    await s.enter('text2voice-character', 'ghost');
+    const go = s.hold('getSceneData');
+    await s.open(Text2VoiceGeneratorPanel);
+    await s.enter('text2voice-pace', '4');
+    await go();
+    const all = (): string[] => ['text2voice-text', 'text2voice-character', 'text2voice-pace'].map((id) => s.value(id));
+    expect(all()).toEqual(['kept words', 'ghost', '4']);
+    await s.open(Text2VoiceGeneratorPanel);
+    expect(all()).toEqual(['kept words', 'ghost', '4']);
+  });
+
   it('every control is in the next run and there again after the project is opened again', async () => {
     const chosen: Array<[string, string, Partial<Run>]> = [
       ['text2voice-harmony', 'drone', { harmony: 'drone' }],

@@ -11,7 +11,7 @@
  * exactly like every other generator.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type {
   PluginUIProps,
   PluginHost,
@@ -30,6 +30,7 @@ import {
   parseLLMNoteResponse,
   promptEnterToGenerate,
   useRegenerateGuard,
+  useSceneRecord,
 } from '@signalsandsorcery/plugin-sdk';
 import {
   ARP_RATES,
@@ -62,6 +63,18 @@ import { prepareVoiceRemoval } from './src/remove-voice';
 
 const ESTIMATED_GENERATION_MS = 15000; // one small cell call + a possible retry
 
+/** What the group's controls show before anything is stored, and how they show what is. */
+const FIRST_CONFIG = { voiceCount: DEFAULT_VOICE_COUNT, rate: DEFAULT_RATE as ArpRate, split: DEFAULT_SPLIT as ArpSplit, linkSounds: false };
+function headerConfig(stored: unknown): typeof FIRST_CONFIG | null {
+  const cfg = asArpConfig(stored);
+  return cfg && {
+    voiceCount: Math.max(ARP_MIN_VOICES, Math.min(ARP_MAX_VOICES, cfg.voiceCount)),
+    rate: normalizeRate(cfg.rate, DEFAULT_RATE),
+    split: normalizeSplit(cfg.split, DEFAULT_SPLIT),
+    linkSounds: cfg.linkSounds === true,
+  };
+}
+
 // ============================================================================
 // Group row — header (prompt + voices + rate + split + Generate + M/S/✕),
 // voice rows
@@ -80,38 +93,10 @@ function ArpVoiceGroupRow({
   const host = ctx.services.host;
   const configKey = ctx.services.trackDataKey(anchor.dbId, ARP_CONFIG_KEY);
 
-  const [voiceCount, setVoiceCount] = useState<number>(DEFAULT_VOICE_COUNT);
-  const [rate, setRate] = useState<ArpRate>(DEFAULT_RATE);
-  const [split, setSplit] = useState<ArpSplit>(DEFAULT_SPLIT);
-  const [linkSounds, setLinkSounds] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!scene) return undefined;
-    void host.getSceneData(scene, configKey).then((raw) => {
-      const cfg = asArpConfig(raw);
-      if (cfg && !cancelled) {
-        setVoiceCount(Math.max(ARP_MIN_VOICES, Math.min(ARP_MAX_VOICES, cfg.voiceCount)));
-        setRate(normalizeRate(cfg.rate, DEFAULT_RATE));
-        setSplit(normalizeSplit(cfg.split, DEFAULT_SPLIT));
-        setLinkSounds(cfg.linkSounds === true);
-      }
-    }).catch(() => {});
-    return () => { cancelled = true; };
-    // members.length: a generation can rewrite the stored config (hints on the
-    // first run) — re-sync the header controls when the group's shape changes.
-  }, [host, scene, configKey, group.members.length]);
-
-  const persistConfig = (next: {
-    voiceCount: number;
-    rate: ArpRate;
-    split: ArpSplit;
-    linkSounds: boolean;
-  }): void => {
-    if (!scene) return;
-    void host.setSceneData(scene, configKey, next).catch(() => {});
-  };
+  // A generation can rewrite the stored settings (hints on the first run): they are read again when the group changes.
+  const [{ voiceCount, rate, split, linkSounds }, changeConfig] = useSceneRecord(host, scene, configKey, headerConfig, FIRST_CONFIG, group.members.length);
 
   const memberEngineIds = group.members.map((m) => m.track.handle.id);
   const allMuted = group.members.every((m) => m.track.runtimeState.muted);
@@ -182,8 +167,7 @@ function ArpVoiceGroupRow({
           value={voiceCount}
           onChange={(e) => {
             const next = parseInt(e.target.value, 10);
-            setVoiceCount(next);
-            persistConfig({ voiceCount: next, rate, split, linkSounds });
+            changeConfig({ voiceCount: next });
           }}
           title="Voices"
           className="text-xs bg-sas-panel border border-sas-border rounded-sm px-1 py-0.5 text-sas-text"
@@ -197,8 +181,7 @@ function ArpVoiceGroupRow({
           value={rate}
           onChange={(e) => {
             const next = e.target.value as ArpRate;
-            setRate(next);
-            persistConfig({ voiceCount, rate: next, split, linkSounds });
+            changeConfig({ rate: next });
           }}
           title="Rate"
           className="text-xs bg-sas-panel border border-sas-border rounded-sm px-1 py-0.5 text-sas-text"
@@ -212,8 +195,7 @@ function ArpVoiceGroupRow({
           value={split}
           onChange={(e) => {
             const next = e.target.value as ArpSplit;
-            setSplit(next);
-            persistConfig({ voiceCount, rate, split: next, linkSounds });
+            changeConfig({ split: next });
           }}
           title="Split — vertical: pitch bands per voice; horizontal: alternating bars per voice"
           className="text-xs bg-sas-panel border border-sas-border rounded-sm px-1 py-0.5 text-sas-text"
@@ -226,8 +208,7 @@ function ArpVoiceGroupRow({
         <button
           onClick={() => {
             const next = !linkSounds;
-            setLinkSounds(next);
-            persistConfig({ voiceCount, rate, split, linkSounds: next });
+            changeConfig({ linkSounds: next });
           }}
           title={
             linkSounds

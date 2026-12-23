@@ -26,6 +26,7 @@
  * either moved here already or belong to the last remaining patch.
  */
 
+import { inTurn } from '@signalsandsorcery/plugin-sdk';
 import { PAD_MAX_VOICES, PAD_MIN_VOICES } from './pad-generation';
 import {
   PAD_CONFIG_KEY,
@@ -94,13 +95,11 @@ export async function prepareVoiceRemoval(opts: {
   if (plan.survivors.length === 0 || plan.anchorDbId === null) return; // last patch
 
   const anchorDbId = plan.newAnchorDbId ?? plan.anchorDbId;
-  const cfg = asPadConfig(await host.getSceneData(sceneId, keyFor(plan.anchorDbId, PAD_CONFIG_KEY)));
-  if (cfg) {
-    await host.setSceneData(sceneId, keyFor(anchorDbId, PAD_CONFIG_KEY), {
-      ...cfg,
-      voiceCount: clampVoiceCount(plan.survivors.length),
-    });
-  }
+  // A control changed a moment before is saved first, and goes with the settings.
+  await inTurn(host, `${sceneId}\n${keyFor(plan.anchorDbId, PAD_CONFIG_KEY)}`, async () => {
+    const cfg = asPadConfig(await host.getSceneData(sceneId, keyFor(plan.anchorDbId!, PAD_CONFIG_KEY)));
+    if (cfg) await host.setSceneData(sceneId, keyFor(anchorDbId, PAD_CONFIG_KEY), { ...cfg, voiceCount: clampVoiceCount(plan.survivors.length) });
+  });
 
   if (plan.newAnchorDbId) {
     const prompt = await host.getSceneData(sceneId, keyFor(plan.anchorDbId, 'prompt'));
