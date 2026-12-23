@@ -48,6 +48,7 @@ import { corePanelDataPort } from './core-panel-data-port';
 import { getCurrentCoreProject } from './core-project-state';
 import { coreHostingKit as kit, type CoreHostingCall, type CoreHostingHandler } from './core-plugin-hosting';
 import { coreSampleRecord } from './core-sample-tracks';
+import { CORE_FREEZE_META_KEY, coreFreezeClipsOf } from './core-track-freeze';
 import type { CoreWriteFailure } from './core-intents';
 
 export type CoreImportFamily = 'midi' | 'sample' | 'audio';
@@ -68,10 +69,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 /** v1's family of a panel (`familyForPlugin`): loops import sample tracks, stems audio tracks, the rest MIDI tracks. */
 export const coreImportFamilyForPlugin: (pluginId: string) => CoreImportFamily = importFamilyOfPanel;
 
-/** A core track's import kind: a library sample recorded is a sample track, an audio clip of its own an audio track. */
+/**
+ * A core track's import kind: a library sample recorded is a sample track, an audio clip of its own an audio track.
+ * A frozen track counts by the clips its freeze keeps; its rendered stem is not one of its own.
+ */
 export function coreTrackImportKind(track: CoreTrack): CoreImportFamily {
   if (coreSampleRecord(track) !== null) return 'sample';
-  if (track.audioClips.length > 0) return 'audio';
+  const kept = CORE_FREEZE_META_KEY in track.meta ? coreFreezeClipsOf(track) : null;
+  if ((kept ?? track.audioClips).length > 0) return 'audio';
   return 'midi';
 }
 
@@ -323,7 +328,7 @@ export async function coreCopyTrackIntoScene(input: CoreTrackCopyInput): Promise
   const meta = metaPatchIntent({ kind: 'track', id: newId }, set);
   if (!meta.ok) return { ok: false, stage: 'place', failure: { error: meta.error, errorCode: 'INVALID_PARAMS' } };
   intents.push(meta.intent);
-  // the source's audio, again on the same package blobs (the core's copy carries none, M8)
+  // the source's audio, again on the same package blobs (the core's copy carries none, except a frozen one's)
   intents.push(...copyAudioIntents(source, newId));
   const factor = tiled ? Math.floor(gate.tileFactor ?? 1) : 1;
   if (tiled && notes.length > 0 && copy) {

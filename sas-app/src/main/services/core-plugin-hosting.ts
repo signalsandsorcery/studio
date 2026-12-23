@@ -61,7 +61,7 @@ import { getCurrentCoreProject, isCoreProjectClosing } from './core-project-stat
 import { nameCorePanelEdit } from './core-step-labels';
 import { AUDIO_CLASSIFYING_MESSAGE, PROJECT_CLOSING, isAudioClassifyingBusy, readOnlyRefusal, type CoreWriteFailure, type CoreWriteResult } from './core-intents';
 import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, noteCoreWrite, runInCoreWrite, submitCoreIntents } from './core-write-context';
-import { CORE_FREEZE_META_KEY, isCoreTrackFrozen, liftCoreFreezeAfterEdit, unrestorableEditRefusal } from './core-track-freeze';
+import { isCoreTrackFrozen, liftCoreFreezeAfterEdit, unrestorableEditRefusal } from './core-track-freeze';
 import { inCoreWriteLane } from './core-intent-inflight';
 import { getCurrentExecuteContext, getCurrentUserIntent } from './execute-context';
 import { coreSceneFor } from './core-musical-context';
@@ -2757,8 +2757,7 @@ const duplicateTrack: CoreHostingHandler = async (call, args): Promise<PluginTra
     const m = await submitCoreIntents([
       { command: 'track.move', params: { trackId: newId, sceneId: scene.id, index: at < 0 ? others.length : at + 1, busId: track.busId } },
       { command: 'track.rename', params: { trackId: newId, name } },
-      // Core handles frozen copies itself. Never reattach a rendered stem to a live instrument.
-      ...(CORE_FREEZE_META_KEY in track.meta ? [] : copyAudioIntents(track, newId)),
+      ...copyAudioIntents(track, newId),
     ]);
     if (!m.ok) {
       // red team AMEND 1: no stray copy. An uncertain outcome is read back first, then the copy is taken out.
