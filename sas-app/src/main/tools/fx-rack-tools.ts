@@ -19,6 +19,7 @@
  * remediation (track_has_plugin chain).
  */
 
+import { PANEL_PLUGIN_IDS } from '../../shared/constants/panel-names';
 import { getSharedEngine } from '../../audio-engine/engine-client';
 import type {
   OperationResult,
@@ -39,7 +40,7 @@ import {
 /** Where the effect is: on a track, or on a panel's bus. */
 const PLACE = {
   track: { type: 'string', description: 'Track id or name. Leave out when you pass panel.' },
-  panel: { type: 'string', description: "The effects on a panel's bus instead of a track's: drums | instruments | synths | bass | ensemble | arps | pads | loops" },
+  panel: { type: 'string', description: `The effects on a panel's bus instead of a track's: ${Object.keys(PANEL_PLUGIN_IDS).join(' | ')}` },
 } as const;
 
 // ---------------------------------------------------------------------------
