@@ -110,7 +110,7 @@ export async function runDeckPlay({ deckId, contentId, contentType, fromPage }: 
       // The same user-provenance deck:play the legacy path emits on a confirmed start (SSE parity).
       const sceneId = r.sceneId ?? contentId;
       void runUserIntent('deck:play', { deckId, ...(sceneId ? { sceneId } : {}) }, () => {
-        DomainEventBus.getInstance().emit(makeDomainEvent('deck:play', { deckId, ...(sceneId ? { sceneId } : {}) }, userEventOptions()));
+        DomainEventBus.getInstance().emit(makeDomainEvent('deck:play', { deckId, ...(sceneId ? { sceneId } : {}), ...(fromPage ? { fromPage: true as const } : {}) }, userEventOptions()));
       });
     }
     return { success: r.success, ...(r.error !== undefined ? { error: r.error } : {}), ...(r.code !== undefined ? { code: r.code } : {}) };

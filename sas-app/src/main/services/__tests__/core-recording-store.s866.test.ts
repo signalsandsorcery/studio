@@ -160,6 +160,17 @@ describe('a store take', () => {
     const r = await startStoreTake('core:/p', '', {});
     expect(r).toMatchObject({ ok: false, errorCode: 'RECORDING_REFUSED', details: { why: 'noSpace' } });
   });
+
+  it.each([
+    ['noSpace', /^Not enough free disk space to record\. It needs about 3\.3 GB, and only 850 MB is free\./],
+    ['storeFull', /^There are too many recorded takes\./],
+    ['storeBlocked', /^The place for recordings could not be opened\./],
+    ['another', /^words of the engine$/],
+  ])('says in the musician\'s words why no take began: %s', async (why, words) => {
+    happyCore({ 'audio.startRecording': () => ({ ok: false, error: 'words of the engine', errorCode: 'RECORDING_REFUSED', details: { why, need: 3.3e9, free: 8.5e8 } }),
+      'recStore.status': () => ({ ok: true, data: { state: 'blocked' } }) });
+    expect((await startStoreTake('core:/p', '', {})).error).toMatch(words);
+  });
 });
 
 describe('attach and settle', () => {
