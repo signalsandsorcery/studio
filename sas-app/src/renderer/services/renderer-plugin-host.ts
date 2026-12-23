@@ -257,12 +257,9 @@ export class RendererPluginHost implements PluginHost {
   constructor(pluginId: string) {
     this.pluginId = pluginId;
     this._settings = new RendererSettingsStore(pluginId);
-    // Web has no bus ducking or motion yet and no pushed bus meter: without these methods a panel shows no such
-    // control, and polls the meter instead.
+    // Web has no pushed bus meter: without this method a panel polls the meter instead.
     if (typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI)) {
-      for (const missing of ['getPanelBusSidechain', 'getPanelBusMotion', 'onPanelBusLevels']) {
-        Object.defineProperty(this, missing, { value: undefined });
-      }
+      Object.defineProperty(this, 'onPanelBusLevels', { value: undefined });
     }
   }
 

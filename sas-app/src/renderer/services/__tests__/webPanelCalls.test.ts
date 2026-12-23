@@ -136,11 +136,11 @@ describe('a panel call Web has not built', () => {
     window.addEventListener('sas:plugin-toast', listen);
     const host = new RendererPluginHost(PLUGIN);
     for (let i = 0; i < 5; i++) {
-      await expect(host.setPanelBusSidechain('scene-1', i / 5, 'classic')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
+      await expect(host.setTrackVolumeAutomation('t', [{ time: i, value: 0 }])).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     }
     await expect(host.getTrimWindow('t')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     await Promise.resolve();
     window.removeEventListener('sas:plugin-toast', listen);
-    expect(toasts).toEqual(['Bus ducking: not available in Web Studio. Use the desktop app.']);
+    expect(toasts).toEqual(['Volume automation: not available in Web Studio. Use the desktop app.']);
   });
 });
