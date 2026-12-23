@@ -38,7 +38,7 @@ test.describe('A musician\'s files, by tools, in a disposable desktop profile', 
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
 
-  for (const [kind, plugin, folder, key] of [['instruments', INSTRUMENTS, 'Bass', 'category'], ['drums', DRUMS, 'Kick', 'role']] as const) {
+  for (const [kind, plugin, folder] of [['instruments', INSTRUMENTS, 'Bass'], ['drums', DRUMS, 'Kick']] as const) {
     test(`a folder of ${kind} becomes a library by tools, a track plays from it, and it is backed up, removed and brought back`, async ({ page, electronApp }, info) => {
       await allow(electronApp);
       const name = `Mine ${kind} ${Date.now()}`, source = info.outputPath(name), first = info.outputPath('first.wav'), zip = info.outputPath('mine.zip');
@@ -63,7 +63,7 @@ test.describe('A musician\'s files, by tools, in a disposable desktop profile', 
       const { packId } = (await own())[0]!;
       try {
         rmSync(source, { recursive: true });
-        await panel(page, plugin, sceneId, 'setSceneData', sceneId, `track:${id}:${key}`, role);
+        await panel(page, plugin, sceneId, 'setTrackRole', id, role);
         await tool(page, `plugin:${plugin}:${kind === 'drums' ? 'shuffle_drum_sample' : 'shuffle_instrument'}`, { track: id });
         expect(Math.abs(await pitch(page, id) - 2 * before), 'the track plays the sound of the library').toBeLessThanOrEqual(2);
 

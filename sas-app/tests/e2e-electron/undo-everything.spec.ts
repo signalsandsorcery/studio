@@ -18,16 +18,18 @@ const still = (value: unknown): unknown => Array.isArray(value) ? value.map(stil
   : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([key]) => key === 'levelDb' || key === 'volumeDb' || !PASSING.test(key)).sort(([a], [b]) => a < b ? -1 : 1).map(([key, v]) => [key, still(v)]))
   : typeof value === 'number' ? Math.round(value * 1e6) / 1e6 : value;
 
-/** The song as the project has it: scenes, tracks, notes, the synths' bus and the arrangement. */
+/** The song as the project has it: scenes, tracks, notes, words, animations, the synths' bus and the arrangement. */
 async function songNow(page: Page): Promise<string> {
   const scenes = (await project(page)).scenes.map(({ id }) => id);
   const { tracks } = await tool(page, 'dsl_list_tracks', { nonce: Math.random() }) as { tracks: { id: string }[] };
   const inside = await Promise.all(scenes.map(sceneId => tool(page, 'sas_inspect_scene', { sceneId, nonce: Math.random() })));
+  const words = await Promise.all(tracks.map(track => tool(page, 'panel_settings_get', { track: String((track as { trackId?: string }).trackId ?? track.id), nonce: Math.random() })));
+  const { animations } = await tool(page, 'dsl_animate_list', { nonce: Math.random() });
   const bus = await tool(page, 'dsl_bus_inspect', { panel: 'synths', nonce: Math.random() });
   const notes = await page.evaluate(async ([plugin, all]) => Promise.all(all.map(([scene, id]) =>
     (window as unknown as { electronAPI: { pluginHost: { invoke(p: string, m: string, a: unknown[], s: string): Promise<unknown> } } }).electronAPI.pluginHost.invoke(plugin, 'readMidiNotes', [id], scene).catch(() => null))),
   [SYNTH, tracks.map(track => [String((track as { sceneId?: string }).sceneId ?? scenes[0]), String((track as { trackId?: string }).trackId ?? track.id)])] as const);
-  return JSON.stringify(still({ scenes: inside, tracks, bus, notes, arrangement: await arrangement(page) }), null, 1);
+  return JSON.stringify(still({ scenes: inside, tracks, words, animations, bus, notes, arrangement: await arrangement(page) }), null, 1);
 }
 
 async function exported(page: Page, folder: string, name: string): Promise<Float64Array> {
@@ -51,6 +53,7 @@ test.describe('Undo and Redo through every panel in a disposable desktop profile
     await allow(electronApp);
     await tool(page, 'plugin_enable', { pluginId: '@signalsandsorcery/animate' });
     const A = song.scenes.A!, B = song.scenes.B!, a = song.tracks.A!, b = song.tracks.B!;
+    await tool(page, 'scene_activate', { sceneId: A });
     const press = async (way: 'undo' | 'redo') => {
       const answer = await page.evaluate(w => (window as unknown as Api).electronAPI.undo[w](), way);
       expect(answer, JSON.stringify(answer)).toMatchObject({ ok: true });
@@ -71,7 +74,7 @@ test.describe('Undo and Redo through every panel in a disposable desktop profile
       ['words and rate', run('panel_settings_set', { track: a, prompt: 'thin and high' })],
       ['bus level', run('dsl_bus_volume', { panel: 'synths', volumeDb: -6 })],
       ['bus movement', run('dsl_bus_motion', { panel: 'synths', preset: 'pan-1/2' })],
-      ['animation', async () => { later.animation = String((await tool(page, 'dsl_animate_add', { type: 'autopan', targets: a, amount: 1, rate: '1/2' })).animationId); }],
+      ['animation', async () => { later.animation = String((await tool(page, 'dsl_animate_add', { type: 'autopan', targets: a, amount: 1, rate: '1/2' })).id); }],
       ['animation amount', () => tool(page, 'dsl_animate_update', { id: later.animation, amount: 0.3 })],
       ['a track more', async () => { later.made = String((await tool(page, 'panel_create_track', { panel: 'synths', name: 'Made', loadSynth: false })).trackId); }],
       ['a copy', run('panel_duplicate_track', { track: a })],

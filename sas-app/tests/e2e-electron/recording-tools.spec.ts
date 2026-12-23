@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
@@ -19,7 +19,7 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
   // The delay belongs to the profile, which the next spec of the run shares.
-  test.afterEach(({ page }) => page.evaluate(() => (window as unknown as Api).electronAPI.audioDevice.setRecordingLatencyOffset(0)));
+  test.afterEach(({ page }) => page.evaluate(() => (window as unknown as Api).electronAPI.audioDevice.setRecordingLatencyOffset(0)).catch(() => undefined)); // (a restarted app has another page)
   test.beforeAll(() => { process.env.SAS_ENGINE_SIMULATED_INPUT = '0'; });
   test.afterAll(() => { delete process.env.SAS_ENGINE_SIMULATED_INPUT; });
 
@@ -55,9 +55,20 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     const alone = (await heard(page)).level;
     expect(Math.abs(alone - plain), 'the take alone, as loud as what it recorded').toBeLessThan(2);
 
-    await tool(page, 'recording_session_retire', { sessionId, discard: chunks.slice(1).map(({ chunkIndex }) => chunkIndex) });
-    await tool(page, 'recording_audio_delete', { sessionId });
-    expect(JSON.stringify(await sessions()), 'the recording is gone').not.toContain(sessionId);
+    // A second one, not kept: it waits, is put down, and its sound leaves the disk.
+    const audio = join(await electronApp.evaluate(() => String(process.env.HOME)), 'Library/Application Support/signals-and-sorcery/recordings/audio');
+    const sounds = (sid: string) => existsSync(join(audio, sid)) ? readdirSync(join(audio, sid)).filter(name => name.endsWith('.wav')) : [];
+    await tool(page, 'recording_start', { again: 1 });
+    await page.waitForTimeout(3000);
+    await tool(page, 'recording_stop', { again: 1 });
+    const second = String((await sessions()).map(({ sid, sessionId: id }) => sid ?? id).find(id => id !== sessionId));
+    expect(sounds(second), 'it is on the disk').not.toEqual([]);
+    const waiting = await tool(page, 'recording_sessions', { sessionId: second }) as { chunks: { chunkIndex: number }[] };
+    await tool(page, 'recording_session_retire', { sessionId: second, discard: waiting.chunks.map(({ chunkIndex }) => chunkIndex) });
+    expect(JSON.stringify(await sessions()), 'it waits no more').not.toContain(second);
+    await tool(page, 'recording_audio_delete', { sessionId: second });
+    await expect.poll(() => sounds(second), 'its sound is gone').toEqual([]);
+    await play(page); // Stop
     await reopen(page, sceneId);
     await play(page);
     expect(Math.abs((await heard(page)).level - alone), 'the song keeps the take').toBeLessThan(1);

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { openPanel, SYNTH } from '../flows/studio-page';
+import { apiReady, openPanel, SYNTH } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { isolatedWithPlugins } from './isolated-profile';
 import { compose, heard, panel, PARTS, play, reopen, tool } from './tones';
@@ -73,8 +73,9 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
     const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Lead', role: 'lead' }) as { id: string };
     await panel(page, SYNTH, sceneId, 'loadSynthPlugin', id, 'Surge XT');
-    const effects = (await tool(page, 'list_effects', {})).effects as { pluginId: string; name: string }[];
-    await tool(page, 'fx_add_plugin', { track: 'synth', pluginId: effects.find(({ name }) => name === 'Surge XT Effects')!.pluginId });
+    const effect = async () => ((await tool(page, 'list_effects', { nonce: Math.random() })).effects as { pluginId: string; name: string }[]).find(({ name }) => name === 'Surge XT Effects')?.pluginId;
+    await expect.poll(effect, { timeout: 60_000 }).toBeTruthy();
+    await tool(page, 'fx_add_plugin', { track: 'synth', pluginId: await effect() });
     const { pid } = await engine('plugin.getHostState');
     const open = () => windowsOf(pid);
     expect(open()).toBe(0);
@@ -92,8 +93,9 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
       process.env.MOCK_LLM_BACKEND = '1'; process.env.MOCK_LLM_FIXTURE_FILE = ANSWERS;
       writeFileSync(ANSWERS, JSON.stringify({ answers: [
         { when: 'music theory engine', content: JSON.stringify({ reasoning: 'x', genre: 'techno', key: 'A minor', progression: 'i-VI-III-VII', bpm: 126 }) },
-        { when: 'preset category', content: 'Keys' },
-        { when: '', content: JSON.stringify({ length_beats: 16, notes: Array.from({ length: 16 }, (_, beat) => ({ pitch: 60, start_beat: beat, duration_beats: 0.9, velocity: 100, startBeat: beat, durationBeats: 0.9 })) }) },
+        { when: 'Select the best Surge XT preset category', content: 'Keys' },
+        { when: '', content: JSON.stringify({ meta: { role: 'keys', key: 'C', mode: 'major', bars: 4, time_signature: '4/4', swing: 0 },
+          notes: Array.from({ length: 16 }, (_, beat) => ({ pitch: 60, start_qn: beat, dur_qn: 0.9, vel: 100, startBeat: beat, durationBeats: 0.9, velocity: 100 })) }) },
       ] }));
     });
     test.afterAll(() => { delete process.env.MOCK_LLM_BACKEND; delete process.env.MOCK_LLM_FIXTURE_FILE; });
@@ -119,6 +121,7 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
       const beat = scenes.find(({ name }) => name === 'Beat')!;
       expect(beat.key).toBe('A minor');
       const beatId = String(beat.id ?? beat.sceneId);
+      await play(page); // Stop
       await reopen(page, beatId);
       expect(await tracks(page, beatId), 'after a reopen').toHaveLength(2);
       await play(page);
@@ -128,12 +131,17 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
     test('Create in the synth panel, pressed by a tool, writes the part that is heard', async ({ page }) => {
       const { sceneId } = await compose(page, name => name, []);
       const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Lead', role: 'lead' }) as { id: string };
+      await page.reload();
+      await apiReady(page);
       await openPanel(page, 'synths');
       await tool(page, 'ui_panel_prompt_type', { panelId: SYNTH, text: 'steady keys' });
       await play(page);
       expect((await heard(page)).level, 'no notes yet').toBeLessThan(-90);
       await tool(page, 'ui_panel_generate_click', { panelId: SYNTH });
+      // A new part comes in muted, so that it does not burst into what plays.
+      await tool(page, 'dsl_track_mute', { trackId: id, mute: false });
       expect((await heard(page)).level).toBeGreaterThan(-60);
+      await play(page); // Stop
       await reopen(page, sceneId);
       expect(await panel(page, SYNTH, sceneId, 'readMidiNotes', id), 'the notes are saved').toBeTruthy();
       await play(page);

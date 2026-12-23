@@ -20,7 +20,8 @@ const answer = (pitch: number, names: Record<string, unknown> = {}) => writeFile
   { when: 'music theory engine', content: JSON.stringify(CHORDS) },
   { when: 'preset category', content: 'Keys' },
   { when: 'drum-fill composition', content: JSON.stringify({ name: 'Rush', lengthBars: 1, parts: [{ role: names.role, notes: [{ pitch: 60, startBeat: 12, durationBeats: 4, velocity: 100 }] }] }) },
-  { when: '', content: JSON.stringify({ ...names, length_beats: 16, notes: Array.from({ length: 4 }, (_, bar) => ({ pitch, velocity: 100, start_beat: bar * 4, duration_beats: 4, startBeat: bar * 4, durationBeats: 4 })) }) },
+  { when: '', content: JSON.stringify({ ...names, meta: { role: 'lead', key: 'C', mode: 'major', bars: 4, time_signature: '4/4', swing: 0 },
+    notes: Array.from({ length: 4 }, (_, bar) => ({ pitch, start_qn: bar * 4, dur_qn: 4, vel: 100, startBeat: bar * 4, durationBeats: 4, velocity: 100 })) }) },
 ] }));
 
 async function run(page: Page, name: string, params: Record<string, unknown>): Promise<void> {
@@ -102,11 +103,12 @@ test.describe('Generated parts in a disposable desktop profile', () => {
     expect(made.Bridge).toMatchObject({ key: 'A minor', bars: 2, timeSignature: '3/4' });
     const names = (chords: string[]) => [...new Set(chords)].map(chord => chord.split(':')[0]);
     expect(names(made.Verse!.chords)).toEqual(['A', 'F', 'C', 'G']);
-    await expect(page.getByText('Bridge').first()).toBeVisible();
+    await expect(page.locator('[data-testid="vertical-scene-nav-scene"][title^="Bridge"]')).toBeVisible();
     await reopen(page, sceneId);
     expect(await all(), 'after a reopen').toEqual(made);
     const { summary } = await tool(page, 'summarize_project', { verbosity: 'detailed' }) as { summary: string };
-    for (const name of ['Mix', 'Verse', 'Bridge']) expect(summary).toContain(name);
+    expect(summary).toContain(`has ${Object.keys(made).length} scenes`);
+    expect(summary).toContain("Active scene: 'Verse'");
     expect(await all(), 'telling changes nothing').toEqual(made);
   });
 

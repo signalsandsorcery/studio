@@ -92,7 +92,7 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
   test('the drum pack that came with Studio is put aside, not deleted', async ({ page, electronApp }) => {
     await compose(page, name => name, []);
     await allow(electronApp);
-    const root = join(await electronApp.evaluate(({ app }) => app.getPath('userData')), 'samples');
+    const root = join(await electronApp.evaluate(() => String(process.env.HOME)), 'Library/Application Support/signals-and-sorcery/sample-packs');
     const pack = join(root, 'drums');
     expect(existsSync(pack), 'this profile has no pack of its own').toBe(false);
     mkdirSync(pack, { recursive: true });
@@ -166,7 +166,7 @@ test.describe('Everyday tools in a disposable desktop profile', () => {
     };
     expect(await carryOut(1, { sceneId: '${steps.a.outputs.sceneId}', newName: 'Middle 8' })).toBe('completed');
     expect(await scenes()).toBe(before + 1);
-    await expect(page.getByText('Middle 8').first()).toBeVisible();
+    await expect(page.locator('[data-testid="vertical-scene-nav-scene"][title^="Middle 8"]'), 'the page shows it').toBeVisible();
     expect((await page.evaluate(() => (window as unknown as Studio).electronAPI.undo.undo())).ok).toBe(true);
     await expect.poll(scenes, 'both steps are one').toBe(before);
     await carryOut(2, { sceneId: 'No Such Scene', newName: 'X' });

@@ -155,7 +155,6 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['hosted-tools', 'a part, a fill and a whole beat are made with sounds of the plug-in, and each is heard', ['dsl_generate_fill', 'generate_track', 'make_beat']],
   ['hosted-tools', 'the window of an instrument and of an effect is opened by tools, and the instrument\'s is closed again', ['fx_open_editor', 'instrument_close_editor', 'instrument_open_editor']],
   ['hosted-tools', 'Create in the synth panel, pressed by a tool, writes the part that is heard', ['ui_panel_generate_click']],
-  ['plugin-scan', 'a scan that a tool cancels ends, says how far it came, and goes on at the next start', ['plugin_scan_cancel']],
   ['recording-tools', 'a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', ['recording_store_resolve']],
 ];
 
@@ -173,6 +172,7 @@ export const TO_VALIDATE_LATER: Readonly<Record<string, string>> = {
   pack_cancel: 'the network: it stops a pack that is being fetched',
   plugin_install: 'the network: it fetches a panel from its repository',
   plugin_remove: 'the network: it removes a panel that plugin_install fetched',
+  plugin_scan_cancel: 'a computer with many plug-ins: with four the first look for them is over before a project is open',
   synth_engine_rescan: 'an installer: it looks for the synth after it was installed while Studio runs',
   sas_split_stems: 'the network: the model that splits a file is fetched the first time',
   audio_texture_generate: 'an account: the sound comes from a paid service',

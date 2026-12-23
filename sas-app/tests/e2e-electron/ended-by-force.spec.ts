@@ -138,6 +138,7 @@ test.describe('Studio ended by force in a disposable desktop profile', () => {
   test('while it records: what was played until then is there, and goes on a track', async ({ page, electronApp }, info) => {
     const { sceneId, ids: [synth] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     const { path } = await project(page) as unknown as { path: string };
+    await allow(electronApp);
     await recordTheEngine(page);
     const run = new Running(electronApp, page);
     try {
@@ -147,6 +148,7 @@ test.describe('Studio ended by force in a disposable desktop profile', () => {
       expect(await sessions()).toEqual([]);
       await tool(page, 'recording_start', {});
       await run.endDuring(5000, () => new Promise(resolve => setTimeout(resolve, 6000)));
+      await allow(run.app);
       await run.open(path, sceneId);
       await openPanel(run.page, 'recorder');
       const [session] = await sessions();
