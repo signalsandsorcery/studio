@@ -165,8 +165,11 @@ test("panel effects: a track's own effects are heard, copied with the track, und
   await page.reload();
   await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
   expect(await own(track.id)).toEqual(['web-reverb']);
-  await call(page, 'showTrackExternalFxEditor', other.id, 0);
-  await expect(page.getByTestId('web-fx-editor').getByRole('slider', { name: 'Mix' })).toHaveValue('1');
+  // The page has just been loaded: asked before it listens, it shows nothing.
+  await expect(async () => {
+    await call(page, 'showTrackExternalFxEditor', other.id, 0);
+    await expect(page.getByTestId('web-fx-editor').getByRole('slider', { name: 'Mix' })).toHaveValue('1', { timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
 });
 
 test("panel effects: a note heard as it is drawn goes through its track's effects @web", async ({ page }) => {
