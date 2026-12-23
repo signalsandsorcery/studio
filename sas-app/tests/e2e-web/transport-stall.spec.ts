@@ -106,7 +106,8 @@ for (const [rate, meter, steps, pulse, tracks] of [
       }
       const invoke = api.pluginHost.invoke.bind(api.pluginHost);
       const drum = '@signalsandsorcery/drum-generator';
-      const synth = '@signalsandsorcery/synth-generator';
+      // A panel holds 16 tracks in a scene, so the synths of the dense songs fill one panel after the other.
+      const synths = ['synth', 'bass', 'pad', 'arp'].map(kind => `@signalsandsorcery/${kind}-generator`);
       const { id: click } = await invoke<{ id: string }>(drum, 'createTrack', [{ name: 'Impulse', role: 'kick' }]);
       const notes = Array.from({ length: steps }, (_, i) => ({
         pitch: 60, startBeat: i / 4, durationBeats: 0.05, velocity: 110,
@@ -116,6 +117,7 @@ for (const [rate, meter, steps, pulse, tracks] of [
       const attacks = new Map<string, number[]>();
       const pulses = notes.filter((_, i) => i % pulse === 0);
       for (let i = 1; i < tracks; i++) {
+        const synth = synths[Math.floor((i - 1) / 16)];
         const { id } = await invoke<{ id: string }>(synth, 'createTrack', [{
           name: 'Synth ' + i, role: 'lead', meta: { presetId: 'lead-bright-square' },
         }]);

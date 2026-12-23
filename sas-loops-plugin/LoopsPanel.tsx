@@ -140,7 +140,7 @@ export function LoopsPanel({
   // host without the bus surface `supported` is false and no strip renders.
   // A bus read is where the host routes this panel's loops into the bus and,
   // in the active scene, auto-engages it once a loop exists.
-  const panelBus = usePanelBus(host, activeSceneId);
+  const panelBus = usePanelBus(host, activeSceneId, { levels: false });
   // "The loop set changed": re-read the bus so a new loop joins it at once
   // (S-027 gap G1). Coalesced, never overlapping, stable identity (safe in
   // deps). Not `panelBus.reload()`: that reads immediately and can overlap.
@@ -1722,7 +1722,7 @@ export function LoopsPanel({
             <div ref={panelBus.meterVisibilityRef}>
               <PanelMasterStrip
                 bus={panelBus.bus}
-                levels={panelBus.levels}
+                meter={panelBus.busMeter}
                 availableFx={panelBus.availableFx}
                 fxLoading={panelBus.fxLoading}
                 soloedOut={anySolo && !panelBus.bus.soloed}

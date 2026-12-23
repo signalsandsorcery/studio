@@ -46,7 +46,7 @@ export function restoreSasplayProject(
       if (midiClip) kv[store.kvKey(track.pluginId, track.sceneId, `track:${track.id}:midi`)] = midiClip;
     }
     Object.assign(kv, rowValues(project.tracks, (...key) => store.kvKey(...key)));
-    const applied = store.replaceSnapshot({ tracks, kv });
+    const applied = store.replaceSnapshot({ tracks, kv }, project.projectId);
     if (!applied.success) {
       return { success: false, error: applied.error, scenesRestored: 0, tracksRestored: 0 };
     }

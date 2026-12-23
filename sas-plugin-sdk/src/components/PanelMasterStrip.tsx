@@ -12,7 +12,8 @@
  * so there is no separate "create bus" affordance to learn.
  */
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { PanelBusMeterHandle } from '../hooks/usePanelBus';
 import type {
   InstrumentDescriptor,
   PanelBusFxEntry,
@@ -73,6 +74,30 @@ const MOTION_SHAPES: ReadonlyArray<{ id: PanelBusMotionState['shape']; label: st
   { id: 'random', label: 'Rnd' },
 ];
 
+function BusMeterBars({ levels }: { levels: PanelBusLevels | null }): React.ReactElement {
+  return (
+    <>
+      <LevelMeter
+        peakDb={levels?.leftDb ?? -120}
+        active={levels != null}
+        clipped={levels?.clipped}
+        compact
+        data-testid="bus-meter-left"
+      />
+      <LevelMeter
+        peakDb={levels?.rightDb ?? -120}
+        active={levels != null}
+        compact
+        data-testid="bus-meter-right"
+      />
+    </>
+  );
+}
+
+function LiveBusMeter({ meter }: { meter: PanelBusMeterHandle }): React.ReactElement {
+  return <BusMeterBars levels={useSyncExternalStore(meter.subscribe, meter.getLevels, meter.getLevels)} />;
+}
+
 export interface PanelMasterStripProps {
   /** Bus state from `host.getPanelBusState(sceneId)`. */
   bus: PanelBusState;
@@ -81,6 +106,8 @@ export interface PanelMasterStripProps {
    * usePanelBus). Null floors the meter (disengaged / engine quiet).
    */
   levels?: PanelBusLevels | null;
+  /** `busMeter` of usePanelBus. In place of `levels`: a new level then redraws the two bars and nothing else. */
+  meter?: PanelBusMeterHandle;
   /** FX descriptors from `host.getAvailableFx()` (lazy-load on picker open). */
   availableFx?: InstrumentDescriptor[];
   /** True while `availableFx` is loading. */
@@ -144,6 +171,7 @@ export interface PanelMasterStripProps {
 export function PanelMasterStrip({
   bus,
   levels = null,
+  meter,
   availableFx = [],
   fxLoading = false,
   soloedOut = false,
@@ -230,19 +258,7 @@ export function PanelMasterStrip({
           {/* Stereo OUTPUT meter: the bus folder's post-fader Level Meter —
               the summed contribution of everything routed through the bus. */}
           <div className="flex flex-col gap-px" data-testid="bus-meter">
-            <LevelMeter
-              peakDb={levels?.leftDb ?? -120}
-              active={levels != null}
-              clipped={levels?.clipped}
-              compact
-              data-testid="bus-meter-left"
-            />
-            <LevelMeter
-              peakDb={levels?.rightDb ?? -120}
-              active={levels != null}
-              compact
-              data-testid="bus-meter-right"
-            />
+            {meter ? <LiveBusMeter meter={meter} /> : <BusMeterBars levels={levels} />}
           </div>
         </div>
 

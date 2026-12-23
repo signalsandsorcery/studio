@@ -45,6 +45,11 @@ import {
   _setTrialFreeBytesForTests,
 } from '../trial-core-guards';
 
+// Edit mode is refused on Windows (trial-core-guards.windows.test.ts): its own rules run here as on macOS.
+const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+beforeAll(() => Object.defineProperty(process, 'platform', { ...realPlatform, value: 'darwin' }));
+afterAll(() => Object.defineProperty(process, 'platform', realPlatform));
+
 const ARR = '77777777-7777-4777-8777-777777777777';
 const H = CORE_TRANSPORT_TOOL_HANDLERS;
 const ENVS = [TRIAL_CORE_METHOD_ALLOW_ENV, TRIAL_CORE_EDIT_ALLOW_ENV, TRIAL_CORE_EDIT_PACKAGE_ENV, TRIAL_CORE_RENDER_ALLOW_ENV, TRIAL_RENDER_OUT_ENV];

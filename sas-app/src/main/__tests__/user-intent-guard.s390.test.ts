@@ -21,6 +21,7 @@ import * as ts from 'typescript';
 import { describe, it, expect } from '@jest/globals';
 import { CHANNEL_TOOL_MAP } from '../tools/tool-coverage-ledger';
 import { USER_MUTATION_CHANNELS_OUTSIDE_LEDGER } from '../services/user-intent';
+import { NO_PROJECT_IPC_CHANNELS } from '../services/project-write-gate';
 import { findTsFiles, parse } from './helpers/ast-scan';
 
 const MAIN_DIR = path.resolve(__dirname, '..');
@@ -32,7 +33,8 @@ const PROVENANCE_ARG_FUNCTIONS = new Set(['stopDeck', 'stopAllDecks', 'defaultKi
 
 const mutatingChannels = new Set<string>([
   ...Object.entries(CHANNEL_TOOL_MAP)
-    .filter(([, m]) => m.kind === 'mutating')
+    // What changes nothing of a project (the log, the engine process) has no step in its history.
+    .filter(([ch, m]) => m.kind === 'mutating' && !NO_PROJECT_IPC_CHANNELS.has(ch))
     .map(([ch]) => ch),
   ...USER_MUTATION_CHANNELS_OUTSIDE_LEDGER,
 ]);

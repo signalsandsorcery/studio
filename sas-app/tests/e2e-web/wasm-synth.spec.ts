@@ -44,6 +44,12 @@ test('Synth panel renders generated MIDI and shuffled presets through Grimoire W
             WebAssembly.Module.exports(opts.module).some(e => e.name === 'synth_render')) {
           const tap = node.context.createAnalyser();
           node.connect(tap);
+          // The page takes the voice off its outputs to put the track's effects in between; the tap stays.
+          const disconnect = node.disconnect.bind(node) as (...from: unknown[]) => void;
+          node.disconnect = (...from: unknown[]) => {
+            disconnect(...from);
+            if (!from.length) node.connect(tap);
+          };
           probe.taps.set(opts.synth.id, tap);
         }
         return node;
