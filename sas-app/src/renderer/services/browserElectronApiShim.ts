@@ -64,7 +64,7 @@ import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
-import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
+import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
 import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
 import { renderTrackStem } from './browserFreezeRender';
@@ -922,13 +922,15 @@ function createBrowserElectronAPI() {
       return result;
     });
   };
+  /** An alternative says whether another one plays now. Its Mute stays the musician's own. */
+  const waitingOf = (track: BrowserPluginTrack): { waiting?: boolean } =>
+    (track.altGroupId ? { waiting: audioEngine.isWaitingForTurn(track.id) } : {});
   /** One track's Mute and Solo as its panel row shows them (the plug-in host's `trackStateChange`). */
   const tellTrackState = (trackId: string): void => {
     const track = getBrowserPluginStateStore().listAllTracks().find(t => t.id === trackId);
     if (!track) return;
     changes.trackState(track.pluginId, trackId, {
-      // An alternative that waits for its turn is silent, and its row shows it as Desktop's does.
-      id: trackId, muted: track.muted === true || audioEngine.isWaitingForTurn(trackId), solo: track.soloed === true, volume: track.volume, pan: track.pan,
+      id: trackId, muted: track.muted === true, ...waitingOf(track), solo: track.soloed === true, volume: track.volume, pan: track.pan,
     });
   };
   const plugins = getBrowserPluginStateStore();
@@ -2159,6 +2161,10 @@ function createBrowserElectronAPI() {
           if (lateWrites) await lateWrites;
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
+          }
+          if (method === 'getTrackInfo' && typeof args?.[0] === 'string') {
+            const info = plugins.getTrackInfo(pluginId, args[0], activeSceneId);
+            return info && { ...info, ...waitingOf(info) };
           }
           if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);

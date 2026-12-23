@@ -4,6 +4,14 @@ Versions below are SDK **contract** versions (`PLUGIN_SDK_VERSION`), which the
 npm package version now tracks 1:1 (they historically diverged; converged at
 2.49.0). This file starts at 2.46.0 — earlier history lives in git log.
 
+## Next — Alternatives say when they wait
+
+- **`PluginTrackRuntimeState.waiting?`** and **`PluginTrackInfo.waiting?`**: the
+  track is in a group of alternatives and another one plays this loop. `muted`
+  is then only the musician's own Mute, so a click on it always does what it
+  shows. The ● reads `waiting`; with a host that leaves it out, it marks the
+  first unmuted alternative, as before.
+
 ## 3.24.0 — Song lyrics: the words belong to the arrangement
 
 For song-level lyrics (S-406 design, S-407, D-206): one host-owned lyric

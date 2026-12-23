@@ -405,6 +405,7 @@ export function useGeneratorPanelCore({
               solo: info.soloed,
               volume: info.volume,
               pan: info.pan,
+              ...(typeof info.waiting === 'boolean' ? { waiting: info.waiting } : {}),
             };
             hasMidi = info.hasMidi;
           } catch {

@@ -32,7 +32,7 @@ import type { GeneratorPanelCore } from './useGeneratorPanelCore';
 import type { GeneratorPanelSlots, GroupRenderContext, PanelGroupExtension } from './adapter.types';
 import type { ResolvedTrackGroup } from './group-meta';
 import { noContractView } from './contract-gate';
-import { altGroupCandidates, type AltTrackMeta } from './alt-tracks';
+import { altGroupCandidates, altTurns, type AltTrackMeta, type AltTurn } from './alt-tracks';
 
 /** Scene-data suffix holding a group's UI state (`track:<groupId>:groupUi`). */
 const GROUP_UI_KEY = 'groupUi';
@@ -86,16 +86,22 @@ function CollapsibleGroup({
   return <>{ext.renderGroup(group, { ...groupCtx, collapsed, onToggleCollapse })}</>;
 }
 
+const ALT_TURN_TITLES: Readonly<Record<AltTurn, string>> = {
+  playing: 'Playing this loop',
+  waiting: 'Silent this loop — waiting its turn',
+  muted: 'Muted — takes no turn',
+};
+
 /**
  * Alt-track bracket (@since SDK 2.66.0): n interchangeable ALTERNATIVES of
  * one part, stacked under one header so the grouping is visible at a glance.
  * Only ONE member sounds at a time — the host rotates them round-robin, one
  * per loop cycle, and the arranger staggers them across the arrangement.
  *
- * The ● marks whichever member is currently audible. It is DERIVED from
- * runtime mute state (the host's rotation is engine-only and pushes
- * trackStateChanged), never from local state — so the dot tracks the actual
- * sound even when rotation advances from outside this panel.
+ * The ● marks whichever member is currently audible. It is DERIVED from the
+ * runtime state the host pushes ({@link altTurns}), never from local state —
+ * so the dot tracks the actual sound even when rotation advances from outside
+ * this panel.
  */
 function AltTrackGroup({
   group,
@@ -116,8 +122,7 @@ function AltTrackGroup({
   onRemoveMember: (trackId: string) => void;
   renderRow: (track: GeneratorTrackState) => ReactNode;
 }): React.ReactElement {
-  const activeDbId =
-    group.members.find((m) => !m.track.runtimeState.muted)?.dbId ?? null;
+  const turns = altTurns(group.members.map((m) => m.track.runtimeState));
   return (
     <div
       data-testid={`sdk-alt-group-${group.groupId}`}
@@ -154,17 +159,13 @@ function AltTrackGroup({
       </div>
       {!collapsed && (
         <div className="p-1 space-y-1">
-          {group.members.map((member) => (
+          {group.members.map((member, i) => (
             <div key={member.dbId} className="flex items-start gap-1">
               <span
                 data-testid={`sdk-alt-active-${member.dbId}`}
-                title={
-                  member.dbId === activeDbId
-                    ? 'Playing this loop'
-                    : 'Silent this loop — waiting its turn'
-                }
+                title={ALT_TURN_TITLES[turns[i]]}
                 className={`mt-2 text-[10px] leading-none ${
-                  member.dbId === activeDbId ? 'text-sas-accent' : 'text-sas-muted/30'
+                  turns[i] === 'playing' ? 'text-sas-accent' : 'text-sas-muted/30'
                 }`}
               >
                 ●
