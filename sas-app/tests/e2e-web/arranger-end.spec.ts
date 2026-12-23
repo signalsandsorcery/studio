@@ -98,6 +98,8 @@ test('the Arranger pans as Compose does: the sides keep their balance @web', asy
     await play(page);
     const levels = await loudest(page, 2000);
     await page.evaluate(() => (window as unknown as Lab).electronAPI.arrangement.stop(true));
+    // The taps still hold the last 170 ms of it.
+    await page.waitForTimeout(400);
     return levels;
   };
   const middle = await at(0);
