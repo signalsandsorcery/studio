@@ -41,11 +41,13 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await tool(page, 'input_monitoring_stop', {});
     await expect.poll(async () => (await meter()).active).toBe(false);
 
+    const sessions = async () => (await tool(page, 'recording_sessions', { nonce: Math.random() })).sessions as { sid?: string; sessionId?: string }[];
+    // Another spec of the run may have left a recording of another song.
+    const others = (await sessions()).map(({ sid, sessionId }) => sid ?? sessionId);
     await tool(page, 'recording_start', {});
     await page.waitForTimeout(3000);
     await tool(page, 'recording_stop', {});
-    const sessions = async () => (await tool(page, 'recording_sessions', { nonce: Math.random() })).sessions as { sid?: string; sessionId?: string }[];
-    const [session] = await sessions();
+    const session = (await sessions()).find(({ sid, sessionId }) => !others.includes(sid ?? sessionId));
     const sessionId = String(session?.sid ?? session?.sessionId);
     const { chunks } = await tool(page, 'recording_sessions', { sessionId }) as { chunks: { chunkIndex: number }[] };
     expect(chunks.length, JSON.stringify(session)).toBeGreaterThan(0);
@@ -61,7 +63,7 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await tool(page, 'recording_start', { again: 1 });
     await page.waitForTimeout(3000);
     await tool(page, 'recording_stop', { again: 1 });
-    const second = String((await sessions()).map(({ sid, sessionId: id }) => sid ?? id).find(id => id !== sessionId));
+    const second = String((await sessions()).map(({ sid, sessionId: id }) => sid ?? id).find(id => id !== sessionId && !others.includes(id)));
     expect(sounds(second), 'it is on the disk').not.toEqual([]);
     const waiting = await tool(page, 'recording_sessions', { sessionId: second }) as { chunks: { chunkIndex: number }[] };
     await tool(page, 'recording_session_retire', { sessionId: second, discard: waiting.chunks.map(({ chunkIndex }) => chunkIndex) });
@@ -82,13 +84,15 @@ test.describe('Recording by tools in a disposable desktop profile', () => {
     await tool(page, 'audio_set_input_device', { deviceId: 'simulated-input' });
     await play(page);
     const plain = (await heard(page)).level;
+    const waiting = async (at: Page) => JSON.stringify((await tool(at, 'recording_sessions', { nonce: Math.random() })).sessions);
+    const sids = (list: string) => [...list.matchAll(/"sid":"([0-9a-f]{32})"/g)].map(([, sid]) => sid!);
+    const others = sids(await waiting(page));
     await tool(page, 'recording_start', {});
     await page.waitForTimeout(3000);
     await tool(page, 'recording_stop', {});
     await tool(page, 'project_save', {});
-    const waiting = async (at: Page) => JSON.stringify((await tool(at, 'recording_sessions', { nonce: Math.random() })).sessions);
     const before = await waiting(page);
-    const sessionId = String(/"sid":"([0-9a-f]{32})"/.exec(before)?.[1]);
+    const sessionId = String(sids(before).find(sid => !others.includes(sid)));
     // The store keeps its notes under the app's folder of this run's own home.
     const notes = join(await electronApp.evaluate(() => String(process.env.HOME)), 'Library/Application Support/signals-and-sorcery/recordings/meta');
     const files = () => readdirSync(notes, { recursive: true }).map(String).sort().map(name => `${name} ${statSync(join(notes, name)).size}`);
