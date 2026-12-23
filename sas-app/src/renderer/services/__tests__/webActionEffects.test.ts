@@ -5,7 +5,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { declaredMethods } from './appInterface';
+import { declaredMethods, isAction } from './appInterface';
 import { WEB_CALLS_REFUSED_BY_THEIR_FAMILY, WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS } from '../webPanelCalls';
 import { loadBrowserShim } from './loadBrowserShim';
 
@@ -224,12 +224,6 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
 const UNSEEN_COUNT = 56;
-
-/** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
-const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;
-/** The doors to the other calls. What goes through them is listed by its own name. */
-const DOORS = new Set(['invoke', 'pluginHost.invoke', 'pluginHost.subscribe']);
-const isAction = (name: string): boolean => !READS.test(name.split(/[.:]/).pop()!) && !DOORS.has(name);
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {
