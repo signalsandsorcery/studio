@@ -1243,26 +1243,8 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
                 console.log(`[LoopProjectService] ⚠️ Preserving in-memory engineFolderId for scene ${scene.id}: ${existingScene.engineFolderId} (DB was null)`);
               }
 
-              // CRITICAL: Prefer in-memory chord progression over DB if in-memory has a value
-              // This prevents losing shuffled chords when addTrack triggers reloadTracks
-              // The save to DB is async and might not have completed yet
-              let chordProgression = scene.chord_progression || null;
-              // S-485 (red team S7): on a core project the core's progression is the truth (an agent's, the CLI's or
-              // another window's scene.setChords must replace what this UI holds); never keep the in-memory one.
-              const coreProject = (projectData.project as { kind?: string }).kind === 'core';
-              if (!coreProject && existingScene?.chordProgression && existingScene.chordProgression.chords?.length > 0) {
-                // Check if in-memory chords differ from DB (user shuffled)
-                const memoryChords = existingScene.chordProgression.chords;
-                const dbChords = scene.chord_progression?.chords || [];
-                const chordsMatch = JSON.stringify(memoryChords) === JSON.stringify(dbChords);
-
-                if (!chordsMatch) {
-                  console.log(`[LoopProjectService] ⚠️ Preserving in-memory chord progression for scene ${scene.id} (DB differs)`);
-                  console.log(`[LoopProjectService]   Memory chords: ${memoryChords.slice(0, 4).join(', ')}`);
-                  console.log(`[LoopProjectService]   DB chords: ${dbChords.slice?.(0, 4)?.join(', ') || 'none'}`);
-                  chordProgression = existingScene.chordProgression;
-                }
-              }
+              // The document's chords are the truth: an undo, an agent, another tab or window may have changed them.
+              const chordProgression = scene.chord_progression || null;
 
               return {
                 id: scene.id,
