@@ -10,7 +10,8 @@ npm package version now tracks 1:1 (they historically diverged; converged at
   and **`PanelMasterStrip` `meter?`**: a bus level redraws the meter alone, not the
   panel with all its track rows. `levels` works as before for a panel that reads it.
 - **`PianoRollEditor`** works by keyboard: the grid takes the focus, arrows move a cursor, Enter
-  adds or removes a note, Alt + arrows move it, Shift + left/right change its length. No new props.
+  adds or removes a note, Alt + arrows move it, Shift + left/right change its length, and a screen
+  reader hears what was done. A finger scrolls the empty grid, taps a note in or out, and drags one. No new props.
 - **`InstrumentDescriptor.isDefault?`**: what a track plays when no instrument is
   chosen. The picker's first entry has its name; when none says so, that is
   Surge XT, as before. `onInstrumentSelect` still gets the default's id.
