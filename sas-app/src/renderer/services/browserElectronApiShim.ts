@@ -37,6 +37,7 @@ import {
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, changedInAnotherTab } from './browserProjectSession';
 import { holdUnplacedRecording } from './browserUnplacedRecording';
+import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
@@ -1435,6 +1436,7 @@ function createBrowserElectronAPI() {
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
   recorder.onEnded(holdUnplacedRecording);
+  tellWhenAnotherTabPlays(audioEngine);
   audioEngine.onLoopWrapped(({ loop, at }) => changes.deckBoundary({
     deckId: 'loop-a', bar: 1, beat: 1, loopCount: loop, boundaryHostTimeNs: at * 1e9,
   }));

@@ -29,3 +29,19 @@ test('a tab that is behind says so before the musician edits in it, and loads th
   expect(await add(second, 'Three')).toBe('saved');
   await expect(notice(first)).toBeVisible();
 });
+
+test('Play says that another tab plays too, and stops neither @web', async ({ webContext }) => {
+  const first = await webContext.newPage();
+  await launchStudio(first, { e2eTestMode: true });
+  const second = await webContext.newPage();
+  await launchStudio(second, { e2eTestMode: true });
+  const play = (page: Page) => page.evaluate(() => window.electronAPI.deck.play());
+  const said = (page: Page) => page.getByTestId('browser-toast-item').filter({ hasText: 'Two tabs are playing' });
+  await play(first);
+  await play(second);
+  await expect(said(second)).toBeVisible();
+  await expect(said(first)).toHaveCount(0);
+  for (const page of [first, second]) {
+    expect(await page.evaluate(async () => (await window.electronAPI.deck.getState()).deck?.playing)).toBe(true);
+  }
+});
