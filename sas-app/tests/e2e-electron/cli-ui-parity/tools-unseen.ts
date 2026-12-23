@@ -25,6 +25,22 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['edit-history', 'one press of a fade, a crossfade or an Animate slider is one Undo and one Redo, with everything it wrote', [
     'plugin_enable',
   ]],
+  ['arranger-tools', 'the section and clip tools put each track where it is heard', [
+    'arrangement_copy', 'arrangement_delete_instance', 'arrangement_delete_region', 'arrangement_duplicate',
+    'arrangement_duplicate_instance', 'arrangement_insert_instance', 'arrangement_move_instance', 'arrangement_paste',
+    'arrangement_redo', 'arrangement_resize_instance', 'arrangement_restore_track', 'arrangement_start',
+    'arrangement_trim_clip', 'arrangement_undo',
+  ]],
+  ['arranger-tools', 'the layer, level, loop and transport tools are heard', [
+    'arrangement_fade_section', 'arrangement_join', 'arrangement_loop_instance', 'arrangement_play',
+    'arrangement_seek', 'arrangement_set_clip', 'arrangement_set_hear_without', 'arrangement_set_layer',
+    'arrangement_set_loop', 'arrangement_set_scene_gain', 'arrangement_set_track_mute', 'arrangement_set_track_solo',
+    'arrangement_split', 'arrangement_stop',
+  ]],
+  ['transitions', 'a crossfade goes from one scene\'s loop to the other\'s, a fade out ends in silence, both are saved and undone', [
+    'transition_add_crossfade', 'transition_add_fade', 'transition_remove',
+  ]],
+  ['transitions', 'a riser ends where the scene ends, and is silent before it begins', ['dsl_place_riser']],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
@@ -45,15 +61,8 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'ui_track_solo', 'ui_transport_toggle',
   ],
   'the arrangement: no test hears it or reads it back': [
-    'arrangement_copy', 'arrangement_delete_instance', 'arrangement_delete_region', 'arrangement_duplicate',
-    'arrangement_duplicate_instance', 'arrangement_export', 'arrangement_export_cancel', 'arrangement_fade_section',
-    'arrangement_insert_instance', 'arrangement_join', 'arrangement_loop_instance', 'arrangement_move_instance',
-    'arrangement_paste', 'arrangement_play', 'arrangement_redo', 'arrangement_remove_treatment',
-    'arrangement_resize_instance', 'arrangement_restore_track', 'arrangement_seek', 'arrangement_set_clip',
-    'arrangement_set_hear_without', 'arrangement_set_layer', 'arrangement_set_loop', 'arrangement_set_pickup',
-    'arrangement_set_scene_gain', 'arrangement_set_track_mute', 'arrangement_set_track_solo', 'arrangement_split',
-    'arrangement_start', 'arrangement_stop', 'arrangement_trim_clip', 'arrangement_undo', 'import_track_from_scene',
-    'transition_add_crossfade', 'transition_add_fade', 'transition_remove',
+    'arrangement_export', 'arrangement_export_cancel', 'arrangement_remove_treatment', 'arrangement_set_pickup',
+    'import_track_from_scene',
   ],
   'records, or needs an input or output device': [
     'audio_set_input_device', 'audio_set_output_device', 'audio_test_tone', 'audio_use_output_device',
@@ -70,7 +79,7 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'anchor_mix', 'audio_track_delete', 'dsl_animate_add', 'dsl_animate_remove', 'dsl_animate_update',
     'dsl_bus_inspect', 'dsl_bus_motion', 'dsl_bus_set_fx', 'dsl_bus_sidechain', 'dsl_bus_volume', 'dsl_fx_remove',
     'dsl_fx_set_bypass', 'dsl_fx_set_param', 'dsl_import_sound', 'dsl_midi_reverse', 'dsl_midi_stutter',
-    'dsl_place_riser', 'dsl_sample_add', 'dsl_set_drum_kit', 'dsl_set_preset', 'dsl_shuffle_preset',
+    'dsl_sample_add', 'dsl_set_drum_kit', 'dsl_set_preset', 'dsl_shuffle_preset',
     'dsl_sound_favorite', 'dsl_sound_history', 'dsl_sound_restore', 'dsl_track_pan', 'dsl_track_rename',
     'dsl_track_set_role', 'dsl_track_volume', 'edit_sample', 'fit_sample_to_scene', 'fx_add_plugin',
     'fx_move_plugin', 'fx_open_editor', 'fx_remove_plugin', 'fx_set_bypass', 'fx_set_param',
@@ -106,4 +115,4 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 228;
+export const UNSEEN_COUNT = 196;

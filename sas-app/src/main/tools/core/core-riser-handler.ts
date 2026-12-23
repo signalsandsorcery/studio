@@ -18,6 +18,7 @@ import { makeDomainEvent } from '../../../shared/types/domain-events';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreScenes, findCoreTrack, type CoreDocument, type CoreScene } from '../../services/core-document';
+import { projectSampleCandidates } from '../../services/core-project-samples';
 import { findSampleBySelector } from '../lib/prerequisites';
 import { ROLE_QUERIES } from '../riser-tools';
 import { LOOPS_PLUGIN_ID, invokeHost } from './core-sample-handlers';
@@ -45,7 +46,7 @@ const dslPlaceRiser: Handler = async (params) => {
   const scene = activeScene(doc);
   if (!scene) return refuse(action, 'The project has no scene', 'no_scene', 'Create a scene first (scene_create).');
 
-  const sampleGate = await findSampleBySelector(selector, action, { category: 'fx' });
+  const sampleGate = await findSampleBySelector(selector, action, { category: 'fx' }, await projectSampleCandidates());
   if (!sampleGate.ok) return sampleGate.errorResult;
 
   // the legacy timing, from the document: seconds per bar from the meter (a bar is num × 4/den quarter notes)

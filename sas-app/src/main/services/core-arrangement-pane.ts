@@ -361,7 +361,7 @@ export const coreIpcUndoRemote = (arrangementId: string): Promise<Reply<Arrangem
 // ---------------------------------------------------------------------------------------------------------------
 
 /** When a stem job ends the pane reloads its view (`built`), as the legacy build announces. */
-function reloadWhenDone(r: OperationResult): void {
+export function reloadWhenDone(r: OperationResult): void {
   const jobId = typeof r.changes?.jobId === 'string' ? r.changes.jobId : null;
   if (!jobId) return;
   const gen = sessionGen;
@@ -374,22 +374,32 @@ function reloadWhenDone(r: OperationResult): void {
     .catch(() => undefined);
 }
 
-/** `arrangement:enterMode` on a core project: compose stops; arrangement_start's core path (make + stems job). */
-export async function coreIpcEnterMode(expected?: unknown): Promise<Reply<ArrangementViewState>> {
-  const active = activeCoreDocument();
-  if (!active) return fail('The project document is not loaded yet.', 'NO_PROJECT');
-  if (typeof expected === 'string' && expected && expected !== active.state.id) return fail('The project is still switching.', 'PROJECT_MISMATCH');
-  // D-039: entering arrange mode stops the composition.
+/** Compose stops (the composition and the arrangement never play together). */
+export async function stopComposing(): Promise<void> {
   try {
     const { coreDeckStopAll } = await import('./core-deck-play');
     await coreDeckStopAll();
   } catch (err) {
     console.warn(`[CoreArrangementPane] the decks did not stop before arrange mode: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/** The page arranges `projectId` from now on, or composes again (null), whoever asked: its button or an agent's tool. */
+export function setArranging(projectId: string | null): void {
+  if (arrangingProject === projectId) return;
+  arrangingProject = projectId;
+  broadcaster('arrangement:mode-changed', { projectId, arrangeMode: projectId !== null });
+}
+
+/** `arrangement:enterMode` on a core project: compose stops; arrangement_start's core path (make + stems job). */
+export async function coreIpcEnterMode(expected?: unknown): Promise<Reply<ArrangementViewState>> {
+  const active = activeCoreDocument();
+  if (!active) return fail('The project document is not loaded yet.', 'NO_PROJECT');
+  if (typeof expected === 'string' && expected && expected !== active.state.id) return fail('The project is still switching.', 'PROJECT_MISMATCH');
+  await stopComposing();
   const r = await toolRunner('arrangement_start', {});
   if (!r.success) return failOf(r);
-  arrangingProject = active.state.id;
-  broadcaster('arrangement:mode-changed', { projectId: arrangingProject, arrangeMode: true });
+  setArranging(active.state.id);
   reloadWhenDone(r);
   return coreIpcView(expected);
 }
@@ -398,8 +408,7 @@ export async function coreIpcEnterMode(expected?: unknown): Promise<Reply<Arrang
 export async function coreIpcLeaveMode(): Promise<Reply<ArrangementViewState>> {
   const st = await coreArrangementState();
   if (st.ok && st.data.playing) await toolRunner('arrangement_stop', {});
-  arrangingProject = null;
-  broadcaster('arrangement:mode-changed', { projectId: null, arrangeMode: false });
+  setArranging(null);
   return coreIpcView();
 }
 
