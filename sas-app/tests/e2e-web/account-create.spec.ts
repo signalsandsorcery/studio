@@ -106,3 +106,64 @@ test('account-create: without an account the built-in fills play over the last b
   expect(starts.flat().every((at) => at >= 12 && at < 16)).toBe(true);
   expect(new Set(starts.map(String)).size).toBe(3);
 });
+
+/** A signed-in page as a musician has it, with the sign-in screen that the test mode of the others leaves out. */
+async function asMusician(page: Page, webLabUrl: string, answer: (path: string, signIn: string) => { status?: number; json: object }): Promise<string[]> {
+  const asked: string[] = [];
+  await page.route(/\/v1\//, (route) => {
+    const { pathname } = new URL(route.request().url());
+    const signIn = route.request().headers().authorization ?? '';
+    asked.push(`${pathname} ${signIn}`);
+    return route.fulfill(answer(pathname, signIn));
+  });
+  await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async (renew?: boolean) => (renew ? 'new-session' : 'old-session') }); });
+  await launchStudio(page, { url: webLabUrl });
+  return asked;
+}
+const askModel = (page: Page) => page.evaluate(() => (window as unknown as { electronAPI: { gateway: { geminiChatCompletion(request: object): Promise<{ success: boolean }> } } })
+  .electronAPI.gateway.geminiChatCompletion({ messages: [{ role: 'user', content: 'x' }] }));
+
+test('account-create: a service that is down keeps nobody out of their songs @web', async ({ page, webLabUrl }) => {
+  const asked = await asMusician(page, webLabUrl, () => ({ status: 503, json: {} }));
+  await expect.poll(() => asked.some((one) => one.startsWith('/v1/me '))).toBe(true);
+  await expect(page.getByText('SCENES', { exact: false }).first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
+});
+
+test('account-create: a sign-in that ran out is renewed unseen, and asked for when that fails @web', async ({ page, webLabUrl }) => {
+  let over = false;
+  const asked = await asMusician(page, webLabUrl, (path, signIn) => {
+    if (path === '/v1/me') return { json: { id: 'tester', email: 'tester', plan: 'free' } };
+    return over || signIn !== 'Bearer new-session' ? { status: 401, json: {} } : { json: { choices: [] } };
+  });
+  await expect.poll(() => asked.some((one) => one.startsWith('/v1/me '))).toBe(true);
+  expect(await askModel(page)).toMatchObject({ success: true });
+  await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
+  over = true;
+  expect(await askModel(page)).toMatchObject({ success: false });
+  await expect(page.getByTestId('signup-gate-modal')).toHaveAttribute('data-variant', 'reauth');
+  await expect(page.getByText('Session Expired').first()).toBeVisible();
+});
+
+test('account-create: a used-up allowance says how much was used, and how to get more @web', async ({ page, webLabUrl }) => {
+  await signedIn(page, webLabUrl, () => ({}));
+  await page.route('**/v1/gemini/chat/completions', (route) => route.fulfill({
+    status: 429, json: { detail: { error: 'limit', message: 'Used up.', tier: 'free', daily_used: 81000, daily_limit: 80000, monthly_used: 90000, monthly_limit: 900000 } },
+  }));
+  expect(await askModel(page)).toMatchObject({ success: false, error: 'Used up.' });
+  await expect(page.getByText('Daily Token Limit Reached')).toBeVisible();
+  await expect(page.getByText(/81,000 of 80,000 daily tokens/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upgrade to Paid' })).toBeVisible();
+});
+
+test('account-create: a plan bought in another tab counts when the musician comes back @web', async ({ page, webLabUrl }) => {
+  const asked = await asMusician(page, webLabUrl, () => ({ json: { id: 'tester', email: 'tester', plan: 'free' } }));
+  const profiles = () => asked.filter((one) => one.startsWith('/v1/me ')).length;
+  await expect.poll(profiles).toBeGreaterThan(0);
+  const before = profiles();
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); });
+  await page.waitForTimeout(5500);
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await expect.poll(profiles).toBeGreaterThan(before);
+});

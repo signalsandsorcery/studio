@@ -25,6 +25,7 @@ import { BrowserOwnSamples } from './browserOwnSamples';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
+import { BrowserAccountRequests, profileFailure, StudioApiError } from './browserAccountRequests';
 import { createByteStore } from './browserByteStore';
 import { BrowserSamples, keepAudio, SampleError, sweepAudio } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
@@ -147,12 +148,12 @@ function getGatewayBase(): string {
   return envUrl.replace(/\/+$/, '');
 }
 
-async function getAuthHeader(): Promise<Record<string, string>> {
+async function getAuthHeader(renew = false): Promise<Record<string, string>> {
   try {
     await initBrowserClerk();
-    const win = window as unknown as { __SAS_CLERK_GET_TOKEN__?: () => Promise<string | null> };
+    const win = window as unknown as { __SAS_CLERK_GET_TOKEN__?: (renew?: boolean) => Promise<string | null> };
     if (typeof win.__SAS_CLERK_GET_TOKEN__ === 'function') {
-      const token = await win.__SAS_CLERK_GET_TOKEN__();
+      const token = await win.__SAS_CLERK_GET_TOKEN__(renew);
       return token ? { Authorization: `Bearer ${token}` } : {};
     }
     const stored = localStorage.getItem(`${STORE_PREFIX}auth_token`);
@@ -162,6 +163,8 @@ async function getAuthHeader(): Promise<Record<string, string>> {
   }
   return {};
 }
+
+const account = new BrowserAccountRequests(getAuthHeader);
 
 async function gatewayFetch(path: string, init: RequestInit): Promise<Response> {
   const started = performance.now();
@@ -179,14 +182,14 @@ async function gatewayFetch(path: string, init: RequestInit): Promise<Response> 
 
 async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const auth = await getAuthHeader();
-  const res = await gatewayFetch(path, {
+  const res = await account.send(auth, (signIn) => gatewayFetch(path, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      ...auth,
+      ...signIn,
       ...(init?.headers ?? {}),
     },
-  });
+  }));
   if (!res.ok) {
     if (res.status !== 401) {
       console.warn('[studio-shim]', {
@@ -195,17 +198,7 @@ async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
         status: res.status,
       });
     }
-    if (res.status === 401 || res.status === 403) {
-      const win = window as unknown as { __SAS_ON_AUTH_REQUIRED__?: (status: number) => void };
-      if (typeof win.__SAS_ON_AUTH_REQUIRED__ === 'function') {
-        try {
-          win.__SAS_ON_AUTH_REQUIRED__(res.status);
-        } catch {
-          // ignore listener error
-        }
-      }
-    }
-    throw new Error(`Studio API ${res.status} on ${path}`);
+    throw new StudioApiError(res.status, path);
   }
   return (await res.json()) as T;
 }
@@ -767,31 +760,24 @@ async function callGatewayJson(
     };
   }
   try {
-    const res = await gatewayFetch(path, {
+    const res = await account.send(hdr, (signIn) => gatewayFetch(path, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...hdr,
+        ...signIn,
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
+    }));
     if (res.status === 429) {
       return {
         success: false,
-        error: 'Daily usage limit reached. Please wait for reset or upgrade your plan.',
+        error: await account.tellLimited(res) ?? 'Daily usage limit reached. Please wait for reset or upgrade your plan.',
         status: 429,
         errorCategory: 'quota',
       };
     }
     if (res.status === 401 || res.status === 403) {
-      const win = window as unknown as { __SAS_ON_AUTH_REQUIRED__?: (status: number) => void };
-      if (typeof win.__SAS_ON_AUTH_REQUIRED__ === 'function') {
-        try {
-          win.__SAS_ON_AUTH_REQUIRED__(res.status);
-        } catch {
-          // ignore
-        }
-      }
+      if (res.status === 401) account.tellExpired();
       return {
         success: false,
         error: 'Your session expired. Please sign in again.',
@@ -2075,7 +2061,7 @@ function createBrowserElectronAPI() {
           return {
             success: false,
             error: err instanceof Error ? err.message : 'auth_failed',
-            errorCategory: 'auth',
+            errorCategory: profileFailure(err),
           };
         }
       },
@@ -2091,12 +2077,12 @@ function createBrowserElectronAPI() {
           return {
             success: false,
             error: err instanceof Error ? err.message : 'auth_failed',
-            errorCategory: 'auth',
+            errorCategory: profileFailure(err),
           };
         }
       },
-      onAuthExpired: () => noopUnsub,
-      onTokenLimitExceeded: () => noopUnsub,
+      onAuthExpired: account.onAuthExpired,
+      onTokenLimitExceeded: account.onTokenLimitExceeded,
       chatCompletion: async (payload: Record<string, unknown>) =>
         callGatewayJson('/v1/openai/chat/completions', payload, 'POST'),
       geminiChatCompletion: async (payload: Record<string, unknown>) =>
@@ -2114,6 +2100,8 @@ function createBrowserElectronAPI() {
         return {
           success: true,
           state: active ? 'BOUND_CONNECTED' : 'UNBOUND',
+          // The page listens for a sign-in that runs out, and for a new plan, only while a song can be worked on.
+          canOperate: active !== null,
           boundProject: active
             ? {
                 projectId: active.id,
