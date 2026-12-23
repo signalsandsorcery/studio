@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
 // The renderer is shared. Native file dialogs and browser prompts belong to the calling fixture.
-export async function projectCommand(page: Page, name: 'Save' | 'Save As...' | 'Open...') {
+export async function projectCommand(page: Page, name: 'Save' | 'Save As...' | 'Open...' | 'Switch Project...') {
   await page.getByTitle('Project options', { exact: true }).click();
   await page.getByRole('button', { name, exact: true }).click();
 }
