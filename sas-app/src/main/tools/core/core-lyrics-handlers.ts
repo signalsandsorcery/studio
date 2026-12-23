@@ -35,6 +35,7 @@ import {
 } from '../../services/core-arrangement-doc';
 import { readCoreSongLyrics, writeCoreSongLyrics } from '../../services/core-song-lyrics';
 import { awaitDurable, sideFateNote } from '../../services/core-app-data';
+import { getCurrentExecuteContext } from '../../services/execute-context';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { findCoreTrack } from '../../services/core-document';
 import { coreTrackOwner } from '../../services/core-host-methods';
@@ -128,6 +129,10 @@ async function writePlanned(
     if (pinned) return { ok: false, result: pinned };
     const w = await writeCoreSongLyrics(loaded.read.arrangementId, planned.doc, loaded.sha);
     if (w.ok) {
+      // An agent hears whether its words are saved. The page does not wait seconds for that to show a word or a lock:
+      // the project has the words now, and saves them with everything else.
+      const surface = getCurrentExecuteContext()?.actor.surface;
+      if (surface === 'ui' || surface === 'internal') return { ok: true, loaded, planned, durable: null };
       const fate = await awaitDurable(w.data.durable, LYRICS_DURABLE_WAIT_MS);
       return { ok: true, loaded, planned, durable: sideFateNote(fate) };
     }

@@ -40,7 +40,9 @@ test.describe('The words of a song', () => {
     const locked = Date.now();
     await lock.click();
     await expect(lock).toContainText('\u{1F512}');
-    console.log(`a lock shows after ${Date.now() - locked} ms`);
+    const shown = Date.now() - locked;
+    console.log(`a lock shows after ${shown} ms`);
+    expect(shown, 'a lock answers at once, not with the next save of the project').toBeLessThan(1_500);
     await text.fill('Listen\nThe rain is over\nThe road is dry\nI am going home');
     await text.blur();
     await is(['Listen', 'The rain is over', 'The road is dry', 'I am going home'], [2], 'the lock stays with its line');
