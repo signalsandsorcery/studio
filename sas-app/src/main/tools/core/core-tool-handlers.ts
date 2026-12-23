@@ -208,7 +208,8 @@ async function writeFromDocument<M>(
     const r = await submitCoreIntents(b.intents, { baseSeq: base, ...(ownRead ? { baseEpoch: d.doc.openEpoch } : {}) });
     if (r.ok) return { ok: true, seq: r.data.seq, changed: r.data.changed, caughtUp: r.data.caughtUp, result: r.data.result, meta: b.meta };
     const failure = r as CoreWriteFailure;
-    if (hasCoreMutationObserver() || attempt >= 1 || callerBaseSeq !== undefined || !staleRead(failure)) {
+    // A stale read is a refusal: nothing was written, so a job (whose outcomes are kept) may read again as well.
+    if (attempt >= 1 || callerBaseSeq !== undefined || !staleRead(failure)) {
       return { ok: false, fail: coreFailureResult(action, failure, target), failure };
     }
     await rereadDocument();
