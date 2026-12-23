@@ -774,14 +774,16 @@ const WorkstationPage: React.FC = () => {
                   >
                     Didn&apos;t see the browser? Open again
                   </button>
-                  <button
-                    onClick={handleCopyLoginLink}
-                    className="text-sas-muted hover:text-sas-text text-xs underline transition-colors"
-                  >
-                    {loginLinkCopied
-                      ? 'Link copied — paste it into any browser'
-                      : 'Trouble opening the browser? Copy login link'}
-                  </button>
+                  {!isBrowserMode && (
+                    <button
+                      onClick={handleCopyLoginLink}
+                      className="text-sas-muted hover:text-sas-text text-xs underline transition-colors"
+                    >
+                      {loginLinkCopied
+                        ? 'Link copied — paste it into any browser'
+                        : 'Trouble opening the browser? Copy login link'}
+                    </button>
+                  )}
                   <button
                     onClick={async () => {
                       // Real cancel: tell the main process to close the
