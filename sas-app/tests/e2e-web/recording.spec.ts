@@ -180,3 +180,23 @@ test('the input meter opens the microphone, shows a clip until it is cleared, an
   ], RECORDER)).toEqual([480, 480]);
   await errors.assertClean();
 });
+
+test('the browser asks before a reload while a recording runs, and not before or after @web', async ({ webContext, webLabUrl }) => {
+  const page = await webContext.newPage();
+  await simulateMicrophone(page);
+  const errors = await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  const asks = await page.evaluate(async (plugin) => {
+    const { audioDevice, deck, pluginHost } = window.electronAPI;
+    const ask = (): boolean => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    await audioDevice.setInput('desk');
+    await deck.play();
+    const before = ask();
+    await pluginHost.invoke(plugin, 'startTrackRecording', []);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const during = ask();
+    await pluginHost.invoke(plugin, 'stopTrackRecording', []);
+    return { before, during, after: ask() };
+  }, RECORDER);
+  expect(asks).toEqual({ before: false, during: true, after: false });
+  await errors.assertClean();
+});
