@@ -104,6 +104,11 @@ export class BrowserChangeEvents {
     this.send({ type: 'scene:level-changed', timestamp: Date.now(), payload: { sceneId, levelDb } });
   }
 
+  /** A panel was turned on or off, or the panels were put in another order: the workstation lists them again. */
+  panelsChanged = (type: 'plugin:enabled' | 'plugin:disabled' | 'panel:order-changed', pluginId?: string): void => {
+    this.send({ type, timestamp: Date.now(), payload: pluginId === undefined ? {} : { pluginId } });
+  };
+
   private send(event: DomainEventMessage): void {
     for (const entry of [...this.domain]) {
       if (entry.filterType && entry.filterType !== event.type) continue;

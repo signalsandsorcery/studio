@@ -249,7 +249,9 @@ export class BrowserSamples {
       case 'fitSampleToScene': return this.fit(text, sceneId);
       case 'previewSample': return this.play(text);
       case 'stopPreview': return this.stop();
-      case 'getPluginSampleTracks': return this.host.tracks(sceneId, pluginId).filter(t => t.contentType === 'sample').map(t => this.trackInfo(t));
+      case 'getPluginSampleTracks': return this.host.tracks(sceneId, pluginId)
+        // A file placed on a track, a recorded take among them, is listed like a loop, as on Desktop.
+        .filter(t => t.contentType === 'sample' || t.contentType === 'audio').map(t => this.trackInfo(t));
       case 'getAudioFileBytes': return readAudioPath(await this.keptPath(text));
       case 'getAudioFileInfo': {
         const fmt = parseWavHeader(new Uint8Array(await readAudioPath(await this.keptPath(text))));

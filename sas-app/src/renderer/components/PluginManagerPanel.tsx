@@ -73,8 +73,14 @@ export function PluginManagerPanel(): React.ReactElement {
 
   const handleToggleEnabled = useCallback(async (pluginId: string, enabled: boolean): Promise<void> => {
     try {
-      await window.electronAPI.pluginManager.setEnabled(pluginId, enabled);
+      const saved = await window.electronAPI.pluginManager.setEnabled(pluginId, enabled) as { success?: boolean; error?: string } | undefined;
+      if (saved?.success === false) {
+        console.error('[PluginManager] The change was not saved:', saved.error);
+        return;
+      }
       await loadPlugins();
+      // Web shows the change at once.
+      if (builtInOnly) return;
       // First toggle this session → surface the modal. Subsequent toggles
       // quietly keep `pendingRestart` true without re-opening the modal
       // (the banner stays visible as a reminder).
@@ -85,7 +91,7 @@ export function PluginManagerPanel(): React.ReactElement {
     } catch (error: unknown) {
       console.error('[PluginManager] Failed to toggle plugin:', error);
     }
-  }, [loadPlugins, pendingRestart]);
+  }, [loadPlugins, pendingRestart, builtInOnly]);
 
   // Reorder (▲/▼) — moves a plugin one slot within its section (built-in or
   // external). The full ordered id list (built-ins first, then externals —
@@ -113,6 +119,7 @@ export function PluginManagerPanel(): React.ReactElement {
         return;
       }
       await loadPlugins();
+      if (builtInOnly) return;
       if (!pendingRestart) {
         setShowRestartModal(true);
       }
@@ -120,7 +127,7 @@ export function PluginManagerPanel(): React.ReactElement {
     } catch (error: unknown) {
       console.error('[PluginManager] Failed to reorder plugins:', error);
     }
-  }, [plugins, loadPlugins, pendingRestart]);
+  }, [plugins, loadPlugins, pendingRestart, builtInOnly]);
 
   const handleRestartNow = useCallback(async (): Promise<void> => {
     setRestartError(null);

@@ -64,6 +64,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['agent-effect-knobs', 'agent: a knob set on an effect of a track is heard, undoes and is saved @web', [
     'pluginHost:executeAppTool',
   ]],
+  ['recorder-panel', 'recorder panel: turned on in Settings it records takes that are heard, and are listed after a reload @web', [
+    'pluginHost:deckPlay', 'pluginHost:deckStop', 'pluginManager.setEnabled',
+  ]],
   ['volume-curve', 'volume curve: a fade is heard in every loop, one bad point changes nothing, it undoes and is saved @web', [
     'pluginHost:setTrackVolumeAutomation',
   ]],
@@ -213,7 +216,6 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
     'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'pluginHost:renderSampleEffect',
   ],
-  'only the Recorder panel calls it, and Web does not show that panel': ['pluginHost:deckPlay', 'pluginHost:deckStop'],
   'the saved project, and no test opens it again': [
     'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
     'pluginHost:asOneUndoStep', 'pluginHost:loadSynthPlugin', 'pluginHost:postProcessMidi',
@@ -225,7 +227,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'pluginHost:classifyPresetCategory', 'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools',
     'pluginHost:openSampleImportWizard', 'pluginHost:scanInstrumentLibrary', 'pluginHost:setProgress',
     'pluginHost:setStatusMessage', 'pluginHost:showToast', 'pluginHost:startSamplePackDownload',
-    'pluginManager.refresh', 'pluginManager.reorder', 'pluginManager.setEnabled', 'reconcile.setAutoHeal',
+    'pluginManager.refresh', 'pluginManager.reorder', 'reconcile.setAutoHeal',
     'setup.restartAudioEngine', 'setup.startAudioEngine', 'shell.openExternal', 'toast.show',
   ],
   'works inside the app: nothing to hear, save or see by itself': [
@@ -241,7 +243,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 56;
+const UNSEEN_COUNT = 53;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {

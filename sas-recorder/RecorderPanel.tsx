@@ -63,6 +63,18 @@ interface Take {
   offsetSamples: number;
 }
 
+/** The takes that are already in the scene: a take is a track, so it is still here after the project is opened again. */
+async function keptTakes(host: PluginUIProps['host']): Promise<Take[]> {
+  const kept = await host.getPluginSampleTracks();
+  return Promise.all(kept.map(async ({ track, sample }, chunkIndex) => {
+    const [state, offsetSamples] = await Promise.all([host.getTrackInfo(track.id), host.getAudioOffsetSamples(track.id)]);
+    return {
+      trackId: track.id, dbId: track.dbId, label: track.name, filePath: sample.filePath, chunkIndex, offsetSamples, drawerOpen: false,
+      runtimeState: { muted: state.muted, solo: state.soloed, volume: state.volume, pan: state.pan },
+    };
+  }));
+}
+
 /** Take counter — engineers expect take numbers to start at 1, not 0. */
 function buildTakeLabel(takeNumber: number, chunkIndex: number): string {
   return `Take ${takeNumber} · chunk ${chunkIndex + 1}`;
@@ -166,6 +178,24 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
     });
     return unsub;
   }, [host]);
+
+  // The list is the scene's: another scene has its own takes, and a panel that opens shows those already recorded.
+  useEffect(() => {
+    let cancelled = false;
+    setTakes([]);
+    if (!activeSceneId) return undefined;
+    keptTakes(host).then((kept) => {
+      if (cancelled) return;
+      // A take that landed while these were read is in both lists.
+      setTakes((prev) => [...kept.filter((k) => !prev.some((t) => t.trackId === k.trackId)), ...prev]);
+      for (const take of kept) {
+        analyzeWavPeak(host, take.filePath)
+          .then((peak) => setTakes((prev) => prev.map((t) => (t.trackId === take.trackId ? { ...t, peak } : t))))
+          .catch((err: unknown) => console.warn(`[RecorderPanel] peak analysis failed for ${take.label}:`, err));
+      }
+    }).catch((err: unknown) => console.warn('[RecorderPanel] the scene\'s takes could not be listed:', err));
+    return () => { cancelled = true; };
+  }, [host, activeSceneId]);
 
   // Phase 8.10 — poll the engine input level at ~30Hz to drive the
   // panel-local meter + scrolling waveform. We can't share the
