@@ -32,7 +32,7 @@ import type {
   MidiClipData,
   PluginMidiNote,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, mySoundsPort, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, ImportTrackModal, useAnySolo, useSoundHistory, useTrackReorder, type TrackSoundHistory, formatConcurrentTracks, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildInstrumentSystemPrompt } from './src/instrument-system-prompt';
 import { loadLibraries, invalidateInstrumentLibraryCache, pickInstrument, pickNextInstrument, type InstrumentLibrary, type ResolvedInstrument } from './src/instrument-resolver';
 import { parseLLMInstrumentResponse } from './src/parse-llm-response';
@@ -1901,6 +1901,15 @@ export function InstrumentGeneratorPanel({
           onRestoreSound={(i: number) => { void soundHistory.restoreTo(track.handle.id, i); }}
           onToggleFavorite={(i: number) => soundHistory.toggleFavorite(track.handle.id, i)}
           onImportPick={(sel) => handleSoundImportPickFor(track, sel)}
+          mySounds={mySoundsPort(
+            host,
+            track.handle.dbId,
+            (snap) => (snap.kind === 'instrument' ? { displayName: snap.displayName, instrumentId: snap.instrumentId, zones: snap.zones } : null),
+            async (descriptor, label) => {
+              await applyInstrumentSound(track.handle.id, descriptor);
+              soundHistory.record(track.handle.id, descriptor, label);
+            },
+          )}
           importSoundLabel="Import Sample"
           editNotes={track.editNotes}
           onNotesChange={(notes) => handleNotesChange(track.handle.id, notes)}

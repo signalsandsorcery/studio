@@ -318,6 +318,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
       'getPluginPresets',
       'savePluginPreset',
       'deletePluginPreset',
+      'renamePluginPreset',
       'classifyPresetCategory',
       'prewarmPresetDescriptions',
       'getPresetByName',

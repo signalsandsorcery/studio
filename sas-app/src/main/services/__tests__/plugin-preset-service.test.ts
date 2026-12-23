@@ -75,6 +75,23 @@ describe('save, list, delete', () => {
     expect(service.delete(a.id)).toBe(false);
   });
 
+  it('a renamed preset keeps its id, its category and its data', () => {
+    const a = service.save({ name: 'a', category: 'Pads', data: { n: 1 } });
+    expect(service.rename(a.id, '../b')).toEqual({ ...a, name: '../b' });
+    expect(fresh().getPresets()).toEqual([{ ...a, name: '../b' }]);
+    expect(files()).toEqual([`${a.id}.json`]);
+  });
+
+  it('a rename to a taken or an empty name, or of a preset that is gone, changes nothing', () => {
+    const a = service.save({ name: 'a', data: { n: 1 } });
+    const b = service.save({ name: 'b', data: { n: 2 } });
+    expect(fails(() => service.rename(a.id, 'b'))).toMatchObject({ code: 'VALIDATION_ERROR', details: { reason: 'NAME_TAKEN' } });
+    expect(fails(() => service.rename(a.id, ' '))).toMatchObject({ code: 'VALIDATION_ERROR' });
+    expect(fails(() => service.rename('../a', 'c'))).toMatchObject({ details: { reason: 'PRESET_NOT_FOUND' } });
+    expect(fresh().getPresets()).toEqual([a, b]);
+    expect(service.rename(a.id, 'a')).toEqual(a);
+  });
+
   it('a delete the disk refuses says so', () => {
     const a = service.save({ name: 'a', data: {} });
     jest.spyOn(fs, 'unlinkSync').mockImplementation(() => { throw osError('EACCES'); });

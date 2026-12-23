@@ -4,7 +4,14 @@ Versions below are SDK **contract** versions (`PLUGIN_SDK_VERSION`), which the
 npm package version now tracks 1:1 (they historically diverged; converged at
 2.49.0). This file starts at 2.46.0 — earlier history lives in git log.
 
-## Next — Alternatives say when they wait
+## Next — My sounds, and alternatives say when they wait
+
+- **`PluginHost.renamePluginPreset?(id, name)`**: another name for a saved
+  preset, which keeps its id. Absent on a host that keeps no presets.
+- **`TrackRow` / `TrackDrawer` `mySounds?`** (build it with `mySoundsPort`): the
+  drawer grows "Save sound as…", and the Import tab lists the saved sounds of
+  the panel above the scenes, with one search field for both. Every
+  `GeneratorPanelShell` panel has it already.
 
 - **`PluginTrackRuntimeState.waiting?`** and **`PluginTrackInfo.waiting?`**: the
   track is in a group of alternatives and another one plays this loop. `muted`

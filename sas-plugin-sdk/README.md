@@ -465,6 +465,7 @@ The two playback decks: `'loop-a'` (composition / cue, headphones) and `'loop-b'
 | `getPluginPresets(category?)` | Get saved presets for this plugin |
 | `savePluginPreset(options)` | Save a preset (name, category, data) |
 | `deletePluginPreset(id)` | Delete a preset |
+| `renamePluginPreset?(id, name)` | Give a saved preset another name |
 
 ### File System & Network
 | Method | Description |

@@ -2808,6 +2808,14 @@ export interface PluginHost {
   /** Delete a plugin preset by ID. */
   deletePluginPreset(id: string): Promise<void>;
 
+  /**
+   * Give a preset of this plugin another name; it keeps its id and its data.
+   * A name another preset has is refused. Absent on a host that keeps no
+   * presets, so it is also the check for the saved sounds of a track.
+   * @since SDK 3.25.0
+   */
+  renamePluginPreset?(id: string, name: string): Promise<PluginPresetInfo>;
+
   // --- Performance / Logging (Phase 2) ---
 
   /** Log a performance metric. */
