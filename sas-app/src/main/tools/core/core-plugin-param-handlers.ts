@@ -14,9 +14,11 @@ import type { OperationResult } from '../../../shared/types/tool-registry.types'
 import type { PluginParameterInfo } from '../../../audio-engine/bridge-interface';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { activeCoreDocument } from '../../services/core-document-runtime';
-import { findCoreTrack } from '../../services/core-document';
+import { findCoreScene, findCoreTrack } from '../../services/core-document';
+import { corePanelBusOf } from '../../services/core-host-methods';
 import { coreParamEngine, coreParamFailure, pickParamBySubstring, type CoreParamFailure } from '../../services/core-plugin-params';
 import { findFxBySelector, findTrackBySelector } from '../lib/prerequisites';
+import { busContext } from './core-api-gap-handlers';
 
 export type CorePluginParamToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -53,26 +55,43 @@ async function trackWithPlugin(action: string, selector: unknown): Promise<{ ok:
   return { ok: true, trackId: place.track.id, trackName: place.track.name || found.trackName, slots: place.track.chain.length };
 }
 
+/** Where a parameter is: a slot of a track's chain, or with `panel` one of that panel's bus in the active scene. */
+type ParamPlace = { ok: true; id: string; at: string; ids: Record<string, string>; bus: boolean } | { ok: false; fail: OperationResult };
+
+async function paramPlace(action: string, params: Record<string, unknown>): Promise<ParamPlace> {
+  if (params.panel === undefined) {
+    const t = await trackWithPlugin(action, params.track);
+    return t.ok ? { ok: true, id: t.trackId, at: `'${t.trackName}'`, ids: { trackId: t.trackId }, bus: false } : t;
+  }
+  if (typeof params.track === 'string' && params.track.trim()) return { ok: false, fail: invalid(action, 'Pass track or panel, not both', 'ambiguous_place') };
+  const c = await busContext(action, params.panel);
+  if (!c.ok) return c;
+  const scene = findCoreScene(activeCoreDocument()!.doc.project, c.sceneId)!.scene;
+  const { bus } = corePanelBusOf(scene, c.pluginId);
+  if (!bus || bus.chain.length === 0) return { ok: false, fail: invalid(action, `The ${c.panel} bus has no effect`, 'bus_has_no_plugin') };
+  return { ok: true, id: bus.id, at: `the ${c.panel} bus`, ids: { panel: c.panel, sceneId: c.sceneId }, bus: true };
+}
+
 const fxListParams: CorePluginParamToolHandler = async (params) => {
   const action = 'fx_list_params';
-  const t = await trackWithPlugin(action, params.track);
+  const t = await paramPlace(action, params);
   if (!t.ok) return t.fail;
   const pluginIndex = Number(params.pluginIndex);
   if (!Number.isInteger(pluginIndex) || pluginIndex < 0) return invalid(action, 'pluginIndex must be a non-negative integer', 'Invalid pluginIndex');
-  const r = await (await coreParamEngine()).listPluginParameters(t.trackId, pluginIndex);
+  const r = await (await coreParamEngine()).listPluginParameters(t.id, pluginIndex);
   if (!r.ok) return failure(action, 'Failed to read plugin parameters', coreParamFailure(r));
   const list = r.data ?? [];
   return {
     success: true,
     action,
-    message: `Plugin ${pluginIndex} on '${t.trackName}' has ${list.length} parameter(s)`,
-    changes: { trackId: t.trackId, pluginIndex, parameters: list },
+    message: `Plugin ${pluginIndex} on ${t.at} has ${list.length} parameter(s)`,
+    changes: { ...t.ids, pluginIndex, parameters: list },
   };
 };
 
 const fxSetParam: CorePluginParamToolHandler = async (params) => {
   const action = 'fx_set_param';
-  const t = await trackWithPlugin(action, params.track);
+  const t = await paramPlace(action, params);
   if (!t.ok) return t.fail;
   const pluginIndex = Number(params.pluginIndex);
   const paramIndex = Number(params.paramIndex);
@@ -80,20 +99,20 @@ const fxSetParam: CorePluginParamToolHandler = async (params) => {
   if (!Number.isInteger(pluginIndex) || pluginIndex < 0) return invalid(action, 'pluginIndex must be a non-negative integer', 'Invalid pluginIndex');
   if (!Number.isInteger(paramIndex) || paramIndex < 0) return invalid(action, 'paramIndex must be a non-negative integer', 'Invalid paramIndex');
   if (!Number.isFinite(value)) return invalid(action, 'value must be a finite number', 'Invalid value');
-  const r = await (await coreParamEngine()).setPluginParameter(t.trackId, pluginIndex, paramIndex, value);
+  const r = await (await coreParamEngine()).setPluginParameter(t.id, pluginIndex, paramIndex, value);
   if (!r.ok) return failure(action, 'Failed to set parameter', coreParamFailure(r));
   const warnings: string[] = [];
-  try {
+  if (!t.bus) try {
     const { liftCoreFreezeAfterEdit } = await import('../../services/core-track-freeze');
-    await liftCoreFreezeAfterEdit(t.trackId, 'parameter change');
+    await liftCoreFreezeAfterEdit(t.id, 'parameter change');
   } catch (err: unknown) {
     warnings.push(err instanceof Error ? err.message : String(err));
   }
   return {
     success: true,
     action,
-    message: `Set param ${paramIndex} on plugin ${pluginIndex} of '${t.trackName}' to ${value}`,
-    changes: { trackId: t.trackId, pluginIndex, paramIndex, value, ...(warnings.length > 0 ? { warnings } : {}) },
+    message: `Set param ${paramIndex} on plugin ${pluginIndex} of ${t.at} to ${value}`,
+    changes: { ...t.ids, pluginIndex, paramIndex, value, ...(warnings.length > 0 ? { warnings } : {}) },
   };
 };
 

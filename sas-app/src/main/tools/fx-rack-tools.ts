@@ -36,6 +36,12 @@ import {
   chainUnreadableRemediation,
 } from '../services/instrument-slot-read';
 
+/** Where the effect is: on a track, or on a panel's bus. */
+const PLACE = {
+  track: { type: 'string', description: 'Track id or name. Leave out when you pass panel.' },
+  panel: { type: 'string', description: "The effects on a panel's bus instead of a track's: drums | instruments | synths | bass | ensemble | arps | pads | loops" },
+} as const;
+
 // ---------------------------------------------------------------------------
 // fx_list_plugins
 // ---------------------------------------------------------------------------
@@ -51,16 +57,16 @@ export const fx_list_plugins: ToolDefinition = {
 
 WHEN TO USE: Before removing or modifying a specific plugin. Also for inspection ("what's on the bass rack?").
 WHEN NOT TO USE: For bus-level FX (a panel's shared bus chain), those live on the panel bus, not the track rack. For the effects installed on this machine (what could be added), use list_effects.
-INPUTS: track="<id-or-name>" (required).
+INPUTS: track="<id-or-name>", or panel="<name>" for the effects on that panel's bus.
 OUTPUTS: success → { changes: { trackId, plugins: [{name, id, index, enabled}] } }.
-PREREQUISITES: project_bound, track_exists.`,
+PREREQUISITES: project_bound, track_exists (with track).`,
   scope: 'scene',
   inputSchema: {
     type: 'object',
     properties: {
-      track: { type: 'string', description: 'Track id or name' },
+      ...PLACE,
     },
-    required: ['track'],
+    required: [],
   },
   async handler(params): Promise<OperationResult> {
     const action = 'fx_list_plugins';
@@ -116,17 +122,17 @@ export const fx_list_params: ToolDefinition = {
 
 WHEN TO USE: Before calling fx_set_param, to discover param names + index + ranges.
 WHEN NOT TO USE: For preset-level changes, use rack_set_instrument or dsl_load_fx_chain instead — those swap the entire plugin state at once.
-INPUTS: track="<id-or-name>" (required); pluginIndex=<int> (required, 0-based slot in the rack).
+INPUTS: track="<id-or-name>", or panel="<name>" for the effects on that panel's bus; pluginIndex=<int> (required, 0-based slot in the rack).
 OUTPUTS: success → { changes: { trackId, pluginIndex, parameters: [{name, index, value, min, max}] } }.
-PREREQUISITES: project_bound, track_exists, track_has_plugin.`,
+PREREQUISITES: project_bound, track_exists (with track), track_has_plugin.`,
   scope: 'scene',
   inputSchema: {
     type: 'object',
     properties: {
-      track: { type: 'string', description: 'Track id or name' },
+      ...PLACE,
       pluginIndex: { type: 'number', description: '0-based plugin slot' },
     },
-    required: ['track', 'pluginIndex'],
+    required: ['pluginIndex'],
   },
   async handler(params): Promise<OperationResult> {
     const action = 'fx_list_params';
@@ -197,14 +203,14 @@ export const fx_add_plugin: ToolDefinition = {
 
 WHEN TO USE: User asks for a specific effect on a specific track ("add reverb to the bass", "put a delay first in the chain"). For loading a curated bundle (e.g., a "warm vocal" chain) use dsl_load_fx_chain instead — it loads multiple plugins at once with sane defaults.
 WHEN NOT TO USE: To swap the active preset on the synth slot, use rack_set_instrument. To bypass an existing plugin without removing it, use fx_set_bypass. A track carries exactly ONE instrument: adding a scanned instrument to a rack that already has one is refused (remove the current instrument with fx_remove_plugin first, or swap presets with dsl_set_preset).
-INPUTS: track="<id-or-name>" (required); pluginId=<string> (required — an installed effect's pluginId from list_effects); index=<int> (optional, 0-based; default = end of chain).
+INPUTS: track="<id-or-name>", or panel="<name>" for the effects on that panel's bus; pluginId=<string> (required — an installed effect's pluginId from list_effects); index=<int> (optional, 0-based; default = end of chain).
 OUTPUTS: success → { changes: { trackId, pluginIndex } }.
-PREREQUISITES: project_bound, track_exists.`,
+PREREQUISITES: project_bound, track_exists (with track).`,
   scope: 'scene',
   inputSchema: {
     type: 'object',
     properties: {
-      track: { type: 'string', description: 'Track id or name' },
+      ...PLACE,
       pluginId: {
         type: 'string',
         description: 'Scanned 3rd-party plugin id (from list_plugins)',
@@ -214,7 +220,7 @@ PREREQUISITES: project_bound, track_exists.`,
         description: 'Optional 0-based slot. Omit for end-of-chain.',
       },
     },
-    required: ['track', 'pluginId'],
+    required: ['pluginId'],
   },
   async handler(params): Promise<OperationResult> {
     const action = 'fx_add_plugin';
@@ -348,17 +354,17 @@ export const fx_remove_plugin: ToolDefinition = {
 
 WHEN TO USE: User wants to delete one plugin without touching the rest of the rack ("remove the reverb on the bass", "drop the second delay").
 WHEN NOT TO USE: To clear the entire rack, call fx_remove_plugin in a loop OR use rack_set_instrument with a bare preset.
-INPUTS: track="<id-or-name>" (required); pluginIndex=<int> (required, 0-based slot from fx_list_plugins).
+INPUTS: track="<id-or-name>", or panel="<name>" for the effects on that panel's bus; pluginIndex=<int> (required, 0-based slot from fx_list_plugins).
 OUTPUTS: success → { changes: { trackId, removedIndex } }.
-PREREQUISITES: project_bound, track_exists, track_has_plugin.`,
+PREREQUISITES: project_bound, track_exists (with track), track_has_plugin.`,
   scope: 'scene',
   inputSchema: {
     type: 'object',
     properties: {
-      track: { type: 'string', description: 'Track id or name' },
+      ...PLACE,
       pluginIndex: { type: 'number', description: '0-based plugin slot' },
     },
-    required: ['track', 'pluginIndex'],
+    required: ['pluginIndex'],
   },
   async handler(params): Promise<OperationResult> {
     const action = 'fx_remove_plugin';
@@ -439,19 +445,19 @@ export const fx_move_plugin: ToolDefinition = {
 
 WHEN TO USE: User wants the same plugins in a different order ("put the compressor before the reverb", "move the delay to the end of the chain"). Slot indices come from fx_list_plugins.
 WHEN NOT TO USE: To add or delete plugins use fx_add_plugin / fx_remove_plugin. To silence one without moving it, use fx_set_bypass.
-INPUTS: track="<id-or-name>" (required); fromIndex=<int> (required, 0-based slot of the plugin to move); toIndex=<int> (required, 0-based slot it lands AT — splice semantics, i.e. remove-then-reinsert).
+INPUTS: track="<id-or-name>", or panel="<name>" for the effects on that panel's bus; fromIndex=<int> (required, 0-based slot of the plugin to move); toIndex=<int> (required, 0-based slot it lands AT — splice semantics, i.e. remove-then-reinsert).
 OUTPUTS: success → { changes: { trackId, fromIndex, toIndex } }.
-PREREQUISITES: project_bound, track_exists, track_has_plugin.
+PREREQUISITES: project_bound, track_exists (with track), track_has_plugin.
 NOTE: The engine keeps the track's Volume & Pan pinned to the chain tail, so a move can never park FX after the fader. Any open plugin editor windows on the track are closed by the move.`,
   scope: 'scene',
   inputSchema: {
     type: 'object',
     properties: {
-      track: { type: 'string', description: 'Track id or name' },
+      ...PLACE,
       fromIndex: { type: 'number', description: '0-based slot of the plugin to move (from fx_list_plugins)' },
       toIndex: { type: 'number', description: '0-based slot the plugin lands at' },
     },
-    required: ['track', 'fromIndex', 'toIndex'],
+    required: ['fromIndex', 'toIndex'],
   },
   async handler(params): Promise<OperationResult> {
     const action = 'fx_move_plugin';
@@ -534,21 +540,21 @@ export const fx_set_bypass: ToolDefinition = {
 
 WHEN TO USE: User wants to A/B test a single plugin ("turn off the reverb for a sec"). Idempotent.
 WHEN NOT TO USE: To remove the plugin entirely, use fx_remove_plugin.
-INPUTS: track="<id-or-name>" (required); pluginIndex=<int> (required); bypass=true|false (required — true bypasses, false enables).
+INPUTS: track="<id-or-name>", or panel="<name>" for the effects on that panel's bus; pluginIndex=<int> (required); bypass=true|false (required — true bypasses, false enables).
 OUTPUTS: success → { changes: { trackId, pluginIndex, enabled } }.
-PREREQUISITES: project_bound, track_exists, track_has_plugin.`,
+PREREQUISITES: project_bound, track_exists (with track), track_has_plugin.`,
   scope: 'scene',
   inputSchema: {
     type: 'object',
     properties: {
-      track: { type: 'string', description: 'Track id or name' },
+      ...PLACE,
       pluginIndex: { type: 'number', description: '0-based plugin slot' },
       bypass: {
         type: 'boolean',
         description: 'true to bypass (audio skips the plugin); false to enable',
       },
     },
-    required: ['track', 'pluginIndex', 'bypass'],
+    required: ['pluginIndex', 'bypass'],
   },
   async handler(params): Promise<OperationResult> {
     const action = 'fx_set_bypass';
@@ -631,19 +637,19 @@ export const fx_set_param: ToolDefinition = {
 
 WHEN TO USE: Granular knob tweak ("turn the reverb wet to 30%", "set delay feedback to 0.7"). Discover paramIndex via fx_list_params first.
 WHEN NOT TO USE: For preset-level changes (warm/dark/clean), use rack_set_instrument. For high-level mix moves (volume, pan), use dsl_track_volume / dsl_track_pan.
-INPUTS: track="<id-or-name>" (required); pluginIndex=<int> (required); paramIndex=<int> (required); value=<number> (required).
+INPUTS: track="<id-or-name>", or panel="<name>" for the effects on that panel's bus; pluginIndex=<int> (required); paramIndex=<int> (required); value=<number> (required).
 OUTPUTS: success → { changes: { trackId, pluginIndex, paramIndex, value } }.
-PREREQUISITES: project_bound, track_exists, track_has_plugin.`,
+PREREQUISITES: project_bound, track_exists (with track), track_has_plugin.`,
   scope: 'scene',
   inputSchema: {
     type: 'object',
     properties: {
-      track: { type: 'string', description: 'Track id or name' },
+      ...PLACE,
       pluginIndex: { type: 'number', description: '0-based plugin slot' },
       paramIndex: { type: 'number', description: '0-based parameter index' },
       value: { type: 'number', description: 'Parameter value (typically 0..1)' },
     },
-    required: ['track', 'pluginIndex', 'paramIndex', 'value'],
+    required: ['pluginIndex', 'paramIndex', 'value'],
   },
   async handler(params): Promise<OperationResult> {
     const action = 'fx_set_param';
