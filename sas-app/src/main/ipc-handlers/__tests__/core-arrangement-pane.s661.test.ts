@@ -259,6 +259,29 @@ describe('S-661: the pane\'s edits on a core project', () => {
     expect(pushes.find((p) => p.channel === 'arrangement:doc-changed')?.payload).toMatchObject({ projectId: PROJECT_REF_ID, arrangementId: ARRANGEMENT_ID });
   });
 
+  it('edits made quickly while the disk is busy are all made, in order', async () => {
+    fake.busyTimes = 3;
+    const label = (at: number, text: string) => invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, at, text)], text);
+    const made = await Promise.all([label(0, 'first'), label(0, 'second'), invoke<ArrangementEditResult>('arrangement:undo', ARRANGEMENT_ID)]);
+    expect(made.map((r) => dataOf(r).ok)).toEqual([true, true, true]);
+    expect((orderedInstances(docNow())[0] as unknown as { label?: string }).label).toBe('first');
+  });
+
+  it('an edit the busy disk never took is said to be not made, and the next one works', async () => {
+    let clock = 0;
+    client = new ArrangementDocClient(() => fake, { batchIds: new BatchIdMinter('abcdefghijklmnopqrst'), sleep: async (ms) => void (clock += ms), now: () => clock, log: () => undefined });
+    const before = JSON.stringify(docNow());
+    fake.busyTimes = 1_000;
+    const refused = await invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, 0, 'lost')], 'Rename section');
+    expect(refused).toMatchObject({ ok: false, userMessage: 'Your last change to the arrangement was not made: the project is busy saving. Please make it again in a moment.' });
+    expect(await invoke<ArrangementEditResult>('arrangement:undo', ARRANGEMENT_ID)).toMatchObject({ ok: false, userMessage: expect.stringContaining('was not made') });
+    expect(JSON.stringify(docNow())).toBe(before);
+    expect(fake.busyTimes).toBeLessThan(990);
+    expect(clock).toBeLessThan(40_000);
+    fake.busyTimes = 0;
+    expect(dataOf(await invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, 0, 'kept')], 'Rename section')).ok).toBe(true);
+  });
+
   it('undo then redo step the core; redo is offered after an undo and not after a new edit', async () => {
     const labelOf = (): string | undefined => {
       const inst = orderedInstances(docNow())[0] as unknown as { label?: string };
