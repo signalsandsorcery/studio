@@ -51,7 +51,7 @@ import {
 } from '../services/instrument-slot-read';
 import { scheduleProjectSave } from '../services/debounced-project-save';
 import { isCoreSharedRoute } from './lib/core-shared-route';
-import { FILL_AGAIN, FILL_EMPTY, NO_NOTES_LEFT, noNotes, WINDOW_AGAIN } from './lib/no-notes';
+import { FILL_AGAIN, FILL_EMPTY, NO_NOTES_LEFT, noNotes, NOTHING_TO_REPEAT, WINDOW_AGAIN } from './lib/no-notes';
 import {
   buildFillMidi,
   FILL_FAMILIES,
@@ -608,7 +608,7 @@ async function applyRatchet(
   const transformed = mode === 'stutter'
     ? stutterNotes(notes, windowBeats, repeats)
     : reverseNotes(notes, windowBeats);
-  if (transformed.length === 0) return noNotes(action, NO_NOTES_LEFT, WINDOW_AGAIN);
+  if (transformed.length === 0) return noNotes(action, mode === 'stutter' ? NOTHING_TO_REPEAT : NO_NOTES_LEFT, WINDOW_AGAIN);
 
   // Write back. Clip span derives from the transformed content; tempo from the
   // engine so the clip length is correct.

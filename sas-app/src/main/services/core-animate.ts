@@ -258,6 +258,12 @@ async function readPushState(call: CoreAnimateCall, sceneId: string): Promise<Pu
   return pushStateOf(await readRecord(call, sceneId, ANIMATE_PUSH_STATE_KEY));
 }
 
+/** What Undo calls the step of this call, in the words Web uses. */
+function nameStep(name: string): void {
+  const write = currentCoreWrite();
+  if (write) write.stepName = name;
+}
+
 /** A record write in the call's write context (its group: the same undo step as the pushes). */
 async function writeRecord(call: CoreAnimateCall, method: string, sceneId: string, key: string, value: unknown): Promise<void> {
   const port = corePanelDataPort();
@@ -549,6 +555,7 @@ const setAnimation: CoreAnimateHandler = async (call, args) => {
   await kit.hostingWrite(call, 'setAnimation', args, async () => {
     const blob = (await readBlob(call, sceneId)) ?? { version: 1 as const, animations: [] };
     const others = blob.animations.filter((a) => a.id !== spec.id);
+    nameStep(others.length < blob.animations.length ? 'Change animation' : 'Add animation');
     const conflict = findSlotConflict(spec, others);
     if (conflict) {
       const claiming = others.find((a) => a.id === conflict.animationId);
@@ -605,6 +612,7 @@ const removeAnimation: CoreAnimateHandler = async (call, args) => {
   const blob = await readBlob(call, sceneId);
   if (blob) {
     await kit.hostingWrite(call, 'removeAnimation', args, async () => {
+      nameStep('Remove animation');
       const previous = await readPushState(call, sceneId);
       const nextBlob: AnimateBlob = { version: 1, animations: blob.animations.filter((a) => a.id !== animationId) };
       await writeRecord(call, 'removeAnimation', sceneId, ANIMATE_KEY, nextBlob);

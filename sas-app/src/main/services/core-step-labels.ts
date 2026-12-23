@@ -26,7 +26,7 @@ export const RECORD_TAKES_STEP = 'Record takes';
 const STRIP_EDITS: Readonly<Record<string, { track: string; scene?: string }>> = {
   'mix.setLevel': { track: 'Change track volume', scene: 'Change scene level' },
   'mix.setPan': { track: 'Change track pan' },
-  'mix.setMute': { track: 'Mute track' },
+  'mix.setMute': { track: 'Mute track', scene: 'Mute scene' },
   'mix.setSolo': { track: 'Solo track' },
 };
 const EDITS: Readonly<Record<string, string>> = {
@@ -60,12 +60,28 @@ const BESIDE = new Set(['meta.patch', 'entity.setData']);
 const MAKES = ['Duplicate scene', 'Add scene', 'Copy track', 'Add track', 'Unfreeze track'];
 const DELETES = ['Delete scene', 'Delete track'];
 
+/** A mark that is an edit of its own when nothing else is in its step. */
+const MARKS: Readonly<Record<string, string>> = {
+  'app.role': 'Change role',
+  'app.color': 'Change color',
+  'app.genre': 'Change genre',
+  'app.busDuck': 'Change sidechain',
+  'app.renderConfig': 'Change export settings',
+};
+function nameOfMarks(intents: readonly CoreIntent[]): string | null {
+  const keys = intents.flatMap(({ params }) => [...Object.keys(params.set ?? {}), ...(Array.isArray(params.remove) ? params.remove as string[] : [])]);
+  return oneName(new Set(keys.map((key) => MARKS[key]).filter((name) => name !== undefined)));
+}
+
 /** One name for edits of several names, or null: never that of a new thing when another one was deleted. */
 function oneName(found: ReadonlySet<string | null | undefined>): string | null {
   if (found.size === 1) return [...found][0] ?? null;
   const made = MAKES.find((name) => found.has(name));
   const deleted = DELETES.find((name) => found.has(name));
-  return made && deleted ? null : made ?? deleted ?? null;
+  if (made || deleted) return made && deleted ? null : made ?? deleted ?? null;
+  const changed = [...found].map((name) => /^Change (.+)$/.exec(name ?? '')?.[1]);
+  if (changed.length < 2 || changed.length > 3 || changed.includes(undefined)) return null;
+  return `Change ${changed.slice(0, -1).join(', ')} and ${changed.at(-1)}`;
 }
 
 /** What these writes are called together, or null. */
@@ -90,6 +106,7 @@ const PANEL_EDITS: Readonly<Record<string, string | null>> = {
   'panelBus.setFxEnabled': 'Switch panel effect',
   'panelBus.reorderFx': 'Move panel effect',
   'panelBus.setSidechain': 'Change sidechain',
+  'panelBus.setMotion': 'Change panel movement',
   'plugin.load': 'Add plug-in',
   'plugin.loadBuiltIn': 'Add plug-in',
   'plugin.remove': 'Delete plug-in',
@@ -107,10 +124,11 @@ const PANEL_EDITS: Readonly<Record<string, string | null>> = {
 
 const KEPT = 512;
 /** `name` null: bookkeeping, which never changes what the rest of its step is called. */
-const names = new Map<string, { name: string | null; given: boolean }>();
+type Entry = { name: string | null; given: boolean; mark?: string | null };
+const names = new Map<string, Entry>();
 const keyOf = (seq: number): string => `${peekCoreDocumentStore()?.basePoint()?.openEpoch ?? ''}#${seq}`;
 
-function keep(seq: number, entry: { name: string | null; given: boolean }): void {
+function keep(seq: number, entry: Entry): void {
   names.delete(keyOf(seq));
   names.set(keyOf(seq), entry);
   while (names.size > KEPT) {
@@ -145,7 +163,7 @@ export function nameCoreEdit(seq: number, intents: readonly CoreIntent[]): void 
   if (names.get(keyOf(seq))?.given) return;
   const name = nameOfIntents(intents, peekCoreDocumentStore()?.getDocument()?.project ?? null);
   if (name !== null) keep(seq, { name, given: false });
-  else if (intents.every(({ command }) => BESIDE.has(command))) keep(seq, { name: null, given: false });
+  else if (intents.every(({ command }) => BESIDE.has(command))) keep(seq, { name: null, given: false, mark: nameOfMarks(intents) });
   else names.delete(keyOf(seq));
 }
 
@@ -164,7 +182,8 @@ export function coreStepLabel(step: Pick<CoreStepReply, 'steps'>): string {
   const given = known.find((entry) => entry?.given);
   if (given?.name) return given.name;
   const together = oneName(new Set(known.map((entry) => entry?.name).filter((name) => name !== null)));
-  return together ?? (step.steps.length > 1 ? `${step.steps.length} changes` : '1 change');
+  const marks = known.every((entry) => entry?.name === null) ? oneName(new Set(known.map((entry) => entry?.mark).filter((mark) => mark))) : null;
+  return together ?? marks ?? (step.steps.length > 1 ? `${step.steps.length} changes` : '1 change');
 }
 
 /** Tests only. */

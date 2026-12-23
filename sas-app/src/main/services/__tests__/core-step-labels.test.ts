@@ -14,7 +14,7 @@ describe('what an Undo step is called', () => {
 
   it.each([
     ['mix.setLevel', 'track', 'Change track volume'], ['mix.setPan', 'track', 'Change track pan'], ['mix.setMute', 'track', 'Mute track'],
-    ['mix.setSolo', 'track', 'Solo track'], ['mix.setLevel', 'scene', 'Change scene level'], ['mix.setMute', 'scene', null], ['mix.setLevel', 'a-bus', null],
+    ['mix.setSolo', 'track', 'Solo track'], ['mix.setLevel', 'scene', 'Change scene level'], ['mix.setMute', 'scene', 'Mute scene'], ['mix.setLevel', 'a-bus', null],
   ])('%s of %s is %s', (command, strip, name) => {
     expect(nameOfIntents([write(command, { strip })], project)).toBe(name);
   });
@@ -67,6 +67,17 @@ describe('what an Undo step is called', () => {
     nameCorePanelEdit(6, 'panelBus.setVolume');
     expect(coreStepLabel({ steps: [4, 5, 6] })).toBe('Change panel volume');
     expect(coreStepLabel({ steps: [4] })).toBe('1 change');
+  });
+
+  it('up to three changes of a step are all named, and a mark is named only when it is alone', () => {
+    const context = [write('project.setTempo'), write('scene.setKey'), write('scene.setChords'), write('meta.patch', { set: { 'app.genre': 'techno' } })];
+    nameCoreEdit(4, context);
+    nameCoreEdit(5, [write('meta.patch', { set: { 'app.role': 'lead' } })]);
+    nameCoreEdit(6, [write('track.rename')]);
+    expect([4, 5, 6].map((seq) => coreStepLabel({ steps: [seq] }))).toEqual(['Change tempo, key and chords', 'Change role', 'Rename track']);
+    expect(coreStepLabel({ steps: [5, 6] })).toBe('Rename track');
+    nameCorePanelEdit(7, 'panelBus.setMotion');
+    expect(coreStepLabel({ steps: [7] })).toBe('Change panel movement');
   });
 
   it('an edit without a name does not borrow one left on its number', () => {
