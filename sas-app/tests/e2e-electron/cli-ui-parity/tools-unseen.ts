@@ -132,6 +132,14 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['arranger-tools', 'pickup bars, linked and kept sections, loop starts, names and rows, by tools: heard, or seen on the page', [
     'arrangement_move_row', 'arrangement_set_instance', 'arrangement_set_pickup',
   ]],
+  ['everyday-tools', 'an audio track says where its sound lies, is deleted by a tool, and Undo brings it back', ['audio_track_delete', 'track_audio_cues']],
+  ['everyday-tools', 'the test tone is heard at the level asked for, and stops', ['audio_test_tone']],
+  ['everyday-tools', 'the input\'s clip light stays on after an overload until a tool clears it', ['recording_clear_input_clip_indicator']],
+  ['everyday-tools', 'the drum pack that came with Studio is put aside, not deleted', ['user_sample_disable_factory']],
+  ['everyday-tools', 'the chat of a project is exported, also after a reopen, and another project has its own', ['pi_ai_export_conversation']],
+  ['everyday-tools', 'the words of a section choose the take that is heard there', ['lyrics_pin_takes']],
+  ['hosted-tools', 'a sound chosen by name is the plug-in\'s own, comes back when it is chosen again, and a shuffle takes another; heard and saved', ['dsl_set_preset', 'dsl_shuffle_preset']],
+  ['hosted-tools', 'the restarted plug-in host is another one, and the plug-in\'s track is heard again', ['plugin_host_restart']],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
@@ -146,22 +154,17 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'summarize_project', 'ui_panel_generate_click',
   ],
   'records, or needs an input or output device': [
-    'audio_set_output_device', 'audio_test_tone', 'audio_use_output_device', 'recording_clear_input_clip_indicator',
-    'recording_store_resolve',
+    'audio_set_output_device', 'audio_use_output_device', 'recording_store_resolve',
   ],
   'changes a track, its sound or its effects, and no test hears it or reads it back': [
-    'audio_track_delete', 'dsl_set_preset', 'dsl_shuffle_preset', 'fx_open_editor', 'instrument_close_editor',
-    'instrument_open_editor', 'track_audio_cues', 'track_set_output',
-  ],
-  'changes a scene or a project, and no test reads it back': [
-    'lyrics_pin_takes',
+    'fx_open_editor', 'instrument_close_editor', 'instrument_open_editor', 'track_set_output',
   ],
   'writes, reads or removes files outside the open project': [
-    'library_import_directory', 'library_sync', 'pi_ai_export_conversation', 'user_sample_disable_factory',
+    'library_import_directory', 'library_sync',
   ],
   'installs, removes or restarts something': [
-    'plugin_host_restart', 'plugin_install', 'plugin_remove', 'plugin_scan_cancel', 'synth_engine_rescan',
+    'plugin_install', 'plugin_remove', 'plugin_scan_cancel', 'synth_engine_rescan',
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 47;
+export const UNSEEN_COUNT = 37;

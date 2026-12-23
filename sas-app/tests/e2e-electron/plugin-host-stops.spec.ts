@@ -1,27 +1,9 @@
-import * as net from 'net';
 import { expect, test } from './fixtures/electron-fixture';
 import { apiReady, openPanel } from '../flows/studio-page';
+import { engine } from './engine-call';
 import { compose, panel } from './tones';
 
 const SYNTH = '@signalsandsorcery/synth-generator', BASS = '@signalsandsorcery/bass-generator';
-
-/** One call straight to the engine: this profile's app scans no plugins, and only the engine knows its host's pid. */
-const engine = (method: string, params: unknown = {}): Promise<any> => new Promise((ok, no) => {
-  const socket = net.connect(Number(process.env.SAS_AUDIO_ENGINE_PORT), '127.0.0.1');
-  let text = '';
-  socket.on('connect', () => socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 77, method, params })}\n`));
-  socket.on('error', no);
-  socket.setTimeout(120_000, () => { socket.destroy(); no(new Error(`${method}: no answer`)); });
-  socket.on('data', (data) => {
-    text += data;
-    const lines = text.split('\n');
-    text = lines.pop()!;
-    const answer = lines.map((line) => JSON.parse(line)).find((message) => message.id === 77);
-    if (!answer) return;
-    socket.destroy();
-    if (answer.error) no(new Error(`${method}: ${answer.error.message}`)); else ok(answer.result);
-  });
-});
 
 test.describe('The plugin host stops while a scene plays', () => {
   test('the other track plays on, the plugin\'s track says why it is silent, and it sounds again', async ({ page }, info) => {
