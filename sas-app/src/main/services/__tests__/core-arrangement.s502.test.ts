@@ -52,7 +52,8 @@ import {
 import { activeCoreDocument } from '../core-document-runtime';
 import { coreAppDataOnClose, coreAppDataOnEvent } from '../core-app-data';
 import { readCoreSongLyrics, writeCoreSongLyrics } from '../core-song-lyrics';
-import { CORE_LYRICS_TOOL_HANDLERS, coreLyricsOwnershipFailure } from '../../tools/core/core-lyrics-handlers';
+import { CORE_LYRICS_TOOL_HANDLERS } from '../../tools/core/core-lyrics-handlers';
+import { lyricsOwnershipFailure } from '../arranger/song-lyrics-plan';
 import { CORE_ARRANGEMENT_TOOL_HANDLERS } from '../../tools/core/core-arrangement-handlers';
 import { CORE_HOST_HANDLERS, type CoreHostCall } from '../core-host-methods';
 import { PACKAGE_PATH, PROJECT_REF_ID } from './fixtures/core-s3-transcripts';
@@ -702,10 +703,10 @@ describe('the lyrics tools on core projects', () => {
   it('a plugin writer may claim only its own tracks (app.owner) and is refused not-owned otherwise', () => {
     const owners: Record<string, string | null> = { t1: 'sas-synthv', t2: 'sas-other' };
     const ownerOf = (id: string): string | null | undefined => owners[id];
-    expect(coreLyricsOwnershipFailure('sas-synthv', null, 'i1', { voiceTrackDbId: 't1' }, ownerOf)).toBeNull();
-    expect(coreLyricsOwnershipFailure('sas-synthv', null, 'i1', { voiceTrackDbId: 't2' }, ownerOf)?.reason).toBe('not-owned');
+    expect(lyricsOwnershipFailure('sas-synthv', null, 'i1', { voiceTrackDbId: 't1' }, ownerOf)).toBeNull();
+    expect(lyricsOwnershipFailure('sas-synthv', null, 'i1', { voiceTrackDbId: 't2' }, ownerOf)?.reason).toBe('not-owned');
     const doc = { sections: { i1: { voiceTrackDbId: 't2' } } } as unknown as SongLyrics;
-    expect(coreLyricsOwnershipFailure('sas-synthv', doc, 'i1', { lines: ['x'] }, ownerOf)?.reason).toBe('not-owned');
+    expect(lyricsOwnershipFailure('sas-synthv', doc, 'i1', { lines: ['x'] }, ownerOf)?.reason).toBe('not-owned');
   });
 
   it('r2 S6: a project switch between the read and the write writes nothing (PROJECT_CHANGED_WHILE_WAITING)', async () => {

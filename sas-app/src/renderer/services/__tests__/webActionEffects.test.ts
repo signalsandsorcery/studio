@@ -210,6 +210,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
     'auth.clerkLogin',
   ]],
   ['loop-effects', 'loop effects: a filtered copy of a loop fades out of the lows, is undone, and plays again after a reload @web', ['pluginHost:renderSampleEffect']],
+  ['song-lyrics', 'song lyrics: words typed for a section are kept, repeat with their role, and come back with a deleted section @web', [
+    'pluginHost:setSectionLyrics', 'pluginHost:setSongDescription',
+  ]],
   ['arranger-takes', 'arranger takes: the take chosen for a section is heard, saved, and put back in order in one step @web', ['arrangement.assignTakes']],
   ['own-samples', 'own samples: an instrument takes its key from the file name and plays; one whose file is gone is named @web', [
     'pluginHost:openSampleImportWizard', 'pluginHost:scanInstrumentLibrary',

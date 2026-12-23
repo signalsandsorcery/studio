@@ -43,7 +43,7 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getArrangementOutline: 'The project has no arrangement yet.',
   getProjectData: 'Nothing was saved under this key.',
   setProjectData: 'It saves and promises no answer; browserSongCalls.test.ts reads the value back.',
-  getSongLyrics: 'Web stores no lyrics, as Desktop answers for a song without any.',
+  getSongLyrics: 'The song has no words yet.',
   refreshAnimations: 'Web animates nothing, so there is nothing to send again.',
   getCurrentInputDevice: 'No microphone is chosen.',
   markRecordingChunkBoundary: 'No recording is running, so there is no take to cut.',
