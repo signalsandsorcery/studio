@@ -28,6 +28,10 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['audio-clip', 'audio-clip: a file placed on a track is heard, moved, saved and undone @web', [
     'pluginHost:setAudioOffsetSamples', 'pluginHost:writeAudioClip',
   ]],
+  ['audio-clip', 'audio-clip: a trim is heard where it starts and ends, saved and undone @web', [
+    'pluginHost:commitTrimWindow', 'pluginHost:setCuePoints', 'pluginHost:setRawAudioFilePath', 'pluginHost:setRawCuePoints',
+    'pluginHost:setTrimWindow',
+  ]],
   ['track-import', 'track-import: a part of another scene is imported, repeated, heard, saved and exported as MIDI @web', [
     'pluginHost:exportTracksAsMidiBundle', 'pluginHost:importTrack',
   ]],

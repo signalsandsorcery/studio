@@ -11,8 +11,7 @@ const NOT_BUILT: Record<string, string> = {
   'The safety limiter': 'applyManagedFxPreset',
   'Sample tracks': 'timeStretchSample replaceTrackAudio',
   'Importing a file': 'importFile',
-  'Audio clips':
-    'setTrimWindow commitTrimWindow setCuePoints setRawCuePoints setRawAudioFilePath readTrackOnsets getCuePoints getRawCuePoints getRawAudioFilePath getTrimWindow listSceneAudioTracks',
+  'Finding the hits in a track': 'readTrackOnsets',
   'Exporting tracks': 'exportTrackAudio showSaveDialog',
   'Sounds and presets':
     'getPresetByName getRandomPreset prewarmPresetDescriptions isPluginAvailable',

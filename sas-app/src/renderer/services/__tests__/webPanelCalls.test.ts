@@ -30,6 +30,7 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getSamples: 'Nothing was imported.',
   getPluginSampleTracks: 'The scene has no sample track.',
   stopPreview: 'No preview is playing.',
+  listSceneAudioTracks: 'The scene has no loop and no audio track.',
   getSceneData: 'Nothing was saved under this key.',
   getPluginPresets: 'There is no preset category "no-such-track".',
   getTrackLevels: 'Nothing is playing.',
@@ -142,11 +143,11 @@ describe('a panel call Web has not built', () => {
     window.addEventListener('sas:plugin-toast', listen);
     const host = new RendererPluginHost(PLUGIN);
     for (let i = 0; i < 5; i++) {
-      await expect(host.setCuePoints('t', null)).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
+      await expect(host.replaceTrackAudio('t', 'x')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     }
-    await expect(host.getTrimWindow('t')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
+    await expect(host.readTrackOnsets('t')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     await Promise.resolve();
     window.removeEventListener('sas:plugin-toast', listen);
-    expect(toasts).toEqual(['Audio clips: not available in Web Studio. Use the desktop app.']);
+    expect(toasts).toEqual(['Sample tracks: not available in Web Studio. Use the desktop app.']);
   });
 });
