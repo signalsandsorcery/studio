@@ -10,7 +10,7 @@
  *     sceneId, levelDb}`; a playing arrangement is re-cued so it plays the new level.
  *   - S-704: `scene_set_level` (the scene card's fader) shares that body, with its own `levelDb` parameter and result.
  *
- * Not routed here (listed in the S-636 report): "Match scene levels" (its measurement inputs read the music DB), and the cloud sync / push /
+ * Not routed here: "Match scene levels" (its measurement inputs read the music DB), and the cloud sync / push /
  * share / status / Ableton tools (no sync or push pipeline runs on core projects yet).
  */
 
