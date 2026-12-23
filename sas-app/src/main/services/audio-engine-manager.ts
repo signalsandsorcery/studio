@@ -123,6 +123,7 @@ export function canReuseCachedPing(
 ): boolean {
   if (maxAgeMs <= 0) return false;
   const ageMs = now - cached.at;
+  if (ageMs < 0) return false; // the computer's clock was set back: its age is not known
   if (cached.result.alive) return ageMs <= maxAgeMs;
   if (now - bootAt < PING_MISS_NO_REUSE_AFTER_BOOT_MS) return false;
   return ageMs <= Math.min(maxAgeMs, PING_TIMEOUT_MS);
@@ -1632,7 +1633,7 @@ export class AudioEngineManager {
           const lock = await import('./transition-render-lock');
           transitionRenderInProgress = lock.isTransitionRenderInProgress();
           const last = lock.getTransitionRenderLockLastReleasedAt();
-          if (last !== null && Date.now() - last < POST_RENDER_GRACE_MS) {
+          if (last !== null && Math.abs(Date.now() - last) < POST_RENDER_GRACE_MS) {
             inPostRenderGrace = true;
           }
         } catch {
@@ -2070,7 +2071,7 @@ export class AudioEngineManager {
         const lock = await import('./transition-render-lock');
         const inRender = lock.isTransitionRenderInProgress();
         const last = lock.getTransitionRenderLockLastReleasedAt();
-        const inGrace = last !== null && Date.now() - last < POST_RENDER_GRACE_MS;
+        const inGrace = last !== null && Math.abs(Date.now() - last) < POST_RENDER_GRACE_MS;
         if (windows && (this.windowsProcess !== windows || windows.exitCode !== null)) return this.lastStatus;
         if (inRender || inGrace) {
           return {
