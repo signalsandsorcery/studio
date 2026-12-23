@@ -49,6 +49,8 @@ function rejected(result: unknown): boolean {
 }
 
 let opened: BrowserProjectSession | null = null;
+/** The project this page works on, also when another tab has opened a different one since. */
+export const openProjectId = (): string => opened?.id() ?? activeProjectId();
 /** Another tab saved or switched the project since this one read it: every edit here is refused until a reload. */
 export const changedInAnotherTab = (): boolean => !!opened && !opened.isCurrent();
 
