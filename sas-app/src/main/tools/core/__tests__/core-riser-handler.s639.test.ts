@@ -71,6 +71,7 @@ jest.mock('../../../ipc-plugin-host', () => ({
 }));
 
 import { ToolRegistry } from '../../../services/tool-registry';
+import { findSampleBySelector } from '../../lib/prerequisites';
 import { IntentLog } from '../../../services/intent-log';
 import { activeCoreDocument } from '../../../services/core-document-runtime';
 import { findCoreTrack } from '../../../services/core-document';
@@ -197,5 +198,11 @@ describe('dsl_place_riser on a core project', () => {
     const far = await run('dsl_place_riser', { endAtBar: 999 });
     expect(far).toMatchObject({ success: false, message: 'endAtBar is beyond the scene' });
     expect(mockInvokes).toEqual([]);
+  });
+
+  it('a file imported into the project is found by its name, as one of the library is', async () => {
+    const imported = [{ id: 'core-sample:one', filename: 'old door slam.wav', category: null, bpm: null, keyTonic: null, keyMode: null, tags: null }];
+    expect(await findSampleBySelector('door slam', 'dsl_place_riser', { category: 'fx' }, imported)).toMatchObject({ ok: true, sampleId: 'core-sample:one' });
+    expect(await findSampleBySelector('white noise riser', 'dsl_place_riser', { category: 'fx' }, imported)).toMatchObject({ ok: true, sampleId: 'smp-riser' });
   });
 });

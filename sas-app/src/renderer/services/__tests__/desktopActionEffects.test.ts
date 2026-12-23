@@ -14,6 +14,9 @@ const TESTS = path.resolve(__dirname, '../../../../tests');
 
 /** A spec in tests/e2e-electron, words of the title of its test, and the actions whose effect that test sees. */
 const SEEN: readonly (readonly [spec: string, title: string, actions: readonly string[]])[] = [
+  ['arranger-edits', 'sections moved, resized, split, duplicated, deleted and looped by hand sound where they are, also after reopening', [
+    'arrangement.seek', 'arrangement.setLoopRange',
+  ]],
   ['authoring-flow', 'arrange two scenes and undo and redo a compound edit', [
     'arrangement.applyOps', 'arrangement.enterMode', 'arrangement.redo', 'arrangement.undo',
   ]],
@@ -100,8 +103,8 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
     'arrangement.acknowledgeNewLayer', 'arrangement.leaveMode', 'arrangement.normalizeKickLevels',
-    'arrangement.renderStale', 'arrangement.seek', 'arrangement.setLevelStreaming',
-    'arrangement.setLoop', 'arrangement.setLoopRange', 'arrangement.setSceneGain',
+    'arrangement.renderStale', 'arrangement.setLevelStreaming',
+    'arrangement.setLoop', 'arrangement.setSceneGain',
     'arrangement.setSceneGainsBypassed', 'audio.testTone', 'audioTrack.loadToEngine',
     'deck.addTrack', 'deck.mute', 'deck.setActiveScene', 'deck.setBPM', 'deck.setGlobalBPM', 'deck.setLoopBars',
     'deck.setOutputDevice', 'deck.stopAll', 'deck.unmute', 'deckAssignment.loadSceneToDeck',
@@ -197,7 +200,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 267;
+const UNSEEN_COUNT = 265;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

@@ -299,7 +299,7 @@ describe('the transport tools', () => {
     await H.arrangement_play({ fromSeconds: 2 });
     const r = await H.arrangement_stop({ returnToStart: true, leaveArrangeMode: true });
     expect(r).toMatchObject({ success: true, changes: { playing: false, leftArrangeMode: true, positionSeconds: 0 } });
-    expect(r.message).toMatch(/no arrange mode/);
+    expect(r.message).toBe('Stopped. Back to composing.');
     expect(fake.calls.find((c) => c.method === 'arrangement.stop')?.params).toEqual({ returnToStart: true });
   });
 
@@ -511,6 +511,15 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     expect(await coreIpcSeek(2)).toEqual({ ok: true, data: true });
     expect(await coreIpcLevelStreaming(true)).toEqual({ ok: true, data: true });
     expect(fake.levelStreaming).toBe(true);
+  });
+
+  it('Play starts the song again when it has ended', async () => {
+    const d = docNow();
+    if (!d) throw new Error('no doc');
+    expect((await ensureCoreStems({ projectId: d.state.id, arrangementId: ARR, doc: d.doc }, undefined, passLock)).ok).toBe(true);
+    expect(await coreIpcSeek(1e6)).toEqual({ ok: true, data: true });
+    expect(await coreIpcPlay()).toEqual({ ok: true, data: true });
+    expect(await coreIpcPosition()).toEqual({ ok: true, data: { positionSeconds: 0, playing: true } });
   });
 
   it('a refusal carries the core\'s words as userMessage', async () => {

@@ -204,7 +204,7 @@ describe('dsl_sample_add on core', () => {
     const r = await run('dsl_sample_add', { selector: 'disco kick', targetBpm: 120 });
     expect(r).toMatchObject({ success: true, action: 'dsl_sample_add', changes: { trackId: 'new-sample-track', sampleId: 'lib-1', sampleName: 'disco_kick.wav', placedSampleId: 'lib-1-fit', operation: 'fit' } });
     expect(mockHost.calls.map((c) => [c.owner, c.method, c.sceneId])).toEqual([[LOOPS, 'fitSampleToScene', IDS.verse], [LOOPS, 'createSampleTrack', IDS.verse]]);
-    expect(prerequisites.findSampleBySelector).toHaveBeenCalledWith('disco kick', 'dsl_sample_add', { targetBpm: 120, targetKey: undefined });
+    expect(prerequisites.findSampleBySelector).toHaveBeenCalledWith('disco kick', 'dsl_sample_add', { targetBpm: 120, targetKey: undefined }, []);
   });
   it('refuses an empty selector and passes the resolver clarification through', async () => {
     expect(await run('dsl_sample_add', { selector: ' ' })).toMatchObject({ success: false, error: 'Invalid input' });
