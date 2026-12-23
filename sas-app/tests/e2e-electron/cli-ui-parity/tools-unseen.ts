@@ -22,6 +22,9 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['metronome', 'the switch is kept when the app is quit and started again, on and off', [
     'metronome_set',
   ]],
+  ['alternatives', 'a song plays the take chosen for a section, also after the project is opened again', [
+    'arrangement_assign_takes',
+  ]],
   ['edit-history', 'one press of a fade, a crossfade or an Animate slider is one Undo and one Redo, with everything it wrote', [
     'plugin_enable',
   ]],
