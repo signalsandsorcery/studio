@@ -4,6 +4,7 @@ import {
 } from './core-operation-guard';
 import * as path from 'path';
 import { retryOnBusy } from '../../shared/retry-fs';
+import { pathToFileUrl } from '../../shared/file-url';
 import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 /**
  * S-638 (D-499 "Signals & Sorcery must be able to operate 100% headless for 100% of functionality"): bounces, exports
@@ -260,7 +261,7 @@ function shapeOf(scene: CoreScene, doc: CoreDocument): Pick<PerformanceDeckRende
  * v1's `renderTrackFilterExcluding` does (mgmt LOW 3 on #81; pinned in core-export-handlers.s638).
  * Throws a CoreExportError when nothing is left, or when the groups cannot be read (never an unfiltered export).
  */
-async function exportIncludeList(scene: CoreScene, exclude: ReadonlySet<string>): Promise<string[]> {
+export async function exportIncludeList(scene: CoreScene, exclude: ReadonlySet<string>): Promise<string[]> {
   const asked = scene.tracks.filter((t) => !exclude.has(t.id));
   if (asked.length === 0) throw new CoreExportError('empty_scene', 'Nothing to render: excludeTrackIds leaves no track to render');
   let resting = new Set<string>();
@@ -432,8 +433,10 @@ export async function coreExportSceneIpc(
   choosePath: (defaultPath: string) => Promise<string | null>
 ): Promise<{ success: true; filePath: string; warning?: string } | { success: false; canceled: true } | { success: false; error: string }> {
   try {
-    const owner = composeCoreOperationGuards(currentCoreOperationGuard(),
-      captureCoreOperationGuard('Project changed during scene export. Please try again.'));
+    const { enginesEnded } = await import('./engine-gone');
+    const engine = enginesEnded();
+    const cutOff = () => `${enginesEnded() === engine ? 'The project changed' : 'The audio engine stopped'} during the export. Please try again.`;
+    const owner = composeCoreOperationGuards(currentCoreOperationGuard(), captureCoreOperationGuard(cutOff));
     owner();
     const safeBase = sanitizeFileBaseName(defaultFilename, 'scene', '_');
     const filePath = await choosePath(`${safeBase}.wav`);
@@ -512,6 +515,7 @@ const previewMemo = new Map<string, { path: string; durationSeconds: number; sam
 
 function fileUrl(p: string): string {
   if (p.startsWith('file://')) return p;
+  if (process.platform === 'win32') return pathToFileUrl(p);
   return `file://${p.split('/').map(encodeURIComponent).join('/')}`;
 }
 

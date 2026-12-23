@@ -1,0 +1,5 @@
+{"applied":[{"color":"red","instanceId":"i1","op":"set_instance_color"}],"inverse":[{"color":null,"instanceId":"i1","op":"set_instance_color"}],"label":"L","seq":1,"source":"remote","stack":null}
+{"applied":[{"instanceId":"i1","label":"X","op":"set_instance_label"}],"inverse":[{"instanceId":"i1","label":null,"op":"set_instance_label"}],"label":"E","seq":2,"source":"edit","stack":"undo"}
+{"applied":[{"color":null,"instanceId":"i1","op":"set_instance_color"}],"inverse":[{"color":"red","instanceId":"i1","op":"set_instance_color"}],"label":"Undo L","seq":3,"source":"edit","stack":"undo"}
+{"applied":[{"instanceId":"i1","label":"Y","op":"set_instance_label"}],"inverse":[{"instanceId":"i1","label":"X","op":"set_instance_label"}],"label":"M","seq":4,"source":"remote","stack":null}
+{"applied":[{"color":"blue","instanceId":"i1","op":"set_instance_color"}],"inverse":[{"color":null,"instanceId":"i1","op":"set_instance_color"}],"label":"Tail","seq":5,"source":"edit","stack":"undo"}

@@ -25,6 +25,7 @@ const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({
     <div className="border border-gray-700 rounded-lg overflow-hidden">
       <button
         onClick={() => setIsOpen(!isOpen)}
+        aria-expanded={isOpen}
         className="w-full px-4 py-3 bg-dark-surface-light hover:bg-dark-surface flex items-center justify-between transition-colors"
       >
         <span className="text-sm font-medium text-gray-100">{title}</span>

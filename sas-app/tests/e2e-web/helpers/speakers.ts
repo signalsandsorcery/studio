@@ -55,3 +55,19 @@ export const loudest = (page: Page, ms: number): Promise<[number, number]> => pa
   }
   return most;
 }, ms);
+
+/**
+ * How loud the sound still is on its last sample before silence, beside its loudest one just before: 1 is a step, which is
+ * heard as a click, and 0 a fade. `samples` begin while it sounds and end after at least five silent milliseconds.
+ */
+export function lastStep(samples: number[]): number {
+  let quiet = 0;
+  for (let i = samples.findIndex((x) => Math.abs(x) > 1e-4); i >= 0 && i < samples.length; i++) {
+    quiet = Math.abs(samples[i]!) < 1e-7 ? quiet + 1 : 0;
+    if (quiet < 240) continue;
+    const last = i - quiet;
+    const before = samples.slice(Math.max(0, last - 1000), last).reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+    return Math.abs(samples[last]!) / before;
+  }
+  throw new Error('No silence was heard');
+}

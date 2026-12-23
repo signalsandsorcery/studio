@@ -213,11 +213,11 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
   {
     id: 'arrangement-extras',
     kind: 'not-yet',
-    title: 'Arrangement washes and Match',
-    text: 'The crash wash and impact treatments and Match scene levels in the arrangement are not available yet.',
+    title: 'Arrangement washes',
+    text: 'The crash wash and impact treatments in the arrangement are not available yet.',
     decision: 'D-671',
     inApp: true,
-    tools: ['arrangement_normalize_kick_levels'],
+    tools: [],
   },
   {
     id: 'ableton',

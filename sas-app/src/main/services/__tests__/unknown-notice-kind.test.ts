@@ -10,3 +10,11 @@ describe('a notice kind this app does not know', () => {
     expect(noticeBanner(n)).toBeNull();
   });
 });
+
+describe('a part of the project that could not be read', () => {
+  it('says that only the arrangement is held when the song around it can be changed', () => {
+    const n = { kind: 'projectInvalid', arrangementId: 'main', path: 'arrangement/main/ops.jsonl' };
+    expect(noticeBanner(n)).toMatchObject({ title: 'An arrangement cannot be changed', message: expect.stringContaining('Everything else') });
+    expect(noticeBanner({ kind: 'projectInvalid' })).toMatchObject({ title: 'Opened read-only' });
+  });
+});

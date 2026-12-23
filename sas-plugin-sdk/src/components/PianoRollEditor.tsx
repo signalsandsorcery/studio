@@ -45,6 +45,10 @@ export const ROW_HEIGHT = 12;
 export const GUTTER_W = 28;
 /** Pointer travel (px) before a press on a note becomes a drag instead of a click. */
 export const DRAG_DEAD_ZONE = 4;
+/** A finger rolls a little as it taps. */
+const TOUCH_DEAD_ZONE = 10;
+/** A note narrower than this (px) is moved by a finger, never stretched. */
+const TOUCH_RESIZE_MIN_PX = 24;
 /** Width (px) of the right-edge grab handle that resizes a note's length. */
 export const RESIZE_HANDLE_PX = 6;
 /** Max height (px) of the vertical scroll viewport — drives load-time centering. */
@@ -190,6 +194,16 @@ export function noteAt(notes: readonly PluginMidiNote[], pitch: number, beat: nu
   return -1;
 }
 
+const plain = (n: number): string => String(Number(n.toFixed(2)));
+
+/** Where the cursor is and what is there, as a musician says it: "Added. C4, bar 2, beat 1.5, note 1 beat long". */
+function cursorWords(at: { pitch: number; beat: number; did?: string }, beatsPerBar: number, note?: PluginMidiNote): string {
+  const bar = Math.floor(at.beat / beatsPerBar + 1e-6);
+  const place = `${pitchToName(at.pitch)}, bar ${bar + 1}, beat ${plain(at.beat - bar * beatsPerBar + 1)}`;
+  const length = note ? `, note ${plain(note.durationBeats)} ${note.durationBeats > 1 ? 'beats' : 'beat'} long` : ', empty';
+  return `${at.did ? `${at.did}. ` : ''}${place}${length}`;
+}
+
 const ARROWS: Record<string, [beats: number, semitones: number]> = {
   ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
 };
@@ -255,6 +269,8 @@ interface DragState {
   heardPitch?: number;
   startX: number;
   startY: number;
+  /** A finger scrolls the empty grid, so only its tap adds a note. */
+  touch: boolean;
 }
 
 // ============================================================================
@@ -333,7 +349,8 @@ export function PianoRollEditor({
   };
 
   // The keyboard's place in the grid; null while the grid is used with a pointer.
-  const [cursor, setCursor] = useState<{ pitch: number; beat: number } | null>(null);
+  // `did` is what the last key changed, for a screen reader.
+  const [cursor, setCursor] = useState<{ pitch: number; beat: number; did?: string } | null>(null);
   const hintId = useId();
 
   const handleFocus = useCallback((e: React.FocusEvent<HTMLDivElement>): void => {
@@ -358,8 +375,10 @@ export function PianoRollEditor({
       if (e.repeat) return;
       if (at >= 0) {
         s.onChange(s.notes.filter((_, i) => i !== at));
+        setCursor({ ...cursor, did: 'Removed' });
         return;
       }
+      setCursor({ ...cursor, did: 'Added' });
       s.onChange([...s.notes, { pitch: cursor.pitch, startBeat: cursor.beat, durationBeats: step, velocity: s.defaultVelocity, channel: 0 }]);
       hear(cursor.pitch, s.defaultVelocity, step);
       return;
@@ -379,7 +398,7 @@ export function PianoRollEditor({
       : { ...note, durationBeats: clamp(note.durationBeats + beats * step, Math.min(step, note.durationBeats), Math.max(step, total - note.startBeat)) };
     if (next.pitch === note.pitch && next.startBeat === note.startBeat && next.durationBeats === note.durationBeats) return;
     s.onChange(s.notes.map((n, i) => (i === at ? next : n)));
-    setCursor({ pitch: next.pitch, beat: next.startBeat });
+    setCursor({ pitch: next.pitch, beat: next.startBeat, did: e.altKey ? 'Moved' : undefined });
     if (next.pitch !== note.pitch) hear(next.pitch, note.velocity, note.durationBeats);
   }, [cursor, lo, hi]);
 
@@ -402,18 +421,28 @@ export function PianoRollEditor({
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>): void => {
     if (stateRef.current.disabled) return;
+    const touch = e.pointerType === 'touch';
+    if (touch && !e.isPrimary) {
+      dragRef.current = null; // a second finger zooms or scrolls
+      return;
+    }
     setCursor(null);
     const target = e.target as HTMLElement;
     const noteEl = target.closest('[data-testid="sdk-pr-note"]') as HTMLElement | null;
     const idxAttr = noteEl?.getAttribute('data-index');
     // A press that lands on the note's right-edge handle resizes; anywhere else
     // on the note moves/deletes; empty grid adds.
-    const onResizeHandle = idxAttr != null && target.closest('[data-resize-handle]') != null;
+    // The handle is too thin for a finger: it takes the last third of a note that is wide enough, and moves a short one.
+    const box = touch ? noteEl?.getBoundingClientRect() : undefined;
+    const onResizeHandle = idxAttr != null && (box
+      ? box.width >= TOUCH_RESIZE_MIN_PX && e.clientX > box.right - box.width / 3
+      : target.closest('[data-resize-handle]') != null);
     dragRef.current = {
       mode: idxAttr == null ? 'pending-add' : onResizeHandle ? 'pending-resize' : 'pending-note',
       index: idxAttr != null ? Number(idxAttr) : -1,
       startX: e.clientX,
       startY: e.clientY,
+      touch,
     };
     try {
       (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -426,7 +455,11 @@ export function PianoRollEditor({
     const drag = dragRef.current;
     if (!drag) return;
     const dist = Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY);
-    if (dist > DRAG_DEAD_ZONE) {
+    if (dist > (drag.touch ? TOUCH_DEAD_ZONE : DRAG_DEAD_ZONE)) {
+      if (drag.touch && drag.mode === 'pending-add') {
+        dragRef.current = null;
+        return;
+      }
       if (drag.mode === 'pending-note') drag.mode = 'drag';
       else if (drag.mode === 'pending-resize') drag.mode = 'resize';
     }
@@ -638,7 +671,7 @@ export function PianoRollEditor({
               height: gridHeight,
               backgroundImage: gridBg,
               cursor: disabled ? 'not-allowed' : 'crosshair',
-              touchAction: 'none',
+              touchAction: 'manipulation',
             }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
@@ -660,7 +693,7 @@ export function PianoRollEditor({
                   data-start-beat={n.startBeat}
                   data-duration-beats={n.durationBeats}
                   className="absolute rounded-[2px] bg-sas-accent/80 border border-sas-accent hover:bg-sas-accent"
-                  style={{ left, top, width, height: ROW_HEIGHT }}
+                  style={{ left, top, width, height: ROW_HEIGHT, touchAction: 'none' }}
                   title={`${pitchToName(n.pitch)} · beat ${n.startBeat} · ${n.durationBeats}♪ · vel ${n.velocity}`}
                 >
                   {!disabled && (
@@ -696,7 +729,7 @@ export function PianoRollEditor({
         Arrow keys move the cursor, Enter adds or removes a note. Alt and arrows move the note, Shift and left or right change its length.
       </span>
       <span className="sr-only" role="status" data-testid="sdk-pr-cursor-text">
-        {cursor ? `${pitchToName(cursor.pitch)}, beat ${cursor.beat + 1}${under ? `, note, ${under.durationBeats} long` : ''}` : ''}
+        {cursor ? cursorWords(cursor, beatsPerBar, under) : ''}
       </span>
     </div>
   );

@@ -26,7 +26,8 @@ const BPM = 240;
 export interface Song { projectId: string; scenes: Record<string, string>; tracks: Record<string, string> }
 
 /** A song of two-bar scenes, one track each, named by one letter, arranged in that order: A is loud and B is softer. */
-export async function arrangeSong(page: Page, fileFor: (name: string) => string, names: readonly string[] = ['A', 'B'], start: 'page' | 'tool' = 'page'): Promise<Song> {
+export async function arrangeSong(page: Page, fileFor: (name: string) => string, names: readonly string[] = ['A', 'B'], start: 'page' | 'tool' = 'page',
+  /** What else is in a scene, made before the song is arranged. */ also?: (name: string, sceneId: string) => Promise<void>): Promise<Song> {
   type New = { electronAPI: { binding: { newProject(): Promise<{ success: boolean }> } } };
   expect((await page.evaluate(() => (window as unknown as New).electronAPI.binding.newProject())).success).toBe(true);
   const blank = (await project(page)).scenes.map(scene => scene.id);
@@ -44,6 +45,7 @@ export async function arrangeSong(page: Page, fileFor: (name: string) => string,
     // Short notes: the engine tells the meters only when a level changes, and a bar's last note is over before its end.
     await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: Array.from({ length: 8 }, (_, startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.5, velocity: 100 })) });
     song.tracks[name] = id;
+    await also?.(name, sceneId);
   }
   for (const id of blank) {
     expect(await page.evaluate(scene => (window as unknown as Api).electronAPI.projectBinding.deleteScene(scene), id)).toMatchObject({ success: true });

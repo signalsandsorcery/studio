@@ -147,9 +147,10 @@ export function parsePluginScanProgress(params: Record<string, unknown>): Plugin
   return out;
 }
 
-/** The bundle's name from its path (`/…/Serum.vst3` → `Serum`). */
+/** The bundle's name from its path (`/…/Serum.vst3` or `C:\…\Serum.vst3` → `Serum`). */
 function bundleName(path: string): string {
-  const base = path.replace(/\/+$/, '').split('/').pop() ?? path;
+  const posix = /^(?:[A-Za-z]:|\\)/u.test(path) ? path.replace(/\\/gu, '/') : path;
+  const base = posix.replace(/\/+$/, '').split('/').pop() ?? path;
   return base.replace(/\.vst3$/i, '');
 }
 

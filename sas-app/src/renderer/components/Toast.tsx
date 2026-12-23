@@ -109,7 +109,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
         </div>
 
         {/* Content */}
-        <div className="flex-1 min-w-0" role={toast.type === 'error' ? 'alert' : undefined}>
+        <div className="flex-1 min-w-0" role={toast.type === 'error' ? 'alert' : 'status'}>
           <h4 className="text-sas-text font-semibold text-xs mb-1 uppercase tracking-wider">
             {toast.title}
           </h4>
@@ -144,6 +144,7 @@ export function Toast({ toast, onClose }: ToastProps): JSX.Element {
         {/* Close button */}
         <button
           onClick={handleClose}
+          aria-label="Close"
           className="flex-shrink-0 text-sas-muted hover:text-sas-text transition-colors"
         >
           <svg

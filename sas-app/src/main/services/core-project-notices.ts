@@ -455,6 +455,15 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
         sticky: true,
       };
     case 'projectInvalid':
+      // One arrangement was refused; the song around it is open and can be changed.
+      if (typeof n.arrangementId === 'string') {
+        return {
+          severity: 'error',
+          title: 'An arrangement cannot be changed',
+          message: 'Part of it could not be read, so it is kept as it is. Everything else in this project can be changed.',
+          sticky: true,
+        };
+      }
       return {
         severity: 'error',
         title: 'Opened read-only',

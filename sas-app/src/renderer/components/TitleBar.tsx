@@ -147,6 +147,7 @@ const TitleBar: React.FC = () => {
       <div className="flex items-center no-drag">
         <button
           onClick={handleMinimize}
+          aria-label="Minimize window"
           className="w-10 h-9 hover:bg-sas-panel-alt transition-colors flex items-center justify-center text-sas-muted hover:text-sas-text"
         >
           <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
@@ -156,6 +157,7 @@ const TitleBar: React.FC = () => {
 
         <button
           onClick={handleMaximize}
+          aria-label="Maximize window"
           className="w-10 h-9 hover:bg-sas-panel-alt transition-colors flex items-center justify-center text-sas-muted hover:text-sas-text"
         >
           <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
@@ -165,6 +167,7 @@ const TitleBar: React.FC = () => {
 
         <button
           onClick={handleClose}
+          aria-label="Close window"
           className="w-10 h-9 hover:bg-sas-danger transition-colors flex items-center justify-center text-sas-muted hover:text-sas-bg"
         >
           <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">

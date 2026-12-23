@@ -45,7 +45,7 @@ import { refuseMissingCalls } from './webMissingCalls';
 import { BrowserLostTakes } from './browserLostTakes';
 import { holdUnplacedRecording, holdUnsavedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
-import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
+import { hasLateWrites, holdLateWrite, restoreLateWrites, watchPageLeaving, type LateWrite } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
@@ -852,6 +852,12 @@ const pluginEdits = new Set([
   'setTrackInstrumentSampler', 'save', 'delete', 'setSceneData', 'deleteSceneData', 'settings.set',
 ]);
 
+const NOTE_WRITES: ReadonlySet<string> = new Set(['writeMidiClip', 'clearMidi']);
+/** Edits that set one thing: the last of them outlive a page that is left at once (browserLateWrites.ts). */
+const LATE_EDITS: ReadonlySet<string> = new Set([
+  ...NOTE_WRITES, 'setSceneData', 'setTrackVolume', 'setTrackPan', 'setTrackMute', 'setTrackSolo', 'setTrackName',
+]);
+
 /** Plug-in host edits after which a panel must list its tracks again: the track list, or what a row shows. */
 const trackListEdits = new Set([
   'addTrack', 'createTrack', 'duplicateTrack', 'removeTrack', 'deleteTrack', 'updateTrack', 'setTrackMix',
@@ -1020,10 +1026,41 @@ function createBrowserElectronAPI() {
   };
   const plugins = getBrowserPluginStateStore();
   // What a closed page noted is put back before any panel reads. A refusal leaves the notes for the next load.
+  const defaultPresetOf = (pluginId: string, trackId: string): string => (pluginId.includes('drum') ? 'web-drum-kit'
+    : resolveDefaultWebSynthPreset(pluginId, plugins.listAllTracks().find(t => t.id === trackId)?.role).id);
+  const lateTarget = (late: LateWrite): string => String(late.args[0]);
+  const lateBefore = (late: LateWrite): unknown => {
+    if (late.method === 'updateSceneDisplayName') return loadBrowserProjectState(late.projectId).scenes[lateTarget(late)]?.name;
+    if (late.method === 'setSceneData') return plugins.get(late.pluginId, String(late.args[1]), late.sceneId);
+    if (NOTE_WRITES.has(late.method)) return plugins.get(late.pluginId, `track:${lateTarget(late)}:midi`, late.sceneId);
+    const track = plugins.listAllTracks().find(t => t.id === lateTarget(late));
+    return late.method === 'setTrackName' ? track?.name : beforeTrackMix(plugins, late.method, lateTarget(late))?.before;
+  };
+  /** Runs an edit that is noted if the page is left before it is done. */
+  const lately = async <T>(late: Omit<LateWrite, 'projectId'>, run: () => Promise<T>): Promise<T> => {
+    const done = holdLateWrite({ ...late, projectId: currentId() }, lateBefore);
+    try { return await run(); } finally { done(); }
+  };
+  type PanelCall = (pluginId?: string, method?: string, args?: unknown[], sceneId?: string | null, step?: unknown) => Promise<unknown>;
+  const heldLate = (invoke: PanelCall): PanelCall => (pluginId, method, args, sceneId, step) => {
+    const run = (): Promise<unknown> => invoke(pluginId, method, args, sceneId, step);
+    if (!pluginId || !method || !LATE_EDITS.has(method) || typeof args?.[method === 'setSceneData' ? 1 : 0] !== 'string') return run();
+    const named = method === 'setSceneData' && typeof args[0] === 'string' ? args[0] : null;
+    return lately({ pluginId, method, args, sceneId: named ?? (sceneId || activeSceneOf(currentId()) || null) }, run);
+  };
+  const putLate = (late: LateWrite): void => {
+    const id = lateTarget(late);
+    if (late.method === 'updateSceneDisplayName') {
+      if (loadBrowserProjectState(late.projectId).scenes[id]) persistSceneName(late.projectId, id, String(late.args[1] ?? ''));
+    } else if (late.method === 'setSceneData') plugins.save(late.pluginId, String(late.args[1]), late.args[2], late.sceneId);
+    else if (!plugins.getTrackInfo(late.pluginId, id, late.sceneId)) return; // the track is gone
+    else if (late.method === 'writeMidiClip') {
+      const clip = readSasplayMidi(late.args[1]);
+      if (clip && late.sceneId) plugins.writeClip(late.pluginId, late.sceneId, id, clip, defaultPresetOf(late.pluginId, id));
+    } else plugins.invoke(late.pluginId, late.method, late.args, late.sceneId);
+  };
   const lateWrites = hasLateWrites()
-    ? session.write(() => restoreLateWrites(currentId(),
-      late => plugins.get(late.pluginId, late.key, late.sceneId),
-      late => { plugins.save(late.pluginId, late.key, late.value, late.sceneId); })).catch(() => undefined)
+    ? session.write(() => restoreLateWrites(currentId(), lateBefore, putLate)).catch(() => undefined)
     : null;
   /** The open song is stored and the list does not name it: a page died while it was being added or removed. */
   const unlisted = (): boolean => {
@@ -2447,6 +2484,7 @@ function createBrowserElectronAPI() {
     },
     projectBinding: {
       getCurrentProject: async () => {
+        await lateWrites; // the page never shows a song without its last changes
         const pid = currentId();
         const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
         return { success: true, project };
@@ -2779,7 +2817,7 @@ function createBrowserElectronAPI() {
         subscribeBrowserSurgeStatus(cb as ((status: unknown) => void) | undefined, noopUnsub),
     },
     pluginHost: {
-      invoke: async (
+      invoke: heldLate(async (
         pluginId?: string,
         method?: string,
         args?: unknown[],
@@ -2791,12 +2829,6 @@ function createBrowserElectronAPI() {
             activeSceneId ||
             activeSceneOf(currentId()) ||
             activeSceneId;
-          // Scene data saved as the page goes (the last words typed in a prompt) is noted at once: the lock may come too late.
-          let noted: (() => void) | null = null;
-          if (method === 'setSceneData' && pageIsLeaving() && typeof args?.[1] === 'string') {
-            const sceneId = typeof args[0] === 'string' ? args[0] : activeSceneId ?? null;
-            noted = noteLateWrite({ projectId: currentId(), pluginId, sceneId, key: args[1], before: plugins.get(pluginId, args[1], sceneId), value: args[2] });
-          }
           if (lateWrites) await lateWrites;
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
@@ -2895,7 +2927,6 @@ function createBrowserElectronAPI() {
           const handled = dragged ? await session.writeStep(() => plugins.step(invoke))
             : pluginEdits.has(method) ? await session.write(invoke) : invoke();
           const { removal, renaming, sounding, mixing } = before ?? readBefore();
-          noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
           if (missing) return missing;
           if (removal && refusedTakes.delete(removal.track.id)) emitUndoChanged();
@@ -3063,8 +3094,7 @@ function createBrowserElectronAPI() {
           const existingTrack = stateStore.listAllTracks().find(t => t.id === trackId && t.pluginId === pluginId);
           const sid = activeSceneId ?? existingTrack?.sceneId;
           if (!existingTrack || !sid || existingTrack.sceneId !== sid) throw Error('Track is not in the selected scene');
-          const presetId = pluginId.includes('drum') ? 'web-drum-kit'
-            : resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
+          const presetId = defaultPresetOf(pluginId, trackId);
           await session.write(() => {
             const beforeNotes = stateStore.captureTrack(pluginId, trackId, sid);
             stateStore.writeClip(pluginId, sid, trackId, clip, presetId);
@@ -3133,7 +3163,7 @@ function createBrowserElectronAPI() {
         }
         if (method === 'getHostCapabilities') return { projectKind: 'core', unsupported: [...WEB_UNSUPPORTED_CALLS], revision: 1 };
         return answerUnbuiltPanelCall(String(method));
-      },
+      }),
       subscribe: changes.subscribeHost,
     },
     pluginManager: {
@@ -3250,6 +3280,7 @@ function createBrowserElectronAPI() {
     },
     engineState: {
       getState: async () => {
+        await lateWrites;
         const st = audioEngine.getState();
         const pid = currentId();
         const seeded = ensureDefaultBrowserScene(pid, st.bpm);
@@ -3286,8 +3317,8 @@ function createBrowserElectronAPI() {
       onToolExecuted: changes.onToolExecuted,
     },
     loopProject: {
-      updateSceneDisplayName: async (sceneId: string, displayName: string | null, undoStep?: string) =>
-        edit('scenes', () => {
+      updateSceneDisplayName: (sceneId: string, displayName: string | null, undoStep?: string) =>
+        lately({ pluginId: '', sceneId: null, method: 'updateSceneDisplayName', args: [sceneId, displayName] }, () => edit('scenes', () => {
           const pid = currentId();
           const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
           const res = persistSceneName(pid, sceneId, displayName ?? '');
@@ -3295,7 +3326,7 @@ function createBrowserElectronAPI() {
           // description, is part of that description's step.
           if (res.success && res.state) recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
           return { ...res, displayName: res.state?.scenes[sceneId]?.name };
-        }),
+        })),
     },
     transition: {
       onRenderLockEvent: (listener: (event: FreezeRenderEvent) => void): Unsub => {

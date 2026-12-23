@@ -85,6 +85,7 @@ export function ImportTrackModal({
               className="text-sas-muted hover:text-sas-accent text-sm"
               onClick={onClose}
               data-testid={`${testIdPrefix}-close`}
+              aria-label="Close"
             >
               ✕
             </button>

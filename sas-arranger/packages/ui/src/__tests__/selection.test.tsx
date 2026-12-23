@@ -304,3 +304,53 @@ describe('the host owns the clipboard (controlled), and read-only still copies',
     fireEvent.keyDown(root, { key: 'v', metaKey: true });
   });
 });
+
+describe('The sections by keyboard', () => {
+  const chosen = (root: HTMLElement) => [...root.querySelectorAll('[data-sas-part="instance"][data-selected]')].map((x) => x.getAttribute('data-instance-id'));
+  const spoken = (root: HTMLElement) => root.querySelector('[data-sas-part="spoken-selection"]')!.textContent;
+  const order = (doc: ArrangementDoc) => buildTimelineModel(doc, CATALOG).instances.map((x) => x.id);
+
+  it('← and → choose a section, say which, and stop at the ends; ⇧ takes more along and lets go again', () => {
+    const { key, root, edits } = setup(base());
+    const [a, b, c] = order(base());
+    key('ArrowRight');
+    expect(chosen(root)).toEqual([a]);
+    expect(spoken(root)).toMatch(/, section 1 of 3, 16 bars$/);
+    key('ArrowLeft');
+    expect(chosen(root)).toEqual([a]);
+    key('ArrowRight', { shiftKey: true });
+    key('ArrowRight', { shiftKey: true });
+    expect(chosen(root)).toEqual([a, b, c]);
+    expect(spoken(root)).toBe('3 sections, up to 3 of 3, 32 bars');
+    key('ArrowLeft', { shiftKey: true });
+    expect(chosen(root)).toEqual([a, b]);
+    key('ArrowRight');
+    expect(chosen(root)).toEqual([c]);
+    expect(edits).toEqual([]);
+  });
+
+  it('Alt + ← / → move the chosen section one place, as one edit each, and not past the ends', () => {
+    const { key, root, edits, current } = setup(base());
+    const [a, b, c] = order(base());
+    key('ArrowRight');
+    key('ArrowRight', { altKey: true });
+    expect(order(current.doc)).toEqual([b, a, c]);
+    expect(spoken(root)).toMatch(/section 2 of 3/);
+    key('ArrowRight', { altKey: true });
+    key('ArrowRight', { altKey: true });
+    expect(order(current.doc)).toEqual([b, c, a]);
+    key('ArrowLeft', { altKey: true });
+    expect(order(current.doc)).toEqual([b, a, c]);
+    expect(edits).toHaveLength(3);
+  });
+
+  it('Enter opens the chosen section; a button inside the editor keeps its own keys', () => {
+    const onOpenInstance = vi.fn();
+    const { key, root } = setup(base(), { onOpenInstance });
+    key('ArrowLeft');
+    key('Enter');
+    expect(onOpenInstance).toHaveBeenCalledWith(order(base())[2]);
+    fireEvent.keyDown(root.querySelector('button')!, { key: 'ArrowLeft' });
+    expect(chosen(root)).toEqual([order(base())[2]]);
+  });
+});

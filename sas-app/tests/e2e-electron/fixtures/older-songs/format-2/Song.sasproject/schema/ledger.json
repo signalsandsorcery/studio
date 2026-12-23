@@ -1,0 +1,14 @@
+{
+  "formatVersion": 2,
+  "schema": "sas-project/1",
+  "steps": [
+    {
+      "formatVersion": 1,
+      "step": "create"
+    },
+    {
+      "formatVersion": 2,
+      "step": "arrangements"
+    }
+  ]
+}

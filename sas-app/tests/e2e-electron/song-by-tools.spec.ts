@@ -4,19 +4,29 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated, isolatedWithPlugins } from './isolated-profile';
-import { allow, readWav, tone, tool } from './tones';
+import CliHttpHelper from './fixtures/http-helper';
+import { allow, readWav, tone, tool as fromPage } from './tones';
 
 /** A whole song the way an agent makes it: every step a tool, not one press in the window, and the file as the judge. */
+
+/** The page's own door, or without a page the one that `sas` and other agents use. */
+type Door = Page | CliHttpHelper;
+async function tool(door: Door, method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!(door instanceof CliHttpHelper)) return fromPage(door, method, params);
+  const { success, changes, error } = await door.execute(method, params);
+  expect(success, `${method}: ${error ?? 'refused'}`).toBe(true);
+  return changes ?? {};
+}
 
 const BARS = 2;
 const BAR_FRAMES = 48_000 * 2; // 120 BPM
 
-async function finished(page: Page, jobId: unknown): Promise<Record<string, unknown>> {
+async function finished(page: Door, jobId: unknown): Promise<Record<string, unknown>> {
   let job: { status?: string; error?: string; result?: { changes?: Record<string, unknown> } } = {};
   await expect.poll(async () => { job = await tool(page, 'wait_for_job', { jobId, timeoutSeconds: 5, nonce: Math.random() }); return job.error ?? job.status; }, { timeout: 60_000 }).toBe('completed');
   return job.result?.changes ?? {};
 }
-async function mix(page: Page, path: string, name: string): Promise<Float64Array> {
+async function mix(page: Door, path: string, name: string): Promise<Float64Array> {
   const { files } = await finished(page, (await tool(page, 'arrangement_export', { outputs: ['mix'], path, name, tail: '0' })).jobId) as { files: { kind: string; path: string }[] };
   return readWav(files.find(({ kind }) => kind === 'mix')!.path).left;
 }
@@ -40,8 +50,15 @@ test.describe('A song made by tools alone, in a disposable desktop profile', () 
   });
   test.afterAll(() => { delete process.env.MOCK_LLM_BACKEND; delete process.env.MOCK_LLM_FIXTURE_FILE; });
 
-  test('project, scenes, tracks, sounds, notes, mixer, movement, a transition and an arrangement: exported, opened again, exported the same', async ({ page, electronApp }, info) => {
+  for (const without of ['', ', with no page in the window'] as const) test(`project, scenes, tracks, sounds, notes, mixer, movement, a transition and an arrangement: exported, opened again, exported the same${without}`, async ({ page: window, electronApp }, info) => {
+    test.skip(isolatedWithPlugins && !!without, 'The plug-in is judged once');
     await allow(electronApp);
+    let page: Door = window;
+    if (without) {
+      page = new CliHttpHelper();
+      await page.waitForReady();
+      await window.goto('about:blank');
+    }
     const folder = info.outputPath('songs');
     mkdirSync(folder);
     await finished(page, (await tool(page, 'create_project', { name: 'By tools' })).jobId);
@@ -89,13 +106,13 @@ test.describe('A song made by tools alone, in a disposable desktop profile', () 
     if (isolatedWithPlugins) {
       let found: { pluginId: string; name: string } | undefined;
       await expect.poll(async () => (found = ((await tool(page, 'list_effects', { nonce: Math.random() })).effects as { pluginId: string; name: string }[]).find(({ name }) => name === 'Surge XT Effects'))?.name, { timeout: 60_000 }).toBe('Surge XT Effects');
-      const without = amount(await mix(page, folder, 'Without'), Night.hertz, quarter, 2 * quarter);
+      const dry = amount(await mix(page, folder, 'Without'), Night.hertz, quarter, 2 * quarter);
       await tool(page, 'fx_add_plugin', { track: Night.track, pluginId: found!.pluginId });
       effect = true;
       await tool(page, 'dsl_fx_set_param', { track: Night.track, fx: 'Surge', paramName: 'Wet Level', value: 0.5 });
       const through = amount(await mix(page, folder, 'Through'), Night.hertz, quarter, 2 * quarter);
-      expect(through, 'the effect is in the file').toBeLessThan(without * 0.9);
-      expect(through).toBeGreaterThan(without * 0.05);
+      expect(through, 'the effect is in the file').toBeLessThan(dry * 0.9);
+      expect(through).toBeGreaterThan(dry * 0.05);
     }
 
     const first = await mix(page, folder, 'First');
@@ -117,6 +134,7 @@ test.describe('A song made by tools alone, in a disposable desktop profile', () 
     const again = await mix(page, folder, 'Again');
     expect(again.length).toBe(first.length);
     expect(again.reduce((most, v, i) => Math.max(most, Math.abs(v - first[i]!)), 0), 'the song as it was before it was closed').toBeLessThan(1e-4);
+    if (without) expect(window.url(), 'no step brought the page back').toBe('about:blank');
     if (effect) expect((await tool(page, 'fx_list_plugins', { track: Night.track })).plugins).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Surge XT Effects', enabled: true })]));
   });
 });

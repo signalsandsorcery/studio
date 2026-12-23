@@ -1,0 +1,42 @@
+{
+  "formatVersion": 9,
+  "schema": "sas-project/1",
+  "steps": [
+    {
+      "formatVersion": 1,
+      "step": "create"
+    },
+    {
+      "formatVersion": 2,
+      "step": "arrangements"
+    },
+    {
+      "formatVersion": 3,
+      "step": "audio-clips"
+    },
+    {
+      "formatVersion": 4,
+      "step": "empty-samplers"
+    },
+    {
+      "formatVersion": 5,
+      "step": "builtin-fx"
+    },
+    {
+      "formatVersion": 6,
+      "step": "app-data"
+    },
+    {
+      "formatVersion": 7,
+      "step": "entity-data"
+    },
+    {
+      "formatVersion": 8,
+      "step": "arr-batch-ids"
+    },
+    {
+      "formatVersion": 9,
+      "step": "intent-batch-ids"
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+/** The page is loaded again or closed in the same moment as the last change, also with a second tab on the song: the change is in the song. */
+import type { Page } from '@playwright/test';
+import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+import { apiReady, openPanel, tracks } from '../flows/studio-page';
+import { openNewProject } from './helpers/page-host';
+import { launchStudio } from './helpers/studio-harness';
+
+const row = (page: Page) => page.getByTestId('accordion-section-synths').getByTestId('sdk-track-row-wrapper').first();
+const grid = (page: Page) => row(page).getByTestId('sdk-pr-grid');
+const prompt = (page: Page) => row(page).getByTestId('sdk-prompt-input');
+const sceneName = (page: Page) => page.getByTestId('vertical-scene-nav-scene').first().getByPlaceholder('Scene Name');
+const synths = (page: Page) => openPanel(page, 'synths');
+const drawer = async (page: Page): Promise<void> => {
+  await synths(page);
+  if (await grid(page).isVisible()) return;
+  await row(page).getByTestId('sdk-plugin-button').click();
+  await row(page).getByTestId('sdk-drawer-tab-edit').click();
+  await expect(grid(page)).toBeVisible();
+  await expect.poll(() => row(page).getByTestId('sdk-pr-note').count()).toBeGreaterThan(0);
+};
+/** The fader is pulled down by a hand that has not let go for long when the page is gone. */
+const pull = async (page: Page): Promise<void> => {
+  const slider = row(page).locator('input[type="range"]').first();
+  const box = (await slider.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+};
+
+const CHANGES = [
+  { what: 'words', open: synths, change: (page: Page) => prompt(page).pressSequentially('warm'), shown: (page: Page) => prompt(page).inputValue() as Promise<unknown> },
+  { what: 'a note', open: drawer, change: (page: Page) => grid(page).click({ position: { x: 160, y: 60 } }), shown: (page: Page) => row(page).getByTestId('sdk-pr-note').count() as Promise<unknown> },
+  {
+    what: 'a scene name',
+    open: (page: Page) => openPanel(page, 'scenes'),
+    change: async (page: Page) => { await sceneName(page).click(); await sceneName(page).fill('Evening'); },
+    shown: (page: Page) => sceneName(page).inputValue() as Promise<unknown>,
+  },
+  { what: 'a volume', open: synths, change: pull, shown: (page: Page) => row(page).locator('input[type="range"]').first().inputValue() as Promise<unknown> },
+];
+
+async function song(page: Page): Promise<void> {
+  const { plugin } = await openNewProject(page, 'Leave at once');
+  const { id } = await plugin<{ id: string }>('createTrack', [{ name: 'Lead', role: 'lead' }]);
+  await plugin('writeMidiClip', [id, { notes: [{ pitch: 64, startBeat: 0, durationBeats: 1, velocity: 100 }] }]);
+}
+
+/** Makes each change, leaves in the same moment, and lists what the next page does not have. */
+async function lostBy(first: Page, leave: (page: Page) => Promise<Page>): Promise<string[]> {
+  let page = first;
+  const lost: string[] = [];
+  for (const { what, open, change, shown } of CHANGES) {
+    await open(page);
+    const was = await shown(page);
+    await change(page);
+    const wanted = await shown(page);
+    expect(wanted, `${what} on the page`).not.toEqual(was);
+    page = await leave(page);
+    await open(page);
+    let after: unknown;
+    for (let round = 0; round < 15 && (after = await shown(page).catch(() => undefined)) !== wanted; round++) await page.waitForTimeout(200);
+    if (after !== wanted) lost.push(`${what}: ${JSON.stringify(after)} for ${JSON.stringify(wanted)}`);
+  }
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('late-write'))), 'nothing is left waiting').toEqual([]);
+  expect((await tracks(page)).length).toBe(1);
+  return lost;
+}
+
+const again = async (page: Page): Promise<Page> => { await page.reload(); await apiReady(page); return page; };
+
+test('leaving at once: the last words, note, name and volume are there after a reload @web', async ({ page }) => {
+  test.setTimeout(120_000);
+  await song(page);
+  expect(await lostBy(page, again), 'changes that were lost').toEqual([]);
+});
+
+test('leaving at once: they are there after the tab was closed, also beside a second tab on the song @web', async ({ webContext, browserName }) => {
+  test.skip(browserName === 'webkit', 'Playwright closes a WebKit page without telling it');
+  test.setTimeout(180_000);
+  const beside = await webContext.newPage();
+  await launchStudio(beside, { e2eTestMode: true });
+  await song(beside);
+  const opened = async (): Promise<Page> => {
+    const page = await webContext.newPage();
+    await launchStudio(page, { e2eTestMode: true });
+    return page;
+  };
+  expect(await lostBy(await opened(), async (page) => {
+    // The page is told that it goes, as by a hand on the tab's cross. The next one opens a moment later: another process sees the notes then.
+    const closed = page.waitForEvent('close');
+    await page.close({ runBeforeUnload: true });
+    await closed;
+    await beside.waitForTimeout(500);
+    return opened();
+  }), 'changes that were lost').toEqual([]);
+  // The tab that stayed open is behind now, and says so before it is edited.
+  await expect(beside.getByTestId('other-tab-notice')).toContainText('This project changed in another tab');
+});

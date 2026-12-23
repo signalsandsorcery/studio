@@ -4,6 +4,7 @@
  */
 
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
+import { clockLag } from './browserFade';
 import type { BrowserFxInsert } from './browserFxInsert';
 import { usesGrimoire } from './browserGrimoireControl';
 import { openTrackVoice, trackVoiceId } from './browserGrimoireSampler';
@@ -96,7 +97,7 @@ export class BrowserNoteAudition {
     for (const timer of this.timers.splice(0)) clearTimeout(timer);
     const { channel } = this;
     if (!channel) return;
-    const now = channel.ctx.currentTime;
+    const now = channel.ctx.currentTime + clockLag(channel.ctx);
     const { gain } = channel.gate;
     const was = gain.value;
     gain.cancelScheduledValues(now);
@@ -107,7 +108,7 @@ export class BrowserNoteAudition {
       this.timers = [setTimeout(() => this.drop(channel), KEEP_VOICE_MS)];
     } else {
       this.channel = null;
-      setTimeout(channel.close, 50);
+      setTimeout(channel.close, 100);
     }
   }
 

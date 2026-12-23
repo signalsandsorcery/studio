@@ -12,6 +12,8 @@
 //   the fader, so the fader keeps moving while muted and `tap` is Core's meter point: post-fader, pre-mute
 //   (compile/src/lib.rs L1965-2019: track fader -> Meter -> heard ? sum : nothing).
 
+import { clockLag } from './browserFade';
+
 export const FADER_RAMP_SECONDS = 0.05;
 const PAN_SNAP = 0.005;
 
@@ -73,25 +75,39 @@ export function disconnectCoreFader(fader: CoreFader): void {
   for (const node of fader.nodes) node.disconnect();
 }
 
-function rampTo(param: AudioParam, target: number, now: number, ramp: number): void {
+/** The last ramp of a gain, for the browser that cannot hold one at the value it has come to. */
+const ramps = new WeakMap<AudioParam, { from: number; to: number; begin: number; end: number }>();
+
+function rampTo(ctx: BaseAudioContext, param: AudioParam, target: number, ramp: number): void {
+  const now = ctx.currentTime;
   if (typeof param.cancelAndHoldAtTime === 'function') {
     param.cancelAndHoldAtTime(now);
-  } else {
-    const current = param.value;
-    param.cancelScheduledValues(now);
-    param.setValueAtTime(current, now);
+    param.linearRampToValueAtTime(target, now + ramp);
+    return;
   }
-  param.linearRampToValueAtTime(target, now + ramp);
+  // That browser's clock is far behind as well: a ramp from its "now" would arrive half over, as a step.
+  const begin = now + clockLag(ctx);
+  const last = ramps.get(param);
+  const under = last && begin > last.begin && begin < last.end;
+  let from = param.value;
+  if (last && begin < last.end) from = under ? last.from + (last.to - last.from) * (begin - last.begin) / (last.end - last.begin) : last.from;
+  else if (last) from = last.to;
+  param.cancelScheduledValues(begin);
+  // A ramp under way goes on to where the new one begins.
+  if (under) param.linearRampToValueAtTime(from, begin); else param.setValueAtTime(from, begin);
+  param.linearRampToValueAtTime(target, begin + ramp);
+  ramps.set(param, { from, to: target, begin, end: begin + ramp });
 }
 
 /** Move one gain as the Core's fader moves: a straight ramp from the value playing now. */
 export function rampGain(ctx: BaseAudioContext, param: AudioParam, target: number): void {
-  rampTo(param, Math.fround(target), ctx.currentTime, faderRampSeconds(ctx.sampleRate));
+  rampTo(ctx, param, Math.fround(target), faderRampSeconds(ctx.sampleRate));
 }
 
 function stepTo(param: AudioParam, target: number, now: number): void {
   param.cancelScheduledValues(now);
   param.setValueAtTime(target, now);
+  ramps.set(param, { from: target, to: target, begin: now, end: now });
 }
 
 // `immediate` is for a fader that has just been created: it starts at its value, with no ramp from unity.
@@ -106,8 +122,8 @@ export function setCoreFader(
     stepTo(fader.right.gain, r, now);
   } else if (l !== fader.targetL || r !== fader.targetR) {
     const ramp = faderRampSeconds(ctx.sampleRate);
-    rampTo(fader.left.gain, l, now, ramp);
-    rampTo(fader.right.gain, r, now, ramp);
+    rampTo(ctx, fader.left.gain, l, ramp);
+    rampTo(ctx, fader.right.gain, r, ramp);
   }
   fader.targetL = l;
   fader.targetR = r;

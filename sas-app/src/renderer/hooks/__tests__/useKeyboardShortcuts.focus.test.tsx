@@ -77,10 +77,10 @@ describe('shortcuts follow what has focus', () => {
   it('on the Web the full reload stays the browser\'s, and the list does not name it', () => {
     const page = render(<Page />);
     expect(press(page.getByTestId('slider'), 'r', true)).toBe(true);
-    expect(listed).toContain('Reconnect MCP');
+    expect(listed).toContain('Check the connection to the audio engine');
     (window as unknown as Web).electronAPI = { capabilities: { isWeb: true } };
     page.rerender(<Page />);
     expect(press(page.getByTestId('slider'), 'r', true)).toBe(false);
-    expect(listed).not.toContain('Reconnect MCP');
+    expect(listed).not.toContain('Check the connection to the audio engine');
   });
 });

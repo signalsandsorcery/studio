@@ -20,7 +20,7 @@ class MemoryStorage implements StorageLike {
 
 function createMockCtx() {
   const gainNodes: Array<{
-    gain: { value: number; setValueAtTime: jest.Mock; exponentialRampToValueAtTime: jest.Mock };
+    gain: { value: number; setValueAtTime: jest.Mock; linearRampToValueAtTime: jest.Mock; exponentialRampToValueAtTime: jest.Mock };
     connect: jest.Mock;
     disconnect: jest.Mock;
   }> = [];
@@ -37,6 +37,8 @@ function createMockCtx() {
         gain: {
           value: 1,
           setValueAtTime: jest.fn(),
+          cancelScheduledValues: jest.fn(),
+          linearRampToValueAtTime: jest.fn(),
           exponentialRampToValueAtTime: jest.fn(),
         },
         connect: jest.fn(),
@@ -46,7 +48,7 @@ function createMockCtx() {
       return g;
     },
     createStereoPanner: () => ({
-      pan: { value: 0, setValueAtTime: jest.fn() },
+      pan: { value: 0, setValueAtTime: jest.fn(), cancelScheduledValues: jest.fn(), linearRampToValueAtTime: jest.fn() },
       connect: jest.fn(),
       disconnect: jest.fn(),
     }),
@@ -114,17 +116,17 @@ describe('MasterStrip -> BrowserAudioEngine & BrowserMasterFxStore wiring', () =
     // gainNodes[0] = voiceBus, gainNodes[1] = masterGain
     const masterGain = gainNodes[1];
     expect(engine.setMasterVolume(0.45)).toEqual({ success: true, volume: 0.45 });
-    expect(masterGain.gain.setValueAtTime).toHaveBeenCalledWith(0.45, expect.any(Number));
+    expect(masterGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(Math.fround(0.45), expect.any(Number));
 
     // Mute sets gain to 0; unmute restores 0.45 (not hardcoded 0.85)
     expect(engine.setMuted(true)).toEqual({ success: true, muted: true });
-    expect(masterGain.gain.setValueAtTime).toHaveBeenCalledWith(0, expect.any(Number));
+    expect(masterGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, expect.any(Number));
     expect(engine.getLevels()).toEqual(
       expect.objectContaining({ leftDb: -96, rightDb: -96, active: false }),
     );
 
     expect(engine.setMuted(false)).toEqual({ success: true, muted: false });
-    expect(masterGain.gain.setValueAtTime).toHaveBeenLastCalledWith(0.45, expect.any(Number));
+    expect(masterGain.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(Math.fround(0.45), expect.any(Number));
     expect(engine.getLevels().active).toBe(true);
     // The meter moves like Core's: the RMS is smoothed over 300 ms of audio time, so a steady signal reads its
     // level once it has settled, not on the first read.

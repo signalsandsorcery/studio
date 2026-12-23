@@ -52,6 +52,7 @@ const CrashInfo: React.FC = () => {
         </h3>
         <button
           onClick={() => setShowInfo(false)}
+          aria-label="Close"
           className="text-gray-400 hover:text-gray-200"
         >
           <FiX className="w-4 h-4" />

@@ -5,7 +5,8 @@ import { linearToDbFloored } from '../../shared/utils/db-linear';
 import type { BrowserAudioEngine } from './browserAudioEngine';
 import type { StereoDb } from './browserMixer';
 import type { BrowserProjectState } from './browserProjectPersistence';
-import { CUT_SECONDS, fadeOut, mixSong, prepareSong, tap } from './browserSongMix';
+import { CUT_DONE_SECONDS, cutOut } from './browserFade';
+import { mixSong, prepareSong, tap } from './browserSongMix';
 
 export interface ArrangementPlayback {
   /** What the musician should know about this Play, for example a layer whose file is not here. */
@@ -18,9 +19,6 @@ export interface ArrangementPlayback {
   /** Ends all of it at once, without a click. */
   stop(): void;
 }
-
-/** By then the fade has been played. */
-const CUT_MS = 50;
 
 /** A tail is over once it stayed under this level for as long; none rings longer than the last. */
 const [TAIL_FLOOR_DB, TAIL_QUIET_MS, TAIL_MOST_MS, TAIL_STEP_MS] = [-90, 1000, 20_000, 100];
@@ -62,12 +60,13 @@ export async function playArrangement(
     stopped = true;
     clearInterval(ringing);
     cutNotes();
-    fadeOut(ctx, bus);
+    const cut = cutOut(ctx, bus);
     setTimeout(() => {
       close();
       bus.disconnect();
       splitter.disconnect();
-    }, CUT_MS);
+      cut.stop();
+    }, CUT_DONE_SECONDS * 1000);
   };
 
   const requested = Math.round(fromSeconds * sampleRate);

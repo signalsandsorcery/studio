@@ -10,12 +10,17 @@
  *     sceneId, levelDb}`; a playing arrangement is re-cued so it plays the new level.
  *   - S-704: `scene_set_level` (the scene card's fader) shares that body, with its own `levelDb` parameter and result.
  *
- * Not routed here: "Match scene levels" (its measurement inputs read the music DB), and the cloud sync / push /
- * share / status / Ableton tools (no sync or push pipeline runs on core projects yet).
+ *   - `arrangement_normalize_kick_levels` ("Match scene levels"): a job over core-scene-match.ts, the same body as the
+ *     arranger's button.
+ *
+ * Not routed here: the cloud sync / push / share / status / Ableton tools (no sync or push pipeline runs on core
+ * projects yet).
  */
 
 import type { OperationResult, ToolDefinition } from '../../../shared/types/tool-registry.types';
+import type { KickLevelsRequest } from '../../../shared/types/kick-levels.types';
 import { makeDomainEvent } from '../../../shared/types/domain-events';
+import { startAsyncJob } from '../../services/async-job-helper';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { findCoreScene } from '../../services/core-document';
@@ -159,8 +164,84 @@ async function setSceneLevel(params: Record<string, unknown>): Promise<Operation
   };
 }
 
+/** `arrangement_normalize_kick_levels` on core: measure every arranged scene, set each one's level. An async job. */
+async function matchSceneLevels(params: Record<string, unknown>): Promise<OperationResult> {
+  const action = 'arrangement_normalize_kick_levels';
+  if (params.matchOn !== undefined && params.matchOn !== 'overall' && params.matchOn !== 'kick') {
+    const remediation = mkRemediation('unsupported_value', { reason: 'matchOn must be "overall" (the default) or "kick".' });
+    return { success: false, action, message: remediation.reason, error: 'invalid_match_on', remediation };
+  }
+  const active = activeCoreDocument();
+  if (!active) {
+    const remediation = mkRemediation('no_project_bound', { reason: 'The project document is not loaded yet.', retryable: true });
+    return { success: false, action, message: remediation.reason, error: 'project_not_loaded', remediation };
+  }
+  const exclude: string[] = [];
+  for (const sel of Array.isArray(params.exclude) ? params.exclude : []) {
+    if (typeof sel !== 'string' || sel.trim() === '') continue;
+    const scene = await findSceneBySelector(sel.trim(), action);
+    if (!scene.ok) return scene.errorResult;
+    exclude.push(scene.sceneId);
+  }
+  const [maxBoostDb, maxCutDb, ceilingDbtp] = [num(params.maxBoostDb), num(params.maxCutDb), num(params.ceilingDbtp)];
+  const req: KickLevelsRequest = {
+    apply: params.apply !== false,
+    matchOn: params.matchOn === 'kick' ? 'kick' : 'overall',
+    ...(maxBoostDb !== undefined ? { maxBoostDb } : {}),
+    ...(maxCutDb !== undefined ? { maxCutDb } : {}),
+    ...(ceilingDbtp !== undefined ? { ceilingDbtp } : {}),
+    exclude,
+  };
+  return startAsyncJob(
+    {
+      toolName: action,
+      metadata: { projectId: active.state.id, apply: req.apply },
+      etaSeconds: { min: 2, max: 300 },
+      blockingDownstream: ['arrangement_export'],
+      resultLabel: 'scene levels',
+    },
+    async (reportProgress) => {
+      const { matchCoreScenes } = await import('../../services/core-scene-match');
+      const reply = await matchCoreScenes(req, 'agent', reportProgress);
+      if (!reply.ok) {
+        const { matchRefusal } = await import('../arrangement-kick-tools');
+        return { ok: false, ...matchRefusal(reply.errorCode, reply.userMessage) };
+      }
+      const out = reply.data;
+      reportProgress(100, out.summary);
+      return {
+        ok: true,
+        data: {
+          changes: {
+            status: out.status,
+            applied: out.status === 'applied',
+            match_on: out.options.matchOn,
+            summary: out.summary,
+            target_lufs: out.kickTargetLufs,
+            overall_target_lufs: out.overallTargetLufs,
+            ceiling_dbtp: out.ceilingDbtp,
+            scenes: out.rows.map((r) => ({
+              scene: r.name,
+              scene_id: r.sceneId,
+              basis: r.basis,
+              kick_tracks: r.kickLayers,
+              kick_lufs: r.kickLufs,
+              overall_lufs: r.overallLufs,
+              confidence: r.confidence,
+              peak_dbtp: r.peakDbtp,
+              gain_db: r.gainDb,
+              flag: r.reason ?? r.capped ?? null,
+            })),
+          },
+        },
+      };
+    }
+  );
+}
+
 export const CORE_ARRANGEMENT_EDIT_TOOL_HANDLERS: Readonly<Record<string, CoreArrangementEditToolHandler>> = {
   ...Object.fromEntries([...CORE_SHARED_HANDLER_TOOLS].map((name): [string, CoreArrangementEditToolHandler] => [name, shared(name)])),
   arrangement_set_scene_gain: setSceneGain,
   scene_set_level: setSceneLevel,
+  arrangement_normalize_kick_levels: matchSceneLevels,
 };

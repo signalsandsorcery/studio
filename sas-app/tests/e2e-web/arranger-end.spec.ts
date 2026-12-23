@@ -5,7 +5,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
-import { listenAtSpeakers, loudest, type Speakers } from './helpers/speakers';
+import { type Speakers, lastStep, listenAtSpeakers, loudest } from './helpers/speakers';
 
 const BASS = '@signalsandsorcery/bass-generator';
 type Reply = { ok: boolean; error?: string };
@@ -95,8 +95,7 @@ test('a Stop and a Play that cuts a tail fade out: no click @web', async ({ page
   test.setTimeout(120_000);
   const { sceneId } = await openArranger(page);
   await enter(page);
-  /** How loud the sound still is on its last sample before silence, beside its loudest one just before: 1 is a step, 0 a fade. */
-  const cut = (first: 'stop' | 'tail'): Promise<number> => page.evaluate(async (how) => {
+  const cut = async (first: 'stop' | 'tail'): Promise<number> => lastStep(await page.evaluate(async (how) => {
     const { arrangement } = (window as unknown as Lab).electronAPI;
     const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
     const start = async (): Promise<void> => { const answer = await arrangement.play(); if (!answer.ok) throw new Error(answer.error); };
@@ -110,18 +109,8 @@ test('a Stop and a Play that cuts a tail fade out: no click @web', async ({ page
     const samples = read();
     close();
     await arrangement.stop(true);
-    // The first silence of five milliseconds after sound.
-    let quiet = 0;
-    const begin = samples.findIndex((x) => Math.abs(x) > 1e-4);
-    for (let i = begin; i < samples.length; i++) {
-      quiet = Math.abs(samples[i]!) < 1e-7 ? quiet + 1 : 0;
-      if (quiet < 240) continue;
-      const last = i - quiet;
-      const before = samples.slice(Math.max(0, last - 1000), last).reduce((max, x) => Math.max(max, Math.abs(x)), 0);
-      return Math.abs(samples[last]!) / before;
-    }
-    throw new Error('No silence was heard');
-  }, first);
+    return samples;
+  }, first));
   const worst = async (how: 'stop' | 'tail'): Promise<number> => Math.max(await cut(how), await cut(how), await cut(how), await cut(how));
   expect(await worst('stop'), 'notes ended by Stop').toBeLessThan(0.05);
   await call(page, 'loadPanelBusFx', sceneId, 'web-reverb');

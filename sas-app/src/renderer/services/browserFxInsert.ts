@@ -1,4 +1,5 @@
 // The effects on one path of the mix, between its source and its fader. The two ends stay; what is between them changes.
+import { clockLag } from './browserFade';
 import { buildFxGroup, type MasterFxAudioNodeGroup } from './browserMasterFxAudio';
 import type { PanelFx } from './browserPanelFx';
 
@@ -86,8 +87,9 @@ export class BrowserFxInsert {
     this.input.connect(head);
     this.chain = { key, head, fade, delay, groups };
     if (!old) return;
-    const now = ctx.currentTime;
+    const now = ctx.currentTime + clockLag(ctx);
     const from = old.fade.gain.value;
+    fade.gain.value = 0;
     fade.gain.setValueAtTime(0, now);
     fade.gain.linearRampToValueAtTime(1, now + FADE_SECONDS);
     old.fade.gain.cancelScheduledValues(now);

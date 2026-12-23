@@ -36,6 +36,7 @@ function makeMockAudioContext(withCompressor: boolean) {
         gain: {
           value: 1,
           setValueAtTime: jest.fn(),
+          cancelScheduledValues: jest.fn(),
           linearRampToValueAtTime: jest.fn(),
           exponentialRampToValueAtTime: jest.fn(),
         },
@@ -43,7 +44,7 @@ function makeMockAudioContext(withCompressor: boolean) {
     }),
     createStereoPanner: jest.fn(() => ({
       ...makeNode('masterPan'),
-      pan: { value: 0, setValueAtTime: jest.fn() },
+      pan: { value: 0, setValueAtTime: jest.fn(), cancelScheduledValues: jest.fn(), linearRampToValueAtTime: jest.fn() },
     })),
     createChannelSplitter: jest.fn(() => makeNode('splitter')),
     createAnalyser: jest.fn(() => ({

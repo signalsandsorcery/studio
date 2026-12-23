@@ -32,6 +32,7 @@ import { trackAnimations } from './browserAnimations';
 import { sceneShapes } from './browserSceneMix';
 import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
+import { rampGain } from './browserCoreFader';
 import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import { parseOwnSound } from '../../shared/audio/own-sounds';
@@ -1110,7 +1111,7 @@ export class BrowserAudioEngine {
   public setMuted(muted: boolean): { success: boolean; muted: boolean } {
     this.muted = muted;
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setValueAtTime(muted ? 0 : this.masterVolume, this.ctx.currentTime);
+      rampGain(this.ctx, this.masterGain.gain, muted ? 0 : this.masterVolume);
     }
     if (muted) {
       this.lastPeakL = 0;
@@ -1143,10 +1144,7 @@ export class BrowserAudioEngine {
     if (Number.isFinite(volume)) {
       this.masterVolume = Math.min(2, Math.max(0, volume));
       if (this.masterGain && this.ctx) {
-        this.masterGain.gain.setValueAtTime(
-          this.muted ? 0 : this.masterVolume,
-          this.ctx.currentTime,
-        );
+        rampGain(this.ctx, this.masterGain.gain, this.muted ? 0 : this.masterVolume);
       }
     }
     return { success: true, volume: this.masterVolume };
@@ -1160,7 +1158,7 @@ export class BrowserAudioEngine {
     if (Number.isFinite(pan)) {
       this.masterPanValue = Math.min(1, Math.max(-1, pan));
       if (this.masterPan && this.ctx) {
-        this.masterPan.pan.setValueAtTime(this.masterPanValue, this.ctx.currentTime);
+        rampGain(this.ctx, this.masterPan.pan, this.masterPanValue);
       }
     }
     return { success: true, pan: this.masterPanValue };

@@ -1,0 +1,2 @@
+{"applied":[{"n":1,"op":"set_gain"}],"inverse":[{"n":0,"op":"set_gain"}],"seq":1,"source":"edit","stack":{"redo":[],"undo":[1]}}
+{"applied":[{"n":2,"op":"set_gain"}],"inverse":[{"n":1,"op":"set_gain"}],"seq":2,"source":"edit","stack":{"redo":[],"undo":[2]}}

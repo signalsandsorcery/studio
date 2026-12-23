@@ -902,6 +902,7 @@ export class AudioEngineManager {
         else this.process = null;
         this.lastStatus = { status: 'stopped' };
         this.invalidatePingCache();
+        void import('./engine-gone').then((gone) => gone.tellEngineGone()).catch((err: unknown) => console.warn('[AudioEngineManager] engine gone:', err));
         // S-481 (ruling B2): nothing after the spawn is fatal; the kind names what happened. A core that exits during
         // its own start ends waitForReady at once (the restart below is already scheduled).
         const exitKind = profile.classifyExit(code, signal);

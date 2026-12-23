@@ -336,7 +336,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       </div>
 
       {displayedError && (
-        <div className="project-selector-error">
+        <div className="project-selector-error" role="alert">
           {displayedError}
         </div>
       )}
@@ -404,6 +404,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
                   onClick={(e) => handleRemoveProject(project.id, e)}
                   disabled={isRemoving || isTransitioning}
                   title="Remove from list"
+                  aria-label={`Remove ${displayName} from the list`}
                 >
                   {isRemoving ? '...' : '×'}
                 </button>
@@ -432,7 +433,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
           className="sas-btn-secondary project-selector-action-btn"
           onClick={handleOpenFromDisk}
           disabled={isTransitioning}
-          title={isBrowserShimActive(window.electronAPI) ? 'Open a .sasplay file from your computer' : 'Open a .sasproj file from your computer'}
+          title={isBrowserShimActive(window.electronAPI) ? 'Open a .sasplay file from your computer' : 'Open a .sasproject project from your computer'}
         >
           {isOpeningFromDisk ? 'Opening…' : '📂 Open from Disk…'}
         </button>

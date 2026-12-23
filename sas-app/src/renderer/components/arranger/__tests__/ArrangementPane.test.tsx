@@ -532,7 +532,7 @@ describe('the Edit menu reaches the real editor (S-099)', () => {
 
   it('with the editor focused: Select All + Copy fill the clipboard, Paste lands one labelled batch, Undo undoes the arrangement', async () => {
     const native = jest.fn((_command: string) => Promise.resolve(true));
-    const router = new EditCommandRouter({ native });
+    const router = new EditCommandRouter({ native, song: jest.fn() });
     render(<ArrangementPane boundProjectId="p1" />);
     await screen.findByTestId('arrangement-mode');
     act(() => editorRoot().focus());
@@ -561,7 +561,7 @@ describe('the Edit menu reaches the real editor (S-099)', () => {
 
   it('with focus outside the pane the menu is standard editing: the arranger is untouched', async () => {
     const native = jest.fn((_command: string) => Promise.resolve(true));
-    const router = new EditCommandRouter({ native });
+    const router = new EditCommandRouter({ native, song: jest.fn() });
     render(
       <>
         <input data-testid="composition-field" />
