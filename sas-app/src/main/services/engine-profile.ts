@@ -29,6 +29,12 @@ export interface LaunchSettings {
   /** `SAS_ENGINE_DUMMY_DEVICE=1`: the engine's virtual device (tests, the live harness). */
   dummyDevice: boolean;
   /**
+   * `SAS_ENGINE_SIMULATED_INPUT=<frames>` ({@link simulatedInputFromEnv}): the virtual device's output comes back as a
+   * recordable input, that many frames later, so a recording can be tested without a sound card. Only with
+   * `dummyDevice`; null or absent = no flag.
+   */
+  simulatedInput?: number | null;
+  /**
    * D-825: the user's chosen hardware output device (Settings → Audio), passed to a production core as
    * `--audio-device <id>`; null or absent = the system default. Never with `dummyDevice`, never to a lab core.
    */
@@ -265,6 +271,19 @@ export function endedItselfOnWindows(code: number | null): boolean {
   return code !== null && code >>> 0 === WINDOWS_ABORT_EXIT;
 }
 
+/** The longest delay of the engine's simulated input, in frames (two seconds at 48 kHz). */
+export const MAX_SIMULATED_INPUT_FRAMES = 96_000;
+
+/**
+ * `SAS_ENGINE_SIMULATED_INPUT`: the delay in frames, a whole number the engine takes. Anything else, and any value
+ * without the virtual device, is no simulated input: beside a real device the engine refuses to start with one.
+ */
+export function simulatedInputFromEnv(raw: string | undefined, dummyDevice: boolean): number | null {
+  if (!dummyDevice || raw === undefined || !/^\d{1,5}$/.test(raw)) return null;
+  const frames = Number(raw);
+  return frames <= MAX_SIMULATED_INPUT_FRAMES ? frames : null;
+}
+
 function classifyCommonExit(code: number | null, signal: NodeJS.Signals | string | null): EngineExitKind {
   if (code === null && signal !== null) return 'crash';
   if (code !== null && code !== 0) return 'crash';
@@ -282,7 +301,10 @@ export const CORE_PROFILE: EngineProfile = Object.freeze({
       const n = Math.min(CORE_MAX_BUFFER_SIZE, Math.max(CORE_MIN_BUFFER_SIZE, Math.round(settings.bufferSize)));
       args.push('--buffer-size', String(n));
     }
-    if (settings.dummyDevice) args.push('--use-dummy-device');
+    if (settings.dummyDevice) {
+      args.push('--use-dummy-device');
+      if (typeof settings.simulatedInput === 'number') args.push(`--simulated-input=${settings.simulatedInput}`);
+    }
     // D-825: the chosen output device (a production core on a real device only; the core falls back to the default
     // with a notice when it is missing). `--audio-device=<id>` keeps an id glued to its flag.
     else if (settings.coreBuild === 'production' && isUsableOutputDeviceId(settings.audioDeviceId)) {

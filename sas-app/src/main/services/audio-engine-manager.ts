@@ -48,6 +48,7 @@ import {
   isCoreProcessName,
   isEngineProcessName,
   setActiveEngineProfile,
+  simulatedInputFromEnv,
   type CoreBuild,
   type EngineExitKind,
   type EngineProfile,
@@ -458,6 +459,8 @@ export class AudioEngineManager {
     if (dummyDevice && log) {
       console.log('[AudioEngineManager] SAS_ENGINE_DUMMY_DEVICE=1: using the engine\'s virtual audio device');
     }
+    // Test-only too: the virtual device's output as an input to record from, this many frames late.
+    const simulatedInput = simulatedInputFromEnv(process.env.SAS_ENGINE_SIMULATED_INPUT, dummyDevice);
 
     // S-481: the core's build and crash-log folder (production requires --crash-log; a lab core has none).
     const coreBuild: CoreBuild = this.expectedCoreBuild();
@@ -489,6 +492,7 @@ export class AudioEngineManager {
     const settings: LaunchSettings = {
       bufferSize: bufferSize || null,
       dummyDevice,
+      simulatedInput,
       audioDeviceId,
       crashLogDir,
       coreBuild,
