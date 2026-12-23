@@ -120,6 +120,29 @@ describe.each(['export_audio', 'export_track_audio'])('%s', (tool) => {
   await ended;
 }, 20_000);
 
+it('takes away what a killed export left a day ago, and nothing else', async () => {
+  const beside = path.dirname(out);
+  const make = (name: string, file: string | null, hours: number): void => {
+    const at = new Date(Date.now() - hours * 3_600_000);
+    fs.mkdirSync(path.join(beside, name));
+    if (file) {
+      fs.writeFileSync(path.join(beside, name, file), 'half');
+      fs.utimesSync(path.join(beside, name, file), at, at);
+    }
+    fs.utimesSync(path.join(beside, name), at, at);
+  };
+  make('.scene-export-old', 'export.wav', 30);
+  make('.scene-export-older', 'render.wav', 300);
+  make('.scene-export-empty', null, 30);
+  make('.scene-export-running', 'export.wav', 1);
+  make('.scene-export-mine', 'my notes.txt', 300);
+  make('old takes', 'export.wav', 300);
+  const scene = findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene;
+  expect(await answer(CORE_EXPORT_TOOL_HANDLERS.export_audio({ scene: scene.name, output: out }))).toMatchObject({ ok: true });
+  expect(folder().sort()).toEqual(['.scene-export-mine', '.scene-export-running', 'old takes', 'song.wav']);
+  expect(fs.readdirSync(path.join(beside, '.scene-export-mine'))).toEqual(['my notes.txt']);
+});
+
 it('export_audio: a level that cannot be applied leaves the export without it, and says so', async () => {
   findCoreScene(activeCoreDocument()!.doc.project, IDS.verse)!.scene.levelDb = -3;
   const levels = await import('../../services/scene-level-service');
