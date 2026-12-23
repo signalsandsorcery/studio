@@ -205,8 +205,8 @@ describe('project_save / project_save_as', () => {
     expect(ro).toMatchObject({ success: false, error: 'READ_ONLY', message: expect.stringMatching(/^This project can't be saved/) });
     mockSaveAs.mockImplementation(async (p: string) => ({ success: true, projectId: `core:${p}`, filePath: p }));
     const as = await run('project_save_as', { outputPath: '/m/Copy' });
-    expect(mockSaveAs).toHaveBeenCalledWith('/m/Copy.sasproject');
-    expect(as).toMatchObject({ success: true, changes: { filePath: '/m/Copy.sasproject' } });
+    expect(mockSaveAs).toHaveBeenCalledWith(path.resolve('/m/Copy.sasproject'));
+    expect(as).toMatchObject({ success: true, changes: { filePath: path.resolve('/m/Copy.sasproject') } });
     expect((await run('project_save_as', { outputPath: '  ' })).success).toBe(false);
     expect(mockSaveAs).toHaveBeenCalledTimes(1);
   });
@@ -283,7 +283,7 @@ describe('#233 item 10 follow-up: project_export on a core project runs the core
     mockExport.mockReset();
     mockExport.mockResolvedValueOnce({ success: true, projectId: 'core:/m/A.sasproject', filePath: '/m/Backup.sasproject', warnings: [PENDING] });
     const e = await run('project_export', { outputPath: '/m/Backup' });
-    expect(mockExport).toHaveBeenCalledWith('/m/Backup.sasproject');
+    expect(mockExport).toHaveBeenCalledWith(path.resolve('/m/Backup.sasproject'));
     expect(e).toMatchObject({ success: true, changes: { filePath: '/m/Backup.sasproject', frozen: false, warnings: [PENDING] } });
     expect(e.message).toMatch(/play the scene for a moment, or save again/);
     expect(await run('project_export', { outputPath: '/m/Backup', freeze: true })).toMatchObject({ success: false, error: 'freeze_unsupported' });

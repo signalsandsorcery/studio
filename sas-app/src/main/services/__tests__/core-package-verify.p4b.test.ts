@@ -417,8 +417,8 @@ describe('refusals (never read)', () => {
   });
 
   it('packageMember keeps only plain relative paths inside the package', () => {
-    const pkg = '/x/P.sasproject';
-    expect(packageMember(pkg, 'audio/a.wav')).toBe('/x/P.sasproject/audio/a.wav');
+    const pkg = path.resolve('/x/P.sasproject');
+    expect(packageMember(pkg, 'audio/a.wav')).toBe(path.join(pkg, 'audio', 'a.wav'));
     for (const bad of ['', '../a', 'a/../../b', '/etc/passwd', 'a//b', './a', 'a\\b', 'a\0b', 'C:\\x']) expect(packageMember(pkg, bad)).toBeNull();
   });
 });

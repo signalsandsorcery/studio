@@ -371,7 +371,7 @@ describe('S-877 F5: stem labels unique within a package', () => {
     expect(r.manifest.stems.map((x) => [x.id, x.label])).toEqual([['drums', 'Drums (Intro)'], ['drums-2', 'Drums (Verse)'], ['bass-intro', 'bass (Intro)']]);
     expect(stempackCrossMemberErrors(r.manifest)).toEqual([]);
     // F6: the files it reports are the manifest, the stems (by their unique labels) and the fallback mix
-    expect(r.files.map((f) => [f.kind, f.label, path.relative(r.folder, f.path)])).toEqual([
+    expect(r.files.map((f) => [f.kind, f.label, path.relative(r.folder, f.path).split(path.sep).join('/')])).toEqual([
       ['stempack-manifest', 'Stem package manifest', 'manifest.json'],
       ['stempack-stem', 'Drums (Intro)', 'stems/drums.flac'],
       ['stempack-stem', 'Drums (Verse)', 'stems/drums-2.flac'],

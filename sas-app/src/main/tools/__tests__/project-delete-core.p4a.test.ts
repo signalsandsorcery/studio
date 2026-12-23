@@ -89,7 +89,7 @@ function coreState(pkg: string): CoreProjectState {
 const REMOVERS = ['rmSync', 'rm', 'unlinkSync', 'unlink', 'rmdirSync', 'rmdir', 'renameSync', 'rename'] as const;
 
 beforeEach(() => {
-  scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sas-p4a-delete-')));
+  scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sas-p4a-delete-')));
   lib = new LibraryIndex(path.join(scratch, 'library.db'));
   setCoreProjectSessionDeps({ library: () => lib, now: () => new Date('2026-11-24T12:00:00.000Z') } as unknown as CoreProjectSessionDeps);
   jest.clearAllMocks();
@@ -99,6 +99,7 @@ afterEach(() => {
   jest.restoreAllMocks();
   setCurrentCoreProject(null);
   _resetCoreProjectSessionForTests();
+  lib.close(); // Windows does not delete an open file
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 

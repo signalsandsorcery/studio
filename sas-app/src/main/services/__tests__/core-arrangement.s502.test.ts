@@ -1073,7 +1073,9 @@ describe('r3 delta (the re-read of r2)', () => {
     });
     await expect(a.resume(IDS.project, ARRANGEMENT_ID)).resolves.toMatchObject({ kind: 'resynced' });
     expect(store.get('d', 'a')).toBeNull();
-    // A store whose directory refuses the rename: the bad file stays as it was and the store refuses to run.
+    // A store whose directory refuses the rename: the bad file stays as it was and the store refuses to run. Windows
+    // has no such bit on a folder.
+    if (process.platform === 'win32') return;
     const dir = path.join(tmp, 'ro');
     fs.mkdirSync(dir);
     const bad = path.join(dir, 'inflight.json');

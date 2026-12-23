@@ -103,7 +103,7 @@ describe('the trial path in AudioEngineManager', () => {
     const { launch } = await m.checkedCoreLaunch(CORE_PROFILE, 9998, false);
     const at = launch.args.indexOf('--plugin-host');
     expect(at).toBeGreaterThan(0);
-    expect(launch.args[at + 1]).toMatch(/^\/mock\/app\/resources\/sas-core\/[a-z0-9_-]+\/sas-host-child$/);
+    expect(launch.args[at + 1]!.replace(/\\/g, '/')).toMatch(/^\/mock\/app\/(dist\/main\/)?resources\/sas-core\/[a-z0-9_-]+\/sas-host-child(\.exe)?$/);
     // D-452 / S-553: its own render cache under the (mocked) home's sas-core folder, in SAS_CORE_RENDER_CACHE_DIR;
     // the C++ engine's SAS_RENDER_CACHE_DIR never
     expect(launch.env.SAS_CORE_RENDER_CACHE_DIR).toBe(coreRenderCacheDirUnder('/mock/home'));

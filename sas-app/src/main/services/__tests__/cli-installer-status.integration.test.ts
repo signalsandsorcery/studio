@@ -98,7 +98,10 @@ afterEach(() => {
 });
 afterAll(() => actualFs.rmSync(mockRoot, { recursive: true, force: true }));
 
-it('distinguishes a runnable version-unchecked wrapper from a missing development CLI entry', async () => {
+/** The wrapper is a shell script with an execute bit: not on Windows. */
+const onUnix = process.platform === 'win32' ? it.skip : it;
+
+onUnix('distinguishes a runnable version-unchecked wrapper from a missing development CLI entry', async () => {
   const entry = path.join(mockRoot, 'dev', 'dist', 'cli', 'sas.js');
   write(entry, '// fixture');
   wrapper(entry);
@@ -111,7 +114,7 @@ it('distinguishes a runnable version-unchecked wrapper from a missing developmen
   expect(spawnSync(mockUser, ['--version']).status).toBe(127);
 });
 
-it('reports an ordinary non-executable wrapper and preserves the existing move and system precedence rules', async () => {
+onUnix('reports an ordinary non-executable wrapper and preserves the existing move and system precedence rules', async () => {
   const entry = path.join(mockRoot, 'ordinary.js');
   write(entry, '// fixture');
   wrapper(entry, 0o644);

@@ -10,6 +10,9 @@ import * as path from 'path';
 import { ApiDoor, apiAuthMode, defaultDiscoveryFilePath, parseBearer } from '../api-door';
 import { getRuntimeDir, runtimeDirUnder } from '../../../shared/paths';
 
+/** The mode Windows reports for any file it may write; it has no such bits (the folder's own rights hold there). */
+const mode = (unix: number): number => (process.platform === 'win32' ? 0o666 : unix);
+
 describe('ApiDoor (S-387)', () => {
   let dir: string;
   beforeEach(() => {
@@ -58,8 +61,8 @@ describe('ApiDoor (S-387)', () => {
     const data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
     expect(data).toMatchObject({ version: 1, url: 'http://127.0.0.1:7657', port: 7657, auth: 'compat', pid: process.pid, participantId: 'local:cli-door' });
     expect(door.resolveBearer(`Bearer ${String(data.token)}`).status).toBe('valid');
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
-    expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(0o700);
+    expect(fs.statSync(file).mode & 0o777).toBe(mode(0o600));
+    expect(fs.statSync(path.dirname(file)).mode & 0o777).toBe(mode(0o700));
     expect(fs.readdirSync(path.dirname(file))).toEqual(['api.json']); // no tmp left behind
   });
 
@@ -71,7 +74,7 @@ describe('ApiDoor (S-387)', () => {
     fs.mkdirSync(shared, { mode: 0o755 });
     fs.chmodSync(shared, 0o755);
     door.writeDiscoveryFile({ host: '127.0.0.1', port: 1, filePath: path.join(shared, 'api.json'), env: {} });
-    expect(fs.statSync(shared).mode & 0o777).toBe(0o755);
+    expect(fs.statSync(shared).mode & 0o777).toBe(mode(0o755));
     // The runtime folder itself, existing and 0755 before: narrowed to 0700, the file 0600.
     const env = { XDG_RUNTIME_DIR: path.join(dir, 'run') };
     const runtime = path.join(dir, 'run', 'signals-and-sorcery');
@@ -79,8 +82,8 @@ describe('ApiDoor (S-387)', () => {
     fs.chmodSync(runtime, 0o755);
     const written = door.writeDiscoveryFile({ host: '127.0.0.1', port: 1, env });
     expect(written).toBe(path.join(runtime, 'api.json'));
-    expect(fs.statSync(runtime).mode & 0o777).toBe(0o700);
-    expect(fs.statSync(written).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(runtime).mode & 0o777).toBe(mode(0o700));
+    expect(fs.statSync(written).mode & 0o777).toBe(mode(0o600));
   });
 
   it('removes the file only while it still names this process', () => {

@@ -9,13 +9,16 @@ import { findOnPath, soundSettingsLauncher } from '../sound-settings';
 
 const has = (...paths: string[]) => (p: string): boolean => paths.includes(p);
 
+/** Linux code reads the PATH as the running system writes it (`:`, `/`): not on Windows. */
+const onUnix = process.platform === 'win32' ? it.skip : it;
+
 describe('the sound settings launcher (E12)', () => {
   it('macOS and Windows open their settings URL', () => {
     expect(soundSettingsLauncher('darwin', '', has())).toEqual({ kind: 'url', url: 'x-apple.systempreferences:com.apple.preference.sound' });
     expect(soundSettingsLauncher('win32', '', has())).toEqual({ kind: 'url', url: 'ms-settings:sound' });
   });
 
-  it('Linux takes GNOME Settings first, then KDE, then pavucontrol, by absolute path', () => {
+  onUnix('Linux takes GNOME Settings first, then KDE, then pavucontrol, by absolute path', () => {
     const path = '/usr/local/bin:/usr/bin';
     expect(soundSettingsLauncher('linux', path, has('/usr/bin/gnome-control-center', '/usr/bin/pavucontrol'))).toEqual({
       kind: 'program',
@@ -38,7 +41,7 @@ describe('the sound settings launcher (E12)', () => {
     expect(soundSettingsLauncher('linux', '/usr/bin', has())).toBeNull();
   });
 
-  it('a relative PATH entry is never searched', () => {
+  onUnix('a relative PATH entry is never searched', () => {
     expect(findOnPath('pavucontrol', 'bin:.:/usr/bin', has('bin/pavucontrol', 'pavucontrol'))).toBeNull();
     expect(findOnPath('pavucontrol', 'bin:/usr/bin', has('/usr/bin/pavucontrol'))).toBe('/usr/bin/pavucontrol');
   });

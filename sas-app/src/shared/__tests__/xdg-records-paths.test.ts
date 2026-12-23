@@ -7,6 +7,9 @@
 import { describe, expect, it } from '@jest/globals';
 import { agentRecordsDirUnder, llmLogsDirUnder, pluginsDirUnder, rendererLogPathUnder } from '../paths';
 
+/** The macOS and Linux folders are joined with this system's separator; only their own system uses them. */
+const slash = (p: string): string => p.replace(/\\/g, '/');
+
 const MAC_UD = '/Users/u/Library/Application Support/signals-and-sorcery';
 const LIN_UD = '/home/u/.config/signals-and-sorcery';
 
@@ -34,9 +37,9 @@ describe('the agent records, user plugins and the renderer/LLM logs per OS', () 
   });
 
   it('macOS: unchanged', () => {
-    expect(agentRecordsDirUnder('/Users/u', 'darwin', { XDG_STATE_HOME: '/x' })).toBe('/Users/u/.signals-and-sorcery');
-    expect(pluginsDirUnder('/Users/u', MAC_UD, 'darwin', {})).toBe(`${MAC_UD}/plugins`);
-    expect(rendererLogPathUnder('/Users/u', MAC_UD, 'darwin', {})).toBe(`${MAC_UD}/renderer-logs.ndjson`);
-    expect(llmLogsDirUnder('/Users/u', MAC_UD, 'darwin', {})).toBe(`${MAC_UD}/llm-logs`);
+    expect(slash(agentRecordsDirUnder('/Users/u', 'darwin', { XDG_STATE_HOME: '/x' }))).toBe('/Users/u/.signals-and-sorcery');
+    expect(slash(pluginsDirUnder('/Users/u', MAC_UD, 'darwin', {}))).toBe(`${MAC_UD}/plugins`);
+    expect(slash(rendererLogPathUnder('/Users/u', MAC_UD, 'darwin', {}))).toBe(`${MAC_UD}/renderer-logs.ndjson`);
+    expect(slash(llmLogsDirUnder('/Users/u', MAC_UD, 'darwin', {}))).toBe(`${MAC_UD}/llm-logs`);
   });
 });

@@ -239,6 +239,7 @@ class TranscriptEngine implements CoreProjectEngine {
 }
 
 let scratch: string;
+const libraries: LibraryIndex[] = [];
 let pkg: string;
 let engine: TranscriptEngine;
 let toasts: CoreSessionToast[];
@@ -291,6 +292,7 @@ function install(steps: Step[]): void {
     },
   };
   const library = new LibraryIndex(path.join(scratch, 'library.db'));
+  libraries.push(library);
   const deps: CoreProjectSessionDeps = {
     client,
     library: () => library,
@@ -328,7 +330,7 @@ function bannerTitle(): string | null {
 beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
-  scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 's614-')));
+  scratch = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 's614-')));
   pkg = path.join(scratch, 'Second Rain.sasproject');
   writePackage(pkg, 'uuid-1', 'Second Rain');
   _resetCoreProjectSessionForTests();
@@ -337,6 +339,7 @@ beforeEach(() => {
 
 afterEach(() => {
   _resetCoreProjectSessionForTests();
+  for (const l of libraries.splice(0)) l.close(); // Windows does not delete an open file
   fs.rmSync(scratch, { recursive: true, force: true });
   jest.restoreAllMocks();
 });

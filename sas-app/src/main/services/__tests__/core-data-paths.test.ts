@@ -30,13 +30,15 @@ describe("the core's folders, as the core computes them", () => {
   });
 
   it.each(doc.cases.map(c => [`${c.os} ${JSON.stringify(c.env)}`, c] as const))('%s', (_name: string, c: Case) => {
-    expect(coreDataDirUnder(c.home, c.os, c.env, c.localAppData)).toBe(c.dataDir);
-    expect(coreCacheDirUnder(c.home, c.os, c.env, c.localAppData)).toBe(c.cacheDir);
+    // The macOS and Linux folders are joined with this system's separator; only their own system uses them.
+    const own = (p: string): string => (c.os === 'win32' ? p : p.replace(/\\/g, '/'));
+    expect(own(coreDataDirUnder(c.home, c.os, c.env, c.localAppData))).toBe(c.dataDir);
+    expect(own(coreCacheDirUnder(c.home, c.os, c.env, c.localAppData))).toBe(c.cacheDir);
     const join = c.os === 'win32' ? path.win32.join : path.posix.join;
-    expect(coreRenderCacheDirUnder(c.home, c.os, c.env, c.localAppData)).toBe(join(c.cacheDir, 'render-cache-core'));
+    expect(own(coreRenderCacheDirUnder(c.home, c.os, c.env, c.localAppData))).toBe(join(c.cacheDir, 'render-cache-core'));
     // #590: the core's recording store is `recordings/` in the app's userData (none named for win32 yet).
     if (c.os === 'win32') expect(c.recBase).toBeUndefined();
-    else expect(join(userDataDirUnder(c.home, c.os, undefined, c.env), 'recordings')).toBe(c.recBase);
+    else expect(own(join(userDataDirUnder(c.home, c.os, undefined, c.env), 'recordings'))).toBe(c.recBase);
   });
 
   it('on Windows reads LOCALAPPDATA only when absolute, and never the roaming folder', () => {

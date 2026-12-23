@@ -171,7 +171,7 @@ describe('arrangement_export writes a stem package on the core (S-877)', () => {
     expect(files.filter((f) => f.kind === 'stempack-stem').length).toBe(pack.stems.length);
     expect(files.filter((f) => f.kind === 'stempack-mix')).toEqual([expect.objectContaining({ path: path.join(pack.folder, 'fallback', 'mix.flac'), bitDepth: 24, sampleRate: 48000 })]);
     for (const f of files) expect(fs.existsSync(f.path)).toBe(true);
-    expect(files.map((f) => path.relative(pack.folder, f.path)).sort()).toEqual(['manifest.json', ...(JSON.parse(fs.readFileSync(pack.manifestPath, 'utf8')) as StempackManifest).files.map((f) => f.path)].sort());
+    expect(files.map((f) => path.relative(pack.folder, f.path).split(path.sep).join('/')).sort()).toEqual(['manifest.json', ...(JSON.parse(fs.readFileSync(pack.manifestPath, 'utf8')) as StempackManifest).files.map((f) => f.path)].sort());
     const folder = String(ch.folder);
     expect(fs.readdirSync(folder)).toEqual(['Song stempack']);
     expect(pack.folder).toBe(path.join(folder, 'Song stempack'));

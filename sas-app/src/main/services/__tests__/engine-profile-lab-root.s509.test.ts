@@ -3,6 +3,7 @@
  * HOME is a scratch dir outside `~/sas-lab`, so the core must be told that dir is its lab root. Only a lab build of an
  * unpackaged app passes the flag; a production core never gets it (clap would exit 2).
  */
+import * as path from 'path';
 import { describe, expect, it } from '@jest/globals';
 import { CORE_LAB_ROOT_ENV, CORE_PROFILE, coreLabRootFromEnv, type LaunchSettings } from '../engine-profile';
 
@@ -19,8 +20,8 @@ describe('coreLabRootFromEnv', () => {
   });
 
   it('passes an absolute path for a lab build of an unpackaged app (normalised)', () => {
-    expect(coreLabRootFromEnv('/scratch/s8/run/', 'lab', false)).toEqual({ labRoot: '/scratch/s8/run/', ignored: null });
-    expect(coreLabRootFromEnv('/scratch/s8/x/../run', 'lab', false)).toEqual({ labRoot: '/scratch/s8/run', ignored: null });
+    expect(coreLabRootFromEnv('/scratch/s8/run/', 'lab', false)).toEqual({ labRoot: path.normalize('/scratch/s8/run/'), ignored: null });
+    expect(coreLabRootFromEnv('/scratch/s8/x/../run', 'lab', false)).toEqual({ labRoot: path.normalize('/scratch/s8/run'), ignored: null });
   });
 
   it('is ignored, with the reason, for a packaged app, a production build or a relative path', () => {

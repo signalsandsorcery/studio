@@ -10,6 +10,9 @@ import * as os from 'os';
 import * as path from 'path';
 import { DiagLogWriter, appDiag, enforceComponentCaps, installAppDiagLog, previousWasClean } from '../diag-log';
 
+/** The mode Windows reports for any file it may write; it has no such bits (the folder's own rights hold there). */
+const mode = (unix: number): number => (process.platform === 'win32' ? 0o666 : unix);
+
 const SALT = '000102030405060708090a0b0c0d0e0f';
 let dir: string;
 beforeEach(() => {
@@ -48,7 +51,7 @@ describe('DiagLogWriter', () => {
     w.record('bridge', 'warn', 'bridge.exit', { code: 1 }, 'bad corr!');
     w.close();
     const file = path.join(dir, 'app-20261110T010203Z-10.log');
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(file).mode & 0o777).toBe(mode(0o600));
     expect(fs.readlinkSync(path.join(dir, 'current'))).toBe('app-20261110T010203Z-10.log');
     const recs = lines(file);
     expect(recs.map((r) => r.msg)).toEqual(['session.start', 'rpc.call', 'bridge.exit', 'session.end']);
