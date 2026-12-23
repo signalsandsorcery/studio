@@ -2,10 +2,11 @@
  * The Recorder panel, by hand: turned on in Settings, a microphone chosen, the scene recorded, and the takes
  * heard and still listed after a reload. The microphone is simulated: one steady tone.
  */
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { bootstrapWorkstation } from './helpers/e2e-bootstrap';
 import { launchStudio } from './helpers/studio-harness';
+import { listen } from '../flows/sample-track';
 
 const RECORDER = '@signalsandsorcery/recorder';
 type Lab = {
@@ -40,16 +41,12 @@ const openRecorder = async (page: Page) => {
   await expect(section.getByTestId('recorder-panel')).toBeVisible();
   return section;
 };
-/** The highest reading of a take's meter in a second and a half, in dB. */
-const loudest = (page: Page): Promise<number> => page.evaluate(async (plugin) => {
-  let peak = -120;
-  for (const until = performance.now() + 1500; performance.now() < until;) {
-    const levels = (await (window as unknown as Lab).electronAPI.pluginHost.invoke(plugin, 'getTrackLevels', [])) as Array<{ peakDb: number }>;
-    peak = Math.max(peak, ...levels.map((one) => one.peakDb));
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  return peak;
-}, RECORDER);
+/** The take's button plays its recording by itself: it is heard at the output, and the scene stands still. */
+const hearTake = async (page: Page, section: Locator) => {
+  await section.getByTestId('recorder-take-preview').first().click();
+  await expect.poll(async () => (await listen(page, 'master', 700)).peakDb, { timeout: 5_000 }).toBeGreaterThan(-30);
+  expect(await page.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.getState().playing)).toBe(false);
+};
 
 test('recorder panel: turned on in Settings it records takes that are heard, and are listed after a reload @web', async ({ page }) => {
   test.setTimeout(100000);
@@ -86,9 +83,8 @@ test('recorder panel: turned on in Settings it records takes that are heard, and
   await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
   await expect(section.getByTestId('recorder-error')).toHaveCount(0);
 
-  // The take plays by its own button, though it is muted among the others.
-  await section.getByTestId('recorder-take-preview').first().click();
-  expect(await loudest(page)).toBeGreaterThan(-30);
+  // It plays by its own button, though it is muted among the others.
+  await hearTake(page, section);
 
   await page.reload();
   await page.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
@@ -135,8 +131,7 @@ test('recorder panel: a crash in the middle of a recording leaves its finished t
   }, RECORDER);
   expect(await back()).toEqual(offsets);
   await next.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.setMuted(false));
-  await section.getByTestId('recorder-take-preview').first().click();
-  expect(await loudest(next)).toBeGreaterThan(-30);
+  await hearTake(next, section);
   // They are placed once.
   await next.reload();
   await next.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
