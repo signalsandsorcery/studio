@@ -1727,6 +1727,15 @@ function createBrowserElectronAPI() {
       cb({ deckId: 'loop-a', property: 'playing', value: playing });
     });
   };
+  /** Play, Stop and a new tempo, as Electron tells them: the engine's own listeners hear its position eight times a second. */
+  const onTransportTurn = (cb: (state: unknown) => void): Unsub => {
+    let { playing, bpm } = audioEngine.getState();
+    return audioEngine.onStateChanged((state) => {
+      if (state.playing === playing && state.bpm === bpm) return;
+      ({ playing, bpm } = state);
+      cb(state);
+    });
+  };
   const altGroups = new BrowserAltGroups({
     store: plugins,
     projectId: currentId,
@@ -3161,7 +3170,7 @@ function createBrowserElectronAPI() {
       onSystemDefaultDeviceChanged: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
       onTransportStateChanged: (cb?: (st: unknown) => void) =>
-        typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
+        typeof cb === 'function' ? onTransportTurn(cb) : noopUnsub,
       ...fallbacks.engineExtensions,
     },
     engineState: {
@@ -3185,8 +3194,8 @@ function createBrowserElectronAPI() {
         };
       },
       refreshState: async () => ({ success: true }),
-      onStateChanged: (cb?: (st: unknown) => void) =>
-        typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
+      // Tells a whole engine state (tracks, decks), which only Electron's engine holds. The transport is told above.
+      onStateChanged: () => noopUnsub,
       onDeckStateChanged: onDeckPlaying,
       onGraphReady: () => noopUnsub,
       onPerformanceDeckStateChanged: () => noopUnsub,

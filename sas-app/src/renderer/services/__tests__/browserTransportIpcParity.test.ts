@@ -14,6 +14,7 @@ interface TransportShimApi {
   };
   deck: {
     addTrack: (trackId: string, deckId: string) => Promise<{ success: boolean; trackId: string; deckId: string }>;
+    setBPM: (deckId: string, bpm: number) => Promise<unknown>;
     getBpmLockStatus: () => Promise<{
       success: boolean;
       lockStatus: {
@@ -157,6 +158,18 @@ describe('browserElectronApiShim transport / deck / engine IPC parity', () => {
 
     const addRes = await api.deck.addTrack('trk-1', 'loop-a');
     expect(addRes).toEqual({ success: true, trackId: 'trk-1', deckId: 'loop-a' });
+  });
+
+  it('tells a new tempo once, and nothing while only the position moves', async () => {
+    const api = loadFreshShim();
+    const told: unknown[] = [];
+    const off = api.engine.onTransportStateChanged((state) => told.push(state));
+    for (const beat of [1, 2, 3]) await api.engine.seek(beat);
+    expect(told).toEqual([]);
+    await api.deck.setBPM('loop-a', 97);
+    await api.engine.seek(4);
+    off();
+    expect(told).toEqual([expect.objectContaining({ bpm: 97, playing: false })]);
   });
 
   it('exposes engine.onPerformanceDeckStateChanged and deck.onSceneQueueChanged unsubscribers', () => {
