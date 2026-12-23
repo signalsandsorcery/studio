@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,9 +7,15 @@ import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, SYNTH } from '../flows/studio-page';
 import { engine } from './engine-call';
 import { isolatedWithPlugins } from './isolated-profile';
-import { compose, heard, panel, play, reopen, tool } from './tones';
+import { compose, heard, panel, PARTS, play, reopen, tool } from './tones';
 
 /** Tools that need an installed plug-in instrument (Surge XT), on Desktop: STUDIO_PLUGIN_FLOWS=1. */
+
+/** How many windows on the screen belong to a process, as macOS lists them. */
+const windowsOf = (pid: number): number => Number(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
+  ObjC.import('CoreGraphics');
+  ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))
+    .filter(w => w.kCGWindowOwnerPID === ${pid} && w.kCGWindowBounds.Width > 100 && w.kCGWindowBounds.Height > 100).length`], { timeout: 10_000 }));
 
 async function done(page: Page, jobId: unknown): Promise<void> {
   if (!jobId) return;
@@ -59,6 +66,24 @@ test.describe('Tools for a plug-in instrument in a disposable desktop profile', 
     await tool(page, 'plugin_host_restart', { force: true });
     await expect.poll(async () => { const now = await engine('plugin.getHostState'); return now.state === 'up' && now.pid !== pid; }, { timeout: 30_000 }).toBe(true);
     await expect.poll(async () => (await heard(page, 0.5)).level, { timeout: 30_000 }).toBeGreaterThan(-60);
+  });
+
+  test('the window of an instrument and of an effect is opened by tools, and the instrument\'s is closed again', async ({ page }, info) => {
+    test.skip(process.platform !== 'darwin', 'the list of windows is read from macOS');
+    const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Lead', role: 'lead' }) as { id: string };
+    await panel(page, SYNTH, sceneId, 'loadSynthPlugin', id, 'Surge XT');
+    const effects = (await tool(page, 'list_effects', {})).effects as { pluginId: string; name: string }[];
+    await tool(page, 'fx_add_plugin', { track: 'synth', pluginId: effects.find(({ name }) => name === 'Surge XT Effects')!.pluginId });
+    const { pid } = await engine('plugin.getHostState');
+    const open = () => windowsOf(pid);
+    expect(open()).toBe(0);
+    await tool(page, 'instrument_open_editor', { track: 'Lead' });
+    await expect.poll(open, 'the instrument\'s window').toBe(1);
+    await tool(page, 'instrument_close_editor', { track: 'Lead' });
+    await expect.poll(open, 'closed').toBe(0);
+    await tool(page, 'fx_open_editor', { track: 'synth', fx: 'Surge XT Effects' });
+    await expect.poll(open, 'the effect\'s window').toBe(1);
   });
 
   test.describe('with a stand-in for the model', () => {

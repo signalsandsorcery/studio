@@ -153,19 +153,16 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     'plugin:@signalsandsorcery/drum-generator:drum_fills', 'plugin:@signalsandsorcery/drum-generator:generate_drums', 'plugin:@signalsandsorcery/instrument-generator:generate_instrument',
   ]],
   ['hosted-tools', 'a part, a fill and a whole beat are made with sounds of the plug-in, and each is heard', ['dsl_generate_fill', 'generate_track', 'make_beat']],
+  ['hosted-tools', 'the window of an instrument and of an effect is opened by tools, and the instrument\'s is closed again', ['fx_open_editor', 'instrument_close_editor', 'instrument_open_editor']],
   ['hosted-tools', 'Create in the synth panel, pressed by a tool, writes the part that is heard', ['ui_panel_generate_click']],
   ['plugin-scan', 'a scan that a tool cancels ends, says how far it came, and goes on at the next start', ['plugin_scan_cancel']],
   ['recording-tools', 'a recording that waits is still there, whole, after its store was tidied by a tool and Studio was started again', ['recording_store_resolve']],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
-export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
-  'changes a track, its sound or its effects, and no test hears it or reads it back': [
-    'fx_open_editor', 'instrument_close_editor', 'instrument_open_editor',
-  ],
-};
+export const UNSEEN: Readonly<Record<string, readonly string[]>> = {};
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 3;
+export const UNSEEN_COUNT = 0;
 
 /** Cannot be seen on a machine with no sound output, account or network of its own: what is missing, for each. */
 export const TO_VALIDATE_LATER: Readonly<Record<string, string>> = {
