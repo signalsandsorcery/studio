@@ -26,7 +26,7 @@ import type {
   LLMTool,
   LLMFunctionDeclaration,
 } from '@signalsandsorcery/plugin-sdk';
-import { tryParseTimeSignature } from '@signalsandsorcery/plugin-sdk';
+import { inTurn, tryParseTimeSignature } from '@signalsandsorcery/plugin-sdk';
 import { invokeSas } from './sas-tool-handler';
 import type { AgentNextStep, ToolExecutor, ToolExecutionResult } from './agent-loop';
 import {
@@ -902,7 +902,11 @@ async function readProjectJournal(host: PluginHost): Promise<string> {
  * session goal ledger in project-scoped plugin_data. Ops: `set_goals` (replace
  * the list), `update` (flip one item's status by 1-based index), `clear`.
  */
-async function handleTaskLedger(
+function handleTaskLedger(host: PluginHost, args: Record<string, unknown>): Promise<ToolExecutionResult> {
+  return inTurn(host, TASK_LEDGER_KEY, () => changeTaskLedger(host, args));
+}
+
+async function changeTaskLedger(
   host: PluginHost,
   args: Record<string, unknown>,
 ): Promise<ToolExecutionResult> {
@@ -1040,7 +1044,11 @@ export function evictPreferences(prefs: ProducerPreference[]): ProducerPreferenc
  * Synthetic `producer_preferences` handler — durable taste memory in
  * project-scoped plugin_data. Mirrors handleTaskLedger's structure.
  */
-async function handleProducerPreferences(
+function handleProducerPreferences(host: PluginHost, args: Record<string, unknown>): Promise<ToolExecutionResult> {
+  return inTurn(host, PREFERENCES_KEY, () => changeProducerPreferences(host, args));
+}
+
+async function changeProducerPreferences(
   host: PluginHost,
   args: Record<string, unknown>,
 ): Promise<ToolExecutionResult> {
