@@ -7,7 +7,7 @@ import { openNewProject } from './helpers/page-host';
 type Stop = { section: string; name: string; control: string };
 
 /** Presses Tab from the panel's header until the focus leaves the page's panels; each stop as a screen reader would find it. */
-async function stops(page: Page): Promise<Stop[]> {
+async function stops(page: Page, next: string): Promise<Stop[]> {
   const seen: Stop[] = [];
   for (let i = 0; i < 80; i += 1) {
     const at = await page.evaluate(() => {
@@ -23,12 +23,12 @@ async function stops(page: Page): Promise<Stop[]> {
     });
     if (!at) break;
     seen.push(at);
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(next);
   }
   return seen;
 }
 
-test('a panel works by keyboard alone, and each of its controls has a name @web', async ({ page }) => {
+test('a panel works by keyboard alone, and each of its controls has a name @web', async ({ page, browserName }) => {
   test.setTimeout(90_000);
   const { plugin } = await openNewProject(page, 'Keyboard');
   for (const name of ['One', 'Two']) await plugin('createTrack', [{ name, role: 'lead' }]);
@@ -38,7 +38,8 @@ test('a panel works by keyboard alone, and each of its controls has a name @web'
   await expect(panel.getByTestId('sdk-track-row')).toHaveCount(2);
 
   await header.focus();
-  const reached = await stops(page);
+  // Safari on a Mac goes past buttons with Tab alone, unless its settings say otherwise; with Option it stops at each.
+  const reached = await stops(page, browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
   const own = reached.filter(({ section }) => section === 'accordion-section-synths');
   expect(own.filter(({ name }) => name.length < 2), 'controls without a name').toEqual([]);
   expect(own.map(({ name }) => name)).toEqual(expect.arrayContaining([
