@@ -269,6 +269,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     const engine = typeof window !== 'undefined' ? window.electronAPI?.engine : undefined;
     if (!engine?.onProjectLoaded) return undefined;
     return engine.onProjectLoaded((): void => {
+      endedAtRef.current = -Infinity; // a project that opens has no Stop that could be late
       const v = viewRef.current;
       if (projectRef.current && (!v || v.projectId !== projectRef.current)) void reload();
     });

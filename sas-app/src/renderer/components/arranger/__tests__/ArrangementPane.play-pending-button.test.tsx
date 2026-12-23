@@ -242,6 +242,18 @@ describe('a press on Stop as the song ends', () => {
     expect(api.play).toHaveBeenCalledTimes(1);
   });
 
+  it('a project that opens as the song ends plays at the first press', async () => {
+    let opened: () => void = () => undefined;
+    (window as unknown as { electronAPI: { engine?: unknown } }).electronAPI.engine = { onProjectLoaded: (told: () => void) => { opened = told; return () => undefined; } };
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => state(true));
+    act(() => { emit('engine:arrangementEnded', {}); state(false); });
+    act(() => opened());
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).toHaveBeenCalledTimes(1);
+  });
+
   it('after a Stop by hand, Play plays at once', async () => {
     render(<ArrangementPane boundProjectId="p1" />);
     await screen.findByTestId('arrangement-mode');
