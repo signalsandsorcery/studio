@@ -10,7 +10,7 @@
  */
 
 import * as fs from 'fs/promises';
-import { readWavChunks } from './wav-chunk-reader';
+import { readWavChunks } from '../../shared/audio/wav-chunk-reader';
 
 /** The writer name an export carries in ISFT. A version may follow it. */
 export const SAS_EXPORT_SOFTWARE = 'Signals & Sorcery';

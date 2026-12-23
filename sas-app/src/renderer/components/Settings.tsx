@@ -408,12 +408,10 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
             </CollapsibleSection>
           )}
 
-          {/* Sample Library — import / manage / back up user-owned sample packs (desktop filesystem only) */}
-          {!isBrowserMode && (
-            <CollapsibleSection title="Sample Library" defaultOpen={false} forceOpen={initialSection === 'Sample Library'}>
-              <SampleLibrarySection />
-            </CollapsibleSection>
-          )}
+          {/* Sample Library — import and manage the musician's own sample packs; on Desktop back them up too */}
+          <CollapsibleSection title="Sample Library" defaultOpen={false} forceOpen={initialSection === 'Sample Library'}>
+            <SampleLibrarySection />
+          </CollapsibleSection>
 
           {/* File Locations Section — read-only paths (desktop filesystem only) */}
           {!isBrowserMode && (

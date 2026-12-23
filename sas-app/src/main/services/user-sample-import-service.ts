@@ -31,8 +31,8 @@ import {
   parseRootNoteFromFilename,
   pitchClassFromName,
   pitchClassToNearest60,
-} from './sample-import-classifier';
-import { readWavChunks } from './wav-chunk-reader';
+} from '../../shared/audio/sample-import-classifier';
+import { readWavChunks } from '../../shared/audio/wav-chunk-reader';
 import {
   DRUM_FOLDER_TO_INSTRUMENT,
   INSTRUMENT_CATEGORY_TO_INSTRUMENT,

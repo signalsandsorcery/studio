@@ -2,6 +2,7 @@ import { SLIDER_UNITY } from '../../shared/utils/volume-conversion';
 import { getWebSynthPresetById, getWebSynthPresets, resolveDefaultWebSynthPreset } from '../../shared/audio/webSynthPresets';
 import { browserStorageKey } from './browserClerkLoader';
 import { activeProjectId as activeId, activeProjectKey as ACTIVE_PROJECT } from './browserProjectSession';
+import { ownDrumPreset, ownPitchedPreset, ownSoundDigest } from '../../shared/audio/own-sounds';
 import { instrumentFolders, presetForSample } from './browserGrimoireSampler';
 /**
  * In-memory + localStorage-backed plugin host state for Web Lab browser mode.
@@ -979,7 +980,8 @@ export class BrowserPluginStateStore {
       case 'setTrackDrumKit': {
         if (this.holdsSound(pluginId, args)) return { handled: true, result: { success: true } };
         const path = (args[1] as {samplePath?: unknown} | undefined)?.samplePath;
-        const sample = typeof path === 'string' && presetForSample(path, 'drums');
+        const own = ownSoundDigest(path, 'drums');
+        const sample = own ? ownDrumPreset(own) : typeof path === 'string' && presetForSample(path, 'drums');
         if (sample && pluginId === '@signalsandsorcery/drum-generator') {
           this.updateTrack(pluginId, String(args[0]), {
             meta: { presetId: sample, samplePath: path },
@@ -1024,11 +1026,12 @@ export class BrowserPluginStateStore {
       }
       case 'setTrackInstrumentSampler': {
         if (this.holdsSound(pluginId, args)) return { handled: true, result: { success: true } };
-        const instrument = args[1] as { zones?: Array<{ samplePath?: string }> } | undefined;
+        const instrument = args[1] as { zones?: Array<{ samplePath?: string; rootKey?: number }> } | undefined;
         const path = instrument?.zones?.[0]?.samplePath;
         if (pluginId === '@signalsandsorcery/instrument-generator' && typeof args[0] === 'string' &&
             typeof path === 'string' && path) {
-          const presetId = presetForSample(path, 'instruments') ?? getWebSynthPresetById(path.split('/').pop()?.replace(/\.wav$/, ''))?.id
+          const own = ownSoundDigest(path, 'instruments');
+          const presetId = own ? ownPitchedPreset(own, instrument?.zones?.[0]?.rootKey ?? 60) : presetForSample(path, 'instruments') ?? getWebSynthPresetById(path.split('/').pop()?.replace(/\.wav$/, ''))?.id
             ?? resolveDefaultWebSynthPreset(pluginId).id;
           this.updateTrack(pluginId, args[0], { meta: { presetId } }, activeSceneId);
         }

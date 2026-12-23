@@ -49,8 +49,8 @@ describe('Browser mode Electron-only chrome cleanup', () => {
     });
     expect(screen.getByText('Manage Plugins')).toBeTruthy();
 
-    // Everything in it reads or writes a folder of the computer.
-    expect(screen.queryByText('Sample Library')).toBeNull();
+    // The musician's own packs, kept in the browser.
+    expect(screen.getByText('Sample Library')).toBeTruthy();
     expect(screen.queryByText('Developer Tools — sas CLI')).toBeNull();
     expect(screen.queryByText('Diagnostics')).toBeNull();
     expect(screen.queryByText('Troubleshooting')).toBeNull();
