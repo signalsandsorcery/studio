@@ -64,12 +64,15 @@ export async function initSamplerCatalog() {
 const soundMissing = () => Error("This track's sound could not be downloaded. Check your connection, then try again");
 
 let loading: Promise<void> | null = null;
+const askAgain = () => loading ??= initSamplerCatalog().finally(() => { loading = null; });
+/** The list of sounds never came, and this track needs it. */
+function lacksSound(track: TrackControlState): boolean {
+  const id = voiceId(track);
+  return usesGrimoire() && !sounds.size && !(id && getWebSynthPresetById(id));
+}
 /** The page asks for the list of sounds once, as it loads. If that failed, Play, a freeze and a drawn note ask again. */
 async function findSound(track: TrackControlState): Promise<string | undefined> {
-  const known = (id: string | undefined) => !!id && (sounds.has(id) || !!getWebSynthPresetById(id));
-  if (usesGrimoire() && !sounds.size && !known(voiceId(track))) {
-    await (loading ??= initSamplerCatalog().finally(() => { loading = null; }));
-  }
+  if (lacksSound(track)) await askAgain();
   return voiceId(track);
 }
 
@@ -257,6 +260,8 @@ export class BrowserSamplers {
     return this.frozen.tapOf(id) ?? this.slots.get(id)?.voice?.fader.tap;
   }
   readonly frozen: BrowserFreezePlayback;
+  /** The list of sounds came after a scene had started without it. */
+  onSoundsLoaded: () => void = () => undefined;
 
   constructor(private readonly insertOf: TrackInsertOf = () => null) {
     this.frozen = new BrowserFreezePlayback(insertOf);
@@ -330,9 +335,17 @@ export class BrowserSamplers {
     const revision = ++this.revision;
     const stems = await this.frozen.prepare(ctx, tracks, bpm, scene);
     if (revision !== this.revision) return;
+    const heard = Array.from(tracks).filter(([key, track]) => stems.has(key) || track.midiNotes?.length);
+    const late = heard.filter(([key, track]) => !stems.has(key) && lacksSound(track));
+    if (late.length) {
+      const asked = askAgain();
+      // The other tracks start now, and these join them. A scene with nothing else to play waits for its sounds.
+      if (late.length < heard.length) void asked.then(() => { if (sounds.size) this.onSoundsLoaded(); });
+      else await asked;
+      if (revision !== this.revision) return;
+    }
     const ready: {slot: Slot; signature: string}[] = [];
-    const stage = async (key: SlotKey, sound: string | Promise<string | undefined>, plan: Plan) => {
-      const id = await sound;
+    const stage = async (key: SlotKey, id: string | undefined, plan: Plan) => {
       if (!id) throw soundMissing();
       const slot = await this.connect(key, id, ctx, () => output(key === clickId ? undefined : key));
       if (!slot?.voice || revision !== this.revision) return;
@@ -384,7 +397,7 @@ export class BrowserSamplers {
       }
       jobKeys.push(key);
       const { window, midiNotes } = track;
-      jobs.push(stage(key, findSound(track), window
+      jobs.push(stage(key, voiceId(track), window
         ? { bpm, barBeats, loopBeats: window.beats, notes: windowNotes(midiNotes, clipLength(midiNotes, track.loopBeats, barBeats), window) }
         : { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: midiNotes }));
     }
