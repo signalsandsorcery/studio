@@ -202,7 +202,6 @@ export const TOOL_PREREQUISITES: Readonly<Record<string, readonly PrereqId[]>> =
   "sas_reconcile_surface": ['project_bound'],
   "sas_render_preview": ['project_bound', 'scene_exists'],
   "sas_verify_outcome": ['project_bound', 'scene_active', 'scene_exists', 'track_exists'],
-  "scan_audio_directory": ['project_bound'],
   "scene_activate": ['project_bound', 'scene_exists'],
   "scene_add_track": ['project_bound', 'scene_exists', 'track_exists'],
   "scene_create": ['project_bound'],

@@ -283,9 +283,6 @@ OUTPUTS: success → { changes: { resolvedPath, scanned, truncated, files: [{pat
     required: ['rootPath'],
   },
   async handler(params): Promise<OperationResult> {
-    const projectCheck = await requireProjectAsync('scan_audio_directory');
-    if (!projectCheck.ok) return projectCheck.errorResult;
-
     const rawPath = params.rootPath;
     if (typeof rawPath !== 'string' || rawPath.length === 0) {
       return {
@@ -353,7 +350,6 @@ OUTPUTS: success → { changes: { resolvedPath, scanned, truncated, files: [{pat
 
     // (Async) — every-file BPM (and optionally key) analysis can take a while.
     // Wrap so the agent gets a jobId immediately and can wait_for_job.
-    const project = projectBindingService.getCurrentProject();
     const depsRaw = params.dependsOn;
     const dependsOn = Array.isArray(depsRaw) && depsRaw.every((d) => typeof d === 'string')
       ? (depsRaw as string[])
@@ -362,7 +358,7 @@ OUTPUTS: success → { changes: { resolvedPath, scanned, truncated, files: [{pat
     return startAsyncJob(
       {
         toolName: 'scan_audio_directory',
-        metadata: { projectId: project?.id, resolvedPath: resolved, includeKey, maxFiles },
+        metadata: { resolvedPath: resolved, includeKey, maxFiles },
         etaSeconds: { min: 5, max: 120 },
         blockingDownstream: [],
         resultLabel: 'directory scan',
