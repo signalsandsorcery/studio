@@ -78,7 +78,7 @@ beforeEach(() => {
 
 describe('the Edit menu', () => {
   it('lists the editor commands with the standard accelerators (⌥⌘V linked, ⌘D duplicate); no roles', () => {
-    const edit = editMenuTemplate(jest.fn());
+    const edit = editMenuTemplate(jest.fn(), 'darwin');
     expect(edit.label).toBe('Edit');
     const rows = items(edit).map((i) => (i.type === 'separator' ? '—' : `${i.label}|${i.accelerator ?? ''}|${i.role ?? ''}`));
     expect(rows).toEqual([
@@ -101,7 +101,7 @@ describe('the Edit menu', () => {
 
   it('each item sends its command to the window it was chosen in (else the focused one)', () => {
     const send = jest.fn();
-    const clickable = items(editMenuTemplate(send)).filter((i) => i.type !== 'separator');
+    const clickable = items(editMenuTemplate(send, 'darwin')).filter((i) => i.type !== 'separator');
     const win = newWindow();
     const other = newWindow();
     focused = other;
@@ -111,6 +111,20 @@ describe('the Edit menu', () => {
     const copy = clickable.find((i) => i.label === 'Copy') as MenuItemConstructorOptions;
     (copy.click as (m: unknown, w: unknown, e: unknown) => void)({}, undefined, {}); // no window given
     expect(send).toHaveBeenCalledWith('copy', other);
+  });
+
+  it('Windows and Linux: Ctrl+Y is Redo too, on an item that is not shown; the Mac has none', () => {
+    const win = newWindow();
+    for (const platform of ['win32', 'linux'] as const) {
+      const send = jest.fn();
+      const edit = appMenuTemplate(platform, send).find((m) => m.label === 'Edit') as MenuItemConstructorOptions;
+      const key = items(edit).filter((i) => i.accelerator === 'Ctrl+Y');
+      expect(key).toMatchObject([{ label: 'Redo', visible: false, acceleratorWorksWhenHidden: true }]);
+      (key[0].click as (m: unknown, w: unknown, e: unknown) => void)({}, win, {});
+      expect(send.mock.calls).toEqual([['redo', win]]);
+      expect(items(edit).filter((i) => i.visible !== false)).toHaveLength(items(editMenuTemplate(jest.fn(), 'darwin')).length);
+    }
+    expect(JSON.stringify(appMenuTemplate('darwin', jest.fn()))).not.toContain('Ctrl+Y');
   });
 
   it('sendEditCommand pushes app:edit-command to a live window only', () => {

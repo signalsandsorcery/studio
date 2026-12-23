@@ -83,6 +83,14 @@ export function isTextField(el: Element | null): boolean {
   return el instanceof HTMLElement && (el.isContentEditable || el.contentEditable === 'true');
 }
 
+/**
+ * Whether a key belongs to an input method that is putting a word together (Japanese, Chinese, Korean): its Enter takes the
+ * word and its Escape drops it; neither is meant for the field. Safari says so by the key code alone.
+ */
+export function isComposingKey(e: Pick<KeyboardEvent, 'isComposing' | 'keyCode'>): boolean {
+  return e.isComposing || e.keyCode === 229;
+}
+
 const isMac = (): boolean => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
 
 export interface EditCommandRouterDeps {
