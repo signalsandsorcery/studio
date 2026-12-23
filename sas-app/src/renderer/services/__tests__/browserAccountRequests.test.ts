@@ -1,4 +1,5 @@
 /** What a musician hears when the account's service says no, and when it says nothing. */
+import { BrowserAccountRequests } from '../browserAccountRequests';
 import { loadBrowserShim } from './loadBrowserShim';
 
 type Answer = { success: boolean; error?: string; errorCategory?: string };
@@ -70,5 +71,30 @@ describe('a refused request to the account\'s service', () => {
     answers = [() => reply(401)];
     expect(await api.gateway.getUser()).toMatchObject({ errorCategory: 'auth' });
     expect(expired).not.toHaveBeenCalled();
+  });
+});
+
+describe('a sign-in that ran out before the page listens', () => {
+  it('is told to the listener that comes later, once', () => {
+    const account = new BrowserAccountRequests(async () => ({}));
+    account.tellExpired(1000);
+    const heard = jest.fn();
+    account.onAuthExpired(heard, 2000);
+    expect(heard).toHaveBeenCalledTimes(1);
+    account.tellExpired(3000);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('is old news after ten seconds, or once a request with a sign-in went through', async () => {
+    const account = new BrowserAccountRequests(async () => ({}));
+    const heard = jest.fn();
+    account.tellExpired(1000);
+    account.onAuthExpired(heard, 11_000);
+    account.tellExpired(20_000);
+    expect(heard).toHaveBeenCalledTimes(1);
+    await account.send({ Authorization: 'new' }, async () => ({ status: 200 }) as Response);
+    const late = jest.fn();
+    account.onAuthExpired(late, 20_500);
+    expect(late).not.toHaveBeenCalled();
   });
 });

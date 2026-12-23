@@ -27,12 +27,16 @@ export class BrowserAccountRequests {
   private readonly expired = new Set<() => void>();
   private readonly limited = new Set<(usage: TokenUsageInfo) => void>();
   private toldExpired = -Infinity;
+  /** When the sign-in was last found to have run out. No request has gone through with one since. */
+  private ranOut = -Infinity;
 
   /** `signIn`: the header of the sign-in that holds now; `renew` asks for a new one. Empty when nobody is signed in. */
   constructor(private readonly signIn: (renew?: boolean) => Promise<Record<string, string>>) {}
 
-  onAuthExpired = (cb: () => void): Unsub => {
+  /** The page listens only once a song is open. What it missed just before that, it hears now. */
+  onAuthExpired = (cb: () => void, now = Date.now()): Unsub => {
     this.expired.add(cb);
+    if (now - this.ranOut < ONCE_WITHIN_MS) cb();
     return () => { this.expired.delete(cb); };
   };
 
@@ -43,13 +47,16 @@ export class BrowserAccountRequests {
 
   /** Sends a signed request. One that is refused for an old sign-in is sent again with a new one: it was not carried out. */
   async send(header: Record<string, string>, request: (header: Record<string, string>) => Promise<Response>): Promise<Response> {
-    const response = await request(header);
-    if (response.status !== 401 || !header.Authorization) return response;
-    const renewed = await this.signIn(true);
-    return renewed.Authorization && renewed.Authorization !== header.Authorization ? request(renewed) : response;
+    const first = await request(header);
+    if (!header.Authorization) return first;
+    const renewed = first.status === 401 ? await this.signIn(true) : {};
+    const response = renewed.Authorization && renewed.Authorization !== header.Authorization ? await request(renewed) : first;
+    if (response.status < 400) this.ranOut = -Infinity;
+    return response;
   }
 
   tellExpired(now = Date.now()): void {
+    this.ranOut = now;
     if (now - this.toldExpired < ONCE_WITHIN_MS) return;
     this.toldExpired = now;
     for (const cb of [...this.expired]) cb();
