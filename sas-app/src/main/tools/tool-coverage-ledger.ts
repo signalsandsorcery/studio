@@ -637,6 +637,7 @@ export const EXCLUDED_CHANNELS: Record<string, ChannelExclusion> = {
     reason: 'dialog-shell',
     note: "E12: opens the OS's own sound settings window (a native app or URL); the engine's output device is audio_use_output_device",
   },
+  'setup:tool-port-status': { reason: 'engine-lifecycle', note: 'whether this app has the MCP port; a tool that asks over it has its answer, and the log names a taken one' },
   'setup:check-presets': { reason: 'engine-lifecycle' },
   'setup:check-stem-model': { reason: 'engine-lifecycle', note: 'headless twin: --stem-model=status' },
   'setup:install-stem-model': { reason: 'engine-lifecycle', note: 'headless twin: --stem-model=install' },
