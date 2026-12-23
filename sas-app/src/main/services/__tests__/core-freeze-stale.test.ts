@@ -36,6 +36,8 @@ jest.mock('../core-document-runtime', () => ({
     resync: async () => undefined,
   }),
 }));
+// No engine: a call that is not one of the seams fails here, never on a port.
+jest.mock('../../../audio-engine/engine-client', () => ({ getSharedEngine: async () => { throw new Error('no engine in this test'); } }));
 jest.mock('../engine-sample-rate', () => ({ getEngineSampleRate: async () => { mockRateReads += 1; return mockRate; } }));
 
 import {
@@ -382,7 +384,7 @@ describe('a new freeze writes the timing values beside its hash', () => {
   it('a re-freeze whose render fails puts the old stem back with the timing values it was made at', async () => {
     const d = frozenDocument();
     mockDoc = d.doc;
-    d.track.audioClips = [{ id: 'a1', source: 'stems/old.wav' }] as unknown as CoreTrack['audioClips'];
+    d.track.audioClips = [{ id: 'a1', source: `audio/${'f'.repeat(64)}.wav` }] as unknown as CoreTrack['audioClips'];
     d.doc.project.tempo = 90; // stale: the re-freeze renders
     _setCoreFreezeDepsForTests({
       engine: async () => ({

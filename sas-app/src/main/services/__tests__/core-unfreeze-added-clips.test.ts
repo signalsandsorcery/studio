@@ -43,13 +43,13 @@ const first = clip('first', 'a'.repeat(64), 100);
 const second = clip('second', 'b'.repeat(64), 9000);
 const added = clip('added', 'c'.repeat(64), 20000);
 
-function frozen(audioClips: CoreAudioClip[], kept: CoreAudioClip[], wavSha = STEM): CoreTrack {
+function frozen(audioClips: CoreAudioClip[], kept: CoreAudioClip[]): CoreTrack {
   return {
     id: 't1', name: 'Loop', role: 'keys', busId: null, levelDb: 0, pan: 0, muted: false, soloed: false, clipId: 'c1',
     chain: [{ type: 'fx', id: 's1', enabled: false, fields: { identifier: 'builtin-reverb' } }],
     audioClips, data: {},
     meta: {
-      [CORE_FREEZE_META_KEY]: { freezeHash: 'c1-0-0-0-0', wavSha, clipGainDb: 0, snapshot: { disabled: ['s1'] }, frozenAt: '2026-12-23T10:00:00.000Z' },
+      [CORE_FREEZE_META_KEY]: { freezeHash: 'c1-0-0-0-0', wavSha: STEM, clipGainDb: 0, snapshot: { disabled: ['s1'] }, frozenAt: '2026-12-23T10:00:00.000Z' },
       [CORE_FREEZE_CLIPS_META_KEY]: kept,
     },
   } as unknown as CoreTrack;
@@ -95,12 +95,13 @@ describe('the audio clips of a track that is unfrozen', () => {
   });
 
   it.each([
-    ['a clip added while it was frozen stays, behind the ones put back', [stem, added], [first, second], STEM, [first, second, added]],
-    ['also where the freeze replaced no clip', [stem, added], [], STEM, [added]],
-    ['the stem is found by its file where it is not first', [added, stem], [first], STEM, [first, added]],
-    ['the first clip is the stem where no clip plays the named file', [stem, added], [first], 'f'.repeat(64), [first, added]],
-  ])('%s', async (_name, clips, kept, sha, want) => {
-    const t = frozen(clips as CoreAudioClip[], kept as CoreAudioClip[], sha as string);
+    ['a clip added while it was frozen stays, behind the ones put back', [stem, added], [first, second], [first, second, added]],
+    ['also where the freeze replaced no clip', [stem, added], [], [added]],
+    ['the stem is found by its file where it is not first', [added, stem], [first], [first, added]],
+    ['the stem was deleted by hand: no other clip is taken for it', [added], [first], [first, added]],
+    ['also where the freeze replaced no clip and the stem is gone', [added], [], [added]],
+  ])('%s', async (_name, clips, kept, want) => {
+    const t = frozen(clips as CoreAudioClip[], kept as CoreAudioClip[]);
     open(t);
     await coreUnfreezeTrack('t1');
     expect(swaps).toEqual([]);
