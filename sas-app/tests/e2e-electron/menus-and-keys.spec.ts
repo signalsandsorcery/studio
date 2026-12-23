@@ -117,6 +117,26 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     await does('Delete', now => expect(count(now), 'Select All had chosen every section').toBe(0));
   });
 
+  test('a scene without a description offers its field; the cursor stays with a musician who has gone on to the Arranger', async ({ page, electronApp }, info) => {
+    await arrangeSong(page, name => info.outputPath(name));
+    const empty = String((await tool(page, 'scene_create', { name: 'Empty' })).sceneId);
+    const sections = page.getByTestId('arrangement-pane').locator('[data-sas-part="instance"]');
+    await expect(sections).toHaveCount(2);
+    await standsStill(sections.last());
+    const row = page.locator(`[data-scene-id="${empty}"]`).first(), field = page.getByRole('textbox', { name: 'Describe your scene' });
+    await row.click();
+    await expect(field, 'nobody went elsewhere').toBeFocused();
+    await page.locator('[data-scene-id]').first().click();
+    await page.waitForTimeout(1_000);
+    const b = await box(sections.first());
+    await row.click();
+    await page.mouse.click(b.x + b.width / 4, b.y + b.height / 2);
+    await page.waitForTimeout(1_200);
+    await expect(field).not.toBeFocused();
+    await choose(electronApp, 'Duplicate');
+    await expect(sections, 'the menu still works on the arrangement').toHaveCount(3);
+  });
+
   test('View and Window: the size, a reload and a closed window leave the song as it is', async ({ page, electronApp }, info) => {
     const { sceneId, ids } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
     const itself = (what: 'close' | 'minimize' | 'restore') => electronApp.evaluate(({ BrowserWindow }, what) => BrowserWindow.getAllWindows()[0]![what](), what);
