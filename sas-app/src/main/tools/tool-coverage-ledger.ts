@@ -364,10 +364,6 @@ export const CHANNEL_TOOL_MAP: Record<string, ChannelToolMapping> = {
     kind: 'read',
     note: 'batch renderer-hydration read; the tool is the single-scene twin',
   },
-  'scene:getRenderConfig': {
-    tools: ['scene_get_render_config'],
-    kind: 'read',
-  },
   // S-374: the scene level — the card's fader runs the tool itself.
   'scene:setLevel': { tools: ['scene_set_level'], kind: 'mutating' },
   'scene:getLevels': {

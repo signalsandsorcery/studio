@@ -85,14 +85,14 @@ describe.each(['export_audio', 'export_track_audio'])('%s', (tool) => {
       fs.writeFileSync(to, 'the who');
       throw new Error('ENOSPC: no space left on device');
     });
-    expect(await run(true)).toMatchObject({ ok: false, error: expect.stringContaining('ENOSPC') });
+    expect(await run(true)).toMatchObject({ ok: false, error: expect.stringMatching(/^Not enough free disk space to write this file\. Free up space/) });
     expect(folder()).toEqual(['song.wav']);
     expect(fs.readFileSync(out, 'utf8')).toBe('the earlier export');
   });
 
   it('a target folder that goes away meanwhile is an error, not a file elsewhere', async () => {
     whileRendering = () => fs.rmSync(path.dirname(out), { recursive: true });
-    expect(await run()).toMatchObject({ ok: false, error: expect.stringContaining('Failed to write output file') });
+    expect(await run()).toMatchObject({ ok: false, error: expect.stringMatching(/^The folder for this file is not there any more/) });
     expect(fs.existsSync(path.dirname(out))).toBe(false);
   });
 

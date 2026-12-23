@@ -51,7 +51,7 @@ export async function heard(page: Page, host: Pick<MixerHost, 'master'>, { stead
 }
 
 /** Pull a slider with the hand to a fraction of its travel. */
-async function pull(page: Page, slider: Locator, to: number): Promise<void> {
+export async function pull(page: Page, slider: Locator, to: number): Promise<void> {
   await slider.scrollIntoViewIfNeeded();
   await standsStill(slider);
   const box = await slider.boundingBox();

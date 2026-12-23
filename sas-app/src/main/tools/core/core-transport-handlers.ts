@@ -47,6 +47,7 @@ import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/c
 import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, type CoreNoticeNames } from '../../services/core-playback-notices';
 import { defaultSlotName } from '../lib/resolver-source';
 import { activeCoreDocument } from '../../services/core-document-runtime';
+import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
 import { coreSceneCatalog, readCoreArrangement } from '../../services/core-arrangement-doc';
 import {
   cancelCoreRender,
@@ -723,6 +724,7 @@ export function _setCoreExportTimingForTests(t: { pollMs?: number; deadlineMs?: 
 }
 
 const CANCELLED_STEMS = 'CANCELLED: the export was cancelled while the layer stems rendered; nothing was exported (the stems rendered so far are kept).';
+const EXPORT_FOLDER_GONE = 'The folder for this export was taken away while it ran, so nothing was exported. Choose another folder and export again.';
 const CANCELLED_RENDER = 'CANCELLED: the export was cancelled; nothing was exported.';
 
 const exportTool: CoreTransportToolHandler = async (params) => {
@@ -939,6 +941,12 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               // best effort: the error below still says what happened
             }
           };
+          // The folder is made by this export, and it is only gone when somebody took it away meanwhile.
+          if (!fs.existsSync(folder) && !signal.aborted) return { ok: false, error: EXPORT_FOLDER_GONE };
+          const tooFull = (code: unknown, details: unknown, text: unknown): string | null => {
+            const disk = coreDiskSpace(code, details, text);
+            return disk ? diskSpaceMessage('export this arrangement', disk.need, disk.free) : null;
+          };
           if (!done.ok) {
             if (done.errorCode === 'REPLY_SHAPE') {
               const error = `${done.error} The export folder was preserved for recovery; completed outputs could not be verified.`;
@@ -948,7 +956,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
             // A treatment the engine should play and could not make: nothing is exported without it, in the project's names.
             const unmade = done.errorCode === 'TREATMENTS_FAILED' ? failedTreatmentWarnings(t.doc, parseFailedTreatments(done.details).filter((f) => !f.notYet)) : [];
-            const error = unmade.length > 0 ? `Nothing was exported. ${unmade.join(' ')} Remove it to export.` : done.error;
+            const error = unmade.length > 0 ? `Nothing was exported. ${unmade.join(' ')} Remove it to export.` : tooFull(done.errorCode, done.details, done.error) ?? done.error;
             return { ok: false, error, remediation: remediationFor(done.errorCode, error, done.retryable) };
           }
           // Results are the core's successful write receipts, not attempted outputs. Match exact planned paths.
@@ -970,6 +978,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             discard();
             if (signal.aborted || done.data.status === 'cancelled') return { ok: false, error: CANCELLED_RENDER };
             const why = done.data.error ?? done.data.status;
+            const full = tooFull(done.data.errorCode, undefined, why);
+            if (full) return { ok: false, error: full };
             return { ok: false, error: `The render ${done.data.status}: ${why}${done.data.errorCode ? ` (${done.data.errorCode})` : ''}` };
           }
           // The core's Temp guard removes incomplete .tmp.<pid>.<job> files. Also discard only this job's
@@ -1131,6 +1141,11 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             fs.rmSync(names.mixPath, { force: true });
             const at = files.findIndex((f) => f.kind === 'mix');
             if (at >= 0) files.splice(at, 1);
+          }
+          // A cancel that came as the last file was being finished was answered with "cancelling": it holds.
+          if (signal.aborted) {
+            discard();
+            return { ok: false, error: CANCELLED_RENDER };
           }
           reportProgress(100, `Exported ${files.length} file(s)`);
           return {

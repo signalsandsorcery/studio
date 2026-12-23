@@ -817,6 +817,21 @@ describe('S844 completed output retention', () => {
     expect(fake.arrangementRenderCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('a cancel that comes as the last file is finished holds: the job ends cancelled and its folder goes', async () => {
+    let folder = '';
+    jest.spyOn(fake, 'arrangementRenderStatus').mockImplementation(async (jobId) => {
+      const paths = fake.calls.filter((c) => c.method === 'arrangement.renderStart').flatMap((c) => ((c.params as { outputs: { path: string }[] }).outputs ?? []).map((o) => o.path));
+      for (const p of paths) fs.writeFileSync(p, 'whole');
+      folder = path.dirname(paths[0]);
+      expect(await H.arrangement_export_cancel({})).toMatchObject({ success: true, changes: { cancelled: true } });
+      return { ok: true, data: { jobId, status: 'done', results: paths.map((p) => receipt(p)), pluginNotices: [] } };
+    });
+    const jobId = String((await H.arrangement_export({ path: dir, name: 'Late', outputs: ['mix'] })).changes?.jobId);
+    expect(await job(jobId)).toMatchObject({ status: 'failed', error: expect.stringContaining('CANCELLED') });
+    expect(folder).not.toBe('');
+    expect(fs.existsSync(folder)).toBe(false);
+  });
+
   it.each(['failed', 'cancelled'])('%s with no completed receipt publishes no notices or partial output', async (status) => {
     jest.spyOn(fake, 'arrangementRenderStatus').mockImplementation(async (jobId) => ({ ok: true, data: { jobId, status, results: [], pluginNotices: [advisory], error: status } }));
     const queued = await H.arrangement_export({ path: dir, name: 'Empty' });

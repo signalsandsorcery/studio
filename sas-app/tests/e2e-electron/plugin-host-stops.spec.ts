@@ -35,6 +35,16 @@ test.describe('The plugin host stops while a scene plays', () => {
     await sounds();
     await expect(notice).toHaveCount(0);
 
+    // The first time it is back almost at once, too soon for a notice to be read.
+    const { pid } = await engine('plugin.getHostState');
+    await kill();
+    await heard(BASS, bass, 500);
+    await expect.poll(async () => { const now = await engine('plugin.getHostState'); return now.state === 'up' && now.pid !== pid; }, { timeout: 5000, intervals: [50] }).toBe(true);
+    await level(SYNTH, id); // what was left in the meter from before
+    await heard(SYNTH, id, 5000);
+    expect(await playing()).toBe(true);
+
+    // The second time the engine waits for some seconds.
     await kill();
     await expect(notice).toContainText('Plugin restarting', { timeout: 1500 });
     await heard(BASS, bass, 500); // the other track plays on
