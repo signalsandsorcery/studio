@@ -262,7 +262,7 @@ export function registerProjectLifecycleHandlers(mainWindow: BrowserWindow): voi
           import('../toast-helper'),
           import('../services/core-arrangement-pane'),
         ]);
-      await recoverAfterEngineRestart({
+      return 'failed' !== await recoverAfterEngineRestart({
         arrangeAgain: arrangeAgainAfterRestart,
         currentProject: () => {
           // S-483: a core project reopens through the same path (`core:<path>` → project.open; the core replays

@@ -11,8 +11,8 @@ jest.mock('../../../shared/paths', () => ({ ...(jest.requireActual('../../../sha
 jest.mock('electron', () => ({ app: { getVersion: () => '1.0.0', isPackaged: false } }));
 jest.mock('electron-store', () => class { get(_key: string, other: unknown): unknown { return other; } set(): void { /* kept nowhere */ } });
 
-const mockRestart = jest.fn();
-jest.mock('../../services/audio-engine-manager', () => ({ getAudioEngineManager: () => ({ restart: mockRestart }) }));
+const mockRestart = jest.fn(), mockReopened = jest.fn();
+jest.mock('../../services/audio-engine-manager', () => ({ getAudioEngineManager: () => ({ restart: mockRestart, projectReopened: mockReopened }) }));
 let mockBusy = false;
 jest.mock('../../services/transition-render-lock', () => ({ isTransitionRenderInProgress: () => mockBusy }));
 let mockCancelled = false;
@@ -25,16 +25,30 @@ import { reserveRecordingProjectChange } from '../../services/core-recording-sto
 import { getLogPath, log } from '../../logger';
 import { audio_engine_restart, diagnostics_save_bundle, logs_clear, plugin_scan_cancel } from '../app-care-tools';
 
-beforeEach(() => { mockBusy = false; mockRestart.mockReset(); });
+beforeEach(() => { mockBusy = false; mockRestart.mockReset(); mockReopened.mockReset().mockResolvedValue(true); });
 afterAll(() => fs.rmSync(mockDir, { recursive: true, force: true }));
 
 describe('audio_engine_restart', () => {
-  it('starts the engine again with the project, and lets no recording start meanwhile', async () => {
-    let free: unknown;
-    mockRestart.mockImplementation(async () => { free = reserveRecordingProjectChange(); return { status: 'running' }; });
+  it('starts the engine again, does not stand in the way of its project, and answers once that is back', async () => {
+    let back = false;
+    mockRestart.mockResolvedValue({ status: 'running' });
+    mockReopened.mockImplementation(async () => {
+      // As opening a project does: it asks the recorder first.
+      const release = reserveRecordingProjectChange();
+      await new Promise((next) => setTimeout(next, 20));
+      release?.();
+      back = release !== undefined;
+      return back;
+    });
     expect(await audio_engine_restart.handler({})).toMatchObject({ success: true, changes: { status: 'running' } });
     expect(mockRestart).toHaveBeenCalledWith({ reloadProject: true });
-    expect(free).toBeUndefined();
+    expect(back).toBe(true);
+  });
+
+  it('says that the project did not come back with the engine', async () => {
+    mockRestart.mockResolvedValue({ status: 'running' });
+    mockReopened.mockResolvedValue(false);
+    expect(await audio_engine_restart.handler({})).toMatchObject({ success: false, error: 'project_not_reopened', message: expect.stringContaining('Open it') });
   });
 
   it('says why the engine did not come back, and frees the recorder', async () => {
