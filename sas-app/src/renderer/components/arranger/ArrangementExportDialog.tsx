@@ -77,13 +77,20 @@ export interface ArrangementExportDialogProps {
   arrangementName: string;
   /** Layer stems that are out of date (they render first). */
   staleStems: number;
+  /** Another project is open now: a running export is still followed and its end told, but no other one starts here. */
+  projectClosed?: boolean;
   onClose(): void;
 }
 
-export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = ({ arrangementId, arrangementName, staleStems, onClose }) => {
+export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = ({ arrangementId, arrangementName, staleStems, projectClosed = false, onClose }) => {
   const [form, setForm] = useState<ExportForm>(() => ({ ...DEFAULT_FORM, ...loadSavedForm() }));
   const [phase, setPhase] = useState<Phase>({ kind: 'form' });
   const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (projectClosed && phase.kind === 'form') onClose();
+  }, [projectClosed, phase.kind, onClose]);
+  const closed = useRef(projectClosed);
+  closed.current = projectClosed;
   const mounted = useRef(true);
   useEffect(
     () => (): void => {
@@ -161,7 +168,8 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
       } else if (state === 'failed' || state === 'cancelled' || !status.success) {
         stopped = true;
         const error = String(c.error ?? status.error ?? status.message ?? 'The export failed.');
-        setPhase({ kind: 'failed', error: error.replace(/^CANCELLED:\s*/, ''), cancelled: state === 'cancelled' || error.startsWith('CANCELLED') });
+        const why = closed.current ? `The export of “${arrangementName}” ended because another project was opened. Open it again to export it.` : error.replace(/^CANCELLED:\s*/, '');
+        setPhase({ kind: 'failed', error: why, cancelled: state === 'cancelled' || error.startsWith('CANCELLED') });
       } else {
         setPhase((p) =>
           p.kind === 'running' && p.jobId === runningJobId
@@ -176,7 +184,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
       stopped = true;
       clearInterval(interval);
     };
-  }, [runningJobId]);
+  }, [runningJobId, arrangementName]);
 
   const cancel = useCallback(async (): Promise<void> => {
     if (phase.kind !== 'running' || !phase.jobId) return;

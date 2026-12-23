@@ -32,6 +32,7 @@ import { isPlayCancelled, playCancelledRemediation, PLAY_CANCELLED, PLAY_CANCELL
 import { corePackageWriteRefusal } from '../../services/core-package-guard';
 import { trialAllowlistActive, trialMakeRenderFolder, trialRemoveRenderFolder, trialRenderFolderRefusal } from '../../services/trial-core-guards';
 import { findTrackBySelector } from '../lib/prerequisites';
+import type { ArrangementExportMaster, ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
 import { masterMix, resampleFloat, RESAMPLER, type AudioToolCommand, type MasterReport } from '../../services/arranger/audio-tool-master';
 import { findCoreTrack, type CoreDocument } from '../../services/core-document';
 import {
@@ -640,8 +641,18 @@ interface CoreMasterSpec {
   sampleRate: number | null;
 }
 
-/** The core export's master report (the legacy `ExportResult.master` shape). */
-type CoreMasterResult = MasterReport & { preset: string; resampled: null | { fromRate: number; toRate: number; resampler: string } };
+/** The audio tool's words for the master, in the report's. */
+function masterSummary(report: MasterReport, preset: string, resampled: ArrangementExportMaster['resampled']): ArrangementExportMaster {
+  const { applied, output, warnings } = report;
+  const loudness = (side: MasterReport['input']) => ({ lufsI: side.integratedLufs, lra: side.lra, truePeakDbtp: side.truePeakDbtp, plrDb: side.plrDb });
+  return {
+    preset, targetLufs: applied.targetLufs, ceilingDbtp: applied.ceilingDbtp,
+    input: loudness(report.input),
+    output: { ...loudness(output), bitDepth: output.bitDepth, sampleRate: output.sampleRate },
+    gainReduction: { peakDb: applied.maxGainReductionDb, meanDb: applied.meanGainReductionDb },
+    dither: applied.dither, resampled, warnings,
+  };
+}
 
 function wantedOutputs(params: Record<string, unknown>): Set<string> {
   const out = new Set<string>(Array.isArray(params.outputs) ? params.outputs.filter((o): o is string => typeof o === 'string') : ['mix', 'master']);
@@ -877,7 +888,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             } catch { return false; }
           };
           // S-877: `transient` outputs are the stem package's sources the user did not ask for as files (removed after).
-          const outputs: Array<{ path: string; busKeys?: string[]; trackKeys?: string[]; preBus?: true; kind: string; label: string; transient?: true }> = [];
+          const outputs: Array<{ path: string; busKeys?: string[]; trackKeys?: string[]; preBus?: true; kind: ArrangementExportSummary['files'][number]['kind']; label: string; transient?: true }> = [];
           // J10: the master is made from the mix, so the mix renders whenever a master is asked for (and is removed
           // afterwards when it was not asked for itself), as on the legacy engine.
           // S-877: the stem package is made from the mix (its fallback) and the panel stems (they sum to the mix).
@@ -1007,7 +1018,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             cleanupWarnings.push(`Some incomplete export artifacts could not be removed: ${error instanceof Error ? error.message : String(error)}`);
           }
           // S-877 F6: a stem package's files carry no bit depth / rate when they are not audio (the manifest)
-          const files: Array<{ kind: string; label: string; path: string; bitDepth: number | null; sampleRate: number | null; peakDbfs: number | null }> = done.data.results.map((f) => ({
+          const files: ArrangementExportSummary['files'] = done.data.results.map((f) => ({
             kind: planned.get(path.resolve(f.outputPath))?.kind ?? 'stem',
             label: planned.get(path.resolve(f.outputPath))?.label ?? path.basename(f.outputPath),
             path: f.outputPath,
@@ -1033,7 +1044,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }
           // J10: the master, `sas-audio-tool master` on the mix just rendered (resampled first for another delivery rate);
           // a failed or cancelled master fails the export and leaves no folder, as on the legacy engine.
-          let master: CoreMasterResult | null = null;
+          let master: ArrangementExportMaster | null = null;
+          let masterPeak = 0;
           if (masterSpec && tool && masterPath && names.mixPath) {
             if (signal.aborted) {
               discard();
@@ -1041,7 +1053,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             }
             const mixRate = files.find((f) => f.kind === 'mix')?.sampleRate ?? s.data.sampleRate;
             let input = names.mixPath;
-            let resampled: CoreMasterResult['resampled'] = null;
+            let resampled: ArrangementExportMaster['resampled'] = null;
             try {
               if (masterSpec.sampleRate !== null && masterSpec.sampleRate !== mixRate) {
                 run.phase = 'master';
@@ -1053,7 +1065,8 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               run.phase = 'master';
               reportProgress(P.master, `Mastering (${masterSpec.presetLabel}: ${masterSpec.targetLufs} LUFS, ${masterSpec.ceilingDbtp} dBTP)`);
               const report = await mastering.master(tool, { input, output: masterPath, targetLufs: masterSpec.targetLufs, ceilingDbtp: masterSpec.ceilingDbtp, bitDepth: masterSpec.bitDepth }, signal);
-              master = { ...report, preset: masterSpec.presetLabel, resampled };
+              master = masterSummary(report, masterSpec.presetLabel, resampled);
+              masterPeak = report.output.samplePeakDbfs ?? 0;
               for (const w of report.warnings) warnings.push(`${w.code}: ${w.message}`);
             } catch (err: unknown) {
               discard();
@@ -1062,7 +1075,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             } finally {
               if (input !== names.mixPath) fs.rmSync(input, { force: true });
             }
-            files.push({ kind: 'master', label: 'Master', path: masterPath, bitDepth: masterSpec.bitDepth, sampleRate: master.output.sampleRate || (masterSpec.sampleRate ?? mixRate), peakDbfs: master.output.samplePeakDbfs ?? 0 });
+            files.push({ kind: 'master', label: 'Master', path: masterPath, bitDepth: masterSpec.bitDepth, sampleRate: master.output.sampleRate || (masterSpec.sampleRate ?? mixRate), peakDbfs: masterPeak });
           }
           // S-877: the stem package, from the mix and the panel stems just rendered; a failed or cancelled package
           // fails the export and leaves no folder, as the master does.
@@ -1173,7 +1186,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 metadataPath: null,
                 notDone,
                 warnings,
-              },
+              } satisfies ArrangementExportSummary & Record<string, unknown>,
             },
           };
         } finally {
