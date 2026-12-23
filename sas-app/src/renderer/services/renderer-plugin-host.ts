@@ -257,9 +257,12 @@ export class RendererPluginHost implements PluginHost {
   constructor(pluginId: string) {
     this.pluginId = pluginId;
     this._settings = new RendererSettingsStore(pluginId);
-    // Web has no pushed bus meter: without this method a panel polls the meter instead.
+    // Web has no pushed bus meter, no store for a user's sounds, and reads no folder of samples: without these methods a
+    // panel shows no such control, and polls the meter instead.
     if (typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI)) {
-      Object.defineProperty(this, 'onPanelBusLevels', { value: undefined });
+      for (const missing of ['onPanelBusLevels', 'renamePluginPreset', 'openSampleImportWizard']) {
+        Object.defineProperty(this, missing, { value: undefined });
+      }
     }
   }
 

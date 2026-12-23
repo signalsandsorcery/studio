@@ -48,8 +48,9 @@ describe('Browser mode Electron-only chrome cleanup', () => {
       expect(screen.getByText('General Settings')).toBeTruthy();
     });
     expect(screen.getByText('Manage Plugins')).toBeTruthy();
-    expect(screen.getByText('Sample Library')).toBeTruthy();
 
+    // Everything in it reads or writes a folder of the computer.
+    expect(screen.queryByText('Sample Library')).toBeNull();
     expect(screen.queryByText('Developer Tools — sas CLI')).toBeNull();
     expect(screen.queryByText('Diagnostics')).toBeNull();
     expect(screen.queryByText('Troubleshooting')).toBeNull();
@@ -79,6 +80,7 @@ describe('Browser mode Electron-only chrome cleanup', () => {
     expect(screen.getByText('Audio In / Out')).toBeTruthy();
     expect(screen.getByText('AI Agent Workflows')).toBeTruthy();
     expect(screen.getByText('File Locations')).toBeTruthy();
+    expect(screen.getByText('Sample Library')).toBeTruthy();
   });
 
   it('gates Export to Ableton behind !isBrowserMode in WorkstationPage.tsx', () => {

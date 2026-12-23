@@ -130,6 +130,12 @@ describe('a panel call Web has not built', () => {
     await expect(host.duplicateTrack('gone')).rejects.toMatchObject({ code: 'TRACK_NOT_FOUND' });
   });
 
+  it('is not offered to a panel that shows a button for it', () => {
+    const host = new RendererPluginHost(PLUGIN) as unknown as Record<string, unknown>;
+    expect(['openSampleImportWizard', 'getPanelBusSidechain', 'getPanelBusMotion'].filter((name) => host[name] !== undefined)).toEqual([]);
+    expect(typeof host.listImportableTracks).toBe('function');
+  });
+
   it('reaches the panel as an error, and a pressed control tells the musician once per drag', async () => {
     const toasts: string[] = [];
     const listen = (e: Event): void => void toasts.push(String((e as CustomEvent<{ message: string }>).detail.message));
