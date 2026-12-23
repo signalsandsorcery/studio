@@ -48,11 +48,11 @@ describe('the fades of a scene go with its length', () => {
     for (const now of [0, -1, NaN, Infinity]) expect(laneAtNewLength(FADE, 8, now)).toBeNull();
   });
 
-  it.each([
+  it.each<[string, number, (api: Api, id: string) => Promise<unknown>]>([
     ['the tempo', 16, (api: Api) => api.deck.setGlobalBPM(60)],
     ['the length', 4, (api: Api, id: string) => api.scene.setBars(id, 2)],
     ['the meter', 6, (api: Api, id: string) => api.scene.setTimeSignature(id, '3/4')],
-  ] as const)('follows %s; one Undo takes back both and one Redo brings both back', async (_what, seconds, change) => {
+  ])('follows %s; one Undo takes back both and one Redo brings both back', async (_what, seconds, change) => {
     const { api, scene } = await setup();
     expect(await change(api, scene)).toMatchObject({ success: true });
     expect(curves()).toEqual(ends(seconds));
