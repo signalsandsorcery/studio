@@ -60,8 +60,27 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['freeze-stale', 'a tempo change marks the stem stale, undo and the old tempo clear the mark', [
     'pluginHost:freezeTrack',
   ]],
+  ['mixer', 'a track slider, a panel strip and the scene fader change the sound, and Undo gives it back', [
+    'pluginHost:setPanelBusMute', 'pluginHost:setPanelBusSolo', 'pluginHost:setPanelBusVolume',
+    'pluginHost:setTrackVolume', 'scene.setLevel',
+  ]],
   ['new-project-name', 'newProject uses the name it is given, also after reload', [
     'binding.newProject',
+  ]],
+  ['playing', 'a track panned by hand to one side is silent on the other, and even again after Undo', [
+    'pluginHost:setTrackPan',
+  ]],
+  ['playing', 'an Autopan added by hand swings the sound from side to side, and Undo takes it away', [
+    'pluginHost:setAnimation',
+  ]],
+  ['playing', 'loop brackets dragged on the bar track loop only those bars, and a double-click clears them', [
+    'scene.setLoopRange',
+  ]],
+  ['playing', 'Solo on a track silences the track beside it, and Solo off brings it back', [
+    'pluginHost:setTrackSolo',
+  ]],
+  ['playing', 'the Arranger plays the arranged track: its playhead moves, the master hears it, and Stop is silence', [
+    'arrangement.play', 'arrangement.stop',
   ]],
   ['scene-copy', 'a double click on Duplicate makes one copy with its tracks in the source order', [
     'projectBinding.duplicateScene',
@@ -78,9 +97,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
     'arrangement.acknowledgeNewLayer', 'arrangement.leaveMode', 'arrangement.normalizeKickLevels',
-    'arrangement.play', 'arrangement.renderStale', 'arrangement.seek', 'arrangement.setLevelStreaming',
+    'arrangement.renderStale', 'arrangement.seek', 'arrangement.setLevelStreaming',
     'arrangement.setLoop', 'arrangement.setLoopRange', 'arrangement.setSceneGain',
-    'arrangement.setSceneGainsBypassed', 'arrangement.stop', 'audio.testTone', 'audioTrack.loadToEngine',
+    'arrangement.setSceneGainsBypassed', 'audio.testTone', 'audioTrack.loadToEngine',
     'deck.addTrack', 'deck.mute', 'deck.setActiveScene', 'deck.setBPM', 'deck.setGlobalBPM', 'deck.setLoopBars',
     'deck.setOutputDevice', 'deck.stopAll', 'deck.unmute', 'deckAssignment.loadSceneToDeck',
     'deckAssignment.markLoaded', 'loopProject.selectPresetByCategory', 'loopProject.shuffleTracktionPreset',
@@ -95,18 +114,17 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'pluginHost:previewSample', 'pluginHost:refreshAnimations', 'pluginHost:refreshPanelBusSidechain',
     'pluginHost:removeAnimation', 'pluginHost:removePanelBusFx', 'pluginHost:removePlugin',
     'pluginHost:removeTrackAlternative', 'pluginHost:removeTrackExternalFx', 'pluginHost:renderSampleEffect',
-    'pluginHost:setAltGroupPinned', 'pluginHost:setAnimation', 'pluginHost:setAudioOffsetSamples',
+    'pluginHost:setAltGroupPinned', 'pluginHost:setAudioOffsetSamples',
     'pluginHost:setCuePoints', 'pluginHost:setPanelBusFxEnabled', 'pluginHost:setPanelBusMotion',
-    'pluginHost:setPanelBusMute', 'pluginHost:setPanelBusSolo', 'pluginHost:setPanelBusVolume',
     'pluginHost:setPluginState', 'pluginHost:setRawAudioFilePath', 'pluginHost:setRawCuePoints',
     'pluginHost:setRawPluginState', 'pluginHost:setSynthParameters', 'pluginHost:setTrackExternalFxEnabled',
-    'pluginHost:setTrackInstrument', 'pluginHost:setTrackPan', 'pluginHost:setTrackSolo',
-    'pluginHost:setTrackVolume', 'pluginHost:setTrackVolumeAutomation', 'pluginHost:setTrimWindow',
+    'pluginHost:setTrackInstrument',
+    'pluginHost:setTrackVolumeAutomation', 'pluginHost:setTrimWindow',
     'pluginHost:showPanelBusFxEditor', 'pluginHost:showTrackExternalFxEditor', 'pluginHost:shufflePreset',
     'pluginHost:stopPreview', 'pluginHost:timeStretchSample', 'pluginHost:unfreezeTrack',
     'projectBinding.anchorMixApply', 'projectBinding.anchorMixPlan', 'projectBinding.beginFreezeOperation',
     'projectBinding.endFreezeOperation', 'projectBinding.freezeScene', 'scene.acquireLevelStream',
-    'scene.releaseLevelStream', 'scene.setLevel', 'scene.setLoopRange', 'synthTrack.invalidateEngineMap',
+    'scene.releaseLevelStream', 'synthTrack.invalidateEngineMap',
     'synthTrack.loadToEngine', 'synthTrack.syncBulkTracks', 'trackControl.setMute', 'trackControl.setPan',
     'trackControl.setSolo', 'trackControl.setVolume',
   ],
@@ -176,7 +194,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 278;
+const UNSEEN_COUNT = 267;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);
