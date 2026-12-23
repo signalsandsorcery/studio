@@ -11,6 +11,8 @@ type Reply = { ok: boolean; error?: string };
 type Lab = {
   /** What the page sends to the speakers. */
   heard: () => [left: number, right: number];
+  /** The left side's samples from now on. */
+  record: () => { read(): number[]; close(): void };
   electronAPI: {
     projectBinding: { getCurrentProject(): Promise<{ project: { id: string } }> };
     pluginHost: { invoke(plugin: string, method: string, args: unknown[]): Promise<unknown> };
@@ -46,6 +48,15 @@ async function openArranger(page: Page): Promise<{ id: string; sceneId: string }
       }
       return connect.call(this, to, ...rest);
     } as typeof connect;
+    (window as unknown as Lab).record = () => {
+      const from = split!;
+      const recorder = (from.context as AudioContext).createScriptProcessor(1024, 1, 1);
+      const samples: number[] = [];
+      recorder.onaudioprocess = ({ inputBuffer }) => { samples.push(...inputBuffer.getChannelData(0)); };
+      connect.call(from, recorder, 0);
+      connect.call(recorder, from.context.destination);
+      return { read: () => samples, close: () => recorder.disconnect() };
+    };
     (window as unknown as Lab).heard = () => taps.map((tap) => {
       const samples = new Float32Array(tap.fftSize);
       tap.getFloatTimeDomainData(samples);
@@ -124,4 +135,41 @@ test("the Arranger's effects ring out when the song ends or is stopped @web", as
     { message: 'the song ends by itself', timeout: 40_000, intervals: [50] }).toBe(false);
   await page.waitForTimeout(200);
   expect(await tail(), "the reverb after the song's end").toBeGreaterThan(-60);
+});
+
+test('a Stop and a Play that cuts a tail fade out: no click @web', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { sceneId } = await openArranger(page);
+  await enter(page);
+  /** How loud the sound still is on its last sample before silence, beside its loudest one just before: 1 is a step, 0 a fade. */
+  const cut = (first: 'stop' | 'tail'): Promise<number> => page.evaluate(async (how) => {
+    const { arrangement } = (window as unknown as Lab).electronAPI;
+    const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+    const start = async (): Promise<void> => { const answer = await arrangement.play(); if (!answer.ok) throw new Error(answer.error); };
+    await start();
+    await wait(1300);
+    if (how === 'tail') { await arrangement.stop(true); await wait(150); }
+    const { read, close } = (window as unknown as Lab).record();
+    await wait(150);
+    if (how === 'tail') await start(); else await arrangement.stop(true);
+    await wait(400);
+    const samples = read();
+    close();
+    await arrangement.stop(true);
+    // The first silence of five milliseconds after sound.
+    let quiet = 0;
+    const begin = samples.findIndex((x) => Math.abs(x) > 1e-4);
+    for (let i = begin; i < samples.length; i++) {
+      quiet = Math.abs(samples[i]!) < 1e-7 ? quiet + 1 : 0;
+      if (quiet < 240) continue;
+      const last = i - quiet;
+      const before = samples.slice(Math.max(0, last - 1000), last).reduce((max, x) => Math.max(max, Math.abs(x)), 0);
+      return Math.abs(samples[last]!) / before;
+    }
+    throw new Error('No silence was heard');
+  }, first);
+  const worst = async (how: 'stop' | 'tail'): Promise<number> => Math.max(await cut(how), await cut(how), await cut(how), await cut(how));
+  expect(await worst('stop'), 'notes ended by Stop').toBeLessThan(0.05);
+  await call(page, 'loadPanelBusFx', sceneId, 'web-reverb');
+  expect(await worst('tail'), 'a tail cut by Play').toBeLessThan(0.05);
 });

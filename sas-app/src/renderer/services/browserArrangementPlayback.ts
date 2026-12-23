@@ -38,9 +38,14 @@ export interface ArrangementPlayback {
   mix(silent: ReadonlySet<string>): void;
   /** Ends the notes. What the effects still hold rings on until it is silent, or until `wanted` says no. */
   end(wanted: () => boolean): void;
-  /** Ends all of it at once. */
+  /** Ends all of it at once, without a click. */
   stop(): void;
 }
+
+/** Sound that is cut fades out first, as long as the Core's fade at 48 kHz: a step to silence is a click. */
+const CUT_SECONDS = 0.003;
+/** By then the fade has been played. */
+const CUT_MS = 50;
 
 /** A tail is over once it stayed under this level for as long; none rings longer than the last. */
 const [TAIL_FLOOR_DB, TAIL_QUIET_MS, TAIL_MOST_MS, TAIL_STEP_MS] = [-90, 1000, 20_000, 100];
@@ -157,18 +162,31 @@ export async function playArrangement(
     for (const [id, row] of rows) setCoreFader(ctx, row.fader, row.volume, row.pan, !silent.has(id), true);
     for (const [sceneId, mixer] of mixers) mixer.setShapes(songShapes(sceneId, mixer.busStates(), parts, lowered, geometry, silent));
   };
+  /** One for each layer, before its effects. */
+  const gates: GainNode[] = [];
+  const fadeOut = ({ gain }: GainNode): void => {
+    gain.setValueAtTime(1, ctx.currentTime);
+    gain.linearRampToValueAtTime(0, ctx.currentTime + CUT_SECONDS);
+  };
   const endNotes = (): void => {
+    gates.forEach(fadeOut);
     for (const source of sources) {
       source.onended = null;
-      source.stop();
-      source.disconnect();
+      source.stop(ctx.currentTime + CUT_SECONDS);
     }
-    sources.length = 0;
+    sources.length = gates.length = 0;
   };
   let ringing: ReturnType<typeof setInterval> | undefined;
+  let stopped = false;
   const stop = (): void => {
+    if (stopped) return;
+    stopped = true;
     clearInterval(ringing);
     endNotes();
+    fadeOut(bus);
+    setTimeout(close, CUT_MS);
+  };
+  const close = (): void => {
     for (const { fader } of rows.values()) disconnectCoreFader(fader);
     for (const mixer of mixers.values()) mixer.dispose();
     bus.disconnect();
@@ -191,7 +209,10 @@ export async function playArrangement(
       insert.routeTo(fader.input);
       fader.output.connect(meter).connect(input);
       rows.set(track.id, { fader, volume: sliderToGain(track.volume), pan: track.pan, tap: meter, meterKey: `${track.sceneId}|${track.id}` });
-      inserts.push(insert.input);
+      const gate = ctx.createGain();
+      gate.connect(insert.input);
+      gates.push(gate);
+      inserts.push(gate);
     }
     // A compressor holds its scene back a little: the others wait as long, so the sections stay in time.
     const slowest = Math.max(...Array.from(mixers.values(), (mixer) => mixer.latency()));
