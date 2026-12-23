@@ -326,6 +326,12 @@ describe('undo (intent.undo / intent.redo; the app stacks are off)', () => {
     expect(r).toEqual(expect.objectContaining({ success: false, error: 'nothing_to_undo' }));
   });
 
+  it('the page is told why the older steps are gone, and nothing when there never were any', async () => {
+    expect(await uiUndo()).toEqual({ ok: false, canUndo: false, canRedo: false, error: 'nothing_to_undo' });
+    fake.nothingToUndo = 'Nothing to undo; the older steps are no longer kept: the plug-in sounds they held took too much room';
+    expect(await uiUndo()).toMatchObject({ ok: false, error: 'nothing_to_undo', notice: 'The older steps are no longer kept: the plug-in sounds they held took too much room.' });
+  });
+
   it('the UI\'s Cmd-Z (undo-service) is intent.undo too; captureBefore is off', async () => {
     expect(captureBefore('track.remove', { trackId: IDS.bass })).toBeNull();
     await run('dsl_set_tempo', { bpm: 80 });

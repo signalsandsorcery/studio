@@ -1357,9 +1357,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             console.error('[LoopWorkstation] undo/redo reload failed:', e);
           }
           window.toast?.success(action === 'undo' ? 'Undone' : 'Redone', res.label);
+        } else if (res?.notice) {
+          window.toast?.info('Nothing to undo', res.notice);
+        } else if (res?.error && !['nothing_to_undo', 'nothing_to_redo', 'no_project'].includes(res.error)) {
+          console.warn(`[LoopWorkstation] ${action} refused:`, res.error);
+          window.toast?.error(action === 'undo' ? 'Undo failed' : 'Redo failed', plainError(res.error, 'Nothing was changed. Try again.'));
         }
       } catch (e) {
         console.error(`[LoopWorkstation] ${action} failed:`, e);
+        window.toast?.error(action === 'undo' ? 'Undo failed' : 'Redo failed', plainError(e instanceof Error ? e.message : String(e), 'Nothing was changed. Try again.'));
       } finally {
         // Refresh the nav button enabled/disabled state.
         window.dispatchEvent(new CustomEvent('edit:undo-changed'));
