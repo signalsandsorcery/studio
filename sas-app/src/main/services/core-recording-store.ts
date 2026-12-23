@@ -580,6 +580,48 @@ function forget(sid: string): void {
   if (live === sid) { live = null; activeStart = undefined; publishRecordingState(); }
 }
 
+/**
+ * The engine process is gone, and a take or an unanswered start with it. Nothing can stop it any more: without this it
+ * would run for ever here, and hold the project's reopening and Quit. The new engine offers what was played. True: there
+ * was one.
+ */
+export function endTakeWithEngine(): boolean {
+  const had = !!(starting || startUncertain || live);
+  if (starting) { starting.cancelled = true; starting.sent = false; }
+  startUncertain = undefined;
+  activeStart = undefined;
+  const owner = live ? sessions.get(live) : undefined;
+  if (owner) owner.stopped = true;
+  live = null;
+  if (!had) return false;
+  publishRecordingState();
+  let back = (): void => undefined;
+  const song = new Promise<void>((resolve) => { back = resolve; });
+  endedWithEngine = { song, back };
+  return true;
+}
+
+/** How long a panel's Stop waits for the song of a take that ended with its engine. */
+export const SONG_BACK_WAIT_MS = 60_000;
+let endedWithEngine: { song: Promise<void>; back(): void } | undefined;
+
+/** The song is open again after a restart (or could not be opened): takes can go on tracks, and the list is read again. */
+export function songIsBack(): void {
+  if (!endedWithEngine) return;
+  endedWithEngine.back();
+  endedWithEngine = undefined;
+  emitStoreTakeStopped(null);
+}
+
+/** The take ended with its engine: true once its song is open again, so that the finished passes find their scene. */
+export async function waitedForSong(): Promise<boolean> {
+  if (!endedWithEngine) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([endedWithEngine.song, new Promise<void>((resolve) => { timer = setTimeout(resolve, SONG_BACK_WAIT_MS); })]);
+  clearTimeout(timer);
+  return true;
+}
+
 /** @internal tests only */
 export function _resetCoreRecordingStoreForTesting(): void {
   unsubscribe?.();
@@ -593,4 +635,5 @@ export function _resetCoreRecordingStoreForTesting(): void {
   sessions.clear();
   byPath.clear();
   live = null;
+  endedWithEngine = undefined;
 }
