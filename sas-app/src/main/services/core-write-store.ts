@@ -1,0 +1,31 @@
+/**
+ * Whose write is running, and in which Undo step. Apart from core-write-context.ts, which fills it, so that the
+ * recording store can read it without the document, the tools and their databases behind it.
+ */
+import { AsyncLocalStorage } from 'async_hooks';
+
+export interface CoreWriteContext {
+  /** The actor string. */
+  actor: string;
+  /** The group token (always set by `coreWriteContextFor`). */
+  group?: string;
+  /** The OPEN agent run this call belongs to, when it has one (an in-run `user_undo` is refused). */
+  runId?: string;
+  /** The core project the call started on; a write after a switch to another one is refused. */
+  projectRef?: string;
+  /** Every seq this call's intents got, in order. */
+  seqs: number[];
+  /**
+   * Set once the call changed the document (an intent that changed something, or a façade write
+   * the core accepted), so a sound edit lifts a freeze only after it wrote.
+   */
+  wrote?: boolean;
+  /** What the musician calls the whole call: the name of its Undo step. */
+  stepName?: string;
+}
+
+export const coreWriteStorage = new AsyncLocalStorage<CoreWriteContext>();
+
+export function currentCoreWrite(): CoreWriteContext | undefined {
+  return coreWriteStorage.getStore();
+}
