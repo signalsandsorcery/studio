@@ -155,10 +155,11 @@ test.describe('Scene tools in a disposable desktop profile', () => {
     // From just after the top of a loop: the level and the place in the loop, every 15 ms.
     const seen = page.evaluate(async () => {
       const { masterMonitor, deck } = (window as unknown as Studio & { electronAPI: { deck: { getPhase(id: string): Promise<{ data?: { phase: number } }> } } }).electronAPI;
-      const seen: { at: number; level: number; phase: number }[] = [];
+      const scene = (mark: string) => document.querySelector(`[data-testid="vertical-scene-nav-scene"][data-${mark}="true"]`)?.getAttribute('data-scene-id');
+      const seen: { at: number; level: number; phase: number; playing?: string | null; queued?: string | null }[] = [];
       for (const from = performance.now(); performance.now() - from < 9000; await new Promise(resolve => setTimeout(resolve, 15))) {
         const [{ leftDb }, { data }] = await Promise.all([masterMonitor.getLevels(), deck.getPhase('loop-a')]);
-        seen.push({ at: performance.now() - from, level: leftDb, phase: data?.phase ?? -1 });
+        seen.push({ at: performance.now() - from, level: leftDb, phase: data?.phase ?? -1, playing: scene('playing'), queued: scene('queued') });
       }
       return seen;
     });
@@ -173,6 +174,13 @@ test.describe('Scene tools in a disposable desktop profile', () => {
     expect(passed[change + 20]!.level - loud, 'a quarter of the level').toBeCloseTo(-12, 0);
     const silence = Math.max(...passed.slice(1).map(({ at }, i) => at - passed[i]!.at));
     expect(silence, 'the longest time without sound').toBeLessThan(150);
+    // The page: the bar stays on the scene that is heard, and the chosen one is marked as waiting.
+    const heardAt = passed[change]!.at;
+    const waiting = passed.filter(({ queued, at }) => queued && at < heardAt - 100);
+    expect(waiting.length, 'the page marks a scene that waits').toBeGreaterThan(10);
+    expect([...new Set(waiting.map(({ queued }) => queued))]).toEqual([next]);
+    expect([...new Set(passed.filter(({ at }) => at < heardAt - 100).map(({ playing }) => playing))], 'the bar stays where the sound is').toEqual([sceneId]);
+    expect([...new Set(passed.filter(({ at }) => at > heardAt + 1000).map(({ playing, queued }) => [playing, queued].join()))], 'and moves with it').toEqual([[next, undefined].join()]);
   });
 
   test('a scene copied, a track moved to it, a scene deleted and brought back, and a meter, by tools: heard and kept', async ({ page, electronApp }, info) => {

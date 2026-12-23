@@ -604,6 +604,17 @@ export function describeOpenFailure(code: string, error: string): string {
     // Kept so a future open-side refusal is worded rather than shown raw.
     case DATABASE_FILE_REFUSED:
       return DATABASE_FILE_REFUSED_MESSAGE;
+    // The engine's own words name a code and a place in the file; the log keeps those.
+    case 'PROJECT_INVALID':
+    case 'BLOB_MISSING':
+    case 'BLOB_CORRUPT':
+    case 'BLOB_PATH_INVALID': {
+      const file = /"path":\s*"((?:[^"\\]|\\.)*)"/.exec(error)?.[1];
+      return `This project is damaged${file ? `: its file ${file} is missing or cannot be read` : ' and cannot be read'}. Nothing in it was changed.`;
+    }
+    case 'PROJECT_SCHEMA_UNSUPPORTED':
+    case 'PROJECT_FORMAT_UNSUPPORTED':
+      return `This version of ${APP_DISPLAY_NAME} cannot read this project. If a newer version saved it, update the app and open it again.`;
     default:
       return error;
   }

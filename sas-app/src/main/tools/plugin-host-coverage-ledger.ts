@@ -682,11 +682,11 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   // ── superseded: stubs / dead paths ───────────────────────────────────────
   getPresetByName: {
     reason: 'superseded',
-    note: 'host stub returns null; real path is EnginePresetService via dsl_shuffle_preset (dsl_set_preset planned, Phase 2)',
+    note: 'reads the preset catalogue; a tool sets one with dsl_set_preset',
   },
   getRandomPreset: {
     reason: 'superseded',
-    note: 'host stub returns null; real path is EnginePresetService via dsl_shuffle_preset',
+    note: 'reads the preset catalogue; a tool shuffles with dsl_shuffle_preset',
   },
   timeStretchSample: {
     reason: 'superseded',
