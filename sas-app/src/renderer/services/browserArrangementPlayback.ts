@@ -3,10 +3,12 @@ import {
 } from '@signalsandsorcery/arranger-contract';
 import type { ArrangementLevelsEvent } from '../../shared/types/arrangement-editor.types';
 import { dbToLinear, linearToDbFloored } from '../../shared/utils/db-linear';
+import { toAnimations } from '../../shared/audio/animations';
 import { barsToQn } from '../../shared/utils/time-signature';
 import { sliderToGain } from '../../shared/utils/volume-conversion';
 import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
-import { songLanes, songShapes, type SongLayer } from './browserArrangementShape';
+import { trackAnimations } from './browserAnimations';
+import { songShapes, songTrackShapes, type SongLayer } from './browserArrangementShape';
 import type { BrowserAudioEngine } from './browserAudioEngine';
 import { renderTrackStem, stemInputs } from './browserFreezeRender';
 import { clipLength } from './browserLoopWindow';
@@ -116,7 +118,7 @@ export async function playArrangement(
   splitter.connect(left, 0);
   splitter.connect(right, 1);
   const rows = new Map<string, ActiveLayer>();
-  // Each layer goes through its own scene's mix, as in Compose: its effects, its volume curve, its panel's effects,
+  // Each layer goes through its own scene's mix, as in Compose: its effects, its volume curve and animations, its panel's effects,
   // ducking, Motion and level, and the scene's level. As on Desktop, a panel's Mute and Solo are Compose's alone; the arrangement has its own on its rows.
   const mixers = new Map<string, BrowserMixer>();
   for (const sceneId of new Set(layers.map(({ track }) => track.sceneId))) {
@@ -129,14 +131,17 @@ export async function playArrangement(
       .map(({ track }) => [track.id, { pluginId: track.pluginId, fx: toPanelFxChain(track.meta?.fx) }])));
     mixers.set(sceneId, mixer);
   }
+  const partOf = (track: BrowserPluginTrack, barQn: number): { notes: NonNullable<ReturnType<typeof stemInputs>['midiNotes']>; loopQn: number } => {
+    const { midiNotes: notes = [], loopBeats } = stemInputs(track);
+    return { notes, loopQn: clipLength(notes, loopBeats, barQn) };
+  };
   const parts = layers.map(({ track, runs }): SongLayer => {
     const { timeSignature, bars } = project.scenes[track.sceneId];
     const barQn = barsToQn(1, timeSignature);
-    const { midiNotes: notes = [], loopBeats } = stemInputs(track);
     return {
       trackId: track.id, sceneId: track.sceneId, runs, barQn, sceneQn: barsToQn(bars ?? 4, timeSignature),
       lane: lanePlaces(toVolumeLane(track.meta?.volumeLane)),
-      kick: { pluginId: track.pluginId, role: track.role, notes, loopQn: clipLength(notes, loopBeats, barQn) },
+      kick: { pluginId: track.pluginId, role: track.role, ...partOf(track, barQn) },
     };
   });
   const sources: AudioScheduledSourceNode[] = [];
@@ -181,8 +186,14 @@ export async function playArrangement(
     for (const mixer of mixers.values()) mixer.waitAtLeast(slowest);
     mix(new Set(lowered.silentStems));
     // As on Desktop, the fader is heard on top of the curve.
-    const lanes = songLanes(parts, bpm);
-    for (const mixer of mixers.values()) mixer.setLanes(lanes);
+    for (const [sceneId, mixer] of mixers) {
+      const { animations, timeSignature, bars } = project.scenes[sceneId];
+      const barQn = barsToQn(1, timeSignature);
+      // An animation may listen to a track of its scene that the song leaves out.
+      const heard = new Map(Array.from(byId.values()).filter((track) => track.sceneId === sceneId).map((track) => [track.id, partOf(track, barQn)]));
+      const animated = trackAnimations(toAnimations(animations), heard, { barQn, loopLengthQn: barsToQn(bars ?? 4, timeSignature), bpm });
+      mixer.setLanes(songTrackShapes(parts.filter((part) => part.sceneId === sceneId), animated));
+    }
     await Promise.all(Array.from(mixers.values(), (mixer) => mixer.shapesReady()));
     signal.throwIfAborted();
     origin = Math.ceil((ctx.currentTime + 0.05) * sampleRate) - from;

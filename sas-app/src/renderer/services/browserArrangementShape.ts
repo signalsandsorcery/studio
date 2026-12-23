@@ -84,32 +84,18 @@ export function songShapes(
   return shapes;
 }
 
-/** The fader's place at `seconds` into the scene. */
-function placeAt(lane: Lane, seconds: number): number {
-  const next = lane.findIndex((point) => point.time > seconds);
-  if (next <= 0) return lane[next < 0 ? lane.length - 1 : 0].place;
-  const [from, to] = [lane[next - 1], lane[next]];
-  return from.place + ((to.place - from.place) * (seconds - from.time)) / (to.time - from.time);
-}
-
-/** The tracks' volume curves laid along the song: each pass plays the part of the curve that belongs to its bars. */
-export function songLanes(layers: readonly SongLayer[], bpm: number): Map<string, BusShape> {
-  const seconds = (beats: number): number => (beats * 60) / bpm;
-  const lanes = new Map<string, BusShape>();
-  for (const { trackId, lane, runs } of layers) {
-    if (lane.length === 0) continue;
-    const passes = runs.flatMap((run) => run.passes).sort((a, b) => a.startBeat - b.startBeat);
-    const along = passes.flatMap(({ startBeat, lengthBeats, sourceOffsetBeats }): Lane => {
-      const from = seconds(sourceOffsetBeats);
-      const to = seconds(sourceOffsetBeats + lengthBeats);
-      const shift = seconds(startBeat) - from;
-      return [
-        { time: from + shift, place: placeAt(lane, from) },
-        ...lane.filter(({ time }) => time > from && time < to).map(({ time, place }) => ({ time: time + shift, place })),
-        { time: to + shift, place: placeAt(lane, to) },
-      ];
-    });
-    if (along.length > 0) lanes.set(trackId, { duck: null, motion: null, lane: along, loopQn: 0 });
+/**
+ * What each track's volume curve and animations do in the song. Each pass plays the part that belongs to its bars, as
+ * a Desktop stem does, so a duck of Animate's follows the notes of its own scene. A curve the musician drew stands before a fade.
+ */
+export function songTrackShapes(layers: readonly SongLayer[], animated: ReadonlyMap<string, Partial<BusShape>>): Map<string, BusShape> {
+  const shapes = new Map<string, BusShape>();
+  for (const { trackId, lane, sceneQn, runs } of layers) {
+    const { duck = null, motion = null, lane: fade } = animated.get(trackId) ?? {};
+    const curve = lane.length > 0 ? lane : fade;
+    const passes = runs.flatMap((run) => run.passes).map((pass) => ({ at: pass.startBeat, from: pass.sourceOffsetBeats, length: pass.lengthBeats }));
+    if (passes.length === 0 || (!duck && !motion && !curve)) continue;
+    shapes.set(trackId, { duck, motion, ...(curve ? { lane: curve } : {}), loopQn: sceneQn, passes: passes.sort((a, b) => a.at - b.at) });
   }
-  return lanes;
+  return shapes;
 }

@@ -87,6 +87,15 @@ test("the Arranger plays the track's effects, the panel's effects and level, and
   await call(page, 'setTrackVolumeAutomation', id, []);
   await near(0, 'without the curve');
 
+  const animate = (method: string, ...args: unknown[]): Promise<unknown> => page.evaluate(([m, a]) =>
+    (window as unknown as Lab).electronAPI.pluginHost.invoke('@signalsandsorcery/animate', m, a), [method, args] as const);
+  await animate('setAnimation', sceneId, {
+    id: 'pump', type: 'duck', enabled: true, targets: [id], listen: { sources: [], derive: 'ghost-eighths' }, params: { amount: 1 },
+  });
+  expect(await heard(page), "Animate's duck on the track").toBeLessThan(plain - 3);
+  await animate('removeAnimation', sceneId, 'pump');
+  await near(0, 'without the animation');
+
   // Play is pressed at once after each change: it waits until the song has the change.
   // The bass is almost all low, so one closed band is heard whichever chain holds it.
   const closeLow = async (): Promise<void> => {
