@@ -2,20 +2,27 @@ import { buildWav, decodeSamples, parseWavHeader } from '../../shared/audio/loop
 import pin from './browserLoopEngine.pin.json';
 import { sha256Hex } from './browserWavImport';
 
-/** The desktop audio tool's tempo detection and time stretch, as WebAssembly in a worker. */
+/** The desktop audio tool's tempo detection and time stretch, and the engine's file reader, as WebAssembly in a worker. */
 export interface LoopEngine {
   /** The tempo of a WAV in beats per minute, or null when it has none. */
   bpm(wav: Uint8Array): Promise<number | null>;
   /** The WAV at `speed` times its tempo, pitch kept, as 32-bit float at the same sample rate. */
   stretch(wav: Uint8Array, speed: number): Promise<Uint8Array>;
+  /** Any WAV or AIFF as a 32-bit float WAV at its own sample rate, or null when the file is not one the engine reads. */
+  read(file: Uint8Array): Promise<Uint8Array | null>;
 }
 
-type Reply = { id: number; error?: string; bpm?: number; stretched?: Float32Array };
+type Reply = {
+  id: number; error?: string; bpm?: number; stretched?: Float32Array;
+  samples?: Float32Array; channels?: number; rate?: number;
+};
+type Call = { call: 'read'; file: Uint8Array }
+  | { call: 'bpm' | 'stretch'; samples: Float32Array; channels: number; rate: number; speed: number };
 
 const FOLDER = '/studio/loop-web/';
 const TIMEOUT_MS = 60_000;
 
-const NOT_LOADED = 'the part of Studio that fits loops could not be loaded. Check your internet connection and try again';
+const NOT_LOADED = 'the part of Studio that reads and fits loops could not be loaded. Check your internet connection and try again';
 
 async function loadModule(): Promise<WebAssembly.Module> {
   const reply = await fetch(`${FOLDER}loop_web.wasm?v=${pin.sha256.slice(0, 12)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
@@ -42,10 +49,24 @@ function start(): Promise<Worker> {
   });
 }
 
-function ask(call: 'bpm' | 'stretch', wav: Uint8Array, speed = 1): Promise<Reply> {
-  const run = async (): Promise<Reply> => {
+function askOf(call: 'bpm' | 'stretch', wav: Uint8Array, speed = 1): Promise<Reply> {
+  return ask(() => {
     const fmt = parseWavHeader(wav);
     const samples = Float32Array.from(decodeSamples(wav.subarray(fmt.dataStart, fmt.dataStart + fmt.dataSize), fmt));
+    return [{ call, samples, channels: fmt.channels, rate: fmt.sampleRate, speed }, [samples.buffer]];
+  });
+}
+
+function floatWav(samples: Float32Array, channels: number, sampleRate: number): Uint8Array {
+  return buildWav({
+    audioFormat: 3, channels, sampleRate, byteRate: sampleRate * channels * 4, blockAlign: channels * 4,
+    bitsPerSample: 32, dataStart: 44, dataSize: samples.byteLength, fmtChunkSize: 16,
+  }, new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength));
+}
+
+function ask(message: () => [Call, Transferable[]]): Promise<Reply> {
+  const run = async (): Promise<Reply> => {
+    const [call, given] = message();
     const engine = await start();
     const id = ++serial;
     return new Promise<Reply>((resolve, reject) => {
@@ -67,7 +88,7 @@ function ask(call: 'bpm' | 'stretch', wav: Uint8Array, speed = 1): Promise<Reply
           reject(Error(data.error));
         } else resolve(data);
       };
-      engine.postMessage({ id, call, samples, channels: fmt.channels, rate: fmt.sampleRate, speed }, [samples.buffer]);
+      engine.postMessage({ id, ...call }, given);
     });
   };
   const next = queue.then(run, run);
@@ -77,16 +98,18 @@ function ask(call: 'bpm' | 'stretch', wav: Uint8Array, speed = 1): Promise<Reply
 
 export const browserLoopEngine: LoopEngine = {
   async bpm(wav) {
-    const { bpm } = await ask('bpm', wav);
+    const { bpm } = await askOf('bpm', wav);
     return bpm && Number.isFinite(bpm) && bpm > 0 ? bpm : null;
   },
   async stretch(wav, speed) {
-    const { stretched } = await ask('stretch', wav, speed);
+    const { stretched } = await askOf('stretch', wav, speed);
     if (!stretched) throw Error('the loop engine gave no audio');
     const { channels, sampleRate } = parseWavHeader(wav);
-    return buildWav({
-      audioFormat: 3, channels, sampleRate, byteRate: sampleRate * channels * 4, blockAlign: channels * 4,
-      bitsPerSample: 32, dataStart: 44, dataSize: stretched.byteLength, fmtChunkSize: 16,
-    }, new Uint8Array(stretched.buffer, stretched.byteOffset, stretched.byteLength));
+    return floatWav(stretched, channels, sampleRate);
+  },
+  async read(file) {
+    // The page keeps the file: it may still give it to the browser.
+    const { samples, channels, rate } = await ask(() => [{ call: 'read', file }, []]);
+    return samples && channels && rate ? floatWav(samples, channels, rate) : null;
   },
 };

@@ -14,6 +14,8 @@ const NOTHING_TO_DO: Readonly<Record<string, string>> = {
   'namespaces.synthTrack.loadToEngine': 'The page plays from the project, so there is no second copy to load.',
   'namespaces.synthTrack.invalidateEngineMap': 'There is no engine map in a browser.',
   'namespaces.synthTrack.syncBulkTracks': 'The page plays from the project, so nothing is out of step.',
+  ...Object.fromEntries(['wizardStarted', 'wizardCompleted', 'wizardStep', 'signupGateShown', 'signupBrowserAbandoned']
+    .map((name) => [`namespaces.analytics.${name}`, 'Web Studio counts nobody\'s steps, so nothing is kept or sent.'])),
   'logging.tag': 'A browser writes no log file.',
   'window.minimize': 'The browser draws its own window buttons; the page shows none.',
   'window.maximize': 'The browser draws its own window buttons; the page shows none.',

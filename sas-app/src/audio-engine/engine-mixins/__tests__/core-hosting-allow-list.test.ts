@@ -23,7 +23,7 @@ function sources(dir: string, out: string[] = []): string[] {
 function sentMethods(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   for (const f of [...sources(path.join(SRC, 'main')), ...sources(path.join(SRC, 'audio-engine'))]) {
-    for (const m of fs.readFileSync(f, 'utf8').matchAll(CALL)) found.set(m[1], [...(found.get(m[1]) ?? []), path.relative(SRC, f)]);
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(CALL)) found.set(m[1], [...(found.get(m[1]) ?? []), path.relative(SRC, f).split(path.sep).join('/')]);
   }
   return found;
 }

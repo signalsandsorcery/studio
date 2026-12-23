@@ -13,9 +13,12 @@ type Lab = { electronAPI: {
   masterMonitor: { captureState(): Promise<{ fx: unknown[] }>; applyPersisted(snapshot?: unknown): Promise<Reply>; getLevels(): Promise<{ peakLeft: number; peakRight: number }> };
   pluginHost: { invoke(plugin: string, method: string, args?: unknown[]): Promise<unknown> };
   pluginManager: { list(): Promise<{ id: string }[]>; reorder(ids: string[]): Promise<Reply> };
+  projectBinding: { getCurrentProject(): Promise<{ project: { active_scene_id: string } }>; saveSceneExtractionAudit(sceneId: string, audit: object): Promise<Reply> };
+  scene: { acquireLevelStream(): Promise<Reply>; releaseLevelStream(): Promise<Reply>; onLevels(cb: () => void): () => void };
   setup: { restartAudioEngine(): Promise<Reply>; startAudioEngine(): Promise<Reply> };
   shell: { openExternal(url: string): Promise<Reply> };
   store: { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void>; delete(key: string): Promise<void>; clear(): Promise<void> };
+  undo: { undo(): Promise<unknown> };
   toast: { show(toast: { type: string; title: string; message: string }): Promise<Reply> };
 } };
 
@@ -260,6 +263,68 @@ test('master effects: a saved chain put back is heard at the output, and still a
   const reopened = await output();
   expect(reopened).toBeGreaterThan(0.0005);
   expect(reopened, 'the reopened page plays through it').toBeLessThan(plain * 0.5);
+});
+
+test("what the AI read from a scene's words is kept with the scene, also after a reload @web", async ({ page }) => {
+  await openNewProject(page, 'Audit');
+  const kept = () => page.evaluate(() => Object.values(localStorage).filter((text) => text.includes('read-by-the-ai')).length);
+  expect(await kept()).toBe(0);
+  await api(page, async ({ electronAPI: { projectBinding } }) => {
+    const { project: open } = await projectBinding.getCurrentProject();
+    return projectBinding.saveSceneExtractionAudit(open.active_scene_id, { genre: 'read-by-the-ai' });
+  });
+  expect(await kept()).toBeGreaterThan(0);
+  await page.reload();
+  await apiReady(page);
+  expect(await kept()).toBeGreaterThan(0);
+});
+
+test('master effects: Refresh in the drawer lists the effects again, and one of them can be added @web', async ({ page }) => {
+  await openNewProject(page, 'Refresh');
+  await page.getByTestId('master-fx-toggle').click();
+  const search = page.getByTestId('master-fx-search');
+  await search.fill('Reverb');
+  await page.getByTestId('master-fx-refresh').click();
+  await expect(page.getByTestId('master-fx-refresh')).toHaveText('Refresh');
+  await page.getByTestId('master-fx-pick-web-reverb').click();
+  await expect(page.getByTestId('master-fx-chip-0')).toContainText('Reverb');
+});
+
+test("a scene's own meter on the page moves while the scene plays, and rests when the page lets it go @web", async ({ page }) => {
+  await openNewProject(page, 'Scene meter');
+  await tone(page);
+  const lit = page.locator('[data-testid$="-level-meter"]').first().getByTestId(/-segments$/).first()
+    .locator('xpath=preceding-sibling::div[1]'); // the cover over the unlit part
+  await expect(lit).toHaveCSS('left', '0px');
+  await play(page);
+  await expect(lit).not.toHaveCSS('left', '0px');
+  const pushes = () => api(page, async ({ electronAPI: { scene } }) => {
+    let count = 0;
+    const off = scene.onLevels(() => { count += 1; });
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    off();
+    return count;
+  });
+  expect(await pushes()).toBeGreaterThan(2);
+  await api(page, async ({ electronAPI: { scene } }) => scene.releaseLevelStream());
+  expect(await pushes()).toBe(0);
+  await api(page, async ({ electronAPI: { scene } }) => scene.acquireLevelStream());
+  expect(await pushes()).toBeGreaterThan(2);
+});
+
+test('a track deleted while its notes are still being saved comes back with them @web', async ({ page }) => {
+  await openNewProject(page, 'Turns');
+  const id = await tone(page);
+  const pitches = () => api(page, async ({ electronAPI: { pluginHost } }, [synth, track]) =>
+    ((await pluginHost.invoke(synth, 'readMidiNotes', [track])) as { notes: { pitch: number }[] }).notes.map(({ pitch }) => pitch), [SYNTH, id]);
+  await api(page, async ({ electronAPI: { pluginHost } }, [synth, track]) => {
+    const notes = [{ pitch: 72, velocity: 100, startBeat: 0, durationBeats: 1 }];
+    await Promise.all([pluginHost.invoke(synth, 'writeMidiClip', [track, { notes }]), pluginHost.invoke(synth, 'deleteTrack', [track])]);
+  }, [SYNTH, id]);
+  await expect.poll(async () => (await rows(page)).length).toBe(0);
+  await api(page, async ({ electronAPI: { undo } }) => undo.undo());
+  await expect.poll(async () => (await rows(page)).length).toBe(1);
+  expect(await pitches()).toEqual([72]);
 });
 
 test("a panel's raw sound state changes what a track plays, undoes, and is saved @web", async ({ page }) => {

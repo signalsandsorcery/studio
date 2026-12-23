@@ -10,6 +10,9 @@ import { CORE_PROFILE, type LaunchSettings } from '../engine-profile';
 import { HOST_CHILD_BINARY, HOST_CHILD_EDITOR_DYLIB, HOST_CHILD_EDITOR_DYLIBS, stagedHostChild } from '../core-plugin-host-path';
 import { CORE_RENDER_CACHE_DIR_NAME, LEGACY_RENDER_CACHE_DIR_NAME, coreRenderCacheDirUnder, ensureCoreRenderCacheDir, isInsideSasFolder, userDataDirUnder } from '../core-render-cache';
 
+/** The mode Windows reports for any file it may write; it has no such bits (the folder's own rights hold there). */
+const mode = (unix: number): number => (process.platform === 'win32' ? 0o666 : unix);
+
 const BASE: LaunchSettings = {
   bufferSize: 512,
   dummyDevice: false,
@@ -62,7 +65,7 @@ describe("D-452 / S-553: the core's own render cache, outside the S&S folder, ne
   });
 
   it('the folder is ~/Library/Application Support/sas-core/render-cache-core, outside the S&S folder', () => {
-    expect(coreRenderCacheDirUnder('/Users/x', 'darwin')).toBe(own);
+    expect(coreRenderCacheDirUnder('/Users/x', 'darwin').replace(/\\/g, '/')).toBe(own);
     expect(isInsideSasFolder(own, '/Users/x', 'darwin')).toBe(false);
     expect(isInsideSasFolder(legacy, '/Users/x', 'darwin')).toBe(true);
     expect(isInsideSasFolder(userDataDirUnder('/Users/x', 'darwin'), '/Users/x', 'darwin')).toBe(true);
@@ -77,7 +80,7 @@ describe("D-452 / S-553: the core's own render cache, outside the S&S folder, ne
       expect(fs.existsSync(inside)).toBe(false);
       const ok = ensureCoreRenderCacheDir(coreRenderCacheDirUnder(home), home);
       expect(ok).toBe(fs.realpathSync(coreRenderCacheDirUnder(home)));
-      expect(fs.statSync(ok).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(ok).mode & 0o777).toBe(mode(0o700));
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
@@ -144,10 +147,10 @@ describe('T1: the staged child beside the core', () => {
     expect(HOST_CHILD_EDITOR_DYLIBS).toEqual(['libsummoner_editor.dylib', 'libsas_hc_editor.dylib']);
     const now = lookups('darwin', dir, ['sas-host-child', 'libsummoner_editor.dylib']);
     expect(now.asked).toEqual(['sas-host-child', 'libsummoner_editor.dylib']);
-    expect(now.r).toEqual({ path: `${dir}/sas-host-child`, why: null });
+    expect(now.r).toEqual({ path: path.join(dir, 'sas-host-child'), why: null });
     const old = lookups('darwin', dir, ['sas-host-child', 'libsas_hc_editor.dylib']);
     expect(old.asked).toEqual(['sas-host-child', 'libsummoner_editor.dylib', 'libsas_hc_editor.dylib']);
-    expect(old.r).toEqual({ path: `${dir}/sas-host-child`, why: null });
+    expect(old.r).toEqual({ path: path.join(dir, 'sas-host-child'), why: null });
     const none = lookups('darwin', dir, ['sas-host-child', 'libother.dylib']);
     expect(none.r.path).toBeNull();
     expect(none.r.why).toContain('libsummoner_editor.dylib or libsas_hc_editor.dylib');
@@ -157,7 +160,7 @@ describe('T1: the staged child beside the core', () => {
     const dir = '/opt/sas/resources/sas-core/x86_64';
     const r = lookups('linux', dir, ['sas-host-child']);
     expect(r.asked).toEqual(['sas-host-child']);
-    expect(r.r).toEqual({ path: `${dir}/sas-host-child`, why: null });
+    expect(r.r).toEqual({ path: path.join(dir, 'sas-host-child'), why: null });
   });
 
   it('#583 win32: sas-host-child.exe alone, no editor library looked up', () => {

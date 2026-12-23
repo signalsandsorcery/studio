@@ -19,6 +19,9 @@ import { runtimeDirsUnder as sasCliRuntimeDirsUnder } from '../../../../sas-cli/
 import { appDirsUnder, isInsideSasFolder, userDataDirUnder } from '../../main/services/core-render-cache';
 import { diagLogRoot } from '../../main/services/diagnostics/diag-common';
 
+/** The macOS and Linux folders are joined with this system's separator; only their own system uses them. */
+const slash = (p: string): string => p.replace(/\\/g, '/');
+
 interface Case { os: NodeJS.Platform; home: string; env: Record<string, string>; runtimeDirs: string[] }
 
 const FILE = path.join(__dirname, 'data', 'runtime-paths.json');
@@ -52,10 +55,10 @@ describe('the Linux XDG folders of the app', () => {
     expect(logsDirUnder('/home/u', '/home/u/.config/signals-and-sorcery', 'linux', {})).toBe('/home/u/.local/state/signals-and-sorcery/logs');
     expect(logsDirUnder('/home/u', '/ignored', 'linux', { XDG_STATE_HOME: '/x/state' })).toBe('/x/state/signals-and-sorcery/logs');
     expect(logsDirUnder('/home/u', '/ignored', 'linux', { XDG_STATE_HOME: 'rel' })).toBe('/home/u/.local/state/signals-and-sorcery/logs');
-    expect(logsDirUnder('/Users/u', '/Users/u/Library/Application Support/signals-and-sorcery', 'darwin', { XDG_STATE_HOME: '/x' }))
+    expect(slash(logsDirUnder('/Users/u', '/Users/u/Library/Application Support/signals-and-sorcery', 'darwin', { XDG_STATE_HOME: '/x' })))
       .toBe('/Users/u/Library/Application Support/signals-and-sorcery/logs');
-    expect(diagLogRoot('/home/u', 'linux', '/ignored', {})).toBe('/home/u/.local/state/signals-and-sorcery/logs/Signals & Sorcery');
-    expect(diagLogRoot('/Users/u', 'darwin', '/ignored', {})).toBe('/Users/u/Library/Logs/Signals & Sorcery');
+    expect(slash(diagLogRoot('/home/u', 'linux', '/ignored', {}))).toBe('/home/u/.local/state/signals-and-sorcery/logs/Signals & Sorcery');
+    expect(slash(diagLogRoot('/Users/u', 'darwin', '/ignored', {}))).toBe('/Users/u/Library/Logs/Signals & Sorcery');
   });
 
   it('the core never writes any of the four app folders on Linux, nor userData on macOS', () => {

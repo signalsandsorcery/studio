@@ -174,7 +174,7 @@ describe('where the file is read from', () => {
     const before = proc.resourcesPath;
     proc.resourcesPath = '/Applications/S.app/Contents/Resources';
     try {
-      expect(thresholdsFileCandidates()).toContain('/Applications/S.app/Contents/Resources/mir/thresholds-v1.json');
+      expect(thresholdsFileCandidates().map((f) => f.replace(/\\/g, '/'))).toContain('/Applications/S.app/Contents/Resources/mir/thresholds-v1.json');
     } finally {
       proc.resourcesPath = before;
     }

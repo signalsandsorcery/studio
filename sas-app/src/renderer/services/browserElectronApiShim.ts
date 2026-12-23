@@ -25,6 +25,8 @@ import { BrowserOwnSamples } from './browserOwnSamples';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
+import { BrowserAccountRequests, profileFailure, StudioApiError } from './browserAccountRequests';
+import { createByteStore } from './browserByteStore';
 import { BrowserSamples, keepAudio, SampleError, sweepAudio } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
@@ -146,12 +148,12 @@ function getGatewayBase(): string {
   return envUrl.replace(/\/+$/, '');
 }
 
-async function getAuthHeader(): Promise<Record<string, string>> {
+async function getAuthHeader(renew = false): Promise<Record<string, string>> {
   try {
     await initBrowserClerk();
-    const win = window as unknown as { __SAS_CLERK_GET_TOKEN__?: () => Promise<string | null> };
+    const win = window as unknown as { __SAS_CLERK_GET_TOKEN__?: (renew?: boolean) => Promise<string | null> };
     if (typeof win.__SAS_CLERK_GET_TOKEN__ === 'function') {
-      const token = await win.__SAS_CLERK_GET_TOKEN__();
+      const token = await win.__SAS_CLERK_GET_TOKEN__(renew);
       return token ? { Authorization: `Bearer ${token}` } : {};
     }
     const stored = localStorage.getItem(`${STORE_PREFIX}auth_token`);
@@ -161,6 +163,8 @@ async function getAuthHeader(): Promise<Record<string, string>> {
   }
   return {};
 }
+
+const account = new BrowserAccountRequests(getAuthHeader);
 
 async function gatewayFetch(path: string, init: RequestInit): Promise<Response> {
   const started = performance.now();
@@ -178,14 +182,14 @@ async function gatewayFetch(path: string, init: RequestInit): Promise<Response> 
 
 async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const auth = await getAuthHeader();
-  const res = await gatewayFetch(path, {
+  const res = await account.send(auth, (signIn) => gatewayFetch(path, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      ...auth,
+      ...signIn,
       ...(init?.headers ?? {}),
     },
-  });
+  }));
   if (!res.ok) {
     if (res.status !== 401) {
       console.warn('[studio-shim]', {
@@ -194,17 +198,7 @@ async function studioFetch<T>(path: string, init?: RequestInit): Promise<T> {
         status: res.status,
       });
     }
-    if (res.status === 401 || res.status === 403) {
-      const win = window as unknown as { __SAS_ON_AUTH_REQUIRED__?: (status: number) => void };
-      if (typeof win.__SAS_ON_AUTH_REQUIRED__ === 'function') {
-        try {
-          win.__SAS_ON_AUTH_REQUIRED__(res.status);
-        } catch {
-          // ignore listener error
-        }
-      }
-    }
-    throw new Error(`Studio API ${res.status} on ${path}`);
+    throw new StudioApiError(res.status, path);
   }
   return (await res.json()) as T;
 }
@@ -766,31 +760,24 @@ async function callGatewayJson(
     };
   }
   try {
-    const res = await gatewayFetch(path, {
+    const res = await account.send(hdr, (signIn) => gatewayFetch(path, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...hdr,
+        ...signIn,
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    });
+    }));
     if (res.status === 429) {
       return {
         success: false,
-        error: 'Daily usage limit reached. Please wait for reset or upgrade your plan.',
+        error: await account.tellLimited(res) ?? 'Daily usage limit reached. Please wait for reset or upgrade your plan.',
         status: 429,
         errorCategory: 'quota',
       };
     }
     if (res.status === 401 || res.status === 403) {
-      const win = window as unknown as { __SAS_ON_AUTH_REQUIRED__?: (status: number) => void };
-      if (typeof win.__SAS_ON_AUTH_REQUIRED__ === 'function') {
-        try {
-          win.__SAS_ON_AUTH_REQUIRED__(res.status);
-        } catch {
-          // ignore
-        }
-      }
+      if (res.status === 401) account.tellExpired();
       return {
         success: false,
         error: 'Your session expired. Please sign in again.',
@@ -1652,14 +1639,16 @@ function createBrowserElectronAPI() {
     write: apply => session.write(apply),
     record: step => pushUndo({ label: 'Change panel data', projectId: currentId(), projectData: step }),
   });
-  const recorder = new BrowserRecorder({
+  const recorder: BrowserRecorder = new BrowserRecorder({
     context: () => audioEngine.ensureContext(),
     save: keepAudio,
+    makeRoom: (recording) => lostTakes.makeRoom(recording),
     pass: (wrapped) => audioEngine.pass(wrapped),
     refusal: () => (changedInAnotherTab() ? 'This project changed in another tab. Load the latest version, then record.' : null),
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
-  recorder.onEnded(holdUnplacedRecording);
+  recorder.onEnded((takes) => holdUnplacedRecording(takes));
+  recorder.onEnded((_takes, recording) => { void lostTakes.end(recording); });
   recorder.onUnsaved(holdUnsavedRecording);
   recorder.onInterrupted((pluginId, event, failure) => {
     changes.recordingEnded(pluginId, event);
@@ -1674,14 +1663,21 @@ function createBrowserElectronAPI() {
       return { projectId: currentId(), sceneId, bars: bars ?? 4, bpm, timeSignature, latency: recorder.latencySamples() };
     },
     hasScene: sceneId => Object.hasOwn(loadBrowserProjectState(currentId()).scenes, sceneId),
+    pieces: { store: createByteStore('sas-recording-v1'), save: keepAudio },
     invoke: async (...call) => (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<unknown> } } }).electronAPI.pluginHost.invoke(...call),
     tell: (count) => {
       changes.toolExecuted('recording:recovered', undefined);
       warnMusician('Recorded takes are back', `${count === 1 ? 'A take that was' : `${count} takes that were`} on no track yet ${count === 1 ? 'is' : 'are'} in the Recorder panel, muted.`);
     },
+    tellLeft: (why) => warnMusician('Part of a recording is not back yet', {
+      room: 'This browser has no room for the take that was being recorded. It is kept: make room, then open this page again.',
+      damaged: 'Some of the take that was being recorded cannot be read. Open this page again to try once more. What still cannot be read then is given up.',
+      other: 'The take that was being recorded could not be saved. It is kept, and tried again when you open this page again.',
+    }[why]),
   });
-  recorder.onBegan(() => lostTakes.begin());
-  recorder.onTakeFinished((pluginId, take) => lostTakes.keep(pluginId, take));
+  recorder.onBegan((recording) => lostTakes.begin(recording));
+  recorder.onTakeFinished((...take) => lostTakes.keep(...take));
+  recorder.onSound((...sound) => lostTakes.sound(...sound));
   window.addEventListener('sas:project-switched', () => { void lostTakes.recover(); });
   setTimeout(() => { void lostTakes.recover(); }, 0);
   tellWhenAnotherTabPlays(audioEngine);
@@ -2065,7 +2061,7 @@ function createBrowserElectronAPI() {
           return {
             success: false,
             error: err instanceof Error ? err.message : 'auth_failed',
-            errorCategory: 'auth',
+            errorCategory: profileFailure(err),
           };
         }
       },
@@ -2081,12 +2077,12 @@ function createBrowserElectronAPI() {
           return {
             success: false,
             error: err instanceof Error ? err.message : 'auth_failed',
-            errorCategory: 'auth',
+            errorCategory: profileFailure(err),
           };
         }
       },
-      onAuthExpired: () => noopUnsub,
-      onTokenLimitExceeded: () => noopUnsub,
+      onAuthExpired: account.onAuthExpired,
+      onTokenLimitExceeded: account.onTokenLimitExceeded,
       chatCompletion: async (payload: Record<string, unknown>) =>
         callGatewayJson('/v1/openai/chat/completions', payload, 'POST'),
       geminiChatCompletion: async (payload: Record<string, unknown>) =>
@@ -2104,6 +2100,8 @@ function createBrowserElectronAPI() {
         return {
           success: true,
           state: active ? 'BOUND_CONNECTED' : 'UNBOUND',
+          // The page listens for a sign-in that runs out, and for a new plan, only while a song can be worked on.
+          canOperate: active !== null,
           boundProject: active
             ? {
                 projectId: active.id,
@@ -2803,19 +2801,26 @@ function createBrowserElectronAPI() {
             audioLabel = clipEdit ? clipEdit.label ?? 'Audio details' : placing ? 'Place audio' : 'Move audio';
             method = 'updateTrack';
           }
-          const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
-            ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const renameLabel = audioLabel ?? trackRenameLabel(method, args);
-          const renaming = renameLabel && typeof args?.[0] === 'string'
-            ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
-          const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
-          const mixing = beforeTrackMix(plugins, method, args?.[0]);
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const edit = method;
-          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
+          const trackAsIs = () => (typeof callArgs[0] === 'string' ? plugins.captureTrack(pluginId, callArgs[0], activeSceneId) : null);
+          /** What Undo puts back: read when the edit's turn has come, so it holds what the edits before it left. */
+          const readBefore = () => ({
+            removal: edit === 'deleteTrack' || edit === 'removeTrack' ? trackAsIs() : null,
+            renaming: renameLabel ? trackAsIs() : null,
+            sounding: trackSound.beforeChange(pluginId, edit, callArgs),
+            mixing: beforeTrackMix(plugins, edit, callArgs[0]),
+          });
+          let before: ReturnType<typeof readBefore> | undefined;
+          const invoke = () => {
+            before = readBefore();
+            return getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
+          };
           const dragged = method === 'setTrackVolume' || method === 'setTrackPan';
           const handled = dragged ? await session.writeStep(() => plugins.step(invoke))
             : pluginEdits.has(method) ? await session.write(invoke) : invoke();
+          const { removal, renaming, sounding, mixing } = before ?? readBefore();
           noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
           if (missing) return missing;
@@ -3061,7 +3066,7 @@ function createBrowserElectronAPI() {
       list: panels.list,
       reorder: panels.reorder,
       setEnabled: panels.setEnabled,
-      refresh: panels.list,
+      refresh: unsupportedOnWeb('Looking for new panels'),
       install: unsupportedOnWeb('Installing panel plugins'),
       remove: unsupportedOnWeb('Removing panel plugins'),
       scan: async () => ({
@@ -3074,11 +3079,11 @@ function createBrowserElectronAPI() {
       relaunchApp: unsupportedOnWeb('Relaunching the app'),
     },
     logging: {
-      enable: async () => ({ enabled: false }),
-      disable: async () => ({ enabled: false }),
+      enable: unsupportedOnWeb('Log files'),
+      disable: unsupportedOnWeb('Log files'),
       isEnabled: async () => ({ enabled: false }),
       getPath: async () => ({ path: '' }),
-      openFolder: async () => ({ success: false }),
+      openFolder: unsupportedOnWeb('Log files'),
       tag: async () => {},
     },
     shell: {
@@ -3097,7 +3102,7 @@ function createBrowserElectronAPI() {
     },
     appPaths: {
       getPaths: async () => [],
-      reveal: async () => ({ success: false }),
+      reveal: unsupportedOnWeb('Opening a folder'),
       clearAbletonExports: unsupportedDesktopTool,
     },
     cli: {

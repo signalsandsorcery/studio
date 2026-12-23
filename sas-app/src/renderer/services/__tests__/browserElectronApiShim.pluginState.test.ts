@@ -115,21 +115,13 @@ describe('BrowserPluginStateStore', () => {
     });
   });
 
-  it('handles showToast, setProgress, setStatusMessage, and logMetric cleanly', () => {
+  it('handles showToast and logMetric cleanly', () => {
     const store = new BrowserPluginStateStore();
     const events: Array<{ type: string; detail: unknown }> = [];
     const onToast = (e: Event): void => {
       events.push({ type: 'toast', detail: (e as CustomEvent).detail });
     };
-    const onProgress = (e: Event): void => {
-      events.push({ type: 'progress', detail: (e as CustomEvent).detail });
-    };
-    const onStatus = (e: Event): void => {
-      events.push({ type: 'status', detail: (e as CustomEvent).detail });
-    };
     window.addEventListener('sas:plugin-toast', onToast);
-    window.addEventListener('sas:plugin-progress', onProgress);
-    window.addEventListener('sas:plugin-status', onStatus);
     try {
       expect(store.invoke('p1', 'showToast', ['Saved!', 'success'])).toEqual({
         handled: true,
@@ -142,14 +134,6 @@ describe('BrowserPluginStateStore', () => {
       expect(events.find((e) => e.type === 'toast' && (e.detail as { title?: string }).title === 'Select SCENE')?.detail).toEqual(
         expect.objectContaining({ type: 'warning', title: 'Select SCENE', message: 'Pick one' }),
       );
-      expect(store.invoke('p1', 'setProgress', [0.5, 'Generating'])).toEqual({
-        handled: true,
-        result: { success: true },
-      });
-      expect(store.invoke('p1', 'setStatusMessage', ['Ready'])).toEqual({
-        handled: true,
-        result: { success: true },
-      });
       expect(store.invoke('p1', 'logMetric', ['gen_ms', { ms: 42 }])).toEqual({
         handled: true,
         result: { success: true },
@@ -158,11 +142,9 @@ describe('BrowserPluginStateStore', () => {
       expect(store.getMetricLog()[0]).toEqual(
         expect.objectContaining({ pluginId: 'p1', name: 'gen_ms', data: { ms: 42 } }),
       );
-      expect(events).toHaveLength(4);
+      expect(events).toHaveLength(2);
     } finally {
       window.removeEventListener('sas:plugin-toast', onToast);
-      window.removeEventListener('sas:plugin-progress', onProgress);
-      window.removeEventListener('sas:plugin-status', onStatus);
     }
   });
 

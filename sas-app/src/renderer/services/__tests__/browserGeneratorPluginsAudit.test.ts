@@ -62,7 +62,7 @@ describe('Generator plugins browser-mode invoke safety audit', () => {
     expect(new BrowserPluginStateStore().getTrackInfo(pluginIds[1], id, sceneId)?.meta?.presetId).toBe(changed);
 
     const cat = store.invoke(pluginIds[1], 'classifyPresetCategory', ['warm pad'], sceneId);
-    expect(cat).toEqual({ handled: true, result: 'synth' });
+    expect(cat).toEqual({ handled: true, result: 'Pads' });
 
     const scan = store.invoke(pluginIds[0], 'scanInstrumentLibrary', ['/'], sceneId);
     expect(scan.handled).toBe(true);

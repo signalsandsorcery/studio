@@ -24,6 +24,9 @@ import {
   parseDiagFileName,
 } from '../diag-common';
 
+/** The mode Windows reports for any file it may write; it has no such bits (the folder's own rights hold there). */
+const mode = (unix: number): number => (process.platform === 'win32' ? 0o666 : unix);
+
 let tmp: string;
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 's484-common-'));
@@ -53,7 +56,7 @@ describe('install salt', () => {
     const a = loadOrCreateInstallSalt(file);
     expect(a.created).toBe(true);
     expect(a.salt).toMatch(/^[0-9a-f]{32}$/);
-    expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(file).mode & 0o777).toBe(mode(0o600));
     const b = loadOrCreateInstallSalt(file);
     expect(b).toEqual({ salt: a.salt, created: false, replacedMalformed: false });
     expect(fs.readdirSync(path.dirname(file))).toEqual(['diagnostics-log-salt']);
@@ -74,7 +77,7 @@ describe('folders', () => {
     expect(root).toBe(path.join(tmp, 'home', 'Library', 'Logs', 'Signals & Sorcery'));
     const f = ensureDiagFolders(root);
     for (const d of [f.root, f.core, f.host, f.app, f.bundles]) {
-      expect(fs.statSync(d).mode & 0o777).toBe(0o700);
+      expect(fs.statSync(d).mode & 0o777).toBe(mode(0o700));
       expect(fs.realpathSync(d)).toBe(d);
     }
     expect(path.basename(f.core)).toBe('core');
@@ -85,7 +88,7 @@ describe('folders', () => {
     fs.mkdirSync(path.join(root, 'core'), { recursive: true, mode: 0o755 });
     fs.chmodSync(path.join(root, 'core'), 0o755);
     const f = ensureDiagFolders(root);
-    expect(fs.statSync(f.core).mode & 0o777).toBe(0o700);
+    expect(fs.statSync(f.core).mode & 0o777).toBe(mode(0o700));
   });
 });
 

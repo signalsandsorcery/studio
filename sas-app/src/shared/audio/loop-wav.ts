@@ -257,6 +257,9 @@ export function decodeSamples(audio: Uint8Array, fmt: WavFmt): Float64Array {
   throw new Error(`Unsupported bits-per-sample ${fmt.bitsPerSample}`);
 }
 
+/** The integer of a sample, on the scale `decodeSamples` reads by: what an edit did not touch comes back exactly. */
+const toInteger = (sample: number, scale: number): number => Math.max(-scale, Math.min(scale - 1, Math.round(sample * scale)));
+
 export function encodeSamples(samples: Float64Array, fmt: WavFmt): Uint8Array {
   const out = new Uint8Array(samples.length * (fmt.bitsPerSample / 8));
   const view = viewOf(out);
@@ -266,15 +269,13 @@ export function encodeSamples(samples: Float64Array, fmt: WavFmt): Uint8Array {
   }
   if (fmt.bitsPerSample === 16) {
     for (let i = 0; i < samples.length; i++) {
-      const v = Math.max(-1, Math.min(1, samples[i]));
-      view.setInt16(i * 2, Math.round(v * 32767), true);
+      view.setInt16(i * 2, toInteger(samples[i], 32768), true);
     }
     return out;
   }
   if (fmt.bitsPerSample === 24) {
     for (let i = 0; i < samples.length; i++) {
-      const v = Math.max(-1, Math.min(1, samples[i]));
-      const s = Math.round(v * 8388607);
+      const s = toInteger(samples[i], 8388608);
       const off = i * 3;
       out[off] = s & 0xff;
       out[off + 1] = (s >> 8) & 0xff;
@@ -284,8 +285,7 @@ export function encodeSamples(samples: Float64Array, fmt: WavFmt): Uint8Array {
   }
   if (fmt.bitsPerSample === 8) {
     for (let i = 0; i < samples.length; i++) {
-      const v = Math.max(-1, Math.min(1, samples[i]));
-      out[i] = Math.round(v * 127) + 128;
+      out[i] = toInteger(samples[i], 128) + 128;
     }
     return out;
   }

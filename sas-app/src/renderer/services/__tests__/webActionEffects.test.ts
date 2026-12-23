@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { declaredMethods, isAction } from './appInterface';
-import { WEB_CALLS_REFUSED_BY_THEIR_FAMILY, WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS } from '../webPanelCalls';
+import { WEB_CALLS_PANELS_LACK, WEB_CALLS_REFUSED_BY_THEIR_FAMILY, WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS } from '../webPanelCalls';
 import { loadBrowserShim } from './loadBrowserShim';
 
 const TESTS = path.resolve(__dirname, '../../../../tests');
@@ -257,34 +257,26 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['midi-generation', 'midi-generation: generator Create across 6 panels persists tracks & MIDI clips across reload @web', [
     'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools', 'pluginHost:postProcessMidi',
   ]],
+  ['web-actions', "what the AI read from a scene's words is kept with the scene, also after a reload @web", [
+    'projectBinding.saveSceneExtractionAudit',
+  ]],
+  ['account-create', 'account-create: the model hears what kind of sound a synth part asks for, and the page API gets its answer @web', [
+    'gateway.geminiChatCompletion', 'pluginHost:classifyPresetCategory',
+  ]],
+  ['web-actions', 'master effects: Refresh in the drawer lists the effects again, and one of them can be added @web', [
+    'masterMonitor.rescanAvailableFx',
+  ]],
+  ['web-actions', "a scene's own meter on the page moves while the scene plays, and rests when the page lets it go @web", [
+    'scene.acquireLevelStream', 'scene.releaseLevelStream',
+  ]],
 ];
 
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
-  'the saved project, and no test opens it again': [
-    'projectBinding.saveSceneExtractionAudit',
-  ],
-  'a page, a message or a link, and no test looks': [
-    'gateway.geminiChatCompletion',
-    'pluginHost:classifyPresetCategory',
-    'pluginHost:setProgress',
-    'pluginHost:setStatusMessage', 'pluginHost:startSamplePackDownload',
-    'pluginManager.refresh',
-  ],
-  'works inside the app: nothing to hear, save or see by itself': [
-    'analytics.signupBrowserAbandoned', 'analytics.signupGateShown', 'analytics.wizardCompleted',
-    'analytics.wizardStarted', 'analytics.wizardStep', 'masterMonitor.rescanAvailableFx',
-    'pluginHost:awaitStateApplied', 'pluginHost:refreshAnimations', 'pluginHost:refreshPanelBusSidechain',
-    'pluginHost:reportProgress',
-    'scene.acquireLevelStream', 'scene.releaseLevelStream',
-  ],
-  'gives a fixed answer: a browser has no log file, app menu, folder or sound settings to open': [
-    'appPaths.reveal', 'editMenu.native', 'logging.disable', 'logging.enable', 'logging.openFolder',
-    'setup.openSoundSettings',
-  ],
+  'answers "no" and the page does the edit itself, which is what a browser needs': ['editMenu.native'],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 25;
+const UNSEEN_COUNT = 1;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {
@@ -294,7 +286,7 @@ function kind(call: unknown): 'refuses' | 'fixed' | 'other' {
 }
 
 /** The panel calls that Web refuses or that have nothing to do; webPanelCalls.test.ts holds them to it. */
-const PANEL_REFUSED = new Set([...WEB_REFUSED_CALLS, ...WEB_CALLS_REFUSED_BY_THEIR_FAMILY, ...Object.keys(WEB_CALLS_THAT_MAY_BE_EMPTY)]
+const PANEL_REFUSED = new Set([...WEB_REFUSED_CALLS, ...WEB_CALLS_PANELS_LACK, ...WEB_CALLS_REFUSED_BY_THEIR_FAMILY, ...Object.keys(WEB_CALLS_THAT_MAY_BE_EMPTY)]
   .filter((name) => name !== 'setTrackDrumKit') // Works for every drum sound the page has.
   .map((name) => `pluginHost:${name}`));
 

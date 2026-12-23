@@ -154,13 +154,6 @@ export function createArrangementFallback(transport?: {
 }
 
 export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
-  const analyticsBuffer: Array<{ event: string; payload?: unknown; ts: string }> = [];
-  const recordAnalytics = (event: string, payload?: unknown) => {
-    analyticsBuffer.push({ event, payload, ts: new Date().toISOString() });
-    if (analyticsBuffer.length > 200) analyticsBuffer.shift();
-    return { success: true };
-  };
-
   return {
     namespaces: {
       arrangement: createArrangementFallback({
@@ -243,11 +236,11 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
         showMessageBox: async () => ({ success: true, response: 0 }),
       },
       analytics: {
-        wizardStarted: async (payload?: unknown) => recordAnalytics('wizardStarted', payload),
-        wizardCompleted: async (payload?: unknown) => recordAnalytics('wizardCompleted', payload),
-        wizardStep: async (payload?: unknown) => recordAnalytics('wizardStep', payload),
-        signupGateShown: async (payload?: unknown) => recordAnalytics('signupGateShown', payload),
-        signupBrowserAbandoned: async (payload?: unknown) => recordAnalytics('signupBrowserAbandoned', payload),
+        wizardStarted: async () => ({ success: true }),
+        wizardCompleted: async () => ({ success: true }),
+        wizardStep: async () => ({ success: true }),
+        signupGateShown: async () => ({ success: true }),
+        signupBrowserAbandoned: async () => ({ success: true }),
       },
     },
     authExtensions: {
@@ -266,10 +259,7 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
     setupExtensions: {
       platform: 'web' as const,
       rescanSurgeXt: async () => ({ ...unsupportedOnWebResult('Looking for Surge XT'), installed: false, loadable: false }),
-      openSoundSettings: async () => ({
-        opened: false,
-        error: 'System sound settings are managed by your browser.',
-      }),
+      openSoundSettings: async () => ({ ...unsupportedOnWebResult("The computer's sound settings"), opened: false }),
       mcpDiscoveryFileHint: 'browser://mcp-session',
     },
   };

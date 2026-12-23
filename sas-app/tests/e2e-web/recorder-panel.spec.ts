@@ -94,7 +94,7 @@ test('recorder panel: turned on in Settings it records takes that are heard, and
   await expect(section.getByTestId('recorder-take-peak')).toHaveCount(3);
 });
 
-test('recorder panel: a crash in the middle of a recording leaves its finished takes @web', async ({ webContext, webLabUrl, browserName }) => {
+test('recorder panel: a crash in the middle of a recording leaves its finished takes, and the running one but for its last moments @web', async ({ webContext, webLabUrl, browserName }) => {
   test.skip(browserName !== 'chromium', 'Only Chrome can crash a page on request');
   test.setTimeout(100000);
   const page = await webContext.newPage();
@@ -112,10 +112,15 @@ test('recorder panel: a crash in the middle of a recording leaves its finished t
   await section.getByTestId('recorder-record-button').click();
   const noted = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sas-recording:'))
     .flatMap((key) => (JSON.parse(localStorage.getItem(key)!) as { takes: { offset: number }[] }).takes.map(({ offset }) => offset)));
-  await expect.poll(async () => (await noted()).length, { timeout: 60_000 }).toBe(2);
+  await expect.poll(async () => (await noted()).length, { timeout: 60_000, intervals: [100] }).toBe(2);
   const offsets = await noted();
   // Every pass lies on the scene's start, the first one too, though the microphone opened a little later.
   expect(new Set(offsets).size, 'both passes begin at the same place').toBe(1);
+  // The third pass runs: what is played of it is kept while it is played.
+  const ran = Date.now();
+  await page.waitForTimeout(5000);
+  expect(await noted(), 'the third pass still runs').toHaveLength(2);
+  const played = (Date.now() - ran) / 1000;
   // The page is gone without a word: no Stop, no pagehide.
   (await webContext.newCDPSession(page)).send('Page.crash').catch(() => undefined);
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -126,20 +131,26 @@ test('recorder panel: a crash in the middle of a recording leaves its finished t
   await expect(next.getByText('Recorded takes are back')).toBeVisible();
   await expect(next.getByTestId('contract-description-input')).toHaveValue('slow and blue');
   section = await openRecorder(next);
-  await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(3);
   const back = () => next.evaluate(async (plugin) => {
     const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
     const tracks = (await invoke(plugin, 'getPluginTracks')) as { id: string; muted: boolean }[];
     return Promise.all(tracks.map(({ id }) => invoke(plugin, 'getAudioOffsetSamples', [id])));
   }, RECORDER);
-  expect(await back()).toEqual(offsets);
+  expect(await back()).toEqual([...offsets, offsets[0]]);
+  const seconds = await next.evaluate(async (plugin) => {
+    const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
+    const tracks = (await invoke(plugin, 'getPluginTracks')) as { meta?: { audio?: { rate: number; frames: number } } }[];
+    return tracks.map(({ meta }) => (meta?.audio ? meta.audio.frames / meta.audio.rate : 0));
+  }, RECORDER);
+  expect(seconds[2], `of ${played} s of the third pass`).toBeGreaterThan(played - 3.5);
   await next.evaluate(() => (window as unknown as Lab).__SAS_BROWSER_AUDIO__.setMuted(false));
   await hearTake(next, section);
   // They are placed once.
   await next.reload();
   await next.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
   await openRecorder(next);
-  expect(await back()).toHaveLength(2);
+  expect(await back()).toHaveLength(3);
   expect(await next.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sas-recording:')))).toEqual([]);
 });
 

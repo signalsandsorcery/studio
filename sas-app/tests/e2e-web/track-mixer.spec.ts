@@ -192,10 +192,11 @@ test('mixer: the faders, buttons and meters on the page act on the sound @web', 
   });
 
   // Every meter on the page lights while the track plays.
-  const lit = (meter: Locator) => meter.getByTestId(/-segments$/).first();
+  // The cover over the unlit part starts where the light ends.
+  const lit = (meter: Locator) => meter.getByTestId(/-segments$/).first().locator('xpath=preceding-sibling::div[1]');
   for (const meter of [strip.getByTestId('bus-meter-left'), synths.getByTestId('sdk-track-meter').first()]) {
     await expect(meter).toBeVisible();
-    await expect(lit(meter)).not.toHaveCSS('width', '0px');
+    await expect(lit(meter)).not.toHaveCSS('left', '0px');
   }
 
   await call(page, BASS, 'setPanelBusVolume', sceneId, -12); // the flow asks for a bass quieter than the synth

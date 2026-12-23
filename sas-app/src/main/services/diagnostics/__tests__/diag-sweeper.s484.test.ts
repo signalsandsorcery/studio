@@ -12,6 +12,8 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import { sweepDiagFolders } from '../diag-sweeper';
 
+const slash = (p: string): string => p.replace(/\\/g, '/');
+
 let root: string;
 let core: string;
 let host: string;
@@ -45,12 +47,12 @@ describe('sweepDiagFolders', () => {
     const f = put(core, 'core-20261109T000000Z-100.log', '{"msg":"a"}\n');
     const mtime = fs.statSync(f).mtimeMs;
     const r = await sweepDiagFolders({ folders: [core, host, app], now: () => NOW, isPidAlive: dead });
-    expect(r.gzipped).toEqual(['core/core-20261109T000000Z-100.log.gz']);
+    expect(r.gzipped.map(slash)).toEqual(['core/core-20261109T000000Z-100.log.gz']);
     expect(fs.existsSync(f)).toBe(false);
     const gz = `${f}.gz`;
     expect(zlib.gunzipSync(fs.readFileSync(gz)).toString()).toBe('{"msg":"a"}\n');
     expect(Math.abs(fs.statSync(gz).mtimeMs - mtime)).toBeLessThan(1000);
-    expect(fs.statSync(gz).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(gz).mode & 0o777).toBe(process.platform === 'win32' ? 0o666 : 0o600);
   });
 
   it('R3: never gzips or deletes the targets of current and previous (links resolved first)', async () => {
@@ -61,8 +63,8 @@ describe('sweepDiagFolders', () => {
     put(app, 'app-20261101T000000Z-3.log.gz', zlib.gzipSync('x').toString('latin1'), 30 * DAY);
     fs.symlinkSync('app-20261101T000000Z-3.log.gz', path.join(app, 'current'));
     const r = await sweepDiagFolders({ folders: [core, host, app], now: () => NOW, isPidAlive: dead, globalCapBytes: 0 });
-    expect(r.gzipped).toEqual([]);
-    expect(r.removed).toEqual([]);
+    expect(r.gzipped.map(slash)).toEqual([]);
+    expect(r.removed.map(slash)).toEqual([]);
     expect(fs.readFileSync(path.join(core, 'core-20261101T000000Z-1.log'), 'utf8')).toBe('old previous\n');
     expect(fs.readFileSync(path.join(core, 'core-20261102T000000Z-2.log'), 'utf8')).toBe('current\n');
     expect(fs.existsSync(path.join(app, 'app-20261101T000000Z-3.log.gz'))).toBe(true);
@@ -74,8 +76,8 @@ describe('sweepDiagFolders', () => {
     put(host, 'host-20261110T000000Z-555-1.log', 'part1\n');
     put(host, 'host-20261110T000000Z-555-2.log', 'part2 (active)\n');
     const r = await sweepDiagFolders({ folders: [core, host, app], now: () => NOW, isPidAlive: (pid) => pid === 555 });
-    expect(r.gzipped.sort()).toEqual(['host/host-20261110T000000Z-555-1.log.gz', 'host/host-20261110T000000Z-555.log.gz']);
-    expect(r.skippedOpen).toEqual(['host/host-20261110T000000Z-555-2.log']);
+    expect(r.gzipped.map(slash).sort()).toEqual(['host/host-20261110T000000Z-555-1.log.gz', 'host/host-20261110T000000Z-555.log.gz']);
+    expect(r.skippedOpen.map(slash)).toEqual(['host/host-20261110T000000Z-555-2.log']);
     expect(fs.existsSync(path.join(host, 'host-20261110T000000Z-555-2.log'))).toBe(true);
   });
 
@@ -85,7 +87,7 @@ describe('sweepDiagFolders', () => {
     put(app, 'app-20261106T000000Z-3.log.gz', 'b'.repeat(400), 4 * DAY);
     put(host, 'host-20261107T000000Z-4.log.gz', 'c'.repeat(400), 3 * DAY);
     const r = await sweepDiagFolders({ folders: [core, host, app], now: () => NOW, isPidAlive: dead, globalCapBytes: 900 });
-    expect(r.removed).toEqual(['core/core-20261001T000000Z-1.log.gz', 'core/core-20261105T000000Z-2.log.gz']);
+    expect(r.removed.map(slash)).toEqual(['core/core-20261001T000000Z-1.log.gz', 'core/core-20261105T000000Z-2.log.gz']);
     expect(fs.existsSync(path.join(app, 'app-20261106T000000Z-3.log.gz'))).toBe(true);
     expect(fs.existsSync(path.join(host, 'host-20261107T000000Z-4.log.gz'))).toBe(true);
   });
@@ -95,7 +97,7 @@ describe('sweepDiagFolders', () => {
     put(core, 'notes.txt', 'x', 60 * DAY);
     put(core, 'core-20261001T000000Z-1.log', 'x', 60 * DAY);
     const r = await sweepDiagFolders({ folders: [core], now: () => NOW, isPidAlive: dead, globalCapBytes: 0 });
-    expect(r.removed).toEqual(['core/core-20261001T000000Z-1.log.gz']);
+    expect(r.removed.map(slash)).toEqual(['core/core-20261001T000000Z-1.log.gz']);
     expect(fs.readdirSync(core).sort()).toEqual(['notes.txt', 'salt']);
   });
 
@@ -103,13 +105,14 @@ describe('sweepDiagFolders', () => {
     put(core, 'core-20261109T000000Z-100.log', 'new\n');
     put(core, 'core-20261109T000000Z-100.log.gz', 'OLD');
     const r = await sweepDiagFolders({ folders: [core], now: () => NOW, isPidAlive: dead });
-    expect(r.gzipped).toEqual([]);
-    expect(r.skippedExisting).toEqual(['core/core-20261109T000000Z-100.log']);
+    expect(r.gzipped.map(slash)).toEqual([]);
+    expect(r.skippedExisting.map(slash)).toEqual(['core/core-20261109T000000Z-100.log']);
     expect(fs.readFileSync(path.join(core, 'core-20261109T000000Z-100.log.gz'), 'utf8')).toBe('OLD');
     expect(fs.existsSync(path.join(core, 'core-20261109T000000Z-100.log'))).toBe(true);
   });
 
-  it('NIT 3: a gzip that fails leaves no temporary and keeps the .log', async () => {
+  // Windows has no bit that keeps the owner from reading.
+  (process.platform === 'win32' ? it.skip : it)('NIT 3: a gzip that fails leaves no temporary and keeps the .log', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const f = put(core, 'core-20261109T000000Z-100.log', 'x\n');
     fs.chmodSync(f, 0o000);

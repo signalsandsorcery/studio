@@ -15,7 +15,7 @@ interface ClerkInstance {
   addListener?: (callback: () => void) => () => void;
   load: (options?: Record<string, unknown>) => Promise<void>;
   session?: {
-    getToken: () => Promise<string | null>;
+    getToken: (options?: { skipCache?: boolean }) => Promise<string | null>;
   } | null;
   openSignIn: (opts?: Record<string, unknown>) => void;
   signOut: (opts?: Record<string, unknown>) => Promise<void>;
@@ -24,7 +24,8 @@ interface ClerkInstance {
 declare global {
   interface Window {
     Clerk?: ClerkInstance;
-    __SAS_CLERK_GET_TOKEN__?: () => Promise<string | null>;
+    /** `renew`: a token fresh from the sign-in service, not the one the page still holds. */
+    __SAS_CLERK_GET_TOKEN__?: (renew?: boolean) => Promise<string | null>;
     __SAS_CLERK_OPEN_SIGN_IN__?: () => void;
     __SAS_CLERK_LOGOUT__?: () => Promise<void>;
   }
@@ -191,10 +192,10 @@ export function initBrowserClerk(bootstrap = false): Promise<void> {
         }
       }
 
-      window.__SAS_CLERK_GET_TOKEN__ = async () => {
+      window.__SAS_CLERK_GET_TOKEN__ = async (renew = false) => {
         try {
           if (identityChanged(clerk) || account === null) return null;
-          const token = await clerk.session?.getToken();
+          const token = await clerk.session?.getToken(renew ? { skipCache: true } : undefined);
           return identityChanged(clerk) ? null : token ?? null;
         } catch {
           return null;

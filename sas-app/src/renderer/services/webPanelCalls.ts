@@ -35,6 +35,9 @@ const NOT_BUILT: Record<string, string> = {
 /** Reads, and undoing calls, whose truthful answer on Web is "nothing". */
 export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () => unknown; because: string }>> = {
   getTrackInstrument: { answer: () => null, because: 'Nothing means the built-in instrument, the only one on Web.' },
+  refreshAnimations: { answer: () => undefined, because: 'The page works out what follows from the notes as it loads the scene.' },
+  setProgress: { answer: () => undefined, because: 'No panel sends it, and Desktop shows it nowhere either.' },
+  setStatusMessage: { answer: () => undefined, because: 'No panel sends it, and Desktop shows it nowhere either.' },
 };
 
 /** Refused without a message: the panel says so itself, or it asks on its own while doing something else. */
@@ -73,6 +76,14 @@ export const WEB_REFUSED_CALLS: readonly string[] = [...FEATURE_OF.keys()].sort(
 export const WEB_CALLS_REFUSED_BY_THEIR_FAMILY: readonly string[] = [
   'composeScene',
   'removePlugin',
+];
+
+/** Calls the panels' host does not have on Web, so a panel shows no control for them. A script that asks is refused. */
+export const WEB_CALLS_PANELS_LACK: readonly string[] = [
+  'awaitStateApplied',
+  'refreshPanelBusSidechain',
+  'reportProgress',
+  'startSamplePackDownload',
 ];
 
 /** The host's list of what it does not support: all of these, less the one that works for every drum sound the page has. */

@@ -6,6 +6,7 @@ import { launchStudio } from './helpers/studio-harness';
 
 const DRUMS = '@signalsandsorcery/drum-generator';
 const BASS = '@signalsandsorcery/bass-generator';
+const SYNTH = '@signalsandsorcery/synth-generator';
 type Note = { pitch: number; velocity: number; startBeat: number; durationBeats: number };
 type Lab = { electronAPI: { pluginHost: { invoke<T>(plugin: string, method: string, args?: unknown[], scene?: string): Promise<T> } } };
 type Sent = { messages: { role: string; content: string }[] };
@@ -51,6 +52,23 @@ test('account-create: Create sends the notes of the other parts and keeps the an
   expect(prompts[0]).toContain('{"pitch":60,"startBeat":2.75,"durationBeats":0.25,"velocity":100}');
 });
 
+test('account-create: the model hears what kind of sound a synth part asks for, and the page API gets its answer @web', async ({ page, webLabUrl }) => {
+  const prompts = await signedIn(page, webLabUrl, () => ({ notes: [note(60, 0, 1)] }));
+  const { id, sceneId } = await invoke<{ id: string; sceneId: string }>(page, SYNTH, 'createTrack', [{ name: 'Keys', role: 'lead' }]);
+  await openPanel(page, 'synths');
+  const section = page.getByTestId('accordion-section-synths');
+  await section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first().fill('a warm piano ballad');
+  await section.getByTestId('sdk-generate-button').first().click();
+  await expect.poll(async () => (await invoke<{ notes: Note[] }>(page, SYNTH, 'readMidiNotes', [id], sceneId)).notes.length).toBe(1);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain('Classified preset category: Pianos');
+
+  const answer = await page.evaluate(() => (window as unknown as { electronAPI: { gateway: { geminiChatCompletion(request: object): Promise<unknown> } } })
+    .electronAPI.gateway.geminiChatCompletion({ messages: [{ role: 'user', content: 'asked by a script' }] }));
+  expect(prompts[1]).toBe('asked by a script');
+  expect(JSON.stringify(answer)).toContain('durationBeats');
+});
+
 test('account-create: three fills answer the groove, differ from one another and stay after a reload @web', async ({ page, webLabUrl }) => {
   const prompts = await signedIn(page, webLabUrl, (_, count) => ({
     name: `Rush ${count}`, lengthBars: 1, parts: [{ role: 'kicks', notes: [note(60, 0), note(60, 15), note(60, 15.5)] }],
@@ -87,4 +105,76 @@ test('account-create: without an account the built-in fills play over the last b
   const starts = await Promise.all(fills.map(async (fill) => (await invoke<{ notes: Note[] }>(page, DRUMS, 'readMidiNotes', [fill.id], sceneId)).notes.map(({ startBeat }) => startBeat)));
   expect(starts.flat().every((at) => at >= 12 && at < 16)).toBe(true);
   expect(new Set(starts.map(String)).size).toBe(3);
+});
+
+/** A signed-in page as a musician has it, with the sign-in screen that the test mode of the others leaves out. */
+async function asMusician(page: Page, webLabUrl: string, answer: (path: string, signIn: string) => { status?: number; json: object }): Promise<string[]> {
+  const asked: string[] = [];
+  await page.route(/\/v1\//, (route) => {
+    const { pathname } = new URL(route.request().url());
+    const signIn = route.request().headers().authorization ?? '';
+    asked.push(`${pathname} ${signIn}`);
+    return route.fulfill(answer(pathname, signIn));
+  });
+  await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async (renew?: boolean) => (renew ? 'new-session' : 'old-session') }); });
+  await launchStudio(page, { url: webLabUrl });
+  return asked;
+}
+/** The service's refusals that a test asked for, and what the browser and Studio print about them, are no fault of the page. Any other one still is. */
+function expectRefusals(seen: { httpErrors: { url: string; status: number }[]; consoleErrors: string[] }, status: number): void {
+  const others = seen.httpErrors.filter((one) => one.status !== status || !new URL(one.url).pathname.startsWith('/v1/'));
+  expect(others.length).toBeLessThan(seen.httpErrors.length);
+  seen.httpErrors.splice(0, seen.httpErrors.length, ...others);
+  const said = new RegExp(`status of ${status} |Studio API ${status} on /v1/`);
+  seen.consoleErrors.splice(0, seen.consoleErrors.length, ...seen.consoleErrors.filter((text) => !said.test(text)));
+}
+const askModel = (page: Page) => page.evaluate(() => (window as unknown as { electronAPI: { gateway: { geminiChatCompletion(request: object): Promise<{ success: boolean }> } } })
+  .electronAPI.gateway.geminiChatCompletion({ messages: [{ role: 'user', content: 'x' }] }));
+
+test('account-create: a service that is down keeps nobody out of their songs @web', async ({ page, webLabUrl, diagnostics }) => {
+  const asked = await asMusician(page, webLabUrl, () => ({ status: 503, json: {} }));
+  await expect.poll(() => asked.some((one) => one.startsWith('/v1/me '))).toBe(true);
+  await expect(page.getByText('SCENES', { exact: false }).first()).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
+  expectRefusals(diagnostics, 503);
+});
+
+test('account-create: a sign-in that ran out is renewed unseen, and asked for when that fails @web', async ({ page, webLabUrl, diagnostics }) => {
+  let over = false;
+  const asked = await asMusician(page, webLabUrl, (path, signIn) => {
+    if (path === '/v1/me') return { json: { id: 'tester', email: 'tester', plan: 'free' } };
+    return over || signIn !== 'Bearer new-session' ? { status: 401, json: {} } : { json: { choices: [] } };
+  });
+  await expect.poll(() => asked.some((one) => one.startsWith('/v1/me '))).toBe(true);
+  expect(await askModel(page)).toMatchObject({ success: true });
+  await expect(page.getByTestId('signup-gate-modal')).toHaveCount(0);
+  over = true;
+  expect(await askModel(page)).toMatchObject({ success: false });
+  await expect(page.getByTestId('signup-gate-modal')).toHaveAttribute('data-variant', 'reauth');
+  await expect(page.getByText('Session Expired').first()).toBeVisible();
+  expectRefusals(diagnostics, 401);
+});
+
+test('account-create: a used-up allowance says how much was used, and how to get more @web', async ({ page, webLabUrl, diagnostics }) => {
+  await signedIn(page, webLabUrl, () => ({}));
+  await page.route('**/v1/gemini/chat/completions', (route) => route.fulfill({
+    status: 429, json: { detail: { error: 'limit', message: 'Used up.', tier: 'free', daily_used: 81000, daily_limit: 80000, monthly_used: 90000, monthly_limit: 900000 } },
+  }));
+  expect(await askModel(page)).toMatchObject({ success: false, error: 'Used up.' });
+  await expect(page.getByText('Daily Token Limit Reached')).toBeVisible();
+  await expect(page.getByText(/81,000 of 80,000 daily tokens/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Upgrade to Paid' })).toBeVisible();
+  expectRefusals(diagnostics, 429);
+});
+
+test('account-create: a plan bought in another tab counts when the musician comes back @web', async ({ page, webLabUrl }) => {
+  const asked = await asMusician(page, webLabUrl, () => ({ json: { id: 'tester', email: 'tester', plan: 'free' } }));
+  const profiles = () => asked.filter((one) => one.startsWith('/v1/me ')).length;
+  await expect.poll(profiles).toBeGreaterThan(0);
+  const before = profiles();
+  await page.evaluate(() => { window.dispatchEvent(new Event('blur')); });
+  await page.waitForTimeout(5500);
+  await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+  await expect.poll(profiles).toBeGreaterThan(before);
 });

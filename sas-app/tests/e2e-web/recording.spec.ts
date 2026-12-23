@@ -317,6 +317,9 @@ test('a recording the browser has no room for ends, and what was not saved is of
   await expect(page.getByText('Recording stopped')).toBeVisible();
   const notice = page.getByTestId('unsaved-recording-notice');
   await expect(notice).toBeVisible();
+  // Closing the page now would lose the sound, so the browser asks, until it is downloaded and let go.
+  const asks = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await asks()).toBe(true);
   const [file] = await Promise.all([page.waitForEvent('download'), notice.getByRole('button', { name: 'Download the recording' }).click()]);
   expect(file.suggestedFilename()).toBe('recording.wav');
   const chunks: Buffer[] = [];
@@ -325,4 +328,5 @@ test('a recording the browser has no room for ends, and what was not saved is of
   expect(Buffer.concat(chunks).length).toBeGreaterThan(44_100);
   await notice.getByRole('button', { name: 'Done' }).click();
   await expect(notice).toHaveCount(0);
+  expect(await asks()).toBe(false);
 });

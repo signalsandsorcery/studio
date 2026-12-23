@@ -105,6 +105,7 @@ name = "sas-loop-web"
 version = "0.1.0"
 dependencies = [
  "sas-native-audio-tool",
+ "scriptorium-codec",
 ]
 
 [[package]]
@@ -117,6 +118,11 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "scriptorium-codec"
+version = "0.3.0"
+source = "git+https://github.com/signalsandsorcery/scriptorium-audio-media.git?rev=d481c74aa896916121f74245df64a1509c664710#d481c74aa896916121f74245df64a1509c664710"
 
 [[package]]
 name = "serde"

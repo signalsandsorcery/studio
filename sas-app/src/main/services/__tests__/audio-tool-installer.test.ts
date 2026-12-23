@@ -14,6 +14,10 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+/** The mode Windows reports for any file it may write; it has no such bits (the folder's own rights hold there). */
+const onWindows = process.platform === 'win32'; // read before the tests name another system
+const mode = (unix: number): number => (onWindows ? 0o666 : unix);
+
 // Mock electron app APIs
 const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-audio-installer-unit-'));
 const mockHomePath = path.join(fixtureRoot, 'home');
@@ -169,7 +173,7 @@ describe('AudioToolInstallerService', () => {
     it('should return path under home directory', () => {
       const installPathResult = AudioToolInstallerService.getInstallPath();
 
-      expect(toPosix(installPathResult)).toContain(mockHomePath);
+      expect(toPosix(installPathResult)).toContain(toPosix(mockHomePath));
       expect(installPathResult).toContain('signals-and-sorcery');
       expect(installPathResult).toContain('bin');
     });
@@ -670,7 +674,7 @@ describe('AudioToolInstallerService', () => {
       fs.writeFileSync(source, 'working old binary');
       fs.chmodSync(binaryPath, 0o644);
       await AudioToolInstallerService.install();
-      expect(fs.statSync(binaryPath).mode & 0o777).toBe(0o755);
+      expect(fs.statSync(binaryPath).mode & 0o777).toBe(mode(0o755));
       expect(fs.readFileSync(sibling, 'utf8')).toBe('neighbor');
       expect(mockStoreData.audioToolInstallation).toBe(metadata);
       const warmed = fs.statSync(binaryPath);
@@ -718,7 +722,7 @@ describe('AudioToolInstallerService', () => {
     it('should use dynamic paths from Electron APIs', () => {
       const status = AudioToolInstallerService.getInstallationStatus();
 
-      expect(toPosix(status.installPath)).toContain(mockHomePath);
+      expect(toPosix(status.installPath)).toContain(toPosix(mockHomePath));
     });
 
     it('should work in production mode (app.isPackaged=true)', () => {

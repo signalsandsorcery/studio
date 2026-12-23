@@ -23,6 +23,7 @@ import {
 import { LLMService } from '../llm-service';
 import { resolveModelId } from '../../config/llm-models';
 import { toPosixPath } from '../../../shared/paths';
+import { presetCategoryOf } from '../../../shared/utils/preset-category';
 import { tryParseTimeSignature } from '../../../shared/utils/time-signature';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 import { canAnythingSound, noteObservedLevels, takeQuietProbe } from '../../../audio-engine/sound-activity';
@@ -721,33 +722,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
   }
 
   async classifyPresetCategory(description: string): Promise<string> {
-    const desc = description.toLowerCase();
-    // Order matters: instrument names before playing-style words (stab, chord, etc.)
-    if (/kick/.test(desc)) return 'Kicks';
-    if (/snare/.test(desc)) return 'Snares';
-    if (/hat|hi-hat|hihat/.test(desc)) return 'Hats';
-    if (/808/.test(desc)) return '808s';
-    if (/drum|perc|cymbal/.test(desc)) return 'Percussion';
-    if (/bass|sub/.test(desc)) return 'Basses';
-    if (/piano/.test(desc)) return 'Pianos';
-    if (/organ/.test(desc)) return 'Organs';
-    if (/guitar/.test(desc)) return 'Guitars';
-    if (/brass/.test(desc)) return 'Brass';
-    if (/string/.test(desc)) return 'Strings';
-    if (/wind|flute/.test(desc)) return 'Winds';
-    if (/bell/.test(desc)) return 'Bells';
-    if (/mallet/.test(desc)) return 'Mallets';
-    if (/vocal|voice/.test(desc)) return 'Vocals';
-    if (/pad|ambient|lush|warm/.test(desc)) return 'Pads';
-    if (/atmosphere/.test(desc)) return 'Atmospheres';
-    if (/drone/.test(desc)) return 'Drones';
-    if (/soundscape/.test(desc)) return 'Soundscapes';
-    if (/pluck|stab/.test(desc)) return 'Plucks';
-    if (/key|chord|harmony/.test(desc)) return 'Keys';
-    if (/fx|effect|riser|sweep|impact/.test(desc)) return 'FX';
-    if (/lead|melody|solo/.test(desc)) return 'Synths';
-    if (/arp|sequence|pattern|rhythm/.test(desc)) return 'Synths';
-    return 'Synths';
+    return presetCategoryOf(description);
   }
   };
 }
