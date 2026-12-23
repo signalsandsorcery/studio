@@ -2201,7 +2201,7 @@ OUTPUTS: { changes: { status: applied | already-assigned | planned | nothing-to-
     }
 
     if (!doc) return noArrangement(action);
-    const { planAssignTakes, plannedStatus } = await import('../services/arranger/assign-takes');
+    const { planAssignTakes, plannedStatus } = await import('../../shared/arrangement/assign-takes');
     const plan = planAssignTakes(doc, catalog, { sceneId, groupId, instanceId, take });
     if (!plan.ok) {
       const remediation = mkRemediation('unsupported_value', { reason: plan.message, cli: GET_STEP.cli, mcp: GET_STEP.mcp });
