@@ -9,7 +9,6 @@ import { UNSUPPORTED_ON_WEB, unsupportedOnWebResult, type UnsupportedOnWeb } fro
 /** The words a musician sees, and the calls behind them. */
 const NOT_BUILT: Record<string, string> = {
   'The safety limiter': 'applyManagedFxPreset',
-  'Volume automation': 'setTrackVolumeAutomation',
   'Sample tracks': 'timeStretchSample replaceTrackAudio',
   'Importing a file': 'importFile',
   'Audio clips':

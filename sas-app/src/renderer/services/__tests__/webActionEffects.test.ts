@@ -61,6 +61,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['panel-ducking-motion', 'panel Motion: a two-beat gate is heard, changes only what it is given, undoes and is saved @web', [
     'pluginHost:setPanelBusMotion',
   ]],
+  ['volume-curve', 'volume curve: a fade is heard in every loop, one bad point changes nothing, it undoes and is saved @web', [
+    'pluginHost:setTrackVolumeAutomation',
+  ]],
   ['panel-effects', 'panel effects: a reverb sounds on after the notes, and removing it stops that @web', [
     'pluginHost:loadPanelBusFx', 'pluginHost:removePanelBusFx', 'pluginHost:rescanAvailableFx',
   ]],

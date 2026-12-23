@@ -132,7 +132,7 @@ describe('a panel call Web has not built', () => {
 
   it('is not offered to a panel that shows a button for it', () => {
     const host = new RendererPluginHost(PLUGIN) as unknown as Record<string, unknown>;
-    expect(['openSampleImportWizard', 'startSamplePackDownload', 'getPanelBusSidechain', 'getPanelBusMotion'].filter((name) => host[name] !== undefined)).toEqual([]);
+    expect(['openSampleImportWizard', 'startSamplePackDownload'].filter((name) => host[name] !== undefined)).toEqual([]);
     expect(typeof host.listImportableTracks).toBe('function');
   });
 
@@ -142,11 +142,11 @@ describe('a panel call Web has not built', () => {
     window.addEventListener('sas:plugin-toast', listen);
     const host = new RendererPluginHost(PLUGIN);
     for (let i = 0; i < 5; i++) {
-      await expect(host.setTrackVolumeAutomation('t', [{ time: i, value: 0 }])).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
+      await expect(host.setCuePoints('t', null)).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     }
     await expect(host.getTrimWindow('t')).rejects.toMatchObject({ code: 'UNSUPPORTED_ON_WEB' });
     await Promise.resolve();
     window.removeEventListener('sas:plugin-toast', listen);
-    expect(toasts).toEqual(['Volume automation: not available in Web Studio. Use the desktop app.']);
+    expect(toasts).toEqual(['Audio clips: not available in Web Studio. Use the desktop app.']);
   });
 });

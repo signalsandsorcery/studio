@@ -9,6 +9,8 @@ import type { LoopWindow } from './browserLoopWindow';
 export interface BusShape {
   duck: { amount: number; presetId: string; onsets: number[]; velocities: number[]; lengthQn: number } | null;
   motion: (MotionSettings & { barQn: number }) | null;
+  /** A track's volume curve, in seconds from the scene's start. A bus has none. */
+  lane?: Array<{ time: number; place: number }>;
   loopQn: number;
 }
 /** The tempo from each frame of the audio clock on, and the marked bars while there are any. */

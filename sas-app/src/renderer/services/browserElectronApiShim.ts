@@ -89,6 +89,7 @@ import { sceneKicks } from './browserBusShape';
 import { clipLoopBeats } from './browserGrimoireControl';
 import { clipLength } from './browserLoopWindow';
 import { normalizeMidiNotes } from './browserAudioEngine';
+import { toVolumeLane, volumeLaneFrom } from '../../shared/sasplay/volume-lane';
 import { duckFrom, motionWith, NO_DUCK, NO_MOTION, type MotionSettings } from '../../shared/sasplay/panel-shape';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
@@ -842,7 +843,7 @@ const BUS_CALLS: ReadonlySet<string> = new Set([
   ...BUS_FX_CALLS.keys(),
 ]);
 /** The effect calls of one track that Web answers. */
-const TRACK_FX: ReadonlySet<string> = new Set(['getTrackExternalFx', 'copyTrackFxFrom', ...TRACK_FX_CALLS.keys()]);
+const TRACK_FX: ReadonlySet<string> = new Set(['setTrackVolumeAutomation', 'getTrackExternalFx', 'copyTrackFxFrom', ...TRACK_FX_CALLS.keys()]);
 /** Quick changes of one fader without a named step join, as on Desktop. */
 const FADER_DRAG_MS = 1000;
 const BUS_LABELS: Readonly<Record<string, string>> = {
@@ -1261,6 +1262,25 @@ function createBrowserElectronAPI() {
       },
     }) : { success: false, error: 'Unknown panel bus call' };
   };
+  /**
+   * Record one track's new volume curve. A fade between two tracks writes both curves, and a dragged fade writes them many
+   * times: with one page step all of it is one Undo step, and so are quick changes of one track without a step.
+   */
+  const recordTrackCurve = (made: TrackStep, step?: unknown): void => {
+    const named = isPageUndoStep(step) ? step : undefined;
+    const last = undoStack.at(-1);
+    const key = JSON.stringify([made.id, 'curve']);
+    const quick = drag !== null && drag.entry === last && drag.key === key && Date.now() - drag.at < FADER_DRAG_MS;
+    if (last && 'tracks' in last && last.projectId === currentId() && (named ? last.step === named : quick)) {
+      const held = last.tracks.find((one) => one.id === made.id);
+      if (held) held.after = made.after;
+      else last.tracks.push(made);
+      redoStack.length = 0;
+      emitUndoChanged();
+    } else pushUndo({ label: 'Change volume curve', projectId: currentId(), tracks: [made], ...(named ? { step: named } : {}) });
+    const entry = undoStack.at(-1);
+    drag = !named && entry ? { key, at: Date.now(), entry } : null;
+  };
   /** One effect call on a track. Its effects are saved with it, so a copy of the track or its scene has them too. */
   const trackFxCall = async (pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown): Promise<unknown> => {
     const trackId = typeof args[0] === 'string' ? args[0] : '';
@@ -1294,6 +1314,24 @@ function createBrowserElectronAPI() {
       audioEngine.syncTracks(plugins.listAllTracks());
       return { success: true, chain: fx };
     });
+    if (method === 'setTrackVolumeAutomation') {
+      const points = volumeLaneFrom(args[1]);
+      if (typeof points === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', `setTrackVolumeAutomation: ${points}`);
+      return edit('tracks', () => {
+        const before = find();
+        if (!before) return refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
+        const { volumeLane: held, ...meta } = before.track.meta ?? {};
+        // A panel sends its fades again whenever it opens: the same curve is no edit.
+        if (JSON.stringify(toVolumeLane(held)) === JSON.stringify(points)) return { success: true };
+        const { sceneId } = before.track;
+        const after = { ...before, track: { ...before.track, meta: points.length > 0 ? { ...meta, volumeLane: points } : meta } };
+        if (!plugins.setTrackState(pluginId, trackId, sceneId, after)) return { success: false, error: 'The project could not be saved' };
+        recordTrackCurve({ pluginId, sceneId, id: trackId, before, after }, step);
+        notifyTracks(pluginId, sceneId);
+        audioEngine.syncTracks(plugins.listAllTracks());
+        return { success: true };
+      });
+    }
     if (method === 'getTrackExternalFx') {
       const own = read();
       return own ? panelFxEntries(own) : refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);

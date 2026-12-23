@@ -1,5 +1,5 @@
 /**
- * Ducking and Motion on one panel's bus. The page sends what they follow (the kicks, the tempo and where the loop is on
+ * Ducking and Motion on one panel's bus, or the volume curve of one track. The page sends what they follow (the kicks, the tempo and where the loop is on
  * this context's clock); every gain and cutoff is worked out here, sample by sample, as the audio is made. The curves
  * are the Core's (sas-engine-core crates/graph, ducker.rs and motion.rs).
  */
@@ -80,12 +80,24 @@ function cutoff(motion, open) {
   return hz(motion.baseHz * Math.pow(2, -motion.depthOct * motion.amount * (1 - open)));
 }
 
+/** A volume curve's gain at `seconds` into the loop. Between two points the fader's place moves in a straight line. */
+function laneGain(lane, seconds) {
+  let next = 0;
+  while (next < lane.length && lane[next].time <= seconds) next++;
+  const from = lane[Math.max(0, next - 1)];
+  const to = lane[Math.min(next, lane.length - 1)];
+  const span = to.time - from.time;
+  const place = span > 0 ? from.place + ((to.place - from.place) * (seconds - from.time)) / span : from.place;
+  return Math.pow(10, (6 + 20 * Math.log(place)) / 20);
+}
+
 class BusShape extends AudioWorkletProcessor {
   constructor() {
     super();
     this.open = true;
     this.shape = { duck: null, motion: null, loopQn: 0 };
     this.clock = null;
+    this.laneNow = null;
     this.duckGain = 1;
     this.duckStep = 1 - Math.exp(-1 / (0.001 * sampleRate));
     this.motionStep = 1 - Math.exp(-1 / (0.0015 * sampleRate));
@@ -117,8 +129,11 @@ class BusShape extends AudioWorkletProcessor {
       if (from) output[c].set(from);
     }
     const { clock } = this;
-    const { duck, motion, loopQn } = this.shape;
+    const { duck, motion, lane, loopQn } = this.shape;
     if (!clock) {
+      // A curve holds its first value while nothing plays, for a note heard as it is drawn.
+      if (lane) this.laneNow = laneGain(lane, 0);
+      if (lane) for (const channel of output) for (let i = 0; i < frames; i++) channel[i] *= this.laneNow;
       this.duckGain = 1;
       this.moved = null;
       return true;
@@ -133,6 +148,15 @@ class BusShape extends AudioWorkletProcessor {
       const qn = Math.max(0, start + i * perFrame);
       return wrap(clock.window ? clock.window.startBeat + (qn % clock.window.beats) : qn, loopQn);
     };
+
+    if (lane) {
+      for (let i = 0; i < frames; i++) {
+        const wanted = laneGain(lane, (place(i) * 60) / part.bpm);
+        if (this.laneNow === null) this.laneNow = wanted;
+        this.laneNow += this.duckStep * (wanted - this.laneNow);
+        for (const channel of output) channel[i] *= this.laneNow;
+      }
+    }
 
     if (duck && duck.amount > OFF && duck.onsets.length > 0) {
       for (let i = 0; i < frames; i++) {

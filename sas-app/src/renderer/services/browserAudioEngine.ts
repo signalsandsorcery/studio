@@ -26,6 +26,7 @@ import { wrapsBetween, type LoopWrap, type TempoStretch } from './browserLoopWra
 import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
 import { trackAudioOf, type TrackAudio } from './browserSamples';
 import { busShape, sceneKicks, type BusClock, type BusShape } from './browserBusShape';
+import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
@@ -81,6 +82,8 @@ export interface TrackControlState {
   loopBeats?: number;
   /** The scene's loop markers, while they are set. */
   window?: LoopWindow;
+  /** The track's volume curve. While it has one, the curve is its fader. */
+  lane?: BusShape['lane'];
   /** A sample track plays this file of the browser's storage in place of notes; null when it names none. */
   audio?: TrackAudio | null;
 }
@@ -680,8 +683,10 @@ export class BrowserAudioEngine {
         midiNotes = normalizeMidiNotes(saved);
         loopBeats = clipLoopBeats(saved, midiNotes);
       }
+      const lane = lanePlaces(toVolumeLane(t.meta?.volumeLane));
       this.tracks.set(t.id, {
-        volume: sliderToGain(typeof t.volume === 'number' && Number.isFinite(t.volume) ? t.volume : SLIDER_UNITY),
+        ...(lane.length > 0 ? { lane } : {}),
+        volume: lane.length > 0 ? 1 : sliderToGain(typeof t.volume === 'number' && Number.isFinite(t.volume) ? t.volume : SLIDER_UNITY),
         pan: typeof t.pan === 'number' && Number.isFinite(t.pan) ? Math.min(1, Math.max(-1, t.pan)) : 0,
         muted: false,
         solo: false,
@@ -726,6 +731,8 @@ export class BrowserAudioEngine {
       if (shape) shapes.set(id, shape);
     }
     this.mixer.setShapes(shapes);
+    this.mixer.setLanes(new Map(Array.from(this.tracks)
+      .flatMap(([id, { lane }]) => (lane ? [[id, { duck: null, motion: null, lane, loopQn: sceneQn }] as const] : []))));
   }
 
   private sentClock = '';
@@ -1084,7 +1091,7 @@ export class BrowserAudioEngine {
 
   public setTrackVolume(trackId: string, volume: number): { success: boolean } {
     const t = this.getOrCreateTrack(trackId);
-    if (Number.isFinite(volume)) t.volume = sliderToGain(volume);
+    if (Number.isFinite(volume) && !t.lane) t.volume = sliderToGain(volume);
     this.samplers.mix(this.tracks);
     return { success: true };
   }
