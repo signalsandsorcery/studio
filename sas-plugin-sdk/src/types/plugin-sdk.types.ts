@@ -3206,6 +3206,8 @@ export interface PluginTrackInfo extends PluginTrackHandle {
   muted: boolean;
   /** As `PluginTrackRuntimeState.waiting`. */
   waiting?: boolean;
+  /** As `PluginTrackRuntimeState.soundNotice`. */
+  soundNotice?: TrackSoundNotice;
   /** Is track soloed? */
   soloed: boolean;
   /** Volume (linear 0-1) */
@@ -3247,6 +3249,14 @@ export interface PluginTrackRuntimeState {
    * `muted` stays the musician's own Mute. Left out by a host that does not tell, and for a track in no group.
    */
   waiting?: boolean;
+  /** Why this track makes no sound now, when the cause is not the musician's: its plugin stopped. Else left out. */
+  soundNotice?: TrackSoundNotice;
+}
+
+/** A track's line about its own sound: a few words for the row, and what happened and what helps. */
+export interface TrackSoundNotice {
+  title: string;
+  message: string;
 }
 
 /** Listener for real-time track state changes */

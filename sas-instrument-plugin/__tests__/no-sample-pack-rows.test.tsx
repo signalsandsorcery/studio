@@ -94,6 +94,7 @@ function makeHost(packInstalled: boolean): PluginHost {
     getAllSceneData: fn().mockResolvedValue({ 'track:db-t1:prompt': 'warm pad', 'track:db-t1:category': 'plucks' }),
     getTrackInfo: fn().mockResolvedValue({ muted: false, soloed: false, volume: 0.75, pan: 0, hasMidi: true }),
     onEngineReady: fn().mockReturnValue(() => {}),
+    onTrackStateChange: fn().mockReturnValue(() => {}),
     onAfterAgentMutation: fn().mockReturnValue(() => {}),
     setTrackMute: fn().mockResolvedValue(undefined),
     createTrack: fn().mockResolvedValue(makeHandle('t2')),
@@ -199,5 +200,21 @@ describe('InstrumentGeneratorPanel with no sample pack installed', () => {
     expect(onHeaderContent).not.toHaveBeenLastCalledWith(null);
     await act(async () => { await lastRow().onCopy(); });
     expect(host.duplicateTrack).toHaveBeenCalledWith('t1');
+  });
+
+  it('follows a change made elsewhere: Mute, volume, and why a stopped plugin leaves the track silent', async () => {
+    const host = makeHost(true);
+    await mountPanel(host);
+    const last = () => mockRowProps[mockRowProps.length - 1]!.runtimeState;
+    expect(last()).toMatchObject({ muted: false, volume: 0.75 });
+    expect(last().soundNotice).toBeUndefined();
+
+    const changed = (host.onTrackStateChange as unknown as jest.Mock).mock.calls[0]![0] as (id: string, state: object) => void;
+    const soundNotice = { title: 'Plugin stopped', message: 'This track is silent.' };
+    await act(async () => changed('t1', { muted: true, solo: false, volume: 0.5, pan: 0.1, soundNotice }));
+    expect(last()).toMatchObject({ muted: true, volume: 0.5, pan: 0.1, soundNotice });
+
+    await act(async () => changed('t1', { muted: true, solo: false, volume: 0.5, pan: 0.1 }));
+    expect(last().soundNotice).toBeUndefined();
   });
 });

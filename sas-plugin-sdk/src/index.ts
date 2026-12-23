@@ -51,6 +51,7 @@ export type {
   ListImportableTracksOptions,
   PluginSynthInfo,
   PluginTrackRuntimeState,
+  TrackSoundNotice,
   TrackStateChangeListener,
   ManagedFxIntent,
   MidiClipData,

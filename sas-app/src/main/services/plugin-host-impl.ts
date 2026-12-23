@@ -25,6 +25,7 @@ import { isCoreProjectOpen } from './core-project-state';
 import { DomainEventBus } from './domain-event-bus';
 import { activeCoreDocument } from './core-document-runtime';
 import { readCoreAltGroups } from './core-alt-rotation';
+import { trackSoundNotice } from './core-plugin-host';
 import { CoreTrackStateFeed } from './core-track-state-feed';
 import { coreSceneMeter } from './core-musical-context';
 import { DEFAULT_MAX_TRACKS_PER_PLUGIN } from './plugin-registry';
@@ -1866,13 +1867,14 @@ export class PluginHostImplCore {
       project: () => activeCoreDocument()?.doc.project ?? null,
       sceneId: () => this.activeSceneId,
       readAltGroups: readCoreAltGroups,
+      soundNotice: trackSoundNotice,
       push: listener,
     });
     const refresh = (): void => {
       feed.refresh().catch((error: unknown) => console.warn(`[PluginHost:${this.pluginId}] track state push failed:`, error));
     };
     const offDocument = DomainEventBus.getInstance().subscribeAll((event) => {
-      if (event.type === 'core:document-changed') refresh();
+      if (event.type === 'core:document-changed' || event.type === 'plugin-host:changed') refresh();
     });
     const offEngine = onSharedEngineEvent((event: EngineEvent): void => {
       if (event.eventName === 'deckBoundary' && event.params.deckId === 'loop-a') refresh();

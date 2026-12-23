@@ -408,6 +408,7 @@ export function useGeneratorPanelCore({
               volume: info.volume,
               pan: info.pan,
               ...(typeof info.waiting === 'boolean' ? { waiting: info.waiting } : {}),
+              ...(info.soundNotice ? { soundNotice: info.soundNotice } : {}),
             };
             hasMidi = info.hasMidi;
           } catch {

@@ -92,6 +92,7 @@ import { CORE_ALT_GROUP_HOST_HANDLERS } from './core-alt-group-host';
 import { coreAltMembership } from './core-alt-groups';
 import { coreWaiting, readCoreAltGroups } from './core-alt-rotation';
 import { CORE_TRACK_IMPORT_HOST_HANDLERS, coreTrackImportKind } from './core-track-import';
+import { trackSoundNotice } from './core-plugin-host';
 import { coreFirstScanEndedWithin, coreFirstScanPhase } from './core-first-scan';
 import { CORE_HOSTING_HANDLERS, FIRST_SCAN_NAME_WAIT_MS, coreCustomInstrument, corePluginRecords, coreSlotSoundIdentity, coreTrackRole } from './core-plugin-hosting';
 
@@ -419,11 +420,13 @@ const getTrackInfo: CoreHostHandler = async (_call, [trackId]): Promise<PluginTr
     hasMidi = clips.ok && (clips.data[0]?.notes.length ?? 0) > 0;
   }
   const waiting = coreAltMembership(track) ? coreWaiting(await readCoreAltGroups(scene.id)).get(track.id) : undefined;
+  const soundNotice = trackSoundNotice(track);
   return {
     ...(await handle(track)),
     muted: track.muted,
     soloed: track.soloed,
     ...(waiting === undefined ? {} : { waiting }),
+    ...(soundNotice ? { soundNotice } : {}),
     volume: dbToSlider(track.levelDb),
     pan: track.pan,
     plugins: chainInfo(track),
