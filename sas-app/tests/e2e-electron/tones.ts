@@ -38,8 +38,8 @@ export const allow = (app: ElectronApplication): Promise<void> => app.evaluate((
 });
 
 /** A steady sine, longer than the scene: a mono 16-bit WAV. */
-export function tone(hertz: number, amplitude: number): Buffer {
-  const frames = RATE * 20;
+export function tone(hertz: number, amplitude: number, seconds = 20): Buffer {
+  const frames = RATE * seconds;
   const b = Buffer.alloc(44 + frames * 2);
   b.write('RIFF', 0); b.writeUInt32LE(36 + frames * 2, 4); b.write('WAVEfmt ', 8);
   b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
