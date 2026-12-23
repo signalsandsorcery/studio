@@ -22,8 +22,10 @@ const stored = (): Record<string, string> => Object.fromEntries(Object.keys(loca
 /** The page as a reload finds it: every module new, the storage as given. */
 function openPage(saved: Record<string, string> = {}) {
   jest.resetModules();
+  // eslint-disable-next-line @typescript-eslint/no-var-requires -- a fresh module copy needs require
   const { loadBrowserShim } = require('./loadBrowserShim') as typeof import('./loadBrowserShim');
   const api = loadBrowserShim<Shim>(() => { for (const [key, value] of Object.entries(saved)) localStorage.setItem(key, value); });
+  // eslint-disable-next-line @typescript-eslint/no-var-requires -- a fresh module copy needs require
   const { unreadableProject } = require('../browserUnreadableProject') as typeof import('../browserUnreadableProject');
   return { api, unreadable: unreadableProject };
 }

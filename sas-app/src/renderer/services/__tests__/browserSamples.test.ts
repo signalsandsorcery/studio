@@ -199,7 +199,7 @@ it('gives kept audio one path per content and reads it back', async () => {
   expect(path).toMatch(/^browser-audio:\/\/opfs\/[a-f0-9]{64}$/);
   expect(await keepAudio(wav(1))).toBe(path);
   expect(new Uint8Array(await readAudioPath(path))).toEqual(wav(1));
-  await expect(readAudioPath('/home/x/a.wav')).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
+  await expect(readAudioPath('/music/x/a.wav')).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
 });
 
 it('a preview waits for the next bar only while the scene plays', () => {
