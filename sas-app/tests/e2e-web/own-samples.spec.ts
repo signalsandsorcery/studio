@@ -120,7 +120,17 @@ test('own samples: an instrument takes its key from the file name and plays; one
   await deck(page, 'stop');
 
   // The site's files are cleared, the song is not.
-  await page.evaluate(async () => (await navigator.storage.getDirectory()).removeEntry('sas-samples-v1', { recursive: true }));
+  await page.evaluate(async () => {
+    const files = await navigator.storage.getDirectory().catch(() => null);
+    if (files) return files.removeEntry('sas-samples-v1', { recursive: true });
+    // A private window without files keeps them in a database.
+    const open = indexedDB.open('sas-samples-v1');
+    await new Promise((resolve, reject) => { open.onsuccess = resolve; open.onerror = () => reject(open.error); });
+    const cleared = open.result.transaction('wav', 'readwrite');
+    cleared.objectStore('wav').clear();
+    await new Promise((resolve, reject) => { cleared.oncomplete = resolve; cleared.onabort = () => reject(cleared.error); });
+    open.result.close();
+  });
   await page.reload();
   await apiReady(page);
   const play = () => page.evaluate(() => (window as unknown as { electronAPI: { deck: { play(d: string): Promise<unknown> } } }).electronAPI.deck.play('loop-a'));
