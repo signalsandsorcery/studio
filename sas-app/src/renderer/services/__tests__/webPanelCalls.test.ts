@@ -32,6 +32,7 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   stopPreview: 'No preview is playing.',
   getSceneData: 'Nothing was saved under this key.',
   getPluginPresets: 'There is no preset category "no-such-track".',
+  deletePluginPreset: 'There is no such sound, as on Desktop; browserPluginPresets.test.ts deletes one.',
   getTrackLevels: 'Nothing is playing.',
   getPanelBusLevels: 'The scene is not the open one.',
   postProcessMidi: 'It was given no notes.',
@@ -105,7 +106,7 @@ describe('a panel call Web has not built', () => {
     }
     await Promise.resolve();
     window.removeEventListener('sas:plugin-toast', listen);
-    expect(toasts).toContain('Saving a preset: not available in Web Studio. Use the desktop app.');
+    expect(toasts).toContain('Removing the built-in synth: not available in Web Studio. Use the desktop app.');
   });
 
   it('is in one list only, and an allowed "nothing" says why', async () => {
@@ -131,7 +132,7 @@ describe('a panel call Web has not built', () => {
 
   it('is not offered to a panel that shows a button for it', () => {
     const host = new RendererPluginHost(PLUGIN) as unknown as Record<string, unknown>;
-    expect(['startSamplePackDownload', 'renamePluginPreset'].filter((name) => host[name] !== undefined)).toEqual([]);
+    expect(['startSamplePackDownload'].filter((name) => host[name] !== undefined)).toEqual([]);
     expect(typeof host.openSampleImportWizard).toBe('function');
     expect(typeof host.listImportableTracks).toBe('function');
   });

@@ -76,7 +76,7 @@ interface TrackSoundHost {
 
 const METHODS = new Set([
   'getTrackPlugins', 'getPluginState', 'getRawPluginState', 'setPluginState', 'setRawPluginState', 'getTrackSound',
-  'loadSynthPlugin', 'removePlugin', 'setSynthParameters', 'savePluginPreset', 'deletePluginPreset',
+  'loadSynthPlugin', 'removePlugin', 'setSynthParameters',
 ]);
 
 function unavailable(feature: string): never {
@@ -110,8 +110,6 @@ export class BrowserTrackSound {
       case 'getRawPluginState': return encodePresetState(presetOf(this.synthTrack(pluginId, args[0], args[1])).id);
       case 'setPluginState':
       case 'setRawPluginState': return this.setState(pluginId, method, args);
-      case 'savePluginPreset': return unavailable('Saving a preset');
-      case 'deletePluginPreset': return unavailable('Deleting a preset');
       case 'loadSynthPlugin': {
         const track = this.ownedTrack(pluginId, args[0]);
         if (typeof args[1] !== 'string' || !args[1]) throw new PluginError('VALIDATION_ERROR', 'pluginName is required');

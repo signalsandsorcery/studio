@@ -154,6 +154,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['sound-history', 'sound-history: a sound from before Shuffle is put back from the History tab, and Undo takes that back @web', [
     'pluginHost:setPluginState', 'pluginHost:shufflePreset',
   ]],
+  ['saved-sounds', 'saved-sounds: a sound is saved by name, put on a track of another project, undone, renamed and deleted @web', [
+    'pluginHost:deletePluginPreset', 'pluginHost:renamePluginPreset', 'pluginHost:savePluginPreset',
+  ]],
   ['stem-freeze', 'Changing the MIDI pitch moves a flute sample but leaves a drum one-shot unchanged', [
     'pluginHost:freezeTrack',
   ]],

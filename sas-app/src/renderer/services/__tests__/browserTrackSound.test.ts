@@ -159,8 +159,6 @@ describe('Web: a track names its instrument and its sound', () => {
       ['loadSynthPlugin', [id, 'Diva'], 'Loading a plugin'],
       ['removePlugin', [id, 0], 'Removing the built-in synth'],
       ['setSynthParameters', [id, { Cutoff: 1 }], 'Setting a synth parameter by name'],
-      ['savePluginPreset', [{ name: 'Mine' }], 'Saving a preset'],
-      ['deletePluginPreset', ['p1'], 'Deleting a preset'],
     ];
     for (const [method, args, feature] of refused) {
       await expect(call(method, args)).rejects.toMatchObject({

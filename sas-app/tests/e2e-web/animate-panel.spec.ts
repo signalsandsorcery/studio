@@ -18,18 +18,19 @@ type Lab = {
 const state = (page: Page, scene: string): Promise<State> => page.evaluate(([p, s]) =>
   (window as unknown as Lab).electronAPI.pluginHost.invoke(p, 'getAnimateState', [s]) as Promise<State>, [ANIMATE, scene] as const);
 
-/** The bass's meter by beat of the bar pair, over two bars, in dB: read half a beat in, when only that beat's sound is left in it. */
+/** The bass's meter by beat, in dB: the loudest quarter of each beat, because the two engines show a note's attack at different points of it. */
 const levels = (page: Page, sceneId: string, beats: number): Promise<number[]> => page.evaluate(async ([plugin, scene, length]) => {
   const lab = window as unknown as Lab;
   await new Promise((resolve) => setTimeout(resolve, 400));
-  const seen: number[][] = Array.from({ length }, () => []);
+  const seen: number[][] = Array.from({ length: length * 4 }, () => []);
   for (const until = performance.now() + 9000; performance.now() < until && seen.some((all) => all.length < 3);) {
     const at = lab.__SAS_BROWSER_AUDIO__.getState().positionBeats % length;
     const { leftDb } = (await lab.electronAPI.pluginHost.invoke(plugin, 'getPanelBusLevels', [scene])) as { leftDb: number };
-    if (at % 1 >= 0.5 && at % 1 < 0.75) seen[Math.floor(at)].push(leftDb);
+    seen[Math.floor(at * 4)].push(leftDb);
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
-  return seen.map((all) => all.sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? NaN);
+  const quarters = seen.map((all) => all.sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? NaN);
+  return Array.from({ length }, (_, beat) => Math.max(...quarters.slice(beat * 4, beat * 4 + 4)));
 }, [BASS, sceneId, beats] as const);
 
 test('animate panel: turned on in Settings, a duck and a fade made by hand are heard, copied, undone and kept @web', async ({ page }) => {
