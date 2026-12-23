@@ -241,6 +241,10 @@ export function useRecorder(
     setError(null);
   }, [host, unsubscribeBoundaryListener]);
 
+  // The engine ended the recording (the input was unplugged, the disk is full, ...): the session ends as with Stop, so
+  // the button goes off and the takes that were made are placed.
+  useEffect(() => host.onRecordingEnded?.(() => void stop()), [host, stop]);
+
   useEffect(() => unsubscribeBoundaryListener, [host, unsubscribeBoundaryListener]);
 
   return { state, error, chunksFinalized, start, stop, cancel };

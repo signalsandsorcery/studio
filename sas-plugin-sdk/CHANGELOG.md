@@ -6,6 +6,9 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 
 ## Next — My sounds, and alternatives say when they wait
 
+- **`PluginHost.onRecordingEnded?(listener)`** (`RecordingEndedEvent`: `reason`,
+  `empty`): the recording ended and nobody pressed Stop. A panel ends its session
+  as with Stop. Absent on a host that cannot tell.
 - **`PluginHost.renamePluginPreset?(id, name)`**: another name for a saved
   preset, which keeps its id. Absent on a host that keeps no presets.
 - **`TrackRow` / `TrackDrawer` `mySounds?`** (build it with `mySoundsPort`): the

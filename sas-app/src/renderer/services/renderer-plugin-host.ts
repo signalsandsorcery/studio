@@ -103,6 +103,7 @@ import type {
   AudioInputDevice,
   RecordingTargetInfo,
   RecordingChunkFinalizedEvent,
+  RecordingEndedEvent,
   DrumKit,
   InstrumentSampler,
   ListAudioFilesOptions,
@@ -1470,6 +1471,12 @@ export class RendererPluginHost implements PluginHost {
         listener(event as RecordingChunkFinalizedEvent);
       }
     );
+  }
+
+  onRecordingEnded(listener: (event: RecordingEndedEvent) => void): UnsubscribeFn {
+    return window.electronAPI.pluginHost.subscribe(this.pluginId, 'recordingEnded', (event: unknown) => {
+      listener(event as RecordingEndedEvent);
+    });
   }
 
   // SDK 2.2.0 — platform-owned input device + latency accessors.

@@ -2905,6 +2905,13 @@ export interface PluginHost {
   ): UnsubscribeFn;
 
   /**
+   * The recording ended and nobody asked it to (the input was unplugged, the disk is full, ...). It comes after the
+   * session's last `RecordingChunkFinalizedEvent`. The host tells the user why; a panel ends its session as if Stop
+   * had been pressed. Absent on a host that cannot tell.
+   */
+  onRecordingEnded?(listener: (event: RecordingEndedEvent) => void): UnsubscribeFn;
+
+  /**
    * Get the platform-configured audio input device, or null when no
    * device is set. Read-only; configured via the assistant's
    * AudioRoutingPanel. Plugins use this to display the current input
@@ -4339,6 +4346,12 @@ export interface RecordingTargetInfo {
    */
   canRecordSamplePerfect?: boolean;
   recordingCompatibilityReason?: string;
+}
+
+/** A recording that ended by itself: `empty` when it left no file at all. `reason` is open: new ones may come. */
+export interface RecordingEndedEvent {
+  reason: string;
+  empty: boolean;
 }
 
 /**

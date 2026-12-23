@@ -33,6 +33,7 @@ interface MockHostState {
   markBoundaryHostTimes: Array<number | undefined>;
   boundaryListeners: Array<(event: DeckBoundaryEvent) => void>;
   chunkListeners: Array<(event: RecordingChunkFinalizedEvent) => void>;
+  endedListeners: Array<(event: { reason: string; empty: boolean }) => void>;
 }
 
 function createMockHost(): { host: PluginHost; state: MockHostState } {
@@ -45,6 +46,7 @@ function createMockHost(): { host: PluginHost; state: MockHostState } {
     markBoundaryHostTimes: [],
     boundaryListeners: [],
     chunkListeners: [],
+    endedListeners: [],
   };
 
   const host = {
@@ -76,6 +78,12 @@ function createMockHost(): { host: PluginHost; state: MockHostState } {
         };
       }
     ),
+    onRecordingEnded: jest.fn((listener: (event: { reason: string; empty: boolean }) => void) => {
+      state.endedListeners.push(listener);
+      return () => {
+        state.endedListeners = state.endedListeners.filter((l) => l !== listener);
+      };
+    }),
   } as unknown as PluginHost;
 
   return { host, state };
@@ -121,6 +129,36 @@ describe('useRecorder (Phase 8.1 batch model)', () => {
     expect(result.current.state).toBe('idle');
     expect(result.current.error).toBeNull();
     expect(result.current.chunksFinalized).toBe(0);
+  });
+
+  it.each([
+    { empty: false, made: [1] },
+    { empty: true, made: [] },
+  ])('a recording the engine ended is over, and its takes are kept ($made)', async ({ empty, made }) => {
+    const { host, state } = createMockHost();
+    const onSessionFinalized = jest.fn();
+    const { result } = renderHook(() => useRecorder(host, { onSessionFinalized }));
+    await act(() => result.current.start('mic'));
+    act(() => fireBoundary(state, 1));
+    expect(result.current.state).toBe('recording');
+    act(() => {
+      for (const n of made) fireChunkFinalized(state, n);
+      for (const l of state.endedListeners) l({ reason: 'deviceLost', empty });
+    });
+    await waitFor(() => expect(result.current.state).toBe('idle'));
+    expect(result.current.error).toBeNull();
+    expect(onSessionFinalized).toHaveBeenCalledTimes(1);
+    expect(onSessionFinalized.mock.calls[0][0].map((c: RecordingChunkFinalizedEvent) => c.chunkIndex)).toEqual(made);
+    // Idle: a late word changes nothing.
+    act(() => state.endedListeners.forEach((l) => l({ reason: 'deviceLost', empty })));
+    expect(state.stopCallCount).toBe(1);
+  });
+
+  it('a host that cannot tell is a host as before', () => {
+    const { host } = createMockHost();
+    delete (host as { onRecordingEnded?: unknown }).onRecordingEnded;
+    const { result } = renderHook(() => useRecorder(host, { onSessionFinalized: jest.fn() }));
+    expect(result.current.state).toBe('idle');
   });
 
   it('transitions idle → arming → recording when start succeeds and a deck boundary fires', async () => {

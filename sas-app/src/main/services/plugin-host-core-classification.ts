@@ -367,6 +367,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
       'onInputDeviceChange',
       'onPanelBusLevels',
       'onRecordingChunkFinalized',
+      'onRecordingEnded',
       'onSamplePackProgress',
       'onSceneChange',
       'onSurgeXtStatus',

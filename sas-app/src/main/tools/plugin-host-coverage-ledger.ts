@@ -669,6 +669,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   onInputDeviceChange: { reason: 'event-subscription' },
   onPanelBusLevels: { reason: 'event-subscription' },
   onRecordingChunkFinalized: { reason: 'event-subscription' },
+  onRecordingEnded: { reason: 'event-subscription' },
   onSamplePackProgress: { reason: 'event-subscription' },
   onSceneChange: { reason: 'event-subscription' },
   onTrackStateChange: { reason: 'event-subscription' },

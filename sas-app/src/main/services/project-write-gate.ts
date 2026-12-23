@@ -474,6 +474,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'onInputDeviceChange',
   'onPanelBusLevels',
   'onRecordingChunkFinalized',
+  'onRecordingEnded',
   'onRevealRequest',
   'onSamplePackProgress',
   'onSceneChange',

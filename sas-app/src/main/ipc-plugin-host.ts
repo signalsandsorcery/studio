@@ -739,6 +739,14 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
             // Window may have been destroyed
           }
         });
+      } else if (eventName === 'recordingEnded') {
+        unsub = host.onRecordingEnded((event) => {
+          try {
+            mainWindow.webContents.send(channel, event);
+          } catch {
+            // Window may have been destroyed
+          }
+        });
       } else if (eventName === 'panelBusLevels') {
         // Engine-pushed strip meter stream (replaces the 15 Hz
         // getPanelBusLevels poll). Subscribing acquires one refcount on the

@@ -1,4 +1,4 @@
-import { recordingCutNotice } from '../recording-cut-notice';
+import { recordingCutNotice, recordingEnded } from '../recording-cut-notice';
 
 const chunk = (interrupted?: unknown) => ({
   eventName: 'recording.chunkFinalized',
@@ -22,6 +22,17 @@ describe('a recording that ended by itself is told', () => {
   });
   it('a reason this app does not know is still told', () => {
     expect(recordingCutNotice(chunk('somethingNew'))!.message).toBe('The audio engine had to end it. What you played until then is kept.');
+  });
+  it('a take that ended before its first sound: the cause, and that nothing was recorded', () => {
+    const notice = (why: unknown) => ({ eventName: 'projectNotice', params: { kind: 'takeEndedEmpty', why, takeToken: '00' } });
+    expect(recordingCutNotice(notice('deviceLost'))!.message).toBe(
+      'The input was disconnected. Connect it again, or pick another input. Nothing was recorded.'
+    );
+    expect(recordingCutNotice(notice('somethingNew'))!.message).toBe('The audio engine had to end it. Nothing was recorded.');
+    expect(recordingEnded(notice('deviceLost'))).toEqual({ reason: 'deviceLost', empty: true });
+    expect(recordingEnded(chunk('noSpace'))).toEqual({ reason: 'noSpace', empty: false });
+    expect(recordingEnded(notice('superseded'))).toBeNull();
+    expect(recordingEnded({ eventName: 'projectNotice', params: { kind: 'takeRecovered', why: 'x' } })).toBeNull();
   });
   it('an ordinary chunk, a take replaced by the next one, and other events say nothing', () => {
     expect(recordingCutNotice(chunk())).toBeNull();
