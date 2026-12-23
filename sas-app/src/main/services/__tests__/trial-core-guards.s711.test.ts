@@ -56,6 +56,11 @@ import {
 } from '../trial-core-guards';
 import { CORE_STEM_RECIPE } from '../core-arrangement-transport';
 
+// Edit mode is refused on Windows (trial-core-guards.windows.test.ts): its own rules run here as on macOS.
+const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+beforeAll(() => Object.defineProperty(process, 'platform', { ...realPlatform, value: 'darwin' }));
+afterAll(() => Object.defineProperty(process, 'platform', realPlatform));
+
 const ENVS = [TRIAL_CORE_METHOD_ALLOW_ENV, TRIAL_CORE_EDIT_ALLOW_ENV, TRIAL_CORE_EDIT_PACKAGE_ENV, TRIAL_CORE_RENDER_ALLOW_ENV, TRIAL_RENDER_OUT_ENV, TRIAL_RENDER_EXTERNALS_ENV];
 const GIB = 1024 ** 3;
 const TRACK = '0b7d4c1e-5a8f-4f61-9d0e-3c2b1a0f9e8d';

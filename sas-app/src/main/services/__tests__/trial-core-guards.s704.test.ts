@@ -50,6 +50,11 @@ import {
   type TrialStripKind,
 } from '../trial-core-guards';
 
+// Edit mode is refused on Windows (trial-core-guards.windows.test.ts): its own rules run here as on macOS.
+const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+beforeAll(() => Object.defineProperty(process, 'platform', { ...realPlatform, value: 'darwin' }));
+afterAll(() => Object.defineProperty(process, 'platform', realPlatform));
+
 const ENVS = [TRIAL_CORE_METHOD_ALLOW_ENV, TRIAL_CORE_UNFREEZE_ALLOW_ENV, TRIAL_CORE_EDIT_ALLOW_ENV, TRIAL_CORE_EDIT_PACKAGE_ENV];
 const PKG = '/private/tmp/s704/Jazz Funk.sasproject';
 const OTHER_PKG = '/private/tmp/s704/Other.sasproject';
