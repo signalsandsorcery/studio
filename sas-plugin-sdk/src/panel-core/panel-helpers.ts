@@ -23,6 +23,8 @@ export function promptEnterToGenerate(
   disabled = false,
 ): (e: KeyboardEvent<HTMLInputElement>) => void {
   return (e) => {
+    // The Enter that takes a word from an input method (Japanese, Chinese, Korean) is not for the prompt; Safari says so by the key code alone.
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
     if (e.key === 'Enter' && !e.shiftKey && !disabled) {
       e.preventDefault();
       generate();

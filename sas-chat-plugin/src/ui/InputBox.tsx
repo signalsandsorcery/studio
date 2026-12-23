@@ -64,6 +64,8 @@ export const InputBox: React.FC<InputBoxProps> = ({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+      // The Enter that takes a word from an input method (Japanese, Chinese, Korean) sends nothing; Safari says so by the key code alone.
+      if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         handleSend();
