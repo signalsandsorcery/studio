@@ -373,7 +373,7 @@ export function reloadWhenDone(r: OperationResult): void {
     .catch(() => undefined);
 }
 
-/** Compose stops (D-039: the composition and the arrangement never play together). */
+/** Compose stops (the composition and the arrangement never play together). */
 export async function stopComposing(): Promise<void> {
   try {
     const { coreDeckStopAll } = await import('./core-deck-play');
