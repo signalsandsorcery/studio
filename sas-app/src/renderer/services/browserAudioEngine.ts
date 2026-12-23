@@ -1231,6 +1231,7 @@ export class BrowserAudioEngine {
               when: when + offsetSec,
               durationSec,
               gainScale: tr.volume,
+              pan: tr.pan,
               trackSource: (src, extras) => this.trackSource(src, extras, true),
             });
           }

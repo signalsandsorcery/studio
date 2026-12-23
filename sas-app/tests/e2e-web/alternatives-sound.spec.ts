@@ -1,6 +1,6 @@
 /**
  * Alternatives, by their sound: one track is 12 dB louder than the other, so the panel's bus meter says which of them
- * plays. Without the rotation the loud one is always heard. (Pan would not do: the development build's synth has none.)
+ * plays. Without the rotation the loud one is always heard.
  */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';

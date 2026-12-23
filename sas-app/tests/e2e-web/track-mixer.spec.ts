@@ -117,6 +117,35 @@ test('mixer: a track fader plays the level its label shows, up to +6 dB, and sil
   expect(await busPeak(page, SYNTH, sceneId)).toBeLessThan(-60);
 });
 
+test('mixer: a track panned to one side is silent on the other, and even again in the middle @web', async ({ page }) => {
+  const { sceneId, synth } = await twoPanels(page);
+  /** The loudest each side of the panel's bus reads over about a second. */
+  const sides = () => page.evaluate(async ([p, scene]) => {
+    const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const peak = { left: -120, right: -120 };
+    for (let i = 0; i < 25; i += 1) {
+      const levels = (await invoke(p, 'getPanelBusLevels', [scene])) as { leftDb: number; rightDb: number };
+      peak.left = Math.max(peak.left, levels.leftDb);
+      peak.right = Math.max(peak.right, levels.rightDb);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    return peak;
+  }, [SYNTH, sceneId] as const);
+  await call(page, SYNTH, 'setTrackPan', synth, -1);
+  const left = await sides();
+  expect(left.left).toBeGreaterThan(-50);
+  expect(left.right).toBeLessThan(left.left - 40);
+  await call(page, SYNTH, 'setTrackPan', synth, 1);
+  const right = await sides();
+  expect(right.right).toBeGreaterThan(-50);
+  expect(right.left).toBeLessThan(right.right - 40);
+  await call(page, SYNTH, 'setTrackPan', synth, 0);
+  const middle = await sides();
+  expect(middle.left).toBeGreaterThan(-50);
+  expect(Math.abs(middle.left - middle.right)).toBeLessThan(1);
+});
+
 test('mixer: muting a panel is silence, soloing one silences the other @web', async ({ page }) => {
   const { sceneId } = await twoPanels(page);
   await call(page, SYNTH, 'setPanelBusMute', sceneId, true);

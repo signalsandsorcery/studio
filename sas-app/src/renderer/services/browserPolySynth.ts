@@ -32,9 +32,11 @@ export function playWebSynthNote(opts: {
   when: number;
   durationSec: number;
   gainScale?: number;
+  /** -1 left to 1 right. */
+  pan?: number;
   trackSource?: (src: WebSynthActiveSource, extras?: WebSynthActiveSource[]) => void;
 }): number {
-  const { ctx, out, preset, midiNote, velocity = 0.85, when, durationSec, gainScale = 1, trackSource } = opts;
+  const { ctx, out, preset, midiNote, velocity = 0.85, when, durationSec, gainScale = 1, pan = 0, trackSource } = opts;
   if (!ctx || !out || !Number.isFinite(when) || when < 0 || durationSec <= 0 || gainScale <= 0) {
     return 0;
   }
@@ -75,7 +77,15 @@ export function playWebSynthNote(opts: {
   envGain.gain.exponentialRampToValueAtTime(0.0001, Math.max(releaseStart + 0.01, stopAt));
 
   filter.connect(envGain);
-  envGain.connect(out);
+  const side = clampFinite(pan, -1, 1, 0);
+  const panner = side !== 0 && typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+  if (panner) {
+    panner.pan.value = side;
+    envGain.connect(panner);
+    panner.connect(out);
+  } else {
+    envGain.connect(out);
+  }
 
   const osc1 = ctx.createOscillator();
   osc1.type = preset.osc1Type;
@@ -98,6 +108,7 @@ export function playWebSynthNote(opts: {
     osc2Gain as unknown as WebSynthActiveSource,
     filter as unknown as WebSynthActiveSource,
     envGain as unknown as WebSynthActiveSource,
+    ...(panner ? [panner as unknown as WebSynthActiveSource] : []),
   ];
 
   let lfo: OscillatorNode | null = null;
@@ -119,7 +130,7 @@ export function playWebSynthNote(opts: {
     trackSource(osc1 as unknown as WebSynthActiveSource, extras);
   } else {
     osc1.onended = () => {
-      for (const node of [osc1, osc2, osc2Gain, filter, envGain, ...(lfo ? [lfo] : [])]) {
+      for (const node of [osc1, osc2, osc2Gain, filter, envGain, ...(panner ? [panner] : []), ...(lfo ? [lfo] : [])]) {
         try {
           node.disconnect();
         } catch {
