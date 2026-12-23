@@ -77,6 +77,8 @@ export interface UndoResult {
   affectedIds?: UndoCtx;
   op?: UndoOp;
   error?: string;
+  /** What the musician reads when the history was cut: why the older steps are gone. */
+  notice?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -205,7 +207,9 @@ async function coreStep(undoing: boolean): Promise<UndoResult> {
   if (!r.ok) {
     const error =
       r.errorCode === 'NOTHING_TO_UNDO' ? 'nothing_to_undo' : r.errorCode === 'NOTHING_TO_REDO' ? 'nothing_to_redo' : `${r.errorCode}: ${r.error}`;
-    return { ok: false, canUndo: canUndoNow, canRedo: canRedoNow, error };
+    // "Nothing to undo; the older steps are no longer kept[: why]"
+    const older = r.errorCode === 'NOTHING_TO_UNDO' ? /; (the older steps .+)$/.exec(r.error)?.[1] : undefined;
+    return { ok: false, canUndo: canUndoNow, canRedo: canRedoNow, error, ...(older ? { notice: `${older[0]!.toUpperCase()}${older.slice(1)}.` } : {}) };
   }
   const label = coreStepLabel(r.data);
   return { ok: true, label, canUndo: canUndoNow, canRedo: canRedoNow };

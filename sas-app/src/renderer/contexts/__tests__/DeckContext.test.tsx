@@ -354,6 +354,19 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['answered by the deck', { success: false, code: 'PROJECT_OPENING', error: 'x' }],
+    ['refused after the wait', { success: false, error: 'PROJECT_CHANGED_WHILE_WAITING', message: 'x' }],
+  ])('Play while a project was opening says so in plain words: %s', async (_how, reply) => {
+    mockElectronAPI.deck.play.mockResolvedValueOnce(reply as never);
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    await act(async () => {
+      await result.current.playDeck('left');
+    });
+    expect(toast.info).toHaveBeenCalledWith('One moment', 'The project was still opening. Press Play again.', 4000);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
   it('a real failure still says so', async () => {
     mockElectronAPI.deck.play.mockResolvedValueOnce({ success: false, error: 'Engine not responding' } as never);
     const { result } = renderHook(() => useDeck(), { wrapper });

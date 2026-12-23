@@ -106,6 +106,21 @@ describe('Pending scene selection is scoped to an open document', () => {
     expect(await coreDeckSetActiveScene(req, d)).toMatchObject(stale);
   });
 
+  it.each(['reopen', 'clear', 'newer Play'])('Play says that the project was opening after %s, but nothing of a newer Play', async change => {
+    const f = fake();
+    const d = deps(f.engine);
+    let session: object | null = {};
+    d.session = () => session;
+    let resolve!: (engine: CoreDeckEngine) => void;
+    const pending = coreDeckPlay(req, { ...d, engine: () => new Promise<CoreDeckEngine>(r => { resolve = r; }) });
+    if (change === 'newer Play') expect(await coreDeckPlay(req, d)).toMatchObject({ success: true });
+    else session = change === 'clear' ? null : {};
+    const before = [...f.calls];
+    resolve(f.engine);
+    expect(await pending).toMatchObject(change === 'newer Play' ? stale : { success: false, code: 'PROJECT_OPENING', error: 'The project was still opening. Press Play again.' });
+    expect(f.calls).toEqual(before);
+  });
+
   it('does not issue a selection while a swap is pending', async () => {
     const f = fake();
     const d = deps(f.engine);

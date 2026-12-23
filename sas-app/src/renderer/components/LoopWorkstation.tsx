@@ -111,6 +111,9 @@ import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
 import { plainError } from '../../shared/plain-error';
 
+/** A scene was chosen while the project changed underneath, as when it was still opening. */
+const SCENE_NOT_CHOSEN = 'The project was still opening or changing. Choose the scene again.';
+
 /**
  * Props for LoopWorkstation component
  */
@@ -1357,9 +1360,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             console.error('[LoopWorkstation] undo/redo reload failed:', e);
           }
           window.toast?.success(action === 'undo' ? 'Undone' : 'Redone', res.label);
+        } else if (res?.notice) {
+          window.toast?.info('Nothing to undo', res.notice);
+        } else if (res?.error && !['nothing_to_undo', 'nothing_to_redo', 'no_project'].includes(res.error)) {
+          console.warn(`[LoopWorkstation] ${action} refused:`, res.error);
+          window.toast?.error(action === 'undo' ? 'Undo failed' : 'Redo failed', plainError(res.error, 'Nothing was changed. Try again.'));
         }
       } catch (e) {
         console.error(`[LoopWorkstation] ${action} failed:`, e);
+        window.toast?.error(action === 'undo' ? 'Undo failed' : 'Redo failed', plainError(e instanceof Error ? e.message : String(e), 'Nothing was changed. Try again.'));
       } finally {
         // Refresh the nav button enabled/disabled state.
         window.dispatchEvent(new CustomEvent('edit:undo-changed'));
@@ -2637,7 +2646,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             deckId, sceneId, owner => service.switchActiveScene(sceneId, owner),
             () => currentSelection.current === request && serviceRef.current === service,
           );
-          if (!accepted) return;
+          if (!accepted) {
+            // Overtaken by a newer click: that one is shown. Lost to a project that was opening: it is said.
+            const newerClick = currentSelection.current !== request && currentSelection.current !== null;
+            if (!newerClick) window.toast?.info('One moment', SCENE_NOT_CHOSEN, 4000);
+            return;
+          }
         } else {
           await service.switchActiveScene(sceneId);
         }

@@ -147,9 +147,13 @@ async function acquireTransport(deps: CoreDeckDeps, operation: 'play' | 'stop') 
   // Stop remains available while loading, but a delayed stop must not cross the next open.
   const sameSession = () => (operation === 'stop' || session !== null) && deps.session?.() === session;
   if (sameSession() && (deckAOwner.get(engine) ?? 0) < ticket) deckAOwner.set(engine, ticket);
-  return { engine, current: () => deckAOwner.get(engine) === ticket && sameSession() };
+  return { engine, current: () => deckAOwner.get(engine) === ticket && sameSession(), sameSession };
 }
 const superseded = (): CoreDeckReply => ({ success: false, code: 'DECK_REQUEST_SUPERSEDED', error: 'Deck request superseded' });
+
+/** Play named a scene of a project that was closed, or was still opening, meanwhile: nothing newer was asked for, so it is said. */
+export const PROJECT_OPENING = 'PROJECT_OPENING';
+const stillOpening = (): CoreDeckReply => ({ success: false, code: PROJECT_OPENING, error: 'The project was still opening. Press Play again.' });
 
 /** Play a deck on a core project (see the header). */
 /**
@@ -179,14 +183,15 @@ export async function coreDeckPlay(req: { deckId: string; contentId?: string; fr
   if (!doc) return { success: false, error: 'The project document is not loaded yet.', code: 'PROJECT_NOT_LOADED' };
   const scene = sceneToPlay(doc, req.fromPage ? pagesScene(req.contentId, deps) : req.contentId);
   if ('error' in scene) return { success: false, error: scene.error };
-  const { engine, current: ownsTransport } = await acquireTransport(deps, 'play');
+  const { engine, current: ownsTransport, sameSession } = await acquireTransport(deps, 'play');
   const current = () => ownsTransport() && !!deps.document();
-  if (!current()) return superseded();
+  const overtaken = () => (sameSession() && deps.document() ? superseded() : stillOpening());
+  if (!current()) return overtaken();
   const activated = await activateOnLoopA(engine, doc, scene, 'deck:play');
   if (activated) return activated;
-  if (!current()) return superseded();
+  if (!current()) return overtaken();
   const p = await engine.deckPlay('loop-a');
-  if (!current()) return superseded();
+  if (!current()) return overtaken();
   if (!p.ok) return startRefusal(p, 'The new engine did not start deck A', scene.id);
   const rollback = async () => {
     if (!current()) return;
@@ -208,7 +213,7 @@ export async function coreDeckPlay(req: { deckId: string; contentId?: string; fr
     await rollback();
     return startRefusal(t, 'The new engine did not start the transport', scene.id);
   }
-  if (!current()) return superseded();
+  if (!current()) return overtaken();
   const session = deps.session ? deps.session() : doc;
   if (session && !req.fromPage) chosenByTool = { owner: session, sceneId: scene.id, at: Date.now() };
   return { success: true, sceneId: scene.id };

@@ -3388,6 +3388,8 @@ export interface UndoResult {
   canUndo: boolean;
   canRedo: boolean;
   error?: string;
+  /** Why the older steps are gone, when the history was cut. */
+  notice?: string;
 }
 
 declare global {
