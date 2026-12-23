@@ -5,6 +5,7 @@
  * What may be imported, the reasons shown when it may not, and the MIDI files are Desktop's own code
  * (music-engine/services/track-import-gate.ts, main/utils/midi-file-writer.ts).
  */
+import { assignUniqueFilenames, encodeTrackToSMF } from '../../main/utils/midi-file-writer';
 import {
   DRUM_NEEDS_PERCUSSION, evaluateTrackImport, importFamilyOfPanel, importedTrackName, sameScenePartBlocked, type ImportGateResult,
 } from '../../music-engine/services/track-import-gate';
@@ -185,7 +186,6 @@ export class BrowserTrackCopies {
     });
     if (parts.length === 0) return { success: false, error: 'No tracks contain MIDI data to export' };
     try {
-      const { assignUniqueFilenames, encodeTrackToSMF } = await import('../../main/utils/midi-file-writer');
       const [bpm, timeSignature] = [this.host.bpm(), meterOf(scene)];
       const names = assignUniqueFilenames(parts.map(p => p.trackName));
       const endTime = barsToSeconds(barsOf(scene), bpm, timeSignature);

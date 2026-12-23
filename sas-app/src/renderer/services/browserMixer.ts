@@ -51,6 +51,17 @@ function closeShaper(shaper: AudioWorkletNode | undefined): void {
   shaper?.disconnect();
 }
 
+/** Whether the musician was told: once, however many tracks and panels wait for the same code. */
+let shapesMissing = false;
+function tellShapesMissing(): void {
+  if (shapesMissing) return;
+  shapesMissing = true;
+  window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: {
+    pluginId: 'studio', type: 'warning', title: 'Ducking, Motion and fades are not heard',
+    message: 'This part of Studio could not be loaded. Check your internet connection: they come back by themselves.',
+  } }));
+}
+
 export class BrowserMixer {
   private ctx: BaseAudioContext | null = null;
   /** The playing scene's fader: every panel bus goes through it. The click and previews do not. */
@@ -76,6 +87,14 @@ export class BrowserMixer {
   /** The least it waits, in seconds: scenes that play beside each other wait as long as the slowest. */
   private leastWait = 0;
   private shaping: Promise<void> | null = null;
+  /** What a shape waits for. The code that is only fetched ahead keeps nobody waiting. */
+  private wanted: Promise<void> | null = null;
+  /** The connection is back: what could not be shaped without it is shaped now. */
+  private readonly online = (): void => {
+    if (this.shaping) return;
+    for (const [id, bus] of this.buses) this.shape(id, bus);
+    for (const id of this.inputs.keys()) this.applyLane(id);
+  };
   private samples = new Float32Array(new ArrayBuffer(BUS_WINDOW * 4));
 
   /** A new audio context or master starts an empty graph. */
@@ -87,13 +106,27 @@ export class BrowserMixer {
     this.scene = ctx.createGain();
     this.scene.gain.value = dbToLinear(this.sceneDb);
     this.scene.connect(out);
+    globalThis.addEventListener?.('online', this.online);
+    // Asked for now, not at the first fade: by then there may be no connection.
+    void this.loadShaper(ctx)?.catch(() => undefined);
+  }
+
+  private loadShaper(ctx: BaseAudioContext): Promise<void> | null {
+    if (!ctx.audioWorklet) return null;
+    if (!this.shaping) {
+      const loading = ctx.audioWorklet.addModule('./bus-shape/worklet.js');
+      this.shaping = loading;
+      loading.catch(() => { if (this.shaping === loading) this.shaping = null; });
+    }
+    return this.shaping;
   }
 
   dispose(): void {
+    globalThis.removeEventListener?.('online', this.online);
     for (const key of [...this.meters.keys()]) this.dropMeter(key);
     for (const input of this.inputs.values()) closeInput(input);
     for (const { insert, fader, shaper } of this.buses.values()) { insert.close(); closeShaper(shaper); fader.disconnect(); }
-    this.shaping = null;
+    this.shaping = this.wanted = null;
     for (const { insert } of this.inserts.values()) insert.close();
     this.inserts.clear();
     this.inputs.clear();
@@ -230,23 +263,25 @@ export class BrowserMixer {
 
   /** When every curve asked for so far is in the sound, or cannot be (false): before a song starts. */
   async shapesReady(): Promise<boolean> {
-    return (await this.shaping?.then(() => true, () => false)) ?? true;
+    return (await this.wanted?.then(() => true, () => false)) ?? true;
   }
 
   /** Hand `place` a node that shapes the sound, once its code is here. Until then, and if it cannot load, none. */
   private withShaper(start: () => { shape: BusShape; clock: unknown }, place: (node: AudioWorkletNode) => boolean): void {
     const { ctx } = this;
-    if (!ctx?.audioWorklet) return;
-    this.shaping ??= ctx.audioWorklet.addModule('./bus-shape/worklet.js');
-    void this.shaping.then(() => {
+    const loading = ctx && this.loadShaper(ctx);
+    if (!ctx || !loading) return;
+    this.wanted = loading;
+    void loading.then(() => {
       if (this.ctx !== ctx) return;
+      shapesMissing = false;
       const node = new AudioWorkletNode(ctx, 'bus-shape', {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit',
         // Known from its first sample: a message may come later, and a file is made faster than one arrives.
         processorOptions: start(),
       });
       if (!place(node)) closeShaper(node);
-    }, () => { this.shaping = null; });
+    }, () => { if (this.ctx === ctx) tellShapesMissing(); });
   }
 
   private shape(id: string, bus: Bus): void {
