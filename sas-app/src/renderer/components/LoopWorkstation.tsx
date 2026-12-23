@@ -4282,6 +4282,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               );
             })()}
 
+            {/* Until the song is here there is only a stand-in, whose key and tempo are made up. */}
+            {(project.scenes?.length ?? 0) > 0 && (
             <ChordProgressionBar
               bars={(getActiveScene()?.bars ?? 4) as 2 | 4 | 8 | 16}
               timeSignature={getActiveScene()?.timeSignature ?? '4/4'}
@@ -4303,6 +4305,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               onChordChange={handleChordChange}
               livePlaybackBarIndex={livePlaybackBarIndex}
             />
+            )}
           </div>
           )}
         </AccordionSection>
