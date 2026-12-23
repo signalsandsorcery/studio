@@ -119,7 +119,8 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
       watch.observe(button, { childList: true, characterData: true, subtree: true });
     }));
     await page.waitForTimeout(800);
-    await expect(play, 'the song has ended and a late Stop is no Play').toHaveText('Play');
+    // Read once: an assertion that waits would wait until a second play has ended too.
+    expect(await play.textContent(), 'the song has ended and a late Stop is no Play').toBe('Play');
     await play.click();
     await expect(play, 'and Play starts it again').toHaveText('Stop', { timeout: 5000 });
     await play.click();
