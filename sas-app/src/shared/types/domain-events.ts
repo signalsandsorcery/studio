@@ -372,7 +372,7 @@ export type DeckSceneLoadedEvent = BaseDomainEvent<
 
 export type DeckPlayEvent = BaseDomainEvent<
   'deck:play',
-  { deckId: string; sceneId?: string; transitionId?: string }
+  { deckId: string; sceneId?: string; transitionId?: string; /** The page's own button: it shows this scene already. */ fromPage?: true }
 >;
 
 export type DeckStopEvent = BaseDomainEvent<

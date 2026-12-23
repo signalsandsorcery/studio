@@ -38,4 +38,14 @@ describe('D-674: deck handlers follow loop-a only', () => {
     expect(ctx.selectSceneOnLeftDeck).toHaveBeenCalledTimes(1);
     expect(ctx.selectSceneOnLeftDeck).toHaveBeenCalledWith('s2');
   });
+
+  it('a Play that is not the page\'s own button takes the page to the scene it plays, held there; the button\'s moves nothing', () => {
+    const follow = jest.fn();
+    const ctx = { ...makeMockCtx(), followActivatedSceneOnLeftDeck: follow };
+    handleDeckPlay({ type: 'deck:play', timestamp: 0, provenance: 'user', payload: { deckId: 'loop-a', sceneId: 's4', fromPage: true } }, ctx);
+    expect(follow).not.toHaveBeenCalled();
+    handleDeckPlay({ type: 'deck:play', timestamp: 0, provenance: 'user', payload: { deckId: 'loop-a', sceneId: 's4' } }, ctx);
+    expect(follow.mock.calls).toEqual([['s4']]);
+    expect(ctx.selectSceneOnLeftDeck).not.toHaveBeenCalled();
+  });
 });

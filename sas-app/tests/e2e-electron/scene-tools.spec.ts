@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { project, SYNTH } from '../flows/studio-page';
+import { openPanel, project, SYNTH } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
 import { allow, compose, heard, master, panel, PARTS, play, reopen, tone, tool, type Studio } from './tones';
 
@@ -101,6 +101,46 @@ test.describe('Scene tools in a disposable desktop profile', () => {
       await expect.poll(() => master(page), { message: `${who} is heard`, timeout: 12_000 }).toBeGreaterThan(-60);
       expect((await project(page)).active_scene_id, who).toBe(sceneId);
     }
+  });
+
+  test('after a panel\'s Play the marked scene, the panel\'s tracks and the sound are the scene it named', async ({ page }, info) => {
+    const { sceneId, ids: [loud] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);
+    writeFileSync(info.outputPath('soft.wav'), tone(480, 0.025));
+    const soft = await part(page, other, 'soft', info.outputPath('soft.wav'), { startBeat: 0, durationBeats: 16 });
+    await openPanel(page, 'synths');
+    const shown = () => page.evaluate(() => ({
+      scenes: [...new Set([...document.querySelectorAll<HTMLElement>('[data-scene-id][data-active="true"]')].map(({ dataset }) => dataset.sceneId))],
+      tracks: [...document.querySelectorAll<HTMLElement>('[data-testid="accordion-section-synths"] [data-testid="sdk-track-row-wrapper"]')].map(({ dataset }) => dataset.trackId),
+    }));
+    const isAt = async (scene: string, track: string, why: string) => {
+      await expect.poll(shown, { message: `${why}: the scene and the tracks on the page, soon`, timeout: 2_000 }).toEqual({ scenes: [scene], tracks: [track] });
+      expect((await project(page)).active_scene_id, why).toBe(scene);
+    };
+    const levels: Record<string, number> = { [other]: 0, [sceneId]: 0 };
+    for (const scene of Object.keys(levels)) {
+      await tool(page, 'deck_stop_all', { nonce: Math.random() });
+      await tool(page, 'scene_activate', { sceneId: scene, nonce: Math.random() });
+      await play(page);
+      levels[scene] = await level(page);
+    }
+    expect(levels[sceneId]! - levels[other]!, 'the two scenes are told apart by ear').toBeGreaterThan(9);
+    const plays = {
+      'a panel': (scene: string) => panel(page, SYNTH, scene, 'deckPlay', 'loop-a', scene, 'scene'),
+      'a panel in the page': (scene: string) => page.evaluate(id => (window as unknown as { electronAPI: { deck: { play: (...a: string[]) => Promise<unknown> } } }).electronAPI.deck.play('loop-a', id, 'scene'), scene),
+    };
+    for (const [who, playIt] of Object.entries(plays)) for (const [scene, track, left] of [[sceneId, loud!, other], [other, soft, sceneId]] as const) {
+      await tool(page, 'deck_stop_all', { nonce: Math.random() });
+      await tool(page, 'scene_activate', { sceneId: left, nonce: Math.random() });
+      await playIt(scene);
+      await isAt(scene, track, who);
+      expect(Math.abs(await level(page) - levels[scene]!), `${who}: the sound is that scene's`).toBeLessThan(2);
+    }
+    // The musician's next click counts again.
+    await page.locator(`[data-scene-id="${sceneId}"]`).first().click();
+    await isAt(sceneId, loud!, 'a click');
+    await page.waitForTimeout(9_000);
+    await isAt(sceneId, loud!, 'and later still');
   });
 
   test('a queued scene comes in at the end of the loop, without a gap', async ({ page }, info) => {
