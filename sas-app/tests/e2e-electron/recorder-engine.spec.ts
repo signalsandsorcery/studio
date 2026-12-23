@@ -10,7 +10,8 @@ import { compose, heard, PARTS, play, reopen, tool, type Studio } from './tones'
  * sound card and a microphone. recorder.spec.ts has the panel's rules, with a stand-in for the engine's recording.
  */
 const RECORDER = '@signalsandsorcery/recorder';
-const input = process.env.SAS_ENGINE_SIMULATED_INPUT !== undefined;
+/** A runner may ask for its own simulated input; without one, this spec asks for it. */
+const asked = process.env.SAS_ENGINE_SIMULATED_INPUT !== undefined;
 const lost = process.env.SAS_ENGINE_SIMULATED_INPUT_LOST_AFTER !== undefined;
 type Api = Studio & { electronAPI: { audioDevice: { setInput(id: string): Promise<{ success: boolean; error?: string }> }; pluginManager: { setEnabled(id: string, on: boolean): Promise<{ success: boolean }> } } };
 const recorder = (page: Page) => page.getByTestId('recorder-panel');
@@ -29,8 +30,10 @@ async function studio(page: Page, fileFor: (name: string) => string): Promise<{ 
 }
 
 test.describe('The Recorder with the engine\'s own recording', () => {
-  test.skip(!isolated || !input, 'Dedicated isolated native runner with the engine\'s simulated input required');
+  test.skip(!isolated, 'Dedicated isolated native runner required');
   test.setTimeout(150_000);
+  test.beforeAll(() => { if (!asked) process.env.SAS_ENGINE_SIMULATED_INPUT = '0'; });
+  test.afterAll(() => { if (!asked) delete process.env.SAS_ENGINE_SIMULATED_INPUT; });
 
   test('what was played is on the take, as loud as it was, also after a reopen', async ({ page }, info) => {
     test.skip(lost, 'the input stays');
