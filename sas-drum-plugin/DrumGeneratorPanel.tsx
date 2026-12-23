@@ -305,7 +305,7 @@ export function DrumGeneratorPanel({
   // Panel mix bus (docs/panel-bus.md §11): volume/M/S + FX on this panel's
   // summed output. Feature-gated — hidden entirely on hosts without the
   // bus surface.
-  const panelBus = usePanelBus(host, activeSceneId);
+  const panelBus = usePanelBus(host, activeSceneId, { levels: false });
   // --- Drum fills (compact rows below the track list; one plays per loop) ---
   const [fills, setFills] = useState<FillRowState[]>([]);
   const [isAddingFill, setIsAddingFill] = useState(false);
@@ -2568,7 +2568,7 @@ export function DrumGeneratorPanel({
           {panelBus.supported && panelBus.bus && (
             <PanelMasterStrip
               bus={panelBus.bus}
-              levels={panelBus.levels}
+              meter={panelBus.busMeter}
               availableFx={panelBus.availableFx}
               fxLoading={panelBus.fxLoading}
               soloedOut={anySolo && !panelBus.bus.soloed}

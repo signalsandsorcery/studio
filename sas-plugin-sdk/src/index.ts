@@ -322,7 +322,7 @@ export {
 } from './components/PianoRollEditor';
 export { VolumeSlider } from './components/VolumeSlider';
 export { PanelMasterStrip, type PanelMasterStripProps } from './components/PanelMasterStrip';
-export { usePanelBus, type UsePanelBusResult } from './hooks/usePanelBus';
+export { usePanelBus, type PanelBusMeterHandle, type UsePanelBusOptions, type UsePanelBusResult } from './hooks/usePanelBus';
 export { TrackExternalFxSection, type TrackExternalFxSectionProps } from './components/TrackExternalFxSection';
 export {
   TrackAlternativesSection,

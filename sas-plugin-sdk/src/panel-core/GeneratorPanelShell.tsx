@@ -255,7 +255,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
   // Panel mix bus (docs/panel-bus.md §11): shared strip for every core-based
   // panel. Feature-gated — renders nothing on hosts without the bus surface,
   // which also keeps the Phase-0 pin harness (mock host) byte-identical.
-  const panelBus = usePanelBus(host, activeSceneId);
+  const panelBus = usePanelBus(host, activeSceneId, { levels: false });
   // A new or re-adopted track joins its scene bus at once (S-027 S8, gap G1):
   // every track-set change the core reports re-reads the bus, and the host
   // routes (and, for a fresh scene's first track, engages) on that read. Both
@@ -640,7 +640,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
               <div ref={panelBus.meterVisibilityRef}>
               <PanelMasterStrip
                 bus={panelBus.bus}
-                levels={panelBus.levels}
+                meter={panelBus.busMeter}
                 availableFx={panelBus.availableFx}
                 fxLoading={panelBus.fxLoading}
                 soloedOut={anySolo && !panelBus.bus.soloed}

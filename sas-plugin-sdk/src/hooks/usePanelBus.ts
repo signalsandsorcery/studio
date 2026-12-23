@@ -49,6 +49,27 @@ interface SceneReader {
  *  the hook never polls. */
 const LEVELS_POLL_MS = 66;
 
+/** The bus's output level outside React state, so that a tick redraws the meter alone. */
+export interface PanelBusMeterHandle {
+  /** The newest level, or null when there is none to show. */
+  getLevels: () => PanelBusLevels | null;
+  /** Called when the level changes. Returns the way to stop. */
+  subscribe: (listener: () => void) => () => void;
+}
+
+export interface UsePanelBusOptions {
+  /**
+   * False: `levels` stays null and a level never redraws the component that calls the hook. Give `busMeter` to
+   * `PanelMasterStrip` as `meter`. A panel that draws its track rows itself needs this: the level changes 15 times a second.
+   */
+  levels?: boolean;
+}
+
+/** One meter reading is as good as another when it shows the same. */
+function sameLevels(a: PanelBusLevels | null, b: PanelBusLevels | null): boolean {
+  return a === b || (!!a && !!b && a.leftDb === b.leftDb && a.rightDb === b.rightDb && a.clipped === b.clipped);
+}
+
 export interface UsePanelBusResult {
   /** False on pre-2.36 hosts — render no strip. */
   supported: boolean;
@@ -57,6 +78,8 @@ export interface UsePanelBusResult {
   /** Stereo output levels (null = disengaged / floored). Engine-pushed on
    *  2.70+ hosts (change-suppressed ~15 Hz); polled on older hosts. */
   levels: PanelBusLevels | null;
+  /** The same levels for `PanelMasterStrip`'s `meter`. The handle never changes. */
+  busMeter: PanelBusMeterHandle;
   /**
    * Attach to the strip's container element. Gates the level subscription
    * to panels actually on screen (IntersectionObserver) — a collapsed or
@@ -126,7 +149,7 @@ export interface UsePanelBusResult {
   onMotionTargetChange: (target: PanelBusMotionState['target']) => void;
 }
 
-export function usePanelBus(host: PluginHost, activeSceneId: string | null): UsePanelBusResult {
+export function usePanelBus(host: PluginHost, activeSceneId: string | null, options?: UsePanelBusOptions): UsePanelBusResult {
   const supported = typeof host.getPanelBusState === 'function';
   const sidechainSupported =
     typeof host.getPanelBusSidechain === 'function' && typeof host.setPanelBusSidechain === 'function';
@@ -134,7 +157,31 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null): Use
     typeof host.getPanelBusMotion === 'function' && typeof host.setPanelBusMotion === 'function';
   const fxReorderSupported = supported && typeof host.movePanelBusFx === 'function';
   const [bus, setBus] = useState<PanelBusState | null>(null);
-  const [levels, setLevels] = useState<PanelBusLevels | null>(null);
+  const [levels, setLevelsState] = useState<PanelBusLevels | null>(null);
+  const levelsWanted = useRef(true);
+  levelsWanted.current = options?.levels !== false;
+  const [meter] = useState(() => {
+    let now: PanelBusLevels | null = null;
+    const listeners = new Set<() => void>();
+    return {
+      handle: {
+        getLevels: () => now,
+        subscribe: (listener: () => void) => {
+          listeners.add(listener);
+          return () => { listeners.delete(listener); };
+        },
+      } satisfies PanelBusMeterHandle,
+      set: (next: PanelBusLevels | null): boolean => {
+        if (sameLevels(now, next)) return false;
+        now = next;
+        for (const listener of [...listeners]) listener();
+        return true;
+      },
+    };
+  });
+  const setLevels = useCallback((next: PanelBusLevels | null): void => {
+    if (meter.set(next ?? null) && levelsWanted.current) setLevelsState(next ?? null);
+  }, [meter]);
   const [sidechain, setSidechain] = useState<PanelBusSidechainState | null>(null);
   const [motion, setMotion] = useState<PanelBusMotionState | null>(null);
   const [availableFx, setAvailableFx] = useState<InstrumentDescriptor[]>([]);
@@ -345,7 +392,7 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null): Use
     return () => {
       unsubscribe();
     };
-  }, [pushSupported, host, activeSceneId, bus?.engaged, docVisible, onScreen]);
+  }, [pushSupported, host, activeSceneId, bus?.engaged, docVisible, onScreen, setLevels]);
 
   // ── Meter, legacy poll path (pre-2.70 hosts only) ─────────────────────
   // Errors and unrealized states floor the meter rather than surfacing.
@@ -370,7 +417,7 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null): Use
       cancelled = true;
       clearInterval(id);
     };
-  }, [pushSupported, supported, activeSceneId, bus?.engaged, host]);
+  }, [pushSupported, supported, activeSceneId, bus?.engaged, host, setLevels]);
 
   const loadFxList = useCallback(
     async (opts: { force?: boolean; rescan?: boolean }): Promise<void> => {
@@ -428,6 +475,7 @@ export function usePanelBus(host: PluginHost, activeSceneId: string | null): Use
     supported,
     bus,
     levels,
+    busMeter: meter.handle,
     meterVisibilityRef,
     availableFx,
     fxLoading,
