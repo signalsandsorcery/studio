@@ -313,9 +313,10 @@ function createBrowserStore() {
         const toRemove: string[] = [];
         for (let i = 0; i < localStorage.length; i += 1) {
           const k = localStorage.key(i);
-          if (k && (k.startsWith(STORE_PREFIX) || k.startsWith(LEGACY_STORE_PREFIX))) {
-            toRemove.push(k);
-          }
+          const prefix = [STORE_PREFIX, LEGACY_STORE_PREFIX].find((start) => k?.startsWith(start));
+          // A setting's name is one word. The songs, their tracks and their sounds share the prefix (`browser-projects`,
+          // `web-plugin-state-v1`): a reset of the settings leaves them, as Desktop's does.
+          if (k && prefix && /^\w+$/.test(k.slice(prefix.length))) toRemove.push(k);
         }
         for (const k of toRemove) {
           localStorage.removeItem(k);

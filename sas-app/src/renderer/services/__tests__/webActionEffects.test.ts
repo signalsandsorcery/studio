@@ -235,26 +235,44 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['own-samples', 'own samples: an instrument takes its key from the file name and plays; one whose file is gone is named @web', [
     'pluginHost:openSampleImportWizard', 'pluginHost:scanInstrumentLibrary',
   ]],
+  ['web-actions', 'settings: a deleted one stays gone, and clearing them all leaves the songs and their tracks @web', [
+    'store.clear', 'store.delete',
+  ]],
+  ['web-actions', 'a removed song is gone after a reload, and the other one opens with its tracks @web', ['binding.removeProject']],
+  ['web-actions', 'a new order of the panels is the order on the page, at once and after a reload @web', ['pluginManager.reorder']],
+  ['web-actions', 'a message of the app and one of a panel are shown with their words @web', ['pluginHost:showToast', 'toast.show']],
+  ['web-actions', 'a web link opens in its own tab, and an address that is not a web page opens nothing @web', ['shell.openExternal']],
+  ['web-actions', 'a restart of the audio engine stops the song, and Play brings the sound back @web', ['setup.restartAudioEngine']],
+  ['web-actions', 'master effects: a saved chain put back is heard at the output, and still after a reload @web', [
+    'masterMonitor.applyPersisted',
+  ]],
+  ['web-actions', "a panel's raw sound state changes what a track plays, undoes, and is saved @web", ['pluginHost:setRawPluginState']],
+  ['web-actions', 'a section copied in the Arranger can still be pasted after another song was open @web', [
+    'arrangement.clipboardGet', 'arrangement.clipboardSet',
+  ]],
+  ['midi-generation', 'midi-generation: generator Create across 6 panels persists tracks & MIDI clips across reload @web', [
+    'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools', 'pluginHost:postProcessMidi',
+  ]],
 ];
 
 /** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
 const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
-    'masterMonitor.applyPersisted', 'masterMonitor.captureState',
+    'masterMonitor.captureState',
   ],
   'the saved project, and no test opens it again': [
     'pluginHost:adoptSceneTracks',
-    'pluginHost:asOneUndoStep', 'pluginHost:loadSynthPlugin', 'pluginHost:postProcessMidi',
-    'pluginHost:setRawPluginState', 'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
-    'projectBinding.saveSceneExtractionAudit', 'store.clear', 'store.delete',
+    'pluginHost:asOneUndoStep', 'pluginHost:loadSynthPlugin',
+    'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
+    'projectBinding.saveSceneExtractionAudit',
   ],
   'a page, a message or a link, and no test looks': [
     'connection.reconnect', 'diagnostics.setMode', 'gateway.geminiChatCompletion',
-    'pluginHost:classifyPresetCategory', 'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools',
+    'pluginHost:classifyPresetCategory',
     'pluginHost:setProgress',
     'pluginHost:setStatusMessage', 'pluginHost:startSamplePackDownload',
     'pluginManager.refresh', 'reconcile.setAutoHeal',
-    'setup.restartAudioEngine', 'setup.startAudioEngine', 'toast.show',
+    'setup.startAudioEngine',
   ],
   'works inside the app: nothing to hear, save or see by itself': [
     'analytics.signupBrowserAbandoned', 'analytics.signupGateShown', 'analytics.wizardCompleted',
@@ -269,7 +287,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 44;
+const UNSEEN_COUNT = 35;
 
 /** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
 function kind(call: unknown): 'refuses' | 'fixed' | 'other' {

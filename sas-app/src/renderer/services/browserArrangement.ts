@@ -80,7 +80,8 @@ class BrowserArrangement {
   private readonly events = new EventTarget();
   private readonly past: Entry[] = [];
   private readonly future: Entry[] = [];
-  private clipboard: ArrangementClipboard | null = null;
+  /** What was copied, for the song it names tracks and sections of: another song reads it as empty, as on Desktop. */
+  private copied: { projectId: string; clipboard: ArrangementClipboard } | null = null;
   private projectId: string | undefined;
   private arrangeMode = false;
   private player: ArrangementPlayback | null = null;
@@ -111,7 +112,6 @@ class BrowserArrangement {
     this.halt(true);
     this.projectId = undefined;
     this.past.length = this.future.length = 0;
-    this.clipboard = null;
     if (this.arrangeMode) this.mode(false);
   }
 
@@ -361,10 +361,13 @@ class BrowserArrangement {
     return ok(true);
   }
 
-  async clipboardGet(): Promise<Reply<ArrangementClipboard | null>> { return ok(structuredClone(this.clipboard)); }
+  async clipboardGet(): Promise<Reply<ArrangementClipboard | null>> {
+    return ok(this.copied?.projectId === this.activeProject() ? structuredClone(this.copied.clipboard) : null);
+  }
   async clipboardSet(clipboard: ArrangementClipboard | null): Promise<Reply<true>> {
-    this.clipboard = structuredClone(clipboard);
-    this.emit('arrangement:clipboard-changed', { projectId: this.activeProject(), source: 'editor', clipboard });
+    const projectId = this.activeProject();
+    this.copied = clipboard && { projectId, clipboard: structuredClone(clipboard) };
+    this.emit('arrangement:clipboard-changed', { projectId, source: 'editor', clipboard });
     return ok(true);
   }
 
