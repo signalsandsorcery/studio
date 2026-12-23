@@ -77,10 +77,7 @@ for (const [name, width, height] of [['a small phone', 360, 800], ['a phone', 39
       expect(cut, `panel names cut off: ${step}`).toEqual([]);
     };
     await firstSong(page, (control) => control.click(), async (grid) => {
-      const roll = grid.locator('xpath=../..');
-      await roll.scrollIntoViewIfNeeded();
-      const view = (await roll.boundingBox())!;
-      await page.mouse.click(view.x + 100, view.y + 60);
+      await grid.locator('xpath=../..').click({ position: { x: 100, y: 60 } }); // waits until the panel stands still
     }, look);
   });
 }

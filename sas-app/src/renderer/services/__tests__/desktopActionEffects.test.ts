@@ -91,6 +91,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['scene-copy', 'a double click on Duplicate makes one copy with its tracks in the source order', [
     'projectBinding.duplicateScene',
   ]],
+  ['two-studios', 'it works beside the first, says that it has no tool port, and an assistant reaches the first alone', [
+    'setup.toolPortStatus',
+  ]],
   ['user-presets', 'saved, listed after a restart and applied, it is the saved sound; deleted, it stays gone', [
     'pluginHost:deletePluginPreset', 'pluginHost:savePluginPreset',
   ]],
