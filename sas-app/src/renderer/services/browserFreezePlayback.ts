@@ -1,7 +1,9 @@
+import { barsToSeconds } from '../../shared/utils/time-signature';
 import type { TrackControlState } from './browserAudioEngine';
 import { readStem, stemFile, stemKey, stemSignature } from './browserFreezeStorage';
 import type { LoopWindow } from './browserLoopWindow';
 import type { SceneSnapshot } from './browserGrimoireControl';
+import { readTrackAudio } from './browserSamples';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 
 /** The part of a repeating stem between the loop markers. A stem shorter than the scene comes round again inside it. */
@@ -23,10 +25,19 @@ type PreparedStem = { freezeId: string; buffer: AudioBuffer };
 type PlayingStem = PreparedStem & { loop: string; source: AudioBufferSourceNode; fader: CoreFader; ctx: BaseAudioContext; mixed?: boolean };
 type Tracks = Map<string, TrackControlState>;
 
-// Frozen tracks replace their live voices. Start the whole dry buffer on the
+function ofLength(ctx: BaseAudioContext, audio: AudioBuffer, frames: number): AudioBuffer {
+  if (audio.length === frames) return audio;
+  const out = ctx.createBuffer(audio.numberOfChannels, frames, audio.sampleRate);
+  for (let c = 0; c < audio.numberOfChannels; c++) out.copyToChannel(audio.getChannelData(c).subarray(0, frames), c);
+  return out;
+}
+
+// Frozen tracks and sample tracks replace their live voices. Start the whole dry buffer on the
 // shared render frame and let Web Audio handle looping, including after seeks.
 export class BrowserFreezePlayback {
   private playing = new Map<string, PlayingStem>();
+  /** Sample tracks of the last prepared scene whose file this browser does not have. */
+  missing: readonly { trackId: string; error: string }[] = [];
 
   private stop(id: string, stem: PlayingStem): void {
     stem.source.stop();
@@ -58,11 +69,27 @@ export class BrowserFreezePlayback {
     ctx: AudioContext, tracks: Tracks, bpm: number, snapshot?: SceneSnapshot,
   ): Promise<Map<string, PreparedStem>> {
     const stems = new Map<string, PreparedStem>();
+    const missing: { trackId: string; error: string }[] = [];
+    this.missing = missing;
     if (!snapshot?.activeSceneId) return stems;
     const sceneId = snapshot.activeSceneId;
     const scene = snapshot.scenes[sceneId];
     if (!scene) return stems;
     for (const [id, track] of tracks) {
+      if (track.audio !== undefined) {
+        // The file plays from the scene's start and the loop is the scene's: a longer file is cut, a shorter one rests.
+        const frames = Math.round(barsToSeconds(scene.bars ?? 4, bpm, scene.timeSignature) * ctx.sampleRate);
+        const freezeId = `audio:${track.audio?.sha256}:${frames}`;
+        const current = this.playing.get(id);
+        try {
+          stems.set(id, current?.freezeId === freezeId ? current : {
+            freezeId, buffer: ofLength(ctx, await ctx.decodeAudioData(await readTrackAudio(track.audio)), frames),
+          });
+        } catch (error) {
+          missing.push({ trackId: id, error: error instanceof Error ? error.message : String(error) });
+        }
+        continue;
+      }
       const key = stemKey(snapshot.projectId, { id, pluginId: track.pluginId, sceneId });
       const record = readStem(key);
       if (!record || record.signature !== await stemSignature(track, scene, bpm)) continue;

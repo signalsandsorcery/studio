@@ -3,6 +3,7 @@ import { BrowserAudioEngine } from '../browserAudioEngine';
 function makeMockAudioContext(withCompressor: boolean) {
   const connections: Array<{ from: string; to: string }> = [];
   let gainCount = 0;
+  const signal = { level: 0.72 };
   let compressorNode: {
     threshold: { value: number };
     knee: { value: number };
@@ -50,7 +51,7 @@ function makeMockAudioContext(withCompressor: boolean) {
       fftSize: 256,
       getFloatTimeDomainData: jest.fn((buf: Float32Array) => {
         for (let i = 0; i < buf.length; i += 1) {
-          buf[i] = 0.72 * Math.sin(i * 0.25);
+          buf[i] = signal.level * Math.sin(i * 0.25);
         }
       }),
     })),
@@ -104,6 +105,7 @@ function makeMockAudioContext(withCompressor: boolean) {
   return {
     ctx: ctx as unknown as AudioContext,
     connections,
+    signal,
     getCompressor: () => compressorNode,
   };
 }
@@ -149,7 +151,11 @@ describe('BrowserAudioEngine master bus: wiring and control guards', () => {
     expect(lv.peakLeft).toBeLessThanOrEqual(1.05);
     expect(lv.peakRight).toBeLessThanOrEqual(1.05);
 
+    // The meter shows what is at the output, not whether the deck plays: a voice that Stop missed is seen.
     engine.stop();
+    expect(engine.getLevels().peakLeft).toBeGreaterThan(0);
+    engine.stop();
+    mock.signal.level = 0;
     const stopped = engine.getLevels();
     expect(stopped.active).toBe(false);
     expect(stopped.peakLeft).toBe(0);

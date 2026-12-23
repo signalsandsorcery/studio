@@ -21,6 +21,9 @@ import { openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
+import { browserLoopEngine } from './browserLoopEngine';
+import { BrowserSamples, SampleError } from './browserSamples';
+import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
 import {
@@ -954,6 +957,25 @@ function createBrowserElectronAPI() {
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
   const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
+  const samples = new BrowserSamples({
+    engine: browserLoopEngine,
+    audio: audioEngine,
+    scene: (sceneId) => {
+      const state = loadBrowserProjectState(currentId());
+      const scene = state.scenes[sceneId ?? state.activeSceneId ?? ''];
+      return { bars: scene?.bars ?? 4, bpm: audioEngine.getState().bpm, timeSignature: scene?.timeSignature };
+    },
+    tracks: (sceneId, pluginId) => plugins.listAllTracks().filter(t => t.pluginId === pluginId && (sceneId == null || t.sceneId === sceneId)),
+    warn: (title, message) => window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+      detail: { pluginId: 'studio', type: 'warning', title, message },
+    })),
+  });
+  /** A refusal with a code reaches the panel as the desktop's host sends it; anything else is thrown. */
+  const asPluginError = (error: unknown): unknown => {
+    const envelope = encodePluginErrorForIpc(error);
+    if (!envelope) throw error;
+    return envelope;
+  };
   const freeze = new BrowserFreeze(session, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
     void arrangement.stop(true);
     audioEngine.stop();
@@ -1785,7 +1807,18 @@ function createBrowserElectronAPI() {
               });
             },
           );
-          if (saved.success) changedDocument(id);
+          if (saved.success) {
+            changedDocument(id);
+            const local = plugins.listAllTracks().filter(t => t.contentType === 'sample').map(t => t.name);
+            if (local.length) {
+              window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+                detail: {
+                  pluginId: 'studio', type: 'warning', title: 'The audio of your loops stays on this computer',
+                  message: `On another computer, import the files again to hear: ${local.join(', ')}.`,
+                },
+              }));
+            }
+          }
           return saved;
         });
       },
@@ -2190,6 +2223,22 @@ function createBrowserElectronAPI() {
             if (method === 'setAltGroupPinned') audioEngine.refreshTurns();
             return answer;
           }
+          if (samples.methods.has(method)) {
+            return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);
+          }
+          // A sample track is a track of the project like any other once its audio is kept.
+          if (method === 'createSampleTrack') {
+            const projectId = currentId();
+            try {
+              args = [await samples.trackOptions(String(args?.[0] ?? ''), (args?.[1] as { name?: unknown } | undefined)?.name)];
+            } catch (error) {
+              return asPluginError(error);
+            }
+            if (projectId !== currentId()) return asPluginError(new SampleError('NO_ACTIVE_SCENE', 'The project changed; the loop was not added.'));
+            method = 'createTrack';
+          } else if (method === 'deleteSampleTrack') {
+            method = 'deleteTrack';
+          }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const renameLabel = trackRenameLabel(method, args);
@@ -2197,7 +2246,8 @@ function createBrowserElectronAPI() {
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
-          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, method, callArgs, activeSceneId);
+          const edit = method;
+          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
           const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
           noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;

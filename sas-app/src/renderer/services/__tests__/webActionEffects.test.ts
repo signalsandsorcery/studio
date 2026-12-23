@@ -145,6 +145,10 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['transport-tools', 'transport-tools: tempo through the page API, Play and Stop through the button @web', [
     'deck.stop', 'projectBinding.saveTempo',
   ]],
+  ['sample-track', 'sample-track: a loop from disk is fitted, heard, saved, undone and previewed @web', [
+    'pluginHost:createSampleTrack', 'pluginHost:deleteSampleTrack', 'pluginHost:fitSampleToScene',
+    'pluginHost:importSamples', 'pluginHost:previewSample', 'pluginHost:showOpenDialog', 'pluginHost:stopPreview',
+  ]],
   ['wasm-sampler', 'Grimoire plays real drum and pitched samples with no oscillator substitution @web', [
     'pluginHost:setTrackDrumKit', 'pluginHost:setTrackInstrumentSampler',
   ]],
