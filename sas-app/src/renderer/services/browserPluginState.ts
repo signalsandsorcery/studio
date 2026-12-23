@@ -41,6 +41,13 @@ export interface PluginSnapshot {
   kv: Record<string, unknown>;
 }
 
+/** One track's place in an alternatives group; both values are null when it is in none. */
+export interface AltMembershipWrite {
+  trackId: string;
+  altGroupId: string | null;
+  altGroupOrder: number | null;
+}
+
 export interface RemovedTrack {
   track: BrowserPluginTrack;
   index: number;
@@ -499,6 +506,17 @@ export class BrowserPluginStateStore {
     };
     this.persist();
     return true;
+  }
+
+  /** Write the alternatives groups of a scene's tracks as one change. A track that is gone is left out. */
+  setAltMemberships(sceneId: string, writes: readonly AltMembershipWrite[]): void {
+    const byId = new Map(writes.map((w) => [w.trackId, w]));
+    const now = new Date().toISOString();
+    this.tracks = this.tracks.map((t) => {
+      const write = t.sceneId === sceneId ? byId.get(t.id) : undefined;
+      return write ? { ...t, altGroupId: write.altGroupId, altGroupOrder: write.altGroupOrder, updatedAt: now } : t;
+    });
+    this.persist();
   }
 
   setTrackMix(

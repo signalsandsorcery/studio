@@ -62,6 +62,7 @@ import { expandChordsToBeats } from '../../music-engine/services/contract-prompt
 import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
+import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserFreeze } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
@@ -990,6 +991,7 @@ function createBrowserElectronAPI() {
     | { before: UndoSnap; after: UndoSnap }
     | { removed: RemovedTrack }
     | { track: TrackStep }
+    | { alternatives: AltGroupStep }
     | { sound: SoundStep }
   );
   const MAX_BROWSER_UNDO = 50;
@@ -1147,6 +1149,17 @@ function createBrowserElectronAPI() {
       changes.toolExecuted(`pluginHost.${method}`, undefined);
     },
   });
+  const altGroups = new BrowserAltGroups({
+    store: plugins,
+    projectId: currentId,
+    write: apply => session.write(apply),
+    record: (label, step) => pushUndo({ label, projectId: currentId(), alternatives: step }),
+    changed: (method, step) => {
+      notifyTracks(step.pluginId, step.sceneId);
+      changes.documentChanged(currentId(), ['tracks']);
+      changes.toolExecuted(`pluginHost.${method}`, undefined);
+    },
+  });
   const hasEntry = (stack: UndoEntry[]): boolean => stack.at(-1)?.projectId === currentId();
   const stepHistory = (direction: 'undo' | 'redo') => {
     const [from, to] = direction === 'undo' ? [undoStack, redoStack] : [redoStack, undoStack];
@@ -1164,6 +1177,11 @@ function createBrowserElectronAPI() {
         audioEngine.syncTracks(plugins.listAllTracks());
         // Notes changed under any frozen render: the same signal a note write sends.
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+      } else if ('alternatives' in entry) {
+        const { pluginId, sceneId, before, after } = entry.alternatives;
+        if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
+        plugins.setAltMemberships(sceneId, direction === 'undo' ? before : after);
+        notifyTracks(pluginId, sceneId);
       } else if ('sound' in entry) {
         // Only the preset: the panel's own data on the track, such as its sound history, stays as it is.
         const { pluginId, sceneId, trackId, before, after } = entry.sound;
@@ -2047,6 +2065,7 @@ function createBrowserElectronAPI() {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
+          if (altGroups.handles(method)) return altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const renameLabel = trackRenameLabel(method, args);
