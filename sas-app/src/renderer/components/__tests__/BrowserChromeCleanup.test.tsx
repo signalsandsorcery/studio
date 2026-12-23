@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
 
 jest.mock('../../store/hooks', () => ({
@@ -11,6 +11,7 @@ jest.mock('../../store/hooks', () => ({
 }));
 
 jest.mock('../TokenUsageDisplay', () => ({ TokenUsageDisplay: () => <div>TokenUsageDisplay</div> }));
+jest.mock('../WebMicrophoneSettings', () => ({ WebMicrophoneSettings: () => <div>WebMicrophoneSettings</div> }));
 jest.mock('../AudioRoutingPanel', () => ({ AudioRoutingPanel: () => <div>AudioRoutingPanel</div> }));
 jest.mock('../PluginManagerPanel', () => ({ PluginManagerPanel: () => <div>PluginManagerPanel</div> }));
 jest.mock('../Settings/CliIntegrationSection', () => ({ CliIntegrationSection: () => <div>CliIntegrationSection</div> }));
@@ -52,7 +53,10 @@ describe('Browser mode Electron-only chrome cleanup', () => {
     expect(screen.queryByText('Developer Tools — sas CLI')).toBeNull();
     expect(screen.queryByText('Diagnostics')).toBeNull();
     expect(screen.queryByText('Troubleshooting')).toBeNull();
-    expect(screen.queryByText('Audio In / Out')).toBeNull();
+    // In a browser this section holds the microphone only.
+    fireEvent.click(screen.getByText('Audio In / Out'));
+    expect(screen.getByText('WebMicrophoneSettings')).toBeTruthy();
+    expect(screen.queryByText('AudioRoutingPanel')).toBeNull();
     expect(screen.queryByText('AI Agent Workflows')).toBeNull();
     expect(screen.queryByText('File Locations')).toBeNull();
     expect(screen.queryByText('Enable Application Logs')).toBeNull();

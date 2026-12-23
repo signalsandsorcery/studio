@@ -1,0 +1,102 @@
+/**
+ * One recording as the page holds it: 16-bit microphone blocks on the audio context's clock, cut into takes where the
+ * loop wrapped. A cut names a frame, not a moment, so a late event or a slow page cannot move it.
+ */
+export interface MicrophoneBlock { frame: number; samples: Int16Array; peak: number }
+
+export interface Take {
+  index: number;
+  /** Counted from the recording's first frame. */
+  start: number;
+  end: number;
+  /** The context time of the wrap that closed it, in nanoseconds, or undefined when Stop did. */
+  boundaryNs?: number;
+  samples: Int16Array;
+}
+
+export class BrowserTakes {
+  private blocks: Int16Array[] = [];
+  private held = 0;
+  private first: number | null = null;
+  /** The context frame the next take starts on. */
+  private from = 0;
+  private cuts: { frame: number; ns: number }[] = [];
+  private index = 0;
+
+  constructor(private readonly rate: number, private readonly finished: (take: Take) => void) {}
+
+  add(block: MicrophoneBlock): void {
+    if (this.first === null) this.first = this.from = block.frame;
+    const gap = block.frame - (this.from + this.held);
+    // Frames that never came are silence, so that everything after them keeps its place.
+    if (gap > 0) this.keep(new Int16Array(gap));
+    this.keep(block.samples);
+    this.flush();
+  }
+
+  /** The loop wrapped at this context time. It may lie in the past, or a little ahead of what has arrived. */
+  cutAt(ns: number): void {
+    const frame = Math.round((ns / 1e9) * this.rate);
+    const last = this.cuts.at(-1)?.frame ?? this.from;
+    if (this.first === null || frame <= last) return;
+    this.cuts.push({ frame, ns });
+    this.flush();
+  }
+
+  /** The recording is over: what is left is the last take. */
+  end(): void {
+    this.flush();
+    this.cuts = [];
+    if (this.held > 0) this.take(this.held);
+  }
+
+  private keep(samples: Int16Array): void {
+    this.blocks.push(samples);
+    this.held += samples.length;
+  }
+
+  private flush(): void {
+    while (this.cuts.length > 0 && this.cuts[0].frame <= this.from + this.held) {
+      const cut = this.cuts.shift()!;
+      this.take(cut.frame - this.from, cut.ns);
+    }
+  }
+
+  private take(length: number, boundaryNs?: number): void {
+    const samples = new Int16Array(length);
+    let at = 0;
+    while (at < length) {
+      const block = this.blocks[0];
+      const used = Math.min(block.length, length - at);
+      samples.set(block.subarray(0, used), at);
+      at += used;
+      if (used === block.length) this.blocks.shift();
+      else this.blocks[0] = block.subarray(used);
+    }
+    const start = this.from - (this.first ?? 0);
+    this.from += length;
+    this.held -= length;
+    this.finished({ index: this.index++, start, end: start + length, boundaryNs, samples });
+  }
+}
+
+/** A mono 16-bit WAV file. */
+export function takeWav(samples: Int16Array, rate: number): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(44 + samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, s: string): void => { for (let i = 0; i < s.length; i++) bytes[at + i] = s.charCodeAt(i); };
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) view.setInt16(44 + i * 2, samples[i], true);
+  return bytes;
+}

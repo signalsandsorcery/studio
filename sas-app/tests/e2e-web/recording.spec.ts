@@ -1,0 +1,182 @@
+import type { Page } from '@playwright/test';
+import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { launchStudio } from './helpers/studio-harness';
+
+const RECORDER = '@signalsandsorcery/recorder';
+
+/**
+ * A microphone in front of the speakers: it hears all the page plays, and one loud click on every whole second of the
+ * audio context. The click tells how late the microphone hears, the music tells where in the loop a take begins.
+ */
+async function simulateMicrophone(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const contexts: AudioContext[] = [];
+    const Native = window.AudioContext;
+    window.AudioContext = class extends Native {
+      constructor(options?: AudioContextOptions) { super(options); contexts.push(this); }
+    };
+    const speakers = new Map<BaseAudioContext, Set<AudioNode>>();
+    const connect = AudioNode.prototype.connect as (this: AudioNode, ...to: unknown[]) => unknown;
+    AudioNode.prototype.connect = function (this: AudioNode, ...to: unknown[]) {
+      if (to[0] === this.context.destination) speakers.set(this.context, (speakers.get(this.context) ?? new Set()).add(this));
+      return connect.apply(this, to);
+    } as typeof AudioNode.prototype.connect;
+    const track = { opened: 0, open: 0, click: 0.5 };
+    Object.assign(window, { simulatedMicrophone: track });
+    const devices = new EventTarget() as unknown as MediaDevices;
+    Object.assign(devices, {
+      enumerateDevices: async () => [
+        { kind: 'audioinput', deviceId: 'desk', label: 'Desk microphone', groupId: '' },
+        { kind: 'audiooutput', deviceId: 'out', label: 'Speakers', groupId: '' },
+      ],
+      getUserMedia: async (wanted: MediaStreamConstraints) => {
+        const audio = wanted.audio as MediaTrackConstraints;
+        Object.assign(track, { wanted: audio });
+        if ((audio.deviceId as ConstrainDOMStringParameters | undefined)?.exact !== 'desk') throw new DOMException('no such device', 'NotFoundError');
+        const ctx = contexts[contexts.length - 1];
+        const second = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+        second.getChannelData(0)[0] = track.click;
+        const clicks = new AudioBufferSourceNode(ctx, { buffer: second, loop: true });
+        const out = ctx.createMediaStreamDestination();
+        clicks.connect(out);
+        for (const node of speakers.get(ctx) ?? []) connect.call(node, out);
+        clicks.start(Math.ceil(ctx.currentTime + 0.05));
+        const [live] = out.stream.getAudioTracks();
+        const stop = live.stop.bind(live);
+        track.opened += 1;
+        track.open += 1;
+        live.stop = () => { if (live.readyState === 'live') { track.open -= 1; clicks.stop(); } stop(); };
+        return out.stream;
+      },
+    });
+    Object.defineProperty(navigator, 'mediaDevices', { value: devices, configurable: true });
+  });
+}
+
+/** Reads the files from the browser's own storage, and finds the clicks and the first note in each. */
+const hearKept = (page: Page, paths: string[]): Promise<{ frames: number; clicks: number[]; note: number }[]> => page.evaluate(async ({ paths, folder }) => {
+  const read = async (path: string): Promise<ArrayBuffer> => {
+    const [, storage, name] = /^browser-audio:\/\/(opfs|idb)\/([a-f0-9]{64})$/.exec(path) ?? [];
+    if (storage === 'opfs') {
+      const root = await navigator.storage.getDirectory();
+      return (await (await (await root.getDirectoryHandle(folder)).getFileHandle(`${name}.wav`)).getFile()).arrayBuffer();
+    }
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open(folder);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    return new Promise((resolve, reject) => {
+      const got = db.transaction('wav').objectStore('wav').get(name);
+      got.onsuccess = () => resolve(got.result as ArrayBuffer);
+      got.onerror = () => reject(got.error);
+    });
+  };
+  return Promise.all(paths.map(async (path) => {
+    const view = new DataView(await read(path));
+    const at = (i: number): number => Math.abs(view.getInt16(44 + i * 2, true));
+    const frames = (view.byteLength - 44) / 2;
+    // The click is one frame far louder than its neighbours.
+    const clicks: number[] = [];
+    for (let i = 1; i < frames - 1; i++) if (at(i) > 9000 && at(i) - Math.max(at(i - 1), at(i + 1)) > 7000) clicks.push(i);
+    let note = -1;
+    for (let i = 0; i < frames && note < 0; i++) if (at(i) > 60) note = i;
+    return { frames, clicks, note };
+  }));
+}, { paths, folder: 'sas-samples-v1' });
+
+test('a take begins on the frame the loop began, and the microphone closes afterwards @web', async ({ webContext, webLabUrl }) => {
+  const page = await webContext.newPage();
+  await simulateMicrophone(page);
+  const errors = await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  const result = await page.evaluate(async (plugin) => {
+    const api = window.electronAPI;
+    const call = <T>(method: string, ...args: unknown[]): Promise<T> => api.pluginHost.invoke(plugin, method, args) as Promise<T>;
+    const mic = (window as unknown as { simulatedMicrophone: { opened: number; open: number; wanted: MediaTrackConstraints } }).simulatedMicrophone;
+    const takes: { filePath: string; recorderSampleStart: number; recorderSampleEnd: number; sampleRate: number; boundaryHostTimeNs: number }[] = [];
+    api.pluginHost.subscribe(plugin, 'recordingChunkFinalized', (take) => void takes.push(take as never));
+    api.pluginHost.subscribe(plugin, 'deckBoundary', (event) => void call('markRecordingChunkBoundary', (event as { boundaryHostTimeNs: number }).boundaryHostTimeNs));
+    const scene = (await api.projectBinding.getCurrentProject()).project!.activeSceneId!;
+    const synth = '@signalsandsorcery/synth-generator';
+    const { id } = await api.pluginHost.invoke(synth, 'createTrack', [{ name: 'Lead', role: 'lead', meta: { presetId: 'lead-analog-saw' } }], scene) as { id: string };
+    await api.pluginHost.invoke(synth, 'writeMidiClip', [id, { notes: [{ pitch: 69, startBeat: 0, durationBeats: 1, velocity: 127 }] }], scene);
+    const openedByTheLoad = mic.opened;
+    const chosen = await api.audioDevice.setInput('desk');
+    await api.deck.play('loop-a', scene, 'scene');
+    await call('startTrackRecording');
+    const target = await call<{ bpm: number; bars: number; engineSampleRate: number }>('getRecordingTargetInfo');
+    const loopSeconds = (target.bars * 4 * 60) / target.bpm;
+    await new Promise((resolve) => setTimeout(resolve, (2 * loopSeconds + 1.5) * 1000));
+    const stopped = await call<{ finalChunkPath: string; durationMs: number }>('stopTrackRecording');
+    await api.deck.stop('loop-a');
+    return { takes, stopped, chosen, loopFrames: loopSeconds * target.engineSampleRate, rate: target.engineSampleRate, openedByTheLoad, stillOpen: mic.open, wanted: mic.wanted };
+  }, RECORDER);
+  const { takes, rate } = result;
+  // The page that recorded is gone: what is heard here was kept.
+  await page.reload();
+  const sounds = await hearKept(page, takes.map(({ filePath }) => filePath));
+  expect(result.chosen).toEqual({ success: true });
+  // Nobody asked for the level or for a recording yet: a page that loads leaves the microphone alone.
+  expect(result.openedByTheLoad).toBe(0);
+  expect(result.stillOpen).toBe(0);
+  expect(result.wanted).toMatchObject({ echoCancellation: false, noiseSuppression: false, autoGainControl: false });
+
+  expect(takes).toHaveLength(3);
+  expect(sounds.map(({ frames }) => frames)).toEqual(takes.map((take) => take.recorderSampleEnd - take.recorderSampleStart));
+  expect(takes[1].recorderSampleEnd - takes[1].recorderSampleStart).toBe(result.loopFrames);
+  expect(takes[1].recorderSampleStart).toBe(takes[0].recorderSampleEnd);
+  expect(takes[2].recorderSampleStart).toBe(takes[1].recorderSampleEnd);
+  expect(takes[2].boundaryHostTimeNs).toBe(-1);
+  expect(result.stopped.finalChunkPath).toBe(takes[2].filePath);
+
+  for (const i of [1, 2]) {
+    // A click left on a whole second of the context and came `late` frames after it. Any click will do: the note can
+    // hide one, and the next is exactly a second later.
+    const wrap = Math.round((takes[i - 1].boundaryHostTimeNs / 1e9) * rate);
+    expect(sounds[i].clicks.length).toBeGreaterThan(0);
+    const late = (wrap + sounds[i].clicks[0]) % rate;
+    expect(late).toBeLessThan(rate / 10);
+    // The note on the first beat is heard just as late: the take begins where the loop does, within three milliseconds.
+    expect(Math.abs(sounds[i].note - late)).toBeLessThan(rate * 0.003);
+  }
+  await errors.assertClean();
+});
+
+test('the input meter opens the microphone, shows a clip until it is cleared, and lets go; the latency is kept @web', async ({ webContext, webLabUrl }) => {
+  const page = await webContext.newPage();
+  await simulateMicrophone(page);
+  const errors = await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  const seen = await page.evaluate(async (plugin) => {
+    const { audioDevice, pluginHost } = window.electronAPI;
+    const mic = (window as unknown as { simulatedMicrophone: { open: number; click: number } }).simulatedMicrophone;
+    // As loud as a microphone can be.
+    mic.click = 1;
+    const clips = async (): Promise<boolean> => {
+      for (let i = 0; i < 100; i++) {
+        if ((await audioDevice.getInputLevel()).clipped) return true;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return false;
+    };
+    await audioDevice.setInput('desk');
+    const first = await clips();
+    await audioDevice.clearInputClipIndicator();
+    const afterSettings = (await audioDevice.getInputLevel()).clipped;
+    const second = await clips();
+    await pluginHost.invoke(plugin, 'clearRecordingInputClipIndicator', []);
+    const afterPanel = (await audioDevice.getInputLevel()).clipped;
+    const whileShown = mic.open;
+    await audioDevice.stopInputMonitoring();
+    const latency = await audioDevice.setRecordingLatencyOffset(480);
+    return { first, afterSettings, second, afterPanel, whileShown, afterwards: mic.open, latency };
+  }, RECORDER);
+  expect(seen).toEqual({
+    first: true, afterSettings: false, second: true, afterPanel: false, whileShown: 1, afterwards: 0, latency: { success: true },
+  });
+  await page.reload();
+  await expect.poll(() => page.evaluate(async (plugin) => [
+    (await window.electronAPI.audioDevice.getRecordingLatencyOffset()).samples,
+    await window.electronAPI.pluginHost.invoke(plugin, 'getRecordingLatencyOffsetSamples', []),
+  ], RECORDER)).toEqual([480, 480]);
+  await errors.assertClean();
+});

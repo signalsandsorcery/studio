@@ -21,6 +21,7 @@ import {
 } from './browserGrimoireControl';
 import { BrowserSamplers, type FailedVoice } from './browserGrimoireSampler';
 import { BrowserAltRotor } from './browserAltRotor';
+import { wrapsBetween, type LoopWrap, type TempoStretch } from './browserLoopWraps';
 import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
 import { trackAudioOf, type TrackAudio } from './browserSamples';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
@@ -240,6 +241,9 @@ export class BrowserAudioEngine {
   private chordProgression: string[] = [];
   private activeSources = new Map<ActiveAudioSource, ActiveAudioSource[]>();
   private activeChordSources = new Set<ActiveAudioSource>();
+  /** The scene is played between loop markers now, not from end to end. */
+  public hasLoopMarkers(): boolean { return this.loopWindow !== null; }
+
   private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
 
   public ensureContext(): AudioContext | null {
@@ -535,8 +539,41 @@ export class BrowserAudioEngine {
     if (changed.length > 0) this.altHost?.changed(changed);
   }
 
+  private wrapListeners = new Set<(wrap: LoopWrap) => void>();
+  private wrapsToldUntil = 0;
+
+  /** The loop began again, told soon after it did with the exact context time of the wrap. */
+  public onLoopWrapped(cb: (wrap: LoopWrap) => void): () => void {
+    this.wrapListeners.add(cb);
+    return () => { this.wrapListeners.delete(cb); };
+  }
+
+  private tellWraps(): void {
+    const now = this.ctx?.currentTime ?? 0;
+    const since = this.wrapsToldUntil;
+    this.wrapsToldUntil = now;
+    const { ctx, anchor, previousAnchor } = this;
+    if (!ctx || !this.playing || this.scenePending || this.wrapListeners.size === 0) return;
+    const stretch = (a: RenderAnchor, to: number): TempoStretch =>
+      ({ at: a.frame / ctx.sampleRate, beat: a.beat, bpm: safeEngineBpm(a.bpm), from: a.frame / ctx.sampleRate, to });
+    const stretches = anchor
+      ? [...(previousAnchor ? [stretch(previousAnchor, anchor.frame / ctx.sampleRate)] : []), stretch(anchor, Infinity)]
+      : [{ at: this.nextStepTime, beat: this.positionBeats, bpm: safeEngineBpm(this.bpm), from: 0, to: Infinity }];
+    const loopBeats = this.loopWindow?.beats ?? this.sceneBars * this.beatsPerBar;
+    for (const wrap of wrapsBetween(stretches, loopBeats, since, now)) {
+      for (const cb of [...this.wrapListeners]) {
+        try {
+          cb(wrap);
+        } catch {
+          // ignore listener errors
+        }
+      }
+    }
+  }
+
   private emitState(): void {
     this.planTurns();
+    this.tellWraps();
     const snap = { playing: this.playing, bpm: this.bpm, positionBeats: shownBeat(this.position(), this.loopWindow) };
     for (const cb of this.stateListeners) {
       try {
@@ -816,6 +853,7 @@ export class BrowserAudioEngine {
   public pause(): { success: boolean } {
     this.transportVersion++;
     this.syncRevision++;
+    this.tellWraps();
     this.positionBeats = this.position();
     this.previousAnchor = this.anchor = undefined;
     this.samplers.reset();

@@ -117,6 +117,21 @@ export class BrowserChangeEvents {
     for (const entry of [...this.tools]) deliver('tool-executed', () => entry.callback(data));
   }
 
+  /** The loop began again. Every panel that asked hears it. */
+  deckBoundary(event: { deckId: string; bar: number; beat: number; loopCount: number; boundaryHostTimeNs: number }): void {
+    for (const [key, entries] of [...this.host]) {
+      if (!key.endsWith(':deckBoundary')) continue;
+      for (const entry of [...entries]) deliver('deck boundary', () => entry.callback({ ...event }));
+    }
+  }
+
+  /** A finished take, to the panel that records. */
+  takeFinished(pluginId: string, event: object): void {
+    for (const entry of [...(this.host.get(`${pluginId}:recordingChunkFinalized`) ?? [])]) {
+      deliver('recorded take', () => entry.callback(event));
+    }
+  }
+
   /** One track's state, to the panels of the plug-in that owns it. */
   trackState(pluginId: string, trackId: string, state: TrackRuntimeState): void {
     for (const entry of [...(this.host.get(`${pluginId}:trackStateChange`) ?? [])]) {

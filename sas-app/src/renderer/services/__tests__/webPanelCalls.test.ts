@@ -45,6 +45,9 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   setProjectData: 'It saves and promises no answer; browserSongCalls.test.ts reads the value back.',
   getSongLyrics: 'Web stores no lyrics, as Desktop answers for a song without any.',
   refreshAnimations: 'Web animates nothing, so there is nothing to send again.',
+  getCurrentInputDevice: 'No microphone is chosen.',
+  markRecordingChunkBoundary: 'No recording is running, so there is no take to cut.',
+  clearRecordingInputClipIndicator: 'It turns the light off and promises no answer.',
   listAppTools: 'Web offers a panel no app tools.',
   listSceneFamilyTracks: 'It serves transitions, which Web does not offer.',
 };

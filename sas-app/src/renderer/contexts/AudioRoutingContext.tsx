@@ -23,6 +23,7 @@ import React, {
   useMemo,
   type ReactNode,
 } from 'react';
+import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import type {
   AudioRoutingConfig,
   AudioDeviceCapabilities,
@@ -590,7 +591,8 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
             })
           : await window.electronAPI.audioDevice.stopInputMonitoring().catch(() => null);
         const monitorNotice = monitorReplyNotice(monitor);
-        const monitorFailure = monitorNotice ? null : failedReplyText(monitor, 'Input monitoring is not available');
+        // In a browser the microphone opens with the meter, so there is nothing to start.
+        const monitorFailure = monitorNotice || isUnsupportedOnWeb(monitor) ? null : failedReplyText(monitor, 'Input monitoring is not available');
         if (monitorNotice) setNotice(monitorNotice);
         if (monitorFailure) setError(monitorFailure);
       } catch (err) {
@@ -789,7 +791,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
             .startInputMonitoring(current.deviceId)
             .then((monitor) => {
               const monitorNotice = monitorReplyNotice(monitor);
-              const failure = monitorNotice ? null : failedReplyText(monitor, 'Input monitoring is not available');
+              const failure = monitorNotice || isUnsupportedOnWeb(monitor) ? null : failedReplyText(monitor, 'Input monitoring is not available');
               if (!cancelled && monitorNotice) setNotice(monitorNotice);
               if (!cancelled && failure) setError(failure);
             })
