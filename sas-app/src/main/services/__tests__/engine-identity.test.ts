@@ -588,8 +588,24 @@ describe('AudioEngineManager start: identity + capabilities (S-481)', () => {
       await jest.advanceTimersByTimeAsync(30_000);
       expect((await p).status).toBe('running');
       expect(spawned).toHaveLength(2); // exactly one restart
-      expect((m as unknown as { restartAttempts: number }).restartAttempts).toBe(0); // reset on success
+      expect((m as unknown as { restartAttempts: number }).restartAttempts).toBe(1); // a good start alone does not clear the count
       await settle(m);
+
+      const told = jest.spyOn(jest.requireActual<typeof import('../engine-gone')>('../engine-gone'), 'tellEngineGaveUp').mockResolvedValue(undefined);
+      const state = m as unknown as { restartAttempts: number; runningSince: number };
+      const end = async (ranMs: number): Promise<void> => {
+        state.runningSince = performance.now() - ranMs;
+        spawned[spawned.length - 1]!.emit('exit', 78, null);
+        await jest.advanceTimersByTimeAsync(10_000);
+      };
+      await end(60_000); // it ran for a minute: counted from none
+      expect([state.restartAttempts, spawned.length]).toEqual([1, 3]);
+      await end(59_000);
+      await end(1_000);
+      expect([state.restartAttempts, spawned.length, told.mock.calls.length]).toEqual([3, 5, 0]);
+      await end(1_000); // the limit: not started again, and Studio says so
+      expect([spawned.length, told.mock.calls.length]).toEqual([5, 1]);
+      told.mockRestore();
     } finally {
       jest.useRealTimers();
     }
