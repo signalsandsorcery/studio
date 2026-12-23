@@ -80,6 +80,7 @@ import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserRecorder } from './browserRecorder';
 import { BrowserRecordingCalls } from './browserRecordingCalls';
 import { BrowserTrackCopies } from './browserTrackCopies';
+import { BrowserAppTools } from './browserAppTools';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
@@ -1415,7 +1416,19 @@ function createBrowserElectronAPI() {
       changes.toolExecuted(`pluginHost.${method}`, undefined);
     },
   });
+  const appTools = new BrowserAppTools({
+    scene: () => {
+      const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
+      return activeSceneId && Object.hasOwn(scenes, activeSceneId)
+        ? { id: activeSceneId, tracks: plugins.listSceneTracks(activeSceneId) } : null;
+    },
+    invoke: (pluginId, method, args) => {
+      const sceneId = loadBrowserProjectState(currentId()).activeSceneId ?? null;
+      return (BUS_CALLS.has(method) ? panelBusCall : trackFxCall)(pluginId, method, args, sceneId);
+    },
+  });
   const songCalls = new BrowserSongCalls({
+    tools: appTools,
     store: plugins,
     project: () => loadBrowserProjectState(currentId()),
     transport: () => audioEngine.getState(),

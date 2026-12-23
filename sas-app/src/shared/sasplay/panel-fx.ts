@@ -113,6 +113,10 @@ export function setPanelFxParam(chain: readonly PanelFx[], index: unknown, key: 
   return chain.map((fx, i) => (i === index ? { ...fx, params: { ...fx.params, [p.key]: within(p, value) } } : fx));
 }
 
+/** One effect's knobs as an agent lists them: `index` is the one to set, `value` and the range are in `unit`. */
+export const panelFxParams = (fx: PanelFx): { index: number; name: string; value: number; min: number; max: number; unit: string }[] =>
+  (webFxSpec(fx.pluginId)?.params ?? []).map(({ key, label, min, max, unit }, index) => ({ index, name: label, value: fx.params[key], min, max, unit }));
+
 /** The chain as a panel lists it. */
 export const panelFxEntries = (chain: readonly PanelFx[]): { index: number; pluginId: string; name: string; enabled: boolean }[] =>
   chain.map((fx, index) => ({ index, pluginId: fx.pluginId, name: webFxSpec(fx.pluginId)?.name ?? fx.pluginId, enabled: fx.enabled }));

@@ -19,58 +19,18 @@ import type {
   PanelBusState,
 } from '../../shared/types/plugin-sdk.types';
 import type { InstrumentDescriptor } from '../../shared/types/plugin-sdk.types';
+import { PANEL_PLUGIN_IDS, panelNamed } from '../../shared/constants/panel-names';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { mkRemediation } from '../services/next-steps-engine';
 import { requireProjectAsync, requireActiveSceneAsync } from './lib/prerequisites';
 
-/**
- * Panel selector → generator plugin id. Keys are the agent-facing panel
- * names (matching the Ableton-layer vocabulary plus `bass`); raw plugin ids
- * (`@scope/...`) pass through untouched so new panels work without a map
- * entry.
- */
-const PANEL_PLUGIN_IDS: Readonly<Record<string, string>> = {
-  drums: '@signalsandsorcery/drum-generator',
-  instruments: '@signalsandsorcery/instrument-generator',
-  synths: '@signalsandsorcery/synth-generator',
-  bass: '@signalsandsorcery/bass-generator',
-  ensemble: '@signalsandsorcery/ensemble-generator',
-  arps: '@signalsandsorcery/arp-generator',
-  pads: '@signalsandsorcery/pad-generator',
-  // S-027: the loops panel's bus sums every loop (sample) track in the scene.
-  loops: '@signalsandsorcery/loops',
-};
-
-/** Singular/casual forms agents actually type. */
-const PANEL_ALIASES: Readonly<Record<string, string>> = {
-  drum: 'drums',
-  kit: 'drums',
-  instrument: 'instruments',
-  keys: 'instruments',
-  synth: 'synths',
-  lead: 'synths',
-  ensembles: 'ensemble',
-  arp: 'arps',
-  arpeggiator: 'arps',
-  pad: 'pads',
-  loop: 'loops',
-  samples: 'loops',
-  sample: 'loops',
-};
-
-/** S-572: shared with the core handlers (core/core-api-gap-handlers.ts). */
+/** Shared with the core handlers (core/core-api-gap-handlers.ts). */
 export function resolvePanel(
   raw: unknown,
   action: string
 ): { ok: true; panel: string; pluginId: string } | { ok: false; errorResult: OperationResult } {
-  const text = String(raw ?? '').trim().toLowerCase();
-  if (text.startsWith('@')) {
-    return { ok: true, panel: text, pluginId: String(raw).trim() };
-  }
-  const canonical = PANEL_PLUGIN_IDS[text] ? text : PANEL_ALIASES[text];
-  if (canonical && PANEL_PLUGIN_IDS[canonical]) {
-    return { ok: true, panel: canonical, pluginId: PANEL_PLUGIN_IDS[canonical] };
-  }
+  const named = panelNamed(raw);
+  if (named) return { ok: true, ...named };
   return {
     ok: false,
     errorResult: {
