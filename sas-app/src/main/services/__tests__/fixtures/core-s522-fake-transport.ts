@@ -62,6 +62,8 @@ export class FakeCoreTransport implements CoreTransportEngine {
   seekRollIn = false;
   /** The placed treatments the engine could not play (`treatmentsFailed`); one without `notYet` refuses a render. */
   treatmentsFailed: Json[] = [];
+  /** Layers with placed treatments: each has one more track, never fresh, as the engine reports it. */
+  readonly treated = new Set<string>();
   levelStreaming = false;
   /** S-593: the hear-without switch the last setHearWithout set. */
   hearWithout = false;
@@ -197,6 +199,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
       const trackKey = `${l.sceneId}|${l.trackId}`;
       if (this.stems.has(trackKey)) {
         tracks.push({ trackKey, busKey: l.busId ? `${l.sceneId}|sas-panel-${l.busId.slice(0, 4)}` : null, sceneKey: l.sceneId, clips: 1, missingStem: false, stemFresh: this.fresh(trackKey, l.trackId), faderDb: 0, pan: 0, muted: false, clipGainDb: 0 });
+        if (this.treated.has(l.trackId)) tracks.push({ ...tracks[tracks.length - 1], trackKey: `${trackKey}#treatments`, stemFresh: false });
       } else {
         missing.push({ trackKey, stemPath: null, role: 'loop' });
       }

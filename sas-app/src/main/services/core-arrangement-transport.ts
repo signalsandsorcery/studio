@@ -34,6 +34,7 @@ import { findCoreScene, type CoreDocument } from './core-document';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, type CoreArrangementAbsence } from './core-arrangement-doc';
 import { PLAY_CANCELLED } from './play-cancelled';
 import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
+import { layerTrackKey } from './arranger/arrangement-planner-keys';
 import { arrangementBusFxRef, parseRenderPluginNotices, type ArrangementBusFxRef, type CoreRenderPluginNotice } from './core-playback-notices';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -197,19 +198,27 @@ export function splitTrackKey(key: string): { sceneId: string; trackId: string }
 /** `arrangement.getState` as the app reads it (unknown fields ignored; a missing field reads as its empty value). */
 export function parseCoreArrangementState(v: unknown): CoreArrangementState {
   const o = rec(v) ?? {};
+  const planned = (Array.isArray(o.tracks) ? o.tracks : []).map(rec);
   const tracks: CoreArrangementTrackState[] = [];
-  for (const t of Array.isArray(o.tracks) ? o.tracks : []) {
-    const r = rec(t);
-    const key = r && typeof r.trackKey === 'string' ? r.trackKey : null;
+  const layers = new Set(planned.map((r) => r?.trackKey));
+  const noStem = new Set((Array.isArray(o.missingStems) ? o.missingStems : []).map((m) => rec(m)?.trackKey));
+  for (const r of planned) {
+    const played = r && typeof r.trackKey === 'string' ? r.trackKey : null;
+    // A layer's placed treatments play on a track of their own, made from the layer's stem: no layer, and no stem to
+    // render. A hit or riser that plays through its treatments alone is the layer they are made from; the engine does
+    // not say whether its stem is up to date, only (in `missingStems`) that there is none.
+    const key = played && layerTrackKey(played);
     const ids = key ? splitTrackKey(key) : null;
     if (!r || !key || !ids) continue;
-    tracks.push({ trackKey: key, ...ids, busKey: strOrNull(r.busKey), missingStem: r.missingStem === true, stemFresh: r.stemFresh === true });
+    const treatments = key !== played;
+    if (treatments && layers.has(key)) continue;
+    tracks.push({ trackKey: key, ...ids, busKey: strOrNull(r.busKey), missingStem: r.missingStem === true || (treatments && noStem.has(key)), stemFresh: treatments || r.stemFresh === true });
   }
   const missingStems: CoreMissingStem[] = [];
   const seen = new Set<string>();
   for (const m of Array.isArray(o.missingStems) ? o.missingStems : []) {
     const r = rec(m);
-    const key = r && typeof r.trackKey === 'string' ? r.trackKey : null;
+    const key = r && typeof r.trackKey === 'string' ? layerTrackKey(r.trackKey) : null;
     const ids = key ? splitTrackKey(key) : null;
     if (!r || !key || !ids || seen.has(key)) continue;
     seen.add(key);
