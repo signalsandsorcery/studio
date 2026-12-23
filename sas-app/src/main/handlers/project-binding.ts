@@ -302,6 +302,12 @@ export function registerProjectBindingHandlers(): void {
             : makeDomainEvent('track:frozen', { trackId: d.engineTrackId, rendered: d.rendered }, userEventOptions())
         );
       }
+      // What the stems' renders named, never a failure.
+      const warnings = batch.done.flatMap((d) => d.warnings ?? []);
+      if (warnings.length > 0) {
+        const [{ toast }, { warningWords }] = await Promise.all([import('../toast-helper'), import('../services/core-scene-export')]);
+        toast.warning('Scene frozen', warningWords(warnings), 12_000);
+      }
       return {
         success: batch.failed.length === 0,
         done: batch.done.map((d) => d.label),

@@ -838,7 +838,7 @@ async function freezeOnce(trackId: string, opts: CoreFreezeOptions): Promise<Cor
   }
   await deps.notify({ trackId, frozen: true });
   const { coreRenderNoticeWarnings } = await import('./core-scene-export');
-  const warnings = await coreRenderNoticeWarnings(place.doc, stem.notices);
+  const warnings = await coreRenderNoticeWarnings(place.doc, stem.notices, 'freeze');
   return { state: await coreTrackFreezeState(trackId), rendered: true, ...(warnings.length > 0 ? { warnings } : {}) };
 }
 

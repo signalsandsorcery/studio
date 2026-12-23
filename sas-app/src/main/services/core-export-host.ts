@@ -19,12 +19,19 @@ import { getConsistentUserDataPath } from '../../shared/paths';
 import { coreSceneFor } from './core-musical-context';
 import { getCurrentCoreProject } from './core-project-state';
 import { coreHostingKit, type CoreHostingCall, type CoreHostingHandler } from './core-plugin-hosting';
-import { CoreExportError } from './core-scene-export';
+import { CoreExportError, warningWords } from './core-scene-export';
 
 function assertSameProject(call: CoreHostingCall, what: string): void {
   if (getCurrentCoreProject()?.id !== call.projectRef) {
     throw new PluginError('NO_PROJECT', `The project changed while ${what} waited; nothing was written`, { reason: 'PROJECT_CHANGED_WHILE_WAITING', retryable: false });
   }
+}
+
+/** The panel's result has no place for what the render named, so the musician is told in a toast. */
+async function tellRenderWarnings(title: string, warnings: readonly string[] | undefined): Promise<void> {
+  if (!warnings || warnings.length === 0) return;
+  const { toast } = await import('../toast-helper');
+  toast.warning(title, warningWords(warnings), 12_000);
 }
 
 function exportError(what: string, err: unknown): PluginError {
@@ -57,6 +64,7 @@ const exportTrackAudio: CoreHostingHandler = async (call, [trackId]): Promise<Ex
   if (!fs.existsSync(exportDir)) fs.mkdirSync(exportDir, { recursive: true });
   const outPath = path.join(exportDir, `${call.pluginId.replace(/[^a-z0-9-]/gi, '_')}-${track.id}-${Date.now()}.wav`);
   fs.copyFileSync(bounce.renderedPath, outPath);
+  await tellRenderWarnings('Track exported', bounce.renderWarnings);
   return { path: outPath, bpm: bounce.bpm, durationMs: Math.round(bounce.durationSeconds * 1000) };
 };
 

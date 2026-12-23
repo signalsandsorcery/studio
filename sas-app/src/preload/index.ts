@@ -292,6 +292,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
         success: boolean;
         filePath?: string;
         canceled?: boolean;
+        warning?: string;
         error?: string;
       }>
   },
@@ -2308,6 +2309,8 @@ export interface ElectronAPI {
     exportScene: (params: { sceneId: string; defaultFilename?: string }) => Promise<{
       success: boolean;
       filePath?: string;
+      /** The file is there; something about it needs saying. */
+      warning?: string;
       canceled?: boolean;
       error?: string;
     }>;
