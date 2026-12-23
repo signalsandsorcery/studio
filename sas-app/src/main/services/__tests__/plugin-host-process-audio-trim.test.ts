@@ -114,4 +114,9 @@ describe('PluginHost.processAudio: trim in seconds', () => {
     expect(e.code).toBe('ENGINE_ERROR');
     expect(e.details).toEqual({ reason: 'TRIM_PROBE_FAILED' });
   });
+
+  it('eq applies every band that is asked for', async () => {
+    await host.processAudio(input, [{ tool: 'eq', params: { low_gain: 3, high_gain: -2 } }]);
+    expect(mockExecFile.mock.calls.map((call) => (call[1] as string[]).slice(5))).toEqual([['--freq', '120', '--gain-db', '3'], ['--freq', '8000', '--gain-db', '-2']]);
+  });
 });

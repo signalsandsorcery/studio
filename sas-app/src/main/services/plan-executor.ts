@@ -276,14 +276,14 @@ async function dispatchStep(
 
     case 'scene_revise':
     case 'mix_balance':
-      // These are handled by upcoming Commit C composite tools. Until
-      // those land, return a clear "not yet implemented" error so the
-      // executor can surface it to the agent without surprises.
+      // No plan is made with these (plan-create.ts); one written by hand is told what to call instead.
       return {
         success: false,
         action: step.type,
-        message: `Step type '${step.type}' is recognized but not yet implemented (Commit C creative composites)`,
-        error: `${step.type}_not_implemented`,
+        message: step.type === 'scene_revise'
+          ? 'A plan has no step that revises a whole scene: use revise_scene, or one dsl_generate_midi step for each track.'
+          : 'There is no automatic mix balance: use dsl_track_volume and dsl_track_pan steps.',
+        error: `${step.type}_not_available`,
       };
 
     default:

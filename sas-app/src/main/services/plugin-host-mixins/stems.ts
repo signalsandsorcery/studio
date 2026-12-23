@@ -12,6 +12,7 @@ import {
 import { getConsistentUserDataPath } from '../../../shared/paths';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
+import { eqArgs, oneBandEach } from '../audio-eq-args';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GConstructor<T = object> = new (...args: any[]) => T;
@@ -222,8 +223,7 @@ export function StemMethods<TBase extends GConstructor<PluginHostImplCore>>(Base
     let currentInput = inputPath;
 
     try {
-      for (let i = 0; i < operations.length; i++) {
-        const op = operations[i];
+      for (const [i, op] of oneBandEach(operations).entries()) {
         const outputPath = path.join(workDir, `step-${i}-${op.tool}.wav`);
         // time-stretch needs a real source BPM (the input's current tempo),
         // resolved out-of-band (explicit param or async tempo probe). Never
@@ -399,29 +399,8 @@ function buildProcessorArgs(
     case 'compress':
       // Runs the bundled ffmpeg (processAudio's loop, ffmpeg-compress.ts). Reaching here is a bug.
       throw new PluginError('ENGINE_ERROR', 'compress is handled by runFfmpegCompress; should not reach buildProcessorArgs');
-    case 'eq': {
-      // Binary takes one band at a time (freq/gain-db/q). The design-level
-      // three-band shape (low_gain/mid_gain/high_gain) maps to a three-call
-      // chain at the caller; the single-op form here takes the first
-      // non-zero gain as a single 1000Hz band fallback. Callers that want
-      // precise EQ should issue three `eq` ops explicitly.
-      const args = ['eq', ...io];
-      const p = op.params ?? {};
-      let freq = 1000;
-      let gainDb = 0;
-      if (p.low_gain) {
-        freq = 120;
-        gainDb = p.low_gain;
-      } else if (p.high_gain) {
-        freq = 8000;
-        gainDb = p.high_gain;
-      } else if (p.mid_gain) {
-        freq = 1000;
-        gainDb = p.mid_gain;
-      }
-      args.push('--freq', String(freq), '--gain-db', String(gainDb));
-      return args;
-    }
+    case 'eq':
+      return ['eq', ...io, ...eqArgs(op)];
     case 'reverb': {
       const args = ['reverb', ...io];
       if (op.params?.room_size !== undefined) args.push('--room-size', String(op.params.room_size));
