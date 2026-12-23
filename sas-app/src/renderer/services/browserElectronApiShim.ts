@@ -1115,13 +1115,16 @@ function createBrowserElectronAPI() {
     | { before: UndoSnap; after: UndoSnap }
     | { removed: RemovedTrack }
     | { track: TrackStep }
-    | { tracks: TrackStep[] }
+    | { tracks: TrackStep[]; takes?: { recording: string; at: number } }
     | { alternatives: AltGroupStep }
     | { sound: SoundStep }
     | { mix: TrackMixStep }
     | { projectData: ProjectDataStep }
   );
   const MAX_BROWSER_UNDO = 50;
+  /** Takes of one recording that follow each other within this time were placed together. */
+  const TAKES_TOGETHER_MS = 10_000;
+  const FRESH_TAKE_MS = 2000;
   const undoStack: UndoEntry[] = [];
   const redoStack: UndoEntry[] = [];
   const cloneSnap = (s: UndoSnap): UndoSnap => JSON.parse(JSON.stringify(s)) as UndoSnap;
@@ -1430,6 +1433,50 @@ function createBrowserElectronAPI() {
     const last = undoStack.at(-1);
     if (!last || !('track' in last) || last.track.id !== before.track.id || !last.track.after || !sameTrackState(last.track.after, before)) return;
     last.track.after = plugins.captureTrack(before.track.pluginId, before.track.id, before.track.sceneId);
+  };
+  /** A take that was just placed: its mute and its offset belong to the same step, once each and at once. */
+  let freshTake: { step: TrackStep; until: number; waits: Set<string> } | null = null;
+  const refusedTakes = new Set<string>();
+  /** Takes the steps of this one track out of the list, and says whether the track was made in one of them. */
+  const withdrawSteps = (id: string): boolean => {
+    let made = false;
+    for (let i = undoStack.length - 1; i >= 0 && !made; i -= 1) {
+      const entry = undoStack[i];
+      if (!('track' in entry ? entry.track.id === id : 'mix' in entry && entry.mix.trackId === id)) continue;
+      made = 'track' in entry && entry.track.before === null;
+      undoStack.splice(i, 1);
+    }
+    return made;
+  };
+  /** One Undo takes back all that one Stop placed. Takes that waited for their scene are a step of their own. */
+  const joinTake = (recording: string, pluginId: string, sceneId: string, id: string): void => {
+    const own = undoStack.some((entry) => 'track' in entry && entry.track.id === id && entry.track.before === null);
+    const after = plugins.captureTrack(pluginId, id, sceneId);
+    if (!own || !after) return;
+    withdrawSteps(id);
+    const step: TrackStep = { pluginId, sceneId, id, before: null, after };
+    const at = Date.now();
+    const batch = undoStack.find((entry) => 'tracks' in entry && entry.takes?.recording === recording && at - entry.takes.at < TAKES_TOGETHER_MS);
+    if (batch && 'tracks' in batch) {
+      batch.tracks.push(step);
+      batch.takes = { recording, at };
+      emitUndoChanged();
+    } else pushUndo({ label: 'Record takes', projectId: currentId(), tracks: [step], takes: { recording, at } });
+    freshTake = { step, until: at + FRESH_TAKE_MS, waits: new Set(['setTrackMute', 'setAudioOffsetSamples']) };
+  };
+  const settleTake = (method: string, id: unknown): void => {
+    if (!freshTake || freshTake.step.id !== id || Date.now() > freshTake.until || !freshTake.waits.delete(method)) return;
+    const last = undoStack.at(-1);
+    if (last && ('track' in last ? last.track.id === id : 'mix' in last && last.mix.trackId === id)) undoStack.pop();
+    const { pluginId, sceneId } = freshTake.step;
+    freshTake.step.after = plugins.captureTrack(pluginId, freshTake.step.id, sceneId);
+    emitUndoChanged();
+  };
+  /** The take did not get onto its track, and the panel takes the empty track away: nothing happened. */
+  const refuseTake = (recording: string | null, id: unknown): void => {
+    if (!recording || typeof id !== 'string' || !withdrawSteps(id)) return;
+    refusedTakes.add(id);
+    emitUndoChanged();
   };
   /** Put several tracks back to one side of their steps: all of them, or none. */
   const setTracks = (steps: readonly TrackStep[], side: 'before' | 'after'): boolean => {
@@ -2695,7 +2742,9 @@ function createBrowserElectronAPI() {
           }
           // Audio on a track is a change of that track, and one Undo step.
           let audioLabel: string | null = null;
+          const asked = method;
           const placedFile = method === 'writeAudioClip' ? args?.[1] : null;
+          const takeOf = placedFile ? lostTakes.recordingOf(placedFile) : null;
           let clipEdit: ClipEdit | null = null;
           if (method === 'writeAudioClip' || method === 'setAudioOffsetSamples' || CLIP_EDITS.has(method)) {
             const projectId = currentId();
@@ -2708,6 +2757,7 @@ function createBrowserElectronAPI() {
               if (projectId !== currentId()) throw new SampleError('NO_ACTIVE_SCENE', 'The project changed; the audio was not placed.');
               args = [args?.[0], change];
             } catch (error) {
+              refuseTake(takeOf, args?.[0]);
               return asPluginError(error);
             }
             audioLabel = clipEdit ? clipEdit.label ?? 'Audio details' : placing ? 'Place audio' : 'Move audio';
@@ -2729,7 +2779,8 @@ function createBrowserElectronAPI() {
           noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
           if (missing) return missing;
-          if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
+          if (removal && refusedTakes.delete(removal.track.id)) emitUndoChanged();
+          else if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
             pushUndo({ label: 'Delete track', projectId: currentId(), removed: removal });
           }
           if (handled.handled && (method === 'addTrack' || method === 'createTrack')) {
@@ -2745,7 +2796,9 @@ function createBrowserElectronAPI() {
           if (handled.handled && renameLabel && renaming) {
             if (clipEdit && !clipEdit.label) joinTrackStep(renaming);
             else recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
+            if (takeOf) joinTake(takeOf, pluginId, renaming.track.sceneId, renaming.track.id);
           }
+          if (handled.handled) settleTake(asked, args?.[0]);
           if (handled.handled) {
             const targetId = typeof args?.[0] === 'string' ? args[0] : '';
             if (

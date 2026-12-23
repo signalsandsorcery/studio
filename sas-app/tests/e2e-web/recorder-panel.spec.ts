@@ -221,3 +221,71 @@ test('recorder panel: a microphone that is pulled out ends the recording, and it
   await page.waitForTimeout(500);
   await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
 });
+
+test('recorder panel: one Undo takes back all that one Stop placed, and Redo brings it back as it was @web', async ({ page }) => {
+  test.setTimeout(90_000);
+  await simulateMicrophone(page);
+  await bootstrapWorkstation(page);
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'Manage Plugins' } })));
+  await page.locator('label').filter({ has: page.getByTestId(`plugin-toggle-${RECORDER}`) }).click();
+  await page.getByTestId('settings-done').click();
+  let section = await openRecorder(page);
+  await section.getByTestId('recorder-open-audio-settings').click();
+  await page.getByTestId('web-microphone-select').selectOption('desk');
+  await page.getByTestId('settings-done').click();
+  type Api = { electronAPI: {
+undo: { undo(): Promise<{ label?: string }>; redo(): Promise<{ label?: string }> };
+    scene: { setBars(id: string, bars: number): Promise<unknown> };
+    audioDevice: { setRecordingLatencyOffset(samples: number): Promise<unknown> };
+    projectBinding: { getCurrentProject(): Promise<{ project: { active_scene_id: string } }> };
+    pluginHost: { invoke(p: string, m: string, a: unknown[], s?: string): Promise<unknown> };
+  } };
+  await page.evaluate(async () => {
+    const api = (window as unknown as Api).electronAPI;
+    await api.scene.setBars((await api.projectBinding.getCurrentProject()).project.active_scene_id, 2);
+    await api.audioDevice.setRecordingLatencyOffset(480);
+  });
+  const kept = () => page.evaluate(async (plugin) => {
+    const { invoke } = (window as unknown as Api).electronAPI.pluginHost;
+    const tracks = (await invoke(plugin, 'getPluginTracks', [])) as { id: string }[];
+    return Promise.all(tracks.map(async ({ id }) => [id, ((await invoke(plugin, 'getTrackInfo', [id])) as { muted: boolean }).muted, await invoke(plugin, 'getAudioOffsetSamples', [id])]));
+  }, RECORDER);
+  const step = (way: 'undo' | 'redo') => page.evaluate(async (name) => (await (window as unknown as Api).electronAPI.undo[name]()).label, way);
+  section = await openRecorder(page);
+  await section.getByTestId('recorder-record-button').click();
+  // Two passes and a part of the third: more than one take.
+  await page.waitForTimeout(9500);
+  await section.getByTestId('recorder-stop-button').click();
+  await expect(section.getByTestId('recorder-record-button')).toBeVisible();
+  await expect(section.getByTestId('recorder-take-row').nth(1)).toBeVisible();
+  await page.waitForTimeout(1000);
+  const takes = await kept();
+  expect(takes.length).toBeGreaterThan(1);
+  expect(takes.every(([, muted, offset]) => muted === true && Number(offset) < 0)).toBe(true);
+  expect(await step('undo')).toBe('Record takes');
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(0);
+  expect(await kept()).toEqual([]);
+  expect(await step('undo')).toBe('Change scene bars');
+  await step('redo');
+  expect(await step('redo')).toBe('Record takes');
+  await expect(section.getByTestId('recorder-take-row')).toHaveCount(takes.length);
+  expect(await kept()).toEqual(takes);
+
+  // A take that cannot be placed leaves no step: the panel takes its empty track away again.
+  const refused = await page.evaluate(async (plugin) => {
+    const { invoke } = (window as unknown as Api).electronAPI.pluginHost;
+    await invoke(plugin, 'startTrackRecording', []);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    const { finalChunkPath } = (await invoke(plugin, 'stopTrackRecording', [])) as { finalChunkPath: string };
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('sas-samples-v1');
+    await folder.removeEntry(`${finalChunkPath.split('/').at(-1)}.wav`);
+    const { id } = (await invoke(plugin, 'createTrack', [{ name: 'Take' }])) as { id: string };
+    await invoke(plugin, 'setTrackMute', [id, true]);
+    const answer = JSON.stringify(await invoke(plugin, 'writeAudioClip', [id, finalChunkPath]).catch((error: unknown) => ({ refused: String(error) })));
+    await invoke(plugin, 'deleteTrack', [id]);
+    return answer;
+  }, RECORDER);
+  expect(refused).toContain('not');
+  expect(await kept()).toEqual(takes);
+  expect(await step('undo')).toBe('Record takes');
+});
