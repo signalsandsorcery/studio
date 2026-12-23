@@ -107,7 +107,46 @@ const words = (error: unknown): string => isFull(error)
   ? 'this browser has no room left for more audio; nothing was added'
   : error instanceof Error ? error.message : String(error);
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const OPEN_PAGES = 'sas-samples-open';
+
+/**
+ * Deletes the audio nothing names any more, as the page loads and before it reads a project. A file stays while any text
+ * of this browser's storage holds its name (every account, every project, the sample list, a record that cannot be
+ * read), while another Studio page is open (its Undo may hold a deleted track), and for a day after it was written.
+ */
+export function sweepAudio(now = Date.now()): Promise<number> {
+  const { locks } = navigator;
+  if (!locks) return Promise.resolve(0);
+  const sweep = removeUnnamed(locks, now);
+  // Held until the page goes. Nothing is kept or placed before it is granted, so no sweep can take a file in use.
+  ready = sweep.then(() => new Promise<void>(resolve => {
+    locks.request(OPEN_PAGES, { mode: 'shared' }, () => {
+      resolve();
+      return new Promise<void>(() => undefined);
+    }).catch(() => resolve());
+  }));
+  return sweep;
+}
+let ready: Promise<void> = Promise.resolve();
+
+async function removeUnnamed(locks: LockManager, now: number): Promise<number> {
+  return locks.request(OPEN_PAGES, { ifAvailable: true }, async lock => {
+    if (!lock) return 0;
+    const old = (await store.written().catch(() => [])).filter(f => /^[a-f0-9]{64}$/.test(f.name) && now - f.at > DAY_MS);
+    if (!old.length) return 0;
+    const texts = Array.from({ length: localStorage.length }, (_, i) => localStorage.getItem(localStorage.key(i) ?? '') ?? '');
+    const unused = old.filter(f => !texts.some(text => text.includes(f.name)));
+    for (const { name } of unused) await store.remove(name, 'opfs');
+    return unused.length;
+  }).catch((error: unknown) => {
+    console.warn('[BrowserSamples] unused audio was not removed:', error);
+    return 0;
+  });
+}
+
 async function keep(wav: Uint8Array): Promise<TrackAudio> {
+  await ready;
   const sha256 = await sha256Hex(wav);
   const kept = await whereKept(sha256);
   if (kept) return kept;
@@ -253,6 +292,7 @@ export class BrowserSamples {
   }
 
   private async importFile(file: File): Promise<{ id: string; duplicate: boolean }> {
+    await ready;
     if (file.size > MAX_SAMPLE_BYTES) throw Error(`the file is larger than ${MAX_SAMPLE_BYTES / 1024 / 1024} MB`);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const source = await sha256Hex(bytes);
@@ -278,6 +318,16 @@ export class BrowserSamples {
     this.save(sample);
     await this.restoreTracks(sample);
     return { id, duplicate: false };
+  }
+
+  /** A tempo that could not be heard at the import (the engine did not load) is heard before the fit. */
+  private async withTempo(sample: StoredSample, wav: Uint8Array): Promise<StoredSample> {
+    if (sample.bpm != null) return sample;
+    const heard = await this.host.engine.bpm(wav);
+    if (heard == null) return sample;
+    const known = { ...sample, bpm: Math.round(heard) };
+    this.save(known);
+    return known;
   }
 
   /** Tracks that lost this file's fitted audio (a song file opened in another browser) get it back: the fit is exact. */
@@ -322,8 +372,9 @@ export class BrowserSamples {
     if (timeSignature !== '4/4') throw new SampleError('TIME_SIGNATURE_UNSUPPORTED', `Loops need a 4/4 scene; this scene is in ${timeSignature}.`);
     if (![2, 4, 8, 16].includes(bars)) throw new SampleError('ENGINE_ERROR', `Active scene has bars=${bars}; expected one of {2, 4, 8, 16}`);
     const wav = new Uint8Array(await readTrackAudio(sample.audio));
-    const result = await fitLoop({ wav, filename: sample.filename, bpm: sample.bpm }, { bars, bpm }, this.host.engine.stretch)
-      .catch((error: unknown) => { throw new SampleError('ENGINE_ERROR', `fitSampleToScene failed: ${words(error)}`); });
+    const result = await this.withTempo(sample, wav).then(
+      heard => fitLoop({ wav, filename: heard.filename, bpm: heard.bpm }, { bars, bpm }, this.host.engine.stretch),
+    ).catch((error: unknown) => { throw new SampleError('ENGINE_ERROR', `The loop was not fitted: ${words(error)}.`); });
     if (result.warning) this.host.warn('Loop added unfitted', result.warning);
     if (!result.wav) return infoOf(sample);
     // Only the newest fits wait for their track; one that is never placed must not hold its audio.
@@ -339,6 +390,7 @@ export class BrowserSamples {
 
   /** The options of the track that plays a sample, its audio stored first: a full browser adds no track. */
   async trackOptions(id: string, name?: unknown): Promise<Record<string, unknown>> {
+    await ready;
     const fit = this.fitted.get(id);
     const sample = fit ? undefined : this.find(id);
     if (!fit && !sample) throw new SampleError('FILE_NOT_FOUND', `Sample not found: ${id || '(no sample id)'}`);

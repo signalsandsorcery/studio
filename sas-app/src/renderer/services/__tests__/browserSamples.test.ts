@@ -3,6 +3,7 @@ import type { BrowserPluginTrack } from '../browserPluginState';
 
 const mockFiles = new Map<string, ArrayBuffer>();
 let mockFull = false;
+const mockWritten = new Map<string, number>();
 jest.mock('../browserByteStore', () => ({
   createByteStore: () => ({
     write: async (name: string, bytes: ArrayBuffer) => {
@@ -17,6 +18,7 @@ jest.mock('../browserByteStore', () => ({
     },
     has: async (name: string, storage: string) => storage === 'opfs' && mockFiles.has(name),
     remove: async (name: string) => { mockFiles.delete(name); },
+    written: async () => [...mockWritten].map(([name, at]) => ({ name, at })),
   }),
 }));
 jest.mock('../browserWavImport', () => ({
@@ -24,7 +26,7 @@ jest.mock('../browserWavImport', () => ({
     .createHash('sha256').update(Buffer.from(bytes)).digest('hex'),
 }));
 
-import { BrowserSamples, keepAudio, readAudioPath, readTrackAudio, secondsToNextBar, trackAudioOf, type SampleHost } from '../browserSamples';
+import { BrowserSamples, keepAudio, readAudioPath, readTrackAudio, secondsToNextBar, sweepAudio, trackAudioOf, type SampleHost } from '../browserSamples';
 
 const LOOPS = '@signalsandsorcery/loops';
 
@@ -74,7 +76,7 @@ function setup(scene: { bars: number; bpm: number; timeSignature?: string } = { 
   return { samples, call, add, engine, warn, sources, decode, setTracks: (t: BrowserPluginTrack[]) => { tracks = t; } };
 }
 
-beforeEach(() => { localStorage.clear(); mockFiles.clear(); mockFull = false; });
+beforeEach(() => { localStorage.clear(); mockFiles.clear(); mockWritten.clear(); mockFull = false; });
 
 it('lists an imported loop with the tempo in its name, else the one heard', async () => {
   const { add, call, engine } = setup();
@@ -208,4 +210,60 @@ it('a preview waits for the next bar only while the scene plays', () => {
   expect(at(5)).toBeCloseTo(1.5);
   expect(at(4.01)).toBe(0);
   expect(at(3, false)).toBe(0);
+});
+
+describe('the sweep of audio nothing names', () => {
+  const NOW = 10 * 24 * 60 * 60 * 1000;
+  const digest = (letter: string): string => letter.repeat(64);
+  const put = (letter: string, ageHours: number): void => {
+    mockFiles.set(digest(letter), new ArrayBuffer(100));
+    mockWritten.set(digest(letter), NOW - ageHours * 60 * 60 * 1000);
+  };
+  let otherPage = false;
+  beforeEach(() => {
+    otherPage = false;
+    const request = async (_name: string, options: LockOptions, run: (lock: unknown) => unknown): Promise<unknown> =>
+      options.ifAvailable ? run(otherPage ? null : {}) : run({});
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
+  });
+  afterEach(() => { Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }); });
+
+  it('removes a file only when no stored text names it and it is a day old', async () => {
+    put('a', 48); put('b', 48); put('c', 48); put('d', 23); put('e', 48);
+    localStorage.setItem('studio:v2:someone-else:project', JSON.stringify({ audio: { sha256: digest('a') } }));
+    localStorage.setItem('damaged', `{"tracks":[{"meta":{"audio":{"sha256":"${digest('b')}`);
+    localStorage.setItem('list', digest('c'));
+    expect(await sweepAudio(NOW)).toBe(1);
+    expect([...mockFiles.keys()]).toEqual(['a', 'b', 'c', 'd'].map(digest));
+  });
+
+  it('removes nothing while another Studio page is open: its Undo may hold a deleted track', async () => {
+    put('e', 48);
+    otherPage = true;
+    expect(await sweepAudio(NOW)).toBe(0);
+    expect(mockFiles.size).toBe(1);
+  });
+
+  it('removes nothing when the storage cannot be read', async () => {
+    put('e', 48);
+    localStorage.setItem('project', digest('e'));
+    const read = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await sweepAudio(NOW)).toBe(0);
+    read.mockRestore();
+    warn.mockRestore();
+    expect(mockFiles.size).toBe(1);
+  });
+});
+
+it('hears a tempo at the fit when the engine did not load at the import, and says so in words when it still does not', async () => {
+  const { add, call, engine } = setup();
+  const quiet = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  engine.bpm.mockRejectedValueOnce(new Error('the part of Studio that fits loops could not be loaded'))
+    .mockRejectedValueOnce(new Error('the part of Studio that fits loops could not be loaded'));
+  const { samples: [{ id }] } = await add(file('groove.wav', wav(2)));
+  await expect(call('fitSampleToScene', id)).rejects.toThrow('The loop was not fitted: the part of Studio that fits loops could not be loaded.');
+  await call('fitSampleToScene', id);
+  expect(await call('getSamples')).toMatchObject([{ bpm: 98 }]);
+  quiet.mockRestore();
 });

@@ -23,7 +23,7 @@ import { getBrowserSamplePackCache } from './browserSamplePackCache';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
-import { BrowserSamples, keepAudio, SampleError } from './browserSamples';
+import { BrowserSamples, keepAudio, SampleError, sweepAudio } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
@@ -968,6 +968,7 @@ function createBrowserElectronAPI() {
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
   const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
+  void sweepAudio();
   const samples = new BrowserSamples({
     engine: browserLoopEngine,
     audio: audioEngine,

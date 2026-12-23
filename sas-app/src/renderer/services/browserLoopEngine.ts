@@ -15,11 +15,14 @@ type Reply = { id: number; error?: string; bpm?: number; stretched?: Float32Arra
 const FOLDER = '/studio/loop-web/';
 const TIMEOUT_MS = 60_000;
 
+const NOT_LOADED = 'the part of Studio that fits loops could not be loaded. Check your internet connection and try again';
+
 async function loadModule(): Promise<WebAssembly.Module> {
-  const reply = await fetch(`${FOLDER}loop_web.wasm?v=${pin.sha256.slice(0, 12)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const reply = await fetch(`${FOLDER}loop_web.wasm?v=${pin.sha256.slice(0, 12)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    .catch(() => { throw Error(NOT_LOADED); });
   const bytes = new Uint8Array(await reply.arrayBuffer());
   // The gateway answers a missing file with the app's page and status 200, so the digest is the check.
-  if (!reply.ok || await sha256Hex(bytes) !== pin.sha256) throw Error('the loop engine could not be downloaded');
+  if (!reply.ok || await sha256Hex(bytes) !== pin.sha256) throw Error(NOT_LOADED);
   return WebAssembly.compile(bytes);
 }
 

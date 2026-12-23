@@ -5,6 +5,8 @@ export interface ByteStore {
   read(name: string, storage: 'opfs' | 'idb'): Promise<Blob>;
   has(name: string, storage: 'opfs' | 'idb'): Promise<boolean>;
   remove(name: string, storage: 'opfs' | 'idb'): Promise<void>;
+  /** The names in OPFS and when each was written. A private window's files go with the window. */
+  written(): Promise<{ name: string; at: number }[]>;
 }
 
 export function createByteStore(directory: string): ByteStore {
@@ -74,6 +76,15 @@ export function createByteStore(directory: string): ByteStore {
     async remove(name, storage) {
       if (storage === 'idb') await indexed('readwrite', s => s.delete(name));
       else await (await folder()).removeEntry(name + '.wav');
+    },
+    async written() {
+      const found: { name: string; at: number }[] = [];
+      const dir = await folder() as FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemHandle> };
+      for await (const entry of dir.values()) {
+        if (entry.kind !== 'file' || !entry.name.endsWith('.wav')) continue;
+        found.push({ name: entry.name.slice(0, -4), at: (await (entry as FileSystemFileHandle).getFile()).lastModified });
+      }
+      return found;
     },
   };
   return store;
