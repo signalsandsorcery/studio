@@ -434,3 +434,26 @@ test('a save that waits for another tab says so until it is done, and a quick on
   expect(await texts()).toEqual(['Saving Project…', 'Project Saved']);
   await errors.assertClean();
 });
+
+test('Save As says what the file leaves out, leaves it out, and the copy in this browser keeps it', async ({ page }) => {
+  await start(page);
+  const invoke = (method: string, ...args: unknown[]): Promise<unknown> => page.evaluate(([panel, name, list]) =>
+    (window as unknown as { electronAPI: { pluginHost: { invoke(p: string, m: string, a: unknown[]): Promise<unknown> } } })
+      .electronAPI.pluginHost.invoke(panel, name, list), [method === 'createTrack' ? plugin : '@signalsandsorcery/animate', method, args] as const);
+  const track = await invoke('createTrack', { name: 'Lead' }) as { id: string; sceneId: string };
+  await page.getByRole('button', { name: 'Show arranger' }).click();
+  await page.getByTestId('arrangement-start').click();
+  await expect(page.locator('[data-sas-part="instance"]').first()).toBeVisible();
+  await invoke('setSongDescription', 'a late confession');
+  await invoke('setAnimation', track.sceneId, { id: 'pan', type: 'autopan', enabled: true, targets: [track.id], params: { amount: 1 } });
+
+  const project = JSON.stringify((await documents(await downloadCopy(page)))['project.json']);
+  // Once: the page has two kinds of notices, and only one of them shows this.
+  await expect(page.getByText('The saved file does not hold the lyrics and the description of the song. The saved file does not hold what Animate does.')).toBeVisible();
+  expect(project).toContain(track.id);
+  expect(project).not.toContain('a late confession');
+  expect(project).not.toContain('autopan');
+  await expectProjectTitle(page, renamed);
+  expect(await invoke('getSongLyrics')).toMatchObject({ description: 'a late confession' });
+  expect(await invoke('getAnimateState', track.sceneId)).toMatchObject({ animations: [{ spec: { type: 'autopan' }, targets: [{ missing: false }] }] });
+});

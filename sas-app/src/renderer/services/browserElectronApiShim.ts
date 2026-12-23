@@ -3150,12 +3150,8 @@ function createBrowserElectronAPI() {
         }
         return { success: true };
       },
-      onShow: (cb?: (payload: unknown) => void) => {
-        if (typeof cb !== 'function' || typeof window === 'undefined') return noopUnsub;
-        const handler = (ev: Event) => cb((ev as CustomEvent).detail);
-        window.addEventListener('sas:plugin-toast', handler);
-        return () => window.removeEventListener('sas:plugin-toast', handler);
-      },
+      // BrowserToastHost shows these on Web. Desktop's own toasts would show each one a second time.
+      onShow: () => noopUnsub,
     },
     tools: {
       execute: async (name: string, params?: unknown) => tools.has(name) ? tools.run(name, params) : unsupportedDesktopTool(),

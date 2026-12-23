@@ -73,26 +73,25 @@ test("the Arranger plays the track's effects, the panel's effects and level, and
   await call(page, 'setPanelBusVolume', sceneId, 0);
   await page.evaluate((scene) => (window as unknown as Lab).electronAPI.scene.setLevel(scene, 0), sceneId);
 
+  // Play is pressed at once after each change: it waits until the song has the change.
   // The bass is almost all low, so one closed band is heard whichever chain holds it.
-  const closeLow = async (saved: () => Promise<unknown>): Promise<void> => {
+  const closeLow = async (): Promise<void> => {
     const low = page.getByTestId('web-fx-editor').getByRole('slider', { name: 'Low' });
     await expect(low).toHaveValue('0');
     await low.focus();
     await low.press('Home');
     await expect(low).toHaveValue('-24');
-    // The slider moves at once, the song a moment later.
-    await expect.poll(async () => (await saved() as { params: { value: number }[] }).params[0].value).toBe(-24);
   };
   await call(page, 'loadPanelBusFx', sceneId, 'web-eq-3band');
   await near(0, 'a flat EQ');
   await call(page, 'showPanelBusFxEditor', sceneId, 0);
-  await closeLow(() => call(page, 'getPanelBusFxParams', sceneId, 0));
+  await closeLow();
   expect(await heard(page), "the panel's EQ").toBeLessThan(plain - 3);
   await call(page, 'removePanelBusFx', sceneId, 0);
   await expect(page.getByTestId('web-fx-editor')).toBeHidden();
   await near(0, "without the panel's EQ");
   await call(page, 'loadTrackExternalFx', id, 'web-eq-3band');
   await call(page, 'showTrackExternalFxEditor', id, 0);
-  await closeLow(() => call(page, 'getTrackExternalFxParams', id, 0));
+  await closeLow();
   expect(await heard(page), "the track's EQ").toBeLessThan(plain - 3);
 });

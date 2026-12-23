@@ -278,10 +278,9 @@ class BrowserArrangement {
   }
 
   async play(fromSeconds?: number): Promise<Reply<true>> {
-    const read = this.read();
-    if (!read.ok) return read;
-    const state = read.data;
-    if (!state.arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
+    const ready = this.read();
+    if (!ready.ok) return ready;
+    if (!ready.data.arrangement) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
     const refusal = freezePlayRefusal();
     if (refusal) return fail(refusal.message, refusal.code);
     const from = fromSeconds ?? this.position();
@@ -290,6 +289,14 @@ class BrowserArrangement {
     this.engine.stop();
     const request = this.pending = new AbortController();
     try {
+      // The layers are rendered from the saved song: a knob turned just before Play is still on its way there.
+      // A browser starts sound only from the press itself, so that is asked for before the wait.
+      void this.engine.resume().catch(() => undefined);
+      await this.session.settled();
+      if (request.signal.aborted) return cancelled();
+      const read = this.read(ready.data.projectId);
+      if (!read.ok) return read;
+      const state = read.data;
       const bpm = safeEngineBpm(state.bpm, this.engine.getState().bpm);
       const player = await playArrangement(this.engine, state, catalogOf(state), bpm, from, request.signal, () => {
         if (this.player !== player) return;
