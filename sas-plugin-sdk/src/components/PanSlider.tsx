@@ -6,6 +6,7 @@
  * No text label - tooltip only.
  */
 
+import { storeSoon, type StoreSoon } from '../store-soon';
 import React, { useCallback, useState, useRef, useEffect } from 'react';
 
 interface PanSliderProps {
@@ -39,7 +40,7 @@ function useDebouncedCallback<T extends (...args: never[]) => void>(
   callback: T,
   delay: number
 ): T {
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const waiting = useRef<StoreSoon | null>(null);
   const callbackRef = useRef(callback);
 
   useEffect(() => {
@@ -48,10 +49,8 @@ function useDebouncedCallback<T extends (...args: never[]) => void>(
 
   const debouncedCallback = useCallback(
     (...args: Parameters<T>) => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = setTimeout(() => {
+      waiting.current?.drop();
+      waiting.current = storeSoon(() => {
         callbackRef.current(...args);
       }, delay);
     },
@@ -59,11 +58,7 @@ function useDebouncedCallback<T extends (...args: never[]) => void>(
   ) as T;
 
   useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
+    return () => waiting.current?.now(); // the last value is stored, not dropped, when the slider goes
   }, []);
 
   return debouncedCallback;

@@ -1,5 +1,6 @@
 import './packaged-smoke-bootstrap';
 import { StartupFailureBoundary } from './services/startup-failure-boundary';
+import { storeBeforeQuit } from './services/store-before-quit';
 import { app, BrowserWindow, ipcMain, shell, dialog, nativeImage } from 'electron';
 import path from 'path';
 import * as dns from 'dns';
@@ -1620,6 +1621,7 @@ async function prepareExit(restarting = false): Promise<boolean> {
   // which ran before every awaited step here: the quit capture never worked, and a cancelled quit
   // left the app running with no DB).
   return (async () => {
+    await storeBeforeQuit(ipcMain, mainWindow?.webContents);
     // S-550 (G9, R2-S1): a copy being made stops first, bounded (worker <= 3 s, its child SIGTERM then SIGKILL after
     // 5 s); a failure is logged and never aborts or reorders the quit steps below.
     try {

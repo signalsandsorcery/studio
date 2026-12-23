@@ -139,6 +139,21 @@ function saveArgs(id: string, revision?: string): [string] | [string, string] {
   return revision === undefined ? [id] : [id, revision];
 }
 
+/** What a change needs from the page to the project: a few calls, one after the other. */
+const ON_ITS_WAY_MS = 250;
+
+/**
+ * Quit asks the page to store what it shows: a field that is still being typed in is left, and changes that wait a
+ * moment before they are stored (the panels' `storeSoon`) go now. The answer is sent when they are on their way.
+ */
+ipcRenderer.on('app:store-now', () => {
+  const field = document.activeElement;
+  const typed = field instanceof HTMLElement && field.matches('input, textarea, [contenteditable="true"]');
+  if (typed) field.blur();
+  const waited = !window.dispatchEvent(new Event('sas:store-now', { cancelable: true })); // cancelled: something waited
+  setTimeout(() => ipcRenderer.send('app:stored'), typed || waited ? ON_ITS_WAY_MS : 0);
+});
+
 contextBridge.exposeInMainWorld('electronAPI', {
   // Store operations
   store: {

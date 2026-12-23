@@ -13,6 +13,7 @@
  * @since SDK 2.35.0
  */
 
+import { storeSoon, type StoreSoon } from '../store-soon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   PluginHost,
@@ -547,17 +548,15 @@ export function useTransitionOps({
 
   // Drag the crossfade fader: optimistic UI now, debounced engine apply + persist
   // of sliderPos (recomputes the equal-power curves at the new crossover point).
-  const crossfadeSliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const crossfadeSliderTimers = useRef<Record<string, StoreSoon>>({});
   const handleCrossfadeSlider = useCallback(
     (pair: ResolvedCrossfadePair, pos: number): void => {
       const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
       setCrossfadePairsMeta((prev) =>
         prev.map((p) => (p.groupId === pair.groupId ? { ...p, sliderPos: pos } : p)),
       );
-      if (crossfadeSliderTimers.current[pair.groupId]) {
-        clearTimeout(crossfadeSliderTimers.current[pair.groupId]);
-      }
-      crossfadeSliderTimers.current[pair.groupId] = setTimeout(() => {
+      crossfadeSliderTimers.current[pair.groupId]?.drop();
+      crossfadeSliderTimers.current[pair.groupId] = storeSoon(() => {
         void (async () => {
           const mc = await host.getMusicalContext();
           await applyCrossfadeAutomation(
@@ -613,15 +612,15 @@ export function useTransitionOps({
 
   // Drag the fade slider: optimistic UI now, debounced engine apply + persist of
   // sliderPos (recomputes the one-sided curve at the new fade position).
-  const fadeSliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const fadeSliderTimers = useRef<Record<string, StoreSoon>>({});
   const handleFadeSlider = useCallback(
     (fade: ResolvedFade, pos: number): void => {
       const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
       setFadesMeta((prev) =>
         prev.map((f) => (f.dbId === fade.dbId ? { ...f, meta: { ...f.meta, sliderPos: pos } } : f)),
       );
-      if (fadeSliderTimers.current[fade.dbId]) clearTimeout(fadeSliderTimers.current[fade.dbId]);
-      fadeSliderTimers.current[fade.dbId] = setTimeout(() => {
+      fadeSliderTimers.current[fade.dbId]?.drop();
+      fadeSliderTimers.current[fade.dbId] = storeSoon(() => {
         void (async () => {
           const mc = await host.getMusicalContext();
           await applyFadeAutomation(
@@ -802,7 +801,7 @@ export function useTransitionOps({
 
   // Drag the group fade slider: optimistic patch of ALL members, one debounce
   // per group, then re-apply the shared curve per member + persist sliderPos.
-  const groupFadeSliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const groupFadeSliderTimers = useRef<Record<string, StoreSoon>>({});
   const handleGroupFadeSlider = useCallback(
     (group: ResolvedGroupFade, pos: number): void => {
       const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
@@ -811,10 +810,8 @@ export function useTransitionOps({
           f.meta.groupId === group.groupId ? { ...f, meta: { ...f.meta, sliderPos: pos } } : f,
         ),
       );
-      if (groupFadeSliderTimers.current[group.groupId]) {
-        clearTimeout(groupFadeSliderTimers.current[group.groupId]);
-      }
-      groupFadeSliderTimers.current[group.groupId] = setTimeout(() => {
+      groupFadeSliderTimers.current[group.groupId]?.drop();
+      groupFadeSliderTimers.current[group.groupId] = storeSoon(() => {
         void (async () => {
           const mc = await host.getMusicalContext();
           const sceneData = activeSceneId

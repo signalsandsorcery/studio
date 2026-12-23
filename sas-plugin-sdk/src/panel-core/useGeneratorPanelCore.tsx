@@ -15,6 +15,7 @@
  * @since SDK 2.35.0
  */
 
+import { storeSoon, type StoreSoon } from '../store-soon';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type {
   PluginUIProps,
@@ -289,7 +290,7 @@ export function useGeneratorPanelCore({
     EMPTY_PLACEHOLDERS,
   );
   /** Notes that were drawn but not saved yet, by track: each is saved a moment after the last change. */
-  const unsavedNotes = useRef<Record<string, { timer: ReturnType<typeof setTimeout>; save: () => void }>>({});
+  const unsavedNotes = useRef<Record<string, StoreSoon>>({});
   const promptDrafts = usePromptDrafts(host, activeSceneId);
   const soundEdits = useSoundEdits();
   const mixEdits = useSoundEdits();
@@ -617,31 +618,10 @@ export function useGeneratorPanelCore({
     return unsub;
   }, [host, setIsComposingForScene, setPlaceholdersForScene, features.bulkComposePlaceholders, logTag]);
 
-  // Notes drawn just before the panel closes are saved, not dropped. Nor do they wait once the musician turns to
-  // something else, which may be Save, Undo, Play or Quit: a click outside the notes, or a key held for a shortcut.
+  // Notes drawn just before the panel closes are saved, not dropped.
   useEffect(() => {
     const unsaved = unsavedNotes;
-    const saveNow = (): void => {
-      for (const { timer, save } of Object.values(unsaved.current)) {
-        clearTimeout(timer);
-        save();
-      }
-    };
-    const onPointer = (event: Event): void => {
-      if (!(event.target instanceof Element && event.target.closest('[data-testid="sdk-pr-grid"]'))) saveNow();
-    };
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.metaKey || event.ctrlKey) saveNow();
-    };
-    window.addEventListener('pointerdown', onPointer, true);
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('pagehide', saveNow);
-    return () => {
-      window.removeEventListener('pointerdown', onPointer, true);
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('pagehide', saveNow);
-      saveNow();
-    };
+    return () => { for (const one of Object.values(unsaved.current)) one.now(); };
   }, []);
 
   // --- Add track --------------------------------------------------------
@@ -1699,7 +1679,7 @@ export function useGeneratorPanelCore({
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, editNotes: notes } : t)));
       const edit = editClockRef.current.edited(trackId);
       const key = `edit:${trackId}`;
-      clearTimeout(unsavedNotes.current[key]?.timer);
+      unsavedNotes.current[key]?.drop();
       const save = (): void => {
         delete unsavedNotes.current[key];
         void (async (): Promise<void> => {
@@ -1724,7 +1704,8 @@ export function useGeneratorPanelCore({
           }
         })();
       };
-      unsavedNotes.current[key] = { timer: setTimeout(save, 300), save };
+      // A press inside the grid goes on drawing.
+      unsavedNotes.current[key] = storeSoon(save, 300, '[data-testid="sdk-pr-grid"]');
     },
     [host],
   );
