@@ -136,6 +136,7 @@ export function AnimatePanel(props: PluginUIProps): React.ReactElement {
             setState(next);
             setDrafts((prev) => prev.filter((d) => d.id !== spec.id));
             setPending((prev) => {
+              if (prev[spec.id] !== spec) return prev; // changed again since: the next change starts from that one
               const { [spec.id]: _confirmed, ...rest } = prev;
               return rest;
             });

@@ -180,6 +180,35 @@ describe('AnimatePanel', () => {
     }
   });
 
+  it('a slider moved while the last change is being saved stays, also in the change after it', async () => {
+    jest.useFakeTimers();
+    try {
+      const { host, setAnimation } = makeHost({ animations: [{
+        spec: { id: 'a1', type: 'pumper', enabled: true, targets: ['t1'], params: { amount: 0.5, rateQn: 1 } },
+        targets: [{ dbId: 't1', name: 'Warm Pad', missing: false }], sources: [],
+      }] });
+      const save = setAnimation.getMockImplementation()!;
+      let answer = (): void => undefined;
+      setAnimation.mockImplementationOnce(async (...args: unknown[]) => {
+        await new Promise<void>((done) => { answer = done; });
+        return save(...args);
+      });
+      renderPanel(host);
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      const slider = (): HTMLElement => screen.getByLabelText('amount');
+      fireEvent.change(slider(), { target: { value: '0.7' } });
+      await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+      fireEvent.change(slider(), { target: { value: '0.9' } });
+      await act(async () => { answer(); await jest.advanceTimersByTimeAsync(0); });
+      expect(slider()).toHaveValue('0.9');
+      fireEvent.click(screen.getByText('Kick')); // another change of the same animation
+      await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+      expect(setAnimation).toHaveBeenLastCalledWith('scene-1', expect.objectContaining({ targets: ['t1', 't2'], params: { amount: 0.9, rateQn: 1 } }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('removing a persisted animation calls host.removeAnimation', async () => {
     const persisted: AnimateState = {
       animations: [
