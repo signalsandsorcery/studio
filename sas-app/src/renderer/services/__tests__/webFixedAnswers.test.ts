@@ -10,8 +10,6 @@ const SERVICES = path.resolve(__dirname, '..');
 const NOTHING_TO_DO: Readonly<Record<string, string>> = {
   addTrack: 'A Web track belongs to its scene, not to a deck, so it needs no adding.',
   'auth.clerkCancelLogin': 'No sign-in server runs in a browser, so there is none to stop.',
-  'projectBinding.beginFreezeOperation': 'It holds Play on Desktop while the engine bounces; a Web freeze makes no bounce.',
-  'projectBinding.endFreezeOperation': 'It lets go of what beginFreezeOperation held.',
   'audioTrack.loadToEngine': 'The page plays from the project, so there is no second copy to load.',
   'namespaces.synthTrack.loadToEngine': 'The page plays from the project, so there is no second copy to load.',
   'namespaces.synthTrack.invalidateEngineMap': 'There is no engine map in a browser.',

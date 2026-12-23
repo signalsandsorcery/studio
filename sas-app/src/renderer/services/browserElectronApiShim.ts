@@ -23,6 +23,10 @@ import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampl
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
+import {
+  beginFreezeOperation, endFreezeOperation, freezePlayRefusal, getFreezeOperationSnapshot, setFreezeOperationPush,
+} from '../../shared/freeze/freeze-operation-state';
+import type { FreezeOperationSnapshot } from '../../shared/types/freeze-operation.types';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites } from './browserLateWrites';
@@ -343,6 +347,8 @@ function createBrowserDeck(
       if (typeof deckId === 'string') {
         phaseController.setActiveDeckId(deckId);
       }
+      const refusal = freezePlayRefusal();
+      if (refusal) return { success: false, error: refusal.message, code: refusal.code };
       beforePlay();
       return audio.play();
     },
@@ -939,6 +945,8 @@ function createBrowserElectronAPI() {
     void arrangement.stop(true);
     audioEngine.stop();
   });
+  const freezeOperationListeners = new Set<(snapshot: FreezeOperationSnapshot) => void>();
+  setFreezeOperationPush(snapshot => { for (const listener of freezeOperationListeners) listener(snapshot); });
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
   /** The scenes' loop markers. Playback only: never saved, copied or undone, as on Desktop. */
@@ -2023,10 +2031,19 @@ function createBrowserElectronAPI() {
         const frozen = isLegacy3
           ? (typeof maybeFrozenOrOpId === 'boolean' ? maybeFrozenOrOpId : true)
           : unfreezeOrSceneId !== true;
-        return freeze.scene(pid, sid, frozen);
+        return freeze.scene(pid, sid, frozen, !isLegacy3 && typeof maybeFrozenOrOpId === 'string' ? maybeFrozenOrOpId : undefined);
       },
-      beginFreezeOperation: async () => ({ success: true }),
-      endFreezeOperation: async () => ({ success: true }),
+      beginFreezeOperation: async (params?: { label?: unknown; total?: unknown }) => {
+        const total = typeof params?.total === 'number' && Number.isFinite(params.total) ? params.total : 0;
+        const label = typeof params?.label === 'string' && params.label ? params.label : 'Freeze all';
+        return { success: true, operationId: beginFreezeOperation({ label, total, heldBy: 'renderer' }).id };
+      },
+      endFreezeOperation: async (operationId?: unknown) => ({ success: typeof operationId === 'string' && endFreezeOperation(operationId) }),
+      getFreezeOperation: async () => getFreezeOperationSnapshot(),
+      onFreezeOperation: (listener: (snapshot: FreezeOperationSnapshot) => void): Unsub => {
+        freezeOperationListeners.add(listener);
+        return () => { freezeOperationListeners.delete(listener); };
+      },
       getSceneFreezeStates: (projectId?: string) => freeze.states(projectId),
       anchorMixPlan: (request: AnchorMixRequest) => anchorMix.plan(request),
       anchorMixApply: (request: AnchorMixRequest) => anchorMix.apply(request),

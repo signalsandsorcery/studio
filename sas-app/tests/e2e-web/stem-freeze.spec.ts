@@ -369,3 +369,78 @@ test.describe('Electron freeze parity @web', () => {
     await errors.assertClean();
   });
 });
+
+test('While a scene freezes, Play is off and counts the tracks; then it plays again @web', async ({ page }) => {
+  const { source, errors } = await openFreezeProject(page);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { __freezeTexts: string[] }).__freezeTexts = seen;
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-testid="deck-play-freeze-state"]')?.textContent;
+      const off = document.querySelector<HTMLButtonElement>('[data-testid="deck-play-button"]')?.disabled;
+      if (text && seen.at(-1) !== `${text} ${off}`) seen.push(`${text} ${off}`);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+  });
+  type Api = { electronAPI: {
+    projectBinding: { freezeScene(id: string, unfreeze?: boolean): Promise<{ success: boolean }>; getFreezeOperation(): Promise<{ busy: boolean }> };
+    deck: { play(deck: string): Promise<{ success: boolean; code?: string; error?: string }>; stop(deck: string): Promise<unknown> };
+  } };
+  const { refused, frozen, idle, played } = await page.evaluate(async id => {
+    const { projectBinding, deck } = (window as unknown as Api).electronAPI;
+    const freezing = projectBinding.freezeScene(id);
+    const refused = await deck.play('loop-a');
+    const frozen = await freezing;
+    const idle = await projectBinding.getFreezeOperation();
+    const played = await deck.play('loop-a');
+    await deck.stop('loop-a');
+    return { refused, frozen, idle, played };
+  }, source.sceneId);
+  expect(refused).toMatchObject({ success: false, code: 'FREEZE_IN_PROGRESS' });
+  expect(refused.error).toMatch(/^Freezing 1\/2/);
+  expect(frozen.success).toBe(true);
+  expect(idle.busy).toBe(false);
+  expect(played.success).toBe(true);
+  const texts = await page.evaluate(() => (window as unknown as { __freezeTexts: string[] }).__freezeTexts);
+  expect(texts).toEqual(['Freezing 1/2… true', 'Freezing 2/2… true']);
+  await expect(page.getByTestId('deck-play-freeze-state')).toHaveCount(0);
+  await expect(page.getByTestId('deck-play-button')).toBeEnabled();
+  await errors.assertClean();
+});
+
+test('Freeze all counts the scenes too, and Play stays off between them @web', async ({ page }) => {
+  const { source, errors } = await openFreezeProject(page);
+  await page.evaluate(async () => {
+    type Api = { electronAPI: {
+      projectBinding: { createScene(name: string): Promise<{ success: boolean; sceneId: string }> };
+      pluginHost: { invoke(plugin: string, method: string, args: unknown[], scene: string): Promise<{ id: string }> };
+    } };
+    const { projectBinding, pluginHost } = (window as unknown as Api).electronAPI;
+    const { sceneId } = await projectBinding.createScene('Bridge');
+    const plugin = '@signalsandsorcery/synth-generator';
+    const { id } = await pluginHost.invoke(plugin, 'createTrack', [{ name: 'Third', role: 'lead' }], sceneId);
+    await pluginHost.invoke(plugin, 'writeMidiClip', [id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100 }] }], sceneId);
+  });
+  await reopenProject(page, source.projectId);
+  await page.evaluate(() => {
+    const seen: unknown[] = [];
+    (window as unknown as { __freezeStates: unknown[] }).__freezeStates = seen;
+    (window as unknown as { electronAPI: { projectBinding: { onFreezeOperation(cb: (s: unknown) => void): () => void } } })
+      .electronAPI.projectBinding.onFreezeOperation(state => seen.push(state));
+  });
+  const button = page.getByTestId('freeze-all-btn');
+  await expect(button).toHaveAttribute('title', /0\/3/);
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { __freezeStates: { busy: boolean }[] }).__freezeStates.at(-1)?.busy), { timeout: 30000 }).toBe(false);
+  const states = await page.evaluate(() => (window as unknown as { __freezeStates: {
+    busy: boolean; progress: { current: number; total: number } | null; outer: { current: number; total: number } | null;
+  }[] }).__freezeStates);
+  // One stretch of work: busy from the first push until the last.
+  expect(states.map(state => state.busy)).toEqual([...states.slice(1).map(() => true), false]);
+  const steps = states.filter(state => state.outer && state.progress && state.progress.current > 0)
+    .map(state => `scene ${state.outer!.current}/${state.outer!.total} track ${state.progress!.current}/${state.progress!.total}`);
+  expect(steps).toEqual(['scene 1/2 track 1/2', 'scene 1/2 track 2/2', 'scene 2/2 track 1/1']);
+  await expect(page.getByTestId('deck-play-button')).toBeEnabled();
+  await errors.assertClean();
+});

@@ -40,7 +40,6 @@ function declaredMethods(): string[] {
  */
 const GAPS: Readonly<Record<string, readonly string[]>> = {
   'not built yet, and the page offers it': [
-    'projectBinding.getFreezeOperation', 'projectBinding.onFreezeOperation',
     'transition.onRenderLockEvent', 'binding.onSaveProgress',
   ],
   'not built yet, and nothing on the page calls it': [
