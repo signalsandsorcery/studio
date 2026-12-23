@@ -38,6 +38,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['cli-ui-parity/unsaved-prompt', 'the words a musician types win over a panel load and are saved', [
     'pluginHost:clearMidi', 'pluginHost:setSceneData',
   ]],
+  ['drawn-note', 'the transport still, and not while muted', [
+    'pluginHost:auditionNote',
+  ]],
   ['duck-follows-kicks', 'the duck follows the kicks when their part changes, and through Undo and Redo', [
     'pluginHost:setPanelBusSidechain', 'pluginHost:setTrackInstrumentSampler', 'pluginHost:writeMidiClip',
     'undo.redo', 'undo.undo',
@@ -87,7 +90,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'masterMonitor.loadFx', 'masterMonitor.moveFx',
     'masterMonitor.removeFx', 'masterMonitor.rescanAvailableFx', 'masterMonitor.setFxEnabled',
     'masterMonitor.showFxEditor', 'masterMonitor.syncChannels', 'pluginHost:applyManagedFxPreset',
-    'pluginHost:applySurgeFxpPreset', 'pluginHost:auditionNote', 'pluginHost:awaitStateApplied',
+    'pluginHost:applySurgeFxpPreset', 'pluginHost:awaitStateApplied',
     'pluginHost:commitTrimWindow', 'pluginHost:copyTrackFxFrom', 'pluginHost:deckPlay', 'pluginHost:deckStop',
     'pluginHost:disengagePanelBus', 'pluginHost:groupTrackAlternatives',
     'pluginHost:loadPanelBusFx', 'pluginHost:loadSynthPlugin', 'pluginHost:loadTrackExternalFx',
@@ -176,7 +179,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 278;
+const UNSEEN_COUNT = 277;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);
