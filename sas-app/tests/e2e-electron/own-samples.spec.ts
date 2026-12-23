@@ -73,6 +73,11 @@ test.describe('Own samples in a disposable desktop profile', () => {
         await page.getByTestId('accordion-section-instruments').getByTestId('sdk-shuffle-button').click(); // the panel may still read its library
         expect(Math.abs(await pitch(page, id) - 2 * before), 'the track plays the imported sound').toBeLessThanOrEqual(2);
       }).toPass({ timeout: 20_000 });
+      // The engine plays samples itself: the panel adds a track on a computer without the synth, too.
+      const count = async () => ((await panel(page, INSTRUMENTS, sceneId, 'getPluginTracks')) as unknown[]).length;
+      expect(await count()).toBe(1);
+      await page.getByTestId('add-instrument-track-button').click();
+      await expect.poll(count, 'one more track').toBe(2);
     } catch (err) {
       await remove(); // the library is the profile's, not the project's: leave none behind
       throw err;

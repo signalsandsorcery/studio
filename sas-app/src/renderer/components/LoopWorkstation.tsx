@@ -111,7 +111,7 @@ import { contractFillMode } from '../../shared/utils/contract-fill-mode';
 import { CHORDS_CLEARED } from '../orchestration/handlers/scene-handlers';
 import { UnownedTracksSection } from './UnownedTracksSection';
 import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
-import { degradedFor, needNotReady, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
+import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
 
 /**
  * Props for LoopWorkstation component
@@ -4315,10 +4315,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               onExpand={openSection}
               activeSceneId={effectiveSceneId}
               isAuthenticated={effectiveIsAuthenticated}
-              // A loop is an audio file and a take is a recording: neither needs the synth or its presets.
-              isConnected={panelId === '@signalsandsorcery/loops' ? blockedFor('audio.import') === null
-                : panelId === '@signalsandsorcery/recorder' ? blockedFor('audio.record') === null
-                  : isAllSystemsConnected}
+              // Each panel asks for what it uses: only a panel that loads the synth waits for it (system-readiness.ts).
+              isConnected={PANEL_NEEDS[panelId] ? blockedFor(PANEL_NEEDS[panelId]) === null : isAllSystemsConnected}
               deckId={deckId === 'left' ? 'left' : undefined}
               testId={panel.testId}
               sceneContext={synthSceneContext}

@@ -59,6 +59,10 @@ export const ACTION_NEEDS = actions({
   'project.setTempo': { requires: ['document'], degrade: ['engine'] },
   'mixer.setVolumePanMuteSolo': { requires: ['document'], degrade: ['engine'] },
   'track.addSynth': { requires: ['document'], degrade: ['synth', 'presets'] },
+  // What the panels add, as the host does it: a track of samples plays in the engine's own sampler; a panel that loads
+  // the synth gets no track without it, and picks its sound from the presets.
+  'track.addSampler': { requires: ['document'], degrade: ['engine'] },
+  'track.addWithSynth': { requires: ['document', 'synth', 'presets'], degrade: [] },
   'track.setPreset': { requires: ['document'], degrade: ['synth', 'presets'] },
   'track.editNotes': { requires: ['document'], degrade: [] },
   'audio.import': { requires: ['document', 'audioTools'], degrade: [] },
@@ -75,6 +79,21 @@ export const ACTION_NEEDS = actions({
 });
 
 export type ReadinessAction = keyof typeof ACTION_NEEDS;
+
+/** What a built-in panel needs before it may add to the scene. A panel that is not named here never asks. */
+export const PANEL_NEEDS: Readonly<Record<string, ReadinessAction>> = {
+  '@signalsandsorcery/drum-generator': 'track.addSampler',
+  '@signalsandsorcery/instrument-generator': 'track.addSampler',
+  '@signalsandsorcery/synth-generator': 'track.addWithSynth',
+  '@signalsandsorcery/bass-generator': 'track.addWithSynth',
+  '@signalsandsorcery/ensemble-generator': 'track.addWithSynth',
+  '@signalsandsorcery/arp-generator': 'track.addWithSynth',
+  '@signalsandsorcery/pad-generator': 'track.addWithSynth',
+  '@signalsandsorcery/loops': 'audio.import',
+  '@signalsandsorcery/stems': 'audio.import',
+  '@signalsandsorcery/text2voice-generator': 'audio.import',
+  '@signalsandsorcery/recorder': 'audio.record',
+};
 
 /** The words of a sentence, lower case, without a plural "s": enough to see that one sentence repeats another. */
 function wordsOf(text: string): string[] {

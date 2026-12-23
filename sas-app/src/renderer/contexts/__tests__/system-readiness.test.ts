@@ -4,6 +4,7 @@ import {
   degradedFor,
   needNotReady,
   notReadyFor,
+  PANEL_NEEDS,
   refusalFor,
   systemsNotReady,
   type Need,
@@ -133,6 +134,17 @@ describe('each action asks only for what it needs', () => {
     expect(notReadyFor('audio.record', engineOnly)).toBeNull();
     expect(degradedFor('audio.record', engineOnly)).toEqual([]);
     expect(notReadyFor('audio.record', { ...ready, engine: { status: 'stopped' } })?.reason).toBe('The audio engine is stopped.');
+  });
+
+  it('without the synth, its presets and the audio tools, the panels that do not use them still work', () => {
+    const open = (input: ReadinessInput) => Object.keys(PANEL_NEEDS)
+      .filter((id) => notReadyFor(PANEL_NEEDS[id], input) === null).map((id) => id.split('/')[1]);
+    expect(open(engineOnly)).toEqual(['drum-generator', 'instrument-generator', 'recorder']);
+    expect(open({ ...engineOnly, audioTool: { status: 'installed' } }))
+      .toEqual(['drum-generator', 'instrument-generator', 'loops', 'stems', 'text2voice-generator', 'recorder']);
+    expect(open({ ...ready, audioTool: { status: 'not_installed' } })).toEqual(['drum-generator', 'instrument-generator',
+      'synth-generator', 'bass-generator', 'ensemble-generator', 'arp-generator', 'pad-generator', 'recorder']);
+    expect(open({ ...ready, engine: { status: 'stopped' } })).toEqual([]);
   });
 
   it('an export or a render never runs degraded: missing presets refuse it', () => {
