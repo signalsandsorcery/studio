@@ -9,7 +9,7 @@ const DRUMS = '@signalsandsorcery/drum-generator';
 type State = { animations: Array<{ spec: { type: string; params: { amount: number } }; targets: Array<{ name: string; missing: boolean }>; onsetCount?: number }> };
 type Lab = {
   electronAPI: {
-    pluginHost: { invoke: (pluginId: string, method: string, args?: unknown[]) => Promise<unknown> };
+    pluginHost: { invoke: (pluginId: string, method: string, args?: unknown[], sceneId?: string) => Promise<unknown> };
     undo: { undo: () => Promise<unknown> };
     projectBinding: { duplicateScene: (id: string) => Promise<{ sceneId?: string }> };
   };
@@ -18,19 +18,19 @@ type Lab = {
 const state = (page: Page, scene: string): Promise<State> => page.evaluate(([p, s]) =>
   (window as unknown as Lab).electronAPI.pluginHost.invoke(p, 'getAnimateState', [s]) as Promise<State>, [ANIMATE, scene] as const);
 
-/** The bass's meter by beat, in dB: the loudest quarter of each beat, because the two engines show a note's attack at different points of it. */
+/** The bass's meter by beat, in dB: the loudest reading of each, because the engines show a note's attack at different points of it. */
 const levels = (page: Page, sceneId: string, beats: number): Promise<number[]> => page.evaluate(async ([plugin, scene, length]) => {
   const lab = window as unknown as Lab;
   await new Promise((resolve) => setTimeout(resolve, 400));
-  const seen: number[][] = Array.from({ length: length * 4 }, () => []);
-  for (const until = performance.now() + 9000; performance.now() < until && seen.some((all) => all.length < 3);) {
+  const seen: number[][] = Array.from({ length }, () => []);
+  // Long enough for each beat to come round.
+  for (const until = performance.now() + Math.max(4000, length * 1000); performance.now() < until;) {
     const at = lab.__SAS_BROWSER_AUDIO__.getState().positionBeats % length;
     const { leftDb } = (await lab.electronAPI.pluginHost.invoke(plugin, 'getPanelBusLevels', [scene])) as { leftDb: number };
-    seen[Math.floor(at * 4)].push(leftDb);
+    seen[Math.floor(at)].push(leftDb);
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
-  const quarters = seen.map((all) => all.sort((a, b) => a - b)[Math.floor(all.length / 2)] ?? NaN);
-  return Array.from({ length }, (_, beat) => Math.max(...quarters.slice(beat * 4, beat * 4 + 4)));
+  return seen.map((all) => Math.max(...all));
 }, [BASS, sceneId, beats] as const);
 
 test('animate panel: turned on in Settings, a duck and a fade made by hand are heard, copied, undone and kept @web', async ({ page }) => {
@@ -90,6 +90,20 @@ test('animate panel: turned on in Settings, a duck and a fade made by hand are h
   await expect.poll(async () => (await state(page, sceneId)).animations[0]).toMatchObject({ spec: { type: 'duck', params: { amount: 1, presetId: 'hard' } }, targets: [{ name: 'Low' }], onsetCount: 8 });
   const [on, off] = await levels(page, sceneId, 2);
   expect(off - on).toBeGreaterThan(4);
+
+  // A frozen track is its instrument alone: the duck plays over it once, not twice and not never.
+  const freeze = (method: string) => page.evaluate(async ([plugin, scene, m]) => {
+    const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
+    const [track] = (await invoke(plugin, 'getPluginTracks', [])) as { id: string }[];
+    return invoke(plugin, m, [track.id], scene);
+  }, [BASS, sceneId, method] as const);
+  expect(await freeze('freezeTrack')).toMatchObject({ frozen: true });
+  await play();
+  const [frozenOn, frozenOff] = await levels(page, sceneId, 2);
+  expect(Math.abs(frozenOff - frozenOn - (off - on)), 'the duck over the frozen track').toBeLessThan(2.5);
+  expect(await freeze('getTrackFreezeState')).toMatchObject({ frozen: true });
+  await freeze('unfreezeTrack');
+  await play();
 
   // A fade works on the same track beside the duck.
   await add(/^Fade Out/i);

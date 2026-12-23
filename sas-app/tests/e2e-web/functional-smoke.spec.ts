@@ -88,7 +88,7 @@ test.describe('Web Studio functional smoke @smoke @mobile', () => {
     await expect(page.getByText('General Settings')).toBeVisible();
     await expect(page.getByText('Developer Tools — sas CLI')).toHaveCount(0);
     await expect(page.getByText('Diagnostics', { exact: true })).toHaveCount(0);
-    await expect(page.getByText('Audio In / Out')).toBeVisible(); // Web records too.
+    await expect(page.getByText('Audio In / Out')).toBeVisible();
     await expect(page.getByText('File Locations')).toHaveCount(0);
     await page.keyboard.press('Escape');
 

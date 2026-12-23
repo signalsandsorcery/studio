@@ -5,7 +5,7 @@
  * - the master's effects and volume are left out;
  * - brought to -14 dB (RMS) and held under -0.3 dB, then the scene's own level on top; 24-bit stereo.
  */
-import { buildWav, encodeSamples } from '../../shared/audio/loop-wav';
+import { buildWav, decodeSamples, encodeSamples, parseWavHeader } from '../../shared/audio/loop-wav';
 import { toAnimations } from '../../shared/audio/animations';
 import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
@@ -13,7 +13,7 @@ import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { dbToLinear } from '../../shared/utils/db-linear';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
-import { barsToQn, barsToSeconds } from '../../shared/utils/time-signature';
+import { barsToQn, barsToSeconds, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { sliderToGain } from '../../shared/utils/volume-conversion';
 import { createCoreFader, setCoreFader } from './browserCoreFader';
 import { placed } from './browserFreezePlayback';
@@ -67,6 +67,28 @@ export function sceneWav(left: Float32Array, right: Float32Array, levelDb: numbe
   return buildWav(fmt, encodeSamples(samples, fmt));
 }
 
+/** What the finished file is: read from its bytes, not from the plan. Levels in dB of full scale. */
+function measured(wav: Uint8Array): { durationSeconds: number; fileSizeBytes: number; sampleRate: number; bitDepth: number; rmsDb: number; peakDb: number } {
+  const fmt = parseWavHeader(wav);
+  const samples = decodeSamples(wav.subarray(fmt.dataStart, fmt.dataStart + fmt.dataSize), fmt);
+  let sum = 0;
+  let peak = 0;
+  for (const x of samples) {
+    sum += x * x;
+    peak = Math.max(peak, Math.abs(x));
+  }
+  const db = (x: number): number => Math.round(200 * Math.log10(Math.max(x, 1e-6))) / 10;
+  return {
+    durationSeconds: samples.length / fmt.channels / fmt.sampleRate, fileSizeBytes: wav.byteLength, sampleRate: fmt.sampleRate,
+    bitDepth: fmt.bitsPerSample, rmsDb: db(Math.sqrt(sum / Math.max(1, samples.length))), peakDb: db(peak),
+  };
+}
+
+/** One track could not be made: a file without it would look whole. */
+class TrackNotMade extends Error {
+  constructor(readonly track: { id: string; name: string }, reason: string) { super(`${track.name || 'A track'}: ${reason}`); }
+}
+
 /** The whole scene, mixed by the same nodes as in Compose. */
 export async function renderScene(scene: BrowserSceneRecord, tracks: readonly BrowserPluginTrack[], bpm: number): Promise<[Float32Array, Float32Array]> {
   const barQn = barsToQn(1, scene.timeSignature);
@@ -85,8 +107,7 @@ export async function renderScene(scene: BrowserSceneRecord, tracks: readonly Br
         layers.push({ track, sound: await renderTrackStem(track, scene, bpm, RATE) });
       }
     } catch (error: unknown) {
-      // A file without one of its tracks would look whole.
-      throw Error(`${track.name || 'A track'}: ${toErrorMessage(error)}`);
+      throw new TrackNotMade({ id: track.id, name: track.name }, toErrorMessage(error));
     }
   }
   if (layers.length === 0) throw Error('This scene has nothing to hear yet.');
@@ -132,30 +153,43 @@ export async function renderScene(scene: BrowserSceneRecord, tracks: readonly Br
   }
 }
 
-export type SceneExportReply = { success: true; filePath: string } | { success: false; error: string };
+export type SceneExportReply =
+  | { success: true; filePath: string; file: ReturnType<typeof measured> & { loopBars: number; timeSignature: string; levelDb: number } }
+  | { success: false; error: string; track?: { id: string; name: string } };
 export interface SceneExportHost {
   /** Every edit made so far is saved. */
   settled(): Promise<void>;
   read(sceneId: string): { scene: BrowserSceneRecord; tracks: BrowserPluginTrack[]; bpm: number | undefined } | null;
 }
 
-/** The Scenes list's Export: the file goes where the browser puts downloads. */
-export async function exportSceneFile(host: SceneExportHost, params: { sceneId: string; defaultFilename?: string }): Promise<SceneExportReply> {
+/** Export, for the Scenes list's button and for an agent (browserExportTool.ts): the file goes where the browser puts downloads. */
+export async function exportSceneFile(host: SceneExportHost, params: { sceneId: string; defaultFilename?: string; excludeTrackIds?: readonly string[] }): Promise<SceneExportReply> {
   try {
     await host.settled();
     const found = host.read(params.sceneId);
     if (!found) throw Error('Scene not found.');
     if (found.tracks.length === 0) throw Error('This scene has no tracks.');
-    const [left, right] = await renderScene(found.scene, exportedTracks(found.tracks), safeEngineBpm(found.bpm));
+    const out = params.excludeTrackIds ?? [];
+    const unknown = out.filter((id) => !found.tracks.some((track) => track.id === id));
+    if (unknown.length > 0) throw Error(`Not a track of this scene: ${unknown.join(', ')}.`);
+    const kept = found.tracks.filter(({ id }) => !out.includes(id));
+    if (kept.length === 0) throw Error('Every track is left out: at least one must remain.');
+    const [left, right] = await renderScene(found.scene, exportedTracks(kept), safeEngineBpm(found.bpm));
+    const levelDb = toSceneLevelDb(found.scene.levelDb);
+    const wav = sceneWav(left, right, levelDb);
+    const file = {
+      ...measured(wav), loopBars: clampSceneBars(found.scene.bars), levelDb,
+      timeSignature: formatMeter(tryParseTimeSignature(found.scene.timeSignature) ?? { num: 4, den: 4 }),
+    };
     const name = `${sanitizeFileBaseName(params.defaultFilename, 'scene', '_')}.wav`;
-    const url = URL.createObjectURL(new Blob([sceneWav(left, right, toSceneLevelDb(found.scene.levelDb)) as BlobPart], { type: 'audio/wav' }));
+    const url = URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = name;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    return { success: true, filePath: name };
+    return { success: true, filePath: name, file };
   } catch (error: unknown) {
-    return { success: false, error: toErrorMessage(error) };
+    return { success: false, error: toErrorMessage(error), ...(error instanceof TrackNotMade ? { track: error.track } : {}) };
   }
 }
