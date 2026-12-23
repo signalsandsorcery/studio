@@ -176,6 +176,14 @@ describe('in a song, which never comes round', () => {
     expect(left[at(2.4)]).toBeGreaterThan(0.99);
     expect(left[at(2.7)]).toBeLessThan(0.01);
   });
+  // As the engine has it: a sweep's progress is its place in the loop, and a song has none. A change would alter songs already made.
+  it('a sweep stands still at its start, though in a scene it travels', () => {
+    const motion = { ...NO_MOTION, amount: 1, target: 'amp', mode: 'sweep', barQn: 4, patternQn: [] } as const;
+    const song = play({ duck: null, motion: { ...motion, patternQn: [], anchors: [0] }, loopQn: 0 }, clock(), 2)[0];
+    const scene = play({ duck: null, motion: { ...motion, patternQn: [] }, loopQn: 4 }, clock(), 2)[0];
+    expect(song[at(1.8)]).toBeCloseTo(0, 5);
+    expect(scene[at(1.8)]).toBeCloseTo(0.9, 1);
+  });
   it('a kick late in the song does not duck its start', () => {
     const [left] = play({ ...duck({ onsets: [0.5, 3.9] }), loopQn: 0 }, clock(), 2.2);
     expect(left[at(0.2)]).toBeCloseTo(1, 5);
