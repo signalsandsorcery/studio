@@ -40,6 +40,7 @@ const TWO_CHANNEL_CAPS = {
 
 describe('AudioRoutingContext follow-system-default', () => {
   let latestSystemDefaultCb: SystemDefaultChangedCb | null;
+  let latestDevicesCb: ((data: unknown) => void) | null = null;
   // Typed loosely on purpose: this mirrors only the slice of electronAPI
   // the provider touches, mirroring AudioRoutingContext.test.tsx.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -90,7 +91,10 @@ describe('AudioRoutingContext follow-system-default', () => {
             if (latestSystemDefaultCb === cb) latestSystemDefaultCb = null;
           };
         }),
-        onAudioDevicesChanged: jest.fn(() => () => {}),
+        onAudioDevicesChanged: jest.fn((cb: (data: unknown) => void) => {
+          latestDevicesCb = cb;
+          return () => {};
+        }),
       },
       toast: {
         show: jest.fn().mockResolvedValue(undefined),
@@ -223,6 +227,16 @@ describe('AudioRoutingContext follow-system-default', () => {
       expect(api.audioRouting.useSystemDefault).not.toHaveBeenCalled();
       expect(api.toast.show).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([{ reason: 'outputsChanged' }, { reason: 'inputDeviceLost', deviceId: 'mic' }])('says nothing about the output when the engine names no outputs (%j)', async (event) => {
+    buildApi({});
+    const { result } = await renderLoaded();
+    api.audioRouting.applyConfig.mockClear();
+    await act(async () => latestDevicesCb?.(event));
+    expect(api.toast.show).not.toHaveBeenCalled();
+    expect(api.audioRouting.applyConfig).not.toHaveBeenCalled();
+    expect(result.current.config.outputDeviceId).toBe('pair-1-2');
   });
 
   describe('setFollowSystemDefault', () => {

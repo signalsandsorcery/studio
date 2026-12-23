@@ -332,6 +332,8 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
     console.log('[AudioRoutingContext] Subscribing to audio device changes');
 
     const cleanup = window.electronAPI.engine.onAudioDevicesChanged((data: { devices: Array<{ id: string; name: string; isDefault: boolean; isEnabled: boolean }> }) => {
+      // Without a list nothing is said about this output: an input was lost, or no output plays now (told as its own notice).
+      if (!Array.isArray(data.devices)) return;
       console.log('[AudioRoutingContext] Audio devices changed:', data.devices.length, 'devices');
 
       // Check if current device still exists
