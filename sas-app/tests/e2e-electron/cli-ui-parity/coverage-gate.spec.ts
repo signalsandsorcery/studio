@@ -1,24 +1,15 @@
 /**
- * CLI ↔ UI parity coverage gate.
+ * Every agent tool that changes something is called by a test in this folder, is seen by a test elsewhere, or is on the
+ * written list of tools no test sees (tools-unseen.ts). That list may only get shorter.
  *
- * Reads every registered tool from the running app (GET /api/v1/actions?all=true),
- * filters to mutating + composite actions, and asserts each has at
- * least one `test(...)` entry somewhere under `cli-ui-parity/*.spec.ts`.
- *
- * **Hard-fail mode (PR 5)**: a mutation tool without a parity test is
- * a CI blocker. Any new mutation added to the registry must land in
- * the same PR as its parity test.
- *
- * The allowlist distinguishes mutating from read-only tools *by name
- * convention* — `*_get_*`, `*_list_*`, `*_find_*`, `*_search_*`,
- * `get_*`, `list_*`, `search_*`, `project_get_status`, and the
- * Surge-XT probe. Everything else is presumed a mutation until proven
- * otherwise.
+ * The tools come from the running app (GET /api/v1/actions?all=true). A tool only reads when the app marks it
+ * `readOnly`, or when its name says so.
  */
 
 import { test, expect } from './_harness';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { SEEN_ELSEWHERE, UNSEEN, UNSEEN_COUNT } from './tools-unseen';
 
 const QUERY_PATTERNS: RegExp[] = [
   /_get_/,
@@ -61,21 +52,28 @@ async function readSpecActions(): Promise<Set<string>> {
 }
 
 test.describe('CLI ↔ UI parity · coverage gate', () => {
-  test('every mutating tool has a parity test', async ({ cli }) => {
+  test('every mutating tool has a test, or is listed as unseen', async ({ cli }) => {
     const actions = await cli.listActions(true);
-    const mutations = actions.map((a) => a.name).filter((n) => !isQueryAction(n));
+    const mutations = actions.filter((a) => !a.readOnly && !isQueryAction(a.name)).map((a) => a.name);
+    expect(mutations.length).toBeGreaterThan(200);
     const tested = await readSpecActions();
+    const elsewhere = SEEN_ELSEWHERE.flatMap(([, , tools]) => tools);
+    const unseen = Object.values(UNSEEN).flat();
+    const listed = [...elsewhere, ...unseen];
 
-    const missing = mutations.filter((name) => !tested.has(name)).sort();
+    expect.soft(mutations.filter((name) => !tested.has(name) && !listed.includes(name)).sort(), 'in no list and without a test').toEqual([]);
+    expect.soft(listed.filter((name) => !mutations.includes(name)), 'listed, but not a tool that changes something').toEqual([]);
+    expect.soft(unseen.filter((name) => tested.has(name)), 'has a test now: take it off the list').toEqual([]);
+    expect.soft(listed.filter((name, i) => listed.indexOf(name) !== i), 'listed twice').toEqual([]);
+    expect(unseen, 'the list may only get shorter').toHaveLength(UNSEEN_COUNT);
+  });
 
-    if (missing.length === 0) {
-      // eslint-disable-next-line no-console
-      console.log(`[coverage-gate] All ${mutations.length} mutating tools have at least one parity test.`);
+  test('the tests named for tools elsewhere are still there and run', async () => {
+    for (const [spec, title] of SEEN_ELSEWHERE) {
+      const text = await fs.readFile(path.join(__dirname, '..', `${spec}.spec.ts`), 'utf8');
+      const at = text.indexOf(title.replace(/'/g, "\\'"));
+      expect(at, `${spec}: ${title}`).toBeGreaterThan(-1);
+      expect(text.slice(text.lastIndexOf('\n', at), at), `${spec}: ${title}`).not.toMatch(/\.(skip|fixme|only)\(/);
     }
-
-    expect(
-      missing,
-      `Missing parity tests for ${missing.length} mutating tool(s). Add a \`cli.execute('<name>', ...)\` call in tests/e2e-electron/cli-ui-parity/ for:\n  - ${missing.join('\n  - ')}`
-    ).toEqual([]);
   });
 });

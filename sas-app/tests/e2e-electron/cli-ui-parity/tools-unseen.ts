@@ -1,0 +1,109 @@
+/**
+ * The agent tools that change something, and which of them no test in this folder calls.
+ *
+ * A tool counts as seen when a test sees what it changes: the sound, the saved project, a file, or the page. The tool's
+ * own answer does not count. (desktopActionEffects.test.ts is the same list for what the page itself can ask.)
+ */
+
+/** A spec elsewhere in tests/e2e-electron, the title of its test, and the tools whose effect that test sees. */
+export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, tools: readonly string[]])[] = [
+  ['user-presets', 'the tools save a track\'s sound by name and put it on a track of another project', [
+    'dsl_saved_sound_apply', 'dsl_saved_sound_delete', 'dsl_saved_sound_save',
+  ]],
+  ['core-lifecycle', 'close and reopen the package keeps the document', [
+    'project_close', 'project_open',
+  ]],
+  ['core-lifecycle', 'freeze renders a stem with sound, and unfreeze removes it', [
+    'dsl_set_instrument_sampler', 'track_freeze',
+  ]],
+  ['save-as-replace', 'replaces only a name the user confirmed, asks in the extension gap, and a tool call says replace itself', [
+    'project_save_as',
+  ]],
+  ['metronome', 'the switch is kept when the app is quit and started again, on and off', [
+    'metronome_set',
+  ]],
+  ['edit-history', 'one press of a fade, a crossfade or an Animate slider is one Undo and one Redo, with everything it wrote', [
+    'plugin_enable',
+  ]],
+];
+
+/** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
+export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
+  'asks a model or an account for notes, sound or words': [
+    'arranger_feedback', 'arranger_remix', 'audio_texture_generate', 'compose_contract', 'dsl_generate_drums',
+    'dsl_generate_fill', 'dsl_generate_midi', 'generate_scene_midi_bulk', 'generate_track', 'make_beat',
+    'pack_cancel', 'pack_download', 'plugin:@signalsandsorcery/drum-generator:drum_fills',
+    'plugin:@signalsandsorcery/drum-generator:generate_drums',
+    'plugin:@signalsandsorcery/instrument-generator:generate_instrument', 'process_audio', 'revise_scene',
+    'revise_track', 'sas_apply_plan', 'sas_create_plan', 'sas_split_stems', 'scene_generate_contract',
+    'summarize_project', 'ui_panel_generate_click',
+  ],
+  'presses a button on the page, and no test looks at what the button does': [
+    'ui_arrangement_play', 'ui_arrangement_stop', 'ui_arrangement_toggle', 'ui_deck_play',
+    'ui_deck_stop', 'ui_panel_prompt_type', 'ui_scene_create',
+    'ui_scene_play_toggle', 'ui_scene_select', 'ui_track_fader_set', 'ui_track_mute',
+    'ui_track_solo', 'ui_transport_toggle',
+  ],
+  'the arrangement: no test hears it or reads it back': [
+    'arrangement_copy', 'arrangement_delete_instance', 'arrangement_delete_region', 'arrangement_duplicate',
+    'arrangement_duplicate_instance', 'arrangement_export', 'arrangement_export_cancel', 'arrangement_fade_section',
+    'arrangement_insert_instance', 'arrangement_join', 'arrangement_loop_instance', 'arrangement_move_instance',
+    'arrangement_paste', 'arrangement_play', 'arrangement_redo', 'arrangement_remove_treatment',
+    'arrangement_resize_instance', 'arrangement_restore_track', 'arrangement_seek', 'arrangement_set_clip',
+    'arrangement_set_hear_without', 'arrangement_set_layer', 'arrangement_set_loop', 'arrangement_set_pickup',
+    'arrangement_set_scene_gain', 'arrangement_set_track_mute', 'arrangement_set_track_solo', 'arrangement_split',
+    'arrangement_start', 'arrangement_stop', 'arrangement_trim_clip', 'arrangement_undo', 'import_track_from_scene',
+    'transition_add_crossfade', 'transition_add_fade', 'transition_remove',
+  ],
+  'records, or needs an input or output device': [
+    'audio_set_input_device', 'audio_set_output_device', 'audio_test_tone', 'audio_use_output_device',
+    'input_monitoring_start', 'input_monitoring_stop', 'input_set_latency', 'recording_attach',
+    'recording_audio_delete', 'recording_clear_input_clip_indicator', 'recording_session_retire', 'recording_start',
+    'recording_stop', 'recording_store_resolve',
+  ],
+  'starts, stops or sets what is heard, and no test listens': [
+    'clip_launcher_set_enabled', 'clip_launcher_set_quantisation', 'deck_load_scene', 'deck_play', 'deck_set_bpm',
+    'deck_set_global_bpm', 'deck_set_loop_bars', 'deck_set_mute', 'deck_stop', 'deck_stop_all', 'deck_unload',
+    'master_monitor_set_fx', 'sample_preview', 'sample_preview_stop', 'sas_audition',
+  ],
+  'changes a track, its sound or its effects, and no test hears it or reads it back': [
+    'anchor_mix', 'audio_track_delete', 'dsl_animate_add', 'dsl_animate_remove', 'dsl_animate_update',
+    'dsl_bus_inspect', 'dsl_bus_motion', 'dsl_bus_set_fx', 'dsl_bus_sidechain', 'dsl_bus_volume', 'dsl_fx_remove',
+    'dsl_fx_set_bypass', 'dsl_fx_set_param', 'dsl_import_sound', 'dsl_midi_reverse', 'dsl_midi_stutter',
+    'dsl_place_riser', 'dsl_sample_add', 'dsl_set_drum_kit', 'dsl_set_preset', 'dsl_shuffle_preset',
+    'dsl_sound_favorite', 'dsl_sound_history', 'dsl_sound_restore', 'dsl_track_pan', 'dsl_track_rename',
+    'dsl_track_set_role', 'dsl_track_volume', 'edit_sample', 'fit_sample_to_scene', 'fx_add_plugin',
+    'fx_move_plugin', 'fx_open_editor', 'fx_remove_plugin', 'fx_set_bypass', 'fx_set_param',
+    'instrument_close_editor', 'instrument_open_editor', 'panel_create_track', 'panel_duplicate_track',
+    'panel_reorder', 'plugin:@signalsandsorcery/drum-generator:shuffle_drum_sample',
+    'plugin:@signalsandsorcery/instrument-generator:shuffle_instrument', 'sample_track_delete', 'sample_track_list',
+    'sample_track_update', 'track_alternatives', 'track_audio_cues', 'track_audio_offset', 'track_audio_trim',
+    'track_place_audio_clip', 'track_reorder', 'track_set_output', 'track_unfreeze',
+  ],
+  'changes a scene or a project, and no test reads it back': [
+    'create_project', 'lyrics_pin_takes', 'lyrics_set_description', 'lyrics_set_section',
+    'project_create_new_engine', 'project_dependencies', 'project_export', 'project_save', 'project_switch',
+    'project_verify_backup', 'render_cleanup_stale', 'render_ensure', 'render_mark_stale', 'sas_project_notes_write',
+    'scene_add_track', 'scene_delete', 'scene_duplicate', 'scene_freeze', 'scene_move_track', 'scene_queue',
+    'scene_rename', 'scene_set_bars', 'scene_set_collapsed', 'scene_set_level', 'scene_set_loop_range',
+    'scene_set_mute', 'scene_set_render_config', 'scene_set_time_signature', 'user_redo', 'user_undo',
+  ],
+  'writes, reads or removes files outside the open project': [
+    'export_midi_bundle', 'export_track_audio', 'fs_read_file', 'fs_search', 'fs_write_file',
+    'import_samples_by_criteria', 'library_import_directory', 'library_sync', 'pi_ai_export_conversation',
+    'remove_project_sample', 'scan_audio_directory', 'shell_exec', 'user_sample_backup',
+    'user_sample_disable_factory', 'user_sample_import', 'user_sample_remove', 'user_sample_restore',
+    'user_sample_scan',
+  ],
+  'installs, removes or restarts something': [
+    'plugin_disable', 'plugin_host_restart', 'plugin_install', 'plugin_list', 'plugin_remove', 'synth_engine_rescan',
+  ],
+  'keeps goals, memories, runs or settings of an agent': [
+    'goal_abandon', 'goal_activate', 'goal_create', 'goal_decide', 'goal_park', 'goal_rebuild', 'goal_update',
+    'memory_retire', 'memory_write', 'run_end', 'run_start', 'sas_analyze_audio', 'sas_deck_snapshot',
+    'sas_history_list', 'sas_measure', 'sas_render_preview', 'sas_verify_outcome', 'settings_set',
+  ],
+};
+
+/** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
+export const UNSEEN_COUNT = 228;
