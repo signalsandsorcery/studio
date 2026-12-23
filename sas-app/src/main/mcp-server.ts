@@ -449,7 +449,7 @@ export class SasMcpServer {
         this.httpServer = null;
         reject(err);
       };
-      // Localhost-only by default (audit APPM-071): the MCP surface executes
+      // Localhost-only by default: the MCP surface executes
       // tools with no auth. SAS_MCP_BIND_HOST overrides deliberately.
       const bindHost = process.env.SAS_MCP_BIND_HOST || '127.0.0.1';
       this.httpServer = this.app.listen(this.port, bindHost, () => {

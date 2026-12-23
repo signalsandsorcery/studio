@@ -101,7 +101,7 @@ int cmd_ping() {
 
 int cmd_split(const SplitArgs& args) {
     // Validate the input BEFORE loading ~320MB of model weights — a missing
-    // file used to surface only after the slowest step (STEM-013).
+    // file used to surface only after the slowest step.
     if (!std::filesystem::exists(args.input)) {
         emit_error("INPUT_NOT_FOUND", "input file not found: " + args.input);
         return 1;

@@ -1,5 +1,5 @@
 /**
- * Regression tests for persistTrackGenerationError (audit APPM-040).
+ * Regression tests for persistTrackGenerationError.
  *
  * Pre-fix bugs:
  *  1. Queried `tracks.guid`, a column that has never existed post-Migration-033
@@ -34,7 +34,7 @@ import { persistTrackGenerationError } from '../tools-mcp';
 const SHARED_ENGINE_ID = 'engine-track-42';
 const SHARED_NAME = 'Bass';
 
-describe('persistTrackGenerationError (APPM-040)', () => {
+describe('persistTrackGenerationError', () => {
   let projectA: string;
   let projectB: string;
   let trackA: string;
