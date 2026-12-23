@@ -246,7 +246,7 @@ function App() {
             <PluginBusyToastListener />
             <CorePluginScanToastListener />
             {(window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim && (
-              <><BrowserToastHost /><UnreadableProjectNotice /><OtherTabNotice /><StorageRoomNotice /><WebFxEditor /></>
+              <><BrowserToastHost autoDismissMs={6000} /><UnreadableProjectNotice /><OtherTabNotice /><StorageRoomNotice /><WebFxEditor /></>
             )}
             </EngineProvider>
           </AudioRoutingProvider>

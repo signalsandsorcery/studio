@@ -25,7 +25,10 @@ import { BrowserAltRotor } from './browserAltRotor';
 import { wrapsBetween, type LoopWrap, type TempoStretch } from './browserLoopWraps';
 import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
 import { trackAudioOf, type TrackAudio } from './browserSamples';
-import { busShape, sceneKicks, type BusClock, type BusShape } from './browserBusShape';
+import { busShape, sceneKicks, type BusClock, type BusShape, type KickTrack } from './browserBusShape';
+import type { AnimationSpec } from '../../shared/types/plugin-sdk.types';
+import { toAnimations } from '../../shared/audio/animations';
+import { trackAnimations } from './browserAnimations';
 import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
@@ -86,6 +89,8 @@ export interface TrackControlState {
   window?: LoopWindow;
   /** The track's volume curve. While it has one, the curve is its fader. */
   lane?: BusShape['lane'];
+  /** The curve is a fade of Animate's, not one the musician drew. */
+  fades?: true;
   /** A sample track plays this file of the browser's storage in place of notes; null when it names none. */
   audio?: TrackAudio | null;
 }
@@ -694,8 +699,10 @@ export class BrowserAudioEngine {
       this.mixer.setBuses(mixed?.panelBuses);
       this.mixer.setSceneLevel(mixed?.levelDb);
       this.sceneBars = clampSceneBars(mixed?.bars);
+      this.animations = toAnimations(mixed?.animations);
     }
     this.tracks.clear();
+    const faded = this.animated(new Map(tracks.map((t) => [t.id, {}])));
     for (const t of tracks) {
       if (!t || typeof t.id !== 'string' || !t.id) continue;
       let midiNotes: NormalizedMidiNote[] = [];
@@ -707,9 +714,12 @@ export class BrowserAudioEngine {
         midiNotes = normalizeMidiNotes(saved);
         loopBeats = clipLoopBeats(saved, midiNotes);
       }
-      const lane = lanePlaces(toVolumeLane(t.meta?.volumeLane));
+      const drawn = lanePlaces(toVolumeLane(t.meta?.volumeLane));
+      const fade = drawn.length > 0 ? undefined : faded.get(t.id)?.lane;
+      const lane = fade ?? drawn;
       this.tracks.set(t.id, {
         ...(lane.length > 0 ? { lane } : {}),
+        ...(fade ? { fades: true as const } : {}),
         volume: lane.length > 0 ? 1 : sliderToGain(typeof t.volume === 'number' && Number.isFinite(t.volume) ? t.volume : SLIDER_UNITY),
         pan: typeof t.pan === 'number' && Number.isFinite(t.pan) ? Math.min(1, Math.max(-1, t.pan)) : 0,
         muted: false,
@@ -755,8 +765,17 @@ export class BrowserAudioEngine {
       if (shape) shapes.set(id, shape);
     }
     this.mixer.setShapes(shapes);
-    this.mixer.setLanes(new Map(Array.from(this.tracks)
-      .flatMap(([id, { lane }]) => (lane ? [[id, { duck: null, motion: null, lane, loopQn: sceneQn }] as const] : []))));
+    const animated = this.animated(new Map(Array.from(this.tracks.keys(), (id, i) => [id, parts[i]])));
+    this.mixer.setLanes(new Map(Array.from(this.tracks).flatMap(([id, { lane }]) => {
+      const { duck = null, motion = null } = animated.get(id) ?? {};
+      return lane || duck || motion ? [[id, { duck, motion, ...(lane ? { lane } : {}), loopQn: sceneQn }] as const] : [];
+    })));
+  }
+
+  private animations: AnimationSpec[] = [];
+  /** What Animate does to each track of the scene as it is now. */
+  private animated(parts: ReadonlyMap<string, Partial<KickTrack>>): Map<string, Partial<BusShape>> {
+    return trackAnimations(this.animations, parts, { barQn: this.beatsPerBar, loopLengthQn: this.sceneBars * this.beatsPerBar, bpm: this.bpm });
   }
 
   private sentClock = '';
@@ -1000,6 +1019,12 @@ export class BrowserAudioEngine {
     if (isTempoInRange(nextBpm)) {
       const changed = this.bpm !== nextBpm;
       this.bpm = nextBpm;
+      if (changed && this.animations.length > 0) {
+        // A fade is so many bars long, and its curve is in seconds.
+        const faded = this.animated(new Map(Array.from(this.tracks.keys(), (id) => [id, {}])));
+        for (const [id, t] of this.tracks) if (t.fades) t.lane = faded.get(id)?.lane ?? t.lane;
+        this.applyShapes();
+      }
       if (changed) this.refreshTransport();
       this.emitState();
     }

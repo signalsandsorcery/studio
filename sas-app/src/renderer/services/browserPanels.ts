@@ -1,8 +1,9 @@
 /**
  * The panels Web Studio has, as Settings and the workstation list them: which are on, and in what order. The choice is this
- * browser's, not the project's, as on Desktop. Left out are the panels whose work Web has not built (Animate, Mix Assets, Stems,
+ * browser's, not the project's, as on Desktop. Left out are the panels whose work Web has not built (Mix Assets, Stems,
  * Chat, Text2Voice, Freesound): a switch for them would open a panel that cannot do anything.
  */
+import animate from '../../../../sas-animate-plugin/plugin.json';
 import arps from '../../../../sas-arpeggiator-plugin/plugin.json';
 import bass from '../../../../sas-bass-plugin/plugin.json';
 import drums from '../../../../sas-drum-plugin/plugin.json';
@@ -19,9 +20,10 @@ interface Manifest {
   id: string; displayName: string; version: string; description: string; generatorType: string;
   capabilities?: Record<string, unknown>; supportedTimeSignatures?: unknown;
 }
-/** In the order and with the defaults of src/plugins/index.ts: the Recorder is off until someone turns it on. */
+/** In the order and with the defaults of src/plugins/index.ts: Animate and the Recorder are off until someone turns them on. */
 const PANELS: ReadonlyArray<{ manifest: Manifest; on: boolean }> = [
   ...[drums, instruments, synths, bass, ensemble, arps, pads, loops].map((manifest) => ({ manifest: manifest as Manifest, on: true })),
+  { manifest: animate as Manifest, on: false },
   { manifest: recorder as Manifest, on: false },
 ];
 

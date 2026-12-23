@@ -7,6 +7,8 @@
  * is two, as on Desktop: the add and the move).
  */
 import { resolveTrack } from '../../main/services/entity-resolver';
+import { noSelectorsResult, selectorList, type AnimateToolScene } from '../../main/tools/animate-tool-handlers';
+import type { OperationResult } from '../../shared/types/tool-registry.types';
 import { decodePluginErrorFromIpc } from '../../shared/plugin-error-ipc';
 import { PANEL_PLUGIN_IDS, panelNamed } from '../../shared/constants/panel-names';
 import { availableWebFx } from './browserPanelFx';
@@ -74,6 +76,42 @@ const slot = (params: Params, key: string): number => {
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
   throw new Refused(`${key} must be a 0-based integer`, 'bad_index');
 };
+
+type SceneTrack = NonNullable<ReturnType<AppToolsHost['scene']>>['tracks'][number];
+/** The one track the words name, by Desktop's resolver. More than one is asked back, never guessed. */
+function trackNamed(tracks: readonly SceneTrack[], words: string): SceneTrack {
+  const found = resolveTrack({ selector: words }, tracks.map(({ id, name, role }) => ({ id, name, role })));
+  if (found.status === 'ambiguous') {
+    const names = (found.candidates ?? []).map(({ candidate }) => `${candidate.name} (${candidate.id})`).join(', ');
+    throw new Refused(`"${words}" could be: ${names}. Pass the id.`, 'clarification_needed');
+  }
+  const track = tracks.find(({ id }) => id === found.match?.id);
+  if (!track) throw new Refused(`Track not found in this scene: ${words}`, 'track_not_found');
+  return track;
+}
+
+/** Where Desktop's Animate tools find the scene and its tracks on Web. */
+export function animateToolScene(scene: AppToolsHost['scene']): AnimateToolScene {
+  const refused = (action: string, code: string, message: string): { ok: false; errorResult: OperationResult } =>
+    ({ ok: false, errorResult: { success: false, action, message, error: code } });
+  return {
+    async scene(action) {
+      const id = scene()?.id;
+      return id ? { ok: true, projectId: '', sceneId: id } : refused(action, 'no_scene', 'The project has no scene: create one first');
+    },
+    async resolve(raw, action) {
+      const words = selectorList(raw);
+      if (words.length === 0) return noSelectorsResult(action);
+      try {
+        const tracks = words.map((one) => trackNamed(scene()?.tracks ?? [], one));
+        return { ok: true, dbIds: tracks.map(({ id }) => id), names: tracks.map(({ name }) => name) };
+      } catch (error: unknown) {
+        if (error instanceof Refused) return refused(action, error.code, error.message);
+        throw error;
+      }
+    },
+  };
+}
 
 export class BrowserAppTools {
   constructor(private readonly host: AppToolsHost) {}
@@ -181,13 +219,7 @@ export class BrowserAppTools {
       return { kind: 'bus', pluginId: named.pluginId, id: scene.id, name: `the ${named.panel} bus`, ids: { panel: named.panel, sceneId: scene.id } };
     }
     if (!track) throw new Refused('Pass track="<name or id>", or panel for the effects on a panel\'s bus', 'missing_track');
-    const found = resolveTrack({ selector: track }, scene.tracks.map(({ id, name, role }) => ({ id, name, role })));
-    const owner = scene.tracks.find(({ id }) => id === found.match?.id);
-    if (found.status === 'ambiguous') {
-      const names = (found.candidates ?? []).map(({ candidate }) => `${candidate.name} (${candidate.id})`).join(', ');
-      throw new Refused(`"${track}" could be: ${names}. Pass the id.`, 'clarification_needed');
-    }
-    if (!owner) throw new Refused(`Track not found in this scene: ${track}`, 'track_not_found');
+    const owner = trackNamed(scene.tracks, track);
     return { kind: 'track', pluginId: owner.pluginId, id: owner.id, name: `'${owner.name}'`, ids: { trackId: owner.id, trackName: owner.name } };
   }
 }

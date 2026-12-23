@@ -146,3 +146,20 @@ export const REMEDIATION_STRINGS: Record<RemediationCategory, Omit<Remediation, 
     fix: 'Check the error message for details.',
   },
 };
+
+/**
+ * Build a structured `Remediation` from the canonical taxonomy. Any field
+ * passed in `overrides` replaces the canonical version — used to inject
+ * tool-specific context (e.g. "Scene 'Verse' has no tracks" instead of the
+ * generic "No active scene").
+ *
+ * Strings live in `remediation-strings.ts` so future i18n / per-surface
+ * adjustments swap one file without touching this factory.
+ */
+export function mkRemediation(
+  category: RemediationCategory,
+  overrides?: Partial<Omit<Remediation, 'category'>>
+): Remediation {
+  const base = REMEDIATION_STRINGS[category];
+  return { category, ...base, ...overrides };
+}

@@ -101,6 +101,11 @@ export class BrowserProjectSession {
     }
   }
 
+  /** Resolves once every edit made before this call is saved or refused. Storage that cannot be reached holds nobody up. */
+  settled = async (): Promise<void> => {
+    try { await exclusive(() => undefined); } catch { /* The edit itself has told the musician. */ }
+  };
+
   /** One step of a drag: it leaves the steps before it waiting. */
   writeStep = <T>(apply: () => T): Promise<T> => this.write(apply, this.generation, true);
 

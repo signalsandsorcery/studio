@@ -26,6 +26,7 @@ type Studio = { electronAPI: {
 const BASS = '@signalsandsorcery/bass-generator';
 const DRUMS = '@signalsandsorcery/drum-generator';
 const LOOPS = '@signalsandsorcery/loops';
+const INSTRUMENTS = '@signalsandsorcery/instrument-generator';
 
 const run = async (page: Page, method: string, params: Record<string, unknown> = {}): Promise<Reply> => {
   const reply = await page.evaluate(([m, p]) => (window as unknown as Studio).electronAPI.tools.execute(m, p), [method, params] as const);
@@ -165,6 +166,36 @@ test.describe('A Web song in a disposable desktop profile', () => {
     const fading = await beats('Fading');
     expect(fading[3]! / fading[0]!, 'level until the curve falls').toBeCloseTo(1, 1);
     expect(20 * Math.log10(fading[9]! / fading[0]!), 'and 40 dB down after it').toBeCloseTo(-40, 0);
+  });
+
+  test('tracks with your own samples say which files are missing, and play once they have a sound', async ({ page }, info) => {
+    const file = info.outputPath('Own sounds.sasplay');
+    const at = (pitch: number) => ({ midiClip: { notes: [{ pitch, startBeat: 0, durationBeats: 8, velocity: 100 }] } });
+    writeFileSync(file, buildSasplayZip({
+      projectId: 'web-3', projectName: 'Own sounds', bpm: 120, activeSceneId: 'verse',
+      scenes: [{ id: 'verse', name: 'Verse', bars: 4, timeSignature: '4/4' }],
+      tracks: [
+        track('My kick', { pluginId: DRUMS, role: 'kick', ...at(36), meta: { presetId: `own:drum:${'a'.repeat(64)}` } }),
+        track('My keys', { pluginId: INSTRUMENTS, ...at(60), meta: { presetId: `own:60:${'b'.repeat(64)}` } }),
+        track('Stock hat', { pluginId: DRUMS, role: 'hats', ...at(42), meta: { presetId: 'grimoire:hat' } }),
+      ],
+    } as never).bytes);
+    const opened = await done(page, 'project_open', { path: file });
+    expect(opened.message).toMatch(/your own samples[^:]*holds no audio[^:]*: My kick, My keys\./);
+    expect(opened.message, 'the other sentence keeps the other track').toMatch(/silent until you choose a sound for them: Stock hat\./);
+
+    const [{ id: sceneId }] = await scenesOf(page);
+    const peak = async () => {
+      const { audio } = (await done(page, 'sas_render_preview', { sceneId, refresh: true, nonce: Math.random() })).changes as { audio: { url: string } };
+      return readWav(fileURLToPath(audio.url)).left.reduce((most, v) => Math.max(most, Math.abs(v)), 0);
+    };
+    expect(await peak(), 'silent, not another sound').toBe(0);
+
+    const wav = info.outputPath('keys.wav');
+    writeFileSync(wav, tone(480, 0.25));
+    const [{ id }] = await panel(page, INSTRUMENTS, sceneId, 'getPluginTracks') as Array<{ id: string }>;
+    await panel(page, INSTRUMENTS, sceneId, 'setTrackInstrumentSampler', id, { name: 'My keys', zones: [{ samplePath: wav, rootKey: 60, minKey: 0, maxKey: 127 }] });
+    expect(await peak(), 'its notes play the sound it gets').toBeGreaterThan(0.01);
   });
 
   test('a file that is no song is refused, and the open project stays open', async ({ page }, info) => {

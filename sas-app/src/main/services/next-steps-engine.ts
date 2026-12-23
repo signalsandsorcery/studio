@@ -26,7 +26,7 @@
  */
 
 import type { NextStep, Remediation, RemediationCategory } from '../../shared/types/tool-result';
-import { REMEDIATION_STRINGS } from './remediation-strings';
+import { mkRemediation } from './remediation-strings';
 import { METHOD_NOT_FOUND, RPC_TIMEOUT } from '../../audio-engine/bridge-interface';
 import { DATABASE_FILE_REFUSED, DATABASE_FILE_REFUSED_FIX, DATABASE_FILE_REFUSED_MESSAGE } from './database-file-refused';
 import { PLAY_CANCELLED, PLAY_CANCELLED_MESSAGE, playCancelledRemediation } from './play-cancelled';
@@ -635,22 +635,7 @@ export function suggestNextStepsFor(
 // Remediation factory
 // ---------------------------------------------------------------------------
 
-/**
- * Build a structured `Remediation` from the canonical taxonomy. Any field
- * passed in `overrides` replaces the canonical version — used to inject
- * tool-specific context (e.g. "Scene 'Verse' has no tracks" instead of the
- * generic "No active scene").
- *
- * Strings live in `remediation-strings.ts` so future i18n / per-surface
- * adjustments swap one file without touching this factory.
- */
-export function mkRemediation(
-  category: RemediationCategory,
-  overrides?: Partial<Omit<Remediation, 'category'>>
-): Remediation {
-  const base = REMEDIATION_STRINGS[category];
-  return { category, ...base, ...overrides };
-}
+export { mkRemediation };
 
 /** The engine's "this build does not serve the method" codes (a -32601, or an early answer). */
 const ENGINE_FEATURE_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([METHOD_NOT_FOUND, 'NOT_AVAILABLE']);

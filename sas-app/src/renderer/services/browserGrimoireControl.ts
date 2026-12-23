@@ -95,7 +95,7 @@ export function beatAt(anchor: RenderAnchor, rate: number, frame: number) {
 export interface SceneSnapshot {
   projectId: string;
   activeSceneId: string | null;
-  scenes: Record<string, { timeSignature?: string; bars?: number; panelBuses?: Record<string, unknown>; levelDb?: number }>;
+  scenes: Record<string, { timeSignature?: string; bars?: number; panelBuses?: Record<string, unknown>; levelDb?: number; animations?: unknown }>;
 }
 
 // Only send opaque IDs. No audio, project content or filesystem paths cross the RPC boundary.

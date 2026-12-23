@@ -44,7 +44,7 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getProjectData: 'Nothing was saved under this key.',
   setProjectData: 'It saves and promises no answer; browserSongCalls.test.ts reads the value back.',
   getSongLyrics: 'The song has no words yet.',
-  refreshAnimations: 'Web animates nothing, so there is nothing to send again.',
+  refreshAnimations: 'What follows from the notes is worked out as the scene is loaded, so there is nothing to send again.',
   getCurrentInputDevice: 'No microphone is chosen.',
   markRecordingChunkBoundary: 'No recording is running, so there is no take to cut.',
   clearRecordingInputClipIndicator: 'It turns the light off and promises no answer.',
