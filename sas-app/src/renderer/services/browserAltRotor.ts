@@ -3,7 +3,8 @@
  * the tracks on the audio clock, so a late page timer does not make a turn late.
  *
  * The rotation is Desktop's shared one (shared/alt-tracks/rotation.ts). A pinned group keeps its alternative. While
- * anything is soloed every group waits, and a soloed alternative is heard. A member the musician muted takes no turn.
+ * anything is soloed every group waits, and a soloed alternative is heard. A member the musician muted takes no turn; if
+ * it was playing alone, the next alternative comes in when the next loop starts, not in the middle of this one.
  */
 
 import { advanceActive, mutePlan, normalizeActive, type ActiveByGroup, type AltRotationGroup } from '../../shared/alt-tracks/rotation';
@@ -73,8 +74,16 @@ export class BrowserAltRotor {
     const next = (active: ActiveByGroup): ActiveByGroup => (held ? active : { ...active, ...advanceActive(active, groups, pinned) });
 
     // The other scenes' groups keep their turn for when they play again.
-    this.active = { ...this.active, ...normalizeActive(this.active, groups).active };
     const before = this.loop;
+    const live = normalizeActive(this.active, groups).active;
+    if (clock && before !== null && clock.loop >= before) {
+      for (const { groupId, members } of groups) {
+        const orderOf = (id?: string) => members.find(m => m.dbId === id)?.order;
+        const playing = orderOf(this.active[groupId]);
+        if (playing !== undefined && playing !== orderOf(live[groupId])) live[groupId] = this.active[groupId];
+      }
+    }
+    this.active = { ...this.active, ...live };
     this.loop = clock?.loop ?? null;
     // Going back (a new start, a seek) begins a count, it is no turn.
     const passed = before !== null && this.loop !== null ? Math.max(0, this.loop - before) : 0;

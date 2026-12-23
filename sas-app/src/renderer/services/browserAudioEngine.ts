@@ -495,11 +495,16 @@ export class BrowserAudioEngine {
     let at = 0;
     let beat = 0;
     let beatsPerSecond = 0;
+    // A new tempo starts a moment ahead. Until then the loop is counted at the tempo that still plays.
+    const old = ctx && rendered && this.anchor && now * ctx.sampleRate < this.anchor.frame ? this.previousAnchor : undefined;
+    const oldAt = old && ctx ? old.frame / ctx.sampleRate : 0;
+    const oldPerSecond = old ? safeEngineBpm(old.bpm) / 60 : 0;
     if (ctx && this.playing && !this.scenePending && (!rendered || this.anchor)) {
       at = rendered && this.anchor ? this.anchor.frame / ctx.sampleRate : this.nextStepTime;
       beat = rendered && this.anchor ? this.anchor.beat : this.positionBeats;
       beatsPerSecond = safeEngineBpm(rendered && this.anchor ? this.anchor.bpm : this.bpm) / 60;
-      loop = Math.max(0, Math.floor((beat + (now - at) * beatsPerSecond) / loopBeats + 1e-6));
+      const heard = old ? old.beat + (now - oldAt) * oldPerSecond : beat + (now - at) * beatsPerSecond;
+      loop = Math.max(0, Math.floor(heard / loopBeats + 1e-6));
     }
     const { planned } = this;
     if (!stale && loop === planned.loop && loopBeats === planned.loopBeats
@@ -508,8 +513,12 @@ export class BrowserAudioEngine {
     planned.loop = loop;
     planned.loopBeats = loopBeats;
     planned.until = now + TURNS_AHEAD_SECONDS;
+    const nextBeat = (loop + 1) * loopBeats;
+    const nextAt = old && nextBeat < beat
+      ? oldAt + (nextBeat - old.beat) / oldPerSecond
+      : at + (nextBeat - beat) / beatsPerSecond;
     const { turns, changed } = this.rotor.plan(this.tracks, id => this.altHost?.isPinned(id) === true, loop < 0 ? null : {
-      loop, nextAt: at + ((loop + 1) * loopBeats - beat) / beatsPerSecond,
+      loop, nextAt,
       loopSeconds: loopBeats / beatsPerSecond, until: planned.until,
     });
     for (const [id, turn] of turns) this.mixer.setTurns(id, turn);
