@@ -79,8 +79,6 @@ export const WEB_CALLS_REFUSED_BY_THEIR_FAMILY: readonly string[] = [
   'removePlugin',
   'savePluginPreset',
   'setAnimation',
-  'setSectionLyrics',
-  'setSongDescription',
 ];
 
 /** The host's list of what it does not support: all of these, less the one that works for every drum sound the page has. */

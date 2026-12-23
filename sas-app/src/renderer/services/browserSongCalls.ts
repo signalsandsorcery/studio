@@ -19,6 +19,7 @@ import type { BrowserAppTools } from './browserAppTools';
 import { catalogOf } from './browserArrangement';
 import type { BrowserPluginStateStore } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
+import type { BrowserSongLyrics } from './browserSongLyrics';
 import { UNSUPPORTED_ON_WEB, unsupportedOnWebMessage } from './unsupportedOnWeb';
 
 /** One saved value of a panel's project-wide data. `undefined`: nothing was stored. */
@@ -28,6 +29,7 @@ export interface SongCallsHost {
   project(): BrowserProjectState;
   store: BrowserPluginStateStore;
   tools: Pick<BrowserAppTools, 'list' | 'has' | 'run'>;
+  lyrics: Pick<BrowserSongLyrics, 'read' | 'setSection' | 'setDescription'>;
   transport(): { playing: boolean; bpm: number; positionBeats: number };
   write<T>(apply: () => T): Promise<T>;
   record(step: ProjectDataStep): void;
@@ -65,10 +67,9 @@ export class BrowserSongCalls {
       case 'getArrangementOutline': return this.outline();
       case 'getProjectData': return this.host.store.getProjectData(pluginId, keyArg(method, args[0])) ?? null;
       case 'setProjectData': return this.setProjectData(pluginId, keyArg(method, args[0]), args[1]);
-      // No lyrics are stored on Web, which is Desktop's answer for a song without any.
-      case 'getSongLyrics': return null;
-      case 'setSectionLyrics': return unavailable('Song lyrics');
-      case 'setSongDescription': return unavailable('A song description');
+      case 'getSongLyrics': return this.host.lyrics.read();
+      case 'setSectionLyrics': return this.host.lyrics.setSection(pluginId, args[0], args[1]);
+      case 'setSongDescription': return this.host.lyrics.setDescription(pluginId, args[0]);
       case 'composeScene': return this.composeScene(args[0]);
       case 'getAnimateState': return { animations: [] } satisfies AnimateState;
       case 'setAnimation':

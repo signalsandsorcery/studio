@@ -20,7 +20,6 @@
  * batch a legacy take write scheduled) are gone; the gate's answer stays.
  */
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
-import { SONG_LYRICS_PATCH_KEYS } from '@signalsandsorcery/plugin-sdk/song-lyrics';
 import { requireProjectAsync } from './lib/prerequisites';
 import { legacyArrangementRefusal } from './lib/legacy-arrangement-refusal';
 import { SONG_LYRICS_TAKES_LABEL } from '../services/arranger/song-lyrics-service';
@@ -52,19 +51,6 @@ OUTPUTS: { changes: { projectId, arrangementId, description, sections: [...], sp
 // ---------------------------------------------------------------------------
 // lyrics_set_section
 // ---------------------------------------------------------------------------
-
-/** The patch of a call: `patch` verbatim (the plugin path: unknown fields reach the SDK rules and are refused), or the known flat fields. */
-export function patchOfParams(params: Record<string, unknown>): unknown {
-  if (params.patch !== undefined) return params.patch;
-  const out: Record<string, unknown> = {};
-  for (const key of SONG_LYRICS_PATCH_KEYS) {
-    if (!Object.prototype.hasOwnProperty.call(params, key)) continue;
-    const value = params[key];
-    // The CLI / the tab may pass the lines as one text: one phrase per line.
-    out[key] = key === 'lines' && typeof value === 'string' ? value.split(/\r?\n/) : value;
-  }
-  return out;
-}
 
 const SECTION_FIELDS = {
   lines: { type: ['array', 'string'], items: { type: 'string' }, description: 'The words sung in this section, one string per phrase (or one text, one phrase per line)' },
