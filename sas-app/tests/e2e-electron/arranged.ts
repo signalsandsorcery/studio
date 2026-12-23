@@ -13,6 +13,7 @@ type Api = { electronAPI: {
     getView(projectId: string): Promise<{ ok: boolean; data: ArrangementViewState }>;
     getPosition(): Promise<{ ok: boolean; data: { positionSeconds: number; playing: boolean } | null }>;
     seek(seconds: number): Promise<{ ok: boolean }>;
+    stop(returnToStart: boolean): Promise<{ ok: boolean }>;
     setLevelStreaming(on: boolean): Promise<{ ok: boolean; error?: string }>;
     on(channel: 'engine:arrangementLevels', heard: (levels: Levels) => void): () => void;
   };
@@ -126,7 +127,8 @@ export async function listenToBars(page: Page, song: Song, { bars, seconds }: { 
   await play.click();
   const { passed, output } = await listening;
   if (seconds !== undefined) expect(await play.textContent(), 'a loop goes on').toBe('Stop');
-  if ((await play.textContent()) === 'Stop') await play.click();
+  // Not by the button: when the song has just ended, that press would start it again.
+  await page.evaluate(() => (window as unknown as Api).electronAPI.arrangement.stop(false));
   await expect(play).toHaveText('Play');
   expect(output, `the master output hears it: ${JSON.stringify(passed)}`).toBeGreaterThan(-40);
   return passed;

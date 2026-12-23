@@ -103,7 +103,7 @@ test.describe('Editing an arrangement in a disposable desktop profile', () => {
     await sections(page).first().locator('[data-sas-part="loop-instance"]').click();
     await expectBars(page, song, 'only the looped section plays', '1B', { bars: 3, seconds: 5 });
 
-    await sections(page).first().locator('[data-sas-part="loop-instance"]').click();
+    await page.getByRole('button', { name: 'Loop', exact: true, pressed: true }).click(); // the arranger's own Loop switch
     const play = page.getByTestId('arrangement-play');
     const seek = (seconds: number) => page.evaluate(at => (window as unknown as { electronAPI: { arrangement: { seek(seconds: number): Promise<unknown> } } }).electronAPI.arrangement.seek(at), seconds);
     await seek(2.5);
