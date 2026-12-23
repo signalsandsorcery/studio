@@ -6,9 +6,11 @@
  *    editor runs it — the matching key goes to the editor root, so the menu
  *    and the keyboard share ONE implementation (the editor's own ⌘C / ⌘X /
  *    ⌘V / ⌥⌘V / ⌘D / Delete / ⌘A; ⌘Z / ⇧⌘Z reach the pane's arrangement undo);
- *  - anywhere else: the standard editing command (main's `app:edit-native`),
- *    exactly what the menu's roles did before — text fields and the
- *    composition are unchanged. Paste Linked and Duplicate have none.
+ *  - Undo and Redo anywhere else but in a text field: the song's, as with
+ *    the same keys;
+ *  - anything else: the standard editing command (main's `app:edit-native`),
+ *    exactly what the menu's roles did before. Paste Linked and Duplicate
+ *    have none.
  *
  * A key the page already handled (its keydown prevented) and the menu then
  * delivers too (a platform that fires accelerators for handled keys) runs
@@ -23,7 +25,7 @@ import type { EditMenuCommand } from '../commands/local-commands';
 
 export type EditCommand = 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'pasteLinked' | 'duplicate' | 'delete' | 'split' | 'join' | 'selectAll';
 
-export type EditRoute = 'arrangement' | 'native' | 'ignored';
+export type EditRoute = 'arrangement' | 'song' | 'native' | 'ignored';
 
 /** A handled keydown this close to the menu's command means the page already ran it. */
 export const DEDUPE_MS = 250;
@@ -86,6 +88,8 @@ const isMac = (): boolean => typeof navigator !== 'undefined' && /mac/i.test(nav
 export interface EditCommandRouterDeps {
   /** The standard editing command (main's `app:edit-native`). */
   native: (command: EditCommand) => Promise<unknown>;
+  /** Undo and Redo of the song. */
+  song: (command: 'undo' | 'redo') => void;
   /** S-390: told of each keydown the page handled itself (the bus records it for its dedupe). */
   onHandled?: (command: EditCommand) => void;
   now?: () => number;
@@ -121,13 +125,14 @@ export class EditCommandRouter {
     const pane = active instanceof Element ? active.closest(ARRANGEMENT_PANE) : null;
     const editor = pane && !isTextField(active) ? pane.querySelector<HTMLElement>(ARRANGEMENT_EDITOR)
       ?? (command === 'undo' || command === 'redo' ? pane.querySelector<HTMLElement>(OWN_UNDO) : null) : null;
-    if (editor) {
+    const alreadyRan = (): boolean => {
       const last = this.lastHandled;
       const handled = wasJustHandled ? wasJustHandled() : last !== null && last.command === command && this.now() - last.at < DEDUPE_MS;
-      if (handled) {
-        this.lastHandled = null;
-        return 'ignored'; // the page already ran this key
-      }
+      if (handled) this.lastHandled = null;
+      return handled;
+    };
+    if (editor) {
+      if (alreadyRan()) return 'ignored';
       const spec = KEYS[command];
       const mac = isMac();
       const event = new KeyboardEvent('keydown', {
@@ -142,6 +147,13 @@ export class EditCommandRouter {
       this.dispatched.add(event);
       editor.dispatchEvent(event);
       return 'arrangement';
+    }
+    // A window on top with keys of its own keeps them; a text field undoes its text.
+    const ownKeys = active instanceof Element && !pane && active.closest('[data-own-shortcuts]') !== null;
+    if ((command === 'undo' || command === 'redo') && !isTextField(active) && !ownKeys) {
+      if (alreadyRan()) return 'ignored';
+      this.deps.song(command);
+      return 'song';
     }
     // The arrangement editor's own commands: nothing to do anywhere else.
     if (command === 'pasteLinked' || command === 'duplicate' || command === 'split' || command === 'join') return 'ignored';
@@ -160,6 +172,7 @@ export function installEditCommandRouter(): () => void {
   const bus = commandBus();
   const router = new EditCommandRouter({
     native: (command: EditCommand): Promise<boolean> => api.native(command),
+    song: (command): void => { void bus.dispatch(`ui.history.${command}`, {}, { source: 'menu' }); },
     onHandled: (command: EditCommand): void => bus.markHandled(`ui.edit.${command}`, {}, 'keyboard'),
   });
   const releaseRoute = setEditRoute((command: EditMenuCommand, wasJustHandled: () => boolean): string => router.route(command, wasJustHandled));
