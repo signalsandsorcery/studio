@@ -504,6 +504,10 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
     reason: 'panel-ui',
     note: 'opens the native plugin editor window — ear/eye-driven; agents set state via dsl_bus_set_fx / plugin state tools',
   },
+  refreshPanelBusSidechain: {
+    reason: 'plugin-runtime',
+    note: 'system-facing re-derive (the refresh service); agents set the duck with dsl_bus_sidechain and it follows the kicks by itself',
+  },
   refreshAnimations: {
     reason: 'plugin-runtime',
     note: 'system-facing re-push (bus-DSP refresh service rows); agents mutate via dsl_animate_* which push inline',

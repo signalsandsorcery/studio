@@ -84,6 +84,7 @@ import { CORE_TRACK_ONSET_HANDLERS } from './core-track-onsets';
 import { CORE_STEMS_HOST_HANDLERS } from './core-stems';
 import { CORE_AUDIO_CLIP_HANDLERS } from './core-audio-clip-edit';
 import { CORE_ANIMATE_HANDLERS } from './core-animate';
+import { CORE_BUS_DUCK_HANDLERS } from './core-bus-duck-refresh';
 import { CORE_EXPORT_HOST_HANDLERS } from './core-export-host';
 import { CORE_DECK_HOST_HANDLERS } from './core-deck-host';
 import { CORE_PARAM_HOST_HANDLERS } from './core-plugin-params';
@@ -1297,6 +1298,7 @@ export const CORE_HOST_HANDLERS: Readonly<Record<string, CoreHostHandler>> = {
   ...CORE_AUDIO_CLIP_HANDLERS,
   // S-592: the Animate panel (core-animate.ts: the core's Motion, Ducker and volume lane; the specs in the document)
   ...CORE_ANIMATE_HANDLERS,
+  ...CORE_BUS_DUCK_HANDLERS,
   // S-638 (D-499): a track's bounce, the panel's MIDI bundle and a track's volume lane (core-export-host.ts)
   ...CORE_EXPORT_HOST_HANDLERS,
   // S-642 (D-499): a panel's deck Play / Stop (the buttons' paths, deck B included) and the transport read (core-deck-host.ts)

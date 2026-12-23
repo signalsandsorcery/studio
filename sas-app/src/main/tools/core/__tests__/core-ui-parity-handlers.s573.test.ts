@@ -69,7 +69,6 @@ import { IDS, PROJECT_REF_ID } from '../../../services/__tests__/fixtures/core-s
 import { initSidechainRefresh } from '../../../services/sidechain-refresh-service';
 import { DomainEventBus } from '../../../services/domain-event-bus';
 import { makeDomainEvent } from '../../../../shared/types/domain-events';
-import { classifyHostMethodForCore } from '../../../services/plugin-host-core-classification';
 
 const DRUM = '@signalsandsorcery/drum-generator';
 const SYNTH = '@signalsandsorcery/synth-generator';
@@ -321,10 +320,9 @@ describe('S-677: a bus Duck the copy converter carried keeps its literal onsets'
     expect(fake.submits().length).toBe(before);
   });
 
-  it('the first panel refresh does not change the onsets: no bus refresh runs on a core project, and the panel method is not served', async () => {
+  it('a refresh does not change the onsets: a Duck carried over with its own times is never refreshed', async () => {
     installConverted();
     const onsets = JSON.stringify((duck() as { onsetsTicks: unknown }).onsetsTicks);
-    expect(classifyHostMethodForCore('refreshPanelBusSidechain').core).not.toBe('route');
     jest.useFakeTimers();
     try {
       const invoke = jest.fn(async (): Promise<unknown> => undefined);
@@ -341,6 +339,27 @@ describe('S-677: a bus Duck the copy converter carried keeps its literal onsets'
     }
     expect(fake.hostingOf('panelBus.setSidechain')).toEqual([]);
     expect(JSON.stringify((duck() as { onsetsTicks: unknown }).onsetsTicks)).toBe(onsets);
+  });
+
+  it('a Duck made here is refreshed after a note edit, for its own panel and scene', async () => {
+    installConverted();
+    for (const d of fake.project.decks as Array<{ scenes: Array<Record<string, unknown>> }>) {
+      for (const sc of d.scenes) if (sc.id === IDS.verse) sc.meta = { ...(sc.meta as object), 'app.busDuck': { [IDS.drumBus]: { source: 'kicks', length: 'preset' } } };
+    }
+    uninstallFakeCore();
+    installFakeCore(fake);
+    jest.useFakeTimers();
+    try {
+      const invoke = jest.fn(async (): Promise<unknown> => undefined);
+      const stop = initSidechainRefresh({ invoke, debounceMs: 10 });
+      DomainEventBus.getInstance().emit(makeDomainEvent('core:document-changed', { projectId: PROJECT_REF_ID, seq: 9, fromSeq: 8, scope: [`clip:${IDS.clipDrums}:notes`], actor: 'user', actors: ['user'], reason: 'intent' }));
+      jest.advanceTimersByTime(50);
+      await Promise.resolve();
+      expect(invoke.mock.calls.filter((c) => (c as unknown[])[1] === 'refreshPanelBusSidechain')).toEqual([[DRUM, 'refreshPanelBusSidechain', [IDS.verse], undefined]]);
+      stop();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('S-679 LOW 1: the same knobs again send no meta write and warn nothing', async () => {
