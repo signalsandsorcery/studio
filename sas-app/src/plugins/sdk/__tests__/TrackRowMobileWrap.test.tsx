@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-jest.mock('lucide-react', () => new Proxy({}, { get: () => () => null }), { virtual: true });
+jest.mock('lucide-react', () => new Proxy({}, { get: () => () => null }));
 
 import React from 'react';
 import { render, screen } from '@testing-library/react';
