@@ -120,6 +120,23 @@ describe('the S-387 door over HTTP', () => {
     return rows[rows.length - 1] as unknown as Record<string, unknown>;
   };
 
+  it('a port that another program has is never published: only the one the door opened on', async () => {
+    const write = jest.spyOn(ApiDoor.getInstance(), 'writeDiscoveryFile').mockReturnValue('(not written)');
+    process.env.SAS_API_PORT = String(port); // the running server's
+    const second = new SASApiServer();
+    second.enableDiscoveryFile();
+    second.start();
+    try {
+      for (let i = 0; i < 100 && write.mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(second.getPort()).toBeGreaterThan(port);
+      expect(write.mock.calls.map(([door]) => door.port)).toEqual([second.getPort()]);
+    } finally {
+      second.stop();
+      write.mockRestore();
+    }
+  });
+
   it('compat: a tokenless call is an unverified Actor with today\'s provenance (agent by default)', async () => {
     const res = await request(port, 'POST', '/api/v1/execute', { action: 'door_touch', params: {} });
     expect(res.status).toBe(200);

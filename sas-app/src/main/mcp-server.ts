@@ -90,6 +90,8 @@ export class SasMcpServer {
   private app: express.Express;
   private httpServer: HttpServer | null = null;
   private port: number;
+  /** Whether the discovery file was written by this server (another copy's is left alone). */
+  private published = false;
   /** Active SSE sessions, keyed by session id. */
   private transports: Map<string, SSEServerTransport> = new Map();
   private readonly serverVersion: string;
@@ -452,7 +454,9 @@ export class SasMcpServer {
       // Localhost-only by default: the MCP surface executes
       // tools with no auth. SAS_MCP_BIND_HOST overrides deliberately.
       const bindHost = process.env.SAS_MCP_BIND_HOST || '127.0.0.1';
-      this.httpServer = this.app.listen(this.port, bindHost, () => {
+      // Express calls this back for a failed listen too, with the error (`onError` then rejects).
+      this.httpServer = this.app.listen(this.port, bindHost, (failed?: Error) => {
+        if (failed) return;
         this.httpServer?.removeListener('error', onError);
         if (!this.smokeFatal) this.writeDiscoveryFile();
         console.log(`[SasMcpServer] Native MCP listening on ${bindHost}:${this.port}`);
@@ -463,7 +467,8 @@ export class SasMcpServer {
   }
 
   async stop(): Promise<void> {
-    if (!this.smokeFatal) this.removeDiscoveryFile();
+    if (!this.smokeFatal && this.published) this.removeDiscoveryFile();
+    this.published = false;
     for (const transport of this.transports.values()) {
       try {
         await transport.close();
@@ -548,6 +553,7 @@ export class SasMcpServer {
   }
 
   private writeDiscoveryFile(): void {
+    this.published = true;
     const dir = path.dirname(SasMcpServer.getDiscoveryFilePath());
     // Linux: the runtime folder 0700 and the file 0600 (macOS and Windows keep their modes).
     const linux = process.platform === 'linux';

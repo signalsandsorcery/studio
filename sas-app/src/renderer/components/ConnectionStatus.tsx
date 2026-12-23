@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { CheckCircle, AlertCircle, Download, Loader2, Play, RefreshCw, Info, ChevronRight, Copy, Check } from 'lucide-react';
 import { useConnection } from '../contexts/ConnectionContext';
 import { DownloadSampleLibraryButton } from './DownloadSampleLibraryButton';
+import { ToolPortNotice, useToolPortNotice } from './ToolPortNotice';
 
 interface ConnectionStatusProps {
   onOpenAgentWorkflows?: () => void;
@@ -25,6 +26,7 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
     notReady
   } = useConnection();
   const [showDetails, setShowDetails] = useState(false);
+  const toolPortTaken = useToolPortNotice(showDetails);
   const [isFlashing, setIsFlashing] = useState(false);
   const [isReinstallingAudioTool, setIsReinstallingAudioTool] = useState(false);
   const [isRestartingAudioEngine, setIsRestartingAudioEngine] = useState(false);
@@ -485,13 +487,23 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
                   )}
                 </span>
                 <div className="flex items-center space-x-2">
-                  {/* Native MCP server runs in-process; always available
-                      when the app is running. (DeclarAgent retired in
+                  {/* Native MCP server runs in-process; available when the app
+                      is running and has the port. (DeclarAgent retired in
                       Commit D.) */}
-                  <CheckCircle className="h-3 w-3 text-sas-accent" />
-                  <span className="text-xs text-sas-accent">Available</span>
+                  {toolPortTaken ? (
+                    <>
+                      <AlertCircle className="h-3 w-3 text-yellow-400" />
+                      <span className="text-xs text-yellow-400">Port taken</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle className="h-3 w-3 text-sas-accent" />
+                      <span className="text-xs text-sas-accent">Available</span>
+                    </>
+                  )}
                 </div>
               </div>
+              <ToolPortNotice notice={toolPortTaken} />
               <div className="text-xs text-sas-muted">
                 SSE on port 19100 · Connect a coding agent (Claude Code, Cursor, etc.) to use agent workflows.
               </div>
