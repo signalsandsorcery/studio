@@ -14,7 +14,7 @@ export const app_preview_limitations: ToolDefinition = {
   scope: 'project',
   deferLoading: true,
   cli: { command: 'about limitations', examples: ['sas about limitations', 'sas run app_preview_limitations'] },
-  description: `List what this preview release of the app does not do yet (recording, the arranger cloud, output routing beyond outputs 1-2, ...), with the platform, the licence and the provenance note. The same list the app shows in Settings and the release notes print.
+  description: `List what this preview release of the app does not do yet (some recording features, the arranger cloud, output routing beyond outputs 1-2, ...), with the platform, the licence and the provenance note. The same list the app shows in Settings, in the same words.
 
 WHEN TO USE: a tool answered unsupported_in_core_project and the user asks why or when; "what doesn't this version do?"; before promising a feature.
 INPUTS: none.
@@ -22,7 +22,7 @@ OUTPUTS: success → { changes: { version, platform, licence, provenance, releas
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     const { StemSplitterInstallerService } = await import('../services/stem-splitter-installer');
-    const report = previewLimitationsReport(packageAbout(), { stemSplitter: StemSplitterInstallerService.isIncluded() });
+    const report = previewLimitationsReport(packageAbout(), { stemSplitter: StemSplitterInstallerService.isIncluded() }, process.platform);
     const notYet = report.items.filter((item) => item.kind === 'not-yet').map((item) => item.title.toLowerCase());
     return {
       success: true,

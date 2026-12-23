@@ -9,6 +9,7 @@ import { describe, it, expect, jest, afterEach } from '@jest/globals';
 import type { GeneratorPlugin, PluginHost, PluginUIProps } from '../../../shared/types/plugin-sdk.types';
 import {
   PREVIEW_LIMITATIONS,
+  previewLimitationWords,
   PREVIEW_SETTINGS_SECTION,
   RECORDING_PREVIEW_MESSAGE,
   RECORDING_WINDOWS_MESSAGE,
@@ -18,7 +19,7 @@ jest.mock('../../services/renderer-plugin-host', () => ({ RendererPluginHost: je
 jest.mock('../../services/plugin-component-loader', () => ({ loadPluginComponent: jest.fn() }));
 
 import { PluginAccordionSection } from '../PluginAccordionSection';
-import { isRecordingPanelManifest, RecordingPreviewNotice } from '../RecordingPreviewNotice';
+import { isRecordingPanelManifest, recordingOffSubtitle, RecordingPreviewNotice } from '../RecordingPreviewNotice';
 import { PreviewLimitationsSection } from '../PreviewLimitationsSection';
 
 const panelMounted = jest.fn();
@@ -113,14 +114,42 @@ describe('Settings: what the preview does not do yet', () => {
   it('lists every in-app item, not the release-notes-only ones, plus the provenance note', () => {
     render(<PreviewLimitationsSection />);
     for (const item of PREVIEW_LIMITATIONS) {
-      if (item.inApp) expect(screen.getByTestId(`preview-limitation-${item.id}`).textContent).toContain(item.text);
+      if (item.inApp) expect(screen.getByTestId(`preview-limitation-${item.id}`).textContent).toContain(previewLimitationWords(item).text);
       else expect(screen.queryByTestId(`preview-limitation-${item.id}`)).toBeNull();
     }
+    // Recording is on and the output picker offers System default, so neither is listed as off
+    const shown = screen.getByTestId('preview-limitations').textContent;
+    expect(shown).toContain('Recording works on macOS and Linux');
+    expect(shown).not.toContain('This preview cannot record audio');
+    expect(shown).not.toContain('following the system default device');
     // S-903 MED-2 (D-719): Steve's wording, word for word
     expect(screen.getByTestId('preview-provenance').textContent).toBe(
       "Some built-in audio processing (mixer levels, fades, the sampler, the compressor) is adapted from Tracktion Engine's GPL-3.0 code, so this release is licensed GPL-3.0. Tracktion and JUCE are no longer bundled or linked. We are rewriting those parts from scratch."
     );
-    expect(screen.getByTestId('preview-limitations').textContent).toContain('macOS 13 or later, Apple silicon');
+  });
+
+  describe('what it requires', () => {
+    type Api = { electronAPI?: { setup?: { platform?: string } } };
+    const before = (window as unknown as Api).electronAPI;
+    afterEach(() => {
+      (window as unknown as Api).electronAPI = before;
+    });
+
+    it.each([
+      ['darwin', 'Requires macOS 13 or later, Apple silicon.'],
+      ['win32', 'Requires Windows 10 or 11, 64-bit.'],
+      ['linux', 'Requires Ubuntu 22.04 or newer, or another Linux with glibc 2.34 or newer, 64-bit x86.'],
+    ])('on %s it names that system', (platform, words) => {
+      (window as unknown as Api).electronAPI = { setup: { platform } };
+      render(<PreviewLimitationsSection />);
+      expect(screen.getByTestId('preview-requirement').textContent).toBe(words);
+    });
+
+    it('on the Web, where the host names no system, it requires none', () => {
+      (window as unknown as Api).electronAPI = { setup: {} };
+      render(<PreviewLimitationsSection />);
+      expect(screen.queryByTestId('preview-requirement')).toBeNull();
+    });
   });
 });
 
@@ -136,11 +165,13 @@ describe('D-878 / D-872: the notice says why recording is off', () => {
     expect(screen.getByTestId('recording-preview-notice').textContent).toContain(RECORDING_WINDOWS_MESSAGE);
     expect(screen.getByTestId('recording-preview-record-button')).toHaveProperty('disabled', true);
     expect(screen.getByTestId('recording-preview-record-button').getAttribute('title')).toBe(RECORDING_WINDOWS_MESSAGE);
+    expect(recordingOffSubtitle()).toBe('coming in a later build');
   });
 
   it('an opted-out run keeps the previews\' words', () => {
     (window as unknown as W).__SAS_RECORDING_OFF_REASON__ = 'opted-out';
     render(<RecordingPreviewNotice />);
     expect(screen.getByTestId('recording-preview-notice').textContent).toContain(RECORDING_PREVIEW_MESSAGE);
+    expect(recordingOffSubtitle()).toBe('coming in the next update');
   });
 });

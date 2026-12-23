@@ -24,7 +24,7 @@ const NOT_BUILT: Record<string, string> = {
   'Exporting tracks': 'exportTrackAudio exportTracksAsMidiBundle showSaveDialog',
   'Track alternatives': 'groupTrackAlternatives setAltGroupPinned',
   'Sounds and presets':
-    'setPluginState setRawPluginState loadSynthPlugin removePlugin setSynthParameters savePluginPreset deletePluginPreset getPresetByName getRandomPreset prewarmPresetDescriptions getPluginState getRawPluginState isPluginAvailable',
+    'getPresetByName getRandomPreset prewarmPresetDescriptions isPluginAvailable',
   'Song lyrics and description': 'setSongDescription setSectionLyrics getSongLyrics getArrangementOutline',
   'Composing a scene': 'composeScene',
   'Scene details': 'getSceneKey getSceneName getSceneList getTransportState',
@@ -59,9 +59,7 @@ export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () =
   stopPreview: { answer: () => null, because: 'Web cannot preview a sample, so none is playing.' },
   getAvailableFx: { answer: () => [], because: 'No installed effect can run in a browser.' },
   getTrackExternalFx: { answer: () => [], because: 'No installed effect can run in a browser, so a track has none.' },
-  getTrackPlugins: { answer: () => [], because: 'No installed plug-in can run in a browser, so a track has none.' },
   getTrackInstrument: { answer: () => null, because: 'Nothing means the built-in instrument, the only one on Web.' },
-  getTrackSound: { answer: () => null, because: 'Web stores no copy of a sound, and nothing means none is stored.' },
 };
 
 /** Refused without a message: the panel says so itself, or it asks on its own while doing something else. */

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 // What both hosts' pages have in common, for the flows that started as the agent parity specs.
 // A flow makes its edits through a small host adapter and reads the result here: Desktop's adapter calls
@@ -58,4 +58,20 @@ export async function loadedOnce(page: Page): Promise<() => Promise<void>> {
       throw new Error('shown without a reload: the page was loaded again during the flow');
     }
   };
+}
+
+/**
+ * Open one panel and wait until it has stopped sliding. A closed panel keeps its rows in the page, where a test can
+ * read them, but a hand cannot reach them; and a row taken hold of while the panel moves is let go beside its target.
+ */
+export async function openPanel(page: Page, id: string): Promise<void> {
+  const panel = page.getByTestId(`accordion-section-${id}`);
+  const header = panel.locator('[aria-expanded]').first();
+  if ((await header.getAttribute('aria-expanded')) === 'false') await header.click();
+  let last = '';
+  await expect.poll(async () => {
+    const was = last;
+    last = JSON.stringify(await panel.boundingBox());
+    return last !== 'null' && last === was;
+  }, { message: `${id} is open and still`, intervals: [150] }).toBe(true);
 }

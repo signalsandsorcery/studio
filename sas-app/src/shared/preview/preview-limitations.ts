@@ -45,6 +45,13 @@ export const PREVIEW_RELEASE_NOTES_FILE = `RELEASE-NOTES-${PREVIEW_NOTES_VERSION
 /** The platform line. */
 export const PREVIEW_PLATFORM = 'macOS 13 or later, Apple silicon';
 
+/** What this build needs, by the system it runs on (as the System requirements page says). The notes name macOS only. */
+export function previewRequirement(platform: string): string {
+  if (platform === 'win32') return 'Windows 10 or 11, 64-bit';
+  if (platform === 'linux') return 'Ubuntu 22.04 or newer, or another Linux with glibc 2.34 or newer, 64-bit x86';
+  return PREVIEW_PLATFORM;
+}
+
 /**
  * D-717 / D-719 (Steve: "Plain + honest (Recommended)"): the provenance disclosure, word for word. The release
  * contract (scripts/rust-release-contract.js) accepts a `pending-disclosed` provenance receipt only when the release
@@ -60,6 +67,10 @@ export const RECORDING_PREVIEW_MESSAGE =
 /** D-878, D-872: what the recording surfaces say on Windows until its input backend lands (#556). */
 export const RECORDING_WINDOWS_MESSAGE =
   'Recording on Windows is coming in a later build. Recording works on macOS and Linux.';
+
+/** The same two answers, as the recording panel's one-line subtitle. */
+export const RECORDING_PREVIEW_SUBTITLE = 'coming in the next update';
+export const RECORDING_WINDOWS_SUBTITLE = 'coming in a later build';
 
 /** D-878: what the recording controls that are still off say while recording itself is on. */
 export const RECORDING_EXTRAS_MESSAGE =
@@ -106,6 +117,12 @@ export interface PreviewLimitation {
   title: string;
   /** What is off, and what works instead. Plain words, no developer codes. */
   text: string;
+  /**
+   * What the app says now, where it has moved on since the notes of PREVIEW_NOTES_VERSION were published. `title` and
+   * `text` stay as those notes print them; every surface of the running app shows these words instead. When the next
+   * version's notes are written, move them into `title` and `text`.
+   */
+  now?: { title: string; text: string };
   /** The decision that set it. */
   decision: string;
   /** false: release notes only (a dependency advisory says nothing to someone making music). */
@@ -130,6 +147,12 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
       'Recording is coming in the next update. This preview cannot record audio or use the microphone: the Recorder ' +
       'panel, auto-set input gain, latency calibration, choosing an input device, input gain, input monitoring and ' +
       'the input level meter are off.',
+    now: {
+      title: 'Some recording features',
+      text:
+        'Recording works on macOS and Linux, and is coming to Windows in a later build. Input gain, auto-set input ' +
+        'gain and latency calibration are not available yet.',
+    },
     decision: 'D-714',
     inApp: true,
     tools: [
@@ -220,6 +243,12 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     text:
       'Everything plays on outputs 1-2 of one output device. Other output pairs, more than one device at once, ' +
       'following the system default device and changing the buffer size are not available yet.',
+    now: {
+      title: 'Output routing',
+      text:
+        'Everything plays on outputs 1-2 of one output device. Other output pairs, more than one device at once and ' +
+        'changing the buffer size are not available yet.',
+    },
     decision: 'D-673',
     inApp: true,
     tools: ['audio_get_routing_config', 'audio_set_buffer_size', 'audio_apply_routing_config', 'audio_use_system_default_device'],
@@ -287,7 +316,11 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
   },
 ];
 
-/** The items the app shows (the release notes show all of them). */
+/** An item's words as the running app says them: `now` where it has them, else the notes' own. */
+export function previewLimitationWords(item: Pick<PreviewLimitation, 'title' | 'text' | 'now'>): { title: string; text: string } {
+  return item.now ?? { title: item.title, text: item.text };
+}
+
 /** Added to the list only when this copy of the app has no stem splitter: a build from the public source has none. */
 export const STEM_SEPARATION_NOT_INCLUDED: Omit<PreviewLimitation, 'decision'> = {
   id: 'stem-separation-not-included',
@@ -298,6 +331,7 @@ export const STEM_SEPARATION_NOT_INCLUDED: Omit<PreviewLimitation, 'decision'> =
   tools: [],
 };
 
+/** The items the app shows (the release notes show all of them). */
 export function inAppPreviewLimitations(): PreviewLimitation[] {
   return PREVIEW_LIMITATIONS.filter((item: PreviewLimitation): boolean => item.inApp);
 }
@@ -369,8 +403,11 @@ export function renderPreviewReleaseNotes(): string {
   return lines.join('\n');
 }
 
-/** An item as the headless answer gives it: no decision id (agents may repeat the answer to a person). */
-export type PreviewLimitationReportItem = Omit<PreviewLimitation, 'decision'>;
+/**
+ * An item as the headless answer gives it: the words the app shows (previewLimitationWords), and no decision id
+ * (agents may repeat the answer to a person).
+ */
+export type PreviewLimitationReportItem = Omit<PreviewLimitation, 'decision' | 'now'>;
 
 /** The headless answer (`app_preview_limitations`). */
 export interface PreviewLimitationsReport {
@@ -382,16 +419,23 @@ export interface PreviewLimitationsReport {
   items: PreviewLimitationReportItem[];
 }
 
-/** The headless answer. `about` is the package's own word on its version and licence (main: packageAbout()). */
-export function previewLimitationsReport(about: PackageAbout, has: { stemSplitter: boolean } = { stemSplitter: true }): PreviewLimitationsReport {
+/**
+ * The headless answer. `about` is the package's own word on its version and licence (main: packageAbout()), and
+ * `platform` the system it runs on (main: process.platform).
+ */
+export function previewLimitationsReport(
+  about: PackageAbout,
+  has: { stemSplitter: boolean },
+  platform: string,
+): PreviewLimitationsReport {
   return {
     version: about.version,
-    platform: PREVIEW_PLATFORM,
+    platform: previewRequirement(platform),
     licence: about.licence,
     provenance: PROVENANCE_DISCLOSURE,
     releaseNotesFile: PREVIEW_RELEASE_NOTES_FILE,
     items: [
-      ...PREVIEW_LIMITATIONS.map(({ decision: _decision, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item })),
+      ...PREVIEW_LIMITATIONS.map(({ decision: _decision, now, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item, ...now })),
       ...(has.stemSplitter ? [] : [{ ...STEM_SEPARATION_NOT_INCLUDED }]),
     ],
   };

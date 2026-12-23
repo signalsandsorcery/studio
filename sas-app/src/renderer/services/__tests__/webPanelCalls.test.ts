@@ -24,6 +24,7 @@ const sent = ((): string[] => {
 const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getTrackInfo: 'The track does not exist.',
   getSampleTrackInfo: 'The track does not exist.',
+  getTrackSound: 'The track does not exist.',
   getSceneData: 'Nothing was saved under this key.',
   getPluginPresets: 'There is no preset category "no-such-track".',
   getTrackLevels: 'Nothing is playing.',

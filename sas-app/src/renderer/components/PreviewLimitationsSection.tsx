@@ -6,7 +6,8 @@
 import React, { useEffect, useState } from 'react';
 import {
   inAppPreviewLimitations,
-  PREVIEW_PLATFORM,
+  previewLimitationWords,
+  previewRequirement,
   PROVENANCE_DISCLOSURE,
   STEM_SEPARATION_NOT_INCLUDED,
   type PreviewLimitation,
@@ -36,6 +37,8 @@ function useMissingFromThisCopy(): Item[] {
 export function PreviewLimitationsSection(): React.ReactElement {
   const missing = useMissingFromThisCopy();
   const items = inAppPreviewLimitations();
+  // The system this app runs on. The Web app names none: a browser tab has no system to require.
+  const platform = window.electronAPI?.setup?.platform;
   const notYet: Item[] = [...items.filter((item: PreviewLimitation): boolean => item.kind === 'not-yet'), ...missing];
   const removed = items.filter((item: PreviewLimitation): boolean => item.kind === 'removed');
   return (
@@ -46,7 +49,7 @@ export function PreviewLimitationsSection(): React.ReactElement {
       <ul className="space-y-2">
         {notYet.map((item: Item) => (
           <li key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
-            <span className="font-semibold text-gray-100">{item.title}.</span> {item.text}
+            <span className="font-semibold text-gray-100">{previewLimitationWords(item).title}.</span> {previewLimitationWords(item).text}
           </li>
         ))}
       </ul>
@@ -55,13 +58,15 @@ export function PreviewLimitationsSection(): React.ReactElement {
           <p className="text-xs text-gray-400">Removed</p>
           {removed.map((item: PreviewLimitation) => (
             <p key={item.id} data-testid={`preview-limitation-${item.id}`} className="text-xs text-gray-300">
-              {item.text}
+              {previewLimitationWords(item).text}
             </p>
           ))}
         </div>
       )}
       <div className="pt-2 border-t border-gray-700 space-y-1">
-        <p className="text-xs text-gray-400">Requires {PREVIEW_PLATFORM}.</p>
+        {platform !== undefined && (
+          <p className="text-xs text-gray-400" data-testid="preview-requirement">Requires {previewRequirement(platform)}.</p>
+        )}
         <p className="text-xs text-gray-400" data-testid="preview-provenance">{PROVENANCE_DISCLOSURE}</p>
       </div>
     </div>

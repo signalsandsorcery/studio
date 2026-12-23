@@ -66,7 +66,6 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
   it('returns [] (never null) for other array-returning renderer-plugin-host methods', async () => {
     const api = loadFreshShim();
     const methods = [
-      'getTrackPlugins',
       'getAvailableInstruments',
       'getAvailableFx',
       'getTrackExternalFx',
