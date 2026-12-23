@@ -43,6 +43,8 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     'arrangement_set_loop', 'arrangement_set_scene_gain', 'arrangement_set_track_mute', 'arrangement_set_track_solo',
     'arrangement_split', 'arrangement_stop',
   ]],
+  ['app-care', 'a restarted engine is another one and plays the same song', ['audio_engine_restart']],
+  ['app-care', 'the log is emptied, and the bundle for a fault report is one zip file', ['logs_clear', 'diagnostics_save_bundle']],
   ['transitions', 'a crossfade goes from one scene\'s loop to the other\'s, a fade out ends in silence, both are saved and undone', [
     'transition_add_crossfade', 'transition_add_fade', 'transition_move', 'transition_remove',
   ]],
@@ -157,8 +159,8 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'library_import_directory', 'library_sync', 'pi_ai_export_conversation', 'user_sample_disable_factory',
   ],
   'installs, removes or restarts something': [
-    'plugin_host_restart', 'plugin_install', 'plugin_remove', 'synth_engine_rescan',
+    'plugin_host_restart', 'plugin_install', 'plugin_remove', 'plugin_scan_cancel', 'synth_engine_rescan',
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 46;
+export const UNSEEN_COUNT = 47;

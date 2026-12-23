@@ -546,6 +546,8 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   ...each(['master_monitor_inspect', 'master_monitor_set_fx'], ENGINE_SESSION),
   // The click is the engine's run state (this computer's preference, never the project's)
   ...each(['metronome_get', 'metronome_set'], ENGINE_SESSION),
+  // The engine itself: started again with the open project, or its first plug-in scan stopped
+  ...each(['audio_engine_restart', 'plugin_scan_cancel'], ENGINE_SESSION),
   // S-533: the engine core's plugin host (its own state, served by the core; services/core-plugin-host.ts)
   ...each(['plugin_host_status', 'plugin_host_restart'], ENGINE_SESSION),
   // D-825: the hardware output device (the engine's run state and a machine setting, never the project's): the core
@@ -566,6 +568,8 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
       'shell_exec',
       'settings_get',
       'settings_set',
+      'logs_clear',
+      'diagnostics_save_bundle',
       'skill_search',
       'skill_load',
       'get_job_status',

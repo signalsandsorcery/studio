@@ -114,6 +114,7 @@ import { notesTools } from './notes-tools';
 import { goalTools } from './goal-tools';
 // User settings (electron-store) — write-allowlisted, read-redacted (Phase 4.1).
 import { settingsTools } from './settings-tools';
+import { appCareTools } from './app-care-tools';
 // Read primitives: SQL + system health. These give the agent Claude-Code-style
 // reach for arbitrary state questions ("how many AI tracks in scene X",
 // "is the system performing well") without a curated tool per question shape.
@@ -365,7 +366,7 @@ export function registerAllTools(): void {
   registry.registerAll(withCategory(measurementTools, 'measurement'), { scope: 'project' });
   // User settings — deferred (reach via tool_search); allowlist enforced
   // inside the handlers.
-  registry.registerAll(withCategory(settingsTools, 'settings'), { scope: 'project' });
+  registry.registerAll(withCategory([...settingsTools, ...appCareTools], 'settings'), { scope: 'project' });
   // S-390: the visible command layer (ui_* tools perform on screen through the CommandGateway; deferred).
   registry.registerAll(withCategory(uiTools, 'ui'), { scope: 'project' });
 

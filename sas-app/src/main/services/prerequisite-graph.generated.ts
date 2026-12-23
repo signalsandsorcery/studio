@@ -56,6 +56,7 @@ export const TOOL_PREREQUISITES: Readonly<Record<string, readonly PrereqId[]>> =
   "arranger_remix": ['project_bound'],
   "arranger_status": ['project_bound'],
   "audio_apply_routing_config": ['project_bound'],
+  "audio_engine_restart": ['transition_not_rendering'],
   "audio_get_current_device": ['project_bound'],
   "audio_get_routing_config": ['project_bound'],
   "audio_list_devices": ['project_bound'],
