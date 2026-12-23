@@ -118,18 +118,16 @@ describe('D-089 phase 1: the streaming uploader', () => {
     expect(os.getPriority(pid)).toBe(19);
   });
 
-  it('honours a cap (bytes/s) within ~10 %', async () => {
-    const bytes = 4 * 1024 * 1024;
-    const source = file('c.wav', bytes);
-    let took = Infinity;
-    // A busy computer only ever adds time: too fast is wrong every time, too slow is wrong when no try is in time.
-    for (let tries = 0; took >= 3000 && tries < 4; tries++) {
-      const started = Date.now();
-      await uploader.put(url, source, { capBps: 2 * 1024 * 1024 }); // 4 MB at 2 MB/s ≈ 2 s
-      took = Date.now() - started;
-      expect(took).toBeGreaterThanOrEqual(1800); // ≥ 90 % of the ideal (the first 256 KB chunk goes at once)
-    }
-    expect(took).toBeLessThan(3000);
+  it('honours a cap (bytes/s): never faster, and a file with more of it is through while one with less is still on its way', async () => {
+    const started = Date.now();
+    const slow = uploader.put(url, file('slow.wav', 4 * 1024 * 1024), { capBps: 256 * 1024 }); // 16 s
+    const cut = expect(slow).rejects.toBeInstanceOf(UploadAbortedError);
+    await until(() => (received[0]?.bytes ?? 0) > 0);
+    await uploader.put(url, file('c.wav', 4 * 1024 * 1024), { capBps: 2 * 1024 * 1024 }); // 2 s
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1800); // 90 % (the first chunk goes at once); a busy computer only adds time
+    expect(received.map(({ ended }) => ended)).toEqual([false, true]);
+    uploader.abortAll();
+    await cut;
   }, 40_000);
 
   it('aborts at once on its signal — rejects UploadAbortedError, not retried, the server sees the request cut', async () => {

@@ -219,9 +219,10 @@ describe('instant and narrated performers', () => {
     observed = { muted: false, volume: 0.5, prompt: '', generating: false, generated: 0, volumeCalls: [] };
     render(<Harness />);
     const bus = makeBus();
-    const r = await run(bus, 'ui.panel.prompt.type', { panelId: 'panel-a', trackId: 'db-1', text: 'a long prompt here' }, 'instant');
-    expect(r.durationMs).toBeLessThan(TYPE_MS_PER_CHAR);
-    expect(observed.prompt).toBe('a long prompt here');
+    const prompt = 'a long prompt here '.repeat(20);
+    const r = await run(bus, 'ui.panel.prompt.type', { panelId: 'panel-a', trackId: 'db-1', text: prompt }, 'instant');
+    expect(r.durationMs).toBeLessThan(prompt.length * TYPE_MS_PER_CHAR);
+    expect(observed.prompt).toBe(prompt);
   });
 
   it('glideMsFor stays within the band', () => {

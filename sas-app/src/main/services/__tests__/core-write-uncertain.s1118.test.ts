@@ -14,7 +14,7 @@ jest.mock('../../../music-engine/services/project-binding-service', () => ({
 
 import type { BridgeResult } from '../../../audio-engine/bridge-interface';
 import { undo } from '../undo-service';
-import { READ_YOUR_WRITES_BOUND_MS, resyncIfUncertain, submitCoreIntents } from '../core-write-context';
+import { resyncIfUncertain, submitCoreIntents } from '../core-write-context';
 import { peekCoreDocumentStore } from '../core-document-runtime';
 import { FakeCore, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
 
@@ -82,9 +82,11 @@ describe('S-1118: an UNCERTAIN outcome re-reads the document before it is report
   });
 
   it('the resync is bounded: a core that cannot answer does not hold the failure back', async () => {
-    fake.snapshotFails = true;
-    const started = Date.now();
-    await resyncIfUncertain({ ok: false, errorCode: 'UNCERTAIN' }, 50);
-    expect(Date.now() - started).toBeLessThan(READ_YOUR_WRITES_BOUND_MS);
+    jest.spyOn(peekCoreDocumentStore()!, 'resync').mockReturnValue(new Promise<void>(() => undefined));
+    const order: string[] = [];
+    const long = resyncIfUncertain({ ok: false, errorCode: 'UNCERTAIN' }).then(() => order.push('the usual bound'));
+    await resyncIfUncertain({ ok: false, errorCode: 'UNCERTAIN' }, 50).then(() => order.push('50 ms'));
+    await long;
+    expect(order).toEqual(['50 ms', 'the usual bound']);
   });
 });

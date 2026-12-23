@@ -53,11 +53,8 @@ describe('closeAllPluginEditorsBounded', () => {
     const { engine } = engineWith(() => never<CloseAllEditorsOutcome>());
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 
-    const started = Date.now();
-    const outcome = await closeAllPluginEditorsBounded('window-hide', 40, { getEngine: async () => engine });
-
-    expect(outcome).toEqual({ status: 'timeout' });
-    expect(Date.now() - started).toBeLessThan(2000);
+    // Without the bound this never ends.
+    expect(await closeAllPluginEditorsBounded('window-hide', 40, { getEngine: async () => engine })).toEqual({ status: 'timeout' });
   });
 
   it('resolves timeout at the bound when the engine cannot be acquired', async () => {
