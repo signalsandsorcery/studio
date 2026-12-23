@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import * as net from 'node:net';
 
 /** One call straight to the engine: this profile's app scans no plugins, and only the engine knows its host's pid. */
@@ -17,3 +18,8 @@ export const engine = (method: string, params: unknown = {}): Promise<any> => ne
     if (answer.error) no(new Error(`${method}: ${answer.error.message}`)); else ok(answer.result);
   });
 });
+
+/** The engine of this profile, found by the port only it listens on. */
+export const enginePid = (): number => {
+  try { return Number(execFileSync('/usr/sbin/lsof', ['-nPt', `-iTCP:${process.env.SAS_AUDIO_ENGINE_PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()); } catch { return 0; }
+};

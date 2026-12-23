@@ -1,10 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { apiReady, openPanel, project, SYNTH } from '../flows/studio-page';
 import { arrangeSong } from './arranged';
-import { engine } from './engine-call';
+import { engine, enginePid } from './engine-call';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated, isolatedWithPlugins } from './isolated-profile';
 import { allow, compose, heard, master, panel, PARTS, play, readWav, recordTheEngine, tool } from './tones';
@@ -12,10 +11,6 @@ import { allow, compose, heard, master, panel, PARTS, play, readWav, recordTheEn
 /** The audio engine ends by itself while it works: what is heard, what the musician reads, what is on disk, and how soon it goes on. */
 
 const RECORDER = '@signalsandsorcery/recorder';
-/** The engine of this profile, found by the port only it listens on. */
-const enginePid = (): number => {
-  try { return Number(execFileSync('/usr/sbin/lsof', ['-nPt', `-iTCP:${process.env.SAS_AUDIO_ENGINE_PORT}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()); } catch { return 0; }
-};
 /** Keeps every message the page shows from now on. */
 const listen = (page: Page) => page.evaluate(() => {
   const w = window as unknown as { said: string[] };
@@ -86,7 +81,7 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     expect((await heard(page)).level, 'the song is heard').toBeGreaterThan(-40);
   });
 
-  test('while the arrangement is exported: the dialog says it, and leaves no half file', async ({ page }, info) => {
+  test('while the arrangement is exported: the dialog says it, leaves no half file, and the next export is whole', async ({ page }, info) => {
     await arrangeSong(page, name => info.outputPath(name));
     const folder = info.outputPath('songs');
     mkdirSync(folder, { recursive: true });
@@ -101,6 +96,15 @@ test.describe('The audio engine ends while it works, in a disposable desktop pro
     await endEngine(page);
     await expect(page.getByTestId('export-failed')).toContainText('The audio engine stopped before this was done. Please try again.', { timeout: 10_000 });
     expect(files(), 'no half file').toEqual([]);
+    await page.getByTestId('arrangement-export-overlay').getByRole('button', { name: 'Close' }).click();
+    await page.getByTestId('arrangement-export').click();
+    await page.getByTestId('export-destination').fill(folder);
+    await page.getByTestId('export-start').click();
+    await expect(page.getByTestId('export-done')).toBeVisible({ timeout: 60_000 });
+    const mix = files().find(name => /\.wav$/.test(name))!;
+    const { left, rate } = readWav(mix);
+    expect(left.length / rate, 'four bars, a second each').toBeGreaterThanOrEqual(4);
+    expect(left.subarray(rate * 0.5, rate).reduce((most, v) => Math.max(most, Math.abs(v)), 0), 'and heard').toBeGreaterThan(0.01);
   });
 
   test('while the Recorder records', async ({ page, electronApp }, info) => {

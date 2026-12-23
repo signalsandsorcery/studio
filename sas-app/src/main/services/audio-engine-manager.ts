@@ -572,11 +572,6 @@ export class AudioEngineManager {
   }
 
   /**
-   * S-481 N2/N5: the ONE restart owner. A restart already pending is returned as is (one exit → one restart, never
-   * two timers on one budget); the returned promise settles on that restart's final outcome (its own retries
-   * included), so a caller can await it. stop() cancels it.
-   */
-  /**
    * Whether the engine may be started again by itself. The count begins anew only after an engine that ran for a while:
    * one that starts well and ends at once each time (a song that ends it) would else be started for ever.
    */
@@ -591,6 +586,11 @@ export class AudioEngineManager {
     void import('./engine-gone').then((gone) => gone.tellEngineGaveUp()).catch((err: unknown) => console.warn('[AudioEngineManager] gave up:', err));
   }
 
+  /**
+   * The ONE restart owner. A restart already pending is returned as is (one exit → one restart, never
+   * two timers on one budget); the returned promise settles on that restart's final outcome (its own retries
+   * included), so a caller can await it. stop() cancels it.
+   */
   private scheduleRestart(delayMs: number): Promise<AudioEngineStatus> {
     if (this.startupAborted) return Promise.resolve({ status: 'stopped', error: 'Application startup was aborted' });
     if (this.pendingRestart) return this.pendingRestart.promise;
