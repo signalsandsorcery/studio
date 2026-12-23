@@ -645,7 +645,7 @@ describe('the project a call started on (S1)', () => {
   it('rejects a queued Recorder Stop across a project switch but lets a fresh authorized Stop through', async () => {
     const previous = process.env.SAS_STORE_RECORDING;
     const hold = blocker();
-    const stop = jest.spyOn(recordingStore, 'stopStoreTake').mockResolvedValue({
+    const stop = jest.spyOn(recordingStore, 'stopTakeForPanel').mockResolvedValue({
       ok: true, data: { finalChunkPath: 'synthetic.wav', chunkIndex: 0, durationMs: 120, sampleRate: 48000, channels: 1 },
     });
     process.env.SAS_STORE_RECORDING = '1';

@@ -36,6 +36,21 @@ describe('core open-file router', () => {
     expect(opened).toEqual(['/m/B.sasproject/', '/m/C.sasproject']);
   });
 
+  it('asked for while another opens: the last one waits and is open in the end; the same one twice opens once', async () => {
+    const opened: string[] = [];
+    let done: () => void = () => undefined;
+    markOpenFileReady((p) => { opened.push(p); return new Promise((resolve) => { done = resolve; }); });
+    const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+    for (const name of ['A', 'B', 'C']) requestOpenFile(`/m/${name}.sasproject`);
+    expect(opened).toEqual(['/m/A.sasproject']);
+    done(); await settle();
+    expect(opened).toEqual(['/m/A.sasproject', '/m/C.sasproject']);
+    requestOpenFile('/m/C.sasproject');
+    done(); await settle();
+    requestOpenFile('/m/A.sasproject');
+    expect(opened.slice(2)).toEqual(['/m/A.sasproject']);
+  });
+
   it('an opener that throws is logged, never thrown', async () => {
     const warn = console.warn;
     const seen: string[] = [];
