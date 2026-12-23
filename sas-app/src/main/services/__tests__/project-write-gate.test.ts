@@ -27,6 +27,7 @@ import {
   PROJECT_WRITING_EXCLUDED_HOST_METHODS,
   NON_PROJECT_EXCLUDED_HOST_METHODS,
   TRANSITION_STARTER_CHANNELS,
+  NO_PROJECT_IPC_CHANNELS,
   type IpcHandleRegistrar,
 } from '../project-write-gate';
 import { CHANNEL_TOOL_MAP } from '../../tools/tool-coverage-ledger';
@@ -125,9 +126,10 @@ describe('S-242: project writes wait out an in-flight project transition', () =>
       }
     });
 
-    it('IPC: every mutating channel waits except the ones that START a transition (they refuse with busy instead)', () => {
+    it('IPC: every mutating channel waits except the ones that START a transition (they refuse with busy instead) and those that touch no project', () => {
+      expect([...NO_PROJECT_IPC_CHANNELS].filter((channel) => CHANNEL_TOOL_MAP[channel]?.kind !== 'mutating')).toEqual([]);
       for (const [channel, mapping] of Object.entries(CHANNEL_TOOL_MAP)) {
-        const expected = mapping.kind === 'mutating' && !TRANSITION_STARTER_CHANNELS.has(channel);
+        const expected = mapping.kind === 'mutating' && !TRANSITION_STARTER_CHANNELS.has(channel) && !NO_PROJECT_IPC_CHANNELS.has(channel);
         expect({ channel, gated: shouldGateIpcChannel(channel) }).toEqual({ channel, gated: expected });
       }
       expect(shouldGateIpcChannel('binding:openProject')).toBe(false);

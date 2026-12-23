@@ -23,21 +23,23 @@ export const audio_engine_restart: ToolDefinition = {
 WHEN TO USE: after a change that needs it (the buffer size), or when the engine no longer answers and the user agrees.
 WHEN NOT TO USE: only the plug-ins are down: plugin_host_restart.
 INPUTS: none.
-OUTPUTS: { changes: { status: 'running' } } once the engine runs again and the project is open in it. Playing stops. Refused while something renders and while a recording runs.`,
+OUTPUTS: { changes: { status: 'running' } } once the engine runs again and the project is open in it. Playing stops. Refused while something renders and while a recording runs, unless the engine no longer answers.`,
   inputSchema: NO_INPUT,
   async handler(): Promise<OperationResult> {
     const action = 'audio_engine_restart';
-    const lock = await requireTransitionNotRendering(action);
-    if (!lock.ok) return lock.errorResult;
+    const manager = (await import('../services/audio-engine-manager')).getAudioEngineManager();
+    // An engine that no longer answers renders and records nothing: then nothing stands in the way.
+    const answers = await manager.getStatus().then(({ status }) => status === 'running', () => false);
+    const lock = answers ? await requireTransitionNotRendering(action) : null;
+    if (lock && !lock.ok) return lock.errorResult;
     // Asked, not held: the project that opens again with the engine asks the recorder too.
     const release = (await import('../services/core-recording-store')).reserveRecordingProjectChange();
-    if (!release) {
+    if (!release && answers) {
       const reason = 'A recording is running or just starting: a restart would cut it off.';
       return { success: false, action, message: reason, error: 'recording_in_progress', remediation: mkRemediation('validation_failed', { reason, fix: 'Stop it first (recording_stop, or Stop in the Recorder).', retryable: true }) };
     }
-    release();
+    release?.();
     try {
-      const manager = (await import('../services/audio-engine-manager')).getAudioEngineManager();
       const { status, error } = await manager.restart({ reloadProject: true });
       if (status !== 'running') throw new Error(error ?? `the engine is ${status}`);
       if (!(await manager.projectReopened())) {
