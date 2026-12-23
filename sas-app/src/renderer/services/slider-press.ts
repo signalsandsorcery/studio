@@ -75,3 +75,11 @@ export function hostSliderStep(pluginId: string, method: string, args: readonly 
   if (!SLIDER_METHODS.has(method) || typeof args[0] !== 'string') return undefined;
   return sliderStep(`${pluginId}\u0000${method}\u0000${args[0]}`);
 }
+
+/**
+ * The undo step of an edit a panel writes later and through several methods (`PluginHost.asOneUndoStep`): the press's
+ * for every value of one press, else a new one, so an edit without a pointer is still one step.
+ */
+export function editStep(pluginId: string): string {
+  return sliderStep(`${pluginId}\u0000edit`) ?? newPageUndoStep();
+}

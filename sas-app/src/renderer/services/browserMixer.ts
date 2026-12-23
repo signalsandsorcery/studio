@@ -6,6 +6,7 @@
 // - The bus fader ramps like a track's. A track meters after its fader and before its mute; a bus after its fader.
 import { rampGain } from './browserCoreFader';
 import { dbToLinear } from '../../shared/utils/db-linear';
+import type { TrackTurns } from './browserAltRotor';
 
 export interface BrowserPanelBus {
   volumeDb: number;
@@ -22,6 +23,8 @@ export const METER_FLOOR_DB = -120;
 const TRACK_WINDOW = 2048;
 // The bus strips read every 66 ms or more.
 const BUS_WINDOW = 4096;
+/** An alternative fades over the last 3 ms before its turn, so the first note of the loop is whole. */
+const TURN_SECONDS = 0.003;
 
 /** Stored or incoming bus values, made safe. Anything that is no bus reads as a neutral one. */
 export function toPanelBus(raw: unknown): BrowserPanelBus {
@@ -54,8 +57,9 @@ export class BrowserMixer {
   private master: AudioNode | null = null;
   private buses = new Map<string, GainNode>();
   private states = new Map<string, BrowserPanelBus>();
-  private inputs = new Map<string, { node: GainNode; bus: string }>();
+  private inputs = new Map<string, { node: GainNode; bus: string; gate?: GainNode }>();
   private silent = new Set<string>();
+  private turns = new Map<string, TrackTurns>();
   private meters = new Map<string, Meter>();
   private samples = new Float32Array(new ArrayBuffer(BUS_WINDOW * 4));
 
@@ -72,7 +76,7 @@ export class BrowserMixer {
 
   dispose(): void {
     for (const key of [...this.meters.keys()]) this.dropMeter(key);
-    for (const { node } of this.inputs.values()) node.disconnect();
+    for (const { node, gate } of this.inputs.values()) { node.disconnect(); gate?.disconnect(); }
     for (const bus of this.buses.values()) bus.disconnect();
     this.inputs.clear();
     this.buses.clear();
@@ -106,7 +110,7 @@ export class BrowserMixer {
     const busId = pluginId ?? '';
     const existing = this.inputs.get(id);
     if (existing?.bus === busId) return existing.node;
-    if (existing) existing.node.disconnect();
+    if (existing) { existing.node.disconnect(); existing.gate?.disconnect(); }
     let bus = this.buses.get(busId);
     if (!bus) {
       bus = this.ctx.createGain();
@@ -121,7 +125,46 @@ export class BrowserMixer {
     node.gain.value = this.silent.has(id) ? 0 : 1;
     node.connect(bus);
     this.inputs.set(id, { node, bus: busId });
+    if (this.turns.has(id)) this.applyTurns(id);
     return node;
+  }
+
+  /** Open or close a track now and at each later time on the audio clock: whose turn it is among alternatives. */
+  setTurns(id: string, turns: TrackTurns): void {
+    const same = (a: TrackTurns, b: TrackTurns): boolean => a.open === b.open && a.later.length === b.later.length
+      && a.later.every((t, i) => t.open === b.later[i].open && Math.abs(t.at - b.later[i].at) < 0.0005);
+    const held = this.turns.get(id) ?? { open: true, later: [] };
+    if (same(held, turns)) return;
+    this.turns.set(id, turns);
+    this.applyTurns(id);
+  }
+
+  private applyTurns(id: string): void {
+    const input = this.inputs.get(id);
+    const turns = this.turns.get(id);
+    const bus = input && this.buses.get(input.bus);
+    if (!this.ctx || !input || !turns || !bus) return;
+    const now = this.ctx.currentTime;
+    if (input.gate) {
+      const gain = input.gate.gain;
+      const from = gain.value;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(from, now);
+      gain.linearRampToValueAtTime(turns.open ? 1 : 0, now + TURN_SECONDS);
+    } else {
+      // A track in no group has no gate node.
+      input.gate = this.ctx.createGain();
+      input.gate.gain.setValueAtTime(turns.open ? 1 : 0, now);
+      input.node.disconnect(bus);
+      input.node.connect(input.gate);
+      input.gate.connect(bus);
+    }
+    let open = turns.open;
+    for (const turn of turns.later) {
+      input.gate.gain.setValueAtTime(open ? 1 : 0, Math.max(now + TURN_SECONDS, turn.at - TURN_SECONDS));
+      input.gate.gain.linearRampToValueAtTime(turn.open ? 1 : 0, Math.max(now + 2 * TURN_SECONDS, turn.at));
+      open = turn.open;
+    }
   }
 
   /** A mute or a solo is heard at once: notes already sounding are cut too. */
@@ -136,9 +179,11 @@ export class BrowserMixer {
   /** Forget the tracks that are gone. */
   prune(ids: { has(id: string): boolean }): void {
     for (const id of this.silent) if (!ids.has(id)) this.silent.delete(id);
-    for (const [id, { node }] of this.inputs) {
+    for (const id of this.turns.keys()) if (!ids.has(id)) this.turns.delete(id);
+    for (const [id, { node, gate }] of this.inputs) {
       if (ids.has(id)) continue;
       node.disconnect();
+      gate?.disconnect();
       this.inputs.delete(id);
       this.dropMeter(`track:${id}`);
     }

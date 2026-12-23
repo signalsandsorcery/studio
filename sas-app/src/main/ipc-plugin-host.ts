@@ -415,7 +415,7 @@ async function runPrelude(
  * ENTERED, before the gate and the plugin's chain. A call that dispatches after the open project changed (it queued
  * behind the plugin's earlier calls while another project opened) is refused and never runs. With no core project
  * ever open the key is always `legacy`, so this is `dispatchUserMethod`, exactly (the legacy pin). `drag` is a
- * coalesced fader's drag number (its D26 gesture).
+ * coalesced fader's drag number (its D26 gesture); `step` is the undo step the page named, which goes before it.
  */
 function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: string, args: unknown[], kindAtStart: string, drag?: number, step?: string): unknown {
   assertCoreOperationCurrent();
@@ -459,7 +459,7 @@ function coreFaderKey(pluginId: string, method: string, args: unknown[]): string
   return `${pluginId}\u0000${method}\u0000${args[0]}${slider === '' ? '' : `\u0000${slider}`}`;
 }
 
-function coalescedFaderTick(pluginId: string, method: string, args: unknown[], activeSceneId: string | null | undefined, kindAtStart: string, undoStep?: unknown): Promise<unknown> | null {
+function coalescedFaderTick(pluginId: string, method: string, args: unknown[], activeSceneId: string | null | undefined, kindAtStart: string, undoStep?: string): Promise<unknown> | null {
   const fader = coreFaderKey(pluginId, method, args);
   if (fader === null) return null;
   // r3 (R1): the caller context names the lane (an agent's ui.* command vs the person at the panel).
@@ -468,7 +468,7 @@ function coalescedFaderTick(pluginId: string, method: string, args: unknown[], a
     withPluginLock(pluginId, async () => {
       const host = await runPrelude(pluginId, activeSceneId);
       return dispatchHostMethod(host, pluginId, method, latest, kindAtStart, drag, step);
-    }), pageUndoStep(undoStep)
+    }), undoStep
   );
 }
 
@@ -592,6 +592,8 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
       // r3 (R7): meter reads while a core project opens answer silence, never a refusal.
       const quiet = coreMeterWhileOpening(method);
       if (quiet !== undefined) return quiet;
+      // The step the page named for this call; one of another shape is refused before anything runs.
+      const step = pageUndoStep(undoStep);
       try {
         // S-242: a project write waits out an in-flight project transition (open / create / bind), then runs
         // against the project it left bound — never in the outgoing one. Reads go straight through.
@@ -614,14 +616,14 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
         if (method === 'adoptSceneTracks') {
           return await invokeAdoptionCoalesced(pluginId, args, activeSceneId, kindAtStart);
         }
-        const fader = coalescedFaderTick(pluginId, method, args, activeSceneId, kindAtStart, undoStep);
+        const fader = coalescedFaderTick(pluginId, method, args, activeSceneId, kindAtStart, step);
         if (fader) return await fader;
         // Default path: prelude + user method body both serialized so the
         // host's `_activeSceneId` cannot be mutated by a sibling call while
         // this method's body reads it (e.g. inside `adoptSceneTracks`).
         return await withPluginLock(pluginId, async () => {
           const host = await runPrelude(pluginId, activeSceneId);
-          return dispatchHostMethod(host, pluginId, method, args, kindAtStart);
+          return dispatchHostMethod(host, pluginId, method, args, kindAtStart, undefined, step);
         });
       } catch (error: unknown) {
         // S-349: Electron passes only an Error's message across invoke, so a PluginError's code and details

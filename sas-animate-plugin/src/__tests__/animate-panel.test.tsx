@@ -153,6 +153,33 @@ describe('AnimatePanel', () => {
     }
   });
 
+  it('a slider change is written through the Undo step taken when it changed', async () => {
+    jest.useFakeTimers();
+    try {
+      const { host, setAnimation } = makeHost({ animations: [{
+        spec: { id: 'a1', type: 'pumper', enabled: true, targets: ['t1'], params: { amount: 0.5, rateQn: 1 } },
+        targets: [{ dbId: 't1', name: 'Warm Pad', missing: false }], sources: [],
+      }] });
+      const steps: Array<jest.Mock> = [];
+      (host as unknown as Record<string, unknown>).asOneUndoStep = () => {
+        const inStep = jest.fn().mockImplementation(setAnimation.getMockImplementation());
+        steps.push(inStep);
+        return { ...host, setAnimation: inStep };
+      };
+      renderPanel(host);
+      await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+      fireEvent.change(screen.getByLabelText('amount'), { target: { value: '0.7' } });
+      fireEvent.change(screen.getByLabelText('amount'), { target: { value: '0.9' } });
+      expect(steps).toHaveLength(2);
+      await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+      expect(setAnimation).not.toHaveBeenCalled();
+      expect(steps[0]).not.toHaveBeenCalled();
+      expect(steps[1]).toHaveBeenCalledWith('scene-1', expect.objectContaining({ id: 'a1', params: { amount: 0.9, rateQn: 1 } }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('removing a persisted animation calls host.removeAnimation', async () => {
     const persisted: AnimateState = {
       animations: [

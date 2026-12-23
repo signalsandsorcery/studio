@@ -40,7 +40,6 @@ function declaredMethods(): string[] {
  */
 const GAPS: Readonly<Record<string, readonly string[]>> = {
   'not built yet, and the page offers it': [
-    'scene.setLoopRange', 'scene.getLoopRanges',
     'projectBinding.getFreezeOperation', 'projectBinding.onFreezeOperation',
     'transition.onRenderLockEvent', 'binding.onSaveProgress',
   ],

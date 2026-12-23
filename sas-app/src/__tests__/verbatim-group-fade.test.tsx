@@ -372,6 +372,27 @@ describe('group fade slider + delete', () => {
     ] as never,
   };
 
+  it('one change of the group slider is one Undo step: every curve and position goes through the same step', async () => {
+    const writes: string[] = [];
+    const stepped = makeHost({ createdCount: 0, sceneWrites: [] }, {
+      setTrackVolumeAutomation: jest.fn(async (id: string) => { writes.push(`curve ${id}`); }),
+      setSceneData: jest.fn(async (_scene: string, key: string) => { writes.push(key); }),
+    });
+    const host = makeHost({ createdCount: 0, sceneWrites: [] }, {
+      asOneUndoStep: jest.fn(() => stepped),
+      getAllSceneData: jest.fn(async () => ({
+        'track:db-new-1:fade': RESOLVED_GROUP.members[0].meta,
+        'track:db-new-2:fade': RESOLVED_GROUP.members[1].meta,
+      })),
+    });
+    const { hook } = renderOps(host, makeAdapter().adapter);
+    act(() => hook.result.current.handleGroupFadeSlider(RESOLVED_GROUP, 0.8));
+    expect(host.asOneUndoStep).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(writes).toEqual(['curve eng-new-1', 'track:db-new-1:fade', 'curve eng-new-2', 'track:db-new-2:fade']));
+    expect(host.setTrackVolumeAutomation).not.toHaveBeenCalled();
+    expect(host.setSceneData).not.toHaveBeenCalled();
+  });
+
   it('slider drag re-applies ONE new curve per member (debounced) and persists sliderPos', async () => {
     const state: HostState = { createdCount: 0, sceneWrites: [] };
     const host = makeHost(state, {

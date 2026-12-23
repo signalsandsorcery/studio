@@ -10,7 +10,7 @@
 
 import { isBrowserShimActive } from './browserModeAuth';
 import { asReadMidiResult } from './read-midi-result';
-import { hostSliderStep } from './slider-press';
+import { editStep, hostSliderStep } from './slider-press';
 import { UNSUPPORTED_ON_WEB } from './unsupportedOnWeb';
 import type {
   PluginHost,
@@ -251,6 +251,8 @@ export class RendererPluginHost implements PluginHost {
   private readonly pluginId: string;
   private readonly _settings: RendererSettingsStore;
   private _activeSceneId: string | null = null;
+  /** The undo step every call through this object belongs to: only on a view from `asOneUndoStep`. */
+  private readonly undoStep?: string;
 
   constructor(pluginId: string) {
     this.pluginId = pluginId;
@@ -278,11 +280,16 @@ export class RendererPluginHost implements PluginHost {
     return this._settings;
   }
 
+  asOneUndoStep(): PluginHost {
+    // The same host in all but the step: the scene, the settings and the listeners stay this object's.
+    return Object.create(this, { undoStep: { value: editStep(this.pluginId) } }) as RendererPluginHost;
+  }
+
   // Helper: invoke a method on the main-process PluginHostImpl
   private async invoke<T = unknown>(method: string, ...args: unknown[]): Promise<T> {
     let result: unknown;
     try {
-      const step = hostSliderStep(this.pluginId, method, args);
+      const step = this.undoStep ?? hostSliderStep(this.pluginId, method, args);
       result = await window.electronAPI.pluginHost.invoke(this.pluginId, method, args, this._activeSceneId, ...(step === undefined ? [] : [step]));
     } catch (error: unknown) {
       this.handlePlatformError(error);
@@ -306,12 +313,13 @@ export class RendererPluginHost implements PluginHost {
   private handlePlatformError(error: unknown): void {
     if (!error || typeof error !== 'object') return;
 
-    const err = error as { code?: string; message?: string; details?: { tellMusician?: unknown } };
+    const err = error as { code?: string; message?: string; details?: { tellMusician?: unknown; reason?: unknown } };
     const code = err.code;
     const message = err.message || 'An error occurred';
 
-    if (code === UNSUPPORTED_ON_WEB) {
-      if (err.details?.tellMusician !== true) return;
+    // A family of calls that refuses in its own file throws, with the reason beside a general code.
+    if (code === UNSUPPORTED_ON_WEB || err.details?.reason === UNSUPPORTED_ON_WEB) {
+      if (code === UNSUPPORTED_ON_WEB && err.details?.tellMusician !== true) return;
       const now = Date.now();
       if (now - (platformToastShownAt.get(message) ?? -Infinity) < UNSUPPORTED_TOAST_THROTTLE_MS) return;
       platformToastShownAt.set(message, now);

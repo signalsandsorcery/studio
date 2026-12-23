@@ -52,7 +52,8 @@ function unavailable(feature: string) {
     ({ ...fail(`${feature} is only available in the desktop app.`, 'UNSUPPORTED'), success: false, unsupported: true });
 }
 
-function catalogOf(project: BrowserProjectState): SceneCatalog {
+/** The project's scenes and tracks as the arrangement names them. */
+export function catalogOf(project: BrowserProjectState): SceneCatalog {
   const store = getBrowserPluginStateStore();
   const scenes = Object.values(project.scenes).map((scene, index) => {
     const meter = tryParseTimeSignature(scene.timeSignature);

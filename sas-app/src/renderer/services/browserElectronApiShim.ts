@@ -62,15 +62,19 @@ import { expandChordsToBeats } from '../../music-engine/services/contract-prompt
 import { recordDiagnostic } from './browserDiagnostics';
 import { getBrowserPluginStateStore, pluginSnapshotKey, type RemovedTrack } from './browserPluginState';
 import { createBrowserArrangement, copyArrangement } from './browserArrangement';
+import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
+import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
+  barsToQn,
   DEFAULT_TIME_SIGNATURE,
   formatMeter,
   tryParseTimeSignature,
 } from '../../shared/utils/time-signature';
+import { normalizeLoopRange, type SceneLoopRange } from '../../shared/utils/scene-loop-range';
 import { toErrorMessage } from '../../shared/utils/error-message';
 import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
 import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
@@ -915,7 +919,8 @@ function createBrowserElectronAPI() {
     const track = getBrowserPluginStateStore().listAllTracks().find(t => t.id === trackId);
     if (!track) return;
     changes.trackState(track.pluginId, trackId, {
-      id: trackId, muted: track.muted === true, solo: track.soloed === true, volume: track.volume, pan: track.pan,
+      // An alternative that waits for its turn is silent, and its row shows it as Desktop's does.
+      id: trackId, muted: track.muted === true || audioEngine.isWaitingForTurn(trackId), solo: track.soloed === true, volume: track.volume, pan: track.pan,
     });
   };
   const plugins = getBrowserPluginStateStore();
@@ -928,6 +933,35 @@ function createBrowserElectronAPI() {
   });
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
+  /** The scenes' loop markers. Playback only: never saved, copied or undone, as on Desktop. */
+  const loopRanges = new Map<string, SceneLoopRange>();
+  /** The markers of a scene as it is now: a scene made shorter pulls them in, or loses them. */
+  const loopRangeOf = (sceneId: string): SceneLoopRange | null => {
+    const range = loopRanges.get(sceneId);
+    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
+    if (!range || !scene) return null;
+    const bars = scene.bars ?? 4;
+    const fitted = normalizeLoopRange(Math.min(range.startBar, bars - 1), Math.min(range.endBar, bars), bars);
+    return fitted.kind === 'range' ? fitted.range : null;
+  };
+  audioEngine.bindLoopWindows((sceneId) => {
+    const range = loopRangeOf(sceneId);
+    if (!range) return null;
+    const meter = loadBrowserProjectState(currentId()).scenes[sceneId]?.timeSignature ?? DEFAULT_TIME_SIGNATURE;
+    return { startBeat: barsToQn(range.startBar, meter), beats: barsToQn(range.endBar - range.startBar, meter) };
+  });
+  const setLoopRange = async (sceneId: string, range: SceneLoopRange | null) => {
+    const state = loadBrowserProjectState(currentId());
+    const scene = state.scenes[sceneId];
+    if (!scene) return { success: false, error: 'Scene not found' };
+    const sceneBars = scene.bars ?? 4;
+    const asked = range === null ? { kind: 'full' as const } : normalizeLoopRange(range.startBar, range.endBar, sceneBars);
+    if (asked.kind === 'invalid') return { success: false, error: asked.error };
+    if (asked.kind === 'range') loopRanges.set(sceneId, asked.range);
+    else loopRanges.delete(sceneId);
+    if (state.activeSceneId === sceneId) audioEngine.syncTracks(plugins.listAllTracks());
+    return { success: true, range: asked.kind === 'range' ? asked.range : null, sceneBars };
+  };
   audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(currentId()));
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
   const initialPid = currentId();
@@ -955,7 +989,9 @@ function createBrowserElectronAPI() {
     | { before: UndoSnap; after: UndoSnap }
     | { removed: RemovedTrack }
     | { track: TrackStep }
+    | { alternatives: AltGroupStep }
     | { sound: SoundStep }
+    | { projectData: ProjectDataStep }
   );
   const MAX_BROWSER_UNDO = 50;
   const undoStack: UndoEntry[] = [];
@@ -1085,6 +1121,7 @@ function createBrowserElectronAPI() {
     const before = cloneSnap(loadBrowserProjectState(pid));
     const res = persistSceneBars(pid, sceneId, bars);
     if (res.success && res.state) recordBrowserUndo('Change scene bars', pid, before, res.state, undoStep);
+    if (res.success && res.state?.activeSceneId === sceneId) audioEngine.setSceneBars(bars);
     return res;
   });
   /**
@@ -1112,6 +1149,31 @@ function createBrowserElectronAPI() {
       changes.toolExecuted(`pluginHost.${method}`, undefined);
     },
   });
+  const songCalls = new BrowserSongCalls({
+    store: plugins,
+    project: () => loadBrowserProjectState(currentId()),
+    transport: () => audioEngine.getState(),
+    write: apply => session.write(apply),
+    record: step => pushUndo({ label: 'Change panel data', projectId: currentId(), projectData: step }),
+  });
+  const altGroups = new BrowserAltGroups({
+    store: plugins,
+    projectId: currentId,
+    write: apply => session.write(apply),
+    record: (label, step) => pushUndo({ label, projectId: currentId(), alternatives: step }),
+    changed: (method, step) => {
+      notifyTracks(step.pluginId, step.sceneId);
+      changes.documentChanged(currentId(), ['tracks']);
+      changes.toolExecuted(`pluginHost.${method}`, undefined);
+    },
+  });
+  audioEngine.setAltRotationHost({
+    isPinned: groupId => {
+      const sceneId = loadBrowserProjectState(currentId()).activeSceneId;
+      return !!sceneId && altGroups.isPinned(sceneId, groupId);
+    },
+    changed: ids => ids.forEach(tellTrackState),
+  });
   const hasEntry = (stack: UndoEntry[]): boolean => stack.at(-1)?.projectId === currentId();
   const stepHistory = (direction: 'undo' | 'redo') => {
     const [from, to] = direction === 'undo' ? [undoStack, redoStack] : [redoStack, undoStack];
@@ -1129,6 +1191,14 @@ function createBrowserElectronAPI() {
         audioEngine.syncTracks(plugins.listAllTracks());
         // Notes changed under any frozen render: the same signal a note write sends.
         if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+      } else if ('alternatives' in entry) {
+        const { pluginId, sceneId, before, after } = entry.alternatives;
+        if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
+        plugins.setAltMemberships(sceneId, direction === 'undo' ? before : after);
+        notifyTracks(pluginId, sceneId);
+      } else if ('projectData' in entry) {
+        const { pluginId, key, before, after } = entry.projectData;
+        plugins.setProjectData(pluginId, key, direction === 'undo' ? before : after);
       } else if ('sound' in entry) {
         // Only the preset: the panel's own data on the track, such as its sound history, stays as it is.
         const { pluginId, sceneId, trackId, before, after } = entry.sound;
@@ -2038,7 +2108,13 @@ function createBrowserElectronAPI() {
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
+          if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
+          if (altGroups.handles(method)) {
+            const answer = await altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
+            if (method === 'setAltGroupPinned') audioEngine.refreshTurns();
+            return answer;
+          }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const renameLabel = trackRenameLabel(method, args);
@@ -2544,6 +2620,10 @@ function createBrowserElectronAPI() {
           .flatMap(([id, scene]) => (scene.levelDb ? [[id, scene.levelDb]] : []))),
       }),
       setLevel: setSceneLevel,
+      setLoopRange,
+      getLoopRanges: async (sceneIds: string[]) => ({
+        success: true, ranges: Object.fromEntries(sceneIds.map((id) => [id, loopRangeOf(id)])),
+      }),
       acquireLevelStream: async () => {
         sceneMeters.wanted += 1;
         if (!sceneMeters.timer) sceneMeters.timer = window.setInterval(pushSceneMeter, 66);

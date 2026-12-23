@@ -22,15 +22,8 @@ const NOT_BUILT: Record<string, string> = {
   'Audio clips':
     'writeAudioClip setTrimWindow commitTrimWindow setCuePoints setRawCuePoints setRawAudioFilePath setAudioOffsetSamples getAudioFileInfo getAudioFileBytes readTrackOnsets getCuePoints getRawCuePoints getRawAudioFilePath getAudioOffsetSamples getTrimWindow listSceneAudioTracks',
   'Exporting tracks': 'exportTrackAudio exportTracksAsMidiBundle showSaveDialog',
-  'Track alternatives': 'groupTrackAlternatives setAltGroupPinned',
   'Sounds and presets':
     'getPresetByName getRandomPreset prewarmPresetDescriptions isPluginAvailable',
-  'Song lyrics and description': 'setSongDescription setSectionLyrics getSongLyrics getArrangementOutline',
-  'Composing a scene': 'composeScene',
-  'Scene details': 'getSceneKey getSceneName getSceneList getTransportState',
-  'Saving panel data': 'setProjectData getProjectData',
-  Animation: 'setAnimation removeAnimation refreshAnimations getAnimateState',
-  'App tools': 'executeAppTool listAppTools',
   Recording:
     'startTrackRecording stopTrackRecording getRecordingInputLevel clearRecordingInputClipIndicator getRecordingLatencyOffsetSamples getRecordingTargetInfo markRecordingChunkBoundary getAudioInputDevices getCurrentInputDevice',
   'Controlling other apps': 'automateExternalApp',
@@ -54,8 +47,6 @@ const NOT_BUILT: Record<string, string> = {
 export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () => unknown; because: string }>> = {
   getSamples: { answer: () => [], because: 'Web has no sample library, so it holds no samples.' },
   getPluginSampleTracks: { answer: () => [], because: 'Web cannot create a sample track, so a scene has none.' },
-  getAltGroupPinStates: { answer: () => ({}), because: 'Web cannot group alternatives, so nothing is pinned.' },
-  removeTrackAlternative: { answer: () => null, because: 'Web cannot group alternatives, so the track is in no group.' },
   stopPreview: { answer: () => null, because: 'Web cannot preview a sample, so none is playing.' },
   getAvailableFx: { answer: () => [], because: 'No installed effect can run in a browser.' },
   getTrackExternalFx: { answer: () => [], because: 'No installed effect can run in a browser, so a track has none.' },
@@ -65,7 +56,6 @@ export const WEB_CALLS_THAT_MAY_BE_EMPTY: Readonly<Record<string, { answer: () =
 /** Refused without a message: the panel says so itself, or it asks on its own while doing something else. */
 const PANEL_SPEAKS = new Set([
   'exportTracksAsMidiBundle',
-  'groupTrackAlternatives',
   'showInstrumentEditor',
   'showOpenDialog',
   'copyTrackFxFrom',
@@ -98,8 +88,23 @@ export function missingTrackError(method: string, trackId: unknown, answer: unkn
 /** Every call Web refuses. */
 export const WEB_REFUSED_CALLS: readonly string[] = [...FEATURE_OF.keys()].sort();
 
-/** The host's list of what it does not support: the refused calls, less the one that works for the built-in kits. */
-export const WEB_UNSUPPORTED_CALLS: readonly string[] = WEB_REFUSED_CALLS.filter((call) => call !== 'setTrackDrumKit');
+/** Calls that check what they were given and then always refuse, each in the file of its own family. */
+export const WEB_CALLS_REFUSED_BY_THEIR_FAMILY: readonly string[] = [
+  'composeScene',
+  'deletePluginPreset',
+  'executeAppTool',
+  'removeAnimation',
+  'removePlugin',
+  'savePluginPreset',
+  'setAnimation',
+  'setSectionLyrics',
+  'setSongDescription',
+];
+
+/** The host's list of what it does not support: all of these, less the one that works for the built-in kits. */
+export const WEB_UNSUPPORTED_CALLS: readonly string[] = [...WEB_REFUSED_CALLS, ...WEB_CALLS_REFUSED_BY_THEIR_FAMILY]
+  .filter((call) => call !== 'setTrackDrumKit')
+  .sort();
 
 /** The answer to a panel call Web has not built: a truthful "nothing", or a refusal the host throws to the panel. */
 export function answerUnbuiltPanelCall(method: string): unknown {

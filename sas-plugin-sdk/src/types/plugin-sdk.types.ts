@@ -894,6 +894,14 @@ export interface PluginHost {
   /** Set track volume (linear 0.0 - 1.0). Only works on owned tracks. */
   setTrackVolume(trackId: string, volume: number): Promise<void>;
   /**
+   * This host, with every write through the returned object in one Undo step: for an edit that writes through several
+   * methods, or a moment after the change (a debounced slider). Call it in the change handler and keep the result
+   * for the write. For all values of one press of a slider it names the same step, however long the press lasts;
+   * otherwise each call names a new one. Optional: without it, write through the host itself.
+   */
+  asOneUndoStep?(): PluginHost;
+
+  /**
    * Set/replace a time-based volume automation curve (a fade envelope) on a track,
    * or clear it with an empty array. Points are {time: seconds, db}; linear between
    * points. Used by crossfade tracks to fade origin↔target across the looped

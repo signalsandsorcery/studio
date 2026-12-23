@@ -20,6 +20,8 @@ import {
   type RenderAnchor, type SceneSnapshot,
 } from './browserGrimoireControl';
 import { BrowserSamplers, type FailedVoice } from './browserGrimoireSampler';
+import { BrowserAltRotor } from './browserAltRotor';
+import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
 import { BrowserMixer, withBus, type StereoDb } from './browserMixer';
 import { getBrowserSampleBufferCache, playSample } from './browserSamplePlayer';
 import {
@@ -27,6 +29,7 @@ import {
   resolveDefaultWebSynthPreset,
   type WebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { safeEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampMidiPitch, normalizeMidiVelocityUnit } from '../../shared/utils/midi-clamp';
 import { linearToDbFloored } from '../../shared/utils/db-linear';
@@ -65,8 +68,13 @@ export interface TrackControlState {
   role?: string;
   pluginId?: string;
   presetId?: string;
+  /** The group of alternatives the track is in, and its place there. One place plays per loop. */
+  altGroupId?: string;
+  altOrder?: number;
   midiNotes?: NormalizedMidiNote[];
   loopBeats?: number;
+  /** The scene's loop markers, while they are set. */
+  window?: LoopWindow;
 }
 
 type ActiveAudioSource = {
@@ -95,6 +103,8 @@ export interface PluginTrackSnapshot {
   muted?: boolean;
   soloed?: boolean;
   solo?: boolean;
+  altGroupId?: string | null;
+  altGroupOrder?: number | null;
   meta?: Record<string, unknown>;
   midiNotes?: BrowserMidiNoteInput[];
 }
@@ -104,6 +114,16 @@ export interface PluginTrackSource {
   listSceneTracks?(id: string): PluginTrackSnapshot[];
   get?(pluginId: string, key: string, sceneId?: string | null): unknown;
 }
+
+/** What the rotation of alternatives asks and tells. */
+export interface AltRotationHost {
+  isPinned(groupId: string): boolean;
+  /** These tracks began or stopped waiting for their turn. */
+  changed(trackIds: readonly string[]): void;
+}
+
+// A page in the background may run its timers once a second: turns are on the audio clock this far ahead.
+const TURNS_AHEAD_SECONDS = 10;
 
 export function normalizeMidiNotes(raw: unknown): NormalizedMidiNote[] {
   const arr = Array.isArray(raw)
@@ -410,7 +430,7 @@ export class BrowserAudioEngine {
       muted: this.muted,
       bpm: this.bpm,
       beatsPerBar: this.beatsPerBar,
-      positionBeats: this.position(),
+      positionBeats: shownBeat(this.position(), this.loopWindow),
     };
   }
 
@@ -441,8 +461,63 @@ export class BrowserAudioEngine {
     return () => this.stateListeners.delete(cb);
   }
 
+  private readonly rotor = new BrowserAltRotor();
+  private altHost: AltRotationHost | null = null;
+  private sceneBars = clampSceneBars(undefined);
+  private planned = { loop: -1, until: 0, loopBeats: 0 };
+
+  public setAltRotationHost(host: AltRotationHost | null): void {
+    this.altHost = host;
+    this.planTurns(true);
+  }
+
+  /** The track is an alternative and another one plays now. */
+  public isWaitingForTurn(trackId: string): boolean { return this.rotor.isWaiting(trackId); }
+
+  /** The active scene's length changed: the coming turns move with it. */
+  public setSceneBars(bars: number): void {
+    this.sceneBars = clampSceneBars(bars);
+    this.planTurns(true);
+  }
+
+  /** A pin changed. Nothing restarts. */
+  public refreshTurns(): void { this.planTurns(true); }
+
+  /** Put the coming turns on the audio clock. The timers call this, so it does nothing until a loop or an edit asks. */
+  private planTurns(stale = false): void {
+    const ctx = this.ctx;
+    // Between loop markers, each round of the marked bars is a loop.
+    const loopBeats = this.loopWindow?.beats ?? this.sceneBars * this.beatsPerBar;
+    const rendered = usesGrimoire();
+    const now = ctx?.currentTime ?? 0;
+    let loop = -1;
+    let at = 0;
+    let beat = 0;
+    let beatsPerSecond = 0;
+    if (ctx && this.playing && !this.scenePending && (!rendered || this.anchor)) {
+      at = rendered && this.anchor ? this.anchor.frame / ctx.sampleRate : this.nextStepTime;
+      beat = rendered && this.anchor ? this.anchor.beat : this.positionBeats;
+      beatsPerSecond = safeEngineBpm(rendered && this.anchor ? this.anchor.bpm : this.bpm) / 60;
+      loop = Math.max(0, Math.floor((beat + (now - at) * beatsPerSecond) / loopBeats + 1e-6));
+    }
+    const { planned } = this;
+    if (!stale && loop === planned.loop && loopBeats === planned.loopBeats
+      && (loop < 0 || now < planned.until - TURNS_AHEAD_SECONDS / 2)) return;
+    if (loopBeats !== planned.loopBeats) this.rotor.restart();
+    planned.loop = loop;
+    planned.loopBeats = loopBeats;
+    planned.until = now + TURNS_AHEAD_SECONDS;
+    const { turns, changed } = this.rotor.plan(this.tracks, id => this.altHost?.isPinned(id) === true, loop < 0 ? null : {
+      loop, nextAt: at + ((loop + 1) * loopBeats - beat) / beatsPerSecond,
+      loopSeconds: loopBeats / beatsPerSecond, until: planned.until,
+    });
+    for (const [id, turn] of turns) this.mixer.setTurns(id, turn);
+    if (changed.length > 0) this.altHost?.changed(changed);
+  }
+
   private emitState(): void {
-    const snap = { playing: this.playing, bpm: this.bpm, positionBeats: this.position() };
+    this.planTurns();
+    const snap = { playing: this.playing, bpm: this.bpm, positionBeats: shownBeat(this.position(), this.loopWindow) };
     for (const cb of this.stateListeners) {
       try {
         cb(snap);
@@ -488,6 +563,14 @@ export class BrowserAudioEngine {
   private scenePending = false;
   private syncRevision = 0;
 
+  private loopWindow: LoopWindow | null = null;
+  private loopWindowOf: (sceneId: string) => LoopWindow | null = () => null;
+
+  /** Where the scenes' loop markers are kept. */
+  public bindLoopWindows(read: (sceneId: string) => LoopWindow | null): void {
+    this.loopWindowOf = read;
+  }
+
   public bindSceneSnapshot(read: () => SceneSnapshot): void {
     this.currentScene = read;
   }
@@ -496,6 +579,7 @@ export class BrowserAudioEngine {
     if (this.currentScene) {
       const snapshot = this.currentScene();
       const key = JSON.stringify([snapshot.projectId, snapshot.activeSceneId]);
+      this.loopWindow = snapshot.activeSceneId ? this.loopWindowOf(snapshot.activeSceneId) : null;
       if (usesGrimoire()) {
         const scene = snapshot.activeSceneId ? snapshot.scenes[snapshot.activeSceneId] : undefined;
         const meter = tryParseTimeSignature(scene?.timeSignature);
@@ -521,6 +605,7 @@ export class BrowserAudioEngine {
       const mixed = snapshot.activeSceneId ? snapshot.scenes[snapshot.activeSceneId] : undefined;
       this.mixer.setBuses(mixed?.panelBuses);
       this.mixer.setSceneLevel(mixed?.levelDb);
+      this.sceneBars = clampSceneBars(mixed?.bars);
     }
     this.tracks.clear();
     for (const t of tracks) {
@@ -544,7 +629,9 @@ export class BrowserAudioEngine {
         ...(typeof t.role === 'string' && t.role ? { role: t.role } : {}),
         ...(typeof t.pluginId === 'string' && t.pluginId ? { pluginId: t.pluginId } : {}),
         ...(t.meta && typeof t.meta.presetId === 'string' && t.meta.presetId ? { presetId: t.meta.presetId } : {}),
+        ...(t.altGroupId && typeof t.altGroupOrder === 'number' ? { altGroupId: t.altGroupId, altOrder: t.altGroupOrder } : {}),
         ...(midiNotes.length > 0 ? { midiNotes, loopBeats } : {}),
+        ...(this.loopWindow ? { window: this.loopWindow } : {}),
       });
     }
     this.applyBuses();
@@ -561,6 +648,7 @@ export class BrowserAudioEngine {
     }
     const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
     for (const [id, t] of this.tracks) this.mixer.setHeard(id, !t.muted && (!anySolo || t.solo));
+    this.planTurns(true);
   }
 
   /** The active scene's panel buses, heard at once: no clip restarts. */
@@ -630,6 +718,7 @@ export class BrowserAudioEngine {
         id => this.trackOutput(id, this.voiceBus ?? this.masterGain),
         Math.round(this.nextStepTime * ctx.sampleRate), this.positionBeats, this.bpm);
       this.scenePending = false;
+      this.planTurns(true);
       return;
     }
     const launch = await this.samplers.prepare(ctx, this.tracks, id => {
@@ -653,6 +742,7 @@ export class BrowserAudioEngine {
       this.anchor = {frame, beat, bpm: this.bpm};
     }
     this.scenePending = false;
+    this.planTurns(true);
   }
 
   public async play(): Promise<PlayResult> {
@@ -763,7 +853,7 @@ export class BrowserAudioEngine {
       this.previousAnchor = this.anchor = undefined;
       this.samplers.reset();
       this.syncRevision++;
-      this.positionBeats = beats;
+      this.positionBeats = this.loopWindow ? Math.max(0, beats - this.loopWindow.startBeat) : beats;
       const totalSteps = Math.max(4, this.beatsPerBar * 4);
       this.currentStep = Math.floor(beats * 4) % totalSteps;
       if (this.playing && this.ctx) {
@@ -773,7 +863,7 @@ export class BrowserAudioEngine {
       }
     }
     this.emitState();
-    return { success: true, positionBeats: this.positionBeats };
+    return { success: true, positionBeats: shownBeat(this.positionBeats, this.loopWindow) };
   }
 
   public setTempo(nextBpm: number): { success: boolean; bpm: number } {
@@ -1004,6 +1094,7 @@ export class BrowserAudioEngine {
     const totalSteps = Math.max(4, this.beatsPerBar * 4);
     if (!Number.isFinite(this.nextStepTime) || this.nextStepTime < now - stepSec) {
       this.nextStepTime = now;
+      this.planTurns(true);
     }
     this.currentStep = ((this.currentStep % totalSteps) + totalSteps) % totalSteps;
     let advanced = false;
@@ -1051,19 +1142,17 @@ export class BrowserAudioEngine {
 
     // 0. Schedule ONLY actual stored drum MIDI hits (GM map).
     //    Never play a phantom default groove when tracks exist without generated clips.
-    const allTrackEntries = Array.from(this.tracks.entries());
+    const played = <T extends Pick<TrackControlState, 'midiNotes' | 'loopBeats' | 'window'>>(track: T): T => (track.window && track.midiNotes
+      ? { ...track, midiNotes: windowNotes(track.midiNotes, clipLength(track.midiNotes, track.loopBeats, barBeats), track.window) }
+      : track);
+    const allTrackEntries = Array.from(this.tracks, ([id, track]) => [id, played(track)] as const);
     const allTracks = allTrackEntries.map(([, t]) => t);
     const anySolo = allTracks.some((t) => t.solo);
     for (const [trackId, tr] of allTrackEntries) {
       if (this.samplers.frozen.has(trackId)) continue;
       if (!this.isDrumTrack(tr) || !tr.midiNotes || tr.midiNotes.length === 0) continue;
       if (tr.muted || (anySolo && !tr.solo)) continue;
-      let maxEndBeat = barBeats;
-      for (const n of tr.midiNotes) {
-        const end = n.startBeat + n.durationBeats;
-        if (end > maxEndBeat) maxEndBeat = end;
-      }
-      const loopLengthBeats = Math.ceil(maxEndBeat / barBeats) * barBeats;
+      const loopLengthBeats = tr.window?.beats ?? clipLength(tr.midiNotes, tr.loopBeats, barBeats);
       const beatInLoop = ((this.positionBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
       const stepEndBeat = beatInLoop + stepBeatLen;
       for (const n of tr.midiNotes) {
@@ -1101,19 +1190,14 @@ export class BrowserAudioEngine {
       }
     }
 
-    const synthPresetTracks = this.resolveAudibleSynthTracks();
+    const synthPresetTracks = this.resolveAudibleSynthTracks().map(played);
 
     // 1. Schedule actual stored MIDI clip notes (cached AudioBuffer sample if present, else Web Poly Synth).
     //    Tracks with no generated MIDI clip remain silent (no phantom chord pad / groove).
     for (const tr of synthPresetTracks) {
       if (this.samplers.frozen.has(tr.id)) continue;
       if (!tr.midiNotes || tr.midiNotes.length === 0) continue;
-      let maxEndBeat = barBeats;
-      for (const n of tr.midiNotes) {
-        const end = n.startBeat + n.durationBeats;
-        if (end > maxEndBeat) maxEndBeat = end;
-      }
-      const loopLengthBeats = Math.ceil(maxEndBeat / barBeats) * barBeats;
+      const loopLengthBeats = tr.window?.beats ?? clipLength(tr.midiNotes, tr.loopBeats, barBeats);
       const beatInLoop = ((this.positionBeats % loopLengthBeats) + loopLengthBeats) % loopLengthBeats;
       const stepEndBeat = beatInLoop + stepBeatLen;
       for (const n of tr.midiNotes) {
@@ -1207,6 +1291,8 @@ export class BrowserAudioEngine {
     preset: WebSynthPreset;
     volume: number;
     midiNotes?: NormalizedMidiNote[];
+    loopBeats?: number;
+    window?: LoopWindow;
   }> {
     const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
     const out: Array<{
@@ -1216,6 +1302,8 @@ export class BrowserAudioEngine {
       preset: WebSynthPreset;
       volume: number;
       midiNotes?: NormalizedMidiNote[];
+      loopBeats?: number;
+      window?: LoopWindow;
     }> = [];
     for (const [id, tr] of this.tracks.entries()) {
       if (this.isDrumTrack(tr)) {
@@ -1232,7 +1320,8 @@ export class BrowserAudioEngine {
         pan: tr.pan,
         preset,
         volume: Number.isFinite(tr.volume) ? Math.max(0, Math.min(1.5, tr.volume)) : 0.8,
-        ...(tr.midiNotes && tr.midiNotes.length > 0 ? { midiNotes: tr.midiNotes } : {}),
+        ...(tr.midiNotes && tr.midiNotes.length > 0 ? { midiNotes: tr.midiNotes, loopBeats: tr.loopBeats } : {}),
+        ...(tr.window ? { window: tr.window } : {}),
       });
     }
     return out;

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       authoring_parity:
-        description: Also run the authoring suites in Firefox and WebKit
+        description: Also run every suite in Firefox and WebKit
         type: boolean
         default: false
   push:
@@ -21,7 +21,7 @@ permissions:
 jobs:
   e2e-web:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: sas-app
@@ -45,7 +45,7 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Install additional engines for the manual authoring run
+      - name: Install additional engines for the manual run
         if: inputs.authoring_parity
         run: npx playwright install --with-deps firefox webkit
 
@@ -80,13 +80,8 @@ jobs:
             if [ "$AUTHORING_PARITY" = true ]; then
               BROWSER=all
             fi
-            npx playwright test -c playwright.web.config.ts --browser="$BROWSER" --reporter=list \
-              tests/e2e-web/project-files.spec.ts \
-              tests/e2e-web/project-writers.spec.ts \
-              tests/e2e-web/adapter-capabilities.spec.ts \
-              tests/e2e-web/edit-history-flow.spec.ts \
-              tests/e2e-web/arranger-flow.spec.ts \
-              tests/e2e-web/stem-freeze.spec.ts
+            # Every Web spec: a list of names here once left the mixer's test out.
+            npx playwright test -c playwright.web.config.ts --browser="$BROWSER" --reporter=list tests/e2e-web
           )
           npx playwright test -c playwright.web.config.ts \
             tests/e2e-web/steve-regressions.spec.ts \

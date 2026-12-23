@@ -41,6 +41,13 @@ export interface PluginSnapshot {
   kv: Record<string, unknown>;
 }
 
+/** One track's place in an alternatives group; both values are null when it is in none. */
+export interface AltMembershipWrite {
+  trackId: string;
+  altGroupId: string | null;
+  altGroupOrder: number | null;
+}
+
 export interface RemovedTrack {
   track: BrowserPluginTrack;
   index: number;
@@ -110,6 +117,9 @@ function writeStorage(state: PersistedPluginState): void {
 
 /** A transition that its own step refused, as opposed to one that threw. */
 class TransitionRefused extends Error {}
+
+/** Where a scene id would stand, for data of the whole project. No scene has this id. */
+const PROJECT_SCOPE = '__project__';
 
 export class BrowserPluginStateStore {
   private tracks: BrowserPluginTrack[] = [];
@@ -501,6 +511,17 @@ export class BrowserPluginStateStore {
     return true;
   }
 
+  /** Write the alternatives groups of a scene's tracks as one change. A track that is gone is left out. */
+  setAltMemberships(sceneId: string, writes: readonly AltMembershipWrite[]): void {
+    const byId = new Map(writes.map((w) => [w.trackId, w]));
+    const now = new Date().toISOString();
+    this.tracks = this.tracks.map((t) => {
+      const write = t.sceneId === sceneId ? byId.get(t.id) : undefined;
+      return write ? { ...t, altGroupId: write.altGroupId, altGroupOrder: write.altGroupOrder, updatedAt: now } : t;
+    });
+    this.persist();
+  }
+
   setTrackMix(
     pluginId: string,
     trackId: string,
@@ -594,6 +615,19 @@ export class BrowserPluginStateStore {
       }
     }
     return out;
+  }
+
+  /** A panel's data for the whole project. `undefined`: nothing is stored under the key. */
+  getProjectData(pluginId: string, key: string): unknown {
+    return this.kv.get(this.kvKey(pluginId, PROJECT_SCOPE, key));
+  }
+
+  /** `undefined` takes the key away. */
+  setProjectData(pluginId: string, key: string, value: unknown): void {
+    const at = this.kvKey(pluginId, PROJECT_SCOPE, key);
+    if (value === undefined) this.kv.delete(at);
+    else this.kv.set(at, value);
+    this.persist();
   }
 
   setSetting(pluginId: string, key: string, value: unknown): { success: boolean } {

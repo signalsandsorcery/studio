@@ -10,6 +10,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type {
+  PluginHost,
   PluginUIProps,
   PluginTrackHandle,
   PluginTrackRuntimeState,
@@ -1051,14 +1052,14 @@ export function DrumGeneratorPanel({
   // equal-power blend on hosts without setTrackVolumeAutomation. `timeSignature`
   // sizes the loop span per the scene meter (omitted = 4/4-identical).
   const applyCrossfadeAutomation = useCallback(
-    async (originTrackId: string, targetTrackId: string, bars: number, bpm: number, sliderPos: number, timeSignature?: string): Promise<void> => {
-      if (host.setTrackVolumeAutomation) {
+    async (originTrackId: string, targetTrackId: string, bars: number, bpm: number, sliderPos: number, timeSignature?: string, writer: PluginHost = host): Promise<void> => {
+      if (writer.setTrackVolumeAutomation) {
         const curves = buildCrossfadeVolumeCurves(bars, bpm, sliderPos, undefined, timeSignature);
-        await host.setTrackVolumeAutomation(originTrackId, curves.origin).catch(() => {});
-        await host.setTrackVolumeAutomation(targetTrackId, curves.target).catch(() => {});
+        await writer.setTrackVolumeAutomation(originTrackId, curves.origin).catch(() => {});
+        await writer.setTrackVolumeAutomation(targetTrackId, curves.target).catch(() => {});
       } else {
-        await host.setTrackVolume(originTrackId, EQUAL_POWER_GAIN).catch(() => {});
-        await host.setTrackVolume(targetTrackId, EQUAL_POWER_GAIN).catch(() => {});
+        await writer.setTrackVolume(originTrackId, EQUAL_POWER_GAIN).catch(() => {});
+        await writer.setTrackVolume(targetTrackId, EQUAL_POWER_GAIN).catch(() => {});
       }
     },
     [host],
@@ -1075,10 +1076,11 @@ export function DrumGeneratorPanel({
       sliderPos: number,
       gesture: FadeGesture,
       timeSignature?: string,
+      writer: PluginHost = host,
     ): Promise<void> => {
-      if (!host.setTrackVolumeAutomation) return;
+      if (!writer.setTrackVolumeAutomation) return;
       const points = buildFadeVolumeCurve(bars, bpm, direction, sliderPos, gesture, undefined, timeSignature);
-      await host.setTrackVolumeAutomation(trackId, points).catch(() => {});
+      await writer.setTrackVolumeAutomation(trackId, points).catch(() => {});
     },
     [host],
   );
@@ -1695,17 +1697,18 @@ export function DrumGeneratorPanel({
   // of sliderPos (recomputes the equal-power curves at the new crossover point).
   const crossfadeSliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const handleCrossfadeSlider = useCallback((pair: ResolvedCrossfadePair, pos: number): void => {
+    const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
     setCrossfadePairsMeta(prev => prev.map(p => (p.groupId === pair.groupId ? { ...p, sliderPos: pos } : p)));
     if (crossfadeSliderTimers.current[pair.groupId]) clearTimeout(crossfadeSliderTimers.current[pair.groupId]);
     crossfadeSliderTimers.current[pair.groupId] = setTimeout(() => {
       void (async () => {
         const mc = await host.getMusicalContext();
-        await applyCrossfadeAutomation(pair.origin.handle.id, pair.target.handle.id, mc.bars, mc.bpm, pos, panelMeter(mc));
+        await applyCrossfadeAutomation(pair.origin.handle.id, pair.target.handle.id, mc.bars, mc.bpm, pos, panelMeter(mc), edit);
         if (activeSceneId) {
           const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<string, unknown>;
           for (const dbId of [pair.originDbId, pair.targetDbId]) {
             const meta = asCrossfadeMeta(sceneData[`track:${dbId}:crossfade`]);
-            if (meta) host.setSceneData(activeSceneId, `track:${dbId}:crossfade`, { ...meta, sliderPos: pos }).catch(() => {});
+            if (meta) edit.setSceneData(activeSceneId, `track:${dbId}:crossfade`, { ...meta, sliderPos: pos }).catch(() => {});
           }
         }
       })();
@@ -1732,16 +1735,17 @@ export function DrumGeneratorPanel({
 
   const fadeSliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const handleFadeSlider = useCallback((fade: ResolvedFade, pos: number): void => {
+    const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
     setFadesMeta(prev => prev.map(f => (f.dbId === fade.dbId ? { ...f, meta: { ...f.meta, sliderPos: pos } } : f)));
     if (fadeSliderTimers.current[fade.dbId]) clearTimeout(fadeSliderTimers.current[fade.dbId]);
     fadeSliderTimers.current[fade.dbId] = setTimeout(() => {
       void (async () => {
         const mc = await host.getMusicalContext();
-        await applyFadeAutomation(fade.track.handle.id, fade.meta.direction, mc.bars, mc.bpm, pos, fade.meta.gesture, panelMeter(mc));
+        await applyFadeAutomation(fade.track.handle.id, fade.meta.direction, mc.bars, mc.bpm, pos, fade.meta.gesture, panelMeter(mc), edit);
         if (activeSceneId) {
           const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<string, unknown>;
           const meta = asFadeMeta(sceneData[`track:${fade.dbId}:fade`]);
-          if (meta) host.setSceneData(activeSceneId, `track:${fade.dbId}:fade`, { ...meta, sliderPos: pos }).catch(() => {});
+          if (meta) edit.setSceneData(activeSceneId, `track:${fade.dbId}:fade`, { ...meta, sliderPos: pos }).catch(() => {});
         }
       })();
     }, 200);

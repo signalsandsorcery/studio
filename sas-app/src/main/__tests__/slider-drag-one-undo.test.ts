@@ -38,6 +38,7 @@ const mockHost: Record<string, unknown> = {
   _setActiveSceneId: jest.fn() as MockFn,
   _setProjectId: jest.fn() as MockFn,
   _assertSceneMeterSupported: jest.fn() as MockFn,
+  _assertCapability: jest.fn() as MockFn,
   getActiveSceneId: jest.fn() as MockFn,
 };
 jest.mock('../services/plugin-registry', () => ({
@@ -53,12 +54,13 @@ import { IntentLog } from '../services/intent-log';
 import { _setCoreHostingEngineForTests } from '../services/core-plugin-hosting';
 import { _resetFaderCoalescerForTests, FADER_GESTURE_IDLE_MS } from '../services/core-fader-coalescer';
 import { installFakeCore, uninstallFakeCore } from '../services/__tests__/fixtures/core-s4-fake-core';
-import { FakeHostingCore } from '../services/__tests__/fixtures/core-hosting-fake';
+import { FakeAnimateCore } from '../services/__tests__/fixtures/core-animate-fake';
+import { registerCorePanelDataPort, type CorePanelDataPort } from '../services/core-panel-data-port';
 import { newPageUndoStep } from '../../shared/utils/page-undo-step';
 import { IDS } from '../services/__tests__/fixtures/core-s3-transcripts';
 import type { ToolDefinition } from '../../shared/types/tool-registry.types';
 
-let fake: FakeHostingCore;
+let fake: FakeAnimateCore;
 let clock = 0;
 /** The step the page named for the press in progress, sent with every value (undefined: no pointer, as the keyboard). */
 let press: string | undefined;
@@ -103,7 +105,7 @@ beforeEach(() => {
   }
   registerPluginHostHandlers(() => null);
   registerTrackHandlers();
-  fake = new FakeHostingCore();
+  fake = new FakeAnimateCore();
   installFakeCore(fake);
   _setCoreHostingEngineForTests(async () => fake);
 });
@@ -167,6 +169,70 @@ describe('one press of a slider, to its release, is one Undo step', () => {
     await expect(host('setPanelBusVolume', IDS.verse, -1)).rejects.toThrow('nothing was written');
     expect(await ipcHandlers['track:setVolume']!({ sender: { id: 1 } }, { trackId: IDS.bass, volume: 0.2, undoStep: press })).toMatchObject({ success: false });
     expect(await steps()).toBe(start);
+  });
+});
+
+describe('a press that writes through several methods is one Undo step', () => {
+  /** The group each panel-data write asks the core for: the fake core keeps no panel data. */
+  let groups: Array<string | undefined>;
+  beforeEach(() => {
+    groups = [];
+    const stored = new Map<string, unknown>();
+    registerCorePanelDataPort({
+      get: async (_caller, _scope, key) => stored.get(key) ?? null,
+      getAll: async () => ({}),
+      set: async (caller, _scope, key, value) => { groups.push(caller.group); stored.set(key, value); },
+      delete: async () => undefined,
+    } as CorePanelDataPort);
+  });
+  afterEach(() => registerCorePanelDataPort(null));
+
+  it('a fade or crossfade: the curve of every track and the saved position', async () => {
+    const start = await steps();
+    const change = async (db: number): Promise<void> => {
+      for (const id of [IDS.bass, IDS.bass]) await host('setTrackVolumeAutomation', id, [{ time: 0, db: 0 }, { time: 2, db }]);
+      await host('setSceneData', IDS.verse, `track:${IDS.bass}:fade`, { sliderPos: db });
+    };
+    press = newPageUndoStep();
+    for (const db of [-6, -12, -24]) {
+      await change(db);
+      fake.now += 10_000;
+    }
+    expect(await steps()).toBe(start + 1);
+    expect(groups).toEqual([press, press, press]);
+    press = newPageUndoStep();
+    await change(-3);
+    expect(await steps()).toBe(start + 2);
+    expect(groups.at(-1)).toBe(press);
+  });
+
+  it('an Animate slider: the saved animation and the slot it sets on its track', async () => {
+    const start = await steps();
+    const change = async (amount: number): Promise<void> => {
+      const spec = { id: 'a1', type: 'autopan', enabled: true, targets: [IDS.bass], params: { amount, rateQn: 1 } };
+      const r = await ipcHandlers['pluginHost:invoke']!({ sender: { id: 1 } }, 'sas-animate', 'setAnimation', [IDS.verse, spec], IDS.verse, press);
+      expect(r).toMatchObject({ animations: [{ spec }] });
+    };
+    press = newPageUndoStep();
+    for (const amount of [0.2, 0.4, 0.6]) {
+      await change(amount);
+      fake.now += 10_000;
+    }
+    expect(await steps()).toBe(start + 1);
+    expect(new Set(groups)).toEqual(new Set([press]));
+    press = newPageUndoStep();
+    await change(0.8);
+    expect(await steps()).toBe(start + 2);
+  });
+
+  it('a write without a step is its own, and one with a step of another shape is refused', async () => {
+    press = undefined;
+    await host('setSceneData', IDS.verse, 'k', 1);
+    await host('setSceneData', IDS.verse, 'k', 2);
+    expect(new Set(groups).size).toBe(2);
+    press = 'plan:run-1';
+    await expect(host('setSceneData', IDS.verse, 'k', 3)).rejects.toThrow('nothing was written');
+    expect(groups).toHaveLength(2);
   });
 });
 

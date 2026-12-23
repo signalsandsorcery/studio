@@ -1,10 +1,26 @@
 import type { TrackControlState } from './browserAudioEngine';
 import { readStem, stemFile, stemKey, stemSignature } from './browserFreezeStorage';
+import type { LoopWindow } from './browserLoopWindow';
 import type { SceneSnapshot } from './browserGrimoireControl';
 import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 
+/** The part of a repeating stem between the loop markers. A stem shorter than the scene comes round again inside it. */
+export function windowBuffer(ctx: BaseAudioContext, stem: AudioBuffer, window: LoopWindow, bpm: number): AudioBuffer {
+  const frames = (beats: number): number => Math.round((beats * 60 * stem.sampleRate) / bpm);
+  const cut = ctx.createBuffer(stem.numberOfChannels, Math.max(1, frames(window.beats)), stem.sampleRate);
+  for (let c = 0; c < stem.numberOfChannels; c += 1) {
+    const to = cut.getChannelData(c);
+    const from = stem.getChannelData(c);
+    for (let i = 0, at = frames(window.startBeat) % stem.length; i < to.length; i += 1) {
+      to[i] = from[at];
+      at = at + 1 === stem.length ? 0 : at + 1;
+    }
+  }
+  return cut;
+}
+
 type PreparedStem = { freezeId: string; buffer: AudioBuffer };
-type PlayingStem = PreparedStem & { source: AudioBufferSourceNode; fader: CoreFader; ctx: BaseAudioContext; mixed?: boolean };
+type PlayingStem = PreparedStem & { loop: string; source: AudioBufferSourceNode; fader: CoreFader; ctx: BaseAudioContext; mixed?: boolean };
 type Tracks = Map<string, TrackControlState>;
 
 // Frozen tracks replace their live voices. Start the whole dry buffer on the
@@ -77,17 +93,22 @@ export class BrowserFreezePlayback {
     }
     if (!stems.size) return;
     for (const [id, stem] of stems) {
-      if (this.playing.has(id)) continue;
+      const window = tracks.get(id)?.window;
+      const loop = window ? `${window.startBeat}+${window.beats}@${bpm}` : '';
+      const now = this.playing.get(id);
+      if (now?.loop === loop) continue;
+      if (now) this.stop(id, now);
       const source = ctx.createBufferSource();
       const fader = createCoreFader(ctx);
-      source.buffer = stem.buffer;
+      const buffer = window ? windowBuffer(ctx, stem.buffer, window, bpm) : stem.buffer;
+      source.buffer = buffer;
       source.loop = true;
       const bus = output(id);
       if (!bus) throw Error('Missing frozen track output');
       source.connect(fader.input);
       fader.output.connect(bus);
-      this.playing.set(id, { ...stem, source, fader, ctx });
-      source.start(frame / ctx.sampleRate, (beat * 60 / bpm) % stem.buffer.duration);
+      this.playing.set(id, { ...stem, source, fader, ctx, loop });
+      source.start(frame / ctx.sampleRate, (beat * 60 / bpm) % buffer.duration);
     }
     this.mix(tracks);
   }

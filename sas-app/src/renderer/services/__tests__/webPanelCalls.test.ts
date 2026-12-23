@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { decodePluginErrorFromIpc } from '../../../shared/plugin-error-ipc';
 import { RendererPluginHost, _resetPlatformToastThrottleForTests } from '../renderer-plugin-host';
-import { WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS, WEB_UNSUPPORTED_CALLS } from '../webPanelCalls';
+import { WEB_CALLS_REFUSED_BY_THEIR_FAMILY, WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS, WEB_UNSUPPORTED_CALLS } from '../webPanelCalls';
 import { loadBrowserShim } from './loadBrowserShim';
 
 type Invoke = (pluginId: string, method: string, args: unknown[], scene?: string | null) => Promise<unknown>;
@@ -33,6 +33,14 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getSamplePackInfo: 'Web ships one pack inside the page, with nothing to download.',
   listAudioFiles: 'There is no such folder.',
   getUserSampleRoots: 'A browser has no sample folders.',
+  getSceneName: 'There is no such scene.',
+  getSceneKey: 'There is no such scene.',
+  getArrangementOutline: 'The project has no arrangement yet.',
+  getProjectData: 'Nothing was saved under this key.',
+  setProjectData: 'It saves and promises no answer; browserSongCalls.test.ts reads the value back.',
+  getSongLyrics: 'Web stores no lyrics, as Desktop answers for a song without any.',
+  refreshAnimations: 'Web animates nothing, so there is nothing to send again.',
+  listAppTools: 'Web offers a panel no app tools.',
   listSceneFamilyTracks: 'It serves transitions, which Web does not offer.',
 };
 
@@ -67,6 +75,29 @@ describe('a panel call Web has not built', () => {
       expect(refusal?.message).toMatch(/\S: not available in Web Studio\./);
       expect(refusal?.details?.method).toBe(method);
     }
+  });
+
+  it('is refused in words by its own family too, shown to the musician, and named as unsupported', async () => {
+    const toasts: string[] = [];
+    const listen = (e: Event): void => void toasts.push(String((e as CustomEvent<{ message: string }>).detail.message));
+    window.addEventListener('sas:plugin-toast', listen);
+    const host = new RendererPluginHost(PLUGIN);
+    const track = await host.createTrack({ name: 'Bass' });
+    const args: Record<string, unknown[]> = { composeScene: [{ contractPrompt: 'x' }], removePlugin: [track.id, 0] };
+    for (const method of WEB_CALLS_REFUSED_BY_THEIR_FAMILY) {
+      const call = (host as unknown as Record<string, (...a: unknown[]) => Promise<{ success?: boolean; error?: string; message?: string }>>)[method];
+      const answer = await call.apply(host, args[method] ?? ['x', {}]).catch((e: { message: string; details?: { reason?: string } }) => {
+        expect({ method, reason: e.details?.reason }).toEqual({ method, reason: 'UNSUPPORTED_ON_WEB' });
+        return { success: false, message: e.message, error: undefined };
+      });
+      expect({ method, success: answer.success }).toEqual({ method, success: false });
+      expect(`${answer.message ?? ''} ${answer.error ?? ''}`).toContain('not available in Web Studio');
+      expect(WEB_UNSUPPORTED_CALLS).toContain(method);
+      expect(WEB_REFUSED_CALLS).not.toContain(method);
+    }
+    await Promise.resolve();
+    window.removeEventListener('sas:plugin-toast', listen);
+    expect(toasts).toContain('Saving a preset: not available in Web Studio. Use the desktop app.');
   });
 
   it('is in one list only, and an allowed "nothing" says why', async () => {
