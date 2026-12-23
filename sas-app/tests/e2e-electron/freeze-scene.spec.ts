@@ -1,8 +1,11 @@
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { apiReady, project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, heard, panel, PARTS, play, tool } from './tones';
+import { engine } from './engine-call';
+import { compose, heard, panel, PARTS, play, settled, tone, tool, type Studio } from './tones';
 
 /** A scene frozen and unfrozen on Desktop, and an app that is ended by force in the middle of a freeze: what is heard, before and after. */
 
@@ -51,6 +54,42 @@ test.describe('A frozen scene in a disposable desktop profile', () => {
     await freeze(page, sceneId, true);
     expect(await frozen(page, song)).toEqual([false, false]);
     expect(await level(page), 'unfrozen').toBeCloseTo(plain, 0);
+  });
+
+  test('a clip that came to a frozen track stays when it is unfrozen, beside the one it had, one Undo step each', async ({ page }, info) => {
+    const loops = '@signalsandsorcery/loops';
+    const { sceneId } = await compose(page, name => info.outputPath(name), []);
+    /** A track with two seconds of sound at the start of the scene, which is eight seconds long. */
+    const loop = async (name: string, hertz: number): Promise<string> => {
+      const file = info.outputPath(`${name}.wav`);
+      writeFileSync(file, tone(hertz, 0.1).subarray(0, 44 + 48_000 * 2 * 2));
+      const { samples } = await panel(page, loops, sceneId, 'importSamples', [file]) as { samples: { id: string }[] };
+      return (await panel(page, loops, sceneId, 'createSampleTrack', samples[0]!.id, { name }) as { id: string }).id;
+    };
+    type Clip = { id: string; source: string; startFrames: number };
+    const clips = async (id: string): Promise<Clip[]> => ((await tool(page, 'project_document_read', { path: `track:${id}`, nonce: Math.random() })).track as { audioClips: Clip[] }).audioClips;
+    const parts = async (): Promise<boolean[]> => { await play(page); const { quarters } = await heard(page, 8.5); await play(page); return quarters.map(level => level > -60); };
+    const undo = async () => (await page.evaluate(() => (window as unknown as Studio).electronAPI.undo.undo())).ok;
+    const track = await loop('had', 480), other = await loop('came', 600);
+    const [had] = await clips(track), [came] = await clips(other);
+    await tool(page, 'sample_track_delete', { trackId: other });
+    await settled(page, 'track_freeze', { track });
+    const [stem, ...more] = await clips(track);
+    expect([stem!.source === had!.source, more], 'one rendered sound in its place').toEqual([false, []]);
+    // The app's own ways to place audio take the place of what is there, so the clip comes from the engine's edit.
+    const added = { ...came!, id: randomUUID(), startFrames: 48_000 * 4 };
+    await engine('intent.submit', { command: 'audioClip.insert', params: { trackId: track, index: 1, clip: added }, actor: 'app' });
+    await expect.poll(() => clips(track)).toMatchObject([{ id: stem!.id }, { id: added.id }]);
+    expect(await parts(), 'frozen, with the new clip').toEqual([true, false, true, false]);
+    await settled(page, 'track_unfreeze', { track });
+    await expect.poll(() => clips(track), 'both clips').toMatchObject([{ source: had!.source, startFrames: 0 }, { id: added.id, startFrames: 48_000 * 4 }]);
+    expect(await parts(), 'both are heard').toEqual([true, false, true, false]);
+    expect(await undo()).toBe(true);
+    await expect.poll(() => clips(track), 'the unfreeze is one step').toMatchObject([{ id: stem!.id }, { id: added.id }]);
+    expect(await undo()).toBe(true);
+    await expect.poll(async () => (await clips(track)).map(({ id }) => id), 'the added clip is one').toEqual([stem!.id]);
+    expect(await undo()).toBe(true);
+    await expect.poll(async () => (await clips(track)).map(({ source }) => source), 'and so is the freeze').toEqual([had!.source]);
   });
 
   test('an app ended by force during a freeze opens the song again: every track whole, frozen or not, and heard', async ({ page, electronApp }, info) => {
