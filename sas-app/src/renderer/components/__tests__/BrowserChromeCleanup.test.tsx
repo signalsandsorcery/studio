@@ -104,6 +104,30 @@ describe('Browser mode Electron-only chrome cleanup', () => {
     expect(set).not.toHaveBeenCalled();
   });
 
+  it('Clear asks first; Cancel and Escape leave the log and the window as they are', async () => {
+    const clear = jest.fn(async () => {}), onClose = jest.fn();
+    (window as unknown as { electronAPI: unknown }).electronAPI = {
+      isElectron: true,
+      store: { get: async () => ({}), set: async () => {} },
+      logging: { isEnabled: async () => true, getPath: async () => '/tmp/app.log', clear },
+    };
+    render(<Settings isOpen onClose={onClose} />);
+    fireEvent.click(await screen.findByText('General Settings'));
+    const ask = async () => { fireEvent.click(await screen.findByTestId('settings-clear-log')); return screen.findByTestId('clear-log-modal'); };
+    await ask();
+    fireEvent.click(screen.getByTestId('clear-log-cancel'));
+    expect(screen.queryByTestId('clear-log-modal')).toBeNull();
+    await ask();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('clear-log-modal')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    await ask();
+    fireEvent.click(screen.getByTestId('clear-log-confirm'));
+    await waitFor(() => expect(clear).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('clear-log-modal')).toBeNull();
+  });
+
   it('gates Export to Ableton behind !isBrowserMode in WorkstationPage.tsx', () => {
     const src = fs.readFileSync(
       path.resolve(__dirname, '../../pages/WorkstationPage.tsx'),

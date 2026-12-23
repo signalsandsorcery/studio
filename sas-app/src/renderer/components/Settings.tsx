@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ConfirmDialog } from '@signalsandsorcery/plugin-sdk';
 import { useAppSelector, useAppDispatch } from '../store/hooks';
 import { logoutFromClerk } from '../store/slices/authSlice';
 import CollapsibleSection from './CollapsibleSection';
@@ -37,6 +38,9 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const [logPath, setLogPath] = useState<string>('');
+  const [askingToClear, setAskingToClear] = useState(false);
+  const askingToClearRef = useRef(askingToClear);
+  askingToClearRef.current = askingToClear;
   const [saveCue, setSaveCue] = useState<{ kind: 'saved' } | { kind: 'error'; message: string } | null>(null);
   const cueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -84,6 +88,16 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
     }
   };
 
+  const clearLog = async (): Promise<void> => {
+    setAskingToClear(false);
+    try {
+      await window.electronAPI.logging.clear();
+      showCue({ kind: 'saved' });
+    } catch (error) {
+      showCue({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
   const handleClose = (): void => {
     onClose();
   };
@@ -102,7 +116,9 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
       ) {
         event.preventDefault();
         event.stopPropagation();
-        onCloseRef.current();
+        // This window hears the key first: it closes the question, not everything.
+        if (askingToClearRef.current) setAskingToClear(false);
+        else onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -284,7 +300,24 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                       >
                         Open Folder
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setAskingToClear(true)}
+                        className="ml-2 px-2 py-1 text-xs font-medium text-gray-300 bg-dark-surface border border-gray-700 rounded hover:bg-dark-surface-light whitespace-nowrap"
+                        data-testid="settings-clear-log"
+                      >
+                        Clear
+                      </button>
                     </div>
+                    <ConfirmDialog
+                      open={askingToClear}
+                      title="Clear the log?"
+                      message="Everything written in the log so far is deleted. Keep it if you still want to report a problem."
+                      confirmLabel="Clear"
+                      onConfirm={() => void clearLog()}
+                      onCancel={() => setAskingToClear(false)}
+                      testIdPrefix="clear-log"
+                    />
                   </div>
                 )}
               </div>
