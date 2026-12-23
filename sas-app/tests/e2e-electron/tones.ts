@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect } from './fixtures/electron-fixture';
-import { apiReady } from '../flows/studio-page';
+import { apiReady, project } from '../flows/studio-page';
 
 /** Steady tones on Desktop, through the real IPC and the real engine: a tone file in the sampler, since a blank profile has no instrument. */
 
@@ -70,6 +70,41 @@ export const master = async (page: Page): Promise<number> => {
   const { leftDb, rightDb } = await page.evaluate(() => (window as unknown as Studio).electronAPI.masterMonitor.getLevels());
   return Math.max(leftDb, rightDb);
 };
+
+export const play = (page: Page): Promise<void> => page.getByTestId('deck-play-button').first().click();
+
+/** Save, close and open the project again, with this scene on the deck. */
+export async function reopen(page: Page, sceneId: string): Promise<void> {
+  const { path } = await project(page) as unknown as { path: string };
+  await tool(page, 'project_save', {});
+  await tool(page, 'project_close', {});
+  await tool(page, 'project_open', { path });
+  await expect.poll(async () => (await project(page).catch(() => null) as { path?: string } | null)?.path).toBe(path);
+  await tool(page, 'scene_activate', { sceneId });
+}
+
+export type Heard = { level: number; left: number; right: number; low: number; swing: number; quarters: number[] };
+/**
+ * The master output for a while, in dB. The levels are medians, so a note's attack does not count: the louder side,
+ * each side, and each quarter of the loop (-120: not heard, or not reached). `low` is the level the output falls under
+ * a tenth of the time (a reading of -120 while it plays is a meter with nothing new), `swing` how far the sides part.
+ */
+export const heard = (page: Page, seconds = 2): Promise<Heard> => page.evaluate(async time => {
+  const { masterMonitor, deck } = (window as unknown as Studio & { electronAPI: { deck: { getPhase(id: string): Promise<{ data?: { phase: number } }> } } }).electronAPI;
+  const at = (values: number[], part: number) => values.length ? [...values].sort((a, b) => a - b)[Math.floor((values.length - 1) * part)]! : -120;
+  const all: number[] = [], left: number[] = [], right: number[] = [], quarters: number[][] = [[], [], [], []];
+  let swing = 0;
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  for (const end = performance.now() + time; performance.now() < end; await new Promise(resolve => setTimeout(resolve, 20))) {
+    const [{ leftDb, rightDb }, phase] = await Promise.all([masterMonitor.getLevels(), deck.getPhase('loop-a')]);
+    const louder = Math.max(leftDb, rightDb);
+    all.push(louder); left.push(leftDb); right.push(rightDb);
+    if (louder > -60) swing = Math.max(swing, Math.abs(leftDb - rightDb));
+    const quarter = (phase.data?.phase ?? 0) * 4;
+    if (quarter % 1 > 0.5 && quarter % 1 < 0.95) quarters[Math.min(3, Math.floor(quarter))]!.push(louder); // the first half still holds the quarter before
+  }
+  return { level: at(all, 0.5), left: at(left, 0.5), right: at(right, 0.5), low: at(all.filter(value => value > -119), 0.1), swing, quarters: quarters.map(values => at(values, 0.5)) };
+}, seconds * 1000);
 
 /** The left channel of a WAV file (16 or 24-bit whole numbers, or 32-bit float). */
 export function readWav(path: string): { rate: number; left: Float64Array } {

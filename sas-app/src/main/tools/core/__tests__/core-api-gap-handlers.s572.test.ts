@@ -319,6 +319,9 @@ describe('a track\'s effects through its panel', () => {
 
   it('refuses before anything is sent: a track no panel owns, a bad index, an instrument as an effect', async () => {
     const n = fake.hosting.length;
+    expect(await run('fx_add_plugin', { track: 'Bass', panel: 'bass', pluginId: VALHALLA_ID })).toMatchObject({ success: false, error: 'ambiguous_place' });
+    expect(await run('fx_add_plugin', { pluginId: VALHALLA_ID })).toMatchObject({ success: false, error: 'missing_track' });
+    expect((await run('fx_list_plugins', { panel: 'trombones' })).success).toBe(false);
     expect(await run('fx_add_plugin', { track: 'Pad', pluginId: VALHALLA_ID })).toMatchObject({ success: false, error: 'track_not_owned' });
     expect(await run('fx_remove_plugin', { track: 'Bass', pluginIndex: -1 })).toMatchObject({ success: false, error: 'bad_index' });
     expect(await run('fx_set_bypass', { track: 'Bass', pluginIndex: 0, bypass: 'yes' })).toMatchObject({ success: false, error: 'bad_bypass' });

@@ -213,3 +213,55 @@ describe('S-192 #7: a queued Play shows on the button, with its cancel', () => {
     await waitFor(() => expect(playButton().textContent).toBe('Play'));
   });
 });
+
+describe('a press on Stop as the song ends', () => {
+  const state = (value: boolean): void => emit('engine:arrangementStateChanged', { property: 'playing', value });
+  it('stays a Stop when it comes just late, and is a Play again a moment later', async () => {
+    const clock = jest.spyOn(performance, 'now');
+    clock.mockReturnValue(10_000);
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => state(true));
+    expect(playButton().textContent).toBe('Stop');
+    act(() => { state(false); emit('engine:arrangementEnded', {}); });
+    clock.mockReturnValue(10_020);
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).not.toHaveBeenCalled();
+    clock.mockReturnValue(10_300);
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
+  });
+
+  it('after a Stop from elsewhere (a tool, a project that closes), Play plays at once', async () => {
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => state(true));
+    act(() => state(false));
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('a project that opens as the song ends plays at the first press', async () => {
+    let opened: () => void = () => undefined;
+    (window as unknown as { electronAPI: { engine?: unknown } }).electronAPI.engine = { onProjectLoaded: (told: () => void) => { opened = told; return () => undefined; } };
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => state(true));
+    act(() => { emit('engine:arrangementEnded', {}); state(false); });
+    act(() => opened());
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('after a Stop by hand, Play plays at once', async () => {
+    render(<ArrangementPane boundProjectId="p1" />);
+    await screen.findByTestId('arrangement-mode');
+    act(() => state(true));
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.stop).toHaveBeenCalledTimes(1);
+    act(() => state(false));
+    await act(async () => { fireEvent.click(playButton()); });
+    expect(api.play).toHaveBeenCalledTimes(1);
+  });
+});

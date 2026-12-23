@@ -238,15 +238,50 @@ function indexArg(v: unknown): number | null {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null;
 }
 
+/** Where the effect tools work: a track's effects, or with `panel` those on that panel's bus in the active scene. */
+interface FxPlace {
+  owner: string;
+  /** The track's id, or the scene's for a bus. */
+  id: string;
+  /** Its name in an answer. */
+  at: string;
+  /** The ids an answer names it by. */
+  ids: Record<string, string>;
+  scene: string | undefined;
+  calls: { add: string; remove: string; enable: string; move: string };
+  list(): Promise<Array<{ index: number }>>;
+}
+
+const TRACK_FX = { add: 'loadTrackExternalFx', remove: 'removeTrackExternalFx', enable: 'setTrackExternalFxEnabled', move: 'moveTrackExternalFx' } as const;
+const BUS_FX = { add: 'loadPanelBusFx', remove: 'removePanelBusFx', enable: 'setPanelBusFxEnabled', move: 'movePanelBusFx' } as const;
+
+async function fxPlace(action: string, params: Record<string, unknown>): Promise<{ ok: true; place: FxPlace } | { ok: false; fail: OperationResult }> {
+  if (params.panel === undefined) {
+    const t = await ownedTrack(action, params.track);
+    if (!t.ok) return t;
+    const list = async (): Promise<Array<{ index: number }>> => {
+      const chain = await invokeHost<PluginSynthInfo[]>(t.owner, 'getTrackPlugins', [t.trackId], undefined);
+      const fx = await invokeHost<TrackExternalFxEntry[]>(t.owner, 'getTrackExternalFx', [t.trackId], undefined);
+      return chain.map((p) => ({ ...p, id: fx.find((f) => f.index === p.index)?.pluginId ?? p.name }));
+    };
+    return { ok: true, place: { owner: t.owner, id: t.trackId, at: `'${t.trackName}'`, ids: { trackId: t.trackId }, scene: undefined, calls: TRACK_FX, list } };
+  }
+  if (typeof params.track === 'string' && params.track.trim()) return { ok: false, fail: fail(action, 'Pass track or panel, not both', 'ambiguous_place', 'Leave out the one you do not mean.') };
+  const c = await busContext(action, params.panel);
+  if (!c.ok) return c;
+  const list = async (): Promise<Array<{ index: number }>> =>
+    (await invokeHost<PanelBusState>(c.pluginId, 'getPanelBusState', [c.sceneId], c.sceneId)).fx.map((f) => ({ ...f, id: f.pluginId }));
+  return { ok: true, place: { owner: c.pluginId, id: c.sceneId, at: `the ${c.panel} bus`, ids: { panel: c.panel, sceneId: c.sceneId }, scene: c.sceneId, calls: BUS_FX, list } };
+}
+
 const fxListPlugins: Handler = async (params) => {
   const action = 'fx_list_plugins';
-  const t = await ownedTrack(action, params.track);
-  if (!t.ok) return t.fail;
+  const p = await fxPlace(action, params);
+  if (!p.ok) return p.fail;
+  const { place } = p;
   try {
-    const chain = await invokeHost<PluginSynthInfo[]>(t.owner, 'getTrackPlugins', [t.trackId], undefined);
-    const fx = await invokeHost<TrackExternalFxEntry[]>(t.owner, 'getTrackExternalFx', [t.trackId], undefined);
-    const plugins = chain.map((p) => ({ ...p, id: fx.find((f) => f.index === p.index)?.pluginId ?? p.name }));
-    return { success: true, action, message: `${plugins.length} plugin(s) on '${t.trackName}'`, changes: { trackId: t.trackId, plugins } };
+    const plugins = await place.list();
+    return { success: true, action, message: `${plugins.length} plugin(s) on ${place.at}`, changes: { ...place.ids, plugins } };
   } catch (err: unknown) {
     return fail(action, `Failed to list plugins: ${errText(err)}`, 'list_failed', 'Retry; if it persists, reopen the project.', true);
   }
@@ -254,24 +289,27 @@ const fxListPlugins: Handler = async (params) => {
 
 const fxAddPlugin: Handler = async (params) => {
   const action = 'fx_add_plugin';
-  const t = await ownedTrack(action, params.track);
-  if (!t.ok) return t.fail;
+  const p = await fxPlace(action, params);
+  if (!p.ok) return p.fail;
+  const { place } = p;
   const pluginId = typeof params.pluginId === 'string' ? params.pluginId.trim() : '';
   if (!pluginId) return fail(action, 'pluginId required', 'Missing pluginId', 'Pass pluginId from list_plugins.');
   const at = params.index === undefined ? null : indexArg(params.index);
   if (params.index !== undefined && at === null) return fail(action, 'index must be a 0-based integer', 'bad_index', 'Omit index for the end of the chain.');
   try {
-    const e = await invokeHost<TrackExternalFxEntry>(t.owner, 'loadTrackExternalFx', [t.trackId, pluginId], undefined);
+    // Checked before anything is added, so a wrong slot adds nothing.
+    if (at !== null && at > (await place.list()).length) return fail(action, `There is no slot ${at} on ${place.at}`, 'bad_index', 'Pass a slot from fx_list_plugins, or omit index for the end.');
+    const e = await invokeHost<TrackExternalFxEntry>(place.owner, place.calls.add, [place.id, pluginId], place.scene);
     let index = e.index;
     if (at !== null && at !== index) {
-      await invokeHost<void>(t.owner, 'moveTrackExternalFx', [t.trackId, index, at], undefined);
+      await invokeHost<void>(place.owner, place.calls.move, [place.id, index, at], place.scene);
       index = at;
     }
     return {
       success: true,
       action,
-      message: `Added '${e.name}' to '${t.trackName}' at slot ${index}`,
-      changes: { trackId: t.trackId, pluginIndex: index, pluginId: e.pluginId, name: e.name }
+      message: `Added '${e.name}' to ${place.at} at slot ${index}`,
+      changes: { ...place.ids, pluginIndex: index, pluginId: e.pluginId, name: e.name }
     };
   } catch (err: unknown) {
     return fail(action, `Failed to add '${pluginId}': ${errText(err)}`, 'add_failed', 'Check the plugin id with list_plugins (an instrument is refused here).');
@@ -280,13 +318,14 @@ const fxAddPlugin: Handler = async (params) => {
 
 const fxRemovePlugin: Handler = async (params) => {
   const action = 'fx_remove_plugin';
-  const t = await ownedTrack(action, params.track);
-  if (!t.ok) return t.fail;
+  const p = await fxPlace(action, params);
+  if (!p.ok) return p.fail;
+  const { place } = p;
   const i = indexArg(params.pluginIndex);
   if (i === null) return fail(action, 'pluginIndex must be a 0-based integer', 'bad_index', 'Pass pluginIndex from fx_list_plugins.');
   try {
-    await invokeHost<void>(t.owner, 'removeTrackExternalFx', [t.trackId, i], undefined);
-    return { success: true, action, message: `Removed slot ${i} from '${t.trackName}'`, changes: { trackId: t.trackId, removedIndex: i } };
+    await invokeHost<void>(place.owner, place.calls.remove, [place.id, i], place.scene);
+    return { success: true, action, message: `Removed slot ${i} from ${place.at}`, changes: { ...place.ids, removedIndex: i } };
   } catch (err: unknown) {
     return fail(action, `Failed to remove slot ${i}: ${errText(err)}`, 'remove_failed', 'Pass the index of an effect from fx_list_plugins (the instrument is not an effect).');
   }
@@ -294,18 +333,19 @@ const fxRemovePlugin: Handler = async (params) => {
 
 const fxSetBypass: Handler = async (params) => {
   const action = 'fx_set_bypass';
-  const t = await ownedTrack(action, params.track);
-  if (!t.ok) return t.fail;
+  const p = await fxPlace(action, params);
+  if (!p.ok) return p.fail;
+  const { place } = p;
   const i = indexArg(params.pluginIndex);
   if (i === null) return fail(action, 'pluginIndex must be a 0-based integer', 'bad_index', 'Pass pluginIndex from fx_list_plugins.');
   if (typeof params.bypass !== 'boolean') return fail(action, 'bypass must be true or false', 'bad_bypass', 'Pass bypass=true to bypass, false to enable.');
   try {
-    await invokeHost<void>(t.owner, 'setTrackExternalFxEnabled', [t.trackId, i, !params.bypass], undefined);
+    await invokeHost<void>(place.owner, place.calls.enable, [place.id, i, !params.bypass], place.scene);
     return {
       success: true,
       action,
-      message: `${params.bypass ? 'Bypassed' : 'Enabled'} slot ${i} on '${t.trackName}'`,
-      changes: { trackId: t.trackId, pluginIndex: i, enabled: !params.bypass }
+      message: `${params.bypass ? 'Bypassed' : 'Enabled'} slot ${i} on ${place.at}`,
+      changes: { ...place.ids, pluginIndex: i, enabled: !params.bypass }
     };
   } catch (err: unknown) {
     return fail(action, `Failed to set slot ${i}: ${errText(err)}`, 'bypass_failed', 'Pass the index of an effect from fx_list_plugins.');
@@ -314,14 +354,15 @@ const fxSetBypass: Handler = async (params) => {
 
 const fxMovePlugin: Handler = async (params) => {
   const action = 'fx_move_plugin';
-  const t = await ownedTrack(action, params.track);
-  if (!t.ok) return t.fail;
+  const p = await fxPlace(action, params);
+  if (!p.ok) return p.fail;
+  const { place } = p;
   const from = indexArg(params.fromIndex);
   const to = indexArg(params.toIndex);
   if (from === null || to === null) return fail(action, 'fromIndex and toIndex must be 0-based integers', 'bad_index', 'Pass both from fx_list_plugins.');
   try {
-    await invokeHost<void>(t.owner, 'moveTrackExternalFx', [t.trackId, from, to], undefined);
-    return { success: true, action, message: `Moved slot ${from} to ${to} on '${t.trackName}'`, changes: { trackId: t.trackId, fromIndex: from, toIndex: to } };
+    await invokeHost<void>(place.owner, place.calls.move, [place.id, from, to], place.scene);
+    return { success: true, action, message: `Moved slot ${from} to ${to} on ${place.at}`, changes: { ...place.ids, fromIndex: from, toIndex: to } };
   } catch (err: unknown) {
     return fail(action, `Failed to move slot ${from}: ${errText(err)}`, 'move_failed', 'Pass indices of effects from fx_list_plugins.');
   }
@@ -335,7 +376,7 @@ function busChanges(panel: string, sceneId: string, s: PanelBusState): Record<st
   return { panel, sceneId, engaged: s.engaged, volumeDb: s.volume, muted: s.muted, soloed: s.soloed, fx: s.fx };
 }
 
-async function busContext(
+export async function busContext(
   action: string,
   rawPanel: unknown
 ): Promise<{ ok: true; panel: string; pluginId: string; sceneId: string } | { ok: false; fail: OperationResult }> {

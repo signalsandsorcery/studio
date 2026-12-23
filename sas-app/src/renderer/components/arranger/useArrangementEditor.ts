@@ -58,6 +58,8 @@ export interface ArrangementEditor {
   clearNotice(): void;
   /** S-192: a Play waits for the arrangement's audio prep (starts by itself; stop() cancels it). */
   playPending: boolean;
+  /** The song ended by itself a moment ago: a press on Stop that comes just late still means Stop, not Play. */
+  justEnded(): boolean;
   playhead: ArrangementPlayheadStore;
   /** S-331: the gutter meters, per layer (track id) 0..1 — a store the timeline reads in a frame (no render per tick). */
   levelsStore: ArrangementLevelsStore;
@@ -112,6 +114,9 @@ function patchView(f: (cur: ArrangementViewState) => ArrangementViewState): (cur
   return (cur: ArrangementViewState | null): ArrangementViewState | null => (cur ? f(cur) : cur);
 }
 
+/** How long after the song's own end a press still counts as the Stop it was meant to be. */
+const LATE_STOP_MS = 250;
+
 export function useArrangementEditor(boundProjectId: string | null): ArrangementEditor {
   const api = typeof window !== 'undefined' ? window.electronAPI?.arrangement : undefined;
   const [view, setView] = useState<ArrangementViewState | null>(null);
@@ -132,6 +137,8 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
   /** S-176: the queued Play's notice while it waits (cleared when playback starts or is cancelled). */
   const pendingNoticeRef = useRef<string | null>(null);
   const [playPending, setPlayPending] = useState(false);
+  /** When the song last ended by itself (never a Stop, whoever asked for it), in `performance.now()` time. */
+  const endedAtRef = useRef(-Infinity);
   const [prep, setPrep] = useState<PrepProgress | null>(null);
   const [starting, setStarting] = useState(false);
   // S-217 (D-092): the playhead resyncs to the engine's real position (one read at a time).
@@ -262,6 +269,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     const engine = typeof window !== 'undefined' ? window.electronAPI?.engine : undefined;
     if (!engine?.onProjectLoaded) return undefined;
     return engine.onProjectLoaded((): void => {
+      endedAtRef.current = -Infinity; // a project that opens has no Stop that could be late
       const v = viewRef.current;
       if (projectRef.current && (!v || v.projectId !== projectRef.current)) void reload();
     });
@@ -407,6 +415,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       api.on('engine:arrangementEnded', (): void => {
         playhead.setPlaying(false);
         const v = viewRef.current;
+        endedAtRef.current = performance.now();
         if (v) setView(patchView((cur) => ({ ...cur, playing: false })));
       })
     );
@@ -472,6 +481,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     notice,
     noticeUndoLabel,
     playPending,
+    justEnded: useCallback((): boolean => performance.now() - endedAtRef.current < LATE_STOP_MS, []),
     clearNotice: (): void => {
       setNotice(null);
       setNoticeUndoLabel(null);
@@ -481,6 +491,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     busy: busyIndicator({ prep, build: view?.buildProgress, rendering: !!view?.stemCounts?.busy, starting }),
     applyOps: useCallback(
       async (ops: Op[], label: string): Promise<void> => {
+        endedAtRef.current = -Infinity; // an edit since the end: the next press is a Play
         if (api && selectedId) edit(unwrap(await api.applyOps(selectedId, ops, label)));
       },
       [api, selectedId, edit, unwrap]
@@ -536,7 +547,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
     stop: useCallback(
       async (returnToStart = false): Promise<void> => {
         if (!api) return;
-        setPlayPending(false); // S-192: Stop cancels a queued Play
+        setPlayPending(false); // Stop cancels a queued Play
         unwrap(await api.stop(returnToStart));
         playhead.setPlaying(false);
         if (returnToStart) playhead.report(0);
@@ -549,6 +560,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       async (beat: number): Promise<void> => {
         const v = viewRef.current;
         if (!api || !v) return;
+        endedAtRef.current = -Infinity;
         const seconds = Math.max(0, (beat * 60) / v.bpm);
         playhead.report(seconds);
         unwrap(await api.seek(seconds));

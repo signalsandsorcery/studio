@@ -28,6 +28,7 @@ function fakeArrangement(init: Partial<FakeArrangement['state']> = {}): FakeArra
     state,
     isPlaying: (): boolean => state.playing,
     isPending: (): boolean => state.pending,
+    justEnded: () => false,
     freezeBusy: (): boolean => state.freezing,
     canPlay: (): boolean => state.hasDoc,
     play: jest.fn(async (): Promise<void> => {
@@ -103,6 +104,14 @@ beforeEach(() => {
 const run = (id: string, args: Record<string, unknown> = {}) => bus.dispatch(id, args, { source: 'keyboard' });
 
 describe('ui.arrangement.*: the arrangement row Play/Stop button', () => {
+  it('toggle just after the song has ended by itself was a Stop: nothing plays', async () => {
+    const a = fakeArrangement();
+    a.justEnded = () => true;
+    targets.set('arrangement-transport', a);
+    expect((await run('ui.arrangement.toggle')).outcome).toMatchObject({ ok: true });
+    expect(a.play).not.toHaveBeenCalled();
+  });
+
   it('toggle plays an idle arrangement, then stops it', async () => {
     const a = fakeArrangement();
     targets.set('arrangement-transport', a);

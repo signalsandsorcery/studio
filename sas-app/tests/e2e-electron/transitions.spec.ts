@@ -115,7 +115,7 @@ test.describe('Transitions in a disposable desktop profile', () => {
     expect(fade[0]!.left - fade[3]!.left, 'and ends quiet').toBeGreaterThan(10);
     await play.click();
     const undone = await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo());
-    expect(undone).toMatchObject({ ok: true });
+    expect(undone).toMatchObject({ ok: true, label: 'Add fade' });
     await expect.poll(layers, 'one Undo takes the fade away').toBe(0);
   });
 
