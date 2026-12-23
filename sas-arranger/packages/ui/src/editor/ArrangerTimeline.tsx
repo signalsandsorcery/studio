@@ -19,6 +19,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -622,6 +623,9 @@ function shownLoop(drag: Drag | null, pending: ArrangerLoop | null, loop: Arrang
   return pending ?? loop;
 }
 
+/** Read out, not shown. */
+const SPOKEN_ONLY: CSSProperties = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' };
+
 export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimelineProps>(function ArrangerTimeline(props, handleRef) {
   const {
     doc,
@@ -774,6 +778,11 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
   const regionAnchorRef = useRef<ArrangerCaret | null>(null);
   /** … and from here (sections). */
   const sectionAnchorRef = useRef<InstanceId | null>(null);
+  /** The section the arrow keys stepped to last. */
+  const sectionCursorRef = useRef<InstanceId | null>(null);
+  const hintId = useId();
+  /** The editor was reached with the keyboard: its edge shows that. */
+  const [keyFocus, setKeyFocus] = useState(false);
   const [clipboardState, setClipboardState] = useState<ArrangementClipboard | null>(null);
   const clipboard = props.clipboard !== undefined ? props.clipboard : clipboardState;
   /** The notice line: an edit's note (copyable), or the editor's own "Copied …" (not). */
@@ -2850,8 +2859,58 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     }
     if (event.key === 'F2' && selection.length === 1 && can('label')) {
       setRenaming(selection[0]);
+      return;
+    }
+    // Keys that a button, a menu or a slider inside the editor has for itself.
+    if (mod || !(event.target instanceof Element) || event.target.closest('button, textarea, [role="menu"], [role="slider"]')) return;
+    if (event.key === 'Enter' && selection.length === 1 && props.onOpenInstance) {
+      event.preventDefault();
+      props.onOpenInstance(selection[0]);
+      return;
+    }
+    if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && model.instances.length > 0) {
+      event.preventDefault();
+      stepSections(event.key === 'ArrowLeft' ? -1 : 1, event.altKey ? 'move' : event.shiftKey ? 'extend' : 'select');
     }
   };
+
+  /** ← / →: the section before or after; ⇧ takes it along; Alt moves the selected sections one place. */
+  const stepSections = (step: -1 | 1, how: 'select' | 'extend' | 'move'): void => {
+    const all = model.instances;
+    const picked = all.filter((x) => selectionSet.has(x.id));
+    if (how === 'move') {
+      if (picked.length === 0 || !can('move')) return;
+      const beside = step < 0 ? picked[0].index - 1 : picked[picked.length - 1].index + 2;
+      if (beside < 0 || beside > all.length) return;
+      emit(moveInstancesOps(doc, picked.map((x) => x.id), beside), `Move ${picked.length === 1 ? picked[0].label : `${picked.length} instances`}`);
+      return;
+    }
+    const last = sectionCursorRef.current ? model.byId.get(sectionCursorRef.current) : undefined;
+    const from = last && selectionSet.has(last.id) ? last : step < 0 ? picked[0] : picked[picked.length - 1];
+    const to = from ? all[Math.min(all.length - 1, Math.max(0, from.index + step))] : step < 0 ? all[all.length - 1] : all[0];
+    const anchor = sectionAnchorRef.current ? model.byId.get(sectionAnchorRef.current) : undefined;
+    if (how === 'extend' && anchor && picked.length > 0) {
+      setSelection(all.slice(Math.min(anchor.index, to.index), Math.max(anchor.index, to.index) + 1).map((x) => x.id));
+    } else {
+      setSelection([to.id]);
+      sectionAnchorRef.current = to.id;
+    }
+    sectionCursorRef.current = to.id;
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const left = beatToX(to.startBeat, pxPerBeat);
+    const right = beatToX(to.startBeat + to.lengthBeats, pxPerBeat);
+    if (left < viewport.scrollLeft || right - left > viewport.clientWidth) viewport.scrollLeft = left;
+    else if (right > viewport.scrollLeft + viewport.clientWidth) viewport.scrollLeft = right - viewport.clientWidth;
+    onScroll();
+  };
+  const spokenSelection = ((): string => {
+    const picked = model.instances.filter((x) => selectionSet.has(x.id));
+    if (picked.length === 0) return '';
+    const bars = picked.reduce((sum, x) => sum + x.lengthBars, 0);
+    const what = picked.length === 1 ? `${picked[0].label}, section ${picked[0].index + 1}` : `${picked.length} sections, up to ${picked[picked.length - 1].index + 1}`;
+    return `${what} of ${model.instances.length}, ${bars} ${bars === 1 ? 'bar' : 'bars'}`;
+  })();
 
   // --- render -----------------------------------------------------------------------------
   const contentWidth = Math.max(beatToX(model.totalBeats, pxPerBeat) + 240, 0);
@@ -2995,10 +3054,19 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
       className={cx(classNames.root, props.className)}
       data-sas-part="arranger"
       data-sas-readonly={readOnly || !onOps ? '' : undefined}
+      role="application"
+      aria-label="Arrangement"
+      aria-describedby={hintId}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      style={rootStyle}
+      onFocus={(event) => setKeyFocus(event.target === event.currentTarget && event.currentTarget.matches(':focus-visible'))}
+      onBlur={() => setKeyFocus(false)}
+      style={keyFocus ? { ...rootStyle, outline: `1px solid ${theme.accent}`, outlineOffset: -1 } : rootStyle}
     >
+      <span id={hintId} style={SPOKEN_ONLY}>
+        Left and right choose a section, with Shift more than one, with Alt they move it. Enter opens it, F2 renames it, Delete removes it.
+      </span>
+      <span aria-live="polite" data-sas-part="spoken-selection" style={SPOKEN_ONLY}>{spokenSelection}</span>
       {showPalette && !props.touchLayout && (
         <div className={classNames.palette} data-sas-part="palette" style={{ padding: '6px 8px', background: theme.surface, borderBottom: `1px solid ${theme.boundary}` }}>
           {paletteItems(false)}

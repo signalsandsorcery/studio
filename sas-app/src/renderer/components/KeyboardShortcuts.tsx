@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
 import { installEditCommandRouter } from '../services/edit-command-router';
 
@@ -6,6 +6,30 @@ import { installEditCommandRouter } from '../services/edit-command-router';
 export const TRANSPORT_KEY_ROWS: ReadonlyArray<{ keys: string; description: string }> = [
   { keys: 'Space', description: 'Play/stop the active row' },
   { keys: 'Space Space', description: 'Play/stop the selected scene' },
+];
+
+/** The keys of an editor that has the focus: Tab, or a click in it, gives it that. */
+const editorKeys = (alt: string): ReadonlyArray<{ title: string; rows: ReadonlyArray<[keys: string, description: string]> }> => [
+  {
+    title: 'In the piano roll',
+    rows: [
+      ['← → ↑ ↓', 'Move the cursor'],
+      ['⇧ ↑ ↓', 'Move the cursor an octave'],
+      ['Enter', 'Add or remove the note at the cursor'],
+      [`${alt} ← → ↑ ↓`, 'Move the note'],
+      ['⇧ ← →', 'Make the note shorter or longer'],
+    ],
+  },
+  {
+    title: 'In the Arranger',
+    rows: [
+      ['← →', 'Choose a section'],
+      ['⇧ ← →', 'Choose more sections'],
+      [`${alt} ← →`, 'Move the chosen sections'],
+      ['F2', 'Rename the section'],
+      ['Delete', 'Remove the chosen sections'],
+    ],
+  },
 ];
 
 const KeyboardShortcuts: React.FC = () => {
@@ -28,6 +52,15 @@ const KeyboardShortcuts: React.FC = () => {
     };
   }, []);
 
+  // The list takes the focus, so Escape closes it wherever the musician was, and gives it back.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const from = document.activeElement;
+    listRef.current?.focus();
+    return () => { if (from instanceof HTMLElement) from.focus(); };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
@@ -44,8 +77,16 @@ const KeyboardShortcuts: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts" data-testid="keyboard-shortcuts">
-      <div className="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4">
+    <div
+      ref={listRef}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        setIsOpen(false);
+      }}
+      className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 outline-none" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts" data-testid="keyboard-shortcuts">
+      <div className="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 max-h-[90vh] overflow-y-auto">
         <div className="p-6 border-b">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-semibold text-gray-900">Keyboard Shortcuts</h2>
@@ -84,6 +125,17 @@ const KeyboardShortcuts: React.FC = () => {
                   {row.keys}
                 </kbd>
               </div>
+            ))}
+            {editorKeys(isMac ? '⌥' : 'Alt').map(({ title, rows }) => (
+              <section key={title} aria-label={title}>
+                <h3 className="pt-3 text-sm font-semibold text-gray-900">{title}</h3>
+                {rows.map(([keys, description]) => (
+                  <div key={keys} className="flex items-center justify-between py-2">
+                    <span className="text-sm text-gray-700">{description}</span>
+                    <kbd className="px-2 py-1 text-xs font-semibold text-gray-800 bg-gray-100 border border-gray-200 rounded-lg">{keys}</kbd>
+                  </div>
+                ))}
+              </section>
             ))}
           </div>
           
