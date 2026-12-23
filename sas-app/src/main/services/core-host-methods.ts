@@ -1225,8 +1225,13 @@ const freezeTrack: CoreHostHandler = async (call, [trackId, options]) => {
   assertSameProject(call, 'freezeTrack');
   const force = isRecord(options) && options.force === true;
   const [{ freezeTrackByEngineId }, { inFreezeWrite }] = await Promise.all([import('./track-freeze-service'), import('./core-track-freeze')]);
-  const { state, rendered } = await freezeCall(() => inFreezeWrite(() => freezeTrackByEngineId(track.id, { force }), freezeActor(call)));
+  const { state, rendered, warnings } = await freezeCall(() => inFreezeWrite(() => freezeTrackByEngineId(track.id, { force }), freezeActor(call)));
   await emitFreezeEvent('track:frozen', { trackId: track.id, rendered }, freezeActor(call));
+  // The state has no place for what the render named: the musician is told in a toast.
+  if (warnings && warnings.length > 0) {
+    const [{ toast }, { warningWords }] = await Promise.all([import('../toast-helper'), import('./core-scene-export')]);
+    toast.warning('Track frozen', warningWords(warnings), 12_000);
+  }
   return state;
 };
 
