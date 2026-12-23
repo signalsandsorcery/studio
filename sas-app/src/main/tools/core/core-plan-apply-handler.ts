@@ -114,7 +114,8 @@ export async function rollbackCorePlan(planSeqs: readonly number[]): Promise<Cor
     if (!top) return stop('the undo history holds none of the plan\'s changes');
     if (top.seqs === null) return stop('the newest undo step is too large to check');
     if (!top.seqs.every((s) => ours.has(s))) return stop('another change was made after the plan\'s; it was not undone');
-    const r = await stepCore(true);
+    const { seq, openEpoch } = h.data;
+    const r = await stepCore(true, openEpoch === undefined ? undefined : { seq, openEpoch, redo: false });
     if (!r.ok) return stop(`the undo was refused: ${r.error}`);
     for (const s of new Set([...r.data.steps, ...top.seqs])) {
       if (ours.delete(s)) undoneSeqs.push(s);

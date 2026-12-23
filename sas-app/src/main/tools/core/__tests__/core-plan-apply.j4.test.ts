@@ -121,6 +121,8 @@ describe('sas_apply_plan on core (J4)', () => {
     const methods = fake.calls.map((c) => c.method);
     expect(methods.filter((m) => m === 'intent.undo')).toHaveLength(1);
     expect(methods.lastIndexOf('intent.history')).toBeLessThan(methods.lastIndexOf('intent.undo'));
+    expect((await run('user_redo')).success).toBe(false);
+    expect(sceneNames()).toEqual(before);
   });
 
   it('a failure before any write undoes nothing', async () => {
