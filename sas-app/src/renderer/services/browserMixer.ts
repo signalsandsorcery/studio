@@ -8,19 +8,11 @@ import { rampGain } from './browserCoreFader';
 import { dbToLinear } from '../../shared/utils/db-linear';
 import type { TrackTurns } from './browserAltRotor';
 import { BrowserFxInsert, type TrackSound } from './browserFxInsert';
-import { panelFxLatency, toPanelFxChain, type PanelFx } from './browserPanelFx';
+import { panelFxLatency, type PanelFx } from './browserPanelFx';
+import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus } from '../../shared/sasplay/panel-bus';
 
-export interface BrowserPanelBus {
-  volumeDb: number;
-  muted: boolean;
-  soloed: boolean;
-  /** The panel's effects, before its fader. Absent when it has none. */
-  fx?: PanelFx[];
-}
+export { BUS_MAX_DB, BUS_MIN_DB, NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus } from '../../shared/sasplay/panel-bus';
 
-export const NEUTRAL_BUS: Readonly<BrowserPanelBus> = { volumeDb: 0, muted: false, soloed: false };
-export const BUS_MIN_DB = -60;
-export const BUS_MAX_DB = 6;
 /** "No signal" on every strip meter. */
 export const METER_FLOOR_DB = -120;
 // 43 ms at 48 kHz: longer than the track meters' 33 ms between reads, so no peak falls between two of them.
@@ -29,20 +21,6 @@ const TRACK_WINDOW = 2048;
 const BUS_WINDOW = 4096;
 /** An alternative fades over the last 3 ms before its turn, so the first note of the loop is whole. */
 const TURN_SECONDS = 0.003;
-
-/** Stored or incoming bus values, made safe. Anything that is no bus reads as a neutral one. */
-export function toPanelBus(raw: unknown): BrowserPanelBus {
-  const o = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const db = typeof o.volumeDb === 'number' && Number.isFinite(o.volumeDb) ? o.volumeDb : 0;
-  const fx = toPanelFxChain(o.fx);
-  return {
-    volumeDb: Math.min(BUS_MAX_DB, Math.max(BUS_MIN_DB, db)), muted: o.muted === true, soloed: o.soloed === true,
-    ...(fx.length > 0 ? { fx } : {}),
-  };
-}
-
-/** A scene's stored level: its own fader over all its panels, with the same range as a bus. 0 dB when unset. */
-export const toSceneLevelDb = (raw: unknown): number => toPanelBus({ volumeDb: raw }).volumeDb;
 
 export type MixInput = { pluginId?: string; ownMuted: boolean; ownSolo: boolean };
 

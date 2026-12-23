@@ -8,25 +8,7 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-export interface BrowserSceneRecord {
-  id: string;
-  name?: string;
-  color?: string;
-  genre?: string;
-  contractPrompt?: string;
-  key?: { tonic: string; mode: string };
-  chords?: string[];
-  extractionAudit?: Record<string, unknown>;
-  bars?: number;
-  timeSignature?: string;
-  frozen?: boolean;
-  anchorMix?: Record<string, unknown>;
-  /** Each panel's mix bus in this scene, by panel id. A panel without one has a neutral bus. */
-  panelBuses?: Record<string, BrowserPanelBus>;
-  /** The scene's own fader. 0 dB when unset. */
-  levelDb?: number;
-  updatedAt: string;
-}
+export type { BrowserSceneRecord } from '../../shared/sasplay/reader';
 
 export interface BrowserProjectState {
   projectId: string;
@@ -48,6 +30,7 @@ export interface PersistResult {
 }
 
 import { toPanelBus, type BrowserPanelBus, toSceneLevelDb } from './browserMixer';
+import type { BrowserSceneRecord } from '../../shared/sasplay/reader';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
