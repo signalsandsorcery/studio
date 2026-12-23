@@ -1,0 +1,139 @@
+import { writeFileSync } from 'node:fs';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures/electron-fixture';
+import { SYNTH } from '../flows/studio-page';
+import { isolated } from './isolated-profile';
+import { allow, compose, heard, panel, PARTS, play, reopen, tone, tool, type Studio } from './tones';
+
+/** The agent's tools for scenes on Desktop, heard at the master output or read from the reopened project. */
+
+type Scene = { id: string; dbId?: string; displayName?: string; name: string; levelDb?: number };
+/** Two bars at 120 beats a minute, in ms. */
+const LOOP = 4000;
+/** Which quarters of the loop sound. */
+const quarters = async (page: Page, seconds: number): Promise<boolean[]> => (await heard(page, seconds)).quarters.map(level => level > -60);
+const level = async (page: Page): Promise<number> => (await heard(page)).level;
+const scenes = async (page: Page): Promise<Scene[]> => (await tool(page, 'scene_get_all', {})).scenes as Scene[];
+const nameOf = async (page: Page, id: string) => { const found = (await scenes(page)).find(scene => scene.id === id || scene.dbId === id); return found?.displayName ?? found?.name; };
+const trackNames = async (page: Page, sceneId: string) => (await panel(page, SYNTH, sceneId, 'getPluginTracks') as { name: string }[]).map(({ name }) => name).sort();
+
+/** A track in the synths panel with a steady tone from `startBeat` on. */
+async function part(page: Page, sceneId: string, name: string, file: string, notes: { startBeat: number; durationBeats: number }): Promise<string> {
+  const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name, role: 'pads' }) as { id: string };
+  await panel(page, SYNTH, sceneId, 'setTrackInstrumentSampler', id, { name, zones: [{ samplePath: file, rootKey: 60, minKey: 0, maxKey: 127 }] });
+  await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: [{ pitch: 60, velocity: 100, ...notes }] });
+  return id;
+}
+
+test.describe('Scene tools in a disposable desktop profile', () => {
+  test.skip(!isolated, 'Dedicated isolated native runner required');
+  test.setTimeout(175_000);
+
+  test('level, mute, loop range, length and name of a scene, set by tools, are heard and kept, and Undo and Redo go through them', async ({ page }, info) => {
+    const { sceneId, ids: [id] } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    await play(page);
+    const plain = await level(page);
+    expect(plain, 'the tone is heard').toBeGreaterThan(-40);
+    await tool(page, 'scene_set_level', { scene: sceneId, levelDb: -12 });
+    expect(await level(page) - plain).toBeCloseTo(-12, 0);
+    await tool(page, 'user_undo', {});
+    expect(await level(page), 'Undo').toBeCloseTo(plain, 0);
+    await tool(page, 'user_redo', {});
+    expect(await level(page) - plain, 'Redo').toBeCloseTo(-12, 0);
+    await tool(page, 'scene_set_mute', { sceneId, mute: true });
+    expect(await level(page), 'muted').toBeLessThan(-90);
+    await tool(page, 'scene_set_mute', { sceneId, mute: false });
+    expect(await level(page) - plain, 'heard again, at its level').toBeCloseTo(-12, 0);
+
+    // Four bars, a sound in the first only.
+    await panel(page, SYNTH, sceneId, 'writeMidiClip', id!, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 4, velocity: 100 }] });
+    await page.waitForTimeout(8000); // the long note before it sounds to the end of its loop
+    expect(await quarters(page, 9)).toEqual([true, false, false, false]);
+    await tool(page, 'scene_set_loop_range', { sceneId, startBar: 0, endBar: 1 });
+    await page.waitForTimeout(8000); // from the next loop on
+    expect((await heard(page, 6)).low, 'the first bar over and over').toBeGreaterThan(-60);
+    await tool(page, 'scene_set_loop_range', { sceneId, clear: true });
+    await page.waitForTimeout(2000);
+    expect(await quarters(page, 9), 'the whole scene again').toEqual([true, false, false, false]);
+    await tool(page, 'scene_set_bars', { sceneId, barLength: 2 });
+    await page.waitForTimeout(8000);
+    expect(await quarters(page, 5), 'half as long').toEqual([true, true, false, false]);
+
+    await tool(page, 'scene_rename', { sceneId, newName: 'Night' });
+    await play(page);
+    await reopen(page, sceneId);
+    expect(await nameOf(page, sceneId)).toBe('Night');
+    await play(page);
+    const again = await heard(page, 5);
+    expect(again.quarters.map(value => value > -60), 'its length is kept').toEqual([true, true, false, false]);
+    expect(again.quarters[0]! - plain, 'its level is kept').toBeCloseTo(-12, 0);
+  });
+
+  test('a queued scene comes in at the end of the loop, without a gap', async ({ page }, info) => {
+    const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    await tool(page, 'scene_set_bars', { sceneId, barLength: 2 });
+    const next = String((await tool(page, 'scene_create', { name: 'Next' })).sceneId);
+    writeFileSync(info.outputPath('soft.wav'), tone(480, 0.025));
+    await part(page, next, 'soft', info.outputPath('soft.wav'), { startBeat: 0, durationBeats: 16 });
+    await tool(page, 'scene_activate', { sceneId });
+    await play(page);
+    const loud = await level(page);
+    // From just after the top of a loop: the level and the place in the loop, every 15 ms.
+    const seen = page.evaluate(async () => {
+      const { masterMonitor, deck } = (window as unknown as Studio & { electronAPI: { deck: { getPhase(id: string): Promise<{ data?: { phase: number } }> } } }).electronAPI;
+      const seen: { at: number; level: number; phase: number }[] = [];
+      for (const from = performance.now(); performance.now() - from < 9000; await new Promise(resolve => setTimeout(resolve, 15))) {
+        const [{ leftDb }, { data }] = await Promise.all([masterMonitor.getLevels(), deck.getPhase('loop-a')]);
+        seen.push({ at: performance.now() - from, level: leftDb, phase: data?.phase ?? -1 });
+      }
+      return seen;
+    });
+    await expect.poll(() => page.evaluate(async () => (await (window as unknown as { electronAPI: { deck: { getPhase(id: string): Promise<{ data?: { phase: number } }> } } }).electronAPI.deck.getPhase('loop-a')).data?.phase ?? 1), { intervals: [50] }).toBeLessThan(0.3);
+    const reply = await tool(page, 'scene_queue', { sceneId: next });
+    expect(reply.switch, 'it waits').toBe('queued');
+    const passed = (await seen).filter(({ level }) => level > -119);
+    const change = passed.findIndex(({ level }, i) => i > 0 && level < loud - 9 && passed[i - 1]!.phase !== -1);
+    expect(change, 'the next scene is heard').toBeGreaterThan(0);
+    const phase = passed[change]!.phase;
+    expect(Math.min(phase, 1 - phase), `at the top of the loop, not at ${phase}`).toBeLessThan(0.08);
+    expect(passed[change + 20]!.level - loud, 'a quarter of the level').toBeCloseTo(-12, 0);
+    const silence = Math.max(...passed.slice(1).map(({ at }, i) => at - passed[i]!.at));
+    expect(silence, 'the longest time without sound').toBeLessThan(150);
+  });
+
+  test('a scene copied, a track moved to it, a scene deleted and brought back, and a meter, by tools: heard and kept', async ({ page, electronApp }, info) => {
+    await allow(electronApp);
+    const { sceneId } = await compose(page, name => info.outputPath(name), [PARTS[0]]);
+    await tool(page, 'scene_set_bars', { sceneId, barLength: 2 });
+    await play(page);
+    const one = await level(page);
+    const copy = String((await tool(page, 'scene_duplicate', { sceneId })).newSceneId);
+    writeFileSync(info.outputPath('more.wav'), tone(480, 0.1));
+    const more = await part(page, sceneId, 'more', info.outputPath('more.wav'), { startBeat: 0, durationBeats: 16 });
+    await page.waitForTimeout(LOOP); // a new note starts at the top of the loop
+    expect(await level(page) - one, 'two equal tracks').toBeGreaterThan(5);
+    const at = async (scene: string) => { await tool(page, 'scene_activate', { sceneId: scene }); await page.waitForTimeout(LOOP); return level(page); };
+    expect(await at(copy) - one, 'the copy is its own: one track').toBeCloseTo(0, 0);
+
+    await tool(page, 'scene_move_track', { trackId: more, targetSceneId: copy });
+    await page.waitForTimeout(LOOP);
+    expect(await level(page) - one, 'moved here').toBeGreaterThan(5);
+    expect(await at(sceneId) - one, 'gone there').toBeCloseTo(0, 0);
+    expect([await trackNames(page, sceneId), (await trackNames(page, copy)).length]).toEqual([['synth'], 2]);
+
+    await tool(page, 'scene_delete', { sceneId: copy });
+    expect(await nameOf(page, copy)).toBeUndefined();
+    await tool(page, 'user_undo', {});
+    expect(await nameOf(page, copy), 'one Undo').toBeDefined();
+
+    const waltz = String((await tool(page, 'scene_create', { name: 'Waltz' })).sceneId);
+    await tool(page, 'scene_set_time_signature', { sceneId: waltz, timeSignature: '3/4' });
+    await tool(page, 'scene_set_bars', { sceneId: waltz, barLength: 2 });
+    await part(page, waltz, 'three', info.outputPath('more.wav'), { startBeat: 0, durationBeats: 3 }); // half of two bars of three
+    await play(page);
+    await reopen(page, waltz);
+    expect((await trackNames(page, copy)).length, 'the copy came back with its tracks').toBe(2);
+    await play(page);
+    expect(await quarters(page, 6), 'two bars of three beats').toEqual([true, true, false, false]);
+  });
+});

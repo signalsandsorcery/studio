@@ -70,6 +70,15 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['effect-tools', 'an effect named by its words is turned down, bypassed and removed, on a track and on a bus', [
     'dsl_bus_set_fx', 'dsl_fx_remove', 'dsl_fx_set_bypass', 'dsl_fx_set_param',
   ]],
+  ['scene-tools', 'level, mute, loop range, length and name of a scene, set by tools, are heard and kept, and Undo and Redo go through them',
+    ['scene_set_level', 'scene_set_mute', 'scene_set_loop_range', 'scene_set_bars', 'scene_rename', 'user_undo', 'user_redo']],
+  ['scene-tools', 'a queued scene comes in at the end of the loop, without a gap', ['scene_queue']],
+  ['scene-tools', 'a scene copied, a track moved to it, a scene deleted and brought back, and a meter, by tools: heard and kept',
+    ['scene_duplicate', 'scene_move_track', 'scene_delete', 'scene_set_time_signature']],
+  ['export-tools', 'the whole song is in the exported mix, scene after scene, and an export that is cancelled leaves no song behind',
+    ['arrangement_export', 'arrangement_export_cancel']],
+  ['export-tools', 'one track alone, and the notes of a scene, are in the files that the tools write', ['export_track_audio', 'export_midi_bundle']],
+  ['freeze-scene', 'a frozen scene sounds the same, and is itself again when it is unfrozen', ['scene_freeze']],
 ];
 
 /** No test sees what these change. Whoever writes the test takes the name off the list in the same commit. */
@@ -89,7 +98,7 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'ui_track_mute', 'ui_track_solo', 'ui_transport_toggle',
   ],
   'the arrangement: no test hears it or reads it back': [
-    'arrangement_export', 'arrangement_export_cancel', 'arrangement_set_pickup', 'import_track_from_scene',
+    'arrangement_set_pickup', 'import_track_from_scene',
   ],
   'records, or needs an input or output device': [
     'audio_set_input_device', 'audio_set_output_device', 'audio_test_tone', 'audio_use_output_device',
@@ -109,12 +118,10 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
     'create_project', 'lyrics_pin_takes', 'lyrics_set_description', 'lyrics_set_section', 'project_create_new_engine',
     'project_dependencies', 'project_export', 'project_save', 'project_switch', 'project_verify_backup',
     'render_cleanup_stale', 'render_ensure', 'render_mark_stale', 'sas_project_notes_write', 'scene_add_track',
-    'scene_delete', 'scene_duplicate', 'scene_freeze', 'scene_move_track', 'scene_queue', 'scene_rename',
-    'scene_set_bars', 'scene_set_collapsed', 'scene_set_level', 'scene_set_loop_range', 'scene_set_mute',
-    'scene_set_render_config', 'scene_set_time_signature', 'user_redo', 'user_undo',
+    'scene_set_collapsed', 'scene_set_render_config',
   ],
   'writes, reads or removes files outside the open project': [
-    'export_midi_bundle', 'export_track_audio', 'fs_read_file', 'fs_search', 'fs_write_file',
+    'fs_read_file', 'fs_search', 'fs_write_file',
     'import_samples_by_criteria', 'library_import_directory', 'library_sync', 'pi_ai_export_conversation',
     'remove_project_sample', 'scan_audio_directory', 'shell_exec', 'user_sample_backup',
     'user_sample_disable_factory', 'user_sample_import', 'user_sample_remove', 'user_sample_restore',
@@ -131,4 +138,4 @@ export const UNSEEN: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-export const UNSEEN_COUNT = 149;
+export const UNSEEN_COUNT = 132;

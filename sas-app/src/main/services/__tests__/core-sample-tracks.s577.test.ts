@@ -237,7 +237,9 @@ describe('createSampleTrack', () => {
     const h = (await run(LOOPS, 'createSampleTrack', ['smp-break'])) as PluginTrackHandle;
     samples.clear();
     const list = (await run(LOOPS, 'getPluginSampleTracks', [])) as PluginSampleTrackInfo[];
-    expect(list.map((x) => [x.track.id, x.sample.id, x.sample.filename, x.sample.filePath])).toEqual([[h.id, 'smp-break', 'break-loop.wav', '']]);
+    expect(list.map((x) => [x.track.id, x.sample.id, x.sample.filename])).toEqual([[h.id, 'smp-break', 'break-loop.wav']]);
+    // Its audio is the package's own.
+    expect(list[0]!.sample.filePath).toMatch(/\.sasproject\/audio\/[0-9a-f]+\.wav$/);
   });
 
   it('#597: the read lists nothing with no active scene or a scene not in the open project (a stale id); writes refuse', async () => {

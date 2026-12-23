@@ -33,6 +33,8 @@ import type {
   RecordingChunkFinalizedEvent,
 } from '@signalsandsorcery/plugin-sdk';
 
+const FINAL_CHUNK_WAIT_MS = 50;
+
 export type RecorderState = 'idle' | 'arming' | 'recording' | 'stopping' | 'error';
 
 export interface UseRecorderResult {
@@ -96,6 +98,9 @@ export function useRecorder(
   // without triggering re-renders for every chunk.
   const chunksBufferRef = useRef<RecordingChunkFinalizedEvent[]>([]);
 
+  const stopRef = useRef<() => Promise<void>>(async () => undefined);
+  const stoppingRef = useRef<Promise<void> | null>(null);
+
   // Keep boundary listener subscribed only while we're actively recording.
   const boundaryUnsubRef = useRef<(() => void) | null>(null);
 
@@ -110,7 +115,10 @@ export function useRecorder(
       chunksBufferRef.current.push(event);
       setChunksFinalized(chunksBufferRef.current.length);
     });
-    return unsub;
+    return () => {
+      // The panel closed during a recording: it ends as with Stop, and its last chunk is still heard.
+      void stopRef.current().finally(unsub);
+    };
   }, [host]);
 
   const subscribeBoundaryListener = useCallback(() => {
@@ -168,7 +176,7 @@ export function useRecorder(
     [host, subscribeBoundaryListener, unsubscribeBoundaryListener]
   );
 
-  const stop = useCallback(async (): Promise<void> => {
+  const endSession = useCallback(async (): Promise<void> => {
     if (stateRef.current !== 'recording' && stateRef.current !== 'arming') {
       return;
     }
@@ -178,14 +186,16 @@ export function useRecorder(
     setState('stopping');
     unsubscribeBoundaryListener();
     try {
-      await host.stopTrackRecording();
+      // A Stop that is refused must not cost the passes that are already finished.
+      let refusal: unknown = null;
+      await host.stopTrackRecording().catch((err: unknown) => { refusal = err ?? new Error('The recording could not be stopped.'); });
 
       // The final chunk arrives via the host's event channel. The engine
       // emits the broadcast on the IPC thread synchronously from the
       // stopRecording RPC handler (see IPCServer.cpp), but the renderer
       // sees it as an async event — wait briefly so the buffer captures
       // it before we flush.
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      await new Promise<void>((resolve) => setTimeout(resolve, FINAL_CHUNK_WAIT_MS));
 
       // Snapshot + flush. Reset buffer BEFORE invoking the callback so
       // any errors in the caller don't leak into the next session.
@@ -193,10 +203,11 @@ export function useRecorder(
       chunksBufferRef.current = [];
 
       try {
-        await onSessionFinalizedRef.current(snapshot);
+        if (snapshot.length > 0 || !refusal) await onSessionFinalizedRef.current(snapshot);
       } catch (cbErr) {
         console.error('[useRecorder] onSessionFinalized handler threw:', cbErr);
       }
+      if (refusal) throw refusal;
 
       setState('idle');
     } catch (err: unknown) {
@@ -205,6 +216,12 @@ export function useRecorder(
       setState('error');
     }
   }, [host, unsubscribeBoundaryListener]);
+  /** A second Stop waits for the first. */
+  const stop = useCallback((): Promise<void> => {
+    stoppingRef.current ??= endSession().finally(() => { stoppingRef.current = null; });
+    return stoppingRef.current;
+  }, [endSession]);
+  stopRef.current = stop;
 
   const cancel = useCallback(async (): Promise<void> => {
     if (stateRef.current === 'idle' || stateRef.current === 'error') {
@@ -224,17 +241,7 @@ export function useRecorder(
     setError(null);
   }, [host, unsubscribeBoundaryListener]);
 
-  // Cleanup on unmount: stop any active session and drop subscriptions.
-  useEffect(() => {
-    return () => {
-      unsubscribeBoundaryListener();
-      if (stateRef.current === 'recording' || stateRef.current === 'arming') {
-        host.stopTrackRecording().catch(() => {
-          /* best-effort */
-        });
-      }
-    };
-  }, [host, unsubscribeBoundaryListener]);
+  useEffect(() => unsubscribeBoundaryListener, [host, unsubscribeBoundaryListener]);
 
   return { state, error, chunksFinalized, start, stop, cancel };
 }

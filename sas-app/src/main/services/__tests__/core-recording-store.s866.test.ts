@@ -49,6 +49,7 @@ import {
   attachStoreChunk,
   liveStoreSession,
   startStoreTake,
+  stopTakeOfPanel,
   stopStoreTake,
   storeChunkFor,
   storeTakeTiming,
@@ -103,6 +104,18 @@ beforeEach(() => {
 });
 
 describe('a store take', () => {
+  it('ends with the panel that records, and not with another one or for a tool', async () => {
+    await startStoreTake('core:/p', '', {}, undefined, 'recorder');
+    await stopTakeOfPanel('other');
+    expect(methods()).not.toContain('audio.stopRecording');
+    await stopTakeOfPanel('recorder');
+    expect(methods().filter((m) => m === 'audio.stopRecording')).toHaveLength(1);
+    await stopTakeOfPanel('recorder');
+    await startStoreTake('core:/p', '', {});
+    await stopTakeOfPanel('recorder');
+    expect(methods().filter((m) => m === 'audio.stopRecording')).toHaveLength(1);
+  });
+
   it('starts with store:true (no outputDir) and remembers only its own chunks', async () => {
     const r = await startStoreTake('core:/p', '', { channels: 1, bitDepth: 16, sampleRate: 48_000 });
     expect(r).toEqual({ ok: true, data: { sessionId: SID } });

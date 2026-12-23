@@ -189,6 +189,8 @@ export function reserveStoreStart(projectId: string): StoreAdmission | undefined
 }
 
 type StartRequest = {
+  /** The panel that records; none for a tool. */
+  panel?: string;
   admission?: StoreAdmission;
   peer?: StorePeer;
   cancelled: boolean;
@@ -204,13 +206,14 @@ export async function startStoreTake(
   deviceId: string,
   opts: { channels?: number; bitDepth?: 16 | 24 | 32; sampleRate?: number },
   admission?: StoreAdmission,
+  panel?: string,
 ): Promise<BridgeResult<{ sessionId: string }>> {
   if (projectChange || quitReservation || admission !== pendingAdmission || (admission && (admission.projectId !== projectId || !admission.current()))) {
     return { ok: false, errorCode: 'RECORDING_START_CANCELLED', error: 'Recording start is no longer current.' };
   }
   if (startUncertain) return { ok: false, errorCode: 'RECORDING_START_UNCERTAIN', error: 'Check the current recording before starting another take.' };
   if (starting) return { ok: false, errorCode: 'RECORDING_START_PENDING', error: 'A recording is already starting.' };
-  const request: StartRequest = { admission, sent: false, cancelled: false };
+  const request: StartRequest = { panel, admission, sent: false, cancelled: false };
   starting = request;
   request.result = Promise.resolve().then(() => startOwnedTake(request, projectId, deviceId, opts)).finally(() => {
     if (starting === request) {
@@ -325,6 +328,11 @@ export const recordingControl = {
     return () => { recordingObservers.delete(refresh); };
   },
 };
+
+/** A panel is about to be turned off: its recording ends while the panel can still be told of the last chunk. */
+export async function stopTakeOfPanel(panel: string): Promise<void> {
+  if ((starting ?? activeStart)?.panel === panel) await stopStoreTake();
+}
 
 /** Reserve the take before engine lookup so concurrent callers share one stop. */
 export function stopStoreTake(): Promise<StopResult> {

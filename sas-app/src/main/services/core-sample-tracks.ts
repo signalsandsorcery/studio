@@ -159,10 +159,11 @@ async function sampleInfoOf(lib: CoreSampleLibrary, track: CoreTrack): Promise<P
   }
   // The library does not hold it (another machine's sample, a deleted row, audio that came from no library): the
   // track stays listed by what the document knows; the audio itself is the clip's, in the package.
+  const { corePackageBlobPath } = await import('./core-audio-clip-edit');
   return {
     id: rec?.sampleId ?? `core-clip:${track.audioClips[0]?.id ?? track.id}`,
     filename: rec?.filename || track.name,
-    filePath: '',
+    filePath: (track.audioClips[0] && corePackageBlobPath(track.audioClips[0].source)) ?? '',
     category: null,
     bpm: rec?.fit?.bpm ?? null,
     keyTonic: null,
