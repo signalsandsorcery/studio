@@ -207,13 +207,13 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
   node.connect(voice.fader.input);
   try {
     await new Promise<void>((resolve,reject) => {
-      const timeout = setTimeout(() => reject(Error('Sampler startup timed out')), 5000);
-      node.onprocessorerror = () => { clearTimeout(timeout); reject(Error('Sampler unavailable')); };
+      const timeout = setTimeout(() => reject(Error('The audio engine did not start in time. Press Play again; if it keeps failing, reload the page.')), 5000);
+      node.onprocessorerror = () => { clearTimeout(timeout); reject(Error('The audio engine stopped. Reload the page, then press Play again.')); };
       node.port.onmessage = e => {
         if (e.data?.type === 'ready') {
           clearTimeout(timeout);
           if (e.data.transport === 1) resolve();
-          else reject(Error('Outdated Grimoire worklet'));
+          else reject(Error('The page is older than its audio engine. Reload the page.'));
         }
       };
     });

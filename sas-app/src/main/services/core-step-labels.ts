@@ -140,6 +140,7 @@ function keep(seq: number, entry: Entry): void {
 
 /** The knobs of one plug-in that were turned and whose step the engine has not made yet; it makes it by itself, a moment after the last one. */
 interface Knobs {
+  /** By the clock that never goes back (`performance.now`). */
   at: number; turned: Set<number>; plugin: string; on: string; nameOf(index: number): string | undefined;
   /** The larger step the values are part of, and the writes of its call: the engine's own line is one of them. */
   partOf?: { group: string; seqs: number[] };
@@ -150,8 +151,8 @@ const STEP_COMES_WITHIN_MS = 10_000;
 /** A knob of the plug-in in this slot was turned by a tool or a panel. `nameOf` is asked when the step is called. */
 export function noteKnob(slotId: string, index: number, words: Pick<Knobs, 'plugin' | 'on' | 'nameOf' | 'partOf'>): void {
   const before = turning.get(slotId);
-  const open = before && Date.now() - before.at <= STEP_COMES_WITHIN_MS;
-  turning.set(slotId, { ...words, at: Date.now(), turned: new Set([...(open ? before.turned : []), index]) });
+  const open = before && performance.now() - before.at <= STEP_COMES_WITHIN_MS;
+  turning.set(slotId, { ...words, at: performance.now(), turned: new Set([...(open ? before.turned : []), index]) });
 }
 
 /**
@@ -182,13 +183,13 @@ export function nameCoreEvent(seq: number, command: unknown, scope: readonly str
   if (slotId !== undefined) turning.delete(slotId);
   knobs?.partOf?.seqs.push(seq);
   const plugin = pluginIn(slotId);
-  keep(seq, { name: plugin === null ? 'Change sound' : `Change sound in ${plugin}`, given: false, ...(knobs && Date.now() - knobs.at <= STEP_COMES_WITHIN_MS ? { knobs } : {}) });
+  keep(seq, { name: plugin === null ? 'Change sound' : `Change sound in ${plugin}`, given: false, ...(knobs && performance.now() - knobs.at <= STEP_COMES_WITHIN_MS ? { knobs } : {}) });
 }
 
 /** Until the engine made the lines of the knobs this step turned: at most a second, for one set to where it was makes none. */
 export async function knobsLanded(group: string): Promise<void> {
-  const end = Date.now() + 1_000;
-  while (Date.now() < end && [...turning.values()].some(({ partOf }) => partOf?.group === group)) await new Promise((next) => setTimeout(next, 20));
+  const end = performance.now() + 1_000;
+  while (performance.now() < end && [...turning.values()].some(({ partOf }) => partOf?.group === group)) await new Promise((next) => setTimeout(next, 20));
 }
 
 /** "Cutoff on Lead"; several knobs of one plug-in are called by the plug-in. */

@@ -18,7 +18,8 @@ import { playbackOwnerId } from './core-project-state';
 import { findCoreScene, coreScenes, type CoreDocument, type CoreScene } from './core-document';
 import { chordIntents, coreChordsFromLegacy, type LegacyProgression } from './core-chords';
 import { metaPatchIntent, metaPatchIsNoop } from './core-meta';
-import { submitCoreIntents } from './core-write-context';
+import { runInPageUndoStep, submitCoreIntents } from './core-write-context';
+import { newPageUndoStep } from '../../shared/utils/page-undo-step';
 import type { CoreIntent } from './core-intents';
 import type { OperationResult } from '../../shared/types/tool-registry.types';
 import { bpmLockMessage, type BpmLockStatus } from '../../music-engine/services/bpm-locking-service';
@@ -102,7 +103,8 @@ export async function coreHandlerExecute(name: string, params: Record<string, un
   // the core document (resolver-source.ts coreResolverRefusal refuses every unmarked caller).
   const { runCoreRouted } = await import('./core-routed-call');
   assertCoreOperationCurrent();
-  return runCoreRouted(name, () => handler(params));
+  // One press on the page is one Undo, also when the handler writes more than once; inside a call that call's step stays.
+  return runInPageUndoStep(newPageUndoStep(), () => runCoreRouted(name, () => handler(params)));
 }
 
 function failureOf(r: OperationResult): { success: false; error: string } {

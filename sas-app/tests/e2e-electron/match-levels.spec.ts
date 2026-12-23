@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { arrangeSong, listenToBars, type Song } from './arranged';
 import { expect, test } from './fixtures/electron-fixture';
-import { isolated } from './isolated-profile';
+import { isolated, isolatedWithPlugins } from './isolated-profile';
 import { SYNTH } from '../flows/studio-page';
 import { panel, tool } from './tones';
 
@@ -117,5 +117,33 @@ test.describe('Match scene levels in a disposable desktop profile', () => {
     expect(Math.abs(after.A! - after.B!), `the kicks are heard equally loud: ${JSON.stringify({ before, after, words, table })}`).toBeLessThan(0.7);
     expect(table.split('\n').find(line => line.startsWith('C\t')), table).toContain('no kick — matched on overall loudness');
     expect(after.C! - before.C!, `the drum loop goes to the overall loudness: ${table}`).toBeGreaterThan(1);
+  });
+});
+
+test.describe('Match scene levels with a plug-in instrument', () => {
+  test.skip(!isolatedWithPlugins, 'Needs the installed Surge XT');
+  test.setTimeout(170_000);
+
+  test('a scene that a plug-in plays is matched with the others', async ({ page }, info) => {
+    let lead = '';
+    const song = await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'page', async (name, sceneId) => {
+      if (name !== 'B') return;
+      await expect.poll(async () => ((await tool(page, 'list_instruments', { nonce: Math.random() })).instruments as { name: string }[]).map(({ name }) => name), { timeout: 60_000 }).toContain('Surge XT');
+      const [pad] = await panel(page, SYNTH, sceneId, 'getPluginTracks') as { id: string }[];
+      await panel(page, SYNTH, sceneId, 'deleteTrack', pad!.id);
+      const { id } = await panel(page, SYNTH, sceneId, 'createTrack', { name: 'Lead', role: 'leads' }) as { id: string };
+      await panel(page, SYNTH, sceneId, 'loadSynthPlugin', id, 'Surge XT');
+      await panel(page, SYNTH, sceneId, 'writeMidiClip', id, { notes: Array.from({ length: 8 }, (_, startBeat) => ({ pitch: 60, startBeat, durationBeats: 0.5, velocity: 100 })) });
+      lead = id;
+    });
+    song.tracks.B = lead;
+    const before = await loud(page, song), words = await press(page), after = await loud(page, song);
+    console.log('MEASURED', JSON.stringify({ before, words, after }));
+    expect(before.B!, 'the plug-in is heard').toBeGreaterThan(-60);
+    // The plug-in's own peak differs by some dB from one playing to the next, so the steady scene is the one judged.
+    const [, gain] = /A ([+−]?[\d.]+)/.exec(words)!;
+    expect(Math.abs(after.A! - before.A! - Number(gain!.replace('−', '-'))), `A is heard as told: ${words}`).toBeLessThan(0.3);
+    expect(after.A! - before.A!, 'and it was raised to the plug-in').toBeGreaterThan(3);
+    expect(await press(page)).toContain('Already matched');
   });
 });

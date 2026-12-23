@@ -1,23 +1,38 @@
 /** @jest-environment jsdom */
-import { hasLateWrites, holdLateWrite as hold, pageIsLeaving, restoreLateWrites, type LateWrite, watchPageLeaving } from '../browserLateWrites';
+import { holdLateEdit, keepLateEdits, pageIsLeaving, redoLateEdits, watchPageLeaving, type SongNow } from '../browserLateWrites';
 
-const words = (value: string, more: Partial<LateWrite> = {}): LateWrite =>
-  ({ projectId: 'p', pluginId: 'synth', sceneId: 's', method: 'setSceneData', args: ['s', 'track:1:prompt', value], ...more });
-const name = (value: string): LateWrite => ({ projectId: 'p', pluginId: '', sceneId: null, method: 'updateSceneDisplayName', args: ['s', value] });
+interface Track { id: string; pluginId: string; name: string; volume: number }
+let bpm = 120;
+let tracks: Track[] = [];
+let kept: Record<string, unknown> = {};
+const song = {
+  projectId: () => 'p',
+  state: () => ({ projectId: 'p', bpm, activeSceneId: 's', scenes: { s: { name: 'Scene 1' } }, updatedAt: '' }),
+  plugins: {
+    get: (plugin: string, key: string) => kept[`${plugin}:${key}`],
+    listSceneTracks: () => tracks,
+    getTrackInfo: (_plugin: string, id: string) => tracks.find((t) => t.id === id) ?? null,
+    captureTrack: (_plugin: string, id: string) => tracks.find((t) => t.id === id) ?? null,
+  },
+} as unknown as SongNow;
 
-let saved: unknown;
-const read = (): unknown => saved;
-const restore = (projectId = 'p'): unknown[] => {
-  const put: unknown[] = [];
-  restoreLateWrites(projectId, read, late => { put.push(late.args.at(-1)); });
-  return put;
-};
+const panel = (method: string, ...args: unknown[]): [string, unknown[]] => ['pluginHost.invoke', ['synth', method, args, 's']];
+const words = (value: string): [string, unknown[]] => panel('setSceneData', 's', 'k', value);
 const held: Array<() => void> = [];
-const holdLateWrite = (...of: Parameters<typeof hold>): (() => void) => {
-  held.push(hold(...of));
+const hold = ([path, args]: [string, unknown[]]): (() => void) => {
+  held.push(holdLateEdit(song, path, args));
   return held.at(-1)!;
 };
 const leave = (): void => { window.dispatchEvent(new Event('pagehide')); };
+/** The calls the next page makes. */
+const redo = async (run: (path: string, args: unknown[]) => Promise<unknown> = async () => undefined): Promise<unknown[]> => {
+  const made: unknown[] = [];
+  await redoLateEdits(song, async (path, args) => {
+    made.push(path === 'pluginHost.invoke' ? [args[1], ...(args[2] as unknown[])] : [path, ...args]);
+    await run(path, args);
+  });
+  return made;
+};
 
 watchPageLeaving();
 
@@ -25,72 +40,102 @@ describe('browserLateWrites', () => {
   beforeEach(() => {
     window.dispatchEvent(new Event('pageshow'));
     localStorage.clear();
-    saved = 'warm';
+    bpm = 120;
+    tracks = [{ id: 't', pluginId: 'synth', name: 'Lead', volume: 0 }];
+    kept = { 'synth:k': 'warm' };
   });
-
   afterEach(() => { for (const done of held.splice(0)) done(); });
 
-  it('notes nothing while the page stays', () => {
-    holdLateWrite(words('warm pad'), read);
-    expect(hasLateWrites()).toBe(false);
+  it('notes nothing while the page stays, and nothing that is no edit of the song', () => {
+    hold(words('x'));
+    expect(localStorage).toHaveLength(0);
+    leave();
+    localStorage.clear();
+    hold(panel('auditionNote', 't', 60));
+    hold(['deck.play', []]);
+    expect(localStorage).toHaveLength(0);
   });
 
-  it('notes a write that waits when the page is left, and one that comes after, and puts each back once', () => {
-    holdLateWrite(words('warm pad'), read);
+  it('makes again what waited when the page was left and what came after, in order, once', async () => {
+    hold(words('warm pad'));
+    hold(panel('setTrackVolume', 't', -6));
     leave();
-    holdLateWrite(name('Evening'), read);
-    expect(restore()).toEqual(['warm pad', 'Evening']);
-    expect(hasLateWrites()).toBe(false);
+    hold(['projectBinding.saveTempo', ['p', 90]]);
+    expect(await redo()).toEqual([['setSceneData', 's', 'k', 'warm pad'], ['setTrackVolume', 't', -6], ['projectBinding.saveTempo', 'p', 90]]);
+    expect(await redo()).toEqual([]);
   });
 
-  it('forgets the note when the real write was done or refused', () => {
-    const done = holdLateWrite(words('warm pad'), read);
+  it('forgets the note when the edit was done or refused, and what waited behind it then follows it', async () => {
+    const first = hold(words('one'));
+    hold(words('two'));
     leave();
-    done();
-    expect(hasLateWrites()).toBe(false);
-  });
-
-  it('puts back only the last of several writes of one thing', () => {
-    for (const value of ['w', 'wa', 'war']) holdLateWrite(words(value), read);
-    leave();
-    holdLateWrite(words('warp'), read);
-    expect(restore()).toEqual(['warp']);
-    expect(hasLateWrites()).toBe(false);
-  });
-
-  it('keeps the second write when the first was still done', () => {
-    const first = holdLateWrite(words('one'), read);
-    holdLateWrite(words('two'), read);
-    leave();
-    saved = 'one';
+    kept['synth:k'] = 'one';
     first();
-    expect(restore()).toEqual(['two']);
+    expect(await redo()).toEqual([['setSceneData', 's', 'k', 'two']]);
   });
 
-  it('never replaces what was saved since', () => {
+  it('leaves what somebody else changed since, and makes the rest', async () => {
     leave();
-    holdLateWrite(words('warm pad'), read);
-    saved = 'someone else';
-    expect(restore()).toEqual([]);
-    expect(hasLateWrites()).toBe(false);
+    hold(words('mine'));
+    hold(['projectBinding.saveTempo', ['p', 90]]);
+    kept['synth:k'] = 'theirs';
+    expect(await redo()).toEqual([['projectBinding.saveTempo', 'p', 90]]);
+    expect(localStorage).toHaveLength(0);
   });
 
-  it('keeps another project\'s note, drops a damaged one, and reads a missing value as null', () => {
-    saved = undefined;
+  it('never brings back a track another page deleted, nor deletes one it edited', async () => {
     leave();
-    holdLateWrite(words('warm pad'), read);
-    localStorage.setItem(Object.keys(localStorage)[0] + 'x', '{');
-    saved = null;
-    expect(restore('other')).toEqual([]);
-    expect(Object.keys(localStorage)).toHaveLength(1);
-    expect(restore()).toEqual(['warm pad']);
+    hold(panel('setTrackVolume', 't', -6));
+    hold(panel('writeMidiClip', 't', { notes: [] }));
+    hold(panel('deleteTrack', 't'));
+    tracks = [{ ...tracks[0], volume: -3 }];
+    expect(await redo()).toEqual([['writeMidiClip', 't', { notes: [] }]]);
+    hold(panel('setTrackVolume', 't', -6));
+    hold(panel('createTrack', { name: 'New' }));
+    tracks = [];
+    expect(await redo()).toEqual([]);
   });
 
-  it('reads the note of a page of the version before', () => {
+  it('changes a track and then deletes it, as it was asked', async () => {
     leave();
-    holdLateWrite(words('x'), read);
-    localStorage.setItem(Object.keys(localStorage)[0], JSON.stringify({ projectId: 'p', pluginId: 'synth', sceneId: 's', key: 'k', before: 'warm', value: 'warm pad' }));
-    expect(restore()).toEqual(['warm pad']);
+    hold(panel('setTrackVolume', 't', -6));
+    hold(panel('deleteTrack', 't'));
+    expect(await redo(async (_path, args) => { if (args[1] === 'setTrackVolume') tracks = [{ ...tracks[0], volume: -6 }]; }))
+      .toEqual([['setTrackVolume', 't', -6], ['deleteTrack', 't']]);
+  });
+
+  it('tries an edit that fails at two more starts, then gives it up', async () => {
+    leave();
+    hold(words('x'));
+    const fails = async (): Promise<never> => { throw Error('storage is busy'); };
+    for (const made of [1, 1, 1, 0]) expect(await redo(fails)).toHaveLength(made);
+  });
+
+  it('keeps another project\'s note, drops a damaged one, and reads the note of a page of the version before', async () => {
+    leave();
+    hold(words('x'));
+    const key = Object.keys(localStorage)[0];
+    localStorage.setItem(`${key}y`, '{');
+    localStorage.setItem(key, JSON.stringify({ projectId: 'q', pluginId: 'synth', sceneId: 's', key: 'k', before: 'warm', value: 'old page' }));
+    expect(await redo()).toEqual([]);
+    expect(localStorage).toHaveLength(1);
+    localStorage.setItem(key, localStorage.getItem(key)!.replace('"q"', '"p"'));
+    expect(await redo()).toEqual([['setSceneData', 's', 'k', 'old page']]);
+  });
+
+  it('shows the song only after the late edits are in it', async () => {
+    leave();
+    hold(['projectBinding.saveTempo', ['p', 90]]);
+    window.dispatchEvent(new Event('pageshow'));
+    const api = {
+      projectBinding: {
+        saveTempo: async (_id: string, to: number) => { await new Promise((done) => setTimeout(done, 5)); bpm = to; },
+        getCurrentProject: async () => bpm,
+      },
+    };
+    keepLateEdits(api, song);
+    expect(await api.projectBinding.getCurrentProject()).toBe(90);
+    expect(localStorage).toHaveLength(0);
   });
 
   it('knows when the page is leaving', () => {

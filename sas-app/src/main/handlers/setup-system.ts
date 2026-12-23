@@ -54,6 +54,12 @@ export function registerSetupSystemHandlers(): void {
     return openSoundSettings();
   });
 
+  // Whether assistants reach this copy of the app on the tool port (services/tool-port.ts).
+  ipcMain.handle('setup:tool-port-status', async () => {
+    const { toolPortStatus } = await import('../services/tool-port');
+    return toolPortStatus();
+  });
+
   ipcMain.handle('setup:check-surge-xt', async () => {
     try {
       // Use SurgeManager which properly checks for VST3 binary (not just folder)

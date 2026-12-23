@@ -45,7 +45,7 @@ export const WEB_ABSENT_CALLS: readonly string[] = [
   'getLogPath', 'openLogFolder', 'pluginScan.cancel', 'mcp.getToolMismatches', 'mcp.getToolValidationReport', 'mcp.exportToolMappings',
   'pluginScan.onProgress', 'bulkAdd.onProgress', 'bulkAdd.onTracksPlanned', 'bulkAdd.onTrackUpdate', 'chatPlugin.onEvent',
   'synthTrack.onSynthTracksLoaded', 'engine.onTrackAssignedToDeck', 'engine.removeAllListeners', 'scanner.removeListeners',
-  'surge.removeListeners', 'connection.removeListeners',
+  'surge.removeListeners', 'connection.removeListeners', 'setup.toolPortStatus',
 ];
 
 /** Gives `api` a refusal for each missing call. One that it has is never replaced. */

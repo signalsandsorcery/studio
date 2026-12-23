@@ -238,7 +238,7 @@ export class BrowserPluginStateStore {
   // The existing account-scoped key remains the active document for older hosts.
   // Archive it under its own project ID before changing the active pointer.
   checkpoint(projectId: string): void {
-    if (activeId() !== projectId) throw new Error('Project changed during save');
+    if (activeId() !== projectId) throw new Error('Another song was opened in the meantime, so this was not done.');
     this.assertReadable(projectId);
     this.archive(projectId);
   }
@@ -249,7 +249,7 @@ export class BrowserPluginStateStore {
 
   /** Before another project opens: this one's tracks are saved, or, when they could not be read, their text is kept. */
   leave(projectId: string): void {
-    if (activeId() !== projectId) throw new Error('Project changed during save');
+    if (activeId() !== projectId) throw new Error('Another song was opened in the meantime, so this was not done.');
     const text = this.unreadText(projectId);
     if (text === null) this.archive(projectId);
     else if (text && text !== localStorage.getItem(pluginSnapshotKey(projectId))) localStorage.setItem(leftUnreadKey(projectId), text);
@@ -1005,14 +1005,14 @@ export class BrowserPluginStateStore {
       }
       case 'shufflePreset': {
         const track = this.getTrackInfo(pluginId, String(args[0]), activeSceneId);
-        if (!track) throw new Error('Cannot shuffle an unknown track');
+        if (!track) throw new Error('This track is not in the scene any more.');
         const fallback = resolveDefaultWebSynthPreset(pluginId, track.role);
         const current = getWebSynthPresetById(String(track.meta?.presetId ?? '')) ?? fallback;
         // The shared SDK owns the history and retries on category exhaustion.
         const excluded = new Set(Array.isArray(args[1]) ? args[1] : []);
         const choices = getWebSynthPresets(fallback.category)
           .filter(p => p.id !== current.id && !excluded.has(p.name));
-        if (!choices.length) throw new Error('No presets available in category "' + fallback.category + '"');
+        if (!choices.length) throw new Error('There is no other sound of this kind to change to.');
         const next = choices[Math.floor(Math.random() * choices.length)];
         this.updateTrack(pluginId, track.id, { meta: { presetId: next.id } }, activeSceneId);
         return { handled: true, result: { presetName: next.name, presetCategory: next.category } };

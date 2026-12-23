@@ -14,11 +14,17 @@ export async function listenAtSpeakers(page: Page): Promise<void> {
     const connect = AudioNode.prototype.connect;
     const taps: AnalyserNode[] = [];
     let split: ChannelSplitterNode | undefined;
+    // It listens where the sound is made: a page that is busy loses no block, which would look like a cut in the sound.
+    const recorderCode = URL.createObjectURL(new Blob([`registerProcessor('test-recorder', class extends AudioWorkletProcessor {
+      constructor() { super(); this.on = true; this.port.onmessage = () => { this.on = false; }; }
+      process([input]) { this.port.postMessage(input[0] ? input[0].slice() : new Float32Array(128)); return this.on; }
+    });`], { type: 'text/javascript' }));
     AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode & AudioParam, ...rest: number[]) {
       if (to instanceof AudioDestinationNode && this.context instanceof AudioContext) {
         if (split?.context !== this.context) {
           split = this.context.createChannelSplitter(2);
           taps.length = 0;
+          void this.context.audioWorklet.addModule(recorderCode);
           for (const side of [0, 1]) {
             const tap = this.context.createAnalyser();
             tap.fftSize = 8192;
@@ -31,13 +37,12 @@ export async function listenAtSpeakers(page: Page): Promise<void> {
       return connect.call(this, to, ...rest);
     } as typeof connect;
     (window as unknown as Speakers).record = () => {
-      const from = split!;
-      const recorder = (from.context as AudioContext).createScriptProcessor(1024, 1, 1);
+      const recorder = new AudioWorkletNode(split!.context, 'test-recorder', { numberOfOutputs: 1 });
       const samples: number[] = [];
-      recorder.onaudioprocess = ({ inputBuffer }) => { samples.push(...inputBuffer.getChannelData(0)); };
-      connect.call(from, recorder, 0);
-      connect.call(recorder, from.context.destination);
-      return { read: () => samples, close: () => recorder.disconnect() };
+      recorder.port.onmessage = ({ data }: MessageEvent<Float32Array>) => { samples.push(...data); };
+      connect.call(split!, recorder, 0);
+      connect.call(recorder, split!.context.destination);
+      return { read: () => samples, close: () => { recorder.port.postMessage('end'); recorder.disconnect(); } };
     };
     (window as unknown as Speakers).heard = () => taps.map((tap) => {
       const samples = new Float32Array(tap.fftSize);

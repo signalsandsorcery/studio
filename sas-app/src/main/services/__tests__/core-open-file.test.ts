@@ -2,8 +2,11 @@
  * S-483 (doc 12 §2.2 "Finder package"): open-file requests queue until the boot is ready, then go through the opener;
  * only `.sasproject` paths are handled (anything else is left to the default handling).
  */
+import * as fs from 'fs';
+import * as path from 'path';
+
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { _resetOpenFileForTests, makeCoreOpenFileOpener, markOpenFileReady, requestOpenFile, type CoreOpenFileOpenerDeps } from '../core-open-file';
+import { _resetOpenFileForTests, makeCoreOpenFileOpener, markOpenFileReady, requestOpenFile, songFromCommandLine, type CoreOpenFileOpenerDeps } from '../core-open-file';
 
 afterEach(() => _resetOpenFileForTests());
 
@@ -97,5 +100,34 @@ describe('makeCoreOpenFileOpener (re-read S-H: the index.ts wiring)', () => {
     const failed = deps({ open: async () => ({ success: false, error: 'locked' }) });
     await makeCoreOpenFileOpener(failed)('/m/A.sasproject');
     expect(failed.log[failed.log.length - 1]).toBe('error:locked');
+  });
+});
+
+describe('a song named on the command line (Windows, Linux)', () => {
+  const cwd = path.resolve('/songs');
+
+  it('is found among switches and other files, whole, from the folder of the process that named it', () => {
+    const song = path.resolve('/m/My Song.sasproject');
+    expect(songFromCommandLine(['Studio.exe', '--allow-file-access-from-files', song], cwd)).toBe(song);
+    expect(songFromCommandLine(['Studio.exe', 'Übung.SASPROJECT'], cwd)).toBe(path.join(cwd, 'Übung.SASPROJECT'));
+    expect(songFromCommandLine(['Studio.exe', 'A.sasproject', 'notes.txt', 'B.sasproject'], cwd)).toBe(path.join(cwd, 'B.sasproject'));
+    // the earlier format is passed on, so its refusal is told
+    expect(songFromCommandLine(['Studio.exe', 'old.sas'], cwd)).toBe(path.join(cwd, 'old.sas'));
+  });
+
+  it('is none for a plain start, a switch that names one, and a program inside such a folder', () => {
+    expect(songFromCommandLine(['Studio.exe'], cwd)).toBeNull();
+    expect(songFromCommandLine(['electron', '.', '--inspect=1', 'notes.txt'], cwd)).toBeNull();
+    expect(songFromCommandLine(['Studio.exe', '--log=A.sasproject'], cwd)).toBeNull();
+    expect(songFromCommandLine(['/m/A.sasproject'], cwd)).toBeNull();
+  });
+
+  it('the app asks at its own start and when a second start hands over its command line', () => {
+    const main = fs.readFileSync(path.join(__dirname, '../../index.ts'), 'utf8');
+    expect(main).toContain('openSongFromCommandLine(process.argv, process.cwd())');
+    const second = main.slice(main.indexOf("app.on('second-instance'"), main.indexOf("app.on('open-file'"));
+    expect(second).toContain('openSongFromCommandLine(commandLine, workingDirectory)');
+    // after the lock: a start that is refused opens nothing itself
+    expect(main.indexOf('openSongFromCommandLine(process.argv')).toBeGreaterThan(main.indexOf('if (!gotTheLock)'));
   });
 });

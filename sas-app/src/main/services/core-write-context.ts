@@ -294,6 +294,7 @@ export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: s
   const current = captureReadbackOwner();
   const client = coreIntentClient();
   const o: CoreWriteOptions = { ...coreWriteOptions(base?.seq, base?.openEpoch), ...(base?.redo === false ? { redo: false } : {}) };
+  const before = peekCoreDocumentStore()?.getDocument();
   const r = await inCoreWriteLane(() => (undo ? client.undo(o) : client.redo(o)));
   assertCoreMutationContinuation();
   if (!r.ok) {
@@ -307,5 +308,7 @@ export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: s
   }
   learnReply(r.data.seq, r.data.openEpoch);
   note(r.data.seq);
-  return { ok: true, data: { ...r.data, caughtUp: await awaitCoreSeq(r.data.seq) } };
+  const caughtUp = await awaitCoreSeq(r.data.seq);
+  if (before && caughtUp) await (await import('./scene-after-undo')).keepSceneSelected(before);
+  return { ok: true, data: { ...r.data, caughtUp } };
 }

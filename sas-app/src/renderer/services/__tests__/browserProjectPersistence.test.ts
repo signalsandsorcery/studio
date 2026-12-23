@@ -393,7 +393,7 @@ describe('browserProjectPersistence + Save As fixes', () => {
       expect(loaded.scenes).toEqual({});
       const saved = saveSceneGenre('p-no-ls', 's1', 'house');
       expect(saved.success).toBe(false);
-      expect(saved.error).toBe('localStorage unavailable');
+      expect(saved.error).toMatch(/^Your browser doesn't let this page save\./);
     } finally {
       if (desc) {
         Object.defineProperty(globalThis, 'localStorage', desc);

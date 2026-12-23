@@ -222,7 +222,9 @@ export class SASApiServer {
     // Set SAS_API_BIND_HOST to expose deliberately (e.g. a hardware bridge on
     // another device).
     const bindHost = process.env.SAS_API_BIND_HOST || '127.0.0.1';
-    this.server = this.app.listen(this.port, bindHost, () => {
+    // Express calls this back for a failed listen too, with the error (the 'error' handler below tries the next port).
+    this.server = this.app.listen(this.port, bindHost, (failed?: Error) => {
+      if (failed) return;
       console.log(`[SASApiServer] Listening on ${bindHost}:${this.port} (auth ${apiAuthMode()})`);
       if (this.discoveryFileEnabled) {
         try {

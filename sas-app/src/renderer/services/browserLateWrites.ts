@@ -1,26 +1,111 @@
 /**
- * The last changes of a page that is being left. An edit waits for the project's lock, and a page that is closed or
- * loaded again is gone before the lock answers. So an edit that still waits then is noted, without the lock and without
- * touching the song, and the next page puts it into the song under the lock.
+ * The last edits of a page that is being left. An edit waits for the project's lock, and a page that is closed or loaded
+ * again is gone before the lock answers. So an edit that still waits then is noted, without the lock and without touching
+ * the song, and the next page makes it again, through the same call and under the lock, before it shows the song.
+ *
+ * With each note goes a mark of what the edit is about, as it was before. If that has changed since, somebody else edited
+ * it: their work stays and the note is dropped. So a deleted track is never brought back, and one that was edited is
+ * never deleted.
  */
 import { browserStorageKey } from './browserClerkLoader';
+import { BUS_FX_CALLS, TRACK_FX_CALLS } from './browserFxCalls';
+import type { BrowserPluginStateStore } from './browserPluginState';
+import type { BrowserProjectState } from './browserProjectPersistence';
 
 const prefix = `${browserStorageKey('sas-browser-late-write')}:`;
+/** A note whose edit fails at this many starts is given up. */
+const TRIES = 3;
 
-/** An edit of one thing: a panel's saved value, a track's notes or fader, a scene's name. */
-export interface LateWrite {
+export interface SongNow {
+  projectId(): string;
+  state(): BrowserProjectState;
+  plugins: BrowserPluginStateStore;
+}
+type Args = readonly unknown[];
+type About = (song: SongNow, args: Args) => unknown;
+
+interface Note {
   projectId: string;
-  pluginId: string;
-  sceneId: string | null;
-  method: string;
+  /** `area.call` of the page's API. */
+  path: string;
   args: unknown[];
+  at: number;
+  before: string;
+  tries?: number;
 }
 
-interface Note extends LateWrite {
-  at: number;
-  /** What was saved before: a write is put back only when nobody saved something else since. */
-  before: unknown;
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const sceneOf = (song: SongNow, id: unknown) => {
+  const state = song.state();
+  return state.scenes[text(id) || state.activeSceneId || ''];
+};
+const sceneIds: About = (song) => Object.keys(song.state().scenes);
+/** The older forms of some calls name the project first. */
+const lastId = (args: Args): string => text(args[1]) || text(args[0]);
+
+/** What each edit is about. A call that is not here is not noted. */
+const PAGE_EDITS: Readonly<Record<string, About>> = {
+  'projectBinding.saveTempo': (song) => song.state().bpm,
+  'projectBinding.saveSceneChordProgression': (song, [params]) => {
+    const scene = sceneOf(song, (params as { sceneId?: unknown } | undefined)?.sceneId);
+    return [scene?.key, scene?.chords, scene?.genre];
+  },
+  'projectBinding.saveSceneGenre': (song, args) => sceneOf(song, args[0])?.genre,
+  'projectBinding.saveSceneContractPrompt': (song, args) => sceneOf(song, args[0])?.contractPrompt,
+  'projectBinding.createScene': sceneIds,
+  'projectBinding.duplicateScene': sceneIds,
+  'projectBinding.deleteScene': (song, args) => {
+    const id = lastId(args);
+    return [song.state().scenes[id], song.plugins.listSceneTracks(id).map((t) => song.plugins.captureTrack(t.pluginId, t.id, id))];
+  },
+  'loopProject.updateSceneDisplayName': (song, [scene]) => sceneOf(song, scene)?.name,
+  'scene.setBars': (song, [scene]) => sceneOf(song, scene)?.bars,
+  'scene.setTimeSignature': (song, [scene]) => sceneOf(song, scene)?.timeSignature,
+  'arrangement.applyOps': (song) => song.state().arrangement,
+};
+
+type PanelAbout = (song: SongNow, plugin: string, scene: string, args: Args) => unknown;
+const trackField = (field: 'name' | 'role' | 'volume' | 'pan' | 'muted' | 'soloed'): PanelAbout =>
+  (song, plugin, scene, [track]) => song.plugins.getTrackInfo(plugin, text(track), scene)?.[field];
+const wholeTrack: PanelAbout = (song, plugin, scene, [track]) => song.plugins.captureTrack(plugin, text(track), scene);
+const trackIds: PanelAbout = (song, _plugin, scene) => song.plugins.listSceneTracks(scene).map((t) => t.id);
+const notes: PanelAbout = (song, plugin, scene, [track]) => song.plugins.get(plugin, `track:${text(track)}:midi`, scene);
+const trackMeta = (field: 'fx' | 'volumeLane'): PanelAbout => (song, plugin, scene, [track]) =>
+  song.plugins.getTrackInfo(plugin, text(track), scene)?.meta?.[field];
+const bus: PanelAbout = (song, plugin, scene) => song.state().scenes[scene]?.panelBuses?.[plugin];
+const PANEL_EDITS: Readonly<Record<string, PanelAbout>> = {
+  setSceneData: (song, plugin, scene, args) => song.plugins.get(plugin, text(args[1]), text(args[0]) || scene),
+  writeMidiClip: notes, clearMidi: notes,
+  setTrackName: trackField('name'), setTrackRole: trackField('role'), setTrackVolume: trackField('volume'), setTrackPan: trackField('pan'),
+  setTrackMute: trackField('muted'), setTrackSolo: trackField('soloed'),
+  createTrack: trackIds, addTrack: trackIds, duplicateTrack: trackIds, reorderTracks: trackIds,
+  deleteTrack: wholeTrack, removeTrack: wholeTrack,
+  setTrackVolumeAutomation: trackMeta('volumeLane'), copyTrackFxFrom: trackMeta('fx'),
+  ...Object.fromEntries([...TRACK_FX_CALLS].filter(([, edit]) => edit !== 'edit' && edit !== 'params').map(([call]) => [call, trackMeta('fx')])),
+  ...Object.fromEntries([...BUS_FX_CALLS].filter(([, edit]) => edit !== 'edit' && edit !== 'params').map(([call]) => [call, bus])),
+  setPanelBusVolume: bus, setPanelBusMute: bus, setPanelBusSolo: bus, setPanelBusSidechain: bus, setPanelBusMotion: bus, disengagePanelBus: bus,
+};
+
+function aboutOf(path: string, args: Args): About | null {
+  if (path !== 'pluginHost.invoke') return Object.hasOwn(PAGE_EDITS, path) ? PAGE_EDITS[path] : null;
+  const [plugin, method, own, scene] = args;
+  const about = Object.hasOwn(PANEL_EDITS, text(method)) ? PANEL_EDITS[text(method)] : null;
+  return about && ((song) => about(song, text(plugin), text(scene), Array.isArray(own) ? own : []));
 }
+
+/** Short, so that a note about a large song still finds room in the storage. */
+function markOf(value: unknown): string {
+  const all = JSON.stringify(value ?? null);
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < all.length; i += 1) {
+    const c = all.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  return `${all.length}:${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
+}
+const mark = (song: SongNow, note: Pick<Note, 'path' | 'args'>): string => markOf(aboutOf(note.path, note.args)?.(song, note.args));
 
 let gone = false;
 const waiting = new Set<{ noteNow(): void }>();
@@ -36,11 +121,6 @@ export function watchPageLeaving(): void {
 /** The page is hidden or going: a write that waits for the project's lock may never run. */
 export const pageIsLeaving = (): boolean => gone || document.visibilityState === 'hidden';
 
-/** `setSceneData(scene, key, value)` is about one key; every other late write is about its first argument. */
-const targetOf = (w: LateWrite): string =>
-  JSON.stringify([w.projectId, w.pluginId, w.sceneId, w.method === 'clearMidi' ? 'writeMidiClip' : w.method, w.args[0], w.method === 'setSceneData' ? w.args[1] : null]);
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-
 let count = 0;
 const noted = new Map<string, Note>();
 const keep = (key: string, note: Note): void => {
@@ -50,15 +130,17 @@ const keep = (key: string, note: Note): void => {
   } catch { /* storage is full: the real write still runs if the page lives long enough */ }
 };
 
-/** Holds a write until it is done. If the page is left first, the write is noted. Call the result when it is done or refused. */
-export function holdLateWrite(write: LateWrite, read: (write: LateWrite) => unknown): () => void {
+/** Holds an edit until it is done. If the page is left first, it is noted. Call the result when it is done or refused. Other calls are let be. */
+export function holdLateEdit(song: SongNow, path: string, args: unknown[]): () => void {
+  if (!aboutOf(path, args)) return () => {};
+  const projectId = song.projectId();
   let key: string | null = null;
   const one = {
     noteNow: (): void => {
-      if (key) return;
+      if (key || projectId !== song.projectId()) return;
       key = prefix + crypto.randomUUID();
       count += 1;
-      keep(key, { ...write, at: Date.now() * 1000 + (count % 1000), before: read(write) });
+      keep(key, { projectId, path, args, at: Date.now() * 1000 + (count % 1000), before: mark(song, { path, args }) });
     },
   };
   waiting.add(one);
@@ -68,40 +150,90 @@ export function holdLateWrite(write: LateWrite, read: (write: LateWrite) => unkn
     if (!key) return;
     localStorage.removeItem(key);
     noted.delete(key);
-    // A later write of the same thing now follows this one.
-    for (const [other, note] of noted) if (targetOf(note) === targetOf(write)) keep(other, { ...note, before: read(note) });
+    // What is still noted now follows this edit.
+    for (const [other, note] of noted) keep(other, { ...note, before: mark(song, note) });
   };
 }
 
-const notes = (): string[] => Object.keys(localStorage).filter(key => key.startsWith(prefix));
-
-export const hasLateWrites = (): boolean => notes().length > 0;
-
 function parse(at: string): Note | null {
   try {
-    const raw = JSON.parse(localStorage.getItem(at) ?? '') as Partial<Note> & { key?: string; value?: unknown };
-    // A page of an earlier version noted saved values only.
-    if (!raw.method && typeof raw.key === 'string') return { ...raw, at: 0, method: 'setSceneData', args: [raw.sceneId, raw.key, raw.value] } as Note;
-    return typeof raw.method === 'string' && Array.isArray(raw.args) ? (raw as Note) : null;
+    const raw = JSON.parse(localStorage.getItem(at) ?? '') as Partial<Note> & { pluginId?: string; sceneId?: string | null; key?: string; value?: unknown; before?: unknown };
+    // A page of an earlier version noted a panel's saved values only.
+    if (!raw.path && typeof raw.key === 'string') {
+      return { projectId: text(raw.projectId), path: 'pluginHost.invoke', args: [raw.pluginId, 'setSceneData', [raw.sceneId, raw.key, raw.value], raw.sceneId], at: 0, before: markOf(raw.before) };
+    }
+    return typeof raw.path === 'string' && Array.isArray(raw.args) && aboutOf(raw.path, raw.args) ? (raw as Note) : null;
   } catch {
     return null;
   }
 }
 
-/** Under the project's lock: puts back what a closed page noted for this project and forgets the notes. */
-export function restoreLateWrites(projectId: string, read: (write: LateWrite) => unknown, save: (write: LateWrite) => void): void {
-  const last = new Map<string, { before: unknown; write: Note; keys: string[] }>();
-  const found = notes().flatMap(key => {
+/** Makes again what a closed page noted for the open song, in its order. */
+export async function redoLateEdits(song: SongNow, run: (path: string, args: unknown[]) => Promise<unknown>): Promise<void> {
+  const open: Array<{ key: string; note: Note }> = [];
+  for (const key of Object.keys(localStorage).filter((name) => name.startsWith(prefix))) {
     const note = parse(key);
     if (!note) localStorage.removeItem(key);
-    return note?.projectId === projectId ? [{ key, note }] : [];
-  }).sort((a, b) => a.note.at - b.note.at);
-  for (const { key, note } of found) {
-    const earlier = last.get(targetOf(note));
-    last.set(targetOf(note), { before: earlier ? earlier.before : note.before, write: note, keys: [...(earlier?.keys ?? []), key] });
+    else if (note.projectId === song.projectId()) open.push({ key, note });
   }
-  for (const { before, write, keys } of last.values()) {
-    if (same(read(write), before)) save(write);
-    for (const key of keys) localStorage.removeItem(key);
+  open.sort((a, b) => a.note.at - b.note.at);
+  // All were noted before any of them was made, so all are compared before the first one is.
+  const wanted = open.filter(({ key, note }) => {
+    if (mark(song, note) === note.before) return true;
+    localStorage.removeItem(key);
+    return false;
+  });
+  for (const [i, { key, note }] of wanted.entries()) {
+    try {
+      await run(note.path, note.args);
+      localStorage.removeItem(key);
+    } catch {
+      const tries = (note.tries ?? 0) + 1;
+      if (tries >= TRIES) localStorage.removeItem(key);
+      else keepForLater([{ key, note: { ...note, tries } }]);
+    }
+    // The page may go again before the rest is made.
+    keepForLater(wanted.slice(i + 1).map(({ key: other, note: rest }) => ({ key: other, note: { ...rest, before: mark(song, rest) } })));
+  }
+}
+
+function keepForLater(rest: ReadonlyArray<{ key: string; note: Note }>): void {
+  for (const { key, note } of rest) {
+    try { localStorage.setItem(key, JSON.stringify(note)); } catch { /* it stays as it was noted */ }
+  }
+}
+
+type Calls = Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
+/** The page reads the song with these. They wait until the late edits are in it. */
+const READS = ['projectBinding.getCurrentProject', 'engineState.getState', 'arrangement.getView', 'arrangement.enterMode'] as const;
+
+/** Puts the notes to work on the page's API: edits are held, late ones made again, and the song is read after that. */
+export function keepLateEdits(api: object, song: SongNow): void {
+  const root = api as Calls;
+  const call = (path: string) => {
+    const [area, name] = path.split('.');
+    return { area: root[area], name };
+  };
+  const raw = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+  for (const path of [...Object.keys(PAGE_EDITS), ...READS, 'pluginHost.invoke']) {
+    const { area, name } = call(path);
+    if (typeof area?.[name] === 'function') raw.set(path, area[name].bind(area));
+  }
+  let ready: Promise<void> | null = null;
+  if (Object.keys(localStorage).some((name) => name.startsWith(prefix))) {
+    ready = redoLateEdits(song, async (path, args) => raw.get(path)?.(...args)).catch(() => undefined).then(() => { ready = null; });
+  }
+  for (const [path, run] of raw) {
+    const { area, name } = call(path);
+    area[name] = async (...given: unknown[]) => {
+      const args = path === 'pluginHost.invoke' && !given[3] ? [...given.slice(0, 3), song.state().activeSceneId ?? null, ...given.slice(4)] : given;
+      const done = holdLateEdit(song, path, args);
+      try {
+        if (ready) await ready;
+        return await run(...given);
+      } finally {
+        done();
+      }
+    };
   }
 }

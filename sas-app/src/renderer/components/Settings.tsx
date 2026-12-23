@@ -13,6 +13,7 @@ import { SampleLibrarySection } from './Settings/SampleLibrarySection';
 import { DiagnosticsSection } from './Settings/DiagnosticsSection';
 import FileLocationsSection from './FileLocationsSection';
 import { PreviewLimitationsSection } from './PreviewLimitationsSection';
+import { ToolPortNotice, useToolPortNotice } from './ToolPortNotice';
 import { PREVIEW_SETTINGS_SECTION } from '../../shared/preview/preview-limitations';
 import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
@@ -46,6 +47,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
   const cueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const dispatch = useAppDispatch();
+  const toolPortTaken = useToolPortNotice(isOpen);
   const { clerkUser } = useAppSelector((state) => state.auth);
 
   const handleLogout = async () => {
@@ -337,6 +339,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
                 <p className="text-xs text-gray-400">
                   {APP_DISPLAY_NAME} can be controlled by external AI coding agents like <strong className="text-gray-300">Claude Code</strong>, <strong className="text-gray-300">Cursor</strong>, or any MCP-compatible tool.
                 </p>
+                <ToolPortNotice notice={toolPortTaken} />
                 <div className="p-3 bg-dark-bg border border-gray-700 rounded">
                   <p className="text-xs font-medium text-gray-300 mb-2">How it works:</p>
                   <ol className="text-xs text-gray-400 space-y-1.5 list-decimal list-inside">

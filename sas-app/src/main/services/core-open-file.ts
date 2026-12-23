@@ -8,6 +8,8 @@
  * shows; nothing else happens.
  */
 
+import * as path from 'path';
+
 import { isLegacyProjectPath, isSasprojectPath } from '../../shared/types/project-ref';
 
 export type OpenFileOpener = (packagePath: string) => Promise<void>;
@@ -30,6 +32,17 @@ export function requestOpenFile(filePath: string): boolean {
   }
   void run(opener, filePath);
   return true;
+}
+
+/**
+ * The song named on a command line, whole: Windows and Linux hand a song dropped on the app's icon over this way, to a new
+ * process or (through `second-instance`) to the running one, and send no `open-file`. The last one wins, as in the queue.
+ * `cwd` is the folder a relative path is meant from: the starting process's, not this one's.
+ */
+export function songFromCommandLine(argv: readonly string[], cwd: string): string | null {
+  const named = argv.slice(1).filter((a) => !a.startsWith('-') && isOpenFileCandidate(a));
+  const last = named[named.length - 1];
+  return last === undefined ? null : path.resolve(cwd, last);
 }
 
 /** The boot is done: run the queued request (if any) and every later one through `fn`. */

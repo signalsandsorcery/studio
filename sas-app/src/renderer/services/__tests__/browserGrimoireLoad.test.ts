@@ -50,11 +50,11 @@ describe('the WASM engine load has a timeout and says why it failed', () => {
     expect(control.grimoireReady()).toBe(false);
   });
 
-  it('a 404 fails with the HTTP status in words', async () => {
+  it('a 404 fails in words', async () => {
     globalThis.fetch = (async () => ({ ok: false, status: 404 }) as Response) as typeof fetch;
     const control = loadControl();
-    await expect(control.initGrimoire()).rejects.toThrow('the audio engine could not be downloaded (HTTP 404)');
-    expect(control.grimoireLoadError()).toBe('the audio engine could not be downloaded (HTTP 404)');
+    await expect(control.initGrimoire()).rejects.toThrow('the audio engine could not be downloaded');
+    expect(control.grimoireLoadError()).toBe('the audio engine could not be downloaded');
   });
 
   it('a page of HTML with status 200 (the gateway\'s answer for a missing file) fails in the same words', async () => {
@@ -62,7 +62,7 @@ describe('the WASM engine load has a timeout and says why it failed', () => {
       ok: true, status: 200, headers: headersOf('text/html; charset=utf-8'),
     }) as Response) as typeof fetch;
     const control = loadControl();
-    const words = 'the audio engine could not be downloaded (the server sent text/html, not the engine)';
+    const words = 'the audio engine could not be downloaded';
     await expect(control.initGrimoire()).rejects.toThrow(words);
     expect(control.grimoireLoadError()).toBe(words);
     expect(control.grimoireReady()).toBe(false);
@@ -78,8 +78,14 @@ describe('the WASM engine load has a timeout and says why it failed', () => {
       };
       globalThis.fetch = (async () => ({ ok: true, status: 200, headers }) as unknown as Response) as typeof fetch;
       const control = loadControl();
-      await expect(control.grimoireModule()).rejects.toThrow('reached the compiler');
+      await expect(control.grimoireModule()).rejects.toThrow('the audio engine could not be started in this browser');
       expect(compiled).toBe(1);
     }
+  });
+
+  it('without a connection it says that the engine was not downloaded, not what the browser calls it', async () => {
+    (WebAssembly as unknown as { compileStreaming: (r: Promise<Response>) => Promise<unknown> }).compileStreaming = async (r) => r;
+    globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
+    await expect(loadControl().grimoireModule()).rejects.toThrow('the audio engine could not be downloaded');
   });
 });

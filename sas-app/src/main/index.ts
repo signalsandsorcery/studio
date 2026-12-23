@@ -943,13 +943,13 @@ async function createWindow() {
       // DeclarAgent port, kept for client-config compat). Override via
       // SAS_NATIVE_MCP_PORT for parallel test runs.
       // E12: no MCP door in the server mode (it has no token; agents use the authenticated API).
-      if (!isServerMode()) import('./mcp-server').then(({ SasMcpServer }) => {
+      if (!isServerMode()) Promise.all([import('./mcp-server'), import('./services/tool-port')]).then(([{ SasMcpServer }, { openToolPort }]) => {
         const mcpServer = new SasMcpServer({
           port: parseInt(process.env.SAS_NATIVE_MCP_PORT || '', 10) || undefined,
         });
         startupBoundary.own(() => mcpServer.stop());
         (globalThis as Record<string, unknown>).__sasNativeMcpServer = mcpServer;
-        return mcpServer.start().then(() => {
+        return openToolPort(mcpServer).then(() => {
           crashLogger.log('info', `Native MCP server started on port ${mcpServer.getPort()}`);
         });
       }).catch(error => {
@@ -1132,8 +1132,18 @@ app.on('will-quit', () => {
   }
 });
 
+/** Windows and Linux name a song dropped on the app's icon on the command line; macOS sends `open-file` (below). */
+function openSongFromCommandLine(argv: readonly string[], cwd: string): void {
+  if (process.platform === 'darwin') return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { requestOpenFile, songFromCommandLine } = require('./services/core-open-file') as typeof import('./services/core-open-file');
+  const song = songFromCommandLine(argv, cwd);
+  if (song) requestOpenFile(song);
+}
+openSongFromCommandLine(process.argv, process.cwd()); // queued until the boot marks the opener ready
+
 // Handle second instance attempts (focus existing window)
-app.on('second-instance', (_event, _commandLine, _workingDirectory) => {
+app.on('second-instance', (_event, commandLine, workingDirectory) => {
   console.log('Second instance detected, focusing existing window...');
 
   if (mainWindow) {
@@ -1157,6 +1167,7 @@ app.on('second-instance', (_event, _commandLine, _workingDirectory) => {
       mainWindow?.flashFrame(false);
     }, 1000);
   }
+  openSongFromCommandLine(commandLine, workingDirectory);
 });
 
 // S-483 (doc 12 §2.2): a .sasproject from Finder (double-click, Dock drop). Registered before ready: the event can

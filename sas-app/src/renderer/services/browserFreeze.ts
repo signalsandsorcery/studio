@@ -131,7 +131,7 @@ export class BrowserFreeze {
   }
 
   private source(pid: string, sceneId: string, pluginId: string, id: string): Source {
-    if (pid !== this.projectId()) throw Error('Project changed during freeze');
+    if (pid !== this.projectId()) throw Error('Another song was opened in the meantime, so the track was not frozen.');
     const project = loadProjectState(pid);
     const scene = project.scenes[sceneId];
     const track = getBrowserPluginStateStore().listSceneTracks(sceneId)
@@ -142,7 +142,7 @@ export class BrowserFreeze {
 
   private async swap(pid: string, source: Source, frozen: boolean, force = false): Promise<TrackFreezeState> {
     const { track, scene, bpm, key } = source;
-    if (!canFreeze(track)) throw Error('Track has no instrument to freeze');
+    if (!canFreeze(track)) throw Error('This track has no sound yet, so there is nothing to freeze.');
     const previous = readStem(key);
     const publish = this.session.prepareWrite();
     let next: StemRecord | undefined;
@@ -164,7 +164,7 @@ export class BrowserFreeze {
           // A sound edit retires its old WAV asynchronously. That removal
           // is safe. A different committed replacement takes precedence.
           if (now.key !== key || stemFields(stemInputs(now.track), now.scene, now.bpm) !== fields ||
-              (current && current.freezeId !== previous?.freezeId)) throw Error('Track changed during freeze');
+              (current && current.freezeId !== previous?.freezeId)) throw Error('The track was changed while it was frozen. Freeze it again.');
           localStorage.setItem(key, JSON.stringify(next));
         });
         this.rendering({ type: 'transition:render-finished', kind: 'track-freeze', success: true });
@@ -175,7 +175,7 @@ export class BrowserFreeze {
       }
     } else {
       await publish(() => {
-        if (readStem(key)?.freezeId !== previous?.freezeId) throw Error('Track changed during unfreeze');
+        if (readStem(key)?.freezeId !== previous?.freezeId) throw Error('The track was changed in the meantime. Try again.');
         localStorage.removeItem(key);
       });
     }
@@ -194,7 +194,7 @@ export class BrowserFreeze {
     if (method === 'getTrackFreezeState') return state(canFreeze(source.track), await fresh(source));
     const options = args[1];
     const force = !!options && typeof options === 'object' && 'force' in options && options.force === true;
-    if (this.busy) throw Error('Freeze already in progress');
+    if (this.busy) throw Error('This track is being frozen already. Wait until it is done.');
     this.busy = true;
     // Play waits for a freeze, as on Desktop. Unfreeze renders nothing, so Play need not wait.
     const operation = lazyFreezeOperation();
@@ -218,7 +218,7 @@ export class BrowserFreeze {
     if (!sceneId || !Object.hasOwn(loadProjectState(pid).scenes, sceneId)) {
       return { success: false, error: SCENE_NOT_FOUND };
     }
-    if (this.busy) return { success: false, error: 'Freeze already in progress' };
+    if (this.busy) return { success: false, error: 'This track is being frozen already. Wait until it is done.' };
     const members = getBrowserPluginStateStore().listSceneTracks(sceneId);
     if (!members.length) return { success: false, error: 'Scene has no tracks' };
     const done: string[] = [], skipped: string[] = [], failed: string[] = [];

@@ -53,7 +53,7 @@ describe('Generator plugins browser-mode invoke safety audit', () => {
     const cleared = store.invoke(pluginIds[0], 'clearMidi', ['t1'], sceneId);
     expect(cleared.handled).toBe(true);
 
-    expect(() => store.invoke(pluginIds[1], 'shufflePreset', ['t1'], sceneId)).toThrow('unknown track');
+    expect(() => store.invoke(pluginIds[1], 'shufflePreset', ['t1'], sceneId)).toThrow('not in the scene any more');
     const id = store.listAllTracks().find(t => t.pluginId === pluginIds[1])!.id;
     const shuffled = store.invoke(pluginIds[1], 'shufflePreset', [id], sceneId);
     expect(shuffled.result).toEqual({ presetName: expect.any(String), presetCategory: 'pad' });

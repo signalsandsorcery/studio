@@ -128,4 +128,29 @@ describe('BrowserToastHost', () => {
     expect(alertEl.className).toContain('overflow-hidden');
     expect(alertEl.className).toContain('max-w-full');
   });
+
+  it('says a failure in plain words, keeps what is a sentence already, and shows it longer than good news', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    render(<BrowserToastHost autoDismissMs={3000} />);
+    const tell = (type: string, title: string, message: string): void => {
+      window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: { pluginId: 'studio', type, title, message } }));
+    };
+    act(() => {
+      tell('error', 'Generation failed', "Cannot read properties of undefined (reading 'notes')");
+      tell('error', 'Shuffle failed', 'TypeError: Failed to fetch');
+      tell('warning', 'Not saved', 'Your last change was not saved.');
+      tell('success', 'Added', 'undefined');
+    });
+    expect(screen.queryByText(/Cannot read|Failed to fetch/)).toBeNull();
+    screen.getByText(/^This did not work\. Try again\./);
+    screen.getByText(/^There is no connection to the internet\./);
+    screen.getByText('Your last change was not saved.');
+    expect(warn).toHaveBeenCalledTimes(2);
+    act(() => { jest.advanceTimersByTime(3000); });
+    expect(screen.queryByText('Added')).toBeNull();
+    screen.getByText('Shuffle failed');
+    act(() => { jest.advanceTimersByTime(3000); });
+    expect(screen.queryByRole('status')).toBeNull();
+    warn.mockRestore();
+  });
 });

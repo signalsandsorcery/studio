@@ -70,13 +70,15 @@ async function tool(params: Json = {}): Promise<Json> {
 const trimOf = (id: string): number => (id === IDS.verse ? -1.5 : -4);
 
 /** The fixture's song with a kick in both scenes; one bus of the verse may be muted. */
-function openSong(mutedBus?: string): void {
+function openSong(mutedBus?: string, plugin = false): void {
   const core = new FakeCoreS7();
   const sceneOf = (id: string): Json => (core as unknown as { scene(id: string): Json }).scene(id);
+  for (const x of [...(sceneOf(IDS.verse).tracks as Json[]), ...(sceneOf(IDS.verse).buses as Json[])]) x.chain = [];
   for (const b of sceneOf(IDS.verse).buses as Json[]) b.muted = b.id === mutedBus;
   const verse = sceneOf(IDS.verse).tracks as Json[];
   for (const t of verse) t.role = t.name === 'Drums' ? 'kicks' : 'bass';
-  sceneOf(IDS.chorus).tracks = verse.map((t, i) => ({ ...(JSON.parse(JSON.stringify(t)) as Json), id: `cccccccc-0000-4000-8000-00000000000${i}`, busId: null, chain: [] }));
+  sceneOf(IDS.chorus).tracks = verse.map((t, i) => ({ ...(JSON.parse(JSON.stringify(t)) as Json), id: `cccccccc-0000-4000-8000-00000000000${i}`, busId: null,
+    chain: plugin && i === 0 ? [{ id: 'dddddddd-0000-4000-8000-000000000000', type: 'external', enabled: true }] : [] }));
   fake = installFakeCoreS6(core) as FakeCoreS7;
   const client = new ArrangementDocClient(() => fake, { batchIds: new BatchIdMinter('abcdefghijklmnopqrst'), sleep: async () => undefined, log: () => undefined });
   _setCoreArrangementClientForTests(async () => client);
@@ -148,6 +150,22 @@ describe('Match scene levels', () => {
     expect(follows).toEqual([ARRANGEMENT_ID]);
     expect(seen.sort()).toEqual([IDS.verse, IDS.chorus].sort());
     off();
+  });
+
+  it.each([true, false])('0.8 dB off counts as matched only with a plug-in in the arrangement (%s), and the level told is the one the scene has', async plugin => {
+    openSong(undefined, plugin);
+    await tool();
+    await setLevel('Chorus', -1.8);
+    const before = levelWrites();
+    const again = await tool();
+    expect(again).toMatchObject({ status: plugin ? 'already-matched' : 'applied' });
+    expect(levelOf(IDS.chorus)).toBe(plugin ? -1.8 : -1);
+    expect(JSON.stringify(again)).toContain(plugin ? '−1.8 dB' : '−1.0 dB');
+    if (!plugin) return;
+    expect(levelWrites()).toEqual(before);
+    await setLevel('Chorus', -2.2);
+    expect(await tool()).toMatchObject({ status: 'applied' });
+    expect(levelOf(IDS.chorus)).toBe(-1);
   });
 
   it('measures without the levels the scenes have: a second run changes nothing', async () => {

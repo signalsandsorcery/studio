@@ -25,11 +25,14 @@ import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
+/** Case 6 plays the whole app: its shared engine is the core under test. The other cases must not ask for one. */
+let mockSharedEngine: unknown = null;
 jest.mock('../../../audio-engine/engine-client', () => {
   const actual = jest.requireActual('../../../audio-engine/engine-client') as Record<string, unknown>;
   return {
     ...actual,
-    getSharedEngine: (): never => {
+    getSharedEngine: (): unknown => {
+      if (mockSharedEngine) return mockSharedEngine;
       throw new Error('the shared (legacy) engine was asked for');
     },
     onSharedEngineEvent: (): (() => void) => () => undefined,
@@ -802,6 +805,70 @@ describeCore('S-871 live proof #2 on a lab sas-core: plan undo, export master + 
       note(`2 editable '${f.label}': L amps ${JSON.stringify(a)}`);
     }
     await close();
+  }, 400_000);
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // 6. A first song, made only with tools
+  // ---------------------------------------------------------------------------------------------------------------
+
+  it('6. a first song by tools alone: tempo, two scenes of own sounds, levels, an arrangement; the export has them in order, and again after a reopen', async () => {
+    const HZ = { bass: 110, lead: 330, hook: 550 } as const;
+    const did = async (name: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
+      const r = await job(await tool(name, params));
+      note(`6 ${name} ${JSON.stringify(params).slice(0, 120)} -> ${r.success === false ? 'FAILED ' : ''}${r.message ?? r.error ?? ''}`);
+      if (r.success === false) throw new Error(`${name}: ${JSON.stringify(r).slice(0, 800)}`);
+      return (r.changes ?? {}) as Record<string, unknown>;
+    };
+    /** The left channel's amplitude of each sound in every bar of the exported mix. */
+    const heard = async (name: string): Promise<{ bars: number; at: Array<Record<keyof typeof HZ, number>> }> => {
+      const files = (await did('arrangement_export', { outputs: ['mix'], path: exportDir, name, tail: '0' })).files as Array<{ kind: string; path: string }>;
+      const w = readWav(files.find((f) => f.kind === 'mix')!.path);
+      const bar = (w.rate * 60 * 4) / 90;
+      const bars = Math.round(w.ch[0]!.length / bar);
+      const at = Array.from({ length: bars }, (_, b) => {
+        const [from, to] = [Math.round((b + 0.1) * bar), Math.round((b + 0.9) * bar)];
+        return Object.fromEntries(Object.entries(HZ).map(([k, hz]) => [k, amplitude(w.ch[0]!, w.rate, hz, from, to)])) as Record<keyof typeof HZ, number>;
+      });
+      return { bars, at };
+    };
+    const pkg = path.join(home, 'Projects', 'First Song.sasproject');
+    mockSharedEngine = e();
+    await create(pkg, 'First Song');
+    await did('dsl_set_tempo', { bpm: 90 });
+    const wavs = Object.entries(HZ).map(([k, hz]) => {
+      const f = path.join(audioDir, `first-${k}.wav`);
+      writeSine(f, hz, 12, 0.2);
+      return f;
+    });
+    const ids = ((await did('import_samples', { paths: wavs })).samples as Array<{ id: string }>).map((x) => x.id);
+    expect(ids).toHaveLength(3);
+    for (const [scene, sounds] of [['Verse', [0, 1]], ['Chorus', [0, 2]]] as Array<[string, number[]]>) {
+      const { sceneId } = await did('scene_create', { name: scene, barLength: 4 });
+      expect(await did('scene_activate', { sceneId })).toMatchObject({ activatedScene: scene, activatedId: sceneId });
+      for (const i of sounds) {
+        const { trackId } = await did('add_sample_track', { sampleId: ids[i] });
+        if (i === 1) await did('dsl_track_volume', { trackId, volume: 0 });
+        if (i === 1) await did('user_undo'); // a slip taken back
+      }
+    }
+    await did('arrangement_start');
+    // Verse, Chorus, Verse
+    const first = (await did('arrangement_get')).instances as Array<{ scene?: string; label?: string }>;
+    note(`6 arranged at the start: ${JSON.stringify(first).slice(0, 400)}`);
+    await did('arrangement_insert_instance', { scene: 'Verse' });
+    await did('arrangement_start');
+    const made = await heard('First');
+    note(`6 heard: ${JSON.stringify(made)}`);
+    const shape = made.at.map((b) => (b.lead > 0.05 ? 'V' : '') + (b.hook > 0.05 ? 'C' : '') + (b.bass > 0.05 ? '' : '!')).join('');
+    expect(shape).toBe('VVVVCCCCVVVV');
+
+    await close();
+    await open(pkg, 'First Song');
+    const again = await heard('First again');
+    expect(again.bars).toBe(made.bars);
+    again.at.forEach((b, i) => (Object.keys(HZ) as Array<keyof typeof HZ>).forEach((k) => expect(b[k]).toBeCloseTo(made.at[i]![k], 3)));
+    await close();
+    mockSharedEngine = null;
   }, 400_000);
 
   // ---------------------------------------------------------------------------------------------------------------

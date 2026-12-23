@@ -1619,6 +1619,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     /** E12: open the system's sound settings (macOS Sound, Windows Sound, a Linux desktop's sound settings). */
     openSoundSettings: () =>
       ipcRenderer.invoke('system:openSoundSettings') as Promise<{ opened: boolean; via?: string; error?: string }>,
+    /** Whether this app has the tool port (MCP), or another program on this computer. */
+    toolPortStatus: () =>
+      ipcRenderer.invoke('setup:tool-port-status') as Promise<import('../shared/types/tool-port').ToolPortStatus>,
     /** Where the MCP discovery file is written, as shown to the user (shared/paths getRuntimeDir's rule). */
     mcpDiscoveryFileHint: process.platform === 'linux'
       ? mcpDiscoveryHintFromArgv(process.argv)
@@ -3002,6 +3005,7 @@ export interface ElectronAPI {
     linuxSurgeSetup?: boolean;
     platform?: NodeJS.Platform;
     openSoundSettings?: () => Promise<{ opened: boolean; via?: string; error?: string }>;
+    toolPortStatus?: () => Promise<import('../shared/types/tool-port').ToolPortStatus>;
     /** Where the MCP discovery file is written, as shown to the user. */
     mcpDiscoveryFileHint?: string;
     checkSurgeXt: () => Promise<{ installed: boolean; loadable?: boolean; path?: string; format?: string; error?: string }>;

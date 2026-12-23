@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { openPanel, project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
+import { allow, compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
 
 /**
  * The Recorder with the engine's own recording: what the engine plays comes back as its input
@@ -66,6 +66,65 @@ test.describe('The Recorder with the engine\'s own recording', () => {
     await openPanel(page, 'recorder');
     await expect(rows(page)).toHaveCount(count);
     expect(Math.abs(await alone() - played), 'after a reopen').toBeLessThan(1);
+  });
+
+  test('a duplicated scene has the recording too: heard in the copy, also without the original and after a reopen', async ({ page, electronApp }, info) => {
+    test.skip(lost, 'the input stays');
+    await allow(electronApp);
+    const { sceneId } = await studio(page, name => info.outputPath(name));
+    await recorder(page).getByTestId('recorder-record-button').click();
+    await page.waitForTimeout(5_000);
+    await recorder(page).getByTestId('recorder-stop-button').click();
+    await expect(status(page)).toHaveText('Ready to record', { timeout: 20_000 });
+    const takesOf = async (scene: string) => await panel(page, RECORDER, scene, 'getPluginTracks') as { id: string; name: string }[];
+    await expect.poll(async () => (await takesOf(sceneId)).length).toBeGreaterThanOrEqual(2);
+    const [, take] = await takesOf(sceneId);
+    // The recording and nothing else: what is heard can only be the take.
+    const [synth] = await panel(page, '@signalsandsorcery/synth-generator', sceneId, 'getPluginTracks') as { id: string }[];
+    await tool(page, 'dsl_track_mute', { trackId: synth!.id, mute: true });
+    await play(page);
+    expect((await heard(page, 1)).level, 'without the take nothing is heard').toBeLessThan(-60);
+    await tool(page, 'dsl_track_mute', { trackId: take!.id, mute: false });
+    const alone = (await heard(page)).level;
+    expect(alone, 'the take in the original').toBeGreaterThan(-40);
+    await play(page);
+
+    // A prompt is stored with its track, as in every scene that was made with Studio.
+    const SYNTH = '@signalsandsorcery/synth-generator', prompt = async (scene: string) =>
+      Object.entries(await panel(page, SYNTH, scene, 'getAllSceneData', scene) as Record<string, unknown>).filter(([key]) => key.endsWith(':prompt'));
+    await panel(page, SYNTH, sceneId, 'setSceneData', sceneId, `track:${synth!.id}:prompt`, 'a warm pad');
+    await page.waitForTimeout(700); // it is written a moment later
+    await openPanel(page, 'scenes');
+    const duplicate = () => page.getByRole('button', { name: 'Duplicate Mix', exact: true }).click();
+    await duplicate();
+    const scenes = async () => (await tool(page, 'scene_get_all', { nonce: Math.random() })).scenes as { id?: string; sceneId?: string; name: string }[];
+    const idOf = (scene?: { id?: string; sceneId?: string }) => String(scene?.sceneId ?? scene?.id);
+    const other = async () => idOf((await scenes()).find(scene => scene.name.startsWith('Mix') && idOf(scene) !== sceneId));
+    await expect.poll(other, { timeout: 15_000 }).not.toBe('undefined');
+    expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
+    await expect.poll(other, 'one Undo takes the whole copy').toBe('undefined');
+    await tool(page, 'scene_activate', { sceneId });
+    await duplicate();
+    await expect.poll(other, { timeout: 15_000 }).not.toBe('undefined');
+    const copy = await other();
+    await tool(page, 'scene_activate', { sceneId: copy, nonce: 1 });
+    expect((await takesOf(copy)).map(({ name }) => name), 'every take is in the copy, in its order').toEqual((await takesOf(sceneId)).map(({ name }) => `${name} (copy)`));
+    await openPanel(page, 'recorder');
+    await expect(rows(page), 'and in its panel').toHaveCount((await takesOf(copy)).length);
+    const inTheCopy = async (when: string) => {
+      await play(page);
+      expect(Math.abs((await heard(page)).level - alone), `the take in the copy ${when}`).toBeLessThan(0.5);
+      await play(page);
+    };
+    const [twin] = await panel(page, SYNTH, copy, 'getPluginTracks') as { id: string }[];
+    expect(await prompt(copy), 'the prompt too').toEqual([[`track:${twin!.id}:prompt`, 'a warm pad']]);
+    await inTheCopy('at once');
+
+    await tool(page, 'scene_delete', { sceneId });
+    expect((await scenes()).map(idOf)).not.toContain(sceneId);
+    await inTheCopy('without the original');
+    await reopen(page, copy);
+    await inTheCopy('after a reopen');
   });
 
   test('a project is not closed or replaced under a running take: the take goes on, and is kept', async ({ page }, info) => {

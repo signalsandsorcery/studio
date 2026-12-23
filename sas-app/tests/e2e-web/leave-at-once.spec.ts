@@ -97,3 +97,70 @@ test('leaving at once: they are there after the tab was closed, also beside a se
   // The tab that stayed open is behind now, and says so before it is edited.
   await expect(beside.getByTestId('other-tab-notice')).toContainText('This project changed in another tab');
 });
+
+type Calls = Record<string, Record<string, (...args: unknown[]) => Promise<unknown>>>;
+/** Asks for the edits in one moment, waits for none, and loads the page again in the same moment. */
+const askAndGo = async (page: Page, edits: Array<[path: string, ...args: unknown[]]>): Promise<void> => {
+  const gone = page.waitForEvent('load');
+  await page.evaluate((all) => {
+    for (const [path, ...args] of all) {
+      const [area, call] = path.split('.');
+      void (window.electronAPI as unknown as Calls)[area][call](...args).catch(() => undefined);
+    }
+    location.reload();
+  }, edits);
+  await gone;
+  await apiReady(page);
+};
+const SYNTHS = '@signalsandsorcery/synth-generator';
+interface Song { tempo: number; scenes: Array<{ id: string; bars: number; timeSignature?: string; chords?: string }>; tracks: Array<{ id: string; name: string; fx: number }> }
+const songNow = (page: Page): Promise<Song> => page.evaluate(async (synth) => {
+  const api = window.electronAPI as unknown as Calls;
+  const { project } = await api.projectBinding.getCurrentProject() as { project: { id: string; tempo: number; activeSceneId: string; scenes: Array<{ id: string; bars: number; chordProgression?: { key?: { tonic: string } } }> } };
+  const tracks = await api.pluginHost.invoke(synth, 'getPluginTracks', []) as Array<{ id: string; name: string }>;
+  const fx = await Promise.all(tracks.map(({ id }) => api.pluginHost.invoke(synth, 'getTrackExternalFx', [id]) as Promise<unknown>));
+  return {
+    tempo: project.tempo,
+    scenes: project.scenes.map(({ id, bars, chordProgression }) => ({ id, bars, chords: chordProgression?.key?.tonic })),
+    tracks: tracks.map(({ id, name }, i) => ({ id, name, fx: (JSON.stringify(fx[i]).match(/"enabled"/g) ?? []).length })),
+  };
+}, SYNTHS);
+
+test('leaving at once: tempo, length, chords, scenes, tracks, effects and the arrangement @web', async ({ page }) => {
+  test.setTimeout(120_000);
+  await song(page);
+  const { scenes: [scene], tracks: [lead] } = await songNow(page);
+  const panel = (method: string, ...args: unknown[]): [string, ...unknown[]] => ['pluginHost.invoke', SYNTHS, method, args];
+
+  await askAndGo(page, [
+    ['projectBinding.saveTempo', 97],
+    ['projectBinding.saveSceneChordProgression', { sceneId: scene.id, chordProgression: { key: { tonic: 'E', mode: 'minor' }, chords: ['E:min', 'C:maj'] } }],
+    ['projectBinding.createScene', 'Chorus'],
+    panel('createTrack', { name: 'Pluck' }),
+    panel('loadTrackExternalFx', lead.id, 'web-reverb'),
+  ]);
+  let now = await songNow(page);
+  expect(now).toMatchObject({ tempo: 97, scenes: [{ id: scene.id, chords: 'E' }, {}], tracks: [{ id: lead.id, fx: 1 }, { name: 'Pluck' }] });
+  expect(now.tracks).toHaveLength(2);
+
+  const view = () => page.evaluate(async () => {
+    const api = window.electronAPI as unknown as Calls;
+    const { project } = await api.projectBinding.getCurrentProject() as { project: { id: string } };
+    const { data: { doc } } = await api.arrangement.enterMode(project.id) as { data: { doc: { id: string; instances: Record<string, unknown> } } };
+    return { id: doc.id, sections: Object.keys(doc.instances) };
+  });
+  const before = await view();
+  expect(before.sections).toHaveLength(2);
+  await askAndGo(page, [
+    ['arrangement.applyOps', before.id, [{ op: 'delete_instance', instanceId: before.sections[0] }], 'Delete'],
+    panel('deleteTrack', now.tracks[1].id),
+  ]);
+  expect((await view()).sections, 'the arrangement').toEqual([before.sections[1]]);
+  now = await songNow(page);
+  expect(now.tracks.map(({ id }) => id)).toEqual([lead.id]);
+
+  await askAndGo(page, [['scene.setBars', scene.id, 8], ['projectBinding.deleteScene', now.scenes[1].id]]);
+  now = await songNow(page);
+  expect(now.scenes).toMatchObject([{ id: scene.id, bars: 8 }]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes('late-write'))), 'nothing is left waiting').toEqual([]);
+});
