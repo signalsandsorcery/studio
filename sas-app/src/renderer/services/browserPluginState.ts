@@ -15,6 +15,8 @@ import { newBrowserEntityId } from './browserIds';
 import { unreadableProjectText } from './browserProjectPersistence';
 import { isPlainObject, PROJECT_UNREADABLE, storageErrorWords } from './browserStoredRecords';
 
+/** Desktop's DEFAULT_MAX_TRACKS_PER_PLUGIN. */
+export const MAX_TRACKS_PER_PANEL = 16;
 const STORAGE_KEY = browserStorageKey('sas-web-plugin-state-v1');
 const UNSAFE_KEYS = UNSAFE_OBJECT_KEYS;
 /** The scene data key of a panel's own row order: the same key as Desktop's (main/services/core-host-methods.ts). */
@@ -297,6 +299,13 @@ export class BrowserPluginStateStore {
 
   kvKey(pluginId: string, sceneId: string, key: string): string {
     return `${pluginId}::${sceneId}::${key}`;
+  }
+
+  /** A panel holds as many tracks in one scene as on Desktop. A song file and an Undo are not held to it. */
+  private assertRoom(pluginId: string, sceneId: string): void {
+    if (this.tracks.filter(t => t.pluginId === pluginId && t.sceneId === sceneId).length < MAX_TRACKS_PER_PANEL) return;
+    throw new PluginError('TRACK_LIMIT_EXCEEDED', `Plugin "${pluginId}" has reached the maximum of ${MAX_TRACKS_PER_PANEL} tracks`,
+      { pluginId, maxTracks: MAX_TRACKS_PER_PANEL });
   }
 
   addTrack(
@@ -852,6 +861,7 @@ export class BrowserPluginStateStore {
       case 'addTrack':
       case 'createTrack': {
         const opts = (args[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, unknown>;
+        this.assertRoom(pluginId, this.sceneKey(typeof opts.sceneId === 'string' ? opts.sceneId : activeSceneId));
         return { handled: true, result: this.addTrack(pluginId, opts, activeSceneId) };
       }
       case 'removeTrack':
@@ -921,6 +931,7 @@ export class BrowserPluginStateStore {
         if (!orig) {
           return { handled: true, result: null };
         }
+        this.assertRoom(pluginId, orig.sceneId);
         const copy = this.addTrack(
           pluginId,
           {
