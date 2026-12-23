@@ -252,6 +252,8 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     expect(await owned(page, sceneId), 'no empty track').toEqual([]);
     await expect(page.getByTestId('accordion-section-recorder')).toContainText('0 of 3 part(s) on a track, 3 waiting');
     expect(await sceneName()).toBe('My last edit');
+    expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.redo())).ok, 'and nothing for Redo: it would bring back an empty track').toBe(false);
+    expect(await owned(page, sceneId)).toEqual([]);
     expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
     expect(await sceneName(), 'Undo takes back the last thing the musician did, not a recording that left nothing').toBe(before);
   });

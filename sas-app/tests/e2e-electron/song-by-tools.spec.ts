@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { isolated } from './isolated-profile';
+import { isolated, isolatedWithPlugins } from './isolated-profile';
 import { allow, readWav, tone, tool } from './tones';
 
 /** A whole song the way an agent makes it: every step a tool, not one press in the window, and the file as the judge. */
@@ -28,8 +28,8 @@ function amount(sound: Float64Array, hertz: number, from: number, to: number): n
 }
 
 test.describe('A song made by tools alone, in a disposable desktop profile', () => {
-  test.skip(!isolated, 'Dedicated isolated native runner required');
-  test.setTimeout(170_000);
+  test.skip(!isolated && !isolatedWithPlugins, 'Dedicated isolated native runner required');
+  test.setTimeout(isolatedWithPlugins ? 240_000 : 170_000);
 
   // The model is a stand-in: whatever it is asked for, it answers one long note a bar.
   const answers = join(tmpdir(), 'song-answers.json');
@@ -83,13 +83,27 @@ test.describe('A song made by tools alone, in a disposable desktop profile', () 
     expect(await sections()).toEqual(order);
     await tool(page, 'arrangement_place_treatment', { index: 0, track: 'Night pad', type: 'gap', bar: 2 });
 
-    const first = await mix(page, folder, 'First');
     const quarter = BAR_FRAMES / 4;
+    // Where the plug-ins are scanned (STUDIO_PLUGIN_FLOWS=1), one of them is part of the song: half its wet level, on Night's track.
+    let effect = false;
+    if (isolatedWithPlugins) {
+      let found: { pluginId: string; name: string } | undefined;
+      await expect.poll(async () => (found = ((await tool(page, 'list_effects', { nonce: Math.random() })).effects as { pluginId: string; name: string }[]).find(({ name }) => name === 'Surge XT Effects'))?.name, { timeout: 60_000 }).toBe('Surge XT Effects');
+      const without = amount(await mix(page, folder, 'Without'), Night.hertz, quarter, 2 * quarter);
+      await tool(page, 'fx_add_plugin', { track: Night.track, pluginId: found!.pluginId });
+      effect = true;
+      await tool(page, 'dsl_fx_set_param', { track: Night.track, fx: 'Surge', paramName: 'Wet Level', value: 0.5 });
+      const through = amount(await mix(page, folder, 'Through'), Night.hertz, quarter, 2 * quarter);
+      expect(through, 'the effect is in the file').toBeLessThan(without * 0.9);
+      expect(through).toBeGreaterThan(without * 0.05);
+    }
+
+    const first = await mix(page, folder, 'First');
     expect(first.length).toBe(3 * BARS * BAR_FRAMES);
     const loud = (hertz: number) => Array.from({ length: 24 }, (_, i) => amount(first, hertz, i * quarter, (i + 1) * quarter));
     const night = loud(Night.hertz), day = loud(Day.hertz);
     const silent = (part: number[]) => expect(Math.max(...part)).toBeLessThan(0.001);
-    const steady = (part: number[]) => { expect(Math.min(...part)).toBeGreaterThan(0.03); expect(Math.max(...part) / Math.min(...part)).toBeLessThan(1.1); };
+    const steady = (part: number[]) => { expect(Math.min(...part)).toBeGreaterThan(effect ? 0.02 : 0.03); expect(Math.max(...part) / Math.min(...part)).toBeLessThan(1.1); };
     const rising = (part: number[]) => expect([...part].sort((a, b) => a - b)).toEqual(part);
     steady(night.slice(0, 6)); silent(night.slice(6, 8)); silent(day.slice(0, 8)); // Night, and its gap
     rising(night.slice(8, 16).reverse()); rising(day.slice(8, 16)); // the bridge: one goes, the other comes
@@ -103,5 +117,6 @@ test.describe('A song made by tools alone, in a disposable desktop profile', () 
     const again = await mix(page, folder, 'Again');
     expect(again.length).toBe(first.length);
     expect(again.reduce((most, v, i) => Math.max(most, Math.abs(v - first[i]!)), 0), 'the song as it was before it was closed').toBeLessThan(1e-4);
+    if (effect) expect((await tool(page, 'fx_list_plugins', { track: Night.track })).plugins).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'Surge XT Effects', enabled: true })]));
   });
 });
