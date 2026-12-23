@@ -170,7 +170,8 @@ describe('FadeModal', () => {
       <FadeModal host={host} open fromSceneId="from" toSceneId="to" onClose={() => {}} onCreate={onCreate} />,
     );
     await waitFor(() => expect(screen.getByTestId('fade-modal-option-f')).toBeTruthy());
-    // Default selection = first orphan (the fade-out flute).
+    // Default selection = first orphan (the fade-out flute). It is made after the list is shown.
+    await waitFor(() => expect((screen.getByTestId('fade-modal-confirm') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByTestId('fade-modal-confirm'));
     await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(1));
     expect(onCreate).toHaveBeenCalledWith(
