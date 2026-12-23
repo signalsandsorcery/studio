@@ -488,6 +488,17 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect(ch.master).toMatchObject({ preset: 'Loud', resampled: { fromRate: expect.any(Number), toRate: 44100 } });
   });
 
+  it('what is asked for and not made is named in words, when it starts and in the result; alone it is refused by name', async () => {
+    const words = 'Not written, this export cannot make it yet: the Ableton hand-off and export.json with the score.';
+    const r = await H.arrangement_export({ path: dir, name: 'Words', outputs: ['mix', 'ableton'], scoreNotes: true });
+    expect(r).toMatchObject({ success: true, message: expect.stringContaining(words), changes: { notDone: ['ableton', 'score'] } });
+    const j = await job((r.changes as { jobId?: string }).jobId);
+    expect((j.result as { changes: Record<string, unknown> }).changes).toMatchObject({ notDone: ['ableton', 'score'], warnings: expect.arrayContaining([words]) });
+    expect(await H.arrangement_export({ path: dir, outputs: ['ableton'] })).toMatchObject({
+      success: false, error: 'UNSUPPORTED', message: expect.stringContaining('cannot make it yet: the Ableton hand-off.'),
+    });
+  });
+
   it('editable stems: each layer alone, before its bus when it has one (preBus)', async () => {
     const r = await H.arrangement_export({ path: dir, name: 'Ed', outputs: ['mix', 'editableStems'] });
     const j = await job((r.changes as { jobId?: string }).jobId);

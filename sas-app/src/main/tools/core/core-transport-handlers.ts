@@ -562,6 +562,8 @@ const loopInstance: CoreTransportToolHandler = async (params) => {
 // Export (Family B): the mix, the panel stems, the editable stems and the master (J10)
 // ---------------------------------------------------------------------------------------------------------------
 
+/** What an export may be asked for and does not make, in words. */
+const NOT_WRITTEN_WORDS: Readonly<Record<string, string>> = { ableton: 'the Ableton hand-off', score: 'export.json with the score' };
 const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack']);
 
 /**
@@ -750,9 +752,12 @@ const exportTool: CoreTransportToolHandler = async (params) => {
   const { t } = tgt;
   const wanted = wantedOutputs(params);
   const doing = [...wanted].filter((k) => CORE_EXPORT_KINDS.has(k));
+  // What was asked for and is not made is named, at the start and in the result: never left out in silence.
   const notDone = [...wanted].filter((k) => !CORE_EXPORT_KINDS.has(k));
+  if (params.score === true || params.scoreNotes === true) notDone.push('score');
+  const notWritten = notDone.length === 0 ? '' : `Not written, this export cannot make it yet: ${notDone.map((k) => NOT_WRITTEN_WORDS[k] ?? k).join(' and ')}.`;
   if (doing.length === 0) {
-    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems and the stem package; ${notDone.join(', ')} ${notDone.length === 1 ? 'is' : 'are'} not served yet.`);
+    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems and the stem package. ${notWritten}`);
   }
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) {
     const running = activeCoreExport?.jobId ?? null;
@@ -1028,7 +1033,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           }));
           if (done.data.status !== 'done') reportProgress(100, `Kept ${files.length} file(s)`);
           const warnings = [
-            ...(notDone.length > 0 ? [`Not written, this export cannot make it yet: ${notDone.join(', ')}.`] : []),
+            ...(notWritten ? [notWritten] : []),
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
             ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),
@@ -1197,6 +1202,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
     const jobId = typeof started.changes?.jobId === 'string' ? started.changes.jobId : null;
     if (!started.success || jobId === null) release();
     else run.jobId = jobId;
+    if (started.success && notWritten) return { ...started, message: `${started.message ?? ''} ${notWritten}`.trim(), changes: { ...started.changes, notDone } };
     return started;
   } catch (err: unknown) {
     release();
