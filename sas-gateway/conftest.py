@@ -1,4 +1,4 @@
-"""Make bare `pytest` work out of the box (audit CLI-001).
+"""Make bare `pytest` work out of the box.
 
 app/config.py loads only `.env` (pydantic env_file) and app/db.py reads
 os.environ at import time, so the test suite needs the .env.test variables

@@ -307,6 +307,22 @@ describe('LoopWorkstation built-in panel order', () => {
     expect(setBars).toHaveBeenCalledTimes(mode === 'stable' ? 1 : 0);
   });
 
+  it.each([
+    ['a history that was cut', { ok: false, error: 'nothing_to_undo', notice: 'The older steps are no longer kept.' }, [['Nothing to undo', 'The older steps are no longer kept.']], 0],
+    ['an empty history', { ok: false, error: 'nothing_to_undo' }, [], 0],
+    ['a refusal', { ok: false, error: 'WRITER_BUSY: busy' }, [], 1],
+  ])('Undo with %s says what the musician needs to know', async (_what, reply, told, failed) => {
+    setupElectronAPI([]);
+    const toast = { info: jest.fn(), warning: jest.fn(), error: jest.fn(), success: jest.fn() };
+    Object.assign(window, { toast });
+    Object.assign(window.electronAPI, { undo: { undo: jest.fn().mockResolvedValue(reply), redo: jest.fn() } });
+    render(<LoopWorkstation />);
+    await act(async () => { fireEvent(window, new Event('edit:undo')); });
+    expect(toast.info.mock.calls).toEqual(told);
+    expect(toast.error).toHaveBeenCalledTimes(failed);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
   it('does not clear progress from a replacement request for the same scene', async () => {
     setupElectronAPI([]);
     mockOpening = 'binding-1';

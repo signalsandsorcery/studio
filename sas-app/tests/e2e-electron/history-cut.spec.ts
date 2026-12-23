@@ -1,0 +1,27 @@
+import { expect, test } from './fixtures/electron-fixture';
+import { engine } from './engine-call';
+import { isolated } from './isolated-profile';
+import { compose, PARTS, tool } from './tones';
+
+test.describe('A history longer than the project keeps in a disposable desktop profile', () => {
+  test.skip(!isolated, 'Dedicated isolated native runner required');
+  test.setTimeout(170_000);
+
+  test('Undo goes back through every step that is kept, and then the page says that the older ones are gone', async ({ page }, info) => {
+    await compose(page, name => info.outputPath(name), [PARTS[0]!]);
+    // The engine shortens the history when it holds twice what it keeps (1,000 steps), at the next save.
+    for (let edit = 0; edit < 2_300; edit++) await tool(page, 'dsl_set_tempo', { bpm: 100 + (edit % 40), nonce: Math.random() });
+    await tool(page, 'project_save', { nonce: Math.random() });
+    const { firstSeq, undoDepth } = await engine('intent.history', { limit: 1 }) as { firstSeq: number; undoDepth: number };
+    expect(firstSeq, 'the history was cut').toBeGreaterThan(1);
+    const undone = await page.evaluate(async () => {
+      const { undo } = (window as unknown as { electronAPI: { undo: { undo(): Promise<{ ok: boolean }> } } }).electronAPI.undo;
+      let steps = 0;
+      while (steps < 5_000 && (await undo()).ok) steps++;
+      return steps;
+    });
+    expect(undone).toBe(undoDepth);
+    await page.keyboard.press('Meta+z');
+    await expect(page.getByText('The older steps are no longer kept.')).toBeVisible();
+  });
+});

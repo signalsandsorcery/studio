@@ -29,7 +29,7 @@ MCP-child and bridge code that survives is residue, not architecture.
 | **sas-inference** | Python | Cloud Run Stable Audio inpainting for arranger seam beds; called only by the gateway | separate public repo |
 | **sas-sample-generator** | Python | offline producer of sample packs; its artifacts are live, its code is dormant | submodule |
 | **sas-patch-service** | Python | offline producer of the Surge patch index / CLAP model; its artifacts are live (fetched from the assets bucket), its code is dormant | separate repo |
-| dormant | | `asset-generation/`, `audit/` (2026-06 OSS-prep campaign) | |
+| dormant | | `asset-generation/` | |
 
 ## Process and protocol topology
 

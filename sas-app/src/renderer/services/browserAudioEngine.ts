@@ -20,7 +20,7 @@ import {
   beatAt, clipLoopBeats, grimoireReady, initGrimoire, launchGrimoireScene, usesGrimoire,
   type RenderAnchor, type SceneSnapshot,
 } from './browserGrimoireControl';
-import { BrowserSamplers, type FailedVoice } from './browserGrimoireSampler';
+import { BrowserSamplers, NothingToHear, type FailedVoice } from './browserGrimoireSampler';
 import { BrowserAltRotor } from './browserAltRotor';
 import { passStart, wrapsBetween, type LoopWrap, type TempoStretch } from './browserLoopWraps';
 import { clipLength, shownBeat, windowNotes, type LoopWindow } from './browserLoopWindow';
@@ -113,6 +113,7 @@ export interface StereoLevels {
 }
 
 export interface PluginTrackSnapshot {
+  name?: string;
   id: string;
   pluginId?: string;
   sceneId?: string;
@@ -856,7 +857,7 @@ export class BrowserAudioEngine {
       if (revision !== this.syncRevision) return;
       // The engine stops itself: say so, so the deck stops showing "playing" and the musician reads why.
       this.stop();
-      this.notifyStoppedItself(`Playback stopped: ${errorWords(error)}`);
+      this.notifyStoppedItself(`Playback stopped: ${errorWords(this.named(error))}`);
     });
   }
 
@@ -939,7 +940,7 @@ export class BrowserAudioEngine {
         }
       } catch (error: unknown) {
         if (version === this.transportVersion) this.stop();
-        return playFailure('transport-unavailable', error);
+        return playFailure('transport-unavailable', this.named(error));
       }
     }
     if (version !== this.transportVersion) return { success: false, state: 'cancelled' };
@@ -961,6 +962,14 @@ export class BrowserAudioEngine {
     }
     this.emitState();
     return { success: true, state: ctx.state };
+  }
+
+  /** A scene of a few tracks in which none could start: the reason, with their names. */
+  private named(error: unknown): unknown {
+    if (!(error instanceof NothingToHear) || error.failed.length > 3) return error;
+    const tracks = this.pluginStateStore?.listAllTracks() ?? [];
+    const names = error.failed.flatMap(({ trackId }) => tracks.find((track) => track.id === trackId)?.name ?? []);
+    return names.length ? Error(`${names.join(', ')}: ${error.message}`) : error;
   }
 
   private restTimer: ReturnType<typeof setTimeout> | undefined;

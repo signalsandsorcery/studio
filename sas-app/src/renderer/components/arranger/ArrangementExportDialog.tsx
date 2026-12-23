@@ -26,6 +26,7 @@ import {
   fmt,
   formProblem,
   formToParams,
+  mixOnly,
   loadSavedForm,
   readExportSummary,
   saveForm,
@@ -93,6 +94,8 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
   /** S-167: the rows the export leaves out (you don't hear them). */
   const [silenced, setSilenced] = useState<Array<{ name: string }>>([]);
+  /** On Web: one Mix file, saved by the browser. */
+  const [mixDownload, setMixDownload] = useState(false);
 
   // Defaults from main: the destination, and a running export to re-attach to.
   useEffect(() => {
@@ -107,6 +110,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
         name: f.name || reply.data.defaultName || '',
       }));
       setSilenced(reply.data.silencedRows ?? []);
+      setMixDownload(reply.data.mixDownload === true);
       if (reply.data.runningJobId) setPhase({ kind: 'running', jobId: reply.data.runningJobId, percent: 0, message: 'Exporting…', cancelling: false });
     })();
   }, []);
@@ -122,12 +126,13 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
   }, [form.destination]);
 
   const start = useCallback(async (): Promise<void> => {
-    const why = formProblem(form);
+    const asked = mixDownload ? mixOnly(form) : form;
+    const why = formProblem(asked);
     setProblem(why);
     if (why) return;
     saveForm(form);
     setPhase({ kind: 'running', jobId: '', percent: 0, message: 'Starting…', cancelling: false });
-    const result = await startExport(formToParams(form, arrangementId));
+    const result = await startExport(formToParams(asked, arrangementId));
     if (!mounted.current) return;
     const jobId = result.changes?.jobId;
     if (result.success && typeof jobId === 'string') {
@@ -135,7 +140,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
     } else {
       setPhase({ kind: 'failed', error: result.message ?? result.error ?? 'The export could not start.', cancelled: false });
     }
-  }, [form, arrangementId]);
+  }, [form, arrangementId, mixDownload]);
 
   // Follow the job: progress while it runs, the report when it lands.
   const runningJobId = phase.kind === 'running' ? phase.jobId : '';
@@ -209,6 +214,12 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               />
             </label>
 
+            {mixDownload ? (
+              <p className="text-xs text-sas-text mb-3" data-testid="export-mix-download">
+                One WAV file of the whole song as you hear it here (48 kHz, 32-bit float, no processing). Your browser saves it with
+                its downloads. Mastering, stems and the Ableton hand-off are in the desktop app.
+              </p>
+            ) : (
             <div className="grid grid-cols-2 gap-x-4 gap-y-2 mb-3">
               <label className={check}>
                 <input type="checkbox" data-testid="export-mix" checked={form.mix} onChange={(e): void => set('mix', e.target.checked)} />
@@ -238,8 +249,9 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
                 Include played notes (MIDI)
               </label>
             </div>
+            )}
 
-            {form.master && (
+            {!mixDownload && form.master && (
               <div className="border border-sas-border rounded-sm p-2 mb-3" data-testid="export-master-options">
                 <span className={label}>Master</span>
                 <select className={`${input} w-full mb-2`} data-testid="export-preset" value={form.preset} onChange={(e): void => pick('preset', e.target.value)}>
@@ -286,7 +298,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               </div>
             )}
 
-            {(form.stems || form.editableStems || form.ableton) && (
+            {!mixDownload && (form.stems || form.editableStems || form.ableton) && (
               <label className="block text-[11px] text-sas-muted mb-3">
                 Stem format
                 <select className={`${input} w-full`} data-testid="export-stem-bitdepth" value={form.stemBitDepth} onChange={(e): void => pick('stemBitDepth', Number(e.target.value))}>
@@ -325,13 +337,13 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               )}
             </div>
 
-            <span className={label}>Destination</span>
-            <div className="flex gap-2 mb-3">
+            {!mixDownload && <span className={label}>Destination</span>}
+            {!mixDownload && <div className="flex gap-2 mb-3">
               <input className={`${input} flex-1 min-w-0`} data-testid="export-destination" value={form.destination} onChange={(e): void => set('destination', e.target.value)} />
               <button className={button} data-testid="export-choose-folder" onClick={(): void => void chooseFolder()}>
                 Choose…
               </button>
-            </div>
+            </div>}
 
             {staleStems > 0 && (
               <label className={`${check} mb-3`} data-testid="export-stale">
@@ -391,13 +403,13 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
           </div>
         )}
 
-        {phase.kind === 'done' && <ExportReport summary={phase.summary} onReveal={reveal} onClose={onClose} onAgain={(): void => setPhase({ kind: 'form' })} />}
+        {phase.kind === 'done' && <ExportReport summary={phase.summary} onReveal={mixDownload ? null : reveal} onClose={onClose} onAgain={(): void => setPhase({ kind: 'form' })} />}
       </div>
     </div>
   );
 };
 
-const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal(path: string): void; onClose(): void; onAgain(): void }> = ({ summary, onReveal, onClose, onAgain }) => {
+const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal: ((path: string) => void) | null; onClose(): void; onAgain(): void }> = ({ summary, onReveal, onClose, onAgain }) => {
   const m = summary.master;
   const bundle = summary.abletonBundle;
   const warnings = summaryWarnings(summary);
@@ -482,7 +494,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal(path:
       {bundle && (
         <p className="text-[11px] text-sas-muted mb-2" data-testid="export-ableton">
           Ableton hand-off ready — import it from the S&amp;S extension in Live.{' '}
-          <button className="underline hover:text-sas-text" onClick={(): void => onReveal(bundle)}>
+          <button className="underline hover:text-sas-text" onClick={(): void => onReveal?.(bundle)}>
             Show
           </button>
         </p>
@@ -495,9 +507,9 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal(path:
         <button className="min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs border border-sas-border text-sas-text hover:border-sas-accent" onClick={onClose}>
           Close
         </button>
-        <button className="min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover" data-testid="export-reveal" onClick={(): void => onReveal(summary.folder)}>
+        {onReveal && <button className="min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover" data-testid="export-reveal" onClick={(): void => onReveal(summary.folder)}>
           {SYSTEM_WORDS.reveal}
-        </button>
+        </button>}
       </div>
     </div>
   );

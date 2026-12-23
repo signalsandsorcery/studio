@@ -1,8 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
-import { openPanel } from '../flows/studio-page';
+import { openPanel, project } from '../flows/studio-page';
 import { isolated } from './isolated-profile';
-import { compose, heard, PARTS, play, reopen, tool, type Studio } from './tones';
+import { compose, heard, panel, PARTS, play, reopen, tool, type Studio } from './tones';
 
 /**
  * The Recorder with the engine's own recording: what the engine plays comes back as its input
@@ -65,6 +68,31 @@ test.describe('The Recorder with the engine\'s own recording', () => {
     expect(Math.abs(await alone() - played), 'after a reopen').toBeLessThan(1);
   });
 
+  test('a project is not closed or replaced under a running take: the take goes on, and is kept', async ({ page }, info) => {
+    test.skip(lost, 'the input stays');
+    const { sceneId } = await studio(page, name => info.outputPath(name));
+    const { id, path } = await project(page) as unknown as { id: string; path: string };
+    await recorder(page).getByTestId('recorder-record-button').click();
+    await expect(status(page)).toContainText('Recording');
+    await page.waitForTimeout(3_000);
+    const leave = await page.evaluate(async file => {
+      const { tools, binding } = (window as unknown as { electronAPI: { tools: { execute(name: string, a: unknown): Promise<unknown> }; binding: { newProject(): Promise<unknown> } } }).electronAPI;
+      return [await tools.execute('project_close', {}), await tools.execute('project_open', { path: file, nonce: 1 }), await binding.newProject()].map(answer => JSON.stringify(answer));
+    }, path);
+    for (const answer of leave) expect(answer, 'refused in words the musician can use').toContain('finish the current take');
+    expect((await project(page)).id).toBe(id);
+    await expect(status(page), 'the take goes on').toContainText('Recording');
+    await page.waitForTimeout(2_000);
+    await recorder(page).getByTestId('recorder-stop-button').click();
+    await expect(status(page)).toHaveText('Ready to record', { timeout: 20_000 });
+    await expect.poll(() => rows(page).count()).toBeGreaterThanOrEqual(2);
+    const count = await rows(page).count();
+    await expect(page.getByTestId('accordion-section-recorder')).toContainText(/[5-9] s long.* 0 waiting/);
+    await reopen(page, sceneId);
+    await openPanel(page, 'recorder');
+    await expect(rows(page), 'and is kept').toHaveCount(count);
+  });
+
   test('an input that goes away ends the recording, says so, and keeps what was played', async ({ page }, info) => {
     test.skip(!lost, 'the input is lost');
     await studio(page, name => info.outputPath(name));
@@ -72,5 +100,33 @@ test.describe('The Recorder with the engine\'s own recording', () => {
     await expect(status(page), 'the recording ends by itself').toHaveText('Ready to record', { timeout: 40_000 });
     console.log('SAID', await recorder(page).innerText(), await page.getByRole('status').allTextContents());
     await expect.poll(() => rows(page).count(), 'what was played is kept').toBeGreaterThanOrEqual(1);
+  });
+});
+
+/** The place for recordings is a small volume of its own, made for this test in its own home folder. */
+test.describe('The Recorder with little free disk space', () => {
+  test.skip(!isolated || process.platform !== 'darwin', 'Dedicated isolated native runner on macOS required');
+  test.setTimeout(90_000);
+  const home = process.env.HOME ?? '';
+  const place = join(home, 'Library/Application Support/signals-and-sorcery/recordings');
+  test.beforeAll(() => {
+    if (process.env.CFFIXED_USER_HOME !== home) throw new Error('not a disposable home');
+    process.env.SAS_ENGINE_SIMULATED_INPUT = '0';
+    mkdirSync(place, { recursive: true });
+    execFileSync('/usr/bin/hdiutil', ['create', '-quiet', '-size', '900m', '-type', 'SPARSE', '-fs', 'APFS', '-volname', 'Recordings', join(home, 'small')]);
+    execFileSync('/usr/bin/hdiutil', ['attach', '-quiet', '-nobrowse', '-mountpoint', place, join(home, 'small.sparseimage')]);
+  });
+  test.afterAll(() => {
+    delete process.env.SAS_ENGINE_SIMULATED_INPUT;
+    execFileSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', place]);
+  });
+
+  test('a recording does not begin, says how much space it needs, and leaves nothing behind', async ({ page }, info) => {
+    const { sceneId } = await studio(page, name => info.outputPath(name));
+    await recorder(page).getByTestId('recorder-record-button').click();
+    await expect(recorder(page).getByTestId('recorder-error')).toContainText(/Not enough free disk space to record\. It needs about 3\.\d GB, and only \d+ MB is free/);
+    await expect(status(page)).toHaveText('Ready to record');
+    await expect(rows(page)).toHaveCount(0);
+    expect(await panel(page, RECORDER, sceneId, 'getPluginTracks'), 'no empty track').toEqual([]);
   });
 });

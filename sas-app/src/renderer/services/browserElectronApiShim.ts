@@ -327,8 +327,11 @@ function createBrowserDeck(
   setTempo: (bpm: number, undoStep?: string) => Promise<{ success: boolean }>,
   beforePlay: () => void,
   setSceneLength: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string }>,
+  projectOpened: () => Promise<void> | null,
 ) {
   const audio = getBrowserAudioEngine();
+  /** The newest Play or Stop. A Play that waits for a project gives way to it. */
+  let turn = 0;
   const read = () => loadBrowserProjectState(session.id());
   const phaseController = createBrowserDeckPhaseController(audio);
   // The playhead loops over the project's active scene, whoever made it active (a click, an agent, an opened project).
@@ -390,6 +393,14 @@ function createBrowserDeck(
       if (typeof deckId === 'string') {
         phaseController.setActiveDeckId(deckId);
       }
+      const mine = ++turn;
+      const opening = projectOpened();
+      if (opening) {
+        // A browser lets sound start only near the click.
+        void audio.resume();
+        await opening;
+        if (mine !== turn) return { success: false, state: 'cancelled' };
+      }
       const refusal = freezePlayRefusal();
       if (refusal) return { success: false, error: refusal.message, code: refusal.code };
       beforePlay();
@@ -399,9 +410,11 @@ function createBrowserDeck(
       if (typeof deckId === 'string') {
         phaseController.setActiveDeckId(deckId);
       }
+      turn++;
       return audio.stop();
     },
-    stopAll: async () => { beforePlay(); return audio.stop(); },
+    stopAll: async () => { turn++; beforePlay(); return audio.stop(); },
+    pause: async () => { turn++; return audio.pause(); },
     setActiveScene: async (deckIdOrSceneId: string, contentId?: string) => {
       // Canonical preload signature: setActiveScene(deckId, contentId, contentType?, trigger?)
       const hasDeckArg = typeof contentId === 'string' && contentId.length > 0;
@@ -1045,9 +1058,21 @@ function createBrowserElectronAPI() {
     window.addEventListener('pagehide', storeStepsNow);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeStepsNow(); });
   }
-  const arrangement = createBrowserArrangement(session, audioEngine);
+  const arrangement = createBrowserArrangement(session, audioEngine, () => readLocalProjects().find((p) => p.id === currentId())?.name);
+  /** The projects that are being opened now: a Play in the same moment is meant for the one that comes. */
+  const openings = new Set<Promise<unknown>>();
+  const opensProject = <A extends unknown[], T>(open: (...args: A) => Promise<T>) => (...args: A): Promise<T> => {
+    const opening = open(...args);
+    openings.add(opening);
+    const done = (): void => { openings.delete(opening); };
+    opening.then(done, done);
+    return opening;
+  };
+  const allOpened = async (): Promise<void> => {
+    while (openings.size) await Promise.allSettled(openings);
+  };
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
-    (sceneId, bars) => setSceneLength(sceneId, bars));
+    (sceneId, bars) => setSceneLength(sceneId, bars), () => (openings.size ? allOpened() : null));
   const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
   void sweepAudio();
   const warnMusician = (title: string, message: string): void => {
@@ -1666,9 +1691,10 @@ function createBrowserElectronAPI() {
       ...appTools.list(options), ...lyrics.list(options),
       ...(options?.scope === 'project' ? [] : [...animateTools.map(({ name, description, inputSchema }) => ({ name, description, scope: 'scene' as const, inputSchema })), { ...EXPORT_TOOL }]),
     ],
-    has: name => name === EXPORT_TOOL.name || appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
+    has: name => name === EXPORT_TOOL.name || arrangement.songExport.has(name) || appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
     run: (name, params) => {
       if (name === EXPORT_TOOL.name) return runExportTool(sceneExport, params);
+      if (arrangement.songExport.has(name)) return arrangement.songExport.run(name, params);
       const animated = animateTools.find((one) => one.name === name);
       return animated ? runAnimateTool(animated, params) : (lyrics.has(name) ? lyrics : appTools).run(name, params);
     },
@@ -2183,7 +2209,7 @@ function createBrowserElectronAPI() {
         }
         return { success: true, projects: readLocalProjects() };
       },
-      newProject: async (payload?: Record<string, unknown>) => {
+      newProject: opensProject(async (payload?: Record<string, unknown>) => {
         const request = ++bindingRequest;
         const rawName =
           typeof payload?.title === 'string' && payload.title.trim()
@@ -2220,8 +2246,8 @@ function createBrowserElectronAPI() {
         return commit(() => adoptProject({
           id: availableId('browser'), name, kind: 'core', updatedAt: new Date().toISOString(),
         }, request));
-      },
-      openProject: async (id: string) => {
+      }),
+      openProject: opensProject(async (id: string) => {
         const request = ++bindingRequest;
         const hdr = await getAuthHeader();
         if (request !== bindingRequest) return superseded;
@@ -2251,7 +2277,7 @@ function createBrowserElectronAPI() {
         const found = readLocalProjects().find((p) => p.id === id);
         if (!found) return { success: false, error: 'Project not found' };
         return commit(() => adoptProject(found, request));
-      },
+      }),
       openProjectFile: async () => {
         const request = ++bindingRequest;
         const picked = await pickLocalProjectFile();
@@ -2269,7 +2295,7 @@ function createBrowserElectronAPI() {
           return refuse(/\.(sasproj|sasproject|saspack)$/i.test(picked.fileName ?? '')
             ? 'This is a project of Studio on the desktop. Studio on the Web opens .sasplay files only.' : parsed.error);
         }
-        const result = await commit(() => {
+        const result = await opensProject(() => commit(() => {
           const { project } = parsed;
           const id = availableId('web', project.projectId);
           const imported = id === project.projectId ? project : {
@@ -2280,7 +2306,7 @@ function createBrowserElectronAPI() {
             id, name: project.projectName, kind: 'core', fileName: picked.fileName,
             updatedAt: new Date().toISOString(),
           }, request, () => restoreSasplayProject(imported, { storage: localStorage, pluginStore: plugins }));
-        });
+        }))();
         if (!result.success) emitOpenErrorToast(result.error ?? 'Failed to restore project');
         return result;
       },
@@ -3194,7 +3220,7 @@ function createBrowserElectronAPI() {
       start: async () => audioEngine.resume(),
       stop: async () => deck.stopAll(),
       play: async () => deck.play(),
-      pause: async () => audioEngine.pause(),
+      pause: async () => deck.pause(),
       seek: async (beats: number) => audioEngine.seek(beats),
       setTempo: setLocalTempo,
       setMasterVolume: async (volume: number) => audioEngine.setMasterVolume(volume),

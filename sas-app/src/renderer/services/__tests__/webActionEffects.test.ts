@@ -225,6 +225,10 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
     'pluginHost:setSectionLyrics', 'pluginHost:setSongDescription',
   ]],
   ['arranger-takes', 'arranger takes: the take chosen for a section is heard, saved, and put back in order in one step @web', ['arrangement.assignTakes']],
+  ['song-export', 'song-export: notes and a loop from disk are drawn, played and written to one file @web', [
+    'arrangement.export', 'arrangement.exportContext',
+  ]],
+  ['song-export', 'song-export: a cancelled export gives no file, and the next one does @web', ['arrangement.exportCancel']],
   ['page-actions', 'page actions: a project taken off the list is gone after a reload, and the open one keeps its tracks @web', ['binding.removeProject']],
   ['page-actions', 'page actions: a panel moved up in Settings stands above its neighbour, also after a reload @web', ['pluginManager.reorder']],
   ['page-actions', 'page actions: a section copied in the Arranger is one clipboard for the page and its API, and its paste is saved @web', [

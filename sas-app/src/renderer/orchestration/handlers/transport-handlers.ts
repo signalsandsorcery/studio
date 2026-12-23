@@ -34,10 +34,14 @@ export const handleDeckSceneLoaded: Handler<'deck:scene-loaded'> = (
 };
 
 export const handleDeckPlay: Handler<'deck:play'> = (event, ctx) => {
-  if (event.provenance === 'user') return;
+  // The page's own button plays the scene it shows. A panel's Play may name another one: the page goes there, or
+  // the musician edits a scene that is not the one heard.
+  if (event.payload.fromPage) return;
   // D-674: Deck B (loop-b) is retired; a loop-b event moves nothing.
   if (event.payload.sceneId && event.payload.deckId !== 'loop-b') {
-    ctx.selectSceneOnLeftDeck(event.payload.sceneId);
+    // Held, so that a scene chosen just before does not take the deck back.
+    if (ctx.followActivatedSceneOnLeftDeck) ctx.followActivatedSceneOnLeftDeck(event.payload.sceneId);
+    else ctx.selectSceneOnLeftDeck(event.payload.sceneId);
   }
 };
 

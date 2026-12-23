@@ -153,6 +153,9 @@ interface DeckProviderProps {
   playbackOwner?: number;
 }
 
+/** What a Play is answered when the project it was pressed for was not open yet. */
+const OPENING: ReadonlySet<string> = new Set(['PROJECT_OPENING', 'PROJECT_NOT_LOADED', 'PROJECT_STILL_LOADING', 'PROJECT_CHANGED_WHILE_WAITING']);
+
 /**
  * Provider component for deck context
  */
@@ -391,6 +394,9 @@ export function DeckProvider({ children, documentOwner, playbackOwner }: DeckPro
           // Deck is already processing a play/stop operation — keep loading spinner visible
           // and don't show an error toast (this is a normal transient state, not a failure)
           console.log(`[DeckContext] Play rejected: deck ${deckId} is busy (operation in progress)`);
+        } else if (OPENING.has(result.code ?? result.error ?? '')) {
+          console.log('[DeckContext] Play came while a project was opening');
+          window.toast?.info('One moment', 'The project was still opening. Press Play again.', 4000);
         } else if (result.code === 'FREEZE_IN_PROGRESS') {
           // S-255 (D-104): a freeze blocks Play until its last track ends — busy, not a failure.
           console.log(`[DeckContext] Play blocked: ${result.error}`);

@@ -54,6 +54,8 @@ function clone<T>(v: T): T {
 }
 
 export class FakeCore implements CoreIntentEngine {
+  /** The engine's words at the bottom of the history. */
+  nothingToUndo = 'Nothing to undo';
   project: Json = songProject();
   seq = 3;
   readOnly: string | null = null;
@@ -340,7 +342,7 @@ export class FakeCore implements CoreIntentEngine {
     if (undo) {
       const step = this.lastStep();
       const first = step[0];
-      if (!first) return fail('NOTHING_TO_UNDO', 'Nothing to undo');
+      if (!first) return fail('NOTHING_TO_UNDO', this.nothingToUndo);
       const restored = JSON.parse(first.before) as { project: Json; clips: Array<[string, Array<{ start: number; dur: number; pitch: number; vel: number }>]> };
       const after = JSON.stringify({ project: this.project, clips: [...this.clips.entries()] });
       this.project = restored.project;

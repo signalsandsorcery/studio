@@ -186,6 +186,19 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await expect.poll(() => takes(page)).toEqual(THREE.slice(0, 2));
   });
 
+  test('a disk that fills up during a recording ends it, says so, and keeps what was played', async ({ page, electronApp }, info) => {
+    const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
+    await recorder(page).getByTestId('recorder-record-button').click();
+    await expect.poll(() => calls(electronApp, 'boundary'), { timeout: 20_000 }).toBe(1);
+    await endTake(electronApp, 'noSpace');
+    await expect(page.getByText('The disk is full. Free some space, then record again. What you played until then is kept.')).toHaveCount(1);
+    await expect(recorder(page).getByTestId('recorder-status')).toHaveText('Ready to record', { timeout: 20_000 });
+    await expect.poll(() => takes(page)).toEqual(THREE.slice(0, 2));
+    await reopen(page, sceneId);
+    await openPanel(page, 'recorder');
+    await expect.poll(() => takes(page), { message: 'after a reopen' }).toEqual(THREE.slice(0, 2));
+  });
+
   test('a recording that the engine ends just as its scene or the panel is left is placed there once', async ({ page, electronApp }, info) => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
     const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Preload <-> renderer IPC parity tripwire (audit APPM-080).
+ * Preload <-> renderer IPC parity tripwire.
  *
  * Direction 1 (drift = runtime `undefined is not a function`):
  *   every `window.electronAPI.<ns>.<method>` call in src/renderer must have
