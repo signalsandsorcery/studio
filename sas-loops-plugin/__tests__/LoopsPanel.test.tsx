@@ -400,6 +400,15 @@ describe('LoopsPanel - factory library download (host-driven, no back door)', ()
     jest.clearAllMocks();
   });
 
+  it('offers no download where the host installs no sample packs, and still says how to add loops', async () => {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    renderPanel({ getSamples: fn().mockResolvedValue([]), startSamplePackDownload: undefined } as any);
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+    fireEvent.click(await screen.findByTestId('add-sample-button'));
+    expect(await screen.findByText('Your library is empty: add loop files with From disk.')).toBeTruthy();
+    expect(screen.queryByTestId('download-factory-library-text-button')).toBeNull();
+  });
+
   it('shows the download prompt when the library is empty and calls host.startSamplePackDownload', async () => {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const startSamplePackDownload = fn().mockResolvedValue({ success: true });
