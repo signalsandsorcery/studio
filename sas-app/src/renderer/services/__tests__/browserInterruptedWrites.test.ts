@@ -163,3 +163,6 @@ describe('a page that dies between two writes', () => {
     expect(wrong).toEqual([]);
   }, 120_000);
 });
+
+// A module: without this the names above are global for every other test.
+export {};

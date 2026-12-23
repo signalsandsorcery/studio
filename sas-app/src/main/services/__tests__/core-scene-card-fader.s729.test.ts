@@ -64,8 +64,8 @@ import { newPageUndoStep } from '../../../shared/utils/page-undo-step';
 
 // Edit mode is refused on Windows (trial-core-guards.windows.test.ts): its own rules run here as on macOS.
 const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-beforeAll(() => Object.defineProperty(process, 'platform', { ...realPlatform, value: 'darwin' }));
-afterAll(() => Object.defineProperty(process, 'platform', realPlatform));
+beforeAll(() => { Object.defineProperty(process, 'platform', { ...realPlatform, value: 'darwin' }); });
+afterAll(() => { Object.defineProperty(process, 'platform', realPlatform); });
 
 let fake: FakeCoreS6;
 let clock = 0;
