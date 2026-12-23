@@ -171,8 +171,8 @@ export const CORE_ROUTED_HOST_METHODS: readonly string[] = [
   'removeTrackExternalFx',
   'setTrackExternalFxEnabled',
   'moveTrackExternalFx',
-  // S-647 (sas-engine-core S-633, ADR 0006 CF1-CF9): another track's effects copied as ONE track.copyFxFrom; and the
-  // note audition as the legacy log-only stub (the S-633 ruling (P): the C++ engine plays nothing)
+  // Another track's effects copied as ONE track.copyFxFrom; and a drawn note played with the track's own sound
+  // (track.auditionNote)
   'copyTrackFxFrom',
   'auditionNote',
   // the panels' Copy button: the core's track.copyToScene, placed and renamed as v1, one undo step (core-plugin-hosting.ts)
@@ -377,7 +377,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
     EVENTS
   ),
   // Plugin hosting the app does not route yet, each with what it waits for (`note`; mgmt reads the core gaps here).
-  // S-647: copyTrackFxFrom (the core's track.copyFxFrom, S-633) and auditionNote (its log-only stub) are routed above.
+  // copyTrackFxFrom (the core's track.copyFxFrom) and auditionNote (track.auditionNote) are routed above.
   // (S-573: the bus strip's writes are routed above; S-649: reorderTracks too.) J7/J8 (S-871): the freeze-render family
   // left (readTrackOnsets, renderSampleEffect, generateAudioTexture, splitStems are routed above).
   // S-577 AMEND (D-452, D-488): the sample LIBRARY writers stay refused on core (the v1 library stays untouched until the
