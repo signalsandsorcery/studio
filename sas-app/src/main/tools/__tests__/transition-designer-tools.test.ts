@@ -246,16 +246,17 @@ describe('off a core project (the retired music DB)', () => {
 });
 
 describe('registration surface', () => {
-  it('all three tools are project-scoped, deferred, and declare emits', () => {
+  it('the tools are project-scoped, deferred, and declare what they emit', () => {
     expect(transitionDesignerTools.map((t) => t.name)).toEqual([
       'transition_add_crossfade',
       'transition_add_fade',
+      'transition_move',
       'transition_remove',
     ]);
     for (const tool of transitionDesignerTools) {
       expect(tool.scope).toBe('project');
       expect(tool.deferLoading).toBe(true);
-      expect(tool.emits && tool.emits.length).toBeTruthy();
+      expect((tool.emits && tool.emits.length) || tool.emitsNone).toBeTruthy();
       expect(tool.description).toContain('WHEN TO USE');
       expect(tool.description).toContain('WHEN NOT TO USE');
     }

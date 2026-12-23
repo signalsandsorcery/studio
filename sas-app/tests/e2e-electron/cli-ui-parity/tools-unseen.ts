@@ -44,7 +44,7 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     'arrangement_split', 'arrangement_stop',
   ]],
   ['transitions', 'a crossfade goes from one scene\'s loop to the other\'s, a fade out ends in silence, both are saved and undone', [
-    'transition_add_crossfade', 'transition_add_fade', 'transition_remove',
+    'transition_add_crossfade', 'transition_add_fade', 'transition_move', 'transition_remove',
   ]],
   ['transitions', 'a riser ends where the scene ends, and is silent before it begins', ['dsl_place_riser']],
   ['track-sound-tools', 'level, pan, name, order, copy and role of a track, set by tools, are heard and kept', [

@@ -291,6 +291,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'create_transition_scene',
   'transition_add_crossfade',
   'transition_add_fade',
+  'transition_move',
   'transition_remove',
   // S-639 B4 (D-499): a one-shot ending at the scene end, through the loops panel (core/core-riser-handler.ts)
   'dsl_place_riser',

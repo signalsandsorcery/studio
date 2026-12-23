@@ -169,6 +169,7 @@ const PROJECT_SCOPE_OVERRIDES = new Set<string>([
   'create_transition_scene',
   'transition_add_crossfade',
   'transition_add_fade',
+  'transition_move',
   'transition_remove',
 ]);
 
