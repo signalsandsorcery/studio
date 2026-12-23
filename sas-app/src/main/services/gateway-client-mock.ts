@@ -8,7 +8,8 @@
  * fixture and the next run will replay it deterministically.
  *
  * Lookup precedence:
- *   1. `MOCK_LLM_FIXTURE_FILE` env-var (single fixture, every call returns it).
+ *   1. `MOCK_LLM_FIXTURE_FILE` env-var (single fixture, every call returns it; or `{ answers: [{ when, content }] }`:
+ *      the first whose `when` is in the messages).
  *   2. `MOCK_LLM_FIXTURE_DIR/<hash>.json` keyed on the prompt fingerprint.
  *   3. The default canned MIDI response below — keeps tests green when the
  *      caller doesn't care about response content.
@@ -53,10 +54,18 @@ export function fixtureKey(request: ChatCompletionRequest): string {
 function loadFixture(request: ChatCompletionRequest): ChatCompletionResponse | null {
   const single = process.env[ENV_FIXTURE_FILE];
   if (single) {
+    let fixture: ChatCompletionResponse | { answers: { when: string; content: string }[] } | null = null;
     try {
-      return JSON.parse(fs.readFileSync(single, 'utf-8')) as ChatCompletionResponse;
+      fixture = JSON.parse(fs.readFileSync(single, 'utf-8')) as typeof fixture;
     } catch (err) {
       console.warn(`[mock-llm] Failed to read MOCK_LLM_FIXTURE_FILE=${single}:`, err);
+    }
+    if (fixture && !('answers' in fixture)) return fixture;
+    if (fixture) {
+      const asked = request.messages.map((m) => String(m.content)).join('\n');
+      const answer = fixture.answers.find(({ when }) => asked.includes(when));
+      if (!answer) throw new Error(`[mock-llm] no answer for: ${asked.slice(0, 200)}`);
+      return { ...DEFAULT_RESPONSE, choices: [{ index: 0, message: { role: 'assistant', content: answer.content }, finish_reason: 'stop' }] };
     }
   }
   const dir = process.env[ENV_FIXTURE_DIR];
