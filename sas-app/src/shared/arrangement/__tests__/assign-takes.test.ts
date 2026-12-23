@@ -1,5 +1,7 @@
 import { applyOps, asArrangementId, asInstanceId, asSceneId, asTrackId, keyBetween, orderedInstances, seedDoc, type ArrangementDoc, type SceneCatalog } from '@signalsandsorcery/arranger-contract';
-import { planTakes, type TakesPlan } from '../assign-takes';
+import { planAssignTakes, plannedStatus, type AssignTakesPlan } from '../assign-takes';
+
+type TakesPlan = Extract<AssignTakesPlan, { ok: true }>;
 
 const verse = asSceneId('verse');
 const catalog: SceneCatalog = {
@@ -15,28 +17,29 @@ function song(): { doc: ArrangementDoc; verses: string[] } {
   }
   return { doc, verses: [String(first.id), 'verse-2', 'verse-3'] };
 }
-const plan = (...args: Parameters<typeof planTakes>): TakesPlan => {
-  const made = planTakes(...args);
-  if ('error' in made) throw Error(made.error);
+const plan = (doc: ArrangementDoc, scenes: SceneCatalog, req: Parameters<typeof planAssignTakes>[2] = {}): TakesPlan => {
+  const made = planAssignTakes(doc, scenes, req);
+  if (!made.ok) throw Error(made.message);
   return made;
 };
-const takes = (p: TakesPlan): number[] => p.outcome.groups[0].instances.map(i => i.take);
+const takes = (p: TakesPlan): number[] => p.groups[0].instances.map(i => i.take);
 const pick = (doc: ArrangementDoc, instanceId: string, groupId: string, order: number): ArrangementDoc =>
   applyOps(doc, [{ op: 'set_instance_alt_pick', instanceId: asInstanceId(instanceId), groupId, order }], { catalog }).doc!;
 
 it('takes play by position, with nothing to change', () => {
   const p = plan(song().doc, catalog);
   expect(takes(p)).toEqual([1, 2, 3]);
-  expect(p).toMatchObject({ ops: [], outcome: { status: 'already-assigned', summary: 'Takes play in order — Verse: takes 1 · 2 · 3.' } });
+  expect(p).toMatchObject({ ops: [], label: 'Takes in order', summary: 'Verse: takes 1 · 2 · 3.' });
+  expect(plannedStatus(p)).toBe('already-assigned');
 });
 
 it('pins one section, and puts every section back in order', () => {
   const { doc, verses } = song();
   const pinned = plan(doc, catalog, { instanceId: verses[2], take: 1 });
-  expect(pinned.outcome.groups[0].instances).toMatchObject([{ label: 'Verse (3)', take: 1, picked: true, changed: true }]);
+  expect(pinned.groups[0].instances).toMatchObject([{ label: 'Verse (3)', take: 1, picked: true, changed: true }]);
   const after = applyOps(doc, pinned.ops, { catalog }).doc!;
   const back = plan(after, catalog);
-  expect(back.outcome.status).toBe('planned');
+  expect(plannedStatus(back)).toBe('planned');
   expect(takes(back)).toEqual([1, 2, 3]);
   expect(applyOps(after, back.ops, { catalog }).doc!.instances).toEqual(doc.instances);
   expect(plan(after, catalog, { instanceId: verses[0] }).ops).toEqual([]);
@@ -45,15 +48,21 @@ it('pins one section, and puts every section back in order', () => {
 it('drops a pin whose takes are gone', () => {
   const { doc, verses } = song();
   const p = plan(pick(doc, verses[0], 'gone', 1), catalog);
-  expect(p.outcome).toMatchObject({ status: 'planned', pruned: 1 });
+  expect(p.pruned).toBe(1);
   expect(p.ops).toEqual([{ op: 'set_instance_alt_pick', instanceId: verses[0], groupId: 'gone', order: null }]);
+});
+
+it("drops a pin of another scene's takes, which this section never plays", () => {
+  const { doc, verses } = song();
+  const chorus = Object.keys(doc.instances).find(id => !verses.includes(id))!;
+  expect(plan(pick(doc, chorus, 'vox', 2), catalog)).toMatchObject({ pruned: 1, ops: [{ instanceId: chorus, groupId: 'vox', order: null }] });
 });
 
 it('says why it cannot pin', () => {
   const { doc, verses } = song();
   const chorus = Object.keys(doc.instances).find(id => !verses.includes(id))!;
-  expect(planTakes(doc, catalog, { instanceId: verses[0], take: 4 })).toEqual({ error: 'Verse has 3 takes; there is no take 4.' });
-  expect(planTakes(doc, catalog, { take: 1 })).toEqual({ error: 'Name the section to pin a take for.' });
-  expect(planTakes(doc, catalog, { instanceId: chorus, take: 1 })).toEqual({ error: 'This section has no takes to choose from.' });
-  expect(planTakes(doc, catalog, { instanceId: 'nobody' })).toEqual({ error: 'The arrangement has no such section.' });
+  expect(planAssignTakes(doc, catalog, { instanceId: verses[0], take: 4 })).toMatchObject({ error: 'take_out_of_range', message: 'This section has takes 1 to 3; there is no take 4.' });
+  expect(planAssignTakes(doc, catalog, { take: 1 })).toMatchObject({ error: 'missing_instance' });
+  expect(planAssignTakes(doc, catalog, { instanceId: chorus, take: 1 })).toMatchObject({ error: 'not_a_take' });
+  expect(planAssignTakes(doc, catalog, { instanceId: 'nobody' })).toMatchObject({ error: 'unknown_instance' });
 });

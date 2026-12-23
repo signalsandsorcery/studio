@@ -3,7 +3,7 @@ import {
   applyOps, asArrangementId, asSceneId, asTrackId, lowerLiteral, seedDoc, validateDoc,
   type ArrangementClipboard, type ArrangementDoc, type Op, type SceneCatalog,
 } from '@signalsandsorcery/arranger-contract';
-import { planTakes } from '../../shared/arrangement/assign-takes';
+import { planAssignTakes, plannedStatus } from '../../shared/arrangement/assign-takes';
 import { freezePlayRefusal } from '../../shared/freeze/freeze-operation-state';
 import type {
   ArrangementClipboardChangedEvent, ArrangementDocChangedEvent, ArrangementEditResult,
@@ -260,14 +260,15 @@ class BrowserArrangement {
       if (!read.ok) return read;
       const doc = read.data.arrangement;
       if (!doc) return fail('Start an arrangement first.', 'NO_ARRANGEMENT');
-      const plan = planTakes(doc, catalogOf(read.data), req);
-      if ('error' in plan) return fail(plan.error);
-      if (req.apply === false || !plan.ops.length) return ok(plan.outcome);
-      const done = this.edit(doc.id, 'edit', plan.ops, typeof req.take === 'number' ? `Take ${req.take}` : 'Takes in order');
+      const plan = planAssignTakes(doc, catalogOf(read.data), req);
+      if (!plan.ok) return fail(plan.message, plan.error);
+      const { ops, label, groups, pruned, summary } = plan;
+      if (req.apply === false || !ops.length) return ok({ status: plannedStatus(plan), groups, pruned, summary, applied: 0, dropped: [] });
+      const done = this.edit(doc.id, 'edit', ops, label);
       if (!done.ok) return done;
       const dropped = done.data.dropped.map(({ op, reason }) => ({ op, reason }));
       if (!done.data.ok) return fail(dropped[0]?.reason ?? 'The takes could not be changed.');
-      return ok({ ...plan.outcome, status: 'applied', applied: plan.ops.length - dropped.length, dropped });
+      return ok({ status: 'applied', groups, pruned, summary, applied: ops.length - dropped.length, dropped });
     }).catch(error => fail(toErrorMessage(error)));
   }
 
