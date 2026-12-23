@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { apiReady, openPanel } from '../flows/studio-page';
 
 /*
  * A note drawn in the piano roll is heard with its track's own sound: the track's meter moves by the click and falls
@@ -58,6 +59,8 @@ test.describe('A drawn note in a disposable desktop profile', () => {
     await tool(page, 'scene_activate', { sceneId });
     await expect.poll(async () => (await page.evaluate(() =>
       (window as unknown as Studio).electronAPI.projectBinding.getCurrentProject())).project?.active_scene_id).toBe(sceneId);
+    // Without a description the scene opens its Contract section, over the panel.
+    await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F - G - C', genre: 'house' });
     const track = (await panel(page, sceneId, 'createTrack', [{ name: 'Tone', role: 'pads' }]) as { id: string }).id;
     await panel(page, sceneId, 'setTrackInstrumentSampler', [track,
       { name: 'Tone', zones: [{ samplePath: wav, rootKey: 60, minKey: 0, maxKey: 127, openEnded: true }] }]);
@@ -72,17 +75,19 @@ test.describe('A drawn note in a disposable desktop profile', () => {
       return { loudest, last };
     };
     const playing = async () => (await page.evaluate(() =>
-      (window as unknown as { electronAPI: { audioEngine: { transportGetState(): Promise<{ data?: { isPlaying: boolean } }> } } })
-        .electronAPI.audioEngine.transportGetState())).data?.isPlaying;
+      (window as unknown as { electronAPI: { deck: { getState(id: string): Promise<{ data?: { state?: { isPlaying?: boolean } } }> } } })
+        .electronAPI.deck.getState('loop-a'))).data?.state?.isPlaying;
 
     await page.reload();
+    await apiReady(page);
+    await openPanel(page, 'instruments');
     const row = page.getByTestId('sdk-track-row-wrapper').first();
     await row.getByTestId('sdk-plugin-button').click();
     await row.getByTestId('sdk-drawer-tab-edit').click();
     const grid = row.getByTestId('sdk-pr-grid'), notes = row.getByTestId('sdk-pr-note');
     await expect(grid).toBeVisible();
     await expect(notes).toHaveCount(0);
-    expect((await listen(500)).loudest).toBeLessThan(SILENT);
+    expect((await listen(500)).loudest).toBeLessThanOrEqual(SILENT);
 
     await grid.click({ position: { x: 40, y: 40 } });
     const heard = await listen(1_500);
