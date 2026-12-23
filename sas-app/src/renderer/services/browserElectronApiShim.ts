@@ -922,7 +922,8 @@ function createBrowserElectronAPI() {
     const track = getBrowserPluginStateStore().listAllTracks().find(t => t.id === trackId);
     if (!track) return;
     changes.trackState(track.pluginId, trackId, {
-      id: trackId, muted: track.muted === true, solo: track.soloed === true, volume: track.volume, pan: track.pan,
+      // An alternative that waits for its turn is silent, and its row shows it as Desktop's does.
+      id: trackId, muted: track.muted === true || audioEngine.isWaitingForTurn(trackId), solo: track.soloed === true, volume: track.volume, pan: track.pan,
     });
   };
   const plugins = getBrowserPluginStateStore();
@@ -1122,6 +1123,7 @@ function createBrowserElectronAPI() {
     const before = cloneSnap(loadBrowserProjectState(pid));
     const res = persistSceneBars(pid, sceneId, bars);
     if (res.success && res.state) recordBrowserUndo('Change scene bars', pid, before, res.state, undoStep);
+    if (res.success && res.state?.activeSceneId === sceneId) audioEngine.setSceneBars(bars);
     return res;
   });
   /**
@@ -1159,6 +1161,13 @@ function createBrowserElectronAPI() {
       changes.documentChanged(currentId(), ['tracks']);
       changes.toolExecuted(`pluginHost.${method}`, undefined);
     },
+  });
+  audioEngine.setAltRotationHost({
+    isPinned: groupId => {
+      const sceneId = loadBrowserProjectState(currentId()).activeSceneId;
+      return !!sceneId && altGroups.isPinned(sceneId, groupId);
+    },
+    changed: ids => ids.forEach(tellTrackState),
   });
   const hasEntry = (stack: UndoEntry[]): boolean => stack.at(-1)?.projectId === currentId();
   const stepHistory = (direction: 'undo' | 'redo') => {
@@ -2065,7 +2074,11 @@ function createBrowserElectronAPI() {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
-          if (altGroups.handles(method)) return altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
+          if (altGroups.handles(method)) {
+            const answer = await altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
+            if (method === 'setAltGroupPinned') audioEngine.refreshTurns();
+            return answer;
+          }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
             ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
           const renameLabel = trackRenameLabel(method, args);
