@@ -375,6 +375,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                   <input
                     autoFocus
                     data-testid="arrangement-library-input"
+                    aria-label="Name in the library"
                     className="w-36 px-1 py-0.5 text-[11px] bg-sas-panel border border-sas-accent rounded text-sas-text"
                     value={editing.value}
                     onChange={(e): void => setEditing({ ...editing, value: e.target.value })}
@@ -436,7 +437,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
           >
             Copy
           </button>
-          <button className="text-sas-muted hover:text-sas-text" onClick={editor.clearError}>
+          <button className="text-sas-muted hover:text-sas-text" aria-label="Close" onClick={editor.clearError}>
             ×
           </button>
         </div>
@@ -465,7 +466,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
               Undo
             </button>
           )}
-          <button className="text-sas-muted hover:text-sas-text" onClick={editor.clearNotice}>
+          <button className="text-sas-muted hover:text-sas-text" aria-label="Close" onClick={editor.clearNotice}>
             ×
           </button>
         </div>
@@ -481,7 +482,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
       {opened && (
         <div className="flex items-center gap-2 px-3 py-1 text-[11px] text-sas-text bg-sas-panel border-b border-sas-border" data-testid="arrangement-opened">
           <span className="truncate">{opened}</span>
-          <button className="ml-auto text-sas-muted hover:text-sas-text" onClick={(): void => setOpened(null)}>
+          <button className="ml-auto text-sas-muted hover:text-sas-text" aria-label="Close" onClick={(): void => setOpened(null)}>
             ×
           </button>
         </div>

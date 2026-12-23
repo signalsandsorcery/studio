@@ -93,6 +93,7 @@ export function CreateTransitionModal({
       onClick={isCreating ? undefined : onClose}
       role="dialog"
       aria-modal="true"
+      aria-label="Create a transition"
     >
       <div
         className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-md p-4"

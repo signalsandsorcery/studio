@@ -194,7 +194,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
   const primary = 'min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover disabled:opacity-40';
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" onClick={running ? undefined : onClose}>
+    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60] p-4 overflow-y-auto" data-testid="arrangement-export-overlay" role="dialog" aria-modal="true" aria-label="Export the arrangement" onClick={running ? undefined : onClose}>
       <div className="bg-sas-panel border border-sas-border rounded-md shadow-xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto p-4" data-testid="arrangement-export" onClick={(e): void => e.stopPropagation()}>
         <h2 className="text-sm font-medium text-sas-text uppercase tracking-wide mb-1">Export “{arrangementName}”</h2>
         <p className="text-[11px] text-sas-muted mb-3">Rendered offline from the arrangement, never recorded live. The monitor-only master chain is not included.</p>
@@ -254,7 +254,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
             {!mixDownload && form.master && (
               <div className="border border-sas-border rounded-sm p-2 mb-3" data-testid="export-master-options">
                 <span className={label}>Master</span>
-                <select className={`${input} w-full mb-2`} data-testid="export-preset" value={form.preset} onChange={(e): void => pick('preset', e.target.value)}>
+                <select className={`${input} w-full mb-2`} data-testid="export-preset" aria-label="Master loudness" value={form.preset} onChange={(e): void => pick('preset', e.target.value)}>
                   <option value="streaming">{PRESET_VALUES.streaming.label}</option>
                   <option value="loud">{PRESET_VALUES.loud.label}</option>
                   <option value="custom">Custom</option>
@@ -314,6 +314,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
               <select
                 className={`${input} flex-1`}
                 data-testid="export-tail-mode"
+                aria-label="Tail"
                 value={form.tailMode}
                 onChange={(e): void => set('tailMode', e.target.value === 'fixed' ? 'fixed' : 'auto')}
               >
@@ -339,7 +340,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
 
             {!mixDownload && <span className={label}>Destination</span>}
             {!mixDownload && <div className="flex gap-2 mb-3">
-              <input className={`${input} flex-1 min-w-0`} data-testid="export-destination" value={form.destination} onChange={(e): void => set('destination', e.target.value)} />
+              <input className={`${input} flex-1 min-w-0`} data-testid="export-destination" aria-label="Destination folder" value={form.destination} onChange={(e): void => set('destination', e.target.value)} />
               <button className={button} data-testid="export-choose-folder" onClick={(): void => void chooseFolder()}>
                 Choose…
               </button>

@@ -255,7 +255,7 @@ export function LyricsTab({ boundProjectId, arrangementDoc, onSelectSection, onO
       {state.error && (
         <div className="flex items-center gap-2 px-3 py-1 text-[11px] text-red-300 bg-red-950/40 border-b border-sas-border" data-testid="lyrics-error">
           <span className="whitespace-normal">{state.error}</span>
-          <button className="ml-auto text-sas-muted hover:text-sas-text" onClick={(): void => dispatch({ type: 'clearError' })}>
+          <button className="ml-auto text-sas-muted hover:text-sas-text" aria-label="Close" onClick={(): void => dispatch({ type: 'clearError' })}>
             ×
           </button>
         </div>
@@ -373,6 +373,7 @@ function SectionCard({ card, selected, busy, canRewrite, onSelect, onDraft, onVi
           <textarea
             className="w-full bg-sas-panel border border-sas-border rounded px-2 py-1 text-[12px] text-sas-text"
             data-testid={`lyrics-lines-${card.instanceId}`}
+            aria-label="Words of this section"
             rows={Math.max(2, card.text.split('\n').length)}
             placeholder="One line per sung phrase"
             value={card.text}
