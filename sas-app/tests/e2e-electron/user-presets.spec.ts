@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Page } from '@playwright/test';
 import { expect, restartApp, test } from './fixtures/electron-fixture';
 import { isolated } from './isolated-profile';
+import { apiReady, openPanel } from '../flows/studio-page';
 
 /*
  * A preset a panel saves is there after the app is quit and started again, and applying it brings back the SOUND:
@@ -190,7 +191,7 @@ test.describe('User presets in a disposable desktop profile', () => {
   });
 
   test('in the panel: saved by name with Enter, found by the search, put on another track, renamed and deleted', async ({ page, electronApp }, info) => {
-    const DRUMS = '@signalsandsorcery/drum-generator';
+    const INSTRUMENTS = '@signalsandsorcery/instrument-generator';
     const low = info.outputPath('low.wav'), high = info.outputPath('high.wav');
     writeFileSync(low, toneWav(480));
     writeFileSync(high, toneWav(960));
@@ -199,11 +200,16 @@ test.describe('User presets in a disposable desktop profile', () => {
     await tool(page, 'scene_activate', { sceneId });
     const project = async (p: Page) => (await p.evaluate(() => (window as unknown as Studio).electronAPI.projectBinding.getCurrentProject())).project;
     await expect.poll(async () => (await project(page))?.active_scene_id).toBe(sceneId);
+    // Without a description the scene opens its Contract section, over the panel.
+    await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F - G - C', genre: 'house' });
     const ids: string[] = [];
     for (const [name, samplePath] of [['Low', low], ['High', high]]) {
-      const id = (await panel(page, sceneId, 'createTrack', [{ name, role: 'drums' }], DRUMS) as { id: string }).id;
-      await panel(page, sceneId, 'setTrackDrumKit', [id, { samplePath }], DRUMS);
-      await panel(page, sceneId, 'writeMidiClip', [id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 8, velocity: 100 }] }], DRUMS);
+      const id = (await panel(page, sceneId, 'createTrack', [{ name, role: 'pads' }], INSTRUMENTS) as { id: string }).id;
+      const sound = { displayName: name, instrumentId: null, zones: [{ samplePath, rootKey: 60, minKey: 0, maxKey: 127, openEnded: true }] };
+      await panel(page, sceneId, 'setTrackInstrumentSampler', [id, { name, zones: sound.zones }], INSTRUMENTS);
+      // The panel's own record of the sound it chose; the app reads a track's sound from it.
+      await panel(page, sceneId, 'setSceneData', [sceneId, `track:${id}:soundHistory`, { entries: [{ label: name, descriptor: sound }], cursor: 0 }], INSTRUMENTS);
+      await panel(page, sceneId, 'writeMidiClip', [id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 8, velocity: 100 }] }], INSTRUMENTS);
       ids.push(id);
     }
     const pitch = async (p: Page, trackId: string) => {
@@ -221,6 +227,8 @@ test.describe('User presets in a disposable desktop profile', () => {
     };
 
     await page.reload();
+    await apiReady(page);
+    await openPanel(page, 'instruments');
     await expect(page.getByTestId('sdk-track-row-wrapper')).toHaveCount(2);
     const name = `Air ${Date.now()}`, renamed = `${name} two`;
     const first = await drawer(page, 0);
@@ -236,6 +244,10 @@ test.describe('User presets in a disposable desktop profile', () => {
       await newPage.waitForFunction(() => !!(window as unknown as Partial<Studio>).electronAPI?.tools);
       await tool(newPage, 'project_open', { path });
       await tool(newPage, 'scene_activate', { sceneId });
+      // A project that was just opened opens its Contract section half a second later, over the panel.
+      await newPage.reload();
+      await apiReady(newPage);
+      await openPanel(newPage, 'instruments');
       await expect(newPage.getByTestId('sdk-track-row-wrapper')).toHaveCount(2);
       const second = await drawer(newPage, 1);
       await second.getByTestId('sdk-sound-search').fill(name.toLowerCase());
@@ -254,7 +266,7 @@ test.describe('User presets in a disposable desktop profile', () => {
       await second.getByTestId('sdk-my-sound-menu-delete').click();
       await second.getByTestId('sdk-my-sound-delete-ok').click();
       await expect(second.getByTestId('sdk-my-sound')).toHaveCount(0);
-      expect((await panel(newPage, null, 'getPluginPresets', ['Sounds'], DRUMS) as Preset[]).filter(p => p.name === renamed)).toEqual([]);
+      expect((await panel(newPage, null, 'getPluginPresets', ['Sounds'], INSTRUMENTS) as Preset[]).filter(p => p.name === renamed)).toEqual([]);
     } finally {
       await newApp.close();
     }
