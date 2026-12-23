@@ -7,7 +7,7 @@
 
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
 import { mkRemediation } from '../services/next-steps-engine';
-import { getCorePluginHostStatus, restartCorePluginHost } from '../services/core-plugin-host';
+import { getCorePluginHostStatus, lostChangesText, restartCorePluginHost } from '../services/core-plugin-host';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 
 export const pluginHostStatus: ToolDefinition = {
@@ -19,10 +19,10 @@ export const pluginHostStatus: ToolDefinition = {
   },
   description: `Read the state of the plugin host, the separate process that runs hosted plugins (VST3/AU) for the engine core: up, starting, restarting (backoff), or down, and when down why and whether a restart can help.
 
-WHEN TO USE: Hosted plugins are silent or a render failed with "the plugin host is down"; before plugin_host_restart; when the user asks whether plugins are working.
+WHEN TO USE: Hosted plugins are silent or a render failed with "the plugin host is down"; before plugin_host_restart; when the user asks whether plugins are working, or why a plugin's last changes are gone.
 WHEN NOT TO USE: For one plugin's own problems (a plugin not found, a state that cannot be read): those are the project's playback notices (project_get_status).
 INPUTS: none.
-OUTPUTS: success → { changes: { available, state, reason, pid, attempts, restartHelps, title, message } }. \`state\` is none | starting | up | backoff | down. When down, \`reason\` is crashLoop (restartHelps true) or incompatible / pairMismatch / usage (restartHelps false: say what \`message\` says helps instead). \`available\` false: this engine does not report it.`,
+OUTPUTS: success → { changes: { available, state, reason, pid, attempts, restartHelps, lostChanges, title, message } }. \`lostChanges\` lists the plugins whose last unsaved changes a crash cost since the project was opened: [ { plugin, track, slotId, count } ]; their saved settings are back. \`state\` is none | starting | up | backoff | down. When down, \`reason\` is crashLoop (restartHelps true) or incompatible / pairMismatch / usage (restartHelps false: say what \`message\` says helps instead). \`available\` false: this engine does not report it.`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   outputSchema: {
     type: 'object',
@@ -31,6 +31,7 @@ OUTPUTS: success → { changes: { available, state, reason, pid, attempts, resta
       state: { type: 'string', description: 'none | starting | up | backoff | down (unknown when not available).' },
       reason: { type: 'string', description: 'When down: crashLoop | incompatible | pairMismatch | usage (null otherwise).' },
       restartHelps: { type: 'boolean', description: 'Whether plugin_host_restart can bring it back.' },
+      lostChanges: { type: 'array', description: 'Plugins that lost unsaved changes in a crash since the project was opened: { plugin, track, slotId, count }.' },
       message: { type: 'string', description: 'The words shown to the user (null when all is well).' },
     },
     required: ['available', 'state', 'restartHelps'],
@@ -42,7 +43,8 @@ OUTPUTS: success → { changes: { available, state, reason, pid, attempts, resta
       const said = !v.available
         ? 'This engine does not report a plugin host state'
         : v.message ?? `The plugin host is ${v.state}`;
-      return { success: true, action, message: said, changes: { ...v } };
+      const lost = v.lostChanges.length > 0 ? `${said.replace(/\.$/, '')}. ${lostChangesText(v.lostChanges)}` : said;
+      return { success: true, action, message: lost, changes: { ...v } };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       return { success: false, action, message: 'Could not read the plugin host state', error: msg, remediation: mkRemediation('engine_unreachable', { retryable: true }) };

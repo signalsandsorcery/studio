@@ -10,6 +10,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import type { AssignTakesOutcome, AssignTakesRequest } from '../../../shared/types/assign-takes.types';
+import { plainError } from '../../../shared/plain-error';
 
 interface Reply<T> {
   ok: boolean;
@@ -77,7 +78,7 @@ export function AssignTakesControl({ doc, onUndo, onApplied, songHasWords = fals
       if (reply.ok && reply.data) {
         setOutcome(reply.data);
         if (reply.data.status === 'applied') onApplied?.();
-      } else setError(reply.userMessage ?? reply.error ?? "Couldn't put the takes in order.");
+      } else setError(plainError(reply.userMessage ?? reply.error, "Couldn't put the takes in order."));
     } finally {
       setRunning(false);
     }

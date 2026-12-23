@@ -357,7 +357,7 @@ const WorkstationPage: React.FC = () => {
     try {
       result = await window.electronAPI.binding.openProjectFile();
     } catch (err) {
-      result = { success: false as const, error: err instanceof Error ? err.message : 'Failed to open project' };
+      result = { success: false as const, error: err instanceof Error ? err.message : 'The project did not open. Try again.' };
     }
     if (result.success && result.projectId) {
       const title = result.outcome === 'imported' ? 'Project Imported' : 'Project Opened';
@@ -372,7 +372,7 @@ const WorkstationPage: React.FC = () => {
       // Trigger track reload for the now-active project (both outcomes).
       handleProjectSwitched(result.projectId);
     } else if (!result.success && result.error !== 'Open cancelled') {
-      (window as ToastApi).toast?.error('Open Failed', result.error || 'Failed to open project');
+      (window as ToastApi).toast?.error('Open Failed', result.error || 'The project did not open. Try again.');
       // Only a successful binding read can tell us whether rollback restored the old project.
       await refreshState({ quiet: true }).catch(err => console.warn('[Workstation] Binding refresh failed', err));
     }
@@ -394,7 +394,7 @@ const WorkstationPage: React.FC = () => {
         `${result.sceneCount ?? 0} scene(s) ready. In Ableton: right-click a scene → Import S&S scene.`
       );
     } else {
-      (window as ToastApi).toast?.error('Ableton Export Failed', result.error || 'Unknown error');
+      (window as ToastApi).toast?.error('Ableton Export Failed', result.error || '');
     }
   };
 

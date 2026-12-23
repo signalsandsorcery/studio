@@ -27,7 +27,7 @@ function create(params: Params): OperationResult {
   if (!params.type && typeof params.intent === 'string') {
     const route = resolveGoalToTool(params.intent);
     if (route?.tool === 'summarize_project') return { ...fail(action, 'Use summarize_project for a project summary; no preview plan was created.', 'unsupported_routing'), suggestion: 'Call summarize_project.' };
-    if (route?.tool === 'revise_track' || route?.tool === 'revise_scene') return { ...fail(action, 'Revision intents require explicit type, target selectors and direction; no preview substitution was made.', 'unsupported_routing'), suggestion: 'Supply type=track_revise or scene_revise and the required inputs.' };
+    if (route?.tool === 'revise_track' || route?.tool === 'revise_scene') return { ...fail(action, 'Revision intents require explicit type, target selectors and direction; no preview substitution was made.', 'unsupported_routing'), suggestion: route.tool === 'revise_scene' ? 'Call revise_scene with the scene and the direction.' : 'Supply type=track_revise with trackId and direction, or call revise_track.' };
   }
   const result = createPlanArtifact(params);
   if (result.success && !params.type && typeof params.intent === 'string' && !resolveGoalToTool(params.intent)) result.message = 'No specific intent route matched; created the documented render_preview fallback artifact. Execution availability must be validated.';

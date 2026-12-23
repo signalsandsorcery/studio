@@ -64,6 +64,7 @@ function fireAnalytics(call: (a: typeof import('../services/analytics')) => void
 }
 import { enginePresetService } from '../../music-engine/services/engine-preset-service';
 import { buildPresetCategory } from '../../music-engine/services/note-range-analyzer';
+import { DESCRIBE_AGAIN, NO_NOTES_LEFT, noNotes } from './lib/no-notes';
 import { MidiProcessor } from '../../services/midi/post-processing/midi-processor';
 import type { ClipSpec as ServiceClipSpec } from '../../services/midi/schemas/clip-spec.schema';
 import type { ProcessingOptions } from '../../services/midi/post-processing/midi-processor';
@@ -1190,6 +1191,11 @@ async function generateMidiImpl(params: {
       const finalSpec = postProcessGeneratedMidi(result.spec, request);
 
       console.error(`[MIDI Generation] Post-processing applied. Notes: ${result.spec.notes.length} input -> ${finalSpec.notes.length} output`);
+
+      if (finalSpec.notes.length === 0) {
+        midiGenerationTracker.completeGeneration({ success: false, error: 'no_notes', plan: result.plan });
+        return noNotes('generate_midi', NO_NOTES_LEFT, DESCRIBE_AGAIN);
+      }
 
       // Re-resolve track by name to pick up any engine-id change
       // during the LLM round-trip. Best-effort — failures fall through

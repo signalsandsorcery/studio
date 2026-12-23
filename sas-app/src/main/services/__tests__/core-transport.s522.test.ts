@@ -581,13 +581,11 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     // Trial 1 r3: deck:play is core-aware now (and safe on a read-only document); a DB-writing channel is still refused
     // (S-600: deck:setBPM, the example here before, is core-aware now: a deck's BPM is the project tempo)
     expect(coreIpcRefusal('deck:play')).toBeNull();
-    // (J17: project-binding:delete-track, the example here before, forks to dsl_track_delete now; a refusal names its
-    // twin's family words)
     const r = coreIpcRefusal('arrangement:normalizeKickLevels');
     expect(r).toMatchObject({
       ok: false,
       errorCode: 'unsupported_in_core_project',
-      userMessage: 'arrangement:normalizeKickLevels is not available on projects made with the new engine yet: the arrangement is not served by the new engine yet',
+      userMessage: 'Matching the kick levels is not available yet. Set the level of the drum track, or of its scene, by hand.',
     });
     setCurrentCoreProject(st);
   });

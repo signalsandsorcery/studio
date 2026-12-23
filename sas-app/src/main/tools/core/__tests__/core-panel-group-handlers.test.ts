@@ -68,7 +68,7 @@ it('an arp set by any of its voices keeps the setting where the panel reads it, 
   expect(await panelReads(ARP, `track:${IDS.drums}:arpConfig`)).toBeNull();
   expect(await run('panel_settings_get', { track: IDS.lead })).toMatchObject({ changes: { stored: true, prompt: 'slow bells', settings: { rate: '1/8' } } });
   // What Undo calls it: the settings and the words of this one call, and not the panel's own records before it.
-  const names = Array.from({ length: 100 }, (_, seq) => coreStepLabel({ steps: [seq], target: seq }));
+  const names = Array.from({ length: 100 }, (_, seq) => coreStepLabel({ steps: [seq] }));
   expect(names.filter((name) => name === 'Change settings')).toHaveLength(2);
 });
 

@@ -284,11 +284,11 @@ describe('composition failure and existing nullable IPC boundaries', () => {
     expect(await handler('save-scene-genre')({}, IDS.verse, 'funk', 'plan:call-int_1')).toMatchObject({ success: false });
     expect(fake.submits()).toHaveLength(sent);
   });
-  it('the Undo step that stores a scene\u2019s description is called \u201cDescribe scene\u201d; other steps keep their count', async () => {
+  it('the Undo step that stores a scene\u2019s description is called \u201cDescribe scene\u201d; other steps say what they changed', async () => {
     const handler = (name: string) => mockIpcHandlers.get(`project-binding:${name}`)!;
     const chordProgression = { key: { tonic: 'D', mode: 'minor' }, chords: [{ root: 'D', quality: 'm', position: 0 }], barsPerChord: 1 };
     forgetCoreStepNames(); // every case here opens the same synthetic project again, with the same numbers
-    // Two writes of one page action, no description: today's label.
+    // Two writes of one page action, no description: called by what they changed.
     const plain = newPageUndoStep();
     expect(await handler('save-scene-chord-progression')({}, { sceneId: IDS.verse, chordProgression, genre: 'techno', undoStep: plain })).toMatchObject({ success: true });
     expect(await handler('save-scene-genre')({}, IDS.verse, 'house', plain)).toMatchObject({ success: true });
@@ -302,8 +302,8 @@ describe('composition failure and existing nullable IPC boundaries', () => {
 
     const labels: Array<string | undefined> = [];
     for (let i = 0; i < 3; i++) labels.push((await undo()).label);
-    expect(labels).toEqual([expect.stringMatching(/^change \d+$/), 'Describe scene', '2 changes']);
-    expect((await redo()).label).toBe('2 changes');
+    expect(labels).toEqual(['1 change', 'Describe scene', 'Change key and chords']);
+    expect((await redo()).label).toBe('Change key and chords');
     expect((await redo()).label).toBe('Describe scene');
   });
   it('existing IPC never erases an unknown prior ref or retries a conflict', async () => {

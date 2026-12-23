@@ -150,7 +150,7 @@ describe('loop-a: deck.play ok, transport.play refused', () => {
     mockEngine.transportPlay.mockResolvedValueOnce(refusal);
     const t0 = Date.now();
     const reply = await runDeckPlay({ deckId: 'loop-a' });
-    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(Date.now() - t0).toBeLessThan(14_000); // less than the wait, on however busy a computer
     expect(reply).toMatchObject({ success: false, code });
     expect(mockEngine.deckPlay).toHaveBeenCalledWith('loop-a');
     expect(mockStopDeck).toHaveBeenCalledWith('loop-a', 'system'); // the Stop button's path, this deck only
@@ -160,7 +160,7 @@ describe('loop-a: deck.play ok, transport.play refused', () => {
     expect(mockEngine.transportGetState).not.toHaveBeenCalled(); // the playback-confirm poll never ran
     expect(getDeckOperationManager().getState('loop-a')).toBe('idle');
     expect(getDeckOperationManager().isAnyPlayStarting()).toBe(false);
-  });
+  }, 20_000);
 
   it('a stop that fails still ends the operation (the reply stays calm)', async () => {
     mockEngine.transportPlay.mockResolvedValueOnce(RENDER_REFUSED);

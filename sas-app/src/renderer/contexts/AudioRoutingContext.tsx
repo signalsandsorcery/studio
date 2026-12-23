@@ -34,6 +34,7 @@ import {
   DEFAULT_AUDIO_ROUTING_CONFIG,
   normalizeAudioRoutingConfig,
 } from '../../shared/types/audio-routing.types';
+import { plainError } from '../../shared/plain-error';
 
 /**
  * S-871 P12: the words of a failed audio-device reply. A refusal carries them in `message` (and in `error` for the
@@ -316,7 +317,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         setError(null);
       } catch (err) {
         console.error('[AudioRoutingContext] Error loading config:', err);
-        setError(err instanceof Error ? err.message : String(err));
+        setError(plainError(err));
       } finally {
         setIsLoading(false);
       }
@@ -403,7 +404,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       // Only show user-actionable errors, not internal engine errors
       const errMsg = err instanceof Error ? err.message : String(err);
       if (!errMsg.includes('deviceId is required') && !errMsg.includes('No audio output')) {
-        setError(errMsg);
+        setError(plainError(errMsg));
       }
       throw err;
     }
@@ -438,7 +439,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         // Only show user-actionable errors
         const errMsg = err instanceof Error ? err.message : String(err);
         if (!errMsg.includes('deviceId is required') && !errMsg.includes('No audio output')) {
-          setError(errMsg);
+          setError(plainError(errMsg));
           throw err;
         }
       }
@@ -477,7 +478,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
     async (id: string): Promise<{ success: boolean; error?: string }> => {
       const r = await runTool('audio_use_output_device', { id });
       if (!r.success) {
-        const why = typeof r.error === 'string' ? r.error : typeof r.message === 'string' ? r.message : 'The output device was not changed';
+        const why = typeof r.error === 'string' ? r.error : typeof r.message === 'string' ? r.message : 'The output device was not changed. Check that it is connected, then try again.';
         return { success: false, error: why };
       }
       // The tool stored the follow flag already; keep this state (and the stored routing config) the same, and
@@ -596,10 +597,10 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         // In a browser the microphone opens with the meter, so there is nothing to start.
         const monitorFailure = monitorNotice || isUnsupportedOnWeb(monitor) ? null : failedReplyText(monitor, 'Input monitoring is not available');
         if (monitorNotice) setNotice(monitorNotice);
-        if (monitorFailure) setError(monitorFailure);
+        if (monitorFailure) setError(plainError(monitorFailure));
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        setError(msg);
+        setError(plainError(msg));
         throw err;
       }
     },
@@ -621,7 +622,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         setConfig((prev) => ({ ...prev, recordingLatencyOffsetSamples: samples }));
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        setError(msg);
+        setError(plainError(msg));
         throw err;
       }
     },
@@ -656,7 +657,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       return samples;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
+      setError(plainError(msg));
       throw err;
     } finally {
       setIsCalibratingLatency(false);
@@ -679,7 +680,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
         setConfig((prev) => ({ ...prev, recordingInputGainDb: db }));
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        setError(msg);
+        setError(plainError(msg));
         throw err;
       }
     },
@@ -711,7 +712,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       return result;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setError(msg);
+      setError(plainError(msg));
       throw err;
     } finally {
       setIsAutoSettingGain(false);
@@ -734,7 +735,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
       // S-871 P12: a refused clear is shown (the latch stays lit), never dropped without a word.
       const failure = failedReplyText(result, 'The clip indicator could not be cleared');
       if (failure) {
-        setError(failure);
+        setError(plainError(failure));
         return;
       }
       setInputClipped(false);
@@ -795,7 +796,7 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
               const monitorNotice = monitorReplyNotice(monitor);
               const failure = monitorNotice || isUnsupportedOnWeb(monitor) ? null : failedReplyText(monitor, 'Input monitoring is not available');
               if (!cancelled && monitorNotice) setNotice(monitorNotice);
-              if (!cancelled && failure) setError(failure);
+              if (!cancelled && failure) setError(plainError(failure));
             })
             .catch((err) => {
               console.warn('[AudioRoutingContext] initial startInputMonitoring failed:', err);

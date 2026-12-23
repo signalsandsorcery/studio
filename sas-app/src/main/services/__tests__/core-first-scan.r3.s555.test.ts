@@ -27,6 +27,7 @@ import {
   type ScanReply,
 } from '../core-first-scan';
 import { CORE_FIRST_SCAN_WAIT_MS, PluginScanCacheServiceImpl } from '../plugin-scan-cache';
+import { plugin_scan_cancel } from '../../tools/app-care-tools';
 import { CORE_PROFILE, setActiveEngineProfile } from '../engine-profile';
 
 function plugin(name: string): Record<string, unknown> {
@@ -281,5 +282,41 @@ describe('S-555 r3 S3: pending is capped', () => {
     jest.advanceTimersByTime(PENDING_CAP_MS);
     expect((await cache.getAvailableInstruments()).map((i) => i.name)).toEqual(['A']);
     expect(scanPlugins.mock.calls).toEqual([[{ timeoutMs: CORE_FIRST_SCAN_TIMEOUT_MS }]]);
+  });
+});
+
+describe('a slow first scan that a tool cancels', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    _resetCoreFirstScanForTests();
+    setActiveEngineProfile(CORE_PROFILE);
+  });
+  afterEach(() => {
+    _resetCoreFirstScanForTests();
+    jest.useRealTimers();
+  });
+
+  it('ends, keeps the plugins found so far, says so, and leaves nothing to cancel', async () => {
+    let end: (r: ScanReply) => void = () => undefined;
+    const f = fake(() => new Promise<ScanReply>((resolve) => (end = resolve)), {
+      cancel: async () => {
+        end({ ok: true, data: [plugin('Found')], cancelled: true } as unknown as ScanReply);
+        return true;
+      },
+    });
+    const run = runCoreFirstScan(f.deps);
+    await flush();
+    f.emit(ev('probing', 1, 400));
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(f.views.at(-1)).toMatchObject({ active: true, cancellable: true });
+    expect(await plugin_scan_cancel.handler({})).toMatchObject({ success: true, changes: { cancelled: true } });
+    await jest.advanceTimersByTimeAsync(0);
+    f.emit(ev('cancelled', 1, 400));
+    await jest.advanceTimersByTimeAsync(5_000);
+    await run;
+    expect(f.populated).toEqual([[expect.objectContaining({ name: 'Found' })]]);
+    expect(f.views.at(-1)).toMatchObject({ active: false });
+    expect(f.toasts.map(({ title }) => title)).toEqual(['Plugin scan cancelled']);
+    expect(await plugin_scan_cancel.handler({})).toMatchObject({ success: false, error: 'no_scan' });
   });
 });

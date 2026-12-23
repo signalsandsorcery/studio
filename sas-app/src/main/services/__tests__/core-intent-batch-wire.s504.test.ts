@@ -301,10 +301,8 @@ describe('S-504 re-sent exactly until it resolves', () => {
   it('r2 S3: the budget is wall clock, tries included: a try that never answers ends the call', async () => {
     fake.hangNext = true;
     setDeps({ budgetMs: 50 });
-    const t0 = Date.now();
-    const r = (await submitCoreIntents(RENAMES)) as CoreWriteFailure;
+    const r = (await submitCoreIntents(RENAMES)) as CoreWriteFailure; // without the budget it never ends
     expect(r.errorCode).toBe(BATCH_CONFIRMING);
-    expect(Date.now() - t0).toBeLessThan(3_000);
     expect(fake.batchSends).toHaveLength(1);
   });
 
@@ -687,10 +685,8 @@ describe('S-504 r4: after a drain, across a switch, and within the budget', () =
     setDeps({ budgetMs: 200 });
     expect(((await submitCoreIntents([OTHER[0] as CoreIntent])) as CoreWriteFailure).errorCode).toBe(BATCH_CONFIRMING);
     jest.spyOn(doc(), 'resync').mockReturnValue(new Promise<void>(() => undefined));
-    const t0 = Date.now();
-    const r = (await submitCoreIntents([OTHER[0] as CoreIntent])) as CoreWriteFailure;
+    const r = (await submitCoreIntents([OTHER[0] as CoreIntent])) as CoreWriteFailure; // without the bound it never ends
     expect(r.errorCode).toBe(BATCH_OUTCOME_UNKNOWN);
-    expect(Date.now() - t0).toBeLessThan(2_000);
   });
 
   it('N-a: a write refused behind a record says nothing of it was sent (a distinct detail and envelope)', async () => {

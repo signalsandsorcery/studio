@@ -333,7 +333,7 @@ describe('executePlan — synthetic step types', () => {
     expect(r.ok).toBe(false);
     if (r.ok) return;
     // Error code is the structured tag; message is the human-readable form.
-    expect(r.error).toBe('mix_balance_not_implemented');
+    expect(r.error).toBe('mix_balance_not_available');
   });
 });
 

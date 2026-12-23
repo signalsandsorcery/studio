@@ -14,6 +14,7 @@
 
 import React, { useCallback, useState } from 'react';
 import type { KickLevelsMatchOn, KickLevelsOutcome, KickLevelsRequest, KickLevelsRow, KickLevelsUnmeasured } from '../../../shared/types/kick-levels.types';
+import { plainError } from '../../../shared/plain-error';
 
 interface Reply<T> {
   ok: boolean;
@@ -83,7 +84,7 @@ export function KickLevelsControl({ disabled, onApplied }: KickLevelsControlProp
         if (reply.ok && reply.data) {
           setOutcome(reply.data);
           if (reply.data.status === 'applied') onApplied?.();
-        } else setError(reply.userMessage ?? reply.error ?? "Couldn't match the scene levels.");
+        } else setError(plainError(reply.userMessage ?? reply.error, "Couldn't match the scene levels."));
       } finally {
         setRunning(false);
       }

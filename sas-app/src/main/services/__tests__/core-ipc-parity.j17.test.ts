@@ -268,11 +268,21 @@ describe('J17 forks: the deck output', () => {
   });
 });
 
-describe('J17: a refused channel names its twin\'s reason', () => {
-  it("an arrangement channel says the arrangement family's words", () => {
+describe('a refused button says it in words', () => {
+  it('what is not there, and what to do instead', () => {
     const r = coreIpcRefusal('arrangement:normalizeKickLevels');
     expect(r).toMatchObject({ errorCode: 'unsupported_in_core_project' });
-    expect(r?.message).toBe('arrangement:normalizeKickLevels is not available on projects made with the new engine yet: the arrangement is not served by the new engine yet');
+    expect(r?.message).toBe('Matching the kick levels is not available yet. Set the level of the drum track, or of its scene, by hand.');
+  });
+
+  it('never its own name, a code or an engine', () => {
+    const refused = Object.keys(CHANNEL_TOOL_MAP).filter((channel) => shouldGateIpcChannel(channel) && !CORE_AWARE_IPC_CHANNELS.has(channel));
+    expect(refused.length).toBeGreaterThan(10);
+    for (const channel of refused) {
+      const words = coreIpcRefusal(channel)?.message ?? '';
+      expect({ channel, words }).toEqual({ channel, words: expect.stringMatching(/^[A-Z].*[.]$/) });
+      expect(words).not.toMatch(/new engine|core project|\w:\w|\w_\w/);
+    }
   });
 
   it("S-871 P12: the recording channels say the preview's words; the routing setup says its own, without codes", () => {

@@ -17,6 +17,7 @@ import type {
   TrackSyncReport,
   GhostTrack,
 } from '../../../main/services/track-reconciliation-service';
+import { plainError } from '../../../shared/plain-error';
 
 export function TrackSyncPanel(): JSX.Element {
   const api = window.electronAPI?.reconcile;
@@ -51,9 +52,9 @@ export function TrackSyncPanel(): JSX.Element {
     try {
       const res = await api.scan();
       if (res.success && res.report) setReport(res.report);
-      else setError(res.error || 'Scan failed.');
+      else setError(plainError(res.error, 'The folder could not be read. Try again, or choose another one.'));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(plainError(e));
     } finally {
       setScanning(false);
     }
@@ -92,7 +93,7 @@ export function TrackSyncPanel(): JSX.Element {
           setError(`Could not recover "${ghost.name}": ${res.reason || res.error || 'unknown reason'}.`);
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(plainError(e));
       } finally {
         setSurfacingId(null);
         await runScan(); // reflect the change (main also reloads the workstation)

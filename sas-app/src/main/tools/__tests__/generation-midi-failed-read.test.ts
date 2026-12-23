@@ -89,6 +89,7 @@ jest.mock('../../../services/midi/post-processing/midi-processor', () => ({
   },
 }));
 
+import { MidiProcessor } from '../../../services/midi/post-processing/midi-processor';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import { dsl_generate_midi, _resetActiveGenerationsForTests } from '../generation-midi-tools';
 import { JobManager } from '../../services/job-manager';
@@ -174,6 +175,12 @@ describe('S-040: dsl_generate_midi never loads Surge XT on a failed chain read',
     expect(mockEngine.loadPlugin).not.toHaveBeenCalled();
     expect(mockEngine.setPluginState).not.toHaveBeenCalled();
     expect(mockEngine.createMidiClip).not.toHaveBeenCalled();
+  });
+
+  it('without a note left it fails before the sound or the track is touched', async () => {
+    jest.mocked(MidiProcessor.sortNotes).mockImplementationOnce((made) => ({ ...made, notes: [] }));
+    expect(await driveGenerate()).toMatchObject({ status: 'failed', error: 'no_notes' });
+    for (const call of [mockEngine.loadPlugin, mockEngine.setPluginState, mockEngine.clearMidiClips, mockEngine.createMidiClip]) expect(call).not.toHaveBeenCalled();
   });
 
   it('a SUCCESSFUL read listing no Surge XT still loads it, then applies the preset', async () => {

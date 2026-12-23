@@ -46,6 +46,7 @@ import { coreTrackRole, metaPatchIntent, metaValueBytes, META_VALUE_MAX_BYTES } 
 import type { Actor } from '../../shared/types/actor';
 import { V1_FREEZE_HASH } from './convert/freeze-carry';
 import type { TrackFreezeState } from '../../shared/types/plugin-sdk.types';
+import { nameCorePanelEdit } from './core-step-labels';
 import { parseRenderPluginNotices, UNRESOLVED_PLUGIN_CODES, type CoreRenderPluginNotice } from './core-playback-notices';
 
 /** The track meta key that holds the freeze record (ADR 0006 amendment FZ3). */
@@ -587,7 +588,7 @@ async function swapCall(method: 'track.freezeSwap' | 'track.unfreezeSwap', param
   if (!(await awaitCoreSeq(before + 1))) {
     const store = peekCoreDocumentStore();
     if (store?.getDocument()) await store.resync().catch((): undefined => undefined);
-  }
+  } else nameCorePanelEdit(before + 1, method);
   return r;
 }
 

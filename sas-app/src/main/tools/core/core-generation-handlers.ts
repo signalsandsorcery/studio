@@ -27,6 +27,7 @@ import { buildPresetCategory } from '../../../music-engine/services/note-range-a
 import { toInstrumentType } from '../../../music-engine/constants/instrument-classification';
 import { midiQuality } from '../../services/midi-quality-signals';
 import { FILL_FAMILIES, buildFillMidi, type FillBarCount, type FillFamily, type FillDensityLevel } from '../../../music-engine/fills/fill-patterns';
+import { DESCRIBE_AGAIN, FILL_AGAIN, FILL_EMPTY, NO_NOTES_LEFT, noNotes } from '../lib/no-notes';
 import { decideFill } from '../../../music-engine/fills/fill-decider';
 
 type Params = Record<string, unknown>;
@@ -184,6 +185,7 @@ export async function generateCoreMidiNow(params: Params, trackId: string, check
   check();
   if (!result.success || !result.spec) return failure('generate_midi', result.errors?.join(' ') || 'No MIDI clip was generated');
   const finalSpec = postProcessGeneratedMidi(result.spec, request);
+  if (finalSpec.notes.length === 0) return noNotes('generate_midi', NO_NOTES_LEFT, DESCRIBE_AGAIN);
   let preset: { loaded: boolean; state: string | null; name: string; category: string } = { loaded: false, state: null, name: 'preset-preserved', category: 'skipped' };
   // A sampler or another plug-in is the musician's own choice of sound: only the notes are new.
   const { coreTrackInstrumentKind } = await import('../../services/core-plugin-hosting');
@@ -295,6 +297,7 @@ const fillImpl: Handler = async (params) => {
     const decision = decideFill({ seed: text(params.seed) ?? `fill-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, barCount: bars as FillBarCount, family: family as FillFamily | undefined, density: density as FillDensityLevel | undefined });
     if (!decision.enabled) return failure(action, 'No eligible fill family');
     const built = buildFillMidi({ family: decision.family, params: { ...decision.params, timeSignature: `${scene.meter.num}/${scene.meter.den}` } });
+    if (built.notes.length === 0) return noNotes(action, FILL_EMPTY, FILL_AGAIN);
     const role = decision.targetRoleFamily;
     const category = buildPresetCategory(role, built.notes.map((n) => n.pitch));
     const preset = await enginePresetService.getRandomPreset(category);

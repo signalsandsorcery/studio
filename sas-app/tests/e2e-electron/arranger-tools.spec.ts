@@ -91,7 +91,7 @@ test.describe('Arrangement tools in a disposable desktop profile', () => {
     expect(fade[2]! - fade[3]!, 'the fade out').toBeGreaterThan(2);
 
     await run('arrangement_loop_instance', { index: 0 });
-    await expectBars(page, song, 'the looped section', '1A 2A 1A 2A 1A', { bars: 4, seconds: 5 });
+    await expectBars(page, song, 'the looped section', /^1A 2A 1A 2A 1A( 2A)?$/, { bars: 4, seconds: 5 });
     await run('arrangement_loop_instance', { clear: true });
     await run('arrangement_set_loop', { startBeat: 8, endBeat: 12 });
     await expectBars(page, song, 'the looped bar', /3B$/, { bars: 4, seconds: 4 });

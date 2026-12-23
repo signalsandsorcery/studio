@@ -8,6 +8,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { useConnection } from './ConnectionContext';
+import { plainError } from '../../shared/plain-error';
 
 /** Binding states: no project open, or an open project with the engine up or down. */
 export type BindingState =
@@ -191,12 +192,12 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
         setCanOperate(result.canOperate || false);
         setRequiredAction((result.requiredAction as RequiredAction) || 'none');
       } else {
-        setError(result.error || 'Failed to get binding state');
+        setError(plainError(result.error, 'The app could not find out which project is open. Open one from the list.'));
       }
     } catch (err) {
       if (request !== latestRefresh.current) return;
       console.error('[BindingContext] Error refreshing state:', err);
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      setError(plainError(err));
     } finally {
       // A poll can own the newest data while the foreground request is still pending.
       if (request === foregroundRequest.current) foregroundRequest.current = 0;
@@ -218,12 +219,12 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
       if (result.success) {
         return true;
       } else {
-        setError(result.error || 'Failed to launch project');
+        setError(plainError(result.error, 'The project did not open. Try again.'));
         return false;
       }
     } catch (err) {
       console.error('[BindingContext] Error launching project:', err);
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      setError(plainError(err));
       return false;
     } finally {
       setLaunching(false);

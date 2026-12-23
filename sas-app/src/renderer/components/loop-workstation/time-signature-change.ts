@@ -119,7 +119,7 @@ export async function runTimeSignatureChange(
     const result = await window.electronAPI.scene.setTimeSignature(scene.id, newMeter);
     if (!current()) return;
     if (!result.success) {
-      window.toast?.error('Set Meter Failed', result.error || 'Could not update time signature');
+      window.toast?.error('Set Meter Failed', result.error || 'The time signature was not changed. Try again.');
       return;
     }
     appliedMeter = result.timeSignature ?? newMeter;

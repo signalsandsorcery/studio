@@ -209,4 +209,22 @@ describe('process_audio tool', () => {
       expect(r.suggestion).toMatch(/\[-60, 0\].*\[1, 20\]/);
     });
   });
+
+  describe('eq', () => {
+    const steps = () => (jest.requireMock('child_process') as { execFile: jest.Mock }).execFile.mock.calls.map(([, args]) => args as string[]);
+    it('applies every band that is asked for, one after the other', async () => {
+      const r = await process_audio.handler({ inputPath: tmpInput, operations: [{ tool: 'eq', params: { low_gain: 3, mid_gain: -4, high_gain: 2 } }, { tool: 'normalize' }] });
+      expect(r).toMatchObject({ success: true, changes: { opsApplied: ['eq', 'normalize'] } });
+      expect(steps().map((args) => [args[0], ...args.slice(5)])).toEqual([
+        ['eq', '--freq', '120', '--gain-db', '3'], ['eq', '--freq', '1000', '--gain-db', '-4'], ['eq', '--freq', '8000', '--gain-db', '2'], ['normalize'],
+      ]);
+      steps().slice(1).forEach((args, n) => expect(args[2]).toBe(steps()[n]![4])); // each reads what the one before wrote
+    });
+    it('without a gain it is refused, not done silently', async () => {
+      const r = await process_audio.handler({ inputPath: tmpInput, operations: [{ tool: 'eq', params: { freq: 200, gain: 6 } }] });
+      expect(r).toMatchObject({ success: false, error: 'INVALID_PARAM' });
+      expect(r.suggestion).toContain('low_gain');
+      expect(steps()).toEqual([]);
+    });
+  });
 });

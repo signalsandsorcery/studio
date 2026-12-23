@@ -13,6 +13,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useBinding } from '../contexts/BindingContext';
 import { SamplePacksDialog } from './SamplePacksDialog';
 import { isBrowserShimActive } from '../services/browserModeAuth';
+import { plainError } from '../../shared/plain-error';
 
 /**
  * Project info from the list API
@@ -141,11 +142,11 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       if (result.success) {
         setProjects(result.projects || []);
       } else {
-        setError(result.error || 'Failed to load projects');
+        setError(plainError(result.error, 'The list of projects could not be read. Try again.'));
       }
     } catch (err) {
       console.error('[ProjectSelector] Error loading projects:', err);
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      setError(plainError(err));
     } finally {
       setIsLoading(false);
     }
@@ -167,7 +168,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
   // A failed replacement may have detached the previous project. Re-read
   // the binding without letting a secondary read or list reload hide the error.
   const reportOpenFailure = async (message: string): Promise<void> => {
-    setOpenError(message);
+    setOpenError(plainError(message));
     try {
       await refreshState({ quiet: true });
     } catch (err) {
@@ -199,7 +200,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       } else if (result.cancelled) {
         // User cancelled the unsaved-changes prompt — keep the current project.
       } else {
-        await reportOpenFailure(result.error || 'Failed to open project');
+        await reportOpenFailure(result.error || 'The project did not open. Try again.');
         if (result.projectNotFound) {
           // Refresh the list to update file existence status
           loadProjects();
@@ -242,7 +243,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
         onProjectBound?.();
       } else if (result.error !== 'Open cancelled') {
         // 'Open cancelled' = user dismissed the native dialog — not an error.
-        await reportOpenFailure(result.error || 'Failed to open project');
+        await reportOpenFailure(result.error || 'The project did not open. Try again.');
       }
     } catch (err) {
       console.error('[ProjectSelector] Error opening project from disk:', err);
@@ -269,11 +270,11 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
         // Refresh the list
         loadProjects();
       } else {
-        setError(result.error || 'Failed to remove project');
+        setError(plainError(result.error, 'The project was not removed. Try again.'));
       }
     } catch (err) {
       console.error('[ProjectSelector] Error removing project:', err);
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      setError(plainError(err));
     } finally {
       setRemovingProjectId(null);
     }
@@ -293,7 +294,7 @@ export function ProjectSelector({ onProjectBound, onCancel, onProjectSwitched, m
       const result = await window.electronAPI.binding.newProject();
 
       if (!result.success) {
-        if (!result.cancelled) await reportOpenFailure(result.error || 'Failed to create new project');
+        if (!result.cancelled) await reportOpenFailure(result.error || 'The project was not made. Try again.');
         return;
       }
 

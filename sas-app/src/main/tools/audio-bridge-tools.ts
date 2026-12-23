@@ -19,6 +19,7 @@ import type { OperationResult, ToolDefinition } from '../../shared/types/tool-re
 import type { AudioProcessingOp } from '../../shared/types/plugin-sdk.types';
 import { extractAudioFeatures } from '../services/audio-feature-service';
 import { buildTrimArgs, type TrimArgsError, type TrimArgsOk } from '../services/audio-trim-args';
+import { eqArgs, eqHasGain, oneBandEach } from '../services/audio-eq-args';
 import { FFMPEG_MISSING_MESSAGE, FfmpegError, runFfmpegCompress } from '../services/ffmpeg-compress';
 
 const VALID_TOOLS = [
@@ -40,14 +41,14 @@ export const process_audio: ToolDefinition = {
   cli: {
     command: 'audio process',
     examples: [
-      'sas run process_audio --json-body \'{"inputPath":"/in.wav","outputPath":"/out.wav","operations":["trim"]}\'',
+      'sas run process_audio --json-body \'{"inputPath":"/in.wav","operations":[{"tool":"trim","params":{"start":0,"end":2}}]}\'',
     ],
   },
   description: `Run a chain of audio operations on a WAV file via the bundled sas-audio-tool (compress: the bundled ffmpeg's acompressor). File-in, file-out — does not touch scenes or tracks.
 
 WHEN TO USE: Agent has an audio file (from export_audio, from export_track_audio, or user-supplied) and wants to transform it: normalize, compress, EQ, pitch-shift, time-stretch, filter, gain, limit. Ops chain in order, each producing a temp file that feeds the next.
 WHEN NOT TO USE: To replace a track's audio in the scene after processing, call a plugin that exposes replaceTrackAudio (chat panel). For scene-level or track-level render, use export_audio. For MIDI-to-audio, use export_audio first.
-INPUTS: inputPath="/tmp/bass.wav" (required, must exist), operations=[{tool:"pitch-shift",params:{semitones:-12}},{tool:"normalize"}] (required). Supported tools: ${VALID_TOOLS.join(', ')}. compress params: threshold in dBFS [-60, 0] (default -20), ratio [1, 20] (default 4).
+INPUTS: inputPath="/tmp/bass.wav" (required, must exist), operations=[{tool:"pitch-shift",params:{semitones:-12}},{tool:"normalize"}] (required). Supported tools: ${VALID_TOOLS.join(', ')}. compress params: threshold in dBFS [-60, 0] (default -20), ratio [1, 20] (default 4). eq params: low_gain (120 Hz), mid_gain (1 kHz), high_gain (8 kHz), in dB.
 OUTPUTS: success → { changes: { outputPath, opsApplied } }. Failure → { suggestion } naming the op that failed or pointing at path issues. Unsupported ops (e.g. seconds-based trim) throw NOT_IMPLEMENTED.`,
   inputSchema: {
     type: 'object',
@@ -100,6 +101,19 @@ OUTPUTS: success → { changes: { outputPath, opsApplied } }. Failure → { sugg
       };
     }
 
+    const flat = operations.findIndex((op) => op.tool === 'eq' && !eqHasGain(op));
+    if (flat >= 0) {
+      return {
+        success: false,
+        action: 'process_audio',
+        message: `process_audio: op ${flat} (eq) names no gain, so it would change nothing`,
+        error: 'INVALID_PARAM',
+        suggestion: 'eq takes low_gain (120 Hz), mid_gain (1 kHz) and high_gain (8 kHz) in dB, any of the three.',
+      };
+    }
+    // An eq of several bands is several steps, and still one operation to the caller.
+    const steps = operations.flatMap((op, i) => oneBandEach([op]).map((one) => ({ op: one, i })));
+
     const { AudioToolInstallerService } = await import('../services/audio-tool-installer');
     const binary = AudioToolInstallerService.getBinaryPath();
     const { execFile } = await import('child_process');
@@ -109,12 +123,11 @@ OUTPUTS: success → { changes: { outputPath, opsApplied } }. Failure → { sugg
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sas-process-audio-'));
     const intermediates: string[] = [];
     let current = inputPath;
-    const opsApplied: string[] = [];
+    const opsApplied = operations.map((op) => op.tool);
 
     try {
-      for (let i = 0; i < operations.length; i++) {
-        const op = operations[i];
-        const out = path.join(workDir, `step-${i}-${op.tool}.wav`);
+      for (const [step, { op, i }] of steps.entries()) {
+        const out = path.join(workDir, `step-${step}-${op.tool}.wav`);
         // D-868: compress runs the bundled ffmpeg's acompressor (ffmpeg-compress.ts), not sas-audio-tool.
         if (op.tool === 'compress') {
           try {
@@ -137,7 +150,6 @@ OUTPUTS: success → { changes: { outputPath, opsApplied } }. Failure → { sugg
           }
           if (current !== inputPath) intermediates.push(current);
           current = out;
-          opsApplied.push(op.tool);
           continue;
         }
         let args: string[];
@@ -200,7 +212,6 @@ OUTPUTS: success → { changes: { outputPath, opsApplied } }. Failure → { sugg
         }
         if (current !== inputPath) intermediates.push(current);
         current = out;
-        opsApplied.push(op.tool);
       }
 
       return {
@@ -229,24 +240,8 @@ function buildArgs(op: AudioProcessingOp, input: string, output: string): string
     case 'compress':
       // Runs the bundled ffmpeg (runFfmpegCompress in the handler loop). Reaching here is a bug.
       throw new Error('compress is handled by runFfmpegCompress; should not reach buildArgs');
-    case 'eq': {
-      const args = ['eq', ...io];
-      const p = op.params ?? {};
-      let freq = 1000;
-      let gainDb = 0;
-      if (p.low_gain) {
-        freq = 120;
-        gainDb = p.low_gain;
-      } else if (p.high_gain) {
-        freq = 8000;
-        gainDb = p.high_gain;
-      } else if (p.mid_gain) {
-        freq = 1000;
-        gainDb = p.mid_gain;
-      }
-      args.push('--freq', String(freq), '--gain-db', String(gainDb));
-      return args;
-    }
+    case 'eq':
+      return ['eq', ...io, ...eqArgs(op)];
     case 'reverb': {
       const args = ['reverb', ...io];
       if (op.params?.room_size !== undefined) args.push('--room-size', String(op.params.room_size));

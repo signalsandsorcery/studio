@@ -11,6 +11,7 @@ import type {
   SamplePackMetadata,
   SamplePackInstallInfo,
 } from '../../shared/types/sample-pack.types';
+import { plainError } from '../../shared/plain-error';
 
 /**
  * Format bytes to human-readable string
@@ -82,7 +83,7 @@ export const SamplePackDownloader: React.FC = () => {
       setPackStates(states);
     } catch (err) {
       console.error('[SamplePackDownloader] Failed to load packs:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load sample packs');
+      setError(plainError(err, 'The sample packs could not be read. Try again.'));
     } finally {
       setIsLoading(false);
     }

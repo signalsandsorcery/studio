@@ -25,6 +25,7 @@ let mockRateReads = 0;
 jest.mock('../core-document-runtime', () => ({
   activeCoreDocument: () => (mockDoc ? { state: { id: 'core:/m/Song.sasproject' }, doc: mockDoc, store: {} } : null),
   peekCoreDocumentStore: () => ({
+    basePoint: () => null,
     getClips: async (ids: string[]) => {
       mockClipReads.push([...ids]);
       return mockNotes === null ? { ok: false, errorCode: 'X', error: 'x' } : { ok: true, data: ids.map((id) => ({ id, notes: mockNotes })) };

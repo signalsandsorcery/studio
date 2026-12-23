@@ -11,6 +11,7 @@
  */
 
 import Database from 'better-sqlite3';
+import * as stutter from '../../../music-engine/fills/midi-stutter';
 
 // ── Real in-memory DB (seeded per-test) ──────────────────────────────────────
 let db: Database.Database;
@@ -503,6 +504,24 @@ describe('fill-tools', () => {
   });
 
   // ───────────────────────────────────────────────────────────────────────────
+  it.each([['dsl_midi_stutter', dsl_midi_stutter], ['dsl_midi_reverse', dsl_midi_reverse]])('%s without a note left clears and writes nothing', async (_name, wanted) => {
+    seedTrack();
+    mockEngine.getTrackList.mockResolvedValue({ ok: true, data: [{ id: 'engine-track-1001', name: 'Lead' }] });
+    mockEngine.getTrackMidiNotes.mockResolvedValue({ ok: true, data: { clips: [{ startTime: 0, endTime: 2, notes: [{ pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100, channel: 0 }] }] } });
+    const spies = [jest.spyOn(stutter, 'stutterNotes').mockReturnValue([]), jest.spyOn(stutter, 'reverseNotes').mockReturnValue([])];
+    expect(await wanted.handler({ track: 'Lead', windowBeats: 1 })).toMatchObject({ success: false, error: 'no_notes' });
+    expect([mockEngine.clearMidiClips.mock.calls, mockEngine.createMidiClip.mock.calls]).toEqual([[], []]);
+    for (const spy of spies) spy.mockRestore();
+  });
+
+  it('a stutter whose repeated part is silent says that, and does not empty the track', async () => {
+    seedTrack();
+    mockEngine.getTrackList.mockResolvedValue({ ok: true, data: [{ id: 'engine-track-1001', name: 'Lead' }] });
+    mockEngine.getTrackMidiNotes.mockResolvedValue({ ok: true, data: { clips: [{ startTime: 0, endTime: 4, notes: [{ pitch: 60, startBeat: 4, durationBeats: 4, velocity: 100, channel: 0 }] }] } });
+    expect(await dsl_midi_stutter.handler({ track: 'Lead', windowBeats: 8, repeats: 2 })).toMatchObject({ success: false, message: expect.stringContaining('no note starts in the part that would be repeated') });
+    expect(mockEngine.clearMidiClips).not.toHaveBeenCalled();
+  });
+
   describe('AST / prereq contract', () => {
     it('dsl_generate_fill is gated on project_bound, plus scene_exists for an explicit sceneId (S-346)', () => {
       expect(TOOL_PREREQUISITES['dsl_generate_fill']).toEqual(['project_bound', 'scene_exists']);

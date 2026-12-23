@@ -17,6 +17,7 @@ import { PREVIEW_SETTINGS_SECTION } from '../../shared/preview/preview-limitatio
 import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import { isBrowserShimActive } from '../services/browserModeAuth';
+import { plainError } from '../../shared/plain-error';
 
 interface SettingsProps {
   isOpen: boolean;
@@ -84,7 +85,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
       else await window.electronAPI.logging.disable();
       showCue({ kind: 'saved' });
     } catch (error) {
-      showCue({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+      showCue({ kind: 'error', message: plainError(error) });
     }
   };
 
@@ -94,7 +95,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
       await window.electronAPI.logging.clear();
       showCue({ kind: 'saved' });
     } catch (error) {
-      showCue({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+      showCue({ kind: 'error', message: plainError(error) });
     }
   };
 
