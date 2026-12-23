@@ -18,10 +18,10 @@ import { OutputDevicePicker } from '../OutputDevicePicker';
 
 const SPEAKERS = { id: 'spk', name: 'Speakers', isDefault: true, channels: 2, rates: [48000], transport: 'builtIn' };
 const USB = { id: 'usb', name: 'USB Audio', isDefault: false, channels: 2, rates: [48000], transport: 'usb' };
-const listing = (over: Record<string, unknown> = {}): unknown => ({
-  success: true,
-  changes: { devices: [SPEAKERS, USB], current: 'spk', saved: null, savedMissing: false, ...over },
-});
+/** As the window gets it: the app's word that the tool ran, around the tool's own answer. */
+const ran = (result: Record<string, unknown>): unknown => ({ success: true, result });
+const listing = (over: Record<string, unknown> = {}): unknown =>
+  ran({ success: true, changes: { devices: [SPEAKERS, USB], current: 'spk', saved: null, savedMissing: false, ...over } });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -111,7 +111,7 @@ describe('OutputDevicePicker (D-825)', () => {
         return stop;
       },
     };
-    mockExecute.mockResolvedValue({ success: true, changes: { devices: [SPEAKERS], current: null, saved: null, savedMissing: false } });
+    mockExecute.mockResolvedValue(listing({ devices: [SPEAKERS], current: null }));
     await renderPicker();
     expect(screen.queryByText('USB Audio')).toBeNull();
     mockExecute.mockResolvedValue(listing());
@@ -123,7 +123,7 @@ describe('OutputDevicePicker (D-825)', () => {
   });
 
   it('renders nothing on an engine with no device list', async () => {
-    mockExecute.mockResolvedValue({ success: false, error: 'METHOD_NOT_FOUND' });
+    mockExecute.mockResolvedValue(ran({ success: false, error: 'METHOD_NOT_FOUND' }));
     await renderPicker();
     expect(screen.queryByTestId('audio-routing-output-device')).toBeNull();
   });

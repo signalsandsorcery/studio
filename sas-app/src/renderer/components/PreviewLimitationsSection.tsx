@@ -14,6 +14,7 @@ import {
 } from '../../shared/preview/preview-limitations';
 import packageJson from '../../../package.json';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { runTool } from '../utils/run-tool';
 
 type Item = Omit<PreviewLimitation, 'decision'>;
 
@@ -22,10 +23,9 @@ function useMissingFromThisCopy(): Item[] {
   const [items, setItems] = useState<Item[]>([]);
   useEffect(() => {
     let shown = true;
-    void window.electronAPI?.tools
-      ?.execute('app_preview_limitations', {})
-      .then((reply) => {
-        const listed: Array<{ id?: string }> = reply?.result?.changes?.items ?? [];
+    void runTool('app_preview_limitations')
+      .then((answer) => {
+        const listed = (answer.changes?.items ?? []) as Array<{ id?: string }>;
         if (shown && listed.some((item) => item.id === STEM_SEPARATION_NOT_INCLUDED.id)) setItems([STEM_SEPARATION_NOT_INCLUDED]);
       })
       .catch(() => undefined); // the fixed list below still shows

@@ -282,4 +282,27 @@ describe('AudioRoutingContext follow-system-default', () => {
       expect(lastApply.followSystemDefault).toBe(true);
     });
   });
+
+  describe('choosing an output', () => {
+    it('is taken when the engine moved, and following stops', async () => {
+      buildApi({ followSystemDefault: true });
+      api.tools = { execute: jest.fn().mockResolvedValue({ success: true, result: { success: true, changes: {} } }) };
+      const { result } = await renderLoaded();
+      let answer: unknown;
+      await act(async () => { answer = await result.current.pickOutputDevice('usb'); });
+      expect(api.tools.execute).toHaveBeenCalledWith('audio_use_output_device', { id: 'usb' });
+      expect(answer).toEqual({ success: true });
+      expect(result.current.config.followSystemDefault).toBe(false);
+    });
+
+    it('a refused one says why, and the old choice stands', async () => {
+      buildApi({ followSystemDefault: true });
+      api.tools = { execute: jest.fn().mockResolvedValue({ success: true, result: { success: false, error: 'USB does not support 48000 Hz' } }) };
+      const { result } = await renderLoaded();
+      let answer: unknown;
+      await act(async () => { answer = await result.current.pickOutputDevice('usb'); });
+      expect(answer).toEqual({ success: false, error: 'USB does not support 48000 Hz' });
+      expect(result.current.config.followSystemDefault).toBe(true);
+    });
+  });
 });

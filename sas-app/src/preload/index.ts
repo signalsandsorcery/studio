@@ -2275,7 +2275,8 @@ export interface ElectronAPI {
     clear: () => Promise<void>;
   };
   tools: {
-    execute: (method: string, params?: any, requestId?: string) => Promise<{ success: boolean; result?: any; error?: string }>;
+    /** The window reads the answer through `runTool`. */
+    execute: (method: string, params?: any, requestId?: string) => Promise<import('../shared/types/tool-run').ToolRun>;
     list: () => Promise<{ success: boolean; tools?: any[]; error?: string }>;
   };
   arrangement: ArrangementEditorAPI;

@@ -24,6 +24,7 @@ import React, {
   type ReactNode,
 } from 'react';
 import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
+import { runTool } from '../utils/run-tool';
 import type {
   AudioRoutingConfig,
   AudioDeviceCapabilities,
@@ -474,9 +475,8 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
   /** D-825: see {@link AudioRoutingContextValue.pickOutputDevice}. */
   const pickOutputDevice = useCallback(
     async (id: string): Promise<{ success: boolean; error?: string }> => {
-      const reply: unknown = await window.electronAPI.tools.execute('audio_use_output_device', { id });
-      const r = typeof reply === 'object' && reply !== null ? (reply as Record<string, unknown>) : {};
-      if (r.success !== true) {
+      const r = await runTool('audio_use_output_device', { id });
+      if (!r.success) {
         const why = typeof r.error === 'string' ? r.error : typeof r.message === 'string' ? r.message : 'The output device was not changed';
         return { success: false, error: why };
       }

@@ -11,6 +11,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAudioRouting } from '../contexts/AudioRoutingContext';
+import { runTool } from '../utils/run-tool';
 import { parseOutputDeviceListing, type OutputDeviceListing } from '../../shared/types/audio-routing.types';
 
 /** The select's value for following the system default. */
@@ -18,10 +19,8 @@ export const FOLLOW_DEFAULT_VALUE = 'default';
 
 async function fetchListing(): Promise<OutputDeviceListing | null> {
   try {
-    const reply: unknown = await window.electronAPI.tools.execute('audio_list_output_devices', {});
-    if (typeof reply !== 'object' || reply === null) return null;
-    const r = reply as Record<string, unknown>;
-    return r.success === true ? parseOutputDeviceListing(r.changes) : null;
+    const answer = await runTool('audio_list_output_devices');
+    return answer.success ? parseOutputDeviceListing(answer.changes) : null;
   } catch {
     return null;
   }
