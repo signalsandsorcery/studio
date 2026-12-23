@@ -253,6 +253,10 @@ export interface CoreHistoryView {
   redo: CoreHistoryStep[];
   redoMore: boolean;
   readOnly: boolean;
+  /** The first step still kept; above 1, older ones were dropped. */
+  firstSeq?: number;
+  /** Why they were, when this open knows. */
+  cut?: string;
 }
 
 /** `intent.history`'s `limit` bound (history_view.rs `LIMIT_MAX`). */
@@ -540,7 +544,8 @@ export function parseHistoryReply(r: BridgeResult<unknown>): CoreWriteResult<Cor
   const epoch = readOpenEpoch(d);
   return {
     ok: true,
-    data: { seq: d.seq, ...(epoch !== undefined ? { openEpoch: epoch } : {}), undoDepth: d.undoDepth, redoDepth: d.redoDepth, undo, undoMore: d.undoMore === true, redo, redoMore: d.redoMore === true, readOnly: d.readOnly === true },
+    data: { seq: d.seq, ...(epoch !== undefined ? { openEpoch: epoch } : {}), undoDepth: d.undoDepth, redoDepth: d.redoDepth, undo, undoMore: d.undoMore === true, redo, redoMore: d.redoMore === true, readOnly: d.readOnly === true,
+      ...(isCount(d.firstSeq) ? { firstSeq: d.firstSeq } : {}), ...(typeof d.cut === 'string' ? { cut: d.cut } : {}) },
   };
 }
 

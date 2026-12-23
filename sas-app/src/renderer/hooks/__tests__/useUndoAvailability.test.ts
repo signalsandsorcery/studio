@@ -35,7 +35,7 @@ describe('useUndoAvailability', () => {
     const h = host();
     const { result } = renderHook(() => useUndoAvailability());
     await waitFor(() => expect(h.canUndo).toHaveBeenCalledTimes(1));
-    expect(result.current).toEqual({ canUndo: false, canRedo: false });
+    expect(result.current).toMatchObject({ canUndo: false, canRedo: false });
   });
 
   it('an edit made through any door (the document changed) lights Undo without an undo or a click', async () => {
@@ -44,7 +44,7 @@ describe('useUndoAvailability', () => {
     await waitFor(() => expect(h.canUndo).toHaveBeenCalledTimes(1));
     h.history.depth = 1;
     act(() => h.documentChanged());
-    await waitFor(() => expect(result.current).toEqual({ canUndo: true, canRedo: false }));
+    await waitFor(() => expect(result.current).toMatchObject({ canUndo: true, canRedo: false }));
   });
 
   it('an agent\u2019s tool (the older tool-executed signal) lights Undo too', async () => {
@@ -53,7 +53,7 @@ describe('useUndoAvailability', () => {
     await waitFor(() => expect(h.canUndo).toHaveBeenCalledTimes(1));
     h.history.depth = 1;
     act(() => h.toolExecuted());
-    await waitFor(() => expect(result.current).toEqual({ canUndo: true, canRedo: false }));
+    await waitFor(() => expect(result.current).toMatchObject({ canUndo: true, canRedo: false }));
   });
 
   it('asks only when something happened: no poll', async () => {
@@ -73,10 +73,10 @@ describe('useUndoAvailability', () => {
   it.each(['edit:undo-changed', 'projectSwitched'])('reads the history again on %s', async name => {
     const h = host({ depth: 1, redoDepth: 0 });
     const { result } = renderHook(() => useUndoAvailability());
-    await waitFor(() => expect(result.current).toEqual({ canUndo: true, canRedo: false }));
+    await waitFor(() => expect(result.current).toMatchObject({ canUndo: true, canRedo: false }));
     Object.assign(h.history, name === 'projectSwitched' ? { depth: 0, redoDepth: 0 } : { depth: 0, redoDepth: 1 });
     act(() => { window.dispatchEvent(new CustomEvent(name)); });
-    await waitFor(() => expect(result.current).toEqual({ canUndo: false, canRedo: name !== 'projectSwitched' }));
+    await waitFor(() => expect(result.current).toMatchObject({ canUndo: false, canRedo: name !== 'projectSwitched' }));
   });
 
   it('shows the answer to the newest question when an older one comes back last', async () => {
@@ -104,5 +104,17 @@ describe('useUndoAvailability', () => {
     window.dispatchEvent(new CustomEvent('edit:undo-changed'));
     window.dispatchEvent(new CustomEvent('projectSwitched'));
     expect(h.canUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it('a grey Undo knows why when older steps were dropped; a lit one does not ask', async () => {
+    const h = host({ depth: 1, redoDepth: 0 });
+    const olderStepsGone = jest.fn(async () => 'The older steps are no longer kept.');
+    Object.assign(window.electronAPI.undo, { olderStepsGone });
+    const { result } = renderHook(() => useUndoAvailability());
+    await waitFor(() => expect(result.current.canUndo).toBe(true));
+    expect([result.current.olderGone, olderStepsGone.mock.calls.length]).toEqual([null, 0]);
+    h.history.depth = 0;
+    act(() => h.documentChanged());
+    await waitFor(() => expect(result.current).toEqual({ canUndo: false, canRedo: false, olderGone: 'The older steps are no longer kept.' }));
   });
 });
