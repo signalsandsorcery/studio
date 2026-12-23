@@ -13,6 +13,10 @@ import type { BrowserProjectSession } from './browserProjectSession';
 type FreezeChange = (change: { trackId: string; frozen: boolean }) => void;
 type FreezeMethod = 'getTrackFreezeState' | 'freezeTrack' | 'unfreezeTrack';
 type Batch = { success: boolean; done?: string[]; skipped?: string[]; failed?: string[]; error?: string };
+/** What the page hears of each render, as Desktop's render lock sends it. */
+export type FreezeRenderEvent =
+  | { type: 'transition:render-started'; kind: 'track-freeze' }
+  | { type: 'transition:render-finished'; kind: 'track-freeze'; success: boolean; error?: string };
 type Counts = { freezable: number; frozen: number };
 type Source = { track: BrowserPluginTrack; scene: BrowserSceneRecord; bpm: number; key: string };
 
@@ -46,6 +50,7 @@ export class BrowserFreeze {
     private readonly session: BrowserProjectSession,
     private readonly sync: () => void,
     private readonly stop: () => void,
+    private readonly rendering: (event: FreezeRenderEvent) => void = () => {},
   ) {}
 
   private projectId(): string { return this.session.id(); }
@@ -106,9 +111,10 @@ export class BrowserFreeze {
       const input = stemInputs(track);
       const fields = stemFields(input, scene, bpm);
       const signature = await stemSignature(input, scene, bpm);
-      const audio = await renderTrackStem(track, scene, bpm, 48000, input);
-      next = { freezeId: crypto.randomUUID(), frozenAt: new Date().toISOString(), signature };
+      this.rendering({ type: 'transition:render-started', kind: 'track-freeze' });
       try {
+        const audio = await renderTrackStem(track, scene, bpm, 48000, input);
+        next = { freezeId: crypto.randomUUID(), frozenAt: new Date().toISOString(), signature };
         await writeStem(next, stemWav(audio));
         // Render and file writes yield to the editor. Only publish after the
         // file closes and the same project still owns these exact inputs.
@@ -121,8 +127,10 @@ export class BrowserFreeze {
               (current && current.freezeId !== previous?.freezeId)) throw Error('Track changed during freeze');
           localStorage.setItem(key, JSON.stringify(next));
         });
+        this.rendering({ type: 'transition:render-finished', kind: 'track-freeze', success: true });
       } catch (error) {
-        await discardStem(next);
+        this.rendering({ type: 'transition:render-finished', kind: 'track-freeze', success: false, error: toErrorMessage(error) });
+        if (next) await discardStem(next);
         throw error;
       }
     } else {

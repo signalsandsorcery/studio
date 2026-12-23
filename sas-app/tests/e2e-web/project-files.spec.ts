@@ -397,3 +397,40 @@ test('a file with alternatives opens with them: one plays per loop, also after a
   }
   await errors.assertClean();
 });
+
+test('a save that waits for another tab says so until it is done, and a quick one shows nothing', async ({ page }) => {
+  const { errors } = await start(page);
+  await page.evaluate(() => {
+    const shown: string[] = [];
+    (window as unknown as { __saveTexts: string[] }).__saveTexts = shown;
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-testid="project-save-progress-modal"]')?.textContent ?? '';
+      const title = /^(Saving Project…|Project Saved)/.exec(text)?.[0];
+      if (title && shown.at(-1) !== title) shown.push(title);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  const texts = () => page.evaluate(() => (window as unknown as { __saveTexts: string[] }).__saveTexts);
+  await projectCommand(page, 'Save');
+  await expect(page.getByText('Project Saved', { exact: true }).first()).toBeVisible();
+  await page.waitForTimeout(600);
+  expect(await texts()).toEqual([]);
+
+  // Another writer holds the project storage until it is told to let go, as a second tab does during a long edit.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open('sas-studio-writers', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const store = open.result.transaction('writers', 'readwrite').objectStore('writers');
+      const lab = window as unknown as { __letGo?: boolean };
+      const hold = () => { store.get('held').onsuccess = () => { if (!lab.__letGo) hold(); else open.result.close(); }; };
+      hold();
+      resolve();
+    };
+  }));
+  await projectCommand(page, 'Save');
+  await expect(page.getByTestId('project-save-progress-modal')).toBeVisible();
+  await page.evaluate(() => { (window as unknown as { __letGo?: boolean }).__letGo = true; });
+  await expect(page.getByTestId('project-save-progress-modal')).toHaveCount(0, { timeout: 8000 });
+  expect(await texts()).toEqual(['Saving Project…', 'Project Saved']);
+  await errors.assertClean();
+});

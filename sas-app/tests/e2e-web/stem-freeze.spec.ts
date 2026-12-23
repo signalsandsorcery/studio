@@ -444,3 +444,38 @@ test('Freeze all counts the scenes too, and Play stays off between them @web', a
   await expect(page.getByTestId('deck-play-button')).toBeEnabled();
   await errors.assertClean();
 });
+
+test('A freeze says why playback stopped, and a render that fails is reported as over @web', async ({ page }) => {
+  const { source, errors } = await openFreezeProject(page);
+  const [first] = source.tracks;
+  type Event = { type: string; kind: string; success?: boolean; error?: string };
+  await page.evaluate(() => {
+    const seen: Event[] = [];
+    type Event = { type: string; kind: string };
+    (window as unknown as { __renders: Event[] }).__renders = seen;
+    (window as unknown as { electronAPI: { transition: { onRenderLockEvent(cb: (event: Event) => void): () => void } } })
+      .electronAPI.transition.onRenderLockEvent(event => seen.push(event));
+  });
+  const renders = () => page.evaluate(() => (window as unknown as { __renders: Event[] }).__renders.splice(0)) as unknown as Promise<Event[]>;
+  expect(await trackFreezeState(page, first, 'freezeTrack')).toMatchObject({ frozen: true });
+  await expect(page.getByText('Freezing track', { exact: true }).first()).toBeVisible();
+  expect(await renders()).toEqual([
+    { type: 'transition:render-started', kind: 'track-freeze' },
+    { type: 'transition:render-finished', kind: 'track-freeze', success: true },
+  ]);
+  // Unfreeze renders nothing.
+  expect(await trackFreezeState(page, first, 'unfreezeTrack')).toMatchObject({ frozen: false });
+  expect(await renders()).toEqual([]);
+
+  await page.evaluate(() => {
+    const real = OfflineAudioContext.prototype.startRendering;
+    OfflineAudioContext.prototype.startRendering = function () {
+      OfflineAudioContext.prototype.startRendering = real;
+      return Promise.reject(new Error('render broke'));
+    };
+  });
+  await expect(trackFreezeState(page, first, 'freezeTrack')).rejects.toThrow('render broke');
+  expect((await renders()).at(-1)).toMatchObject({ type: 'transition:render-finished', success: false, error: 'render broke' });
+  await expect(page.getByTestId('deck-play-button')).toBeEnabled();
+  await errors.assertClean();
+});

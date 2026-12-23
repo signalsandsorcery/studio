@@ -27,6 +27,9 @@ import {
   beginFreezeOperation, endFreezeOperation, freezePlayRefusal, getFreezeOperationSnapshot, setFreezeOperationPush,
 } from '../../shared/freeze/freeze-operation-state';
 import type { FreezeOperationSnapshot } from '../../shared/types/freeze-operation.types';
+import {
+  beginProjectDocumentSave, configureProjectSaveProgressBroadcaster, type ProjectSaveProgressEvent,
+} from '../../main/services/project-save-progress';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession } from './browserProjectSession';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
@@ -70,7 +73,7 @@ import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
 import { renderTrackStem } from './browserFreezeRender';
 import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
-import { BrowserFreeze } from './browserFreeze';
+import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
@@ -886,6 +889,13 @@ function createBrowserElectronAPI() {
   const currentId = session.id;
   const refuse = (error: unknown) => ({ success: false as const, error: toErrorMessage(error) });
   const commit = <T>(apply: () => T) => session.write(apply).catch(refuse);
+  const saveListeners = new Set<(event: ProjectSaveProgressEvent) => void>();
+  configureProjectSaveProgressBroadcaster(event => { for (const listener of saveListeners) listener(event); });
+  /** A save the musician asked for. It can wait for another tab's write, and the page shows that. */
+  const commitSave = <T>(projectId: string, apply: () => T) => {
+    const filePath = readLocalProjects().find(p => p.id === projectId)?.fileName ?? 'browser storage';
+    return commit(apply).finally(beginProjectDocumentSave({ projectId, filePath }));
+  };
   // #683 3f: a call that changes the document tells the renderer on the channels Desktop's handlers use, so the
   // page shows the edit at once whoever made it. See ./browserChangeEvents.
   const changes = new BrowserChangeEvents();
@@ -943,10 +953,11 @@ function createBrowserElectronAPI() {
   const arrangement = createBrowserArrangement(session, audioEngine);
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
+  const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
   const freeze = new BrowserFreeze(session, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
     void arrangement.stop(true);
     audioEngine.stop();
-  });
+  }, event => { for (const listener of renderListeners) listener(event); });
   const freezeOperationListeners = new Set<(snapshot: FreezeOperationSnapshot) => void>();
   setFreezeOperationPush(snapshot => { for (const listener of freezeOperationListeners) listener(snapshot); });
   const masterFx = new BrowserMasterFxStore();
@@ -1695,7 +1706,11 @@ function createBrowserElectronAPI() {
           updatedAt: new Date().toISOString(),
         }, request));
       },
-      saveProject: async () => commit(() => {
+      onSaveProgress: (listener: (event: ProjectSaveProgressEvent) => void): Unsub => {
+        saveListeners.add(listener);
+        return () => { saveListeners.delete(listener); };
+      },
+      saveProject: async () => commitSave(currentId(), () => {
         const activeId = currentId();
         const projects = checkedProjects();
         const active = projects.find((p) => p.id === activeId);
@@ -1729,7 +1744,7 @@ function createBrowserElectronAPI() {
         }
         const projectName = entered.trim() || defaultName;
         const request = ++bindingRequest;
-        return commit(() => {
+        return commitSave(targetId, () => {
           if (request !== bindingRequest || targetId !== currentId()) return superseded;
           const existing = checkedProjects();
           const id = availableId('web');
@@ -2601,6 +2616,12 @@ function createBrowserElectronAPI() {
           if (res.success && res.state) recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
           return res;
         }),
+    },
+    transition: {
+      onRenderLockEvent: (listener: (event: FreezeRenderEvent) => void): Unsub => {
+        renderListeners.add(listener);
+        return () => { renderListeners.delete(listener); };
+      },
     },
     masterMonitor: {
       applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),
