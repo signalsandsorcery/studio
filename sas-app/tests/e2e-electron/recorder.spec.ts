@@ -1,0 +1,144 @@
+import type { ElectronApplication, Page } from '@playwright/test';
+import { expect, test } from './fixtures/electron-fixture';
+import { openPanel } from '../flows/studio-page';
+import { isolated } from './isolated-profile';
+import { refuseTakes, standIn, standInInput } from './stand-in-input';
+import { compose, heard, PARTS, play, reopen, tool, type Studio } from './tones';
+
+/** The Recorder panel on Desktop: takes, their list and Undo. The input and the recording store are a stand-in (stand-in-input.ts). */
+
+const RECORDER = '@signalsandsorcery/recorder';
+type Api = Studio & { electronAPI: { pluginManager: { setEnabled(id: string, on: boolean): Promise<{ success: boolean }> }; undo: { redo(): Promise<{ ok: boolean }> } } };
+const recorder = (page: Page) => page.getByTestId('recorder-panel');
+const takes = (page: Page) => recorder(page).getByTestId('recorder-take-row').evaluateAll(rows => rows.map(row => row.querySelector('span')?.textContent));
+/** Every track the Recorder owns, with or without a sound. */
+const owned = (page: Page, sceneId: string) => page.evaluate(async ([plugin, scene]) =>
+  ((await (window as unknown as Studio).electronAPI.pluginHost.invoke(plugin!, 'getPluginTracks', [], scene!)) as { name: string }[]).map(({ name }) => name), [RECORDER, sceneId]);
+const calls = async (app: ElectronApplication, name: string) => (await standIn(app)).calls.filter(call => call === name).length;
+const THREE = ['Take 1 · chunk 1', 'Take 2 · chunk 2', 'Take 3 · chunk 3'];
+
+/** A scene of one bar, two seconds long, with the Recorder open and an input to record from. */
+async function studio(page: Page, app: ElectronApplication, folder: string, parts: Parameters<typeof compose>[2] = [], fileFor = (name: string) => name): Promise<{ sceneId: string }> {
+  await standInInput(app, folder);
+  expect((await page.evaluate(id => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id, true), RECORDER)).success).toBe(true);
+  const { sceneId } = await compose(page, fileFor, parts);
+  await tool(page, 'scene_set_bars', { sceneId, barLength: 1 });
+  await openPanel(page, 'recorder');
+  return { sceneId };
+}
+
+/** Record until the loop has cut two takes, then Stop half a second into the third. */
+async function threePasses(page: Page, app: ElectronApplication): Promise<void> {
+  await recorder(page).getByTestId('recorder-record-button').click();
+  await expect.poll(() => calls(app, 'boundary'), { timeout: 20_000 }).toBe(2);
+  await page.waitForTimeout(500);
+  await recorder(page).getByTestId('recorder-stop-button').click();
+  await expect(recorder(page).getByTestId('recorder-status')).toHaveText('Ready to record', { timeout: 20_000 });
+}
+
+test.describe('The Recorder in a disposable desktop profile', () => {
+  test.skip(!isolated, 'Dedicated isolated native runner required');
+  test.setTimeout(150_000);
+
+  test('three passes and one Stop are three takes, each heard, once in the list of their scene, also after a reopen', async ({ page, electronApp }, info) => {
+    const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
+    const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);
+    await tool(page, 'scene_activate', { sceneId });
+    await threePasses(page, electronApp);
+    await expect.poll(() => takes(page)).toEqual(THREE);
+    expect(await recorder(page).getByTestId('recorder-error').allTextContents()).toEqual([]);
+    expect(await calls(electronApp, 'stop'), 'one Stop reaches the engine').toBe(1);
+    const section = page.getByTestId('accordion-section-recorder');
+    await expect(section, 'nothing waits under the panel').toContainText('No recorded takes are waiting.');
+    // The recording's own file is gone by now: the level shown comes from the project's.
+    const peaks = recorder(page).getByTestId('recorder-take-peak');
+    await expect(peaks).toHaveText(['-14dB', '-20dB', '-26dB']);
+
+    // Each take by its own button: half as loud as the one before.
+    const previews = recorder(page).getByTestId('recorder-take-preview');
+    const levels: number[] = [];
+    for (const take of [0, 1]) {
+      await previews.nth(take).click();
+      levels.push((await heard(page, 2)).level);
+      await previews.nth(take).click();
+      expect((await heard(page, 1)).level, 'the takes are muted among the others again').toBeLessThan(-90);
+    }
+    expect(levels[0]).toBeGreaterThan(-25);
+    expect(levels[0]! - levels[1]!, `the second take is not the first: ${levels}`).toBeCloseTo(6, 0);
+
+    await tool(page, 'scene_activate', { sceneId: other });
+    await expect.poll(() => takes(page), 'another scene has its own takes').toEqual([]);
+    await tool(page, 'scene_activate', { sceneId });
+    await expect.poll(() => takes(page)).toEqual(THREE);
+    await reopen(page, sceneId);
+    await openPanel(page, 'recorder');
+    await expect.poll(() => takes(page), { message: 'after a reopen' }).toEqual(THREE);
+    await expect(peaks).toHaveText(['-14dB', '-20dB', '-26dB']);
+    await expect(section).toContainText('No recorded takes are waiting.');
+  });
+
+  test('one Undo takes the last take out of the open panel, Redo brings it back, and an agent\'s delete is followed', async ({ page, electronApp }, info) => {
+    const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
+    await threePasses(page, electronApp);
+    await expect.poll(() => takes(page)).toEqual(THREE);
+    expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo())).ok).toBe(true);
+    await expect.poll(() => takes(page), { message: 'one Undo' }).toEqual(THREE.slice(0, 2));
+    expect((await page.evaluate(() => (window as unknown as Api).electronAPI.undo.redo())).ok).toBe(true);
+    await expect.poll(() => takes(page), { message: 'Redo' }).toEqual(THREE);
+    await tool(page, 'dsl_track_delete', { trackId: THREE[0] });
+    await expect.poll(() => takes(page), { message: 'deleted by an agent' }).toEqual(THREE.slice(1));
+    expect(await owned(page, sceneId)).toEqual(THREE.slice(1));
+  });
+
+  test('a recording that ends because its scene or the panel is left is added to its own scene, once, when the panel is open there', async ({ page, electronApp }, info) => {
+    const { sceneId } = await studio(page, electronApp, info.outputPath('store'), [PARTS[0]], name => info.outputPath(name));
+    const other = String((await tool(page, 'scene_create', { name: 'Other' })).sceneId);
+    await tool(page, 'scene_activate', { sceneId });
+    const cut = async (times: number) => {
+      const before = await calls(electronApp, 'boundary');
+      await recorder(page).getByTestId('recorder-record-button').click();
+      await expect.poll(() => calls(electronApp, 'boundary'), { timeout: 20_000 }).toBe(before + times);
+    };
+    await cut(1);
+    await tool(page, 'scene_activate', { sceneId: other });
+    await expect.poll(() => calls(electronApp, 'stop'), 'the recording ends').toBe(1);
+    await expect(page.getByText('Your recording is kept')).toBeVisible();
+    expect([await owned(page, sceneId), await owned(page, other)]).toEqual([[], []]);
+    await tool(page, 'scene_activate', { sceneId });
+    await expect.poll(() => takes(page), { timeout: 15_000 }).toEqual(THREE.slice(0, 2));
+    await expect(page.getByText('Your recording was added')).toBeVisible();
+
+    await cut(1);
+    const on = (enabled: boolean) => page.evaluate(([id, value]) => (window as unknown as Api).electronAPI.pluginManager.setEnabled(id as string, value as boolean), [RECORDER, enabled] as const);
+    expect((await on(false)).success).toBe(true);
+    await expect(recorder(page)).toHaveCount(0);
+    await expect.poll(() => calls(electronApp, 'stop'), 'the recording ends with its panel').toBe(2);
+    expect((await on(true)).success).toBe(true);
+    await openPanel(page, 'recorder');
+    await expect.poll(() => takes(page), { timeout: 15_000 }).toEqual([...THREE.slice(0, 2), 'Take 3 · chunk 1', 'Take 4 · chunk 2']);
+    expect(await owned(page, other)).toEqual([]);
+    await expect(page.getByTestId('accordion-section-recorder'), 'none waits, and none is there twice').toContainText('No recorded takes are waiting.');
+
+    // Stop while a take is listened to: at the next Play the scene is heard as it was, without the take.
+    await tool(page, 'deck_stop', { deckId: 'loop-a' });
+    await play(page);
+    const scene = (await heard(page)).level;
+    expect(scene, 'the scene is heard').toBeGreaterThan(-40);
+    await recorder(page).getByTestId('recorder-take-preview').first().click();
+    expect((await heard(page)).level - scene, 'the take alone, louder than the scene').toBeGreaterThan(3);
+    await play(page); // Stop
+    await page.waitForTimeout(500);
+    await play(page);
+    expect((await heard(page)).level, 'the scene again').toBeCloseTo(scene, 0);
+  });
+
+  test('a take the store will not give out waits under the panel, and leaves no empty track', async ({ page, electronApp }, info) => {
+    const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
+    await refuseTakes(electronApp, true);
+    await threePasses(page, electronApp);
+    await expect(recorder(page).getByTestId('recorder-error')).toContainText('nothing was changed');
+    expect(await takes(page)).toEqual([]);
+    expect(await owned(page, sceneId), 'no empty track').toEqual([]);
+    await expect(page.getByTestId('accordion-section-recorder')).toContainText('0 of 3 part(s) on a track, 3 waiting');
+  });
+});

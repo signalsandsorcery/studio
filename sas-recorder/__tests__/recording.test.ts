@@ -56,6 +56,8 @@ class RecordingStudio extends GeneratorStudio {
   /** The scene each track was made in. */
   home: Record<string, string> = {};
 
+  instead(name: string, method: (...args: never[]) => unknown): void { this.more({ [name]: method }); }
+
   private more(methods: Record<string, unknown>): void {
     const plain = this.host as Record<string, unknown>;
     (this as { host: unknown }).host = new Proxy(plain, {
@@ -208,7 +210,7 @@ it('a deleted take is gone, and its number is not given to the next one', async 
   expect(studio.takes()).toEqual(['Take 2 · chunk 2']);
   await studio.record();
   await studio.stop();
-  expect(studio.takes()).toEqual(['Take 2 · chunk 2', 'Take 3 · chunk 3']);
+  expect(studio.takes()).toEqual(['Take 2 · chunk 2', 'Take 3 · chunk 1']);
 });
 
 it('a recording is added to the scene it was made in, though another one was opened meanwhile', async () => {
@@ -217,13 +219,64 @@ it('a recording is added to the scene it was made in, though another one was ope
   await studio.sceneChanged(Panel);
   await studio.wait(80);
   expect([studio.recording, studio.takes()]).toEqual([false, []]);
-  expect(studio.said()).toMatch(/Open that scene/);
+  expect(studio.toasts.slice(-1)[0]).toMatch(/^Your recording is kept/);
   studio.scene = 'verse';
   await studio.sceneChanged(Panel);
   await studio.settle();
   expect([studio.takes(), studio.said()]).toEqual([['Take 1 · chunk 1'], '']);
   expect(studio.all('[data-testid="recorder-take-row"]')).toHaveLength(1);
   expect(Object.values(studio.home)).toEqual(['verse']);
+  expect(studio.toasts.slice(-1)[0]).toMatch(/^Your recording was added/);
+});
+
+it('a recording outlives a panel that is closed: its takes are added once, when the panel is open in their scene', async () => {
+  await studio.record();
+  studio.tell('boundary', { boundaryHostTimeNs: 5 });
+  await studio.close();
+  await studio.wait(80);
+  expect([studio.recording, studio.takes()]).toEqual([false, []]);
+  studio.scene = 'chorus';
+  await studio.open(Panel);
+  await studio.settle();
+  expect(studio.takes()).toEqual([]);
+  studio.scene = 'verse';
+  await studio.sceneChanged(Panel);
+  await studio.settle();
+  expect(studio.takes()).toEqual(['Take 1 · chunk 1', 'Take 2 · chunk 2']);
+  expect(studio.tracks.slice(1).map((t) => [t.muted, studio.home[t.id]])).toEqual([[true, 'verse'], [true, 'verse']]);
+  await studio.close();
+  await studio.open(Panel);
+  await studio.settle();
+  expect(studio.takes()).toHaveLength(2);
+});
+
+it('takes finished before a Stop that is refused are kept', async () => {
+  await studio.record();
+  studio.tell('boundary', { boundaryHostTimeNs: 5 });
+  studio.refuse.add('stopTrackRecording');
+  await studio.stop();
+  expect([studio.takes(), studio.said()]).toEqual([['Take 1 · chunk 1'], 'Recording did not work: stopTrackRecording refused']);
+});
+
+it('a scene that is left while its takes are placed gets the others when it is open again', async () => {
+  const make = (studio.host as { createTrack(o: object): Promise<unknown> }).createTrack;
+  let made = 0;
+  studio.instead('createTrack', async (options: object) => {
+    const track = await make(options);
+    if (++made === 1) studio.scene = 'chorus';
+    return track;
+  });
+  await studio.open(Panel);
+  await studio.record();
+  studio.tell('boundary', { boundaryHostTimeNs: 5 });
+  await studio.stop();
+  await studio.sceneChanged(Panel);
+  expect(studio.takes()).toHaveLength(1);
+  studio.scene = 'verse';
+  await studio.sceneChanged(Panel);
+  await studio.settle();
+  expect(studio.takes()).toEqual(['Take 1 · chunk 1', 'Take 2 · chunk 2']);
+  expect(Object.values(studio.home)).toEqual(['verse', 'verse']);
 });
 
 it('the mute and solo buttons of a take do what they say, and go back when the engine refuses', async () => {
