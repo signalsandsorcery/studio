@@ -3,6 +3,7 @@ import {
   composeCoreOperationGuards, runInCoreOperationGuard,
 } from './core-operation-guard';
 import * as path from 'path';
+import { retryOnBusy } from '../../shared/retry-fs';
 import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 /**
  * S-638 (D-499 "Signals & Sorcery must be able to operate 100% headless for 100% of functionality"): bounces, exports
@@ -306,6 +307,34 @@ export async function coreRenderSceneForExport(sceneId: string, excludeTrackIds:
   return { ...r, sceneName: scene.name, levelDb: scene.levelDb };
 }
 
+/**
+ * An exported file gets its name only when it is whole: `write` fills a file in a folder of its own beside `target`,
+ * then that file takes the name. A full disk, a folder that goes away, a cancel or the end of the app leave an earlier
+ * file of that name as it was, and never half a file. On Windows a program that holds the old file for a moment (a virus
+ * scanner, a player) is waited for. `beforeCommit` throws to keep the name untouched; nothing runs
+ * between it and the rename.
+ */
+export async function writeExportBeside<T>(target: string, write: (staged: string) => Promise<T>, beforeCommit?: () => void): Promise<T> {
+  const dir = await fsp.mkdtemp(path.join(path.dirname(target), '.scene-export-'));
+  const staged = path.join(dir, `export${path.extname(target)}`);
+  try {
+    const result = await write(staged);
+    await retryOnBusy(() => {
+      beforeCommit?.();
+      fs.renameSync(staged, target);
+    });
+    return result;
+  } finally {
+    await fsp.unlink(staged).catch(() => undefined);
+    await fsp.rmdir(dir).catch(() => undefined);
+  }
+}
+
+/** For `writeExportBeside`: the export was told not to replace a file, and one took the name while it rendered. */
+export function refuseTakenName(target: string): void {
+  if (fs.existsSync(target)) throw new Error(`a file took the name ${target} while the export ran; it was left as it is`);
+}
+
 /** S-658: where `coreExportSceneToFile` stopped after the render (the render itself throws a CoreExportError). */
 export class CoreExportFileError extends Error {
   constructor(
@@ -320,32 +349,37 @@ export class CoreExportFileError extends Error {
 
 /**
  * S-658 (D-499, one implementation): a scene's export to `outputPath` on a core project, as heard: the render
- * (coreRenderSceneForExport), the copy, then the scene's level on top (S-374; the render stays level-free). The
- * `export_audio` tool and the Scenes list's Export (`audio:exportScene`) both run this.
+ * (coreRenderSceneForExport), the copy, then the scene's level on top (S-374; the render stays level-free), all beside
+ * `outputPath` (writeExportBeside). When only the level fails, the file is written without it and `level_failed` thrown.
+ * The `export_audio` tool and the Scenes list's Export (`audio:exportScene`) both run this.
  */
 export async function coreExportSceneToFile(
   sceneId: string,
   outputPath: string,
   excludeTrackIds: readonly string[] = [],
-  onStep?: (percent: number, label: string) => void
+  onStep?: (percent: number, label: string) => void,
+  beforeCommit?: () => void
 ): Promise<CoreRender & { sceneName: string; levelDb: number; outputBytes: number }> {
   onStep?.(15, 'Rendering scene…');
   const r = await coreRenderSceneForExport(sceneId, excludeTrackIds);
   onStep?.(85, 'Copying WAV to output path…');
+  let levelFailed: CoreExportFileError | null = null;
   try {
-    await fsp.copyFile(r.renderedPath, outputPath);
+    await writeExportBeside(outputPath, async (staged) => {
+      await fsp.copyFile(r.renderedPath, staged);
+      if (r.levelDb === 0) return;
+      onStep?.(95, 'Applying the scene level…');
+      try {
+        const { applySceneLevelToFile } = await import('./scene-level-service');
+        await applySceneLevelToFile(staged, r.levelDb);
+      } catch (err: unknown) {
+        levelFailed = new CoreExportFileError('level_failed', err instanceof Error ? err.message : String(err), r.levelDb);
+      }
+    }, beforeCommit);
   } catch (err: unknown) {
     throw new CoreExportFileError('write_failed', err instanceof Error ? err.message : String(err));
   }
-  if (r.levelDb !== 0) {
-    onStep?.(95, 'Applying the scene level…');
-    try {
-      const { applySceneLevelToFile } = await import('./scene-level-service');
-      await applySceneLevelToFile(outputPath, r.levelDb);
-    } catch (err: unknown) {
-      throw new CoreExportFileError('level_failed', err instanceof Error ? err.message : String(err), r.levelDb);
-    }
-  }
+  if (levelFailed) throw levelFailed;
   const outputBytes = (await fsp.stat(outputPath)).size;
   return { ...r, outputBytes };
 }
@@ -371,26 +405,17 @@ export async function coreExportSceneIpc(
     const { isInsideCorePackage } = await import('./core-package-guard');
     owner();
     if (isInsideCorePackage(filePath)) return { success: false, error: 'Choose a destination outside the project package: the package holds the project itself.' };
-    const dir = await fsp.mkdtemp(path.join(path.dirname(filePath), '.scene-export-'));
-    const staged = path.join(dir, 'render.wav');
+    let warning: string | undefined;
     try {
-      owner();
-      let warning: string | undefined;
-      try {
-        await runInCoreOperationGuard(owner, () => coreExportSceneToFile(sceneId, staged));
-      } catch (err: unknown) {
-        if (!(err instanceof CoreExportFileError) || err.code !== 'level_failed') throw err;
-        warning = `Exported without the scene level (${err.levelDb} dB): ${err.message}`;
-      }
-      // Commit on the destination filesystem without yielding between the final check and rename.
-      owner();
-      if (isInsideCorePackage(filePath)) return { success: false, error: 'Destination is inside a project package.' };
-      fs.renameSync(staged, filePath);
-      return { success: true, filePath, ...(warning ? { warning } : {}) };
-    } finally {
-      await fsp.unlink(staged).catch(() => undefined);
-      await fsp.rmdir(dir).catch(() => undefined);
+      await runInCoreOperationGuard(owner, () => coreExportSceneToFile(sceneId, filePath, [], undefined, () => {
+        owner();
+        if (isInsideCorePackage(filePath)) throw new Error('Destination is inside a project package.');
+      }));
+    } catch (err: unknown) {
+      if (!(err instanceof CoreExportFileError) || err.code !== 'level_failed') throw err;
+      warning = `Exported without the scene level (${err.levelDb} dB): ${err.message}`;
     }
+    return { success: true, filePath, ...(warning ? { warning } : {}) };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -570,8 +595,8 @@ export async function writeMidiBundleZip(outputPath: string, tracks: readonly Co
   const { encodeTrackToSMF, assignUniqueFilenames } = await import('../utils/midi-file-writer');
   const archiver = (await import('archiver')).default;
   const filenames = assignUniqueFilenames(tracks.map((t) => t.trackName));
-  await new Promise<void>((resolve, reject) => {
-    const output = fs.createWriteStream(outputPath);
+  await writeExportBeside(outputPath, (staged) => new Promise<void>((resolve, reject) => {
+    const output = fs.createWriteStream(staged);
     const archive = archiver('zip', { zlib: { level: 6 } });
     output.on('close', () => resolve());
     output.on('error', (err: Error) => reject(err));
@@ -582,6 +607,6 @@ export async function writeMidiBundleZip(outputPath: string, tracks: readonly Co
       archive.append(Buffer.from(smf), { name: filenames[i] });
     }
     void archive.finalize();
-  });
+  }));
   return (await fsp.stat(outputPath)).size;
 }
