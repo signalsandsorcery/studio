@@ -88,8 +88,9 @@ describe('the ledgers', () => {
       expect(storeRecordingToolRouted(t)).toBe(true);
       expect(classifyToolForCore(t)).toEqual({ core: 'native', route: 'core' });
     }
-    // gain and the level tool stay refused under the switch; choosing the input and metering are served (#575)
-    for (const t of ['input_set_gain', 'audio_set_input_gain', 'recording_get_input_level']) expect(classifyToolForCore(t).core).toBe('unsupported');
+    // gain stays refused under the switch; choosing the input, metering and reading the meter are served
+    expect(STORE_RECORDING_TOOLS).toContain('recording_get_input_level');
+    for (const t of ['input_set_gain', 'audio_set_input_gain']) expect(classifyToolForCore(t).core).toBe('unsupported');
   });
 });
 
