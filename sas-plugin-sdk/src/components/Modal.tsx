@@ -14,10 +14,13 @@
  * dialog box as `children` (keep the box's `onClick={e => e.stopPropagation()}`
  * so inside-clicks don't dismiss). Escape and a backdrop click both close.
  *
+ * Keyboard: Tab stays inside while it is open, and the focus goes back to where
+ * it was when it closes.
+ *
  * @since SDK 2.21.0
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface ModalProps {
@@ -37,6 +40,8 @@ export interface ModalProps {
   initialFocusRef?: React.RefObject<HTMLElement>;
 }
 
+const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   open,
   onClose,
@@ -46,7 +51,25 @@ export function Modal({
   closeOnEscape = true,
   initialFocusRef,
 }: ModalProps): React.ReactElement | null {
-  // Escape closes; focus the requested element on open.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  // Read while rendering: an autofocused field in the dialog has the focus before any effect runs.
+  const wasOpen = useRef(false);
+  const cameFrom = useRef<Element | null>(null);
+  if (open && !wasOpen.current && typeof document !== 'undefined') cameFrom.current = document.activeElement;
+  wasOpen.current = open;
+
+  // Once per opening: a caller's new handler must not pull the focus back from the button the user went to.
+  useEffect(() => {
+    if (!open) return undefined;
+    initialFocusRef?.current?.focus();
+    return () => {
+      const back = cameFrom.current;
+      const free = !document.activeElement || document.activeElement === document.body;
+      if (free && back instanceof HTMLElement && back.isConnected) back.focus();
+    };
+  }, [open, initialFocusRef]);
+
+  // Escape closes; Tab goes round inside.
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent): void => {
@@ -54,16 +77,25 @@ export function Modal({
         e.preventDefault();
         onClose();
       }
+      const overlay = overlayRef.current;
+      if (e.key !== 'Tab' || !overlay) return;
+      const stops = Array.from(overlay.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (stops.length === 0) return;
+      const at = document.activeElement;
+      const edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
+      if (at !== edge && overlay.contains(at)) return;
+      e.preventDefault();
+      (e.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
     };
     window.addEventListener('keydown', onKey);
-    initialFocusRef?.current?.focus();
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, closeOnEscape, initialFocusRef]);
+  }, [open, onClose, closeOnEscape]);
 
   if (!open) return null;
 
   return createPortal(
     <div
+      ref={overlayRef}
       className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/60"
       data-testid={`${testIdPrefix}-overlay`}
       onClick={closeOnBackdrop ? onClose : undefined}

@@ -305,6 +305,7 @@ export function TrackDrawer({
             type="button"
             data-testid={`sdk-drawer-tab-${tab}`}
             onClick={() => onTabChange?.(tab)}
+            aria-pressed={effectiveTab === tab}
             className={tabClass(effectiveTab === tab)}
           >
             {tab === 'history' && history.length > 0
@@ -582,6 +583,7 @@ export function TrackDrawer({
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           placeholder="Search instruments..."
+          aria-label="Search instruments"
           className="sas-input flex-1 min-w-0 px-2 py-1 text-base sm:text-xs"
         />
         <button
