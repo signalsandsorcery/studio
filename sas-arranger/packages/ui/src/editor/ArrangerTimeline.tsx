@@ -31,6 +31,7 @@ import {
   type ReactNode,
   type WheelEvent as ReactWheelEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   altGroupUnits,
   assetTreatmentType,
@@ -86,6 +87,7 @@ import {
   momentumStep,
   pinchOf,
   pinchZoom,
+  isKeyContextMenu,
   pointAsMouseEvent,
   releaseVelocity,
   TOUCH_SLOP_PX,
@@ -748,6 +750,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     trackId: TrackId;
     x: number;
     y: number;
+    byKey?: boolean;
   } | null>(null);
   /** The wave edit view (S-102): which run it shows. */
   const [waveEdit, setWaveEdit] = useState<WaveEditTarget | null>(null);
@@ -795,9 +798,9 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     return () => clearTimeout(timer);
   }, [notice, heldNotice]);
   /** The track row menu (S-180 / S-181): which row, where (root-relative px). */
-  const [trackMenu, setTrackMenu] = useState<{ trackId: TrackId; x: number; y: number } | null>(null);
+  const [trackMenu, setTrackMenu] = useState<{ trackId: TrackId; x: number; y: number; byKey?: boolean } | null>(null);
   /** A scene group header's menu (S-284): Move up / down, collapse. */
-  const [groupMenu, setGroupMenu] = useState<{ sceneId: SceneId; x: number; y: number } | null>(null);
+  const [groupMenu, setGroupMenu] = useState<{ sceneId: SceneId; x: number; y: number; byKey?: boolean } | null>(null);
 
   // --- refs ---------------------------------------------------------------
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -1719,7 +1722,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     setInstanceMenu(null);
     setRunMenu(null);
     setTrackMenu(null);
-    setGroupMenu({ sceneId, x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) });
+    setGroupMenu({ sceneId, x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0), byKey: isKeyContextMenu(event) });
   };
 
   const onTrackContextMenu = (event: React.MouseEvent, trackId: TrackId): void => {
@@ -1729,7 +1732,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     setInstanceMenu(null);
     setRunMenu(null);
     setGroupMenu(null);
-    setTrackMenu({ trackId, x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) });
+    setTrackMenu({ trackId, x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0), byKey: isKeyContextMenu(event) });
   };
 
   /** How close a bar line pulls an edge (S-373): a few px with a mouse, half a grip under a finger. */
@@ -2205,7 +2208,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
    * — fades on the runs' edges, and the lane's settings; on an empty cell,
    * the lane's settings as before.
    */
-  const onLanesContextMenu = (event: React.MouseEvent): void => {
+  const onLanesContextMenu = (event: React.MouseEvent, byKey = false): void => {
     if (fromFinger(event)) {
       event.preventDefault();
       return;
@@ -2236,7 +2239,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     setInspector(null);
     const rect = rootRef.current?.getBoundingClientRect();
     const clicked = (model.runs.get(trackId) ?? []).find((r) => beat >= r.startBeat && beat < r.endBeat);
-    setRunMenu({ runs, clicked, bar, target, instanceId: inst.id, trackId, x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) });
+    setRunMenu({ runs, clicked, bar, target, instanceId: inst.id, trackId, x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0), byKey });
   };
 
   /** Double-click a lane RUN: the wave edit view for it (the section header's double-click stays "edit scene"). */
@@ -2863,8 +2866,20 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
     }
     // Keys that a button, a menu or a slider inside the editor has for itself.
     if (mod || !(event.target instanceof Element) || event.target.closest('button, textarea, [role="menu"], [role="slider"]')) return;
-    // The menu key (Windows, Linux) and Shift+F10: the chosen section's menu, under its header.
+    // The menu key (Windows, Linux) and Shift+F10: the menu of the chosen clip, or of the chosen section under its
+    // header. A track row or a group header needs nothing here: the browser sends its button a contextmenu event.
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      const span = region?.spans[0];
+      const row = span && layout.rows.find((r) => r.kind === 'track' && r.track.id === span.trackId);
+      const beats = span && barBeats(model, span.fromBar);
+      const view = viewportRef.current?.getBoundingClientRect();
+      if (row && beats && view) {
+        event.preventDefault();
+        const x = Math.max(scrollRef.current.left, beatToX(beats.startBeat, pxPerBeat)) + 1;
+        const at = pointAsMouseEvent(view.left + x - scrollRef.current.left, view.top + row.top + row.height / 2 - scrollRef.current.top);
+        onLanesContextMenu(at as unknown as React.MouseEvent, true);
+        return;
+      }
       const id = sectionCursorRef.current && selectionSet.has(sectionCursorRef.current) ? sectionCursorRef.current : selection[0];
       const header = id && [...(rootRef.current?.querySelectorAll('[data-instance-id]') ?? [])].find((x) => x.getAttribute('data-instance-id') === id);
       if (!id || !header) return;
@@ -3636,7 +3651,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
           onPointerDown={onLanesPointerDown}
           onPointerMove={onLanesPointerMoveHover}
           onPointerLeave={() => tooltipRef.current && (tooltipRef.current.style.display = 'none')}
-          onContextMenu={onLanesContextMenu}
+          onContextMenu={(event) => onLanesContextMenu(event)}
           onDoubleClick={onLanesDoubleClick}
           onWheel={onLanesWheel}
           data-tool={tool}
@@ -3782,6 +3797,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
               (props.touchLayout && props.externallyMuted?.[track.id] ? ` · ${props.externallyMuted[track.id]}` : '')
             }
             at={trackMenu}
+            byKey={trackMenu.byKey}
             theme={theme}
             className={classNames.contextMenu}
             onClose={() => setTrackMenu(null)}
@@ -3847,6 +3863,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
             part="group-menu"
             label={`${group.letter} · ${group.name}`}
             at={groupMenu}
+            byKey={groupMenu.byKey}
             theme={theme}
             className={classNames.contextMenu}
             onClose={() => setGroupMenu(null)}
@@ -3866,6 +3883,7 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
           part="run-menu"
           label={runMenuLabel(model, runMenu.runs)}
           at={runMenu}
+          byKey={runMenu.byKey}
           thumb={menuThumb}
           theme={theme}
           className={classNames.contextMenu}
@@ -4451,7 +4469,7 @@ function ContextMenu(props: {
   onClose: () => void;
   /** Opened by a finger (S-197): items sized for a thumb, placed beside the finger instead of under it. */
   thumb?: boolean;
-  /** Opened with the keyboard: the first item has the focus, ↑ ↓ Home End walk the items, and the editor gets it back. */
+  /** Opened with the keyboard: the first item has the focus, ↑ ↓ Home End walk the items, → and ← go into a submenu and out, and what had the focus gets it back. */
   byKey?: boolean;
 }): JSX.Element | null {
   const { theme, onClose } = props;
@@ -4469,11 +4487,15 @@ function ContextMenu(props: {
   }, [onClose]);
   const byKey = props.byKey === true;
   useEffect(() => {
-    const editor = ref.current?.closest<HTMLElement>('[data-sas-part="arranger"]');
     if (!byKey) return undefined;
-    ref.current?.querySelector('button')?.focus();
+    const from = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const editor = ref.current?.closest<HTMLElement>('[data-sas-part="arranger"]');
+    ref.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
     // An item that opened a field gave the focus to that.
-    return () => void ((document.activeElement ?? document.body) === document.body && editor?.focus({ preventScroll: true }));
+    return () => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      (from?.isConnected && from !== document.body ? from : editor)?.focus({ preventScroll: true });
+    };
   }, [byKey]);
   const onKeyDown = (event: ReactKeyboardEvent): void => {
     if (event.key === 'Escape') {
@@ -4482,8 +4504,22 @@ function ContextMenu(props: {
       return;
     }
     const list = (event.target as Element).closest('[role="menu"]');
-    const all = [...(list?.querySelectorAll<HTMLElement>('button') ?? [])].filter((x) => x.closest('[role="menu"]') === list);
+    const all = [...(list?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])].filter((x) => x.closest('[role="menu"]') === list);
     const at = all.indexOf(event.target as HTMLElement);
+    const item = event.target as HTMLElement;
+    if (event.key === 'ArrowRight' && item.getAttribute('aria-haspopup') === 'menu') {
+      event.preventDefault();
+      event.stopPropagation();
+      flushSync(() => item.click());
+      item.parentElement?.querySelector('[role="menu"]')?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+      return;
+    }
+    if (event.key === 'ArrowLeft' && list !== ref.current) {
+      event.preventDefault();
+      event.stopPropagation();
+      list?.parentElement?.querySelector('button')?.focus();
+      return;
+    }
     const to = { ArrowDown: (at + 1) % all.length, ArrowUp: (at - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[event.key];
     if (at < 0 || to === undefined) return;
     event.preventDefault();
@@ -4495,6 +4531,7 @@ function ContextMenu(props: {
     <div
       ref={ref}
       onKeyDown={onKeyDown}
+      onContextMenu={(event) => event.preventDefault()} // the key that opened it, let go: not the browser's own menu
       className={props.className}
       data-sas-part={props.part}
       role="menu"

@@ -27,6 +27,13 @@ export function isTouchContextMenu(event: { nativeEvent: Event }, lastTouchAt: n
   return pointerType === 'touch' || now - lastTouchAt < TOUCH_ECHO_MS;
 }
 
+/** A contextmenu event of the menu key or Shift+F10 on a focused control: no pointer made it. */
+export function isKeyContextMenu(event: object): boolean {
+  if (!('nativeEvent' in event)) return false; // a finger's long-press, made up by us
+  const native = event.nativeEvent as Partial<PointerEvent>;
+  return native.button !== 2 && !native.pointerType;
+}
+
 /** A synthetic mouse-like event at a point, for handlers written for right-click. */
 export function pointAsMouseEvent(clientX: number, clientY: number): { clientX: number; clientY: number; preventDefault(): void } {
   return { clientX, clientY, preventDefault: () => undefined };
