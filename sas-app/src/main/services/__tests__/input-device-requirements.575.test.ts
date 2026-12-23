@@ -108,9 +108,9 @@ describe('#575/D-872: a store take', () => {
     expect(r.error).toContain('“alsa:hw:1”');
     expect(r.error).toContain('couldn’t be opened');
   });
-  it('any other refusal passes through unchanged', async () => {
+  it('any other refusal keeps its code and its cause, in words of the app where the engine names its own parts', async () => {
     engine.start = () => ({ ok: false, error: 'the recording store is opening; retry', errorCode: 'RECORDING_REFUSED', details: { why: 'storeBlocked' } });
-    expect(await startStoreTake('p', 'x', {})).toEqual({ ok: false, error: 'the recording store is opening; retry', errorCode: 'RECORDING_REFUSED', retryable: undefined, details: { why: 'storeBlocked' } });
+    expect(await startStoreTake('p', 'x', {})).toEqual({ ok: false, error: 'The place for recordings could not be opened. Check the disk, then record again.', errorCode: 'RECORDING_REFUSED', retryable: undefined, details: { why: 'storeBlocked' } });
   });
 });
 
