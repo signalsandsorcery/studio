@@ -27,6 +27,7 @@ import { IntentLog } from '../../../services/intent-log';
 import { FakeCoreS6, installFakeCoreS6, uninstallFakeCoreS6 } from '../../../services/__tests__/fixtures/core-s6-fake-core';
 import { IDS } from '../../../services/__tests__/fixtures/core-s3-transcripts';
 import { coreAppDataOnClose } from '../../../services/core-app-data';
+import { coreStepLabel } from '../../../services/core-step-labels';
 import { makeCorePanelDataStorage } from '../../../services/core-panel-data-storage';
 import { CoreEntityDataWriter } from '../../../services/core-entity-data';
 import { ENSEMBLE_STYLES, PANEL_FAMILIES, panelGroupTools } from '../../panel-group-tools';
@@ -66,6 +67,9 @@ it('an arp set by any of its voices keeps the setting where the panel reads it, 
   expect(await panelReads(ARP, `track:${IDS.lead}:prompt`)).toBe('slow bells');
   expect(await panelReads(ARP, `track:${IDS.drums}:arpConfig`)).toBeNull();
   expect(await run('panel_settings_get', { track: IDS.lead })).toMatchObject({ changes: { stored: true, prompt: 'slow bells', settings: { rate: '1/8' } } });
+  // What Undo calls it: the settings and the words of this one call, and not the panel's own records before it.
+  const names = Array.from({ length: 100 }, (_, seq) => coreStepLabel({ steps: [seq], target: seq }));
+  expect(names.filter((name) => name === 'Change settings')).toHaveLength(2);
 });
 
 it('refuses what the panel does not have or cannot be, and changes nothing', async () => {

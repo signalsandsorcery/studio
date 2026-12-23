@@ -32,6 +32,8 @@ import { currentCoreOperationGuard, runInCoreOperationGuard, type CoreOperationG
 import { coreIntentClient, type CoreWriteFailure, type CoreWriteResult } from './core-intents';
 import { coreAppDataClient, type DataTarget } from './core-app-data';
 import { undoClassFor } from './core-data-undo-ledger';
+import { nameCoreStep } from './core-step-labels';
+import { currentCoreWrite } from './core-write-store';
 import { offloadLargeFields, rehydrateValues } from './core-data-blobs';
 
 /** D27 (S5's per-key debounce): at most one write per key per this interval, the final value always. */
@@ -72,6 +74,8 @@ interface Slot {
   /** The C-9 actor (and D26 group) of the latest write asked for. */
   actor: string;
   group?: string;
+  /** What the musician calls the call that asked for it: the name of its Undo step. */
+  stepName?: string;
   /** The latest value the app asked for and has not sent yet. */
   waiting: unknown;
   hasWaiting: boolean;
@@ -159,6 +163,7 @@ export class CoreEntityDataWriter {
     slot.waitingGuard = currentCoreOperationGuard();
     slot.hasWaiting = true;
     slot.actor = actor;
+    slot.stepName = currentCoreWrite()?.stepName;
     const group = opts.group?.startsWith('plan:') ? opts.group : slot.undo ? this.gestureFor(actor) : undefined;
     if (group !== undefined) slot.group = group;
     else delete slot.group;
@@ -285,17 +290,21 @@ export class CoreEntityDataWriter {
   }
 
   private async sendWithRetry(slot: Slot, gen: number): Promise<PutOutcome> {
+    let { stepName } = slot;
     for (let attempt = 0; ; attempt++) {
       // S-655: large base64 fields first (each its own blob), then the value that names them; per attempt, so a
       // retried or replaced value is offloaded as it is now (a dedup put is cheap and restarts the blob's grace).
-      const r: CoreWriteResult<{ ref: string | null }> = await runInCoreOperationGuard(slot.sendingGuard, async () => {
+      const r: CoreWriteResult<{ ref: string | null; seq: number | null }> = await runInCoreOperationGuard(slot.sendingGuard, async () => {
         const sent = await offloadLargeFields(slot.sending);
         return !sent.ok ? sent : coreIntentClient().putData(
           { target: slot.target.kind === 'project' ? { kind: 'project' } : { kind: slot.target.kind, id: slot.target.id }, key: slot.key, value: sent.data, undo: slot.undo },
           { actor: slot.actor, ...(slot.group !== undefined ? { group: slot.group } : {}) }
         );
       });
-      if (r.ok) return { ok: true, ref: r.data.ref };
+      if (r.ok) {
+        if (stepName !== undefined && slot.undo && r.data.seq !== null) nameCoreStep(r.data.seq, stepName);
+        return { ok: true, ref: r.data.ref };
+      }
       // Re-read NS1: the package holds this key with the other class (the ledger changed since it was written). The
       // stored class wins: retry once with it, keep it for the key, and log the drift once (never a toast).
       if (r.errorCode === 'INVALID_PARAMS' && !slot.classRetried && isUndoPointer(r.details)) {
@@ -323,6 +332,7 @@ export class CoreEntityDataWriter {
       // A newer value for this key replaces the retried one (latest wins; per-key order is kept: S2 of rework 1).
       if (slot.hasWaiting) {
         slot.sending = slot.waiting;
+        ({ stepName } = slot);
         slot.sendingGuard = slot.waitingGuard;
         slot.waiting = undefined;
         slot.hasWaiting = false;
