@@ -102,6 +102,18 @@ export function coreActiveOrder(group: CoreAltGroupState): number | null {
   return group.units.length === 1 ? group.units[0] : null;
 }
 
+/** Which members of a scene's groups wait while another alternative plays (`PluginTrackRuntimeState.waiting`). */
+export function coreWaiting(read: CoreAltRead): Map<string, boolean> {
+  const waiting = new Map<string, boolean>();
+  if (!read.ok) return waiting;
+  for (const group of read.state.groups) {
+    const active = coreActiveOrder(group);
+    // No turn at all (every member is muted): nobody waits for another.
+    for (const member of group.members) waiting.set(member.trackId, active !== null && member.order !== active);
+  }
+  return waiting;
+}
+
 /**
  * The active unit's representative member (v1 status `activeDbId`, rotation.ts): the lowest track id (compared as
  * strings) among the ELIGIBLE members of the unit sounding now ({@link coreActiveOrder}), null when there is none.

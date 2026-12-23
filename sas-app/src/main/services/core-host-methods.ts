@@ -90,6 +90,7 @@ import { CORE_DECK_HOST_HANDLERS } from './core-deck-host';
 import { CORE_PARAM_HOST_HANDLERS } from './core-plugin-params';
 import { CORE_ALT_GROUP_HOST_HANDLERS } from './core-alt-group-host';
 import { coreAltMembership } from './core-alt-groups';
+import { coreWaiting, readCoreAltGroups } from './core-alt-rotation';
 import { CORE_TRACK_IMPORT_HOST_HANDLERS, coreTrackImportKind } from './core-track-import';
 import { coreFirstScanEndedWithin, coreFirstScanPhase } from './core-first-scan';
 import { CORE_HOSTING_HANDLERS, FIRST_SCAN_NAME_WAIT_MS, coreCustomInstrument, corePluginRecords, coreSlotSoundIdentity, coreTrackRole } from './core-plugin-hosting';
@@ -410,17 +411,19 @@ const adoptSceneTracks: CoreHostHandler = async (call) => {
 };
 
 const getTrackInfo: CoreHostHandler = async (_call, [trackId]): Promise<PluginTrackInfo> => {
-  const { track } = readableTrack(trackId);
+  const { track, scene } = readableTrack(trackId);
   let hasMidi = false;
   const store = peekCoreDocumentStore();
   if (store) {
     const clips = await store.getClips([track.clipId]);
     hasMidi = clips.ok && (clips.data[0]?.notes.length ?? 0) > 0;
   }
+  const waiting = coreAltMembership(track) ? coreWaiting(await readCoreAltGroups(scene.id)).get(track.id) : undefined;
   return {
     ...(await handle(track)),
     muted: track.muted,
     soloed: track.soloed,
+    ...(waiting === undefined ? {} : { waiting }),
     volume: dbToSlider(track.levelDb),
     pan: track.pan,
     plugins: chainInfo(track),
