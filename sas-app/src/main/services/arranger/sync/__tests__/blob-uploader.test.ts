@@ -113,9 +113,10 @@ describe('D-089 phase 1: the streaming uploader', () => {
   }, 30_000); // S-534: a nice-19 background-QoS child is slow under a loaded suite; the assertions above are the proof, not its speed
 
   it('runs at the lowest OS priority', async () => {
-    await uploader.put(url, file('b.wav', 1024));
-    const pid = uploader.pid() as number;
-    expect(os.getPriority(pid)).toBe(19);
+    // Read as soon as the child is there: how fast it then uploads at that priority is the computer's affair.
+    void uploader.put(url, file('b.wav', 1024)).catch(() => undefined);
+    while (uploader.pid() === null) await new Promise((r) => setImmediate(r));
+    expect(os.getPriority(uploader.pid() as number)).toBe(19);
   });
 
   it('honours a cap (bytes/s): never faster, and a file with more of it is through while one with less is still on its way', async () => {
