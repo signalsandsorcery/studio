@@ -178,6 +178,18 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
   }
 }
 
+/** The sound a track plays with now, or undefined when it has none. */
+export function trackVoiceId(track: TrackControlState): string | undefined { return voiceId(track); }
+
+/** A voice beside the scene's own, for the sound `id` of trackVoiceId. The caller connects its fader and closes it. */
+export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
+  const sound = sounds.get(id);
+  const patch = getWebSynthPresetById(id);
+  if (!sound && !patch) throw Error('Web voice unavailable');
+  const voice = await createVoice(ctx, sound, patch ?? undefined);
+  return { ...voice, close: () => close(voice) };
+}
+
 export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
   const patch = getWebSynthPresetById(presetId) ?? resolveDefaultWebSynthPreset('synth');
   await ctx.resume();

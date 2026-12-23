@@ -77,6 +77,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['musical-context', 'musical-context: a tempo, key, chords and genre set through the page API are what the Contract section shows; a track locks the key @web', [
     'projectBinding.saveSceneGenre',
   ]],
+  ['note-audition', 'a drawn note is heard at once and ends within a second; a muted track and a resize stay silent @web', [
+    'pluginHost:auditionNote',
+  ]],
   ['panel-saves', 'panel saves: a copy, a name, a role and cleared notes are still there after a reload @web', [
     'pluginHost:clearMidi', 'pluginHost:duplicateTrack', 'pluginHost:setTrackName', 'pluginHost:setTrackRole',
   ]],
@@ -192,7 +195,6 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'sound and mixing, and no test listens': [
     'masterMonitor.applyPersisted', 'masterMonitor.captureState', 'pluginHost:renderSampleEffect',
   ],
-  'plays nothing, on Desktop too: a note drawn in the editor is not heard': ['pluginHost:auditionNote'],
   'only the Recorder panel calls it, and Web does not show that panel': ['pluginHost:deckPlay', 'pluginHost:deckStop'],
   'the saved project, and no test opens it again': [
     'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
@@ -221,7 +223,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 57;
+const UNSEEN_COUNT = 56;
 
 /** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
 const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;

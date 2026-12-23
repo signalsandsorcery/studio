@@ -13,6 +13,7 @@ import {
   toggleMetronomeState,
   writeMetronomePreference,
 } from './browserMetronome';
+import { BrowserNoteAudition } from './browserNoteAudition';
 import { playWebSynthNote } from './browserPolySynth';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
 import {
@@ -1308,6 +1309,35 @@ export class BrowserAudioEngine {
       }
     }
 
+  }
+
+  private audition = new BrowserNoteAudition();
+
+  /** Plays one note as the track would play it, whether the scene plays or not. A muted track stays silent. */
+  public async auditionNote(trackId: string, pitch: number, velocity: number, durationMs: number): Promise<void> {
+    const track = this.tracks.get(trackId);
+    if (!track) throw new Error('Cannot audition a note of an unknown track');
+    const anySolo = Array.from(this.tracks.values()).some((t) => t.solo);
+    if (track.muted || (anySolo && !track.solo)) return;
+    const ctx = this.ensureContext();
+    const bus = this.mixer.busInput(track.pluginId);
+    const [note] = normalizeMidiNotes([{ pitch, velocity }]);
+    if (!ctx || !bus || !note) return;
+    await this.audition.play({
+      ctx, bus, track, note: { ...note, seconds: durationMs / 1000 },
+      playWithoutGrimoire: (out, when, durationSec) => {
+        const sample = this.resolveSampleBuffer([`${trackId}:${note.pitch}`, trackId, track.role]);
+        if (sample) {
+          playSample(ctx, out, sample, { velocity: note.velocity, playbackRate: Math.pow(2, (note.pitch - 60) / 12), when, durationSec });
+        } else if (this.isDrumTrack(track)) {
+          const drum = note.pitch === 60 ? drumVoicePitch(track.role) : note.pitch;
+          this.triggerDrumMidiNote(drum, when, { trackId, audible: true, volume: track.volume * note.velocity, pan: track.pan });
+        } else {
+          const preset = getWebSynthPresetById(track.presetId) ?? resolveDefaultWebSynthPreset(track.pluginId, track.role);
+          playWebSynthNote({ ctx, out, preset, midiNote: note.pitch, velocity: note.velocity, when, durationSec });
+        }
+      },
+    });
   }
 
   private isDrumTrack(tr: TrackControlState): boolean {

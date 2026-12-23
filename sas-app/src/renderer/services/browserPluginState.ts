@@ -1036,7 +1036,6 @@ export class BrowserPluginStateStore {
         return { handled: true, result: { success: true } };
       }
       case 'setTrackInstrument':
-      case 'auditionNote':
         return { handled: true, result: { success: true } };
       case 'save': {
         const key = typeof args[0] === 'string' ? args[0] : 'default';

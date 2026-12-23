@@ -159,13 +159,10 @@ export class BrowserMixer {
     return dbToLinear((this.states.get(id) ?? NEUTRAL_BUS).volumeDb);
   }
 
-  /** Where a track's voices connect: one node per track, into its panel's bus. */
-  trackInput(id: string, pluginId: string | undefined): AudioNode | null {
+  /** A panel's bus, for a sound that belongs to no turn: a note heard while it is drawn. */
+  busInput(pluginId: string | undefined): AudioNode | null {
     if (!this.ctx || !this.scene) return null;
     const busId = pluginId ?? '';
-    const existing = this.inputs.get(id);
-    if (existing?.bus === busId) return existing.node;
-    if (existing) { existing.node.disconnect(); existing.gate?.disconnect(); }
     let bus = this.buses.get(busId);
     if (!bus) {
       bus = { insert: new BrowserFxInsert(this.ctx), fader: this.ctx.createGain() };
@@ -175,6 +172,17 @@ export class BrowserMixer {
       this.buses.set(busId, bus);
       this.applyFx();
     }
+    return bus;
+  }
+
+  /** Where a track's voices connect: one node per track, into its panel's bus. */
+  trackInput(id: string, pluginId: string | undefined): AudioNode | null {
+    if (!this.ctx || !this.scene) return null;
+    const busId = pluginId ?? '';
+    const existing = this.inputs.get(id);
+    if (existing?.bus === busId) return existing.node;
+    if (existing) { existing.node.disconnect(); existing.gate?.disconnect(); }
+    const bus = this.busInput(busId)!;
     const node = this.ctx.createGain();
     // Two channels always, so a mono voice reads on both sides of the meter.
     node.channelCount = 2;

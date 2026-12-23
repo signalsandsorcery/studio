@@ -2328,6 +2328,16 @@ function createBrowserElectronAPI() {
           if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
             return freeze.track(pluginId, activeSceneId, method, args ?? []);
           }
+          if (method === 'auditionNote') {
+            const [trackId, pitch, velocity, durationMs] = args ?? [];
+            if (typeof trackId !== 'string' || !plugins.getTrackInfo(pluginId, trackId, activeSceneId)) {
+              throw new Error('Cannot audition a note of a track this panel does not have');
+            }
+            // Nothing waits for the sound, and a sound that cannot be made must not stop the drawing.
+            void audioEngine.auditionNote(trackId, Number(pitch), Number(velocity), Number(durationMs))
+              .catch((error: unknown) => console.warn('[audition]', error));
+            return undefined;
+          }
           if (method === 'getTrackInfo' && typeof args?.[0] === 'string') {
             const info = plugins.getTrackInfo(pluginId, args[0], activeSceneId);
             return info && { ...info, ...waitingOf(info) };

@@ -11,6 +11,8 @@ npm package version now tracks 1:1 (they historically diverged; converged at
   is then only the musician's own Mute, so a click on it always does what it
   shows. The ● reads `waiting`; with a host that leaves it out, it marks the
   first unmuted alternative, as before.
+- **Piano roll**: a note dragged to another pitch calls `auditionNote` once for
+  each new pitch, as a drawn note does. Sideways moves and resizing do not.
 
 ## 3.24.0 — Song lyrics: the words belong to the arrangement
 
