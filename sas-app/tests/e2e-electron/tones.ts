@@ -71,30 +71,37 @@ export const master = async (page: Page): Promise<number> => {
   return Math.max(leftDb, rightDb);
 };
 
-/** The pitch of a rendered tone, from the zero crossings of the second that starts 0.2 s after `start` (left channel). */
-export function pitchOf(path: string, start = 0): number {
+/** The left channel of a WAV file (16 or 24-bit whole numbers, or 32-bit float). */
+export function readWav(path: string): { rate: number; left: Float64Array } {
   const b = readFileSync(path);
-  let at = 12, format = 0, channels = 0, rate = 0, bits = 0;
+  let at = 12;
+  let format = 0, channels = 0, rate = 0, bits = 0;
   while (at + 8 <= b.length) {
-    const id = b.toString('latin1', at, at + 4), size = b.readUInt32LE(at + 4), body = at + 8;
+    const id = b.toString('latin1', at, at + 4);
+    const size = b.readUInt32LE(at + 4);
+    const body = at + 8;
     if (id === 'fmt ') {
       format = b.readUInt16LE(body); channels = b.readUInt16LE(body + 2); rate = b.readUInt32LE(body + 4); bits = b.readUInt16LE(body + 14);
       if (format === 0xfffe) format = b.readUInt16LE(body + 24);
     } else if (id === 'data') {
-      const sample = (i: number) => {
-        const o = body + i * channels * (bits / 8);
-        return format === 3 ? b.readFloatLE(o) : bits === 24 ? b.readIntLE(o, 3) / 2 ** 23 : b.readInt16LE(o) / 2 ** 15;
-      };
-      const from = Math.round(rate * (start + 0.2));
-      let rises = 0, peak = 0;
-      for (let i = from; i < from + rate; i++) {
-        peak = Math.max(peak, Math.abs(sample(i)));
-        if (sample(i - 1) < 0 && sample(i) >= 0) rises++;
+      const step = channels * (bits / 8);
+      const left = new Float64Array(Math.floor(Math.min(size, b.length - body) / step));
+      for (let i = 0; i < left.length; i++) {
+        const o = body + i * step;
+        left[i] = format === 3 ? b.readFloatLE(o) : bits === 24 ? b.readIntLE(o, 3) / 2 ** 23 : b.readInt16LE(o) / 2 ** 15;
       }
-      expect(peak, 'the track is heard').toBeGreaterThan(0.01);
-      return rises;
+      return { rate, left };
     }
     at = body + size + (size % 2);
   }
   throw Error(`${path} holds no audio`);
+}
+
+/** The pitch of a rendered tone, from the zero crossings of the second that starts 0.2 s after `start` (left channel). */
+export function pitchOf(path: string, start = 0): number {
+  const { rate, left } = readWav(path);
+  const from = Math.round(rate * (start + 0.2));
+  const heard = left.subarray(from - 1, from + rate);
+  expect(heard.reduce((peak, v) => Math.max(peak, Math.abs(v)), 0), 'the track is heard').toBeGreaterThan(0.01);
+  return heard.reduce((rises, v, n) => rises + (n > 0 && heard[n - 1]! < 0 && v >= 0 ? 1 : 0), 0);
 }

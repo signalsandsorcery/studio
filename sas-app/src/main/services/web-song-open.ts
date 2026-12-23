@@ -34,6 +34,8 @@ export interface WebSongOpenDeps {
   submit(intent: CoreIntent): Promise<Done>;
   writePrompt(sceneId: string, prompt: string): Promise<Done>;
   setPanelData(pluginId: string, sceneId: string, key: string, value: unknown): Promise<Done>;
+  /** A call of the panel that owns the track or the bus, as the panel itself makes it. */
+  asPanel(pluginId: string, sceneId: string, method: string, args: unknown[]): Promise<Done>;
   loadDefaultSound(pluginId: string, sceneId: string, trackId: string): Promise<Done>;
   activate(sceneId: string): Promise<Done>;
 }
@@ -129,6 +131,10 @@ async function bringAcross(plan: WebSongPlan, projectId: string, d: WebSongOpenD
   }
   if (panelWhy !== null) warnings.push(`Some row orders, voices or fades did not come across: ${panelWhy}`);
 
+  for (const { pluginId, sceneId, method, args, what } of plan.panelCalls) {
+    if (!lost.has(sceneId)) await orSay(what, () => d.asPanel(pluginId, sceneId, method, args));
+  }
+
   if (plan.arrangement) {
     const doc = { ...plan.arrangement, projectId: d.projectUuid() ?? '' };
     // It names the scenes and tracks it plays, so with one of them missing it would play a different song.
@@ -199,6 +205,7 @@ async function defaultDeps(): Promise<WebSongOpenDeps> {
       return r.success ? { ok: true } : { ok: false, error: r.error ?? 'It could not be written.' };
     },
     setPanelData: (pluginId, sceneId, key, value) => asPanel(pluginId, sceneId, 'setSceneData', [sceneId, key, value]),
+    asPanel,
     loadDefaultSound: (pluginId, sceneId, trackId) => asPanel(pluginId, sceneId, 'loadSynthPlugin', [trackId, DEFAULT_SYNTH]),
     activate: async (contentId) => {
       const r = await coreDeckSetActiveScene({ deckId: 'loop-a', contentId });
