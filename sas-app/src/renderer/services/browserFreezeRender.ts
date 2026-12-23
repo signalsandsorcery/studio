@@ -25,11 +25,11 @@ export async function renderTrackStem(
   input = stemInputs(track),
 ): Promise<AudioBuffer> {
   const notes = input.midiNotes;
-  if (!notes?.length) throw Error('Track has no MIDI notes');
+  if (!notes?.length) throw Error('This track has no notes yet, so there is nothing to freeze.');
   const bar = barsToQn(1, scene.timeSignature);
   const frames = Math.round(barsToSeconds(scene.bars ?? 4, bpm, scene.timeSignature) * rate);
   if (!(bpm > 0) || !Number.isSafeInteger(frames) || frames < 1 || frames > 8 * 1024 * 1024) {
-    throw Error('Stem exceeds the Web render limit');
+    throw Error('This scene is too long to freeze in the browser. Shorten it, then try again.');
   }
   const { synth, zones, drums } = await offlineVoice(input);
   if (!usesGrimoire()) {
@@ -51,11 +51,11 @@ export async function renderTrackStem(
 
   const api = new WebAssembly.Instance(await grimoireModule()).exports;
   const memory = api.memory;
-  if (!(memory instanceof WebAssembly.Memory)) throw Error('Missing Grimoire memory');
+  if (!(memory instanceof WebAssembly.Memory)) throw Error('The audio engine did not start. Reload the page, then try again.');
   function call(name: string, ...args: number[]): number {
     const fn = api[name];
     const result: unknown = typeof fn === 'function' && fn(...args);
-    if (typeof result !== 'number' || !result) throw Error(`Grimoire stem render failed at ${name}`);
+    if (typeof result !== 'number' || !result) throw Error('The track could not be frozen. Try again.');
     return result;
   }
   call('transport_init', rate, Number(!!synth), Number(drums));
@@ -119,7 +119,7 @@ export function stemWav(audio: AudioBuffer, from = 0, frames = audio.length - fr
   for (const channel of [0, 1]) {
     const pcm = audio.getChannelData(channel).subarray(from, from + frames);
     for (let i = 0; i < pcm.length; i++) {
-      if (!Number.isFinite(pcm[i])) throw Error('Invalid stem sample');
+      if (!Number.isFinite(pcm[i])) throw Error('The frozen sound of this track is damaged. Unfreeze it, then freeze it again.');
       data.setFloat32(44 + i * 8 + channel * 4, pcm[i], true);
     }
   }

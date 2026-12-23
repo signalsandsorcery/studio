@@ -30,7 +30,7 @@ import { useFreezeOperationState } from '../../hooks/useFreezeOperationState';
 import { describeFreezeOperation } from '../../../shared/types/freeze-operation.types';
 import { useLanePeaks } from './useLanePeaks';
 import { composeReveal, type ComposeRevealTarget } from '../../services/compose-reveal';
-import { isTextField } from '../../services/edit-command-router';
+import { isComposingKey, isTextField } from '../../services/edit-command-router';
 import { useCommandTarget } from '../../commands/registry';
 import { useSceneLevels } from '../scene-level/useSceneLevels';
 import { withSceneLevelBadges } from '../scene-level/scene-level-badges';
@@ -381,6 +381,7 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
                     onChange={(e): void => setEditing({ ...editing, value: e.target.value })}
                     onBlur={commitEditing}
                     onKeyDown={(e): void => {
+                      if (isComposingKey(e.nativeEvent)) return;
                       if (e.key === 'Enter') commitEditing();
                       if (e.key === 'Escape') setEditing(null);
                     }}

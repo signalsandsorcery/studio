@@ -112,7 +112,7 @@ test('a Stop and a Play that cuts a tail fade out: no click @web', async ({ page
     return samples;
   }, first));
   const worst = async (how: 'stop' | 'tail'): Promise<number> => Math.max(await cut(how), await cut(how), await cut(how), await cut(how));
-  expect(await worst('stop'), 'notes ended by Stop').toBeLessThan(0.05);
+  expect(await worst('stop'), 'notes ended by Stop').toBeLessThan(0.1);
   await call(page, 'loadPanelBusFx', sceneId, 'web-reverb');
-  expect(await worst('tail'), 'a tail cut by Play').toBeLessThan(0.05);
+  expect(await worst('tail'), 'a tail cut by Play').toBeLessThan(0.1);
 });

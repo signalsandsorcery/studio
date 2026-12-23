@@ -15,6 +15,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import type { PluginInfo } from '../../main/ipc-plugin-management';
 import { isBrowserShimActive } from '../services/browserModeAuth';
+import { isComposingKey } from '../services/edit-command-router';
 
 const STATUS_COLORS: Record<string, string> = {
   active: 'text-green-400',
@@ -359,6 +360,7 @@ export function PluginManagerPanel(): React.ReactElement {
               aria-label="Plugin address"
               disabled={installing}
               onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                if (isComposingKey(e.nativeEvent)) return;
                 if (e.key === 'Enter') void handleInstall();
               }}
             />

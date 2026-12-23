@@ -485,7 +485,7 @@ function availableId(prefix: string, requested?: string): string {
     if (!ids.has(id) && localStorage.getItem(projectStateKey(id)) === null &&
       localStorage.getItem(pluginSnapshotKey(id)) === null) return id;
   }
-  throw Error('Could not allocate a safe project ID');
+  throw Error('The song could not be made. Try again.');
 }
 
 function readLocalProjects(): BrowserProjectRecord[] {
@@ -828,7 +828,7 @@ async function callGatewayJson(
     if (!res.ok) {
       return {
         success: false,
-        error: `Gateway request failed (${res.status}).`,
+        error: 'The AI service had a problem, so nothing was made. Wait a moment, then try again.',
         status: res.status,
         errorCategory: 'network',
       };
@@ -838,7 +838,7 @@ async function callGatewayJson(
   } catch {
     return {
       success: false,
-      error: 'Unable to reach gateway service.',
+      error: 'The AI service cannot be reached. Check the internet connection, then try again.',
       errorCategory: 'network',
     };
   }
@@ -1959,7 +1959,7 @@ function createBrowserElectronAPI() {
   // Resolve asynchronous opens against the latest request. Publish the active
   // scene only after both the project and its track data have been adopted.
   let bindingRequest = 0;
-  const superseded = { success: false, error: 'Project request superseded' };
+  const superseded = { success: false, error: 'Another song was opened in the meantime, so this was not done.' };
   const changedDocument = (id: string): void => {
     session.adopt(id);
     undoStack.length = redoStack.length = 0;
@@ -3017,7 +3017,7 @@ function createBrowserElectronAPI() {
                 ? req.thinkingLevel.toLowerCase() : GEMINI_THINKING.GENERATION_DEFAULT,
             });
             const content = (result.data as {choices?: {message?: {content?: string}}[]} | undefined)?.choices?.[0]?.message?.content;
-            if (!result.success || !content) throw new Error(result.error || 'No MIDI response from gateway');
+            if (!result.success || !content) throw new Error(result.error || 'The AI service sent no notes. Try again, or describe the part in other words.');
             return { content, model, tokensUsed: 0 };
           }
           return {
@@ -3031,7 +3031,7 @@ function createBrowserElectronAPI() {
           if ((await getAuthHeader()).Authorization) {
             const { model, body } = browserToolBody(args[0] as Parameters<typeof browserToolBody>[0]);
             const result = await callGatewayJson(geminiNativeGenerateContentPath(resolveModelId(model)), body);
-            if (!result.success) throw new Error(result.error || 'No tool response from gateway');
+            if (!result.success) throw new Error(result.error || 'The AI service sent no answer. Try again.');
             return result.data;
           }
           const state = loadBrowserProjectState(currentId());
@@ -3044,7 +3044,7 @@ function createBrowserElectronAPI() {
         if (method === 'writeMidiClip') {
           const trackId = typeof args?.[0] === 'string' ? args[0] : '';
           const clip = readSasplayMidi(args?.[1]);
-          if (!pluginId || !trackId || !clip) throw Error('Invalid MIDI clip or track');
+          if (!pluginId || !trackId || !clip) throw Error('These notes could not be written. Try again.');
           const stateStore = getBrowserPluginStateStore();
           const existingTrack = stateStore.listAllTracks().find(t => t.id === trackId && t.pluginId === pluginId);
           const sid = activeSceneId ?? existingTrack?.sceneId;

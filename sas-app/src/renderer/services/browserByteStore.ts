@@ -64,7 +64,7 @@ export function createByteStore(directory: string): ByteStore {
     async read(name, storage) {
       if (storage === 'idb') {
         const bytes: unknown = await indexed('readonly', s => s.get(name));
-        if (!(bytes instanceof ArrayBuffer)) throw Error('Missing WAV in browser storage');
+        if (!(bytes instanceof ArrayBuffer)) throw Error('The frozen sound of this track is not in this browser any more. Unfreeze it, then freeze it again.');
         return new Blob([bytes], { type: 'audio/wav' });
       }
       return (await (await folder()).getFileHandle(name + '.wav')).getFile();

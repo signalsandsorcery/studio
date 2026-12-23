@@ -20,6 +20,7 @@ import { SceneBarTrack } from './SceneBarTrack';
 import type { SceneLoopRange } from '../../shared/utils/scene-loop-range';
 import { freezeToggleView } from '../utils/freeze-toggle';
 import { SceneLevelStrip } from './scene-level/SceneLevelStrip';
+import { isComposingKey } from '../services/edit-command-router';
 import type { SceneMeterStore } from './scene-level/scene-meter-store';
 
 /** Color used for transition scenes (matches the legacy transitions table). */
@@ -558,7 +559,9 @@ export function VerticalSceneNavigator({
                       }
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
+                      if (isComposingKey(e.nativeEvent)) {
+                        // the input method's own Enter or Escape
+                      } else if (e.key === 'Enter') {
                         e.currentTarget.blur();
                       } else if (e.key === 'Escape') {
                         // Reset to original value without triggering onBlur save

@@ -163,7 +163,7 @@ test('MIDI writes require a valid clip and the owning plugin, track and scene @w
     expect(await freezeSnapshot(page)).toEqual(before);
   }
   for (const invalid of [{}, { notes: [{ ...track.notes[0], pitch: 128 }] }]) {
-    expect(await write(track, invalid)).toEqual({ success: false, error: 'Invalid MIDI clip or track' });
+    expect(await write(track, invalid)).toEqual({ success: false, error: 'These notes could not be written. Try again.' });
     expect(await freezeSnapshot(page)).toEqual(before);
   }
 

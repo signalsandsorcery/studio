@@ -11,7 +11,7 @@ test('engine-load: a missing WASM engine shows why and the app still opens @web'
   const errors = await launchStudio(page, { e2eTestMode: true });
   const notice = page.getByTestId('engine-load-error');
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText('HTTP 404');
+  await expect(notice).toContainText('the audio engine could not be downloaded');
   await notice.click();
   await expect(notice).toHaveCount(0);
   await assertNoErrorBoundary(page);
@@ -35,7 +35,7 @@ test('engine-load: a missing engine as the gateway answers it (the app\'s page, 
   const errors = await launchStudio(page, { e2eTestMode: true });
   const notice = page.getByTestId('engine-load-error');
   await expect(notice).toBeVisible();
-  await expect(notice).toContainText('could not be downloaded (the server sent text/html, not the engine)');
+  await expect(notice).toContainText('the audio engine could not be downloaded');
   await notice.click();
   await expect(notice).toHaveCount(0);
   await assertNoErrorBoundary(page);

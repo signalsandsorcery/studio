@@ -201,7 +201,7 @@ test.describe('Electron freeze parity @web', () => {
         }
         return result;
       }, { target, changeMidi });
-      expect(outcome).toBe(changeMidi ? 'Track changed during freeze' : true);
+      expect(outcome).toBe(changeMidi ? 'The track was changed while it was frozen. Freeze it again.' : true);
       expect((await trackFreezeState(page, target))?.frozen).toBe(!changeMidi);
     }
     expect((await freezeSnapshot(page)).tracks[1].notes).toEqual([{ ...second.notes[0], pitch: 70 }]);

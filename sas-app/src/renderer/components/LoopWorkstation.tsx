@@ -110,6 +110,7 @@ import { UnownedTracksSection } from './UnownedTracksSection';
 import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
 import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
 import { plainError } from '../../shared/plain-error';
+import { isComposingKey } from '../services/edit-command-router';
 
 /** A scene was chosen while the project changed underneath, as when it was still opening. */
 const SCENE_NOT_CHOSEN = 'The project was still opening or changing. Choose the scene again.';
@@ -4155,6 +4156,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                   contractWords.type(e.target.value);
                 }}
                 onKeyDown={(e) => {
+                  if (isComposingKey(e.nativeEvent)) return;
                   if (e.key === 'Escape') {
                     e.stopPropagation();
                     setContractDescription('');

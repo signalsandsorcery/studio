@@ -122,7 +122,7 @@ export class BrowserProjectSession {
 
   private apply<T>(apply: () => T, generation: number, step: boolean): Promise<T> {
     return exclusive(() => {
-      if (generation !== this.generation) throw Error('Project changed during edit');
+      if (generation !== this.generation) throw Error('Another song was opened in the meantime, so this was not done.');
       this.assertCurrent();
       return this.reserve(() => {
         if (!step) this.beforeEdit?.();

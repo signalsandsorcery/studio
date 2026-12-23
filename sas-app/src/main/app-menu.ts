@@ -67,8 +67,18 @@ const EDIT_ITEMS: ReadonlyArray<{ command: EditCommand; label: string; accelerat
   { command: 'selectAll', label: 'Select All', accelerator: 'CmdOrCtrl+A' },
 ];
 
-/** The Edit menu: each item sends its command to the window it was chosen in. */
-export function editMenuTemplate(send: Send): MenuItemConstructorOptions {
+/**
+ * The Edit menu: each item sends its command to the window it was chosen in. Off the Mac, Redo has its second usual key,
+ * Ctrl+Y, on an item that is not shown (its key works all the same).
+ */
+export function editMenuTemplate(send: Send, platform: NodeJS.Platform): MenuItemConstructorOptions {
+  const secondKeys: MenuItemConstructorOptions[] = platform === 'darwin' ? [] : [{
+    label: 'Redo',
+    accelerator: 'Ctrl+Y',
+    visible: false,
+    acceleratorWorksWhenHidden: true,
+    click: (_menuItem, window): void => send('redo', window instanceof BrowserWindow ? window : BrowserWindow.getFocusedWindow()),
+  }];
   return {
     label: 'Edit',
     submenu: EDIT_ITEMS.map((item): MenuItemConstructorOptions =>
@@ -81,7 +91,7 @@ export function editMenuTemplate(send: Send): MenuItemConstructorOptions {
               send(item.command, window instanceof BrowserWindow ? window : BrowserWindow.getFocusedWindow());
             },
           }
-    ),
+    ).concat(secondKeys),
   };
 }
 
@@ -118,7 +128,7 @@ export function appMenuTemplate(platform: NodeJS.Platform, send: Send): MenuItem
   return [
     ...(platform === 'darwin' ? [macAppMenuTemplate()] : []),
     { role: 'fileMenu' },
-    editMenuTemplate(send),
+    editMenuTemplate(send, platform),
     { role: 'viewMenu' },
     { role: 'windowMenu' },
   ];
