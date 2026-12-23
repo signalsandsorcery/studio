@@ -73,6 +73,8 @@ export function Modal({
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e: KeyboardEvent): void => {
+      // An input method's own Escape drops a word. Safari says so by the key code alone.
+      if (e.isComposing || e.keyCode === 229) return;
       if (closeOnEscape && e.key === 'Escape') {
         e.preventDefault();
         onClose();

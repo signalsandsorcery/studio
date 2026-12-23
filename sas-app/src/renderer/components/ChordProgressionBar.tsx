@@ -23,6 +23,7 @@ import type { LoopProject } from '../../music-engine/models/LoopProject';
 import { parseExtractedBpm, isExtractedBpmDifferent } from '../../shared/utils/bpm-display';
 import { chordPickerChoices, isSameChord } from '../../music-engine/chord-picker-choices';
 import { chordSlotToString, collapseSlotRuns } from '../../shared/utils/chord-grid';
+import { isComposingKey } from '../services/edit-command-router';
 import {
   DEFAULT_TIME_SIGNATURE,
   parseTimeSignature,
@@ -346,7 +347,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   };
 
   const handleBpmKeyDown = (e: React.KeyboardEvent): void => {
-    if (e.nativeEvent.isComposing) return;
+    if (isComposingKey(e.nativeEvent)) return;
     if (e.key === 'Enter') {
       handleBpmSubmit();
     } else if (e.key === 'Escape') {

@@ -204,10 +204,13 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
     (e: React.KeyboardEvent): void => {
       const target = e.target as HTMLElement;
       if (isTextField(target)) return; // its own undo
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      const key = e.key.toLowerCase();
+      const again = key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey; // Ctrl+Y, Redo off the Mac
+      if (((e.metaKey || e.ctrlKey) && key === 'z') || again) {
         e.preventDefault();
-        if (tab === 'lyrics') lyricsUndo.current?.(e.shiftKey);
-        else if (tab === 'arrangement') void (e.shiftKey ? editor.redo() : editor.undo());
+        const redo = again || e.shiftKey;
+        if (tab === 'lyrics') lyricsUndo.current?.(redo);
+        else if (tab === 'arrangement') void (redo ? editor.redo() : editor.undo());
       }
     },
     [editor, tab]

@@ -3277,6 +3277,8 @@ export const ArrangerTimeline = forwardRef<ArrangerTimelineHandle, ArrangerTimel
                         setRenaming(null);
                       }}
                       onKeyDown={(event) => {
+                        // An input method's own Enter and Escape: Safari says so by the key code alone.
+                        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                         if (event.key === 'Enter') event.currentTarget.blur();
                         if (event.key === 'Escape') setRenaming(null);
                       }}

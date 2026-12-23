@@ -10,6 +10,14 @@ import type { KeyboardEvent } from 'react';
 import type { PluginMidiNote } from '../types/plugin-sdk.types';
 
 /**
+ * Whether a key belongs to an input method that is putting a word together (Japanese, Chinese, Korean): its Enter takes the
+ * word and its Escape drops it; neither is meant for the field. Safari says so by the key code alone.
+ */
+export function isComposingKey({ nativeEvent }: KeyboardEvent): boolean {
+  return nativeEvent?.isComposing === true || nativeEvent?.keyCode === 229;
+}
+
+/**
  * Default prompt-field keyboard behavior: Enter (without Shift) fires the
  * Generate action, exactly like clicking the Generate button. The SDK
  * TrackRow's own prompt input uses this; group headers that render their OWN
@@ -23,6 +31,7 @@ export function promptEnterToGenerate(
   disabled = false,
 ): (e: KeyboardEvent<HTMLInputElement>) => void {
   return (e) => {
+    if (isComposingKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !disabled) {
       e.preventDefault();
       generate();
