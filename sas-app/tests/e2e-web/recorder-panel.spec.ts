@@ -277,8 +277,18 @@ undo: { undo(): Promise<{ label?: string }>; redo(): Promise<{ label?: string }>
     await invoke(plugin, 'startTrackRecording', []);
     await new Promise((resolve) => setTimeout(resolve, 700));
     const { finalChunkPath } = (await invoke(plugin, 'stopTrackRecording', [])) as { finalChunkPath: string };
-    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('sas-samples-v1');
-    await folder.removeEntry(`${finalChunkPath.split('/').at(-1)}.wav`);
+    const name = finalChunkPath.split('/').at(-1)!;
+    const files = await navigator.storage.getDirectory().catch(() => null);
+    if (files) await (await files.getDirectoryHandle('sas-samples-v1')).removeEntry(`${name}.wav`);
+    else {
+      // A private window without files keeps them in a database.
+      const open = indexedDB.open('sas-samples-v1');
+      await new Promise((resolve, reject) => { open.onsuccess = resolve; open.onerror = () => reject(open.error); });
+      const cleared = open.result.transaction('wav', 'readwrite');
+      cleared.objectStore('wav').delete(name);
+      await new Promise((resolve, reject) => { cleared.oncomplete = resolve; cleared.onabort = () => reject(cleared.error); });
+      open.result.close();
+    }
     const { id } = (await invoke(plugin, 'createTrack', [{ name: 'Take' }])) as { id: string };
     await invoke(plugin, 'setTrackMute', [id, true]);
     const answer = JSON.stringify(await invoke(plugin, 'writeAudioClip', [id, finalChunkPath]).catch((error: unknown) => ({ refused: String(error) })));
