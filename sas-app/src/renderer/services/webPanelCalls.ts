@@ -8,7 +8,6 @@ import { UNSUPPORTED_ON_WEB, unsupportedOnWebResult, type UnsupportedOnWeb } fro
 
 /** The words a musician sees, and the calls behind them. */
 const NOT_BUILT: Record<string, string> = {
-  'Renaming a preset': 'renamePluginPreset',
   'The safety limiter': 'applyManagedFxPreset',
   'Sample tracks': 'timeStretchSample replaceTrackAudio',
   'Importing a file': 'importFile',
@@ -74,9 +73,7 @@ export const WEB_REFUSED_CALLS: readonly string[] = [...FEATURE_OF.keys()].sort(
 /** Calls that check what they were given and then always refuse, each in the file of its own family. */
 export const WEB_CALLS_REFUSED_BY_THEIR_FAMILY: readonly string[] = [
   'composeScene',
-  'deletePluginPreset',
   'removePlugin',
-  'savePluginPreset',
 ];
 
 /** The host's list of what it does not support: all of these, less the one that works for every drum sound the page has. */

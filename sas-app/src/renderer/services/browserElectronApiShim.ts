@@ -89,6 +89,7 @@ import { BrowserTrackCopies } from './browserTrackCopies';
 import { animateToolsOf } from '../../main/tools/animate-tool-handlers';
 import type { PluginAppToolResult } from '../../shared/types/plugin-sdk.types';
 import { newBrowserEntityId } from '../../shared/utils/browser-ids';
+import { BrowserPluginPresets } from './browserPluginPresets';
 import { animationsOnCopy, BrowserAnimate } from './browserAnimations';
 import { animateToolScene, BrowserAppTools, type AppToolsHost } from './browserAppTools';
 import { BrowserPanels } from './browserPanels';
@@ -1453,6 +1454,7 @@ function createBrowserElectronAPI() {
       changes.toolExecuted(`pluginHost.${method}`, undefined);
     },
   });
+  const presets = new BrowserPluginPresets(STORE_PREFIX, warnMusician);
   const panels = new BrowserPanels(STORE_PREFIX, changes.panelsChanged);
   const appTools = new BrowserAppTools({
     scene: () => sceneNow(),
@@ -2587,6 +2589,7 @@ function createBrowserElectronAPI() {
           if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
           if (animate.handles(method)) return animate.invoke(method, args ?? [], activeSceneId ?? null, undoStep);
           if (recording.handles(method)) return recording.invoke(pluginId, method, args ?? []);
+          if (presets.handles(method)) return presets.invoke(pluginId, method, args ?? []);
           if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
           if (altGroups.handles(method)) {
             const answer = await altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
@@ -2827,14 +2830,15 @@ function createBrowserElectronAPI() {
         }
         if (method === 'getPluginPresets') {
           const category = typeof args?.[0] === 'string' ? args[0] : typeof args?.[1] === 'string' ? args[1] : null;
-          return getWebSynthPresets(category).map((p) => ({
+          const saved = presets.list(String(pluginId), category ?? undefined);
+          return [...getWebSynthPresets(category).map((p) => ({
             id: p.id,
             name: p.name,
             category: p.category,
             description: p.description,
             pluginId: 'web-synth',
             format: usesGrimoire() ? 'wasm' : 'web-audio',
-          }));
+          })), ...saved];
         }
         if (method === 'getAvailableInstruments') {
           const defaultPreset = resolveDefaultWebSynthPreset(pluginId);
