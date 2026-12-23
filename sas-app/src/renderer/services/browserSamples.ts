@@ -3,6 +3,7 @@
  * the SHA-256 of its bytes, and a line in this account's sample list. A sample track of the project names its audio by
  * that digest (`meta.audio`), so the sound stays on this computer and the project says when it is missing.
  */
+import { loopEffectProblem, renderLoopEffect, type LoopEffect } from '../../shared/audio/loop-effects';
 import { fitLoop } from '../../shared/audio/loop-fit';
 import { parseFilenameBpm } from '../../shared/audio/loop-bpm-label';
 import { buildWav, encodeSamples, parseWavHeader, type WavFmt } from '../../shared/audio/loop-wav';
@@ -32,8 +33,8 @@ interface StoredSample {
   importedAt: string;
 }
 /** What a track's `meta.sample` says: the library's sample and how it was fitted. */
-interface SampleMeta { sampleId?: string; filename?: string; fit?: { bars: number; bpm: number } }
-interface FittedSample { sourceId: string; filename: string; wav: Uint8Array; bars: number; bpm: number }
+interface SampleMeta { sampleId?: string; filename?: string; fit?: { bars: number; bpm: number }; effect?: LoopEffect }
+interface FittedSample { sourceId: string; filename: string; wav: Uint8Array; bars: number; bpm: number; effect?: LoopEffect }
 
 const store = createByteStore('sas-samples-v1');
 const listKey = (): string => browserStorageKey('sas-samples-v1');
@@ -234,7 +235,7 @@ export class BrowserSamples {
   constructor(private readonly host: SampleHost) {}
 
   readonly methods = new Set([
-    'showOpenDialog', 'importSamples', 'getSamples', 'getSampleById', 'fitSampleToScene', 'previewSample', 'stopPreview',
+    'showOpenDialog', 'importSamples', 'getSamples', 'getSampleById', 'fitSampleToScene', 'renderSampleEffect', 'previewSample', 'stopPreview',
     'getPluginSampleTracks', 'getSampleTrackInfo', 'getAudioFileBytes', 'getAudioFileInfo', 'getAudioOffsetSamples',
   ]);
 
@@ -247,6 +248,7 @@ export class BrowserSamples {
       case 'getSamples': return this.list(first as PluginSampleFilter | undefined);
       case 'getSampleById': { const sample = this.find(text); return sample ? infoOf(sample) : null; }
       case 'fitSampleToScene': return this.fit(text, sceneId);
+      case 'renderSampleEffect': return this.effect(text, args[1], sceneId);
       case 'previewSample': return this.play(text);
       case 'stopPreview': return this.stop();
       case 'getPluginSampleTracks': return this.host.tracks(sceneId, pluginId)
@@ -388,7 +390,8 @@ export class BrowserSamples {
       if (meta?.sampleId !== sample.id || !meta.fit || !audio || await whereKept(audio.sha256)) continue;
       try {
         const wav = new Uint8Array(await readTrackAudio(sample.audio));
-        const { wav: fitted } = await fitLoop({ wav, filename: sample.filename, bpm: sample.bpm }, meta.fit, this.host.engine.stretch);
+        const { wav: loop } = await fitLoop({ wav, filename: sample.filename, bpm: sample.bpm }, meta.fit, this.host.engine.stretch);
+        const fitted = meta.effect ? renderLoopEffect(loop ?? wav, meta.effect) : loop;
         if (!fitted || await sha256Hex(fitted) !== audio.sha256) throw Error('the file fits differently now; add the loop again');
         await keep(fitted);
       } catch (error) {
@@ -416,26 +419,67 @@ export class BrowserSamples {
   }
 
   private async fit(id: string, sceneId: string | null | undefined): Promise<PluginSampleInfo> {
+    const { bars, bpm } = this.host.scene(sceneId);
+    const made = this.fitted.get(id);
+    if (made?.bars === bars && made.bpm === bpm) return this.fittedInfo(id, made);
+    const { sample, wav } = await this.fitTo(id, sceneId);
+    if (!wav) return infoOf(sample);
+    return this.hold({ sourceId: sample.id, filename: this.nameOf(sample, `fit_v6_${bars}b_${Math.round(bpm)}bpm`), wav, bars, bpm });
+  }
+
+  /**
+   * The loop as this scene plays it, with an effect over the whole of it. The desktop cuts the track's own file to the
+   * bars; a Web track names the file as picked, so it is fitted first.
+   */
+  private async effect(id: string, spec: unknown, sceneId: string | null | undefined): Promise<PluginSampleInfo> {
+    const problem = loopEffectProblem(spec);
+    if (problem) throw new SampleError('VALIDATION_ERROR', `renderSampleEffect: ${problem}`);
+    const effect = spec as LoopEffect;
+    const { bars, bpm } = effect;
+    const { sample, wav, original } = await this.fitTo(id, sceneId, { bars, bpm });
+    let out: Uint8Array;
+    try { out = renderLoopEffect(wav ?? original, effect); }
+    catch (error) { throw new SampleError('ENGINE_ERROR', `The ${effect.effect} was not made: ${words(error)}.`); }
+    return this.hold({ sourceId: sample.id, filename: this.nameOf(sample, effect.effect), wav: out, bars, bpm, effect });
+  }
+
+  private nameOf({ filename }: StoredSample, what: string): string {
+    const dot = filename.lastIndexOf('.');
+    return dot > 0 ? `${filename.slice(0, dot)}_${what}${filename.slice(dot)}` : `${filename}_${what}`;
+  }
+
+  /** Keeps finished audio until its track is made. */
+  private hold(made: FittedSample): PluginSampleInfo {
+    // Only the newest wait for their track; one that is never placed must not hold its audio.
+    for (const old of [...this.fitted.keys()].slice(0, -7)) this.fitted.delete(old);
+    const id = FITTED + crypto.randomUUID();
+    this.fitted.set(id, made);
+    return this.fittedInfo(id, made);
+  }
+
+  private fittedInfo(id: string, { sourceId, filename, wav, bpm }: FittedSample): PluginSampleInfo {
+    const sample = this.find(sourceId);
+    if (!sample) throw new SampleError('FILE_NOT_FOUND', `Sample not found: ${sourceId}`);
+    const { importedAt: _at, origin: _origin, ...info } = infoOf(sample);
+    return { ...info, id, filename, bpm, durationSeconds: secondsOf(wav), fileSizeBytes: wav.length };
+  }
+
+  private async fitTo(
+    id: string, sceneId: string | null | undefined, to?: { bars: number; bpm: number },
+  ): Promise<{ sample: StoredSample; original: Uint8Array; wav: Uint8Array | null }> {
     const sample = this.find(id);
     if (!sample) throw new SampleError('FILE_NOT_FOUND', `Sample not found: ${id || '(no sample id)'}`);
-    const { bars, bpm, timeSignature = '4/4' } = this.host.scene(sceneId);
+    const scene = this.host.scene(sceneId);
+    const { bars, bpm } = to ?? scene;
+    const { timeSignature = '4/4' } = scene;
     if (timeSignature !== '4/4') throw new SampleError('TIME_SIGNATURE_UNSUPPORTED', `Loops need a 4/4 scene; this scene is in ${timeSignature}.`);
     if (![2, 4, 8, 16].includes(bars)) throw new SampleError('ENGINE_ERROR', `Active scene has bars=${bars}; expected one of {2, 4, 8, 16}`);
-    const wav = new Uint8Array(await readTrackAudio(sample.audio));
-    const result = await this.withTempo(sample, wav).then(
-      heard => fitLoop({ wav, filename: heard.filename, bpm: heard.bpm }, { bars, bpm }, this.host.engine.stretch),
+    const original = new Uint8Array(await readTrackAudio(sample.audio));
+    const result = await this.withTempo(sample, original).then(
+      heard => fitLoop({ wav: original, filename: heard.filename, bpm: heard.bpm }, { bars, bpm }, this.host.engine.stretch),
     ).catch((error: unknown) => { throw new SampleError('ENGINE_ERROR', `The loop was not fitted: ${words(error)}.`); });
     if (result.warning) this.host.warn('Loop added unfitted', result.warning);
-    if (!result.wav) return infoOf(sample);
-    // Only the newest fits wait for their track; one that is never placed must not hold its audio.
-    for (const old of [...this.fitted.keys()].slice(0, -7)) this.fitted.delete(old);
-    const fitId = FITTED + crypto.randomUUID();
-    const dot = sample.filename.lastIndexOf('.');
-    const base = dot > 0 ? sample.filename.slice(0, dot) : sample.filename;
-    const filename = `${base}_fit_v6_${bars}b_${Math.round(bpm)}bpm${dot > 0 ? sample.filename.slice(dot) : ''}`;
-    this.fitted.set(fitId, { sourceId: sample.id, filename, wav: result.wav, bars, bpm });
-    const { importedAt: _at, origin: _origin, ...info } = infoOf(sample);
-    return { ...info, id: fitId, filename, bpm, durationSeconds: secondsOf(result.wav), fileSizeBytes: result.wav.length };
+    return { sample, original, wav: result.wav };
   }
 
   /** The options of the track that plays a sample, its audio stored first: a full browser adds no track. */
@@ -453,7 +497,7 @@ export class BrowserSamples {
       name: typeof name === 'string' && name.trim() ? name.trim() : filename,
       contentType: 'sample', volume: 0.75, pan: 0,
       meta: {
-        sample: { sampleId: fit?.sourceId ?? id, filename, ...(fit ? { fit: { bars: fit.bars, bpm: fit.bpm } } : {}) },
+        sample: { sampleId: fit?.sourceId ?? id, filename, ...(fit ? { fit: { bars: fit.bars, bpm: fit.bpm } } : {}), ...(fit?.effect ? { effect: fit.effect } : {}) },
         audio,
       },
     };

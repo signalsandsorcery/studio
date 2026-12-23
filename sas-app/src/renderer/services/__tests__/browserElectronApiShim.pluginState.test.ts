@@ -166,7 +166,7 @@ describe('BrowserPluginStateStore', () => {
     }
   });
 
-  it('returns track-backed getSampleTrackInfo and honest browser-mode renderSampleEffect', () => {
+  it('returns track-backed getSampleTrackInfo', () => {
     const store = new BrowserPluginStateStore();
     const added = store.addTrack(
       '@signalsandsorcery/loops',
@@ -195,22 +195,6 @@ describe('BrowserPluginStateStore', () => {
       handled: true,
       result: null,
     });
-
-    const rendered = store.invoke(
-      '@signalsandsorcery/loops',
-      'renderSampleEffect',
-      [{ trackId: added.id }],
-      'scene-1',
-    );
-    expect(rendered.handled).toBe(true);
-    expect(rendered.result).toEqual(
-      expect.objectContaining({
-        success: false,
-        unsupported: true,
-        browserMode: true,
-        trackFound: true,
-      }),
-    );
   });
 
   it('arrangement export fallback returns ok: false and unsupported: true for ArrangementExportDialog', async () => {
