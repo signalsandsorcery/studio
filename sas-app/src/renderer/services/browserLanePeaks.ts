@@ -8,15 +8,14 @@
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import { PeakCollector, type StemPeaksData } from '../../shared/audio/peak-levels';
 import type { ArrangementPeaksReply, ArrangementPeaksRequest } from '../../shared/types/arrangement-editor.types';
-import type { TrackControlState } from './browserAudioEngine';
-import { renderTrackStem, stemInputs } from './browserFreezeRender';
+import { layerSource, renderLayer } from './browserLayerSound';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import type { BrowserProjectState, BrowserSceneRecord } from './browserProjectPersistence';
 
 /** Only drawn, never heard: any rate will do, and the lanes stop at 64 frames a peak. */
 const RATE = 48_000;
 
-type Render = (track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number, input: TrackControlState) => Promise<AudioBuffer>;
+type Render = (track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number, rate: number) => Promise<AudioBuffer | null>;
 
 interface Kept {
   /** All that the sound is made from. */
@@ -38,7 +37,7 @@ export class LanePeaksCache {
   private count = 0;
   private last: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly render: Render = renderTrackStem) {}
+  constructor(private readonly render: Render = renderLayer) {}
 
   clear(): void {
     this.kept.clear();
@@ -62,7 +61,7 @@ export class LanePeaksCache {
     for (const track of all) {
       if (!current()) break;
       const scene = project.scenes[track.sceneId];
-      if (!scene || track.contentType !== 'midi' || !plays(track)) continue;
+      if (!scene || !plays(track)) continue;
       if (req.trackIds && !req.trackIds.includes(track.id)) continue;
       const layer = await this.layer(track, scene, bpm);
       if (!layer) continue;
@@ -76,15 +75,16 @@ export class LanePeaksCache {
   }
 
   private async layer(track: BrowserPluginTrack, scene: BrowserSceneRecord, bpm: number): Promise<Kept | null> {
-    const input = stemInputs(track);
-    if (!input.midiNotes?.length) return null;
-    const from = JSON.stringify([input, scene.bars, scene.timeSignature, bpm]);
+    const source = layerSource(track);
+    if (source === null) return null;
+    const from = JSON.stringify([source, scene.bars, scene.timeSignature, bpm]);
     const kept = this.kept.get(track.id);
     if (kept?.from === from) return kept;
     // Between two layers the page gets its turn: rendering one keeps it busy.
     await new Promise((resolve) => setTimeout(resolve, 0));
     try {
-      const sound = await this.render(track, scene, bpm, RATE, input);
+      const sound = await this.render(track, scene, bpm, RATE);
+      if (!sound) return null;
       const peaks = new PeakCollector(sound.length);
       for (let c = 0; c < sound.numberOfChannels; c++) peaks.add(0, sound.getChannelData(c), sound.length);
       const made = { from, key: `web-${(this.count += 1)}`, peaks: { loopFrames: sound.length, sampleRate: RATE, levels: peaks.levels() } };

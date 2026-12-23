@@ -64,6 +64,11 @@ export const DEFAULT_FORM: ExportForm = {
   scoreNotes: false,
 };
 
+/** The form where only the Mix can be made and the browser chooses the place (Web). */
+export function mixOnly(form: ExportForm): ExportForm {
+  return { ...form, mix: true, master: false, stems: false, editableStems: false, ableton: false, scoreNotes: false, destination: 'downloads' };
+}
+
 /** Why the form can't be exported yet, or null. */
 export function formProblem(form: ExportForm): string | null {
   if (!(form.mix || form.master || form.stems || form.editableStems || form.ableton)) return 'Choose at least one thing to export.';

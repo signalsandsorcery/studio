@@ -33,7 +33,7 @@ def verify_admin_password(request: Request, x_admin_password: str = Header(...))
     """
     Verify admin password from X-Admin-Password header.
 
-    Hardening (audit CLI-020): constant-time comparison (no timing oracle)
+    Hardening: constant-time comparison (no timing oracle)
     and WARN-logged failures with the caller's address so brute-force
     attempts leave a trail. The endpoint itself is rate-limited below.
 
@@ -130,7 +130,7 @@ class AdminStatsResponse(BaseModel):
 
 
 @router.get("/v1/admin/stats", response_model=AdminStatsResponse)
-@limiter.limit("10/minute")  # audit CLI-020: brute-force brake on the password header
+@limiter.limit("10/minute")  # brute-force brake on the password header
 async def get_admin_stats(
     request: Request,
     db: Session = Depends(get_db),

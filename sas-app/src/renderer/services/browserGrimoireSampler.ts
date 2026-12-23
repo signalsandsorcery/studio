@@ -118,7 +118,10 @@ function bytesFor(pack: WebSamplePackManifest) {
   let promise = downloads.get(pack.packId);
   if (!promise) {
     promise = fetchAndCacheSamplePack(pack).then(r => {
-      if (!r.ok) throw new Error(r.code);
+      if (!r.ok) {
+        console.warn(`Sound pack ${pack.packId}: ${r.code} ${r.error}`);
+        throw soundMissing();
+      }
       return r.bytes;
     }).finally(() => downloads.delete(pack.packId));
     downloads.set(pack.packId, promise);
@@ -258,6 +261,13 @@ export interface FailedVoice {
 
 function reasonOf(reason: unknown): string {
   return reason instanceof Error && reason.message ? reason.message : String(reason);
+}
+
+/** Not one track of the scene could start. */
+export class NothingToHear extends Error {
+  constructor(readonly failed: readonly FailedVoice[], cause: unknown) {
+    super(reasonOf(cause));
+  }
 }
 
 /**
@@ -469,7 +479,7 @@ export class BrowserSamplers {
       }
     }
     this.failed = outcome.fatal ? [] : [...outcome.failed, ...this.frozen.missing];
-    if (outcome.fatal) throw outcome.fatal;
+    if (outcome.fatal) throw new NothingToHear(outcome.failed, outcome.fatal);
     for (const key of stems.keys()) {
       const live = this.slots.get(key);
       if (!live) continue;

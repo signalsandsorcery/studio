@@ -16,13 +16,12 @@ import { sanitizeFileBaseName } from '../../shared/utils/sanitize-text';
 import { barsToQn, barsToSeconds, formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { sliderToGain } from '../../shared/utils/volume-conversion';
 import { createCoreFader, setCoreFader } from './browserCoreFader';
-import { placed } from './browserFreezePlayback';
-import { renderTrackStem, stemInputs } from './browserFreezeRender';
+import { stemInputs } from './browserFreezeRender';
+import { renderLayer, TrackNotMade } from './browserLayerSound';
 import { BrowserMixer, toSceneLevelDb } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
 import type { BrowserPluginTrack } from './browserPluginState';
 import type { BrowserSceneRecord } from './browserProjectPersistence';
-import { readTrackAudio, trackAudioOf } from './browserSamples';
 import { sceneShapes } from './browserSceneMix';
 
 const RATE = 48000;
@@ -84,31 +83,15 @@ function measured(wav: Uint8Array): { durationSeconds: number; fileSizeBytes: nu
   };
 }
 
-/** One track could not be made: a file without it would look whole. */
-class TrackNotMade extends Error {
-  constructor(readonly track: { id: string; name: string }, reason: string) { super(`${track.name || 'A track'}: ${reason}`); }
-}
-
 /** The whole scene, mixed by the same nodes as in Compose. */
 export async function renderScene(scene: BrowserSceneRecord, tracks: readonly BrowserPluginTrack[], bpm: number): Promise<[Float32Array, Float32Array]> {
   const barQn = barsToQn(1, scene.timeSignature);
   const bars = clampSceneBars(scene.bars);
   const frames = Math.round(barsToSeconds(bars, bpm, scene.timeSignature) * RATE);
-  const decoder = new OfflineAudioContext(2, 1, RATE);
   const layers: Array<{ track: BrowserPluginTrack; sound: AudioBuffer }> = [];
   for (const track of tracks) {
-    try {
-      const audio = trackAudioOf(track.meta);
-      if (track.contentType !== 'midi') {
-        if (!audio && !track.meta?.sample) continue;
-        const sound = await decoder.decodeAudioData(await readTrackAudio(audio ?? null));
-        layers.push({ track, sound: placed(decoder, sound, frames, Math.round(((audio?.offset ?? 0) / (audio?.rate ?? RATE)) * RATE)) });
-      } else if (stemInputs(track).midiNotes?.length) {
-        layers.push({ track, sound: await renderTrackStem(track, scene, bpm, RATE) });
-      }
-    } catch (error: unknown) {
-      throw new TrackNotMade({ id: track.id, name: track.name }, toErrorMessage(error));
-    }
+    const sound = await renderLayer(track, scene, bpm, RATE);
+    if (sound) layers.push({ track, sound });
   }
   if (layers.length === 0) throw Error('This scene has nothing to hear yet.');
 

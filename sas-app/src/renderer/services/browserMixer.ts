@@ -190,6 +190,21 @@ export class BrowserMixer {
     this.applyFx();
   }
 
+  private delays(rate: number): { slowest: Map<string, number>; busFx: (id: string) => PanelFx[]; upTo: (id: string) => number } {
+    const slowest = new Map<string, number>();
+    for (const { pluginId = '', fx } of this.trackFx.values()) {
+      slowest.set(pluginId, Math.max(slowest.get(pluginId) ?? 0, panelFxLatency(fx, rate)));
+    }
+    const busFx = (id: string): PanelFx[] => this.states.get(id)?.fx ?? [];
+    return { slowest, busFx, upTo: (id) => (slowest.get(id) ?? 0) + panelFxLatency(busFx(id), rate) };
+  }
+
+  /** How long this scene's sound has to wait, in seconds; known while a mix is still being made. */
+  needs(): number {
+    const rate = this.ctx?.sampleRate;
+    return rate ? Math.max(this.leastWait, ...[...this.buses.keys()].map(this.delays(rate).upTo)) : 0;
+  }
+
   /**
    * Give every path the effects its state asks for. A compressor delays what passes through it, so the paths beside it
    * wait as long: tracks within their panel, then panels within the scene. All stay together to the sample.
@@ -197,13 +212,8 @@ export class BrowserMixer {
   private applyFx(): void {
     const rate = this.ctx?.sampleRate;
     if (!rate || this.building) return;
-    const slowest = new Map<string, number>();
-    for (const { pluginId = '', fx } of this.trackFx.values()) {
-      slowest.set(pluginId, Math.max(slowest.get(pluginId) ?? 0, panelFxLatency(fx, rate)));
-    }
-    const busFx = (id: string): PanelFx[] => this.states.get(id)?.fx ?? [];
-    const upTo = (id: string): number => (slowest.get(id) ?? 0) + panelFxLatency(busFx(id), rate);
-    const longest = Math.max(this.leastWait, ...[...this.buses.keys()].map(upTo));
+    const { slowest, busFx, upTo } = this.delays(rate);
+    const longest = this.needs();
     for (const { id, insert } of this.inserts.values()) {
       const { pluginId = '', fx = [] } = this.trackFx.get(id) ?? {};
       insert.set(fx, (slowest.get(pluginId) ?? 0) - panelFxLatency(fx, rate));

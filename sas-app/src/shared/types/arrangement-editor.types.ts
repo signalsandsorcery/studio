@@ -210,6 +210,8 @@ export interface ArrangementExportContext {
    */
   /** The rows the arranger's own M / S leaves out (S-210: Compose's mute / solo don't apply here). */
   silencedRows?: Array<{ name: string }>;
+  /** Web: the export is one Mix file, given to the browser's downloads. There is no folder, master or stem to choose. */
+  mixDownload?: true;
   /** S-243: the Name field's prefill — this project's last export name, else "<Project> Bounce". */
   defaultName?: string;
 }
