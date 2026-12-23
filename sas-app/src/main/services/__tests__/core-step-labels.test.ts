@@ -2,8 +2,10 @@
 import type { CoreProjectModel } from '../core-document';
 import { coreStepLabel, forgetCoreStepNames, knobsLanded, nameCoreEdit, nameCoreEvent, nameCoreGroup, nameCorePanelEdit, nameCoreStep, nameOfIntents, noteCoreGroupWrite, noteKnob } from '../core-step-labels';
 
-const project = { decks: [{ id: 'loop-a', scenes: [{ id: 'scene', tracks: [{ id: 'track', chain: [{ id: 'three', type: 'external', enabled: true, fields: { name: 'Synth' } }] }] }] }] } as unknown as CoreProjectModel;
+const project = { decks: [{ id: 'loop-a', scenes: [{ id: 'scene', tracks: [{ id: 'track', meta: { 'app.plugins': { four: { pluginId: 'VST3-Kept', name: 'Kept', kind: 'fx', classId: 'cd' } } }, chain: [{ id: 'three', type: 'external', enabled: true, fields: { format: 'vst3', identifier: 'AB' } }, { id: 'four', type: 'external', enabled: true, fields: { format: 'vst3', identifier: 'CD' } }] }] }] }] } as unknown as CoreProjectModel;
 const mockDocument = { project };
+jest.mock('../../../audio-engine/engine-client', () => ({}));
+jest.mock('../plugin-scan-cache', () => ({ pluginScanCache: { peekByClassId: (id: string) => id === 'AB' ? { descriptor: { name: 'Synth' }, instrument: true } : undefined } }));
 jest.mock('../core-document-runtime', () => ({
   peekCoreDocumentStore: () => ({ basePoint: () => ({ seq: 1, openEpoch: 'e' }), getDocument: () => mockDocument }),
 }));
@@ -120,6 +122,8 @@ describe('what an Undo step is called', () => {
   it('a knob turned in the window of a plug-in is called by the plug-in; one turned by a tool keeps its own words', () => {
     const step = (seq: number) => { nameCoreEvent(seq, 'plugin.setStateRef', ['slot:three:stateRef']); return coreStepLabel({ steps: [seq] }); };
     expect(step(4)).toBe('Change sound in Synth');
+    nameCoreEvent(8, 'plugin.setStateRef', ['slot:four:stateRef']);
+    expect(coreStepLabel({ steps: [8] })).toBe('Change sound in Kept');
     noteKnob('three', 0, { plugin: 'Synth', on: 'Lead', nameOf: () => 'Cutoff' });
     expect(step(5)).toBe('Cutoff on Lead');
     expect(coreStepLabel({ steps: [4, 6] })).toBe('2 changes');

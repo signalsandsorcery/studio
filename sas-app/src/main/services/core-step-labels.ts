@@ -154,11 +154,21 @@ export function noteKnob(slotId: string, index: number, words: Pick<Knobs, 'plug
   turning.set(slotId, { ...words, at: Date.now(), turned: new Set([...(open ? before.turned : []), index]) });
 }
 
-/** What a musician calls the plug-in in this slot, or null. */
+/**
+ * What a musician calls the plug-in in this slot, or null. The engine's slot holds only the plug-in's class id: the name
+ * is the scan's, or the one the app kept when it loaded the plug-in.
+ */
 function pluginIn(slotId: string | undefined): string | null {
   const scenes = peekCoreDocumentStore()?.getDocument()?.project.decks.flatMap((deck) => deck.scenes) ?? [];
   const slot = scenes.flatMap((scene) => [...scene.tracks, ...(scene.buses ?? [])]).flatMap(({ chain }) => chain ?? []).find(({ id }) => id === slotId);
-  return typeof slot?.fields.name === 'string' && slot.fields.name !== '' ? slot.fields.name : null;
+  if (slot === undefined) return null;
+  // Loaded here: both reach this file again.
+  const { pluginScanCache } = require('./plugin-scan-cache') as typeof import('./plugin-scan-cache');
+  const scanned = typeof slot.fields.identifier === 'string' ? pluginScanCache.peekByClassId(slot.fields.identifier)?.descriptor.name : undefined;
+  if (scanned) return scanned;
+  const { corePluginRecords } = require('./core-plugin-hosting') as typeof import('./core-plugin-hosting');
+  const track = scenes.flatMap(({ tracks }) => tracks).find(({ chain }) => chain?.includes(slot));
+  return (track && corePluginRecords(track).get(slot.id)?.name) || null;
 }
 
 /**
