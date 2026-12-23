@@ -58,6 +58,9 @@ export class BrowserProjectSession {
   private bound = activeProjectId();
   private generation = 0;
 
+  /** Runs under the fence before every edit but a drag's own steps: stores what such steps left waiting. */
+  beforeEdit?: () => void;
+
   id = (): string => this.bound;
 
   constructor() { opened = this; }
@@ -86,9 +89,9 @@ export class BrowserProjectSession {
   }
 
   /** Every edit comes through here, so here a full or unreadable storage is told to the user. */
-  async write<T>(apply: () => T, generation = this.generation): Promise<T> {
+  async write<T>(apply: () => T, generation = this.generation, step = false): Promise<T> {
     try {
-      const result = await this.apply(apply, generation);
+      const result = await this.apply(apply, generation, step);
       if (rejected(result)) tellRefusedWrite((result as { error?: unknown }).error);
       return result;
     } catch (error) {
@@ -98,28 +101,43 @@ export class BrowserProjectSession {
     }
   }
 
-  private apply<T>(apply: () => T, generation: number): Promise<T> {
+  /** One step of a drag: it leaves the steps before it waiting. */
+  writeStep = <T>(apply: () => T): Promise<T> => this.write(apply, this.generation, true);
+
+  /** For a page that is going and cannot wait for the fence. A tab that is behind stores nothing. */
+  writeBeforeLeaving(apply: () => void): void {
+    if (this.isCurrent()) this.reserve(apply);
+  }
+
+  private apply<T>(apply: () => T, generation: number, step: boolean): Promise<T> {
     return exclusive(() => {
       if (generation !== this.generation) throw Error('Project changed during edit');
       this.assertCurrent();
-      // Reserve the next revision before changing any project bytes. A page
-      // returning to A after A → B → A must still detect that it is stale.
-      const previous = this.revision;
-      const next = crypto.randomUUID();
-      localStorage.setItem(revisionKey, next);
-      this.revision = next;
-      let accepted = false;
-      try {
-        const result = apply();
-        accepted = !rejected(result);
-        return result;
-      } finally {
-        if (!accepted) {
-          if (previous === null) localStorage.removeItem(revisionKey);
-          else localStorage.setItem(revisionKey, previous);
-          this.revision = previous;
-        }
-      }
+      return this.reserve(() => {
+        if (!step) this.beforeEdit?.();
+        return apply();
+      });
     });
+  }
+
+  private reserve<T>(apply: () => T): T {
+    // Reserve the next revision before changing any project bytes. A page
+    // returning to A after A → B → A must still detect that it is stale.
+    const previous = this.revision;
+    const next = crypto.randomUUID();
+    localStorage.setItem(revisionKey, next);
+    this.revision = next;
+    let accepted = false;
+    try {
+      const result = apply();
+      accepted = !rejected(result);
+      return result;
+    } finally {
+      if (!accepted) {
+        if (previous === null) localStorage.removeItem(revisionKey);
+        else localStorage.setItem(revisionKey, previous);
+        this.revision = previous;
+      }
+    }
   }
 }

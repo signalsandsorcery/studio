@@ -148,8 +148,44 @@ export class BrowserPluginStateStore {
     this.onTrackRemoved = cb;
   }
 
+  /** A fader being dragged: the song is stored at its first step, then at most this often. */
+  static readonly STEP_SAVE_MS = 500;
+  private saveSteps?: () => void;
+  private stepping = false;
+  private lastStepSaveAt = -Infinity;
+  private waiting: ReturnType<typeof setTimeout> | null = null;
+
   constructor() {
     this.reload();
+  }
+
+  /** Who stores the waiting steps when their time has come. Without one every step is stored at once. */
+  setSaveSteps(save: () => void): void {
+    this.saveSteps = save;
+  }
+
+  /** Runs one step of a drag: storing the whole song may wait a moment, see `flushSteps`. */
+  step<T>(apply: () => T): T {
+    this.stepping = true;
+    try {
+      return apply();
+    } finally {
+      this.stepping = false;
+    }
+  }
+
+  hasWaitingSteps(): boolean {
+    return this.waiting !== null;
+  }
+
+  /** Stores the steps that wait. Every other edit does this first, so its own refusal cannot take them back. */
+  flushSteps(): void {
+    if (this.waiting !== null) this.persist();
+  }
+
+  private stopWaiting(): void {
+    if (this.waiting !== null) clearTimeout(this.waiting);
+    this.waiting = null;
   }
 
   private reload(): void {
@@ -246,6 +282,7 @@ export class BrowserPluginStateStore {
   ): T | { success: false; error: string } {
     const original = new Map<string, string | null>();
     try {
+      this.flushSteps();
       for (const key of [STORAGE_KEY, ACTIVE_PROJECT, ...keys]) original.set(key, localStorage.getItem(key));
       const result = apply();
       // A refusal keeps its own words (a code such as scene_not_found stays a code); only a thrown fault is described.
@@ -269,10 +306,21 @@ export class BrowserPluginStateStore {
   }
 
   private persist(): void {
+    if (this.stepping && this.saveSteps) {
+      if (this.waiting !== null) return;
+      const due = this.lastStepSaveAt + BrowserPluginStateStore.STEP_SAVE_MS - performance.now();
+      if (due > 0) {
+        this.waiting = setTimeout(() => this.saveSteps?.(), due);
+        return;
+      }
+    }
+    this.stopWaiting();
+    this.lastStepSaveAt = performance.now();
     try {
       this.assertReadable(activeId());
       writeStorage({ tracks: this.tracks, kv: Object.fromEntries(this.kv), settings: this.settings });
     } catch (err) {
+      this.lastStepSaveAt = -Infinity; // the next step asks the storage again instead of waiting
       this.reload();
       throw new Error(storageErrorWords(err));
     }

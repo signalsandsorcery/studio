@@ -984,6 +984,28 @@ function createBrowserElectronAPI() {
       late => plugins.get(late.pluginId, late.key, late.sceneId),
       late => { plugins.save(late.pluginId, late.key, late.value, late.sceneId); })).catch(() => undefined)
     : null;
+  session.beforeEdit = () => {
+    try {
+      plugins.flushSteps();
+    } catch (error) {
+      // The storage refused the steps: the faders and the sound go back to what is stored.
+      const tracks = plugins.listAllTracks();
+      for (const pluginId of new Set(tracks.map(track => track.pluginId))) notifyTracks(pluginId, null);
+      throw error;
+    }
+  };
+  // An edit that does nothing itself stores what waits, and tells the user when it is refused.
+  plugins.setSaveSteps(() => { void session.write(() => undefined).catch(() => undefined); });
+  const storeStepsNow = (): void => {
+    if (!plugins.hasWaitingSteps()) return;
+    try {
+      session.writeBeforeLeaving(() => plugins.flushSteps());
+    } catch { /* The storage refused it, and the page is no longer there to say so. */ }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', storeStepsNow);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeStepsNow(); });
+  }
   const arrangement = createBrowserArrangement(session, audioEngine);
   const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
     (sceneId, bars) => setSceneLength(sceneId, bars));
@@ -2530,7 +2552,9 @@ function createBrowserElectronAPI() {
           const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
           const edit = method;
           const invoke = () => getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
-          const handled = pluginEdits.has(method) ? await session.write(invoke) : invoke();
+          const dragged = method === 'setTrackVolume' || method === 'setTrackPan';
+          const handled = dragged ? await session.writeStep(() => plugins.step(invoke))
+            : pluginEdits.has(method) ? await session.write(invoke) : invoke();
           noted?.();
           const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
           if (missing) return missing;
