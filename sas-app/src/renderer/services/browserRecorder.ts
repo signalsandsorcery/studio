@@ -19,6 +19,8 @@ export interface RecorderHost {
   context(): AudioContext | null;
   /** Keeps a finished file and answers the name a clip can be made from. */
   save(wav: Uint8Array<ArrayBuffer>): Promise<string>;
+  /** Gives up what is only a second copy, because a file did not fit. */
+  makeRoom?(recording: object): Promise<void>;
   /** The pass that plays, or the one that began at `wrapped`: its context time, and where in the scene it begins, in seconds. Null while nothing plays. */
   pass?(wrapped?: number): { at: number; from: number } | null;
   /** Why no recording can start now, or null. */
@@ -49,6 +51,8 @@ interface Session {
 }
 
 interface Stopped { finalChunkPath: string; durationMs: number }
+type TakeFinished = (pluginId: string, event: RecordingChunkFinalizedEvent, nextPlace: number | undefined, recording: object) => void;
+type Sounding = (pluginId: string, samples: Int16Array, rate: number, place: number | undefined, recording: object) => void;
 type Interrupted = (pluginId: string, event: RecordingEndedEvent, failure: unknown) => void;
 
 /** The browser asks before it closes or reloads the page: what is being recorded is nowhere else yet. */
@@ -86,18 +90,26 @@ export class BrowserRecorder {
   private readonly changed = new Set<(deviceId: string) => void>();
   private readonly interrupted = new Set<Interrupted>();
   private readonly unsaved = new Set<(parts: readonly Int16Array[], rate: number) => void>();
-  private readonly began = new Set<() => void>();
-  private readonly ended = new Set<(takes: readonly RecordingChunkFinalizedEvent[]) => void>();
-  private readonly finished = new Set<(pluginId: string, event: RecordingChunkFinalizedEvent) => void>();
+  private readonly began = new Set<(recording: object) => void>();
+  private readonly ended = new Set<(takes: readonly RecordingChunkFinalizedEvent[], recording: object) => void>();
+  private readonly finished = new Set<TakeFinished>();
+  private readonly sounding = new Set<Sounding>();
 
   constructor(private readonly host: RecorderHost, private readonly workletUrl: string) {
     // A microphone was plugged in or pulled out: the page asks again what there is.
     globalThis.navigator?.mediaDevices?.addEventListener?.('devicechange', () => this.tellChanged());
   }
 
-  onTakeFinished(listener: (pluginId: string, event: RecordingChunkFinalizedEvent) => void): () => void {
+  /** `nextPlace`: where in the scene the pass after this take begins, in frames, when that is known. */
+  onTakeFinished(listener: TakeFinished): () => void {
     this.finished.add(listener);
     return () => { this.finished.delete(listener); };
+  }
+
+  /** The recording's sound as it comes in, without a hole. `place`: where in the scene its first pass begins, in frames. */
+  onSound(listener: Sounding): () => void {
+    this.sounding.add(listener);
+    return () => { this.sounding.delete(listener); };
   }
 
   /** A recording ended by itself, after its takes were told. */
@@ -112,14 +124,14 @@ export class BrowserRecorder {
     return () => { this.unsaved.delete(listener); };
   }
 
-  /** A recording has begun. */
-  onBegan(listener: () => void): () => void {
+  /** A recording has begun. `recording` is the same object in every event of it. */
+  onBegan(listener: (recording: object) => void): () => void {
     this.began.add(listener);
     return () => { this.began.delete(listener); };
   }
 
   /** A recording was stopped: all its takes, in order. */
-  onEnded(listener: (takes: readonly RecordingChunkFinalizedEvent[]) => void): () => void {
+  onEnded(listener: (takes: readonly RecordingChunkFinalizedEvent[], recording: object) => void): () => void {
     this.ended.add(listener);
     return () => { this.ended.delete(listener); };
   }
@@ -215,10 +227,10 @@ export class BrowserRecorder {
           const pass = this.host.pass?.() ?? null;
           session.places = [pass ? Math.round(pass.from * rate) : undefined];
           return pass && Math.round(pass.at * rate);
-        }),
+        }, (samples) => { for (const listener of [...this.sounding]) listener(pluginId, samples, rate, session.places[0], session); }),
       };
       this.session = session;
-      for (const listener of [...this.began]) listener();
+      for (const listener of [...this.began]) listener(session);
       window.addEventListener('beforeunload', askBeforeLeaving);
     } finally {
       this.starting = false;
@@ -263,7 +275,7 @@ export class BrowserRecorder {
       await session.saving;
       // A new recording may have started while the last take was saved.
       if (!this.session) window.removeEventListener('beforeunload', askBeforeLeaving);
-      for (const listener of [...this.ended]) listener(session.kept);
+      for (const listener of [...this.ended]) listener(session.kept, session);
       if (session.unsaved.length > 0) for (const listener of [...this.unsaved]) listener(session.unsaved, session.rate);
     })();
     return session.finishing;
@@ -298,7 +310,11 @@ export class BrowserRecorder {
     const deckPositionFrames = session.places[take.index];
     // One after the other: the panel hears of the takes in their order.
     session.saving = session.saving.then(async () => {
-      const filePath = await this.host.save(wav);
+      const filePath = await this.host.save(wav).catch(async (error: unknown) => {
+        if (!this.host.makeRoom) throw error;
+        await this.host.makeRoom(session);
+        return this.host.save(wav);
+      });
       const event: RecordingChunkFinalizedEvent = {
         filePath, chunkIndex: take.index, durationMs: Math.round((take.samples.length / session.rate) * 1000),
         sampleRate: session.rate, channels: 1, recorderSampleStart: take.start, recorderSampleEnd: take.end,
@@ -306,7 +322,7 @@ export class BrowserRecorder {
         ...(deckPositionFrames === undefined ? {} : { deckPositionFrames }),
       };
       session.kept.push(event);
-      for (const listener of [...this.finished]) listener(session.pluginId, event);
+      for (const listener of [...this.finished]) listener(session.pluginId, event, session.places[take.index + 1], session);
     }).catch((error: unknown) => {
       session.failure ??= error;
       session.unsaved.push(take.samples);

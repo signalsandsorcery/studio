@@ -5,11 +5,13 @@
  * A panel puts takes on tracks when the recording is stopped, or later, when their scene is open again. Until then only a
  * note here names them, so that their audio is not swept away. Each recording has its own note, and the page that made it
  * holds a lock with the note's name: a note whose lock is free has no page any more, and its takes are placed in their
- * scene, where the panel would have put them. The pass that a crash cut off is lost.
+ * scene, where the panel would have put them. The pass that a crash cut off is one of them, but for its last second or two.
  */
 import type { RecordingChunkFinalizedEvent } from '../../shared/types/plugin-sdk.types';
 import { PLUGIN_ERROR_IPC_KEY } from '../../shared/plugin-error-ipc';
 import { barsToSeconds } from '../../shared/utils/time-signature';
+import type { ByteStore } from './browserByteStore';
+import { BrowserRunningPass, readPass, removePieces } from './browserRunningPass';
 
 const PREFIX = 'sas-recording:';
 
@@ -18,6 +20,8 @@ interface Note {
   sceneId: string;
   pluginId: string;
   takes: { filePath: string; offset: number }[];
+  /** The pass no take holds yet: the frame of the recording it begins on, and where in the scene that is. */
+  running?: { from: number; offset: number };
 }
 /** The open project, its scene now, and what places a take there. `latency` is how late the microphone hears the loop, in frames. */
 export type RecordingPlace = { projectId: string; sceneId: string | null; bars: number; bpm: number; timeSignature: string; latency: number };
@@ -27,6 +31,8 @@ export interface LostTakesHost {
   hasScene(sceneId: string): boolean;
   invoke(pluginId: string, method: string, args: unknown[], sceneId: string): Promise<unknown>;
   tell(count: number): void;
+  /** Where the running pass is kept, and how a pass that a crash cut off becomes a file like any take. */
+  pieces?: { store: ByteStore; save(wav: Uint8Array<ArrayBuffer>): Promise<string> };
 }
 
 /** Where a take starts in its scene, in frames: the recorder panel's own rule (takePlacement.ts), at one sample rate. */
@@ -40,31 +46,78 @@ export function takeOffset(take: RecordingChunkFinalizedEvent, before: Recording
 
 const failed = (answer: unknown): boolean => answer !== null && typeof answer === 'object' && PLUGIN_ERROR_IPC_KEY in answer;
 
+interface Running { key: string; place: RecordingPlace; last: RecordingChunkFinalizedEvent | null; pass: BrowserRunningPass | null }
+
 export class BrowserLostTakes {
   /** The notes of this page's recordings, by their key. */
   private readonly notes = new Map<string, Note>();
-  /** The recording that runs. Its takes belong to the scene it began in, wherever the musician looks meanwhile. */
-  private running: { key: string; place: RecordingPlace; last: RecordingChunkFinalizedEvent | null } | null = null;
+  /** The recordings that run, each by the recorder's own object for it: one may begin while the last take of another is saved.
+   * Their takes belong to the scene they began in, wherever the musician looks meanwhile. */
+  private readonly running = new Map<object | undefined, Running>();
   private restoring: { key: string; note: Note } | null = null;
   private recovering: Promise<void> = Promise.resolve();
 
   constructor(private readonly host: LostTakesHost) {}
 
-  begin(): void {
-    this.running = { key: PREFIX + crypto.randomUUID(), place: this.host.place(), last: null };
+  begin(recording?: object): void {
+    this.running.set(recording, { key: PREFIX + crypto.randomUUID(), place: this.host.place(), last: null, pass: null });
+  }
+
+  /** The recording's sound, as it comes in. `place`: where in the scene it began, in frames. */
+  sound(pluginId: string, samples: Int16Array, rate: number, place = 0, recording?: object): void {
+    const running = this.running.get(recording);
+    if (!running || !this.host.pieces || !navigator.locks) return;
+    if (!running.pass) {
+      const { note, held } = this.noteOf(running, pluginId);
+      if (!note) return;
+      note.running = { from: 0, offset: place - running.place.latency || 0 };
+      this.write(running.key, note);
+      running.pass = new BrowserRunningPass(this.host.pieces.store, running.key.slice(PREFIX.length), rate, held);
+    }
+    running.pass.add(samples);
+  }
+
+  /** The recording is over: its takes are all told, and the pieces are not needed. */
+  async end(recording?: object): Promise<void> {
+    await this.makeRoom(recording);
+    this.running.delete(recording);
+  }
+
+  /** Gives up the pieces of the running pass: a finished take needs their room. */
+  async makeRoom(recording?: object): Promise<void> {
+    const running = this.running.get(recording);
+    if (!running) return;
+    const note = this.notes.get(running.key);
+    if (note?.running) {
+      delete note.running;
+      this.write(running.key, note);
+    }
+    await running.pass?.drop();
+  }
+
+  private noteOf({ key, place: { projectId, sceneId } }: Running, pluginId: string): { note: Note | null; held: Promise<void> } {
+    const made = this.notes.get(key);
+    if (made || !sceneId) return { note: made ?? null, held: Promise.resolve() };
+    const note: Note = { projectId, sceneId, pluginId, takes: [] };
+    this.notes.set(key, note);
+    const held = this.hold(key);
+    held.catch(() => undefined);
+    return { note, held };
   }
 
   /** A take of the running recording is finished. */
-  keep(pluginId: string, take: RecordingChunkFinalizedEvent): void {
-    if (!this.running) return;
-    const { key, last, place: { projectId, sceneId, bars, bpm, timeSignature, latency } } = this.running;
-    if (!sceneId) return;
-    const note = this.notes.get(key) ?? { projectId, sceneId, pluginId, takes: [] };
-    if (!this.notes.has(key)) this.hold(key);
-    this.notes.set(key, note);
+  keep(pluginId: string, take: RecordingChunkFinalizedEvent, nextPlace = 0, recording?: object): void {
+    const running = this.running.get(recording);
+    if (!running) return;
+    const { key, last, pass, place: { bars, bpm, timeSignature, latency } } = running;
+    const { note } = this.noteOf(running, pluginId);
+    if (!note) return;
     note.takes.push({ filePath: take.filePath, offset: takeOffset(take, last, barsToSeconds(bars, bpm, timeSignature), latency) });
-    this.running.last = take;
+    running.last = take;
+    // In one write with the take: a crash finds the pass in the one or in the other.
+    if (note.running) note.running = { from: take.recorderSampleEnd ?? 0, offset: nextPlace - latency || 0 };
     this.write(key, note);
+    pass?.passed(take.recorderSampleEnd ?? 0);
   }
 
   /** The recording this file is a take of, while the take is on no track yet. */
@@ -93,6 +146,10 @@ export class BrowserLostTakes {
       for (const key of keys) {
         await locks.request(key, { ifAvailable: true }, async (lock) => { if (lock) await this.restore(key); });
       }
+      if (this.host.pieces) {
+        await removePieces(this.host.pieces.store, async (recording) => localStorage.getItem(PREFIX + recording) === null
+          && await locks.request(PREFIX + recording, { ifAvailable: true }, (lock) => lock !== null) === true);
+      }
     }).catch((error: unknown) => { console.warn('[LostTakes] a recording was not brought back:', error); });
     return this.recovering;
   }
@@ -110,6 +167,13 @@ export class BrowserLostTakes {
       return answer;
     };
     this.restoring = { key, note };
+    if (note.running && this.host.pieces) {
+      const { store, save } = this.host.pieces;
+      const pass = await readPass(store, key.slice(PREFIX.length), note.running.from);
+      if (pass) note.takes.push({ filePath: await save(pass), offset: note.running.offset });
+      delete note.running;
+      this.write(key, note);
+    }
     const { length } = note.takes;
     for (let i = 0; i < length; i += 1) {
       const [{ filePath, offset }] = note.takes;
@@ -126,13 +190,16 @@ export class BrowserLostTakes {
   }
 
   /** Held until the page goes, however it goes. */
-  private hold(key: string): void {
-    void navigator.locks?.request(key, () => new Promise<void>(() => undefined)).catch(() => undefined);
+  private hold(key: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (navigator.locks) navigator.locks.request(key, () => { resolve(); return new Promise<void>(() => undefined); }).catch(reject);
+      else resolve();
+    });
   }
 
   private write(key: string, note: Note): void {
     try {
-      if (note.takes.length > 0) localStorage.setItem(key, JSON.stringify(note));
+      if (note.takes.length > 0 || note.running) localStorage.setItem(key, JSON.stringify(note));
       else localStorage.removeItem(key);
     } catch { /* A full storage must not stop the recording; the takes are then only as safe as the page. */ }
   }

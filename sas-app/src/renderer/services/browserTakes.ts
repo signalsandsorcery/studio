@@ -24,7 +24,9 @@ export class BrowserTakes {
   private index = 0;
 
   /** `opening`: the context frame the loop began on, asked when the first sound arrives; null when nothing plays. */
-  constructor(private readonly rate: number, private readonly finished: (take: Take) => void, private readonly opening: () => number | null = () => null) {}
+  constructor(private readonly rate: number, private readonly finished: (take: Take) => void, private readonly opening: () => number | null = () => null,
+    /** Hears all sound of the recording in order, without a hole, before it is cut. */
+    private readonly heard: (samples: Int16Array) => void = () => undefined) {}
 
   add(block: MicrophoneBlock): void {
     // The first take begins where the loop did, though the microphone opened later: a take that Stop ends is placed there.
@@ -59,6 +61,7 @@ export class BrowserTakes {
   private keep(samples: Int16Array): void {
     this.blocks.push(samples);
     this.held += samples.length;
+    this.heard(samples);
   }
 
   private flush(): void {

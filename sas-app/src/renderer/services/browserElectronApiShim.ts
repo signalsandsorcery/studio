@@ -25,6 +25,7 @@ import { BrowserOwnSamples } from './browserOwnSamples';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
 import { browserLoopEngine } from './browserLoopEngine';
+import { createByteStore } from './browserByteStore';
 import { BrowserSamples, keepAudio, SampleError, sweepAudio } from './browserSamples';
 import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
 import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
@@ -1652,14 +1653,16 @@ function createBrowserElectronAPI() {
     write: apply => session.write(apply),
     record: step => pushUndo({ label: 'Change panel data', projectId: currentId(), projectData: step }),
   });
-  const recorder = new BrowserRecorder({
+  const recorder: BrowserRecorder = new BrowserRecorder({
     context: () => audioEngine.ensureContext(),
     save: keepAudio,
+    makeRoom: (recording) => lostTakes.makeRoom(recording),
     pass: (wrapped) => audioEngine.pass(wrapped),
     refusal: () => (changedInAnotherTab() ? 'This project changed in another tab. Load the latest version, then record.' : null),
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
-  recorder.onEnded(holdUnplacedRecording);
+  recorder.onEnded((takes) => holdUnplacedRecording(takes));
+  recorder.onEnded((_takes, recording) => { void lostTakes.end(recording); });
   recorder.onUnsaved(holdUnsavedRecording);
   recorder.onInterrupted((pluginId, event, failure) => {
     changes.recordingEnded(pluginId, event);
@@ -1674,14 +1677,16 @@ function createBrowserElectronAPI() {
       return { projectId: currentId(), sceneId, bars: bars ?? 4, bpm, timeSignature, latency: recorder.latencySamples() };
     },
     hasScene: sceneId => Object.hasOwn(loadBrowserProjectState(currentId()).scenes, sceneId),
+    pieces: { store: createByteStore('sas-recording-v1'), save: keepAudio },
     invoke: async (...call) => (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<unknown> } } }).electronAPI.pluginHost.invoke(...call),
     tell: (count) => {
       changes.toolExecuted('recording:recovered', undefined);
       warnMusician('Recorded takes are back', `${count === 1 ? 'A take that was' : `${count} takes that were`} on no track yet ${count === 1 ? 'is' : 'are'} in the Recorder panel, muted.`);
     },
   });
-  recorder.onBegan(() => lostTakes.begin());
-  recorder.onTakeFinished((pluginId, take) => lostTakes.keep(pluginId, take));
+  recorder.onBegan((recording) => lostTakes.begin(recording));
+  recorder.onTakeFinished((...take) => lostTakes.keep(...take));
+  recorder.onSound((...sound) => lostTakes.sound(...sound));
   window.addEventListener('sas:project-switched', () => { void lostTakes.recover(); });
   setTimeout(() => { void lostTakes.recover(); }, 0);
   tellWhenAnotherTabPlays(audioEngine);

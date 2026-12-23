@@ -66,6 +66,18 @@ beforeEach(() => { localStorage.clear(); jest.useFakeTimers({ doNotFake: ['queue
 afterEach(() => jest.useRealTimers());
 
 describe('recording in a browser', () => {
+  it('saves a take that did not fit once what is only a second copy has made room', async () => {
+    let room = false;
+    const s = studio({
+      save: async () => { if (!room) throw Object.assign(new Error('The browser has no room.'), { code: 'STORAGE_FULL' }); return 'file'; },
+      makeRoom: async () => { room = true; },
+    });
+    await s.recorder.start('panel', 'desk');
+    s.hear(0, 480);
+    await expect(s.recorder.stop()).resolves.toMatchObject({ finalChunkPath: 'file' });
+    expect(s.events).toHaveLength(1);
+  });
+
   it('has the browser ask before the page closes, from the start until the last take is saved', async () => {
     const asks = (): boolean => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
     let saved: () => void = () => undefined;
