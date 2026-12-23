@@ -172,7 +172,7 @@ export const TO_VALIDATE_LATER: Readonly<Record<string, string>> = {
   pack_cancel: 'the network: it stops a pack that is being fetched',
   plugin_install: 'the network: it fetches a panel from its repository',
   plugin_remove: 'the network: it removes a panel that plugin_install fetched',
-  plugin_scan_cancel: 'a computer with many plug-ins: with four the first look for them is over before a project is open',
+  plugin_scan_cancel: 'a computer with many plug-ins: with four the first scan is over before a project is open (a unit test cancels a slow one)',
   synth_engine_rescan: 'an installer: it looks for the synth after it was installed while Studio runs',
   sas_split_stems: 'the network: the model that splits a file is fetched the first time',
   audio_texture_generate: 'an account: the sound comes from a paid service',
