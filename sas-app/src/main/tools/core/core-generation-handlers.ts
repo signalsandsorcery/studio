@@ -185,7 +185,13 @@ export async function generateCoreMidiNow(params: Params, trackId: string, check
   if (!result.success || !result.spec) return failure('generate_midi', result.errors?.join(' ') || 'No MIDI clip was generated');
   const finalSpec = postProcessGeneratedMidi(result.spec, request);
   let preset: { loaded: boolean; state: string | null; name: string; category: string } = { loaded: false, state: null, name: 'preset-preserved', category: 'skipped' };
-  if (params.skipPresetSelection !== true) {
+  // A sampler or another plug-in is the musician's own choice of sound: only the notes are new.
+  const { coreTrackInstrumentKind } = await import('../../services/core-plugin-hosting');
+  const ownSound = (await coreTrackInstrumentKind(trackId)).kind === 'other';
+  check();
+  // The Drums panel plays one sample per track, at its own pitch on this key.
+  if (owned.owner === DRUM_PANEL && place.track.chain[0]?.type === 'sampler') finalSpec.notes = finalSpec.notes.map((n) => ({ ...n, pitch: 60 }));
+  if (params.skipPresetSelection !== true && !ownSound) {
     const category = buildPresetCategory(await selectPresetCategoryWithLLM(description, role), finalSpec.notes.map((n) => n.pitch));
     check();
     const selected = await enginePresetService.getRandomPreset(category);
@@ -207,6 +213,7 @@ export async function generateCoreMidiNow(params: Params, trackId: string, check
   };
 }
 
+const DRUM_PANEL = '@signalsandsorcery/drum-generator';
 const active = new Map<string, number>();
 export function _resetCoreGenerationsForTests(): void { active.clear(); }
 const midiHandler = (drums: boolean): Handler => async (params) => {
