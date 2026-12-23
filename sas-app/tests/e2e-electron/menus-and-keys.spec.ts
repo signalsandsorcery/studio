@@ -163,7 +163,11 @@ test.describe('Menus and keys in a disposable desktop profile', () => {
     await page.keyboard.press('Meta+/');
     const help = page.getByTestId('keyboard-shortcuts');
     await expect(help).toBeVisible();
-    const listed = (await help.locator('kbd').allTextContents()).slice(0, -1); // the last one is the sentence under the list
+    // The keys of an editor stand in a section of their own; the editors' own page tests press them.
+    const editor = (name: string) => help.getByRole('region', { name }).locator('kbd').allTextContents();
+    expect(await editor('In the piano roll')).toEqual(['← → ↑ ↓', '⇧ ↑ ↓', 'Enter', '⌥ ← → ↑ ↓', '⇧ ← →']);
+    expect(await editor('In the Arranger')).toEqual(['← →', '⇧ ← →', '⌥ ← →', 'F2', 'Delete']);
+    const listed = (await help.locator('kbd').allTextContents()).slice(0, -11); // those ten, and the sentence under the list
     expect(listed).toEqual(['⌘,', '⌘/', '⌘⇧R', '⌘S', '⌘⇧S', '⌘O', '⌘Z', '⌘⇧Z', 'Esc', '⌘⌥↑ ⌘⌥↓', 'Space', 'Space Space']);
     await page.keyboard.press('Escape');
     await expect(help, 'Esc closes').toHaveCount(0);
