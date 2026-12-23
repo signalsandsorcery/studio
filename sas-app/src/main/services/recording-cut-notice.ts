@@ -12,6 +12,9 @@ export interface RecordingCutNotice {
   duration: number;
 }
 
+/** The engine process itself ended (engine-gone.ts): the take has no last file yet, the next engine finds it. */
+export const ENGINE_GONE = 'engineGone';
+
 const CAUSES: Readonly<Record<string, string>> = {
   noSpace: 'The disk is full. Free some space, then record again.',
   ioError: "The recording could not be written to the disk. Check the disk and its free space, then record again.",
@@ -40,6 +43,14 @@ export function recordingCutNotice(event: Pick<EngineEvent, 'eventName' | 'param
   const ended = recordingEnded(event);
   if (!ended) return null;
   const why = ended.reason;
+  if (why === ENGINE_GONE) {
+    return {
+      type: 'error',
+      title: 'Recording stopped',
+      message: 'The audio engine stopped and starts again. What you played until then is kept: what is not on a track waits under "Recorded takes" in the Recorder.',
+      duration: 0,
+    };
+  }
   return {
     type: 'error',
     title: 'Recording stopped',

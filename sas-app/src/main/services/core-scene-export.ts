@@ -432,8 +432,10 @@ export async function coreExportSceneIpc(
   choosePath: (defaultPath: string) => Promise<string | null>
 ): Promise<{ success: true; filePath: string; warning?: string } | { success: false; canceled: true } | { success: false; error: string }> {
   try {
-    const owner = composeCoreOperationGuards(currentCoreOperationGuard(),
-      captureCoreOperationGuard('Project changed during scene export. Please try again.'));
+    const { enginesEnded } = await import('./engine-gone');
+    const engine = enginesEnded();
+    const cutOff = () => `${enginesEnded() === engine ? 'The project changed' : 'The audio engine stopped'} during the export. Please try again.`;
+    const owner = composeCoreOperationGuards(currentCoreOperationGuard(), captureCoreOperationGuard(cutOff));
     owner();
     const safeBase = sanitizeFileBaseName(defaultFilename, 'scene', '_');
     const filePath = await choosePath(`${safeBase}.wav`);

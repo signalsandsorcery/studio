@@ -22,13 +22,13 @@ export function coreOperationSessionKey(project: Pick<CoreProjectState, 'id' | '
 export function coreOperationBindingKey(): string {
   return JSON.stringify([currentBindingRevision(), coreOperationSessionKey(getCurrentCoreProject())]);
 }
-export function captureCoreOperationGuard(message: string): CoreOperationGuard {
+export function captureCoreOperationGuard(message: string | (() => string)): CoreOperationGuard {
   const project = getCurrentCoreProject();
   if (!project) throw new Error('No core project is open.');
   const key = coreOperationSessionKey(project);
   return (): void => {
     if (coreOperationSessionKey(getCurrentCoreProject()) !== key || isCoreProjectClosing() || isCoreProjectOpening()) {
-      throw new CoreOperationCancelledError(message);
+      throw new CoreOperationCancelledError(typeof message === 'string' ? message : message());
     }
   };
 }
