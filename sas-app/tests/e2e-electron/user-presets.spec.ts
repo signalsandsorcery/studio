@@ -29,9 +29,9 @@ async function tool(page: Page, method: string, params: Record<string, unknown> 
   return r?.changes ?? {};
 }
 
-async function panel(page: Page, sceneId: string | null, method: string, args: unknown[]): Promise<unknown> {
+async function panel(page: Page, sceneId: string | null, method: string, args: unknown[], plugin = PANEL): Promise<unknown> {
   const reply = await page.evaluate(([p, m, a, s]) => (window as unknown as Studio).electronAPI.pluginHost.invoke(p, m, a, s),
-    [PANEL, method, args, sceneId] as const);
+    [plugin, method, args, sceneId] as const);
   if (reply && typeof reply === 'object') expect(reply, `${method}: ${JSON.stringify(reply)}`).not.toHaveProperty('__sasPluginError');
   return reply;
 }
@@ -138,5 +138,54 @@ test.describe('User presets in a disposable desktop profile', () => {
     } finally {
       await app.close();
     }
+  });
+
+  test('the tools save a track\'s sound by name and put it on a track of another project', async ({ page, electronApp }, info) => {
+    const DRUMS = '@signalsandsorcery/drum-generator';
+    const low = info.outputPath('low.wav'), high = info.outputPath('high.wav');
+    writeFileSync(low, toneWav(480));
+    writeFileSync(high, toneWav(960));
+    /** A new project with one drum track that plays `samplePath`. */
+    const drumTrack = async (samplePath: string) => {
+      expect((await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject())).success).toBe(true);
+      const sceneId = String((await tool(page, 'scene_create', { name: 'Verse' })).sceneId);
+      await tool(page, 'scene_activate', { sceneId });
+      await expect.poll(async () => (await page.evaluate(() => (window as unknown as Studio).electronAPI.projectBinding.getCurrentProject())).project?.active_scene_id).toBe(sceneId);
+      const id = (await panel(page, sceneId, 'createTrack', [{ name: 'Tone', role: 'drums' }], DRUMS) as { id: string }).id;
+      await panel(page, sceneId, 'setTrackDrumKit', [id, { samplePath }], DRUMS);
+      await panel(page, sceneId, 'writeMidiClip', [id, { notes: [{ pitch: 60, startBeat: 0, durationBeats: 8, velocity: 100 }] }], DRUMS);
+      return id;
+    };
+    const pitch = async (trackId: string) => {
+      const { audio } = await tool(page, 'sas_render_preview', { trackId, refresh: true, nonce: Math.random() });
+      return pitchOf(fileURLToPath((audio as { url: string }).url));
+    };
+    const name = `Low ${Date.now()}`;
+    const saved = async (track: string) => ((await tool(page, 'dsl_saved_sound_list', { track })).sounds as { name: string }[]).map(s => s.name);
+
+    const first = await drumTrack(low);
+    const heard = await pitch(first);
+    await tool(page, 'dsl_saved_sound_save', { track: first, name });
+
+    const second = await drumTrack(high);
+    expect(Math.abs(await pitch(second) - 2 * heard), 'another sound').toBeLessThanOrEqual(2);
+    expect(await saved(second)).toContain(name);
+    await tool(page, 'dsl_saved_sound_apply', { track: second, name });
+    expect(Math.abs(await pitch(second) - heard), 'the saved sound').toBeLessThanOrEqual(2);
+
+    // It cannot be undone, so the app asks first: a native sheet, answered here as the user would.
+    await electronApp.evaluate(({ dialog }) => {
+      const seen: string[] = [];
+      dialog.showMessageBox = (async (...args: unknown[]) => {
+        const { buttons = [], message } = args[args.length - 1] as { buttons?: string[]; message: string };
+        (globalThis as { soundApprovals?: string[] }).soundApprovals = seen;
+        seen.push(message);
+        return { response: buttons.indexOf('Allow'), checkboxChecked: false };
+      }) as typeof dialog.showMessageBox;
+    });
+    await tool(page, 'dsl_saved_sound_delete', { track: second, name });
+    expect(await electronApp.evaluate(() => (globalThis as { soundApprovals?: string[] }).soundApprovals ?? []), 'deleting asks once').toHaveLength(1);
+    expect(await saved(second)).not.toContain(name);
+    expect(Math.abs(await pitch(second) - heard), 'the track keeps it').toBeLessThanOrEqual(2);
   });
 });
