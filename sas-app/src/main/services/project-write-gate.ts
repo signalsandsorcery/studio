@@ -17,7 +17,7 @@
 import { IMPORT_ON_HOLD } from './plugin-host-core-classification';
 import type { IpcMainInvokeEvent } from 'electron';
 import { CHANNEL_TOOL_MAP, EXCLUDED_CHANNELS } from '../tools/tool-coverage-ledger';
-import { classifyToolForCore, coreClassReason, isPreviewRecordingTool } from '../tools/tool-core-classification';
+import { isPreviewRecordingTool } from '../tools/tool-core-classification';
 import { HOST_METHOD_TOOL_MAP } from '../tools/plugin-host-coverage-ledger';
 import { gateProjectWrite, isProjectTransitionInProgress } from './project-transition-guard';
 import { coreOperationBindingKey } from './core-operation-guard';
@@ -296,7 +296,7 @@ export function coreIpcRefusal(channel: string): CoreIpcRefusal | null {
   // screen, where the legacy bodies would write the retired database)
   if (CORE_LIBRARY_WRITE_CHANNELS.has(channel)) {
     const w = IMPORT_ON_HOLD.charAt(0).toUpperCase() + IMPORT_ON_HOLD.slice(1);
-    return refusalOf('library_import_not_on_new_engine', w);
+    return refusalOf('library_import_not_on_new_engine', `${w}.`);
   }
   const core = getCurrentCoreProject();
   if (!core) return null;
@@ -312,20 +312,20 @@ export function coreIpcRefusal(channel: string): CoreIpcRefusal | null {
   return null;
 }
 
-/**
- * J17 (S-871): the words of a gated channel's refusal on a core project: its own reason (CORE_REFUSED_IPC_CHANNELS),
- * else its agent twin's (the tool ledger's family words: "the arrangement is not served by the new engine yet", ...),
- * else the generic "not available yet".
- */
+const ABLETON_NOT_YET = 'Exporting to Ableton Live is not available yet. Export the scene as audio, or its tracks as audio or MIDI, instead.';
+
+/** What a refused button says: what is not there, and what to do instead. */
+const NOT_YET_WORDS: Readonly<Record<string, string>> = {
+  'arrangement:normalizeKickLevels': 'Matching the kick levels is not available yet. Set the level of the drum track, or of its scene, by hand.',
+  'ableton:exportScene': ABLETON_NOT_YET,
+  'ableton:exportProject': ABLETON_NOT_YET,
+  'ableton:clearExports': 'There are no Ableton exports to clear: exporting to Ableton Live is not available yet.',
+  'reconcile:surface': 'There is nothing to repair: the tracks of this project cannot get out of step.',
+};
+
+/** The words of a gated channel's refusal: its own, else that it is not there yet. The channel's name is for the log. */
 export function coreIpcRefusalWords(channel: string): string {
-  const base = `${channel} is not available on projects made with the new engine yet`;
-  const own = CORE_REFUSED_IPC_CHANNELS[channel];
-  if (own) return `${base}: ${own}`;
-  for (const tool of CHANNEL_TOOL_MAP[channel]?.tools ?? []) {
-    const cls = classifyToolForCore(tool);
-    if (cls.core === 'unsupported') return `${base}: ${coreClassReason(cls)}`;
-  }
-  return base;
+  return CORE_REFUSED_IPC_CHANNELS[channel] ?? NOT_YET_WORDS[channel] ?? 'This is not available yet. Nothing was changed.';
 }
 
 /**

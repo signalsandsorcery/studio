@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { PackConfig } from '../../../shared/constants/sample-packs';
 import type { InstalledPackInfo, PackProgress } from '../../../main/services/pack-download-service';
+import { plainError } from '../../../shared/plain-error';
 
 function formatBytes(n?: number): string {
   if (!n || n <= 0) return '—';
@@ -66,7 +67,7 @@ export const StockLibrariesSection: React.FC = () => {
     const unsub = window.electronAPI.pack.onProgress(upgrading, (p) => {
       setProgress(p);
       if (p.status === 'complete' || p.status === 'error') {
-        if (p.status === 'error') setError(p.error ?? 'Install failed');
+        if (p.status === 'error') setError(plainError(p.error, 'It was not installed. Try again.'));
         setUpgrading(null);
         setProgress(null);
         void reload();
@@ -80,7 +81,7 @@ export const StockLibrariesSection: React.FC = () => {
     setUpgrading(packId);
     const res = await window.electronAPI.pack.startDownload(packId, 'large');
     if (!res.success) {
-      setError(res.error ?? 'Install failed');
+      setError(plainError(res.error, 'It was not installed. Try again.'));
       setUpgrading(null);
     }
   }, []);

@@ -18,6 +18,7 @@ import { keyCompatHint } from '../utils/key-compat-hint';
 // The canonical scene bar-count list (transition-bars.ts) — this used to be a
 // stray inline [2, 4, 8, 16] copy.
 import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars';
+import { plainError } from '../../shared/plain-error';
 
 const BAR_OPTIONS = ALLOWED_SCENE_BARS;
 
@@ -75,7 +76,7 @@ export function CreateTransitionModal({
       await onCreate(sourceId, targetId, barLength);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to create transition');
+      setError(plainError(e, 'The transition was not made. Try again.'));
     } finally {
       setIsCreating(false);
     }

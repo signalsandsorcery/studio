@@ -23,6 +23,7 @@ import {
   DEFAULT_BUFFER_SIZE,
   RECOMMENDED_BUFFER_SIZE,
 } from '../../shared/constants/audio-buffer';
+import { plainError } from '../../shared/plain-error';
 
 export function AudioRoutingPanel(): JSX.Element {
   const {
@@ -81,13 +82,13 @@ export function AudioRoutingPanel(): JSX.Element {
       const samples = Number(value);
       const result = await window.electronAPI.audioDevice.setBufferSize(samples);
       if (!result.success) {
-        setLocalError(result.error ?? 'Could not set buffer size');
+        setLocalError(plainError(result.error, 'The buffer size was not changed. Try again.'));
         return;
       }
       setBufferSizeState(samples);
       setBufferRestartNeeded(true);
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
+      setLocalError(plainError(err));
     }
   }, []);
 
@@ -99,10 +100,10 @@ export function AudioRoutingPanel(): JSX.Element {
       if (result?.status === 'running') {
         setBufferRestartNeeded(false);
       } else {
-        setLocalError(result?.error ?? 'Engine restart failed');
+        setLocalError(plainError(result?.error, 'The audio engine did not start again. Quit the app and open it again.'));
       }
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : String(err));
+      setLocalError(plainError(err));
     } finally {
       setIsRestartingEngine(false);
     }
@@ -115,13 +116,13 @@ export function AudioRoutingPanel(): JSX.Element {
       const open = window.electronAPI.setup?.openSoundSettings;
       if (open) {
         const r = await open();
-        if (!r.opened) setLocalError(r.error ?? 'Could not open the sound settings');
+        if (!r.opened) setLocalError(plainError(r.error, 'The sound settings did not open. Open them in the system settings.'));
         return;
       }
       await window.electronAPI.shell.openExternal('x-apple.systempreferences:com.apple.preference.sound');
     } catch (err) {
       console.error('[AudioRoutingPanel] Error opening the sound settings:', err);
-      setLocalError('Could not open the sound settings');
+      setLocalError('The sound settings did not open. Open them in the system settings.');
     }
   }, []);
 
@@ -136,7 +137,7 @@ export function AudioRoutingPanel(): JSX.Element {
         // Only show user-actionable errors
         const errMsg = err instanceof Error ? err.message : String(err);
         if (!errMsg.includes('deviceId is required') && !errMsg.includes('No audio output')) {
-          setLocalError(errMsg);
+          setLocalError(plainError(errMsg));
         }
       }
     }
@@ -196,7 +197,7 @@ export function AudioRoutingPanel(): JSX.Element {
                 setLocalError(null);
                 await setFollowSystemDefault(e.target.checked);
               } catch (err) {
-                setLocalError(err instanceof Error ? err.message : String(err));
+                setLocalError(plainError(err));
               }
             }}
           />
@@ -302,7 +303,7 @@ export function AudioRoutingPanel(): JSX.Element {
               setLocalError(null);
               await setInputDevice(e.target.value);
             } catch (err) {
-              setLocalError(err instanceof Error ? err.message : String(err));
+              setLocalError(plainError(err));
             }
           }}
         >
@@ -332,7 +333,7 @@ export function AudioRoutingPanel(): JSX.Element {
                 setLocalError(null);
                 await runLatencyCalibration();
               } catch (err) {
-                setLocalError(err instanceof Error ? err.message : String(err));
+                setLocalError(plainError(err));
               }
             }}
             title="Probe round-trip mic latency and store the offset for recording plugins"
@@ -363,7 +364,7 @@ export function AudioRoutingPanel(): JSX.Element {
                   setLocalError(null);
                   await setRecordingInputGainDb(Number(e.target.value));
                 } catch (err) {
-                  setLocalError(err instanceof Error ? err.message : String(err));
+                  setLocalError(plainError(err));
                 }
               }}
               className="gain-slider"
@@ -385,7 +386,7 @@ export function AudioRoutingPanel(): JSX.Element {
                     );
                   }
                 } catch (err) {
-                  setLocalError(err instanceof Error ? err.message : String(err));
+                  setLocalError(plainError(err));
                 }
               }}
               title="Capture a brief sample and set gain so the peak lands at -6dBFS"

@@ -23,6 +23,7 @@ import {
   type AnchorMixSceneTrack,
 } from '../../shared/types/anchor-mix.types';
 import { formatDb, recomputePlanForTarget } from '../../shared/utils/anchor-mix-math';
+import { plainError } from '../../shared/plain-error';
 
 export interface AnchorMixModalProps {
   open: boolean;
@@ -86,7 +87,7 @@ export function AnchorMixModal({
         // otherwise re-measuring could silently land on a different kick.
         setAnchorTrackId(plan.anchor.trackDbId);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Measurement failed');
+        setError(plainError(e, 'The track could not be measured. Try again.'));
       } finally {
         setIsMeasuring(false);
       }
@@ -130,7 +131,7 @@ export function AnchorMixModal({
       await onApply({ targetPeakDb, anchorTrackId: plan.anchor.trackDbId });
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to anchor the mix');
+      setError(plainError(e, 'The mix was not anchored. Try again.'));
     } finally {
       setIsApplying(false);
     }

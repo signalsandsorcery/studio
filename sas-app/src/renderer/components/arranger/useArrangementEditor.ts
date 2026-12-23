@@ -34,6 +34,7 @@ import { busyIndicator, foldPrepEvent, type BusyIndicator, type PrepProgress } f
 import { createPlayheadStore, type ArrangementPlayheadStore } from './playhead-store';
 import { createLevelsStore, type ArrangementLevelsStore } from './levels-store';
 import { setArrangementPlaying } from '../../services/compose-activity';
+import { plainError } from '../../../shared/plain-error';
 
 /** Meter floor (dBFS) mapped to 0 on the gutter bars. */
 const METER_FLOOR_DB = -60;
@@ -177,7 +178,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
   const unwrap = useCallback(<T,>(reply: ArrangementIpcReply<T> | undefined): T | null => {
     if (!reply) return null;
     if (!reply.ok) {
-      setError(reply.userMessage ?? reply.error); // S-176: plain words when the main has them
+      setError(plainError(reply.userMessage ?? reply.error));
       return null;
     }
     return reply.data;
@@ -242,7 +243,7 @@ export function useArrangementEditor(boundProjectId: string | null): Arrangement
       }
       setLoading(false);
       setUnavailable(true);
-      if (reply && !reply.ok) setError(reply.userMessage ?? reply.error);
+      if (reply && !reply.ok) setError(plainError(reply.userMessage ?? reply.error));
     },
     [api, adopt]
   );

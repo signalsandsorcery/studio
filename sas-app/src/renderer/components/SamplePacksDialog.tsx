@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { PackConfig } from '../../shared/constants/sample-packs';
 import type { PackProgress } from '../../main/services/pack-download-service';
+import { plainError } from '../../shared/plain-error';
 
 function formatSize(bytes: number): string {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(bytes / (1024 ** 3)) + ' GB';
@@ -92,7 +93,7 @@ function SamplePackRow({
         setProgress(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not contact the download service.');
+      setError(plainError(err, 'Could not contact the download service.'));
     } finally {
       if (downloading) setCancelling(false);
       else setPending(false);

@@ -14,6 +14,7 @@ import { useAudioRouting } from '../contexts/AudioRoutingContext';
 import { runTool } from '../utils/run-tool';
 import { isOpaqueDeviceId } from '../../shared/constants/audio-buffer';
 import { parseOutputDeviceListing, type OutputDeviceListing } from '../../shared/types/audio-routing.types';
+import { plainError } from '../../shared/plain-error';
 
 /** The select's value for following the system default. */
 export const FOLLOW_DEFAULT_VALUE = 'default';
@@ -56,7 +57,7 @@ export function OutputDevicePicker(): JSX.Element | null {
       setError(null);
       try {
         const r = await pickOutputDevice(id);
-        if (!r.success) setError(r.error ?? 'The output device was not changed');
+        if (!r.success) setError(plainError(r.error, 'The output device was not changed. Check that it is connected, then try again.'));
       } finally {
         setBusy(false);
         await reload();
