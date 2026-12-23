@@ -4,7 +4,8 @@ import type { PanelFx } from './browserPanelFx';
 
 type Out = { connect(dest: unknown): unknown };
 /** `key` is what the nodes were built from. */
-type Chain = { key: string; head: GainNode; fade: GainNode; delay: DelayNode | null; groups: MasterFxAudioNodeGroup[] };
+/** A path without effects is a wire from end to end, `head` null: every track has one, and each node costs time. */
+type Chain = { key: string; head: GainNode | null; fade: GainNode; delay: DelayNode | null; groups: MasterFxAudioNodeGroup[] };
 
 /** An edited chain fades in as the old one fades out, so a change while playing does not click. */
 const FADE_SECONDS = 0.02;
@@ -52,7 +53,19 @@ export class BrowserFxInsert {
     const key = JSON.stringify([fx, wait]);
     const old = this.chain;
     if (old?.key === key) return;
+    if (!old && !fx.length && !(wait > 0)) {
+      this.input.connect(this.output);
+      this.chain = { key, head: null, fade: this.output, delay: null, groups: [] };
+      return;
+    }
     if (old) this.builtAt = Date.now();
+    if (old && !old.head) {
+      // The wire gets a node to fade out with. All of it takes place between two blocks of sound.
+      old.head = old.fade = ctx.createGain();
+      this.input.connect(old.head);
+      old.fade.connect(this.output);
+      this.input.disconnect(this.output);
+    }
     const head = ctx.createGain();
     const fade = ctx.createGain();
     const groups = fx.map((one) => buildFxGroup(ctx, { id: one.pluginId, enabled: one.enabled, params: one.params }))
@@ -81,7 +94,7 @@ export class BrowserFxInsert {
     old.fade.gain.setValueAtTime(from, now);
     old.fade.gain.linearRampToValueAtTime(0, now + FADE_SECONDS);
     setTimeout(() => {
-      if (!this.closed) this.input.disconnect(old.head);
+      if (!this.closed && old.head) this.input.disconnect(old.head);
       this.closeChain(old);
     }, FADE_SECONDS * 1000 + 100);
   }
@@ -96,6 +109,7 @@ export class BrowserFxInsert {
 
   private closeChain(chain: Chain): void {
     for (const group of chain.groups) for (const node of group.nodes) node.disconnect();
+    if (!chain.head) return;
     for (const node of [chain.head, chain.delay, chain.fade]) node?.disconnect();
   }
 }
