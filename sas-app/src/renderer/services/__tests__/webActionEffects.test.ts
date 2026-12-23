@@ -1,0 +1,233 @@
+/**
+ * Every action the page or a panel can ask of the Web host names the test that sees what it changes: the sound at the
+ * output, the saved project after a reload, or the page. Reading back the call's own answer does not count: the scene
+ * fader answered "saved" for months and nothing got quieter.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { declaredMethods } from './appInterface';
+import { WEB_CALLS_REFUSED_BY_THEIR_FAMILY, WEB_CALLS_THAT_MAY_BE_EMPTY, WEB_REFUSED_CALLS } from '../webPanelCalls';
+import { loadBrowserShim } from './loadBrowserShim';
+
+const TESTS = path.resolve(__dirname, '../../../../tests');
+
+/** A spec in tests/e2e-web, how the title of its test starts, and the actions whose effect that test sees. */
+const SEEN: readonly (readonly [spec: string, title: string, actions: readonly string[]])[] = [
+  ['account-isolation', 'logout and account changes isolate Web projects, scenes, tracks and cached values', [
+    'auth.clerkLogout', 'store.set',
+  ]],
+  ['adapter-capabilities', 'an empty scene cannot claim a freeze while a populated scene renders real audio @web', [
+    'projectBinding.freezeScene',
+  ]],
+  ['adapter-capabilities', 'unsupported tool and MCP edits leave an actual scene rename and its music intact @web', [
+    'loopProject.updateSceneDisplayName',
+  ]],
+  ['alternatives-sound', 'alternatives: one plays per loop, a pin holds it, and Undo brings both back @web', [
+    'pluginHost:groupTrackAlternatives', 'pluginHost:setAltGroupPinned',
+  ]],
+  ['arranger-flow', 'play a real synth layer, follow its meter and playhead, then stop and leave Arrange', [
+    'arrangement.leaveMode', 'arrangement.play', 'arrangement.stop',
+  ]],
+  ['arranger-flow', 'seed scenes, edit, undo, redo and reopen the saved timeline', [
+    'arrangement.applyOps', 'arrangement.redo', 'arrangement.undo',
+  ]],
+  ['arranger-flow', 'seeking across a section boundary changes the audible layer without switching Compose', [
+    'arrangement.seek', 'arrangement.setLevelStreaming', 'projectBinding.createScene',
+  ]],
+  ['edit-history-flow', 'a description saved through the page API shows in the Contract input without a scene switch @web', [
+    'projectBinding.saveSceneContractPrompt',
+  ]],
+  ['edit-history-flow', 'a new scene length keeps the tracks, clears the chords and says so', [
+    'projectBinding.saveSceneChordProgression',
+  ]],
+  ['edit-history-flow', 'the Undo and Redo buttons follow the history: grey in a new project', [
+    'undo.redo',
+  ]],
+  ['functional-smoke', 'desktop 1280x800: offline contract prompt persists C minor / 140 BPM across reload', [
+    'contractPrompt.generate',
+  ]],
+  ['loop-markers', 'loop-markers: brackets dragged on the bar track loop only those bars, and a double-click clears them @web', [
+    'pluginHost:writeMidiClip', 'scene.setLoopRange',
+  ]],
+  ['musical-context', 'musical-context: a tempo, key, chords and genre set through the page API are what the Contract section shows; a track locks the key @web', [
+    'projectBinding.saveSceneGenre',
+  ]],
+  ['project-files', 'Save As exports exact MIDI timing and an independent Arranger document that survive a clean reload', [
+    'arrangement.enterMode',
+  ]],
+  ['project-files', 'open a renamed download in a clean profile', [
+    'binding.openProjectFile', 'binding.saveProjectAs',
+  ]],
+  ['project-files', 'ordinary Save keeps a named clip and its notes across a full page reload', [
+    'binding.saveProject',
+  ]],
+  ['project-lifecycle', 'project-lifecycle: create project binds and persists across reload @web', [
+    'binding.newProject',
+  ]],
+  ['project-writers', 'a rejected track write rolls back scene deletion including its melody @web', [
+    'projectBinding.deleteScene',
+  ]],
+  ['project-writers', 'a same-project edit invalidates stale Save, Save As, MIDI and undo without a project switch @web', [
+    'scene.setBars',
+  ]],
+  ['project-writers', 'deck and editor report the same scene, tempo and tracks before and after reload @web', [
+    'deck.setGlobalBPM', 'deck.setLoopBars', 'projectBinding.switchActiveScene',
+  ]],
+  ['project-writers', 'same-millisecond New and Save As preserve both original melodies and independent copies @web', [
+    'binding.openProject',
+  ]],
+  ['rack-tools', 'master-fx: open drawer -> search -> add -> bypass -> reorder -> reload -> remove @web', [
+    'masterMonitor.loadFx', 'masterMonitor.moveFx', 'masterMonitor.removeFx', 'masterMonitor.setFxEnabled',
+  ]],
+  ['scene-switching', 'scene switching keeps the selected scene and its synth audio isolated @web', [
+    'deck.play', 'deck.setActiveScene',
+  ]],
+  ['sound-history', 'sound-history: a sound from before Shuffle is put back from the History tab, and Undo takes that back @web', [
+    'pluginHost:setPluginState', 'pluginHost:shufflePreset',
+  ]],
+  ['stem-freeze', 'Changing the MIDI pitch moves a flute sample but leaves a drum one-shot unchanged', [
+    'pluginHost:freezeTrack',
+  ]],
+  ['track-combinations', 'new Web project plays every generated MIDI track alone and in all combinations @web', [
+    'trackControl.setMute',
+  ]],
+  ['track-mixer', 'mixer: a track fader moved down is less sound at once @web', [
+    'pluginHost:setTrackVolume',
+  ]],
+  ['track-mixer', 'mixer: muting a panel is silence, soloing one silences the other @web', [
+    'pluginHost:setPanelBusSolo',
+  ]],
+  ['track-mixer', 'mixer: the faders, buttons and meters on the page act on the sound @web', [
+    'pluginHost:setPanelBusMute', 'pluginHost:setPanelBusVolume', 'scene.setLevel', 'undo.undo',
+  ]],
+  ['track-order', 'track-order: a row dragged to the top stays there after a reload @web', [
+    'pluginHost:reorderTracks',
+  ]],
+  ['track-tools', 'track-tools: tracks made, muted, soloed and deleted through the page API are the rows shown @web', [
+    'pluginHost:createTrack', 'pluginHost:deleteTrack', 'pluginHost:setTrackMute', 'pluginHost:setTrackSolo',
+  ]],
+  ['transport-stall', 'Studio loops on exact audio frames through main-thread stalls at', [
+    'scene.setTimeSignature',
+  ]],
+  ['transport-tools', 'transport-tools: tempo through the page API, Play and Stop through the button @web', [
+    'deck.stop', 'projectBinding.saveTempo',
+  ]],
+  ['wasm-sampler', 'Grimoire plays real drum and pitched samples with no oscillator substitution @web', [
+    'pluginHost:setTrackDrumKit', 'pluginHost:setTrackInstrumentSampler',
+  ]],
+  ['wasm-synth', 'Synth panel renders generated MIDI and shuffled presets through Grimoire WASM @web', [
+    'pluginHost:persistTrackPresetState',
+  ]],
+  ['web-login', 'Web sign-in falls back to a new tab without claiming the pop-up was blocked @web', [
+    'auth.clerkLogin',
+  ]],
+];
+
+/** The actions no such test sees, each with why it matters. This only gets shorter: see UNSEEN_COUNT. */
+const UNSEEN: Readonly<Record<string, readonly string[]>> = {
+  'sound and mixing, and no test listens': [
+    'deck.mute', 'deck.setBPM', 'deck.stopAll', 'deck.unmute', 'masterMonitor.applyPersisted',
+    'masterMonitor.captureState', 'pluginHost:auditionNote', 'pluginHost:deckPlay', 'pluginHost:deckStop',
+    'pluginHost:disengagePanelBus', 'pluginHost:removeTrackAlternative', 'pluginHost:renderSampleEffect',
+    'pluginHost:setTrackPan', 'pluginHost:unfreezeTrack', 'projectBinding.anchorMixApply', 'trackControl.setPan',
+    'trackControl.setSolo', 'trackControl.setVolume',
+  ],
+  'the saved project, and no test opens it again': [
+    'arrangement.clipboardGet', 'arrangement.clipboardSet', 'binding.removeProject', 'pluginHost:adoptSceneTracks',
+    'pluginHost:asOneUndoStep', 'pluginHost:clearMidi', 'pluginHost:deleteSceneData', 'pluginHost:duplicateTrack',
+    'pluginHost:loadSynthPlugin', 'pluginHost:postProcessMidi', 'pluginHost:setProjectData',
+    'pluginHost:setRawPluginState',
+    'pluginHost:setSceneData', 'pluginHost:setSynthParameters', 'pluginHost:setTrackInstrument',
+    'pluginHost:setTrackName', 'pluginHost:setTrackRole', 'pluginHost:settings.set', 'projectBinding.duplicateScene',
+    'projectBinding.saveSceneExtractionAudit', 'store.clear', 'store.delete',
+  ],
+  'a page, a message or a link, and no test looks': [
+    'connection.reconnect', 'diagnostics.setMode', 'gateway.geminiChatCompletion',
+    'pluginHost:classifyPresetCategory', 'pluginHost:generateWithLLM', 'pluginHost:generateWithLLMTools',
+    'pluginHost:openSampleImportWizard', 'pluginHost:scanInstrumentLibrary', 'pluginHost:setProgress',
+    'pluginHost:setStatusMessage', 'pluginHost:showToast', 'pluginHost:startSamplePackDownload',
+    'pluginManager.refresh', 'pluginManager.reorder', 'pluginManager.setEnabled', 'reconcile.setAutoHeal',
+    'setup.restartAudioEngine', 'setup.startAudioEngine', 'shell.openExternal', 'toast.show',
+  ],
+  'works inside the app: nothing to hear, save or see by itself': [
+    'analytics.signupBrowserAbandoned', 'analytics.signupGateShown', 'analytics.wizardCompleted',
+    'analytics.wizardStarted', 'analytics.wizardStep', 'masterMonitor.rescanAvailableFx',
+    'pluginHost:awaitStateApplied', 'pluginHost:refreshAnimations', 'pluginHost:reportProgress',
+    'scene.acquireLevelStream', 'scene.releaseLevelStream',
+  ],
+  'TO DO: gives a fixed answer that hides something: the sign-in link is not copied, Surge XT is "installed"': [
+    'auth.copyPendingAuthUrl', 'setup.rescanSurgeXt',
+  ],
+  'gives a fixed answer: a browser has no log file, app menu, folder or sound settings to open': [
+    'appPaths.reveal', 'editMenu.native', 'logging.disable', 'logging.enable', 'logging.openFolder',
+    'setup.openSoundSettings',
+  ],
+};
+/** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
+const UNSEEN_COUNT = 79;
+
+/** Calls that ask or subscribe and change nothing. A new name that fits none of these is an action. */
+const READS = /^(get|is[A-Z]|has[A-Z]|list|on([A-Z]|$)|check|describe|read[A-Z]|resolve[A-Z]|can(Undo|Redo)$|status$|startTimer$|logMetric$|remove(All)?Listeners$)/;
+/** The doors to the other calls. What goes through them is listed by its own name. */
+const DOORS = new Set(['invoke', 'pluginHost.invoke', 'pluginHost.subscribe']);
+const isAction = (name: string): boolean => !READS.test(name.split(/[.:]/).pop()!) && !DOORS.has(name);
+
+/** What a call's own code does: `refuses` (in words), `fixed` (always "it worked", see webFixedAnswers.test.ts) or `other`. */
+function kind(call: unknown): 'refuses' | 'fixed' | 'other' {
+  const text = String(call).replace(/\s+/g, ' ');
+  if (/unsupportedOnWebResult|unsupported: true/.test(text)) return 'refuses';
+  return /^(async )?\([^()]*\) => (\{ \}|\(\{ success: true[^(){}]*\}\))$/.test(text) ? 'fixed' : 'other';
+}
+
+/** The panel calls that Web refuses or that have nothing to do; webPanelCalls.test.ts holds them to it. */
+const PANEL_REFUSED = new Set([...WEB_REFUSED_CALLS, ...WEB_CALLS_REFUSED_BY_THEIR_FAMILY, ...Object.keys(WEB_CALLS_THAT_MAY_BE_EMPTY)]
+  .filter((name) => name !== 'setTrackDrumKit') // Works for the built-in kits.
+  .map((name) => `pluginHost:${name}`));
+
+describe('every action on Web has a test that sees its effect, or is listed as unseen', () => {
+  const seen = SEEN.flatMap(([, , actions]) => actions);
+  const unseen = Object.values(UNSEEN).flat();
+  const listed = [...seen, ...unseen];
+  const app = declaredMethods().filter((name) => !name.includes('(type ') && isAction(name));
+  const panel = declaredMethods('PluginHost', 'shared/types/plugin-sdk.types.ts')
+    .filter((name) => !name.includes('(type ')).map((name) => `pluginHost:${name}`).filter((name) => isAction(name) && !PANEL_REFUSED.has(name));
+  const kinds = new Map<string, ReturnType<typeof kind>>();
+
+  beforeAll(() => {
+    const api = loadBrowserShim<Record<string, unknown>>();
+    for (const name of app) {
+      const call = name.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], api);
+      if (typeof call === 'function') kinds.set(name, kind(call)); // A missing one is in webAppApiContract.test.ts.
+    }
+  });
+
+  it('finds the actions, and tells a refusal and a fixed answer from the rest', () => {
+    expect(app.length).toBeGreaterThan(150);
+    expect(panel.length).toBeGreaterThan(40);
+    expect(kinds.get('scene.setLevel')).toBe('other');
+    expect(kinds.get('audio.exportScene')).toBe('refuses');
+    expect(kinds.get('synthTrack.loadToEngine')).toBe('fixed');
+    expect(kinds.get('window.close')).toBe('fixed');
+  });
+
+  it('has no action that is in no list', () => {
+    const here = [...app.filter((name) => kinds.get(name) === 'other'), ...panel];
+    expect(here.filter((name) => !listed.includes(name))).toEqual([]);
+  });
+
+  it('lists nothing twice, nothing that is refused or fixed, and nothing that is gone', () => {
+    expect(listed.filter((name, i) => listed.indexOf(name) !== i)).toEqual([]);
+    expect(listed.filter((name) => !panel.includes(name) && kinds.get(name) !== 'other')).toEqual([]);
+  });
+
+  it('never gets longer', () => expect(unseen).toHaveLength(UNSEEN_COUNT));
+
+  it.each(SEEN.map(([spec, title]) => [spec, title]))('%s still has the test "%s"', (spec, title) => {
+    const file = path.join(TESTS, 'e2e-web', `${spec}.spec.ts`);
+    const text = fs.readFileSync(file, 'utf8');
+    // A spec that runs the shared flows takes its titles from them.
+    const flows = [...text.matchAll(/from '\.\.\/(flows\/[\w-]+)'/g)].map((m) => fs.readFileSync(path.join(TESTS, `${m[1]}.ts`), 'utf8'));
+    expect([text, ...flows].some((source) => source.includes(title))).toBe(true);
+    expect(text).not.toMatch(/\btest\.(skip|fixme|only)\(\s*['"`]/);
+  });
+});
