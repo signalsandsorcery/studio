@@ -49,7 +49,7 @@ describe('the worklet voice of a drawn note', () => {
     const { ctx, gains } = fakeContext();
     gates = () => gains.filter((gain) => gain.links.includes(bus));
     jest.spyOn(control, 'usesGrimoire').mockReturnValue(true);
-    jest.spyOn(sampler, 'trackVoiceId').mockImplementation((t) => t.presetId);
+    jest.spyOn(sampler, 'trackVoiceId').mockImplementation(async (t) => t.presetId!);
     jest.spyOn(sampler, 'openTrackVoice').mockImplementation(async () => {
       const voice = { messages: [] as (typeof opened)[number]['messages'], closed: false };
       opened.push(voice);

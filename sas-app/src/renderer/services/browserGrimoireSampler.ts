@@ -61,6 +61,18 @@ export async function initSamplerCatalog() {
   }
 }
 
+const soundMissing = () => Error("This track's sound could not be downloaded. Check your connection, then try again");
+
+let loading: Promise<void> | null = null;
+/** The page asks for the list of sounds once, as it loads. If that failed, Play, a freeze and a drawn note ask again. */
+async function findSound(track: TrackControlState): Promise<string | undefined> {
+  const known = (id: string | undefined) => !!id && (sounds.has(id) || !!getWebSynthPresetById(id));
+  if (usesGrimoire() && !sounds.size && !known(voiceId(track))) {
+    await (loading ??= initSamplerCatalog().finally(() => { loading = null; }));
+  }
+  return voiceId(track);
+}
+
 const modules = new WeakMap<AudioContext, Promise<WebAssembly.Module>>();
 const downloads = new Map<string, Promise<Uint8Array>>();
 function load(ctx: AudioContext) {
@@ -144,10 +156,10 @@ async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset) {
 
 // Offline rendering uses exactly the live preset resolver and sample slices.
 export async function offlineVoice(track: TrackControlState): ReturnType<typeof voiceOptions> {
-  const id = voiceId(track);
+  const id = await findSound(track);
   const preset = getWebSynthPresetById(id);
   const sound = id ? sounds.get(id) : undefined;
-  if (!sound && !preset) throw Error('Web voice unavailable');
+  if (!sound && !preset) throw soundMissing();
   return voiceOptions(sound, preset ?? undefined);
 }
 
@@ -178,14 +190,18 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
   }
 }
 
-/** The sound a track plays with now, or undefined when it has none. */
-export function trackVoiceId(track: TrackControlState): string | undefined { return voiceId(track); }
+/** The sound a track plays with now. */
+export async function trackVoiceId(track: TrackControlState): Promise<string> {
+  const id = await findSound(track);
+  if (!id) throw soundMissing();
+  return id;
+}
 
 /** A voice beside the scene's own, for the sound `id` of trackVoiceId. The caller connects its fader and closes it. */
 export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
   const sound = sounds.get(id);
   const patch = getWebSynthPresetById(id);
-  if (!sound && !patch) throw Error('Web voice unavailable');
+  if (!sound && !patch) throw soundMissing();
   const voice = await createVoice(ctx, sound, patch ?? undefined);
   return { ...voice, close: () => close(voice) };
 }
@@ -275,7 +291,7 @@ export class BrowserSamplers {
     if (!slot) {
       const sound = sounds.get(id);
       const patch = key === clickId ? clickPatch : getWebSynthPresetById(id);
-      if (!sound && !patch) throw Error('Web voice unavailable');
+      if (!sound && !patch) throw soundMissing();
       const next: Slot = { id, ctx, ready: Promise.resolve() };
       this.slots.set(key, next);
       next.ready = createVoice(ctx, sound, patch ?? undefined).then(voice => {
@@ -315,8 +331,9 @@ export class BrowserSamplers {
     const stems = await this.frozen.prepare(ctx, tracks, bpm, scene);
     if (revision !== this.revision) return;
     const ready: {slot: Slot; signature: string}[] = [];
-    const stage = async (key: SlotKey, id: string | undefined, plan: Plan) => {
-      if (!id) throw Error('Track voice unavailable');
+    const stage = async (key: SlotKey, sound: string | Promise<string | undefined>, plan: Plan) => {
+      const id = await sound;
+      if (!id) throw soundMissing();
       const slot = await this.connect(key, id, ctx, () => output(key === clickId ? undefined : key));
       if (!slot?.voice || revision !== this.revision) return;
       slot.cancel?.();
@@ -367,7 +384,7 @@ export class BrowserSamplers {
       }
       jobKeys.push(key);
       const { window, midiNotes } = track;
-      jobs.push(stage(key, voiceId(track), window
+      jobs.push(stage(key, findSound(track), window
         ? { bpm, barBeats, loopBeats: window.beats, notes: windowNotes(midiNotes, clipLength(midiNotes, track.loopBeats, barBeats), window) }
         : { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: midiNotes }));
     }
