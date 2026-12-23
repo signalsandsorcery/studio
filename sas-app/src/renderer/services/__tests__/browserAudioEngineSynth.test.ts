@@ -31,6 +31,8 @@ function createMockAudioContext() {
       gain: {
         value: 1,
         setValueAtTime: jest.fn(),
+        cancelScheduledValues: jest.fn(),
+        linearRampToValueAtTime: jest.fn(),
         exponentialRampToValueAtTime: jest.fn(),
       },
       connect: jest.fn(),
@@ -38,7 +40,7 @@ function createMockAudioContext() {
     }),
     createStereoPanner: () => {
       const p = {
-        pan: { value: 0, setValueAtTime: jest.fn() },
+        pan: { value: 0, setValueAtTime: jest.fn(), cancelScheduledValues: jest.fn(), linearRampToValueAtTime: jest.fn() },
         connect: jest.fn(),
         disconnect: jest.fn(),
       };

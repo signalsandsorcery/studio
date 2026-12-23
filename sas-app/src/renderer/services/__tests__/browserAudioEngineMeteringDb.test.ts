@@ -15,6 +15,7 @@ function createMeterMockCtx(sampleValueRef: { left: number; right: number }) {
       gain: {
         value: 1,
         setValueAtTime: jest.fn(),
+        cancelScheduledValues: jest.fn(),
         linearRampToValueAtTime: jest.fn(),
         exponentialRampToValueAtTime: jest.fn(),
       },
@@ -22,7 +23,7 @@ function createMeterMockCtx(sampleValueRef: { left: number; right: number }) {
       disconnect: jest.fn(),
     }),
     createStereoPanner: () => ({
-      pan: { value: 0, setValueAtTime: jest.fn() },
+      pan: { value: 0, setValueAtTime: jest.fn(), cancelScheduledValues: jest.fn(), linearRampToValueAtTime: jest.fn() },
       connect: jest.fn(),
       disconnect: jest.fn(),
     }),

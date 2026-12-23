@@ -5,6 +5,7 @@
 //   bus), it or its bus is soloed.
 // - The bus fader ramps like a track's. A track meters after its fader and before its mute; a bus after its fader.
 import { rampGain } from './browserCoreFader';
+import { clockLag } from './browserFade';
 import { dbToLinear } from '../../shared/utils/db-linear';
 import type { TrackTurns } from './browserAltRotor';
 import { BrowserFxInsert, type TrackSound } from './browserFxInsert';
@@ -366,7 +367,7 @@ export class BrowserMixer {
     const turns = this.turns.get(id);
     const bus = input && this.buses.get(input.bus)?.insert.input;
     if (!this.ctx || !input || !turns || !bus) return;
-    const now = this.ctx.currentTime;
+    const now = this.ctx.currentTime + clockLag(this.ctx);
     if (input.gate) {
       const gain = input.gate.gain;
       const from = gain.value;
@@ -376,6 +377,7 @@ export class BrowserMixer {
     } else {
       // A track in no group has no gate node.
       input.gate = this.ctx.createGain();
+      input.gate.gain.value = turns.open ? 1 : 0;
       input.gate.gain.setValueAtTime(turns.open ? 1 : 0, now);
       const from = input.lane ?? input.node;
       from.disconnect(bus);
