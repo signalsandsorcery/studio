@@ -2476,7 +2476,8 @@ const getPanelBusSidechain: CoreHostingHandler = async (call, [sceneId]): Promis
   const r = await facadeRead('panelBus.getSidechain', { panelBusId: bus.id });
   if (!r.ok || !isRecord(r.data) || r.data.present !== true) return base;
   const d = r.data;
-  const knobs = busDuckKnobs.get(bus.id) ?? coreBusDuckKnobs(scene, bus.id);
+  // The document first: an Undo changes it, and never this session's memory, which only fills in for a write that failed.
+  const knobs = coreBusDuckKnobs(scene, bus.id) ?? busDuckKnobs.get(bus.id);
   const presetId = typeof d.presetId === 'string' && DUCK_PRESETS.has(d.presetId) ? (d.presetId as PanelBusSidechainState['presetId']) : 'classic';
   return {
     ...base,

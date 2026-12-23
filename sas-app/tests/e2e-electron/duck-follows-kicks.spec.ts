@@ -129,4 +129,26 @@ test.describe('Ducking in a disposable desktop profile', () => {
     expect(redone, redone.error).toMatchObject({ ok: true });
     await expect.poll(dips, { message: 'one Redo: the new kicks', timeout: 20_000 }).toEqual([3, 7, 11]);
   });
+
+  test('after an Undo of the duck\'s source and length, the panel shows the ones that are back', async ({ page }) => {
+    expect((await page.evaluate(() => (window as unknown as Studio).electronAPI.binding.newProject())).success).toBe(true);
+    const sceneId = String((await tool(page, 'scene_create', { name: 'Verse' })).sceneId);
+    await tool(page, 'scene_activate', { sceneId });
+    await panel(page, INSTRUMENTS, sceneId, 'createTrack', [{ name: 'Tone', role: 'pads' }]);
+    const shown = async () => {
+      const { source, length } = await panel(page, INSTRUMENTS, sceneId, 'getPanelBusSidechain', [sceneId]) as { source: string; length: string };
+      return [source, length];
+    };
+    await panel(page, INSTRUMENTS, sceneId, 'setPanelBusSidechain', [sceneId, 0.6, 'hard', 'kicks', '1/4']);
+    // Two edits of the user, not one: longer apart than the time in which edits join one Undo step.
+    await page.waitForTimeout(2000);
+    await panel(page, INSTRUMENTS, sceneId, 'setPanelBusSidechain', [sceneId, 0.6, 'hard', 'four-floor', '1/2']);
+    expect(await shown()).toEqual(['four-floor', '1/2']);
+    const undone = await page.evaluate(() => (window as unknown as Studio).electronAPI.undo.undo());
+    expect(undone, undone.error).toMatchObject({ ok: true });
+    await expect.poll(shown).toEqual(['kicks', '1/4']);
+    const redone = await page.evaluate(() => (window as unknown as Studio).electronAPI.undo.redo());
+    expect(redone, redone.error).toMatchObject({ ok: true });
+    await expect.poll(shown).toEqual(['four-floor', '1/2']);
+  });
 });
