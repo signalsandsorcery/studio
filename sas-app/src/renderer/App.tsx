@@ -15,6 +15,7 @@ import { RenderLockToastListener } from './components/RenderLockToastListener';
 import { PluginBusyToastListener } from './components/PluginBusyToastListener';
 import { CorePluginScanToastListener } from './components/CorePluginScanToastListener';
 import { BrowserToastHost } from './components/BrowserToastHost';
+import { OtherTabNotice } from './components/OtherTabNotice';
 import { UnreadableProjectNotice } from './components/UnreadableProjectNotice';
 import { WebFxEditor } from './components/WebFxEditor';
 import { BindingProvider } from './contexts/BindingContext';
@@ -244,7 +245,7 @@ function App() {
             <PluginBusyToastListener />
             <CorePluginScanToastListener />
             {(window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim && (
-              <><BrowserToastHost /><UnreadableProjectNotice /><WebFxEditor /></>
+              <><BrowserToastHost /><UnreadableProjectNotice /><OtherTabNotice /><WebFxEditor /></>
             )}
             </EngineProvider>
           </AudioRoutingProvider>
