@@ -38,6 +38,8 @@ interface Session {
   rate: number;
   saving: Promise<unknown>;
   kept: RecordingChunkFinalizedEvent[];
+  /** What the browser had no room for. It is nowhere else. */
+  unsaved: Int16Array[];
   frames: number;
   failure: unknown;
   finishing: Promise<void> | null;
@@ -86,6 +88,7 @@ export class BrowserRecorder {
   private lease: ReturnType<typeof setInterval> | null = null;
   private readonly changed = new Set<(deviceId: string) => void>();
   private readonly interrupted = new Set<Interrupted>();
+  private readonly unsaved = new Set<(parts: readonly Int16Array[], rate: number) => void>();
   private readonly began = new Set<() => void>();
   private readonly ended = new Set<(takes: readonly RecordingChunkFinalizedEvent[]) => void>();
   private readonly finished = new Set<(pluginId: string, event: RecordingChunkFinalizedEvent) => void>();
@@ -104,6 +107,12 @@ export class BrowserRecorder {
   onInterrupted(listener: Interrupted): () => void {
     this.interrupted.add(listener);
     return () => { this.interrupted.delete(listener); };
+  }
+
+  /** The recording is over, and this part of it could not be saved. */
+  onUnsaved(listener: (parts: readonly Int16Array[], rate: number) => void): () => void {
+    this.unsaved.add(listener);
+    return () => { this.unsaved.delete(listener); };
   }
 
   /** A recording has begun. */
@@ -204,7 +213,7 @@ export class BrowserRecorder {
       this.over = null;
       const rate = tap.context.sampleRate;
       const session: Session = {
-        pluginId, rate, saving: Promise.resolve(), kept: [], frames: 0, failure: null, finishing: null, stopped: false, onLoop: false,
+        pluginId, rate, saving: Promise.resolve(), kept: [], unsaved: [], frames: 0, failure: null, finishing: null, stopped: false, onLoop: false,
         takes: new BrowserTakes(rate, (take) => this.keep(session, take), () => {
           const at = this.host.loopStartedAt?.() ?? null;
           session.onLoop = at !== null;
@@ -257,6 +266,7 @@ export class BrowserRecorder {
       // A new recording may have started while the last take was saved.
       if (!this.session) window.removeEventListener('beforeunload', askBeforeLeaving);
       for (const listener of [...this.ended]) listener(session.kept);
+      if (session.unsaved.length > 0) for (const listener of [...this.unsaved]) listener(session.unsaved, session.rate);
     })();
     return session.finishing;
   }
@@ -302,6 +312,7 @@ export class BrowserRecorder {
       for (const listener of [...this.finished]) listener(session.pluginId, event);
     }).catch((error: unknown) => {
       session.failure ??= error;
+      session.unsaved.push(take.samples);
       void this.interrupt(session, 'noSpace');
     });
   }

@@ -41,7 +41,7 @@ import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, 
 import { CLIP_EDITS, clipEditsInTurn, type ClipEdit } from './browserClipEdits';
 import { refuseMissingCalls } from './webMissingCalls';
 import { BrowserLostTakes } from './browserLostTakes';
-import { holdUnplacedRecording } from './browserUnplacedRecording';
+import { holdUnplacedRecording, holdUnsavedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
 import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
@@ -1622,6 +1622,7 @@ function createBrowserElectronAPI() {
   }, './recorder/worklet.js');
   recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
   recorder.onEnded(holdUnplacedRecording);
+  recorder.onUnsaved(holdUnsavedRecording);
   recorder.onInterrupted((pluginId, event, failure) => {
     changes.recordingEnded(pluginId, event);
     const cause = event.reason === 'deviceLost' ? 'The microphone was disconnected. Connect it again, or choose another one.'
