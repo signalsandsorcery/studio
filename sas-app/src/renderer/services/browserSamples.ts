@@ -15,6 +15,7 @@ import type {
 } from '../../shared/types/plugin-sdk.types';
 import { createByteStore } from './browserByteStore';
 import { browserStorageKey } from './browserClerkLoader';
+import { CLIP_READS, editClip, readClip, type ClipEdit, type ClipFiles } from './browserClipEdits';
 import type { LoopEngine } from './browserLoopEngine';
 import type { BrowserPluginTrack } from './browserPluginState';
 import { sha256Hex } from './browserWavImport';
@@ -238,8 +239,16 @@ export class BrowserSamples {
 
   readonly methods = new Set([
     'showOpenDialog', 'importSamples', 'getSamples', 'getSampleById', 'fitSampleToScene', 'renderSampleEffect', 'previewSample', 'stopPreview',
-    'getPluginSampleTracks', 'getSampleTrackInfo', 'getAudioFileBytes', 'getAudioFileInfo', 'getAudioOffsetSamples',
+    'getPluginSampleTracks', 'getSampleTrackInfo', 'getAudioFileBytes', 'getAudioFileInfo', 'getAudioOffsetSamples', ...CLIP_READS,
   ]);
+
+  private readonly clipFiles: ClipFiles = {
+    name: async (path) => this.named(path),
+    read: readTrackAudio,
+    keep,
+    path: audioPath,
+    refuse: message => new SampleError('VALIDATION_ERROR', message),
+  };
 
   async call(method: string, args: unknown[], pluginId: string, sceneId: string | null | undefined): Promise<unknown> {
     const [first] = args;
@@ -262,6 +271,8 @@ export class BrowserSamples {
         return { durationSeconds: fmt.dataSize / fmt.byteRate, sampleRate: fmt.sampleRate, channels: fmt.channels };
       }
       case 'getAudioOffsetSamples': return trackAudioOf(this.trackOf(text, pluginId, sceneId).meta)?.offset ?? 0;
+      case 'getCuePoints': case 'getRawCuePoints': case 'getRawAudioFilePath': case 'getTrimWindow':
+        return readClip(method, this.trackOf(text, pluginId, sceneId).meta, this.clipFiles);
       default: return this.sampleOfTrack(this.host.tracks(null, pluginId).find(t => t.id === text));
     }
   }
@@ -284,15 +295,23 @@ export class BrowserSamples {
     if (position !== undefined && position !== null && (typeof position !== 'number' || !Number.isFinite(position))) {
       throw new SampleError('VALIDATION_ERROR', 'writeAudioClip: position must be a number of seconds');
     }
-    const kept = await this.keptPath(typeof path === 'string' ? path : '');
+    const file = await this.named(typeof path === 'string' ? path : '');
+    const audio = { ...file, offset: Math.round((position ?? 0) * file.rate) };
+    // It is no longer the loop it was, if it was one, and the cue points of the clip before it say nothing here.
+    return { contentType: 'audio', meta: { audio, sample: undefined, cuePoints: undefined } };
+  }
+
+  private async named(path: string): Promise<TrackAudio & { rate: number; frames: number }> {
+    const kept = await this.keptPath(path);
     const fmt = parseWavHeader(new Uint8Array(await readAudioPath(kept)));
-    const [storage, sha256] = kept.slice(AUDIO.length).split('/');
-    const audio = {
-      sha256, storage, rate: fmt.sampleRate, frames: Math.floor(fmt.dataSize / fmt.blockAlign),
-      offset: Math.round((position ?? 0) * fmt.sampleRate),
-    };
-    // It is no longer the loop it was, if it was one.
-    return { contentType: 'audio', meta: { audio, sample: undefined } };
+    const own = ownSoundDigest(kept);
+    const [storage, sha256] = own ? ['opfs', own] : kept.slice(AUDIO.length).split('/');
+    return { sha256, storage: storage as KeptAudio['storage'], rate: fmt.sampleRate, frames: Math.floor(fmt.dataSize / fmt.blockAlign) };
+  }
+
+  /** The change a trim or cue point call makes to its track. */
+  async clipEdit(method: string, pluginId: string, sceneId: string | null | undefined, [id, ...rest]: unknown[]): Promise<ClipEdit> {
+    return editClip(method, this.trackOf(String(id), pluginId, sceneId).meta, rest, this.clipFiles);
   }
 
   /** The change of a track whose file moves by whole frames against the scene, or null when it stays. */

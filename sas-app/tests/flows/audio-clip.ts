@@ -89,3 +89,50 @@ export async function exerciseAudioClip(page: Page, host: Pick<SampleHost, 'answ
   await expect.poll(() => rhythm(page, id, bar), { message: 'and heard there after a reload', timeout: 60000 }).toBe('----x---');
   await deck(page, 'stop');
 }
+
+/** A trim is heard: it starts and ends where the window does, is saved with its cue points and is one Undo step. The raw file sounds in the first half of each of its two bars. */
+export async function exerciseTrim(page: Page, host: Pick<SampleHost, 'answerDialog'>): Promise<void> {
+  const { tempo } = await project(page);
+  const bar = 240 / tempo;
+  const rate = 44100;
+  const half = Math.round((bar * rate) / 2);
+  let picked!: Promise<string[] | null>;
+  await host.answerDialog([{ name: 'raw.wav', bytes: pulseLoop(tempo, 2, 440, rate) }], async () => {
+    picked = call(page, 'showOpenDialog', { filters: [{ name: 'Audio', extensions: ['wav'] }] });
+  });
+  const [file] = (await picked)!;
+  const { id } = await call<{ id: string }>(page, 'createTrack', { name: 'Texture' });
+  const cues = { schema: 1, sample_rate: rate, detected_bpm: tempo, downbeat_sample: 0, beats: [0, half, 2 * half, 3 * half], detected_at: '2026-12-23T00:00:00.000Z' };
+  expect(await call(page, 'commitTrimWindow', id, 0, half), 'no raw file yet').toEqual({ refused: 'VALIDATION_ERROR' });
+  await call(page, 'writeAudioClip', id, file);
+  await call(page, 'setCuePoints', id, cues);
+  await call(page, 'setRawAudioFilePath', id, file);
+  await call(page, 'setRawCuePoints', id, cues);
+  expect(await call(page, 'getTrimWindow', id)).toBeNull();
+  expect(await call(page, 'getRawCuePoints', id)).toEqual(cues);
+  await deck(page, 'play');
+  await expect.poll(() => rhythm(page, id, bar), { message: 'the whole file', timeout: 60000 }).toBe('x-x-----');
+  // From the middle of bar one, two half bars: silence, then the sound of bar two.
+  await call(page, 'commitTrimWindow', id, half, 2 * half);
+  await expect.poll(() => rhythm(page, id, bar), { message: 'the window', timeout: 60000 }).toBe('-x------');
+  expect(await call(page, 'getCuePoints', id)).toMatchObject({ downbeat_sample: 0, beats: [0, half] });
+  // Trimmed again, it is still cut from the raw file.
+  await call(page, 'commitTrimWindow', id, 0, half);
+  await expect.poll(() => rhythm(page, id, bar), { message: 'another window', timeout: 60000 }).toBe('x-------');
+  await page.evaluate(() => (window as unknown as Api).electronAPI.undo.undo());
+  await expect.poll(() => rhythm(page, id, bar), { message: 'one Undo', timeout: 60000 }).toBe('-x------');
+  await deck(page, 'stop');
+  expect(await call(page, 'commitTrimWindow', id, 3 * half, 4 * half), 'past the end').toEqual({ refused: 'VALIDATION_ERROR' });
+  // A window that is only drawn moves nothing.
+  await call(page, 'setTrimWindow', id, { start_sample: 5, duration_samples: 6 });
+  expect(await call(page, 'listSceneAudioTracks')).toEqual([{ dbId: id, name: 'Texture', kind: 'audio', pluginId: LOOPS }]);
+  await page.reload();
+  await apiReady(page);
+  expect(await call(page, 'getTrimWindow', id), 'saved').toEqual({ start_sample: 5, duration_samples: 6 });
+  expect(await call(page, 'getRawCuePoints', id)).toEqual(cues);
+  expect(await call(page, 'getCuePoints', id)).toMatchObject({ beats: [0, half] });
+  expect(await call(page, 'getRawAudioFilePath', id)).toEqual(expect.any(String));
+  await deck(page, 'play');
+  await expect.poll(() => rhythm(page, id, bar), { message: 'and heard after a reload', timeout: 60000 }).toBe('-x------');
+  await deck(page, 'stop');
+}

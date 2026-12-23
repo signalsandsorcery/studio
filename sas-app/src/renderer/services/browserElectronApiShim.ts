@@ -38,6 +38,7 @@ import {
 } from '../../main/services/project-save-progress';
 import { readSasplayMidi } from './browserSasplayMidi';
 import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, changedInAnotherTab } from './browserProjectSession';
+import { CLIP_EDITS, type ClipEdit } from './browserClipEdits';
 import { BrowserLostTakes } from './browserLostTakes';
 import { hasUnplacedRecording, holdUnplacedRecording } from './browserUnplacedRecording';
 import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
@@ -1421,6 +1422,12 @@ function createBrowserElectronAPI() {
     if (before && after && sameTrackState(before, after)) return;
     pushUndo({ label, projectId: currentId(), track: { pluginId, sceneId, id, before, after } });
   };
+  /** An edit that is no step of its own: Redo of the step before it brings it back too. */
+  const joinTrackStep = (before: RemovedTrack): void => {
+    const last = undoStack.at(-1);
+    if (!last || !('track' in last) || last.track.id !== before.track.id || !last.track.after || !sameTrackState(last.track.after, before)) return;
+    last.track.after = plugins.captureTrack(before.track.pluginId, before.track.id, before.track.sceneId);
+  };
   /** Put several tracks back to one side of their steps: all of them, or none. */
   const setTracks = (steps: readonly TrackStep[], side: 'before' | 'after'): boolean => {
     const put = (step: TrackStep, to: 'before' | 'after'): boolean => plugins.setTrackState(step.pluginId, step.id, step.sceneId, step[to]);
@@ -2639,6 +2646,11 @@ function createBrowserElectronAPI() {
             if (words !== null) return words;
           }
           if (method === 'scanInstrumentLibrary' && isOwnSoundPath(args?.[0])) return ownSamples.library(args[0]);
+          if (method === 'listSceneAudioTracks') {
+            const audio = activeSceneId ? plugins.listSceneTracks(activeSceneId).filter(t => t.contentType === 'sample' || t.contentType === 'audio') : [];
+            return audio.sort((a, b) => Number(a.contentType === 'audio') - Number(b.contentType === 'audio'))
+              .map(({ id, name, contentType, pluginId: owner }) => ({ dbId: id, name, kind: contentType, pluginId: owner }));
+          }
           if (samples.methods.has(method)) {
             return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);
           }
@@ -2658,18 +2670,21 @@ function createBrowserElectronAPI() {
           // Audio on a track is a change of that track, and one Undo step.
           let audioLabel: string | null = null;
           const placedFile = method === 'writeAudioClip' ? args?.[1] : null;
-          if (method === 'writeAudioClip' || method === 'setAudioOffsetSamples') {
+          let clipEdit: ClipEdit | null = null;
+          if (method === 'writeAudioClip' || method === 'setAudioOffsetSamples' || CLIP_EDITS.has(method)) {
             const projectId = currentId();
             const placing = method === 'writeAudioClip';
             try {
-              const change = await (placing ? samples.clipChange(pluginId, activeSceneId, args ?? []) : samples.offsetChange(pluginId, activeSceneId, args ?? []));
+              if (CLIP_EDITS.has(method)) clipEdit = await samples.clipEdit(method, pluginId, activeSceneId, args ?? []);
+              const change = clipEdit?.change
+                ?? await (placing ? samples.clipChange(pluginId, activeSceneId, args ?? []) : samples.offsetChange(pluginId, activeSceneId, args ?? []));
               if (!change) return undefined;
               if (projectId !== currentId()) throw new SampleError('NO_ACTIVE_SCENE', 'The project changed; the audio was not placed.');
               args = [args?.[0], change];
             } catch (error) {
               return asPluginError(error);
             }
-            audioLabel = placing ? 'Place audio' : 'Move audio';
+            audioLabel = clipEdit ? clipEdit.label ?? 'Audio details' : placing ? 'Place audio' : 'Move audio';
             method = 'updateTrack';
           }
           const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
@@ -2702,7 +2717,8 @@ function createBrowserElectronAPI() {
           if (mixed) recordTrackMix(mixed.label, mixed.step, undoStep);
           if (handled.handled && placedFile) lostTakes.placed(placedFile);
           if (handled.handled && renameLabel && renaming) {
-            recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
+            if (clipEdit && !clipEdit.label) joinTrackStep(renaming);
+            else recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
           }
           if (handled.handled) {
             const targetId = typeof args?.[0] === 'string' ? args[0] : '';
@@ -2741,7 +2757,7 @@ function createBrowserElectronAPI() {
                 if (targetId) tellTrackState(targetId);
               }
             }
-            return audioLabel ? undefined : handled.result;
+            return audioLabel ? clipEdit?.answer : handled.result;
           }
         }
         if (method === 'getUserSampleRoots') {

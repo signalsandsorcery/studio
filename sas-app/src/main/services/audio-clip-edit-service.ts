@@ -31,8 +31,11 @@ import * as path from 'path';
 import type { EngineClient } from '../../audio-engine/engine-client';
 import type { PluginCuePoints, PluginTrimWindow } from '../../shared/types/plugin-sdk.types';
 import { CuePointsSchema } from '../../shared/types/audio-cue-points.types';
+import { shiftCuesForTrim } from '../../shared/audio/trim-cues';
 import { PluginDataService } from './plugin-data-service';
 import { getConsistentUserDataPath } from '../../shared/paths';
+
+export { shiftCuesForTrim };
 
 export interface AudioClipEditCtx {
   projectId: string;
@@ -122,36 +125,6 @@ export function readClipEditState(
 // Pure helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Shift RAW-domain cue points into a trimmed clip's coordinate system:
- * beats outside [startSample, startSample+durationSamples) drop; survivors
- * shift by -startSample; the downbeat falls back to the first surviving
- * beat when it left the window. Returns null when nothing validates.
- * (Same rule as the panel commit — the trim-range DSP does not re-detect
- * beats; we already know where they are.)
- */
-export function shiftCuesForTrim(
-  rawCues: PluginCuePoints | null,
-  startSample: number,
-  durationSamples: number,
-): PluginCuePoints | null {
-  if (!rawCues) return null;
-  const beats = rawCues.beats
-    .map((s) => s - startSample)
-    .filter((s) => s >= 0 && s < durationSamples);
-  const downbeat = rawCues.downbeat_sample - startSample;
-  const downbeatInRange = downbeat >= 0 && downbeat < durationSamples;
-  const candidate: PluginCuePoints = {
-    schema: 1,
-    sample_rate: rawCues.sample_rate,
-    detected_bpm: rawCues.detected_bpm,
-    downbeat_sample: downbeatInRange ? downbeat : (beats[0] ?? 0),
-    beats,
-    detected_at: new Date().toISOString(),
-  };
-  const validated = CuePointsSchema.safeParse(candidate);
-  return validated.success ? validated.data : null;
-}
 
 // ---------------------------------------------------------------------------
 // Offset nudge

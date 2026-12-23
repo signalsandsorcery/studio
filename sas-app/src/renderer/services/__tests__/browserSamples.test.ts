@@ -277,7 +277,7 @@ describe('audio on a track', () => {
     setTracks([track()]);
     const path = await keepAudio(wav(1));
     const change = await samples.clipChange(LOOPS, 'scene-1', ['t1', path, 0.25]);
-    expect(change).toStrictEqual({ contentType: 'audio', meta: { audio: { sha256: path.split('/').pop(), storage: 'opfs', rate: 8000, frames: 8000, offset: 2000 }, sample: undefined } });
+    expect(change).toStrictEqual({ contentType: 'audio', meta: { audio: { sha256: path.split('/').pop(), storage: 'opfs', rate: 8000, frames: 8000, offset: 2000 }, sample: undefined, cuePoints: undefined } });
     expect(await call('getAudioFileInfo', path)).toEqual({ durationSeconds: 1, sampleRate: 8000, channels: 1 });
     expect(new Uint8Array(await call<ArrayBuffer>('getAudioFileBytes', path))).toEqual(wav(1));
   });
@@ -334,4 +334,35 @@ it('refuses an effect it does not know and a loop that is not there', async () =
   const { samples: [{ id }] } = await add(file('a_120bpm.wav', wav(3)));
   await expect(call('renderSampleEffect', id, { effect: 'melt', bars: 2, bpm: 120 })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
   await expect(call('renderSampleEffect', 'gone', { effect: 'delay', bars: 2, bpm: 120 })).rejects.toMatchObject({ code: 'FILE_NOT_FOUND' });
+});
+
+it('a trim cuts its own file out of the raw one, and shifts the cue points', async () => {
+  const { samples, setTracks, call } = setup();
+  const path = await keepAudio(wav(1));
+  const held: { meta: Record<string, unknown> } = { meta: {} };
+  const track = () => setTracks([{ id: 't1', pluginId: LOOPS, sceneId: 'scene-1', name: 'x', meta: held.meta } as unknown as BrowserPluginTrack]);
+  const edit = async (method: string, ...args: unknown[]) => {
+    const made = await samples.clipEdit(method, LOOPS, 'scene-1', ['t1', ...args]);
+    held.meta = { ...held.meta, ...(made.change.meta as Record<string, unknown>) };
+    track();
+    return made;
+  };
+  track();
+  const cues = { schema: 1, sample_rate: 8000, detected_bpm: null, downbeat_sample: 100, beats: [100, 2100, 4100], detected_at: 'x' };
+  await expect(edit('setCuePoints', cues)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  await expect(edit('commitTrimWindow', 0, 10)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  expect((await edit('setRawAudioFilePath', path)).label).toBeUndefined();
+  await edit('setRawCuePoints', cues);
+  for (const [from, length] of [[-1, 5], [0, 0], [0.5, 5], [1, 8000]]) {
+    await expect(edit('commitTrimWindow', from, length)).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  }
+  const { answer, label } = await edit('commitTrimWindow', 2000, 3000);
+  expect(label).toBe('Trim audio');
+  expect(answer!.cuePoints).toMatchObject({ beats: [100, 2100], downbeat_sample: 100 });
+  const cut = new Uint8Array(await call<ArrayBuffer>('getAudioFileBytes', answer!.filePath));
+  expect(cut.slice(44)).toEqual(wav(1).slice(44 + 4000, 44 + 10000));
+  expect(await call('getRawAudioFilePath', 't1')).toBe(path);
+  expect(await call('getTrimWindow', 't1')).toEqual({ start_sample: 2000, duration_samples: 3000 });
+  await edit('setTrimWindow', null);
+  expect(await call('getTrimWindow', 't1')).toBeNull();
 });
