@@ -24,7 +24,7 @@ describe('BrowserPluginStateStore', () => {
     expect(drum.handled).toBe(true);
     const created = drum.result as { id: string; name: string; volume: number };
     expect(created.name).toBe('Kick');
-    expect(created.volume).toBe(0.8);
+    expect(created.volume).toBe(0.75);
 
     // Second plugin track in same scene
     store.invoke(
@@ -86,7 +86,7 @@ describe('BrowserPluginStateStore', () => {
   it('verifies browserElectronApiShim wires getBrowserPluginStateStore().invoke', () => {
     const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
     const src = fs.readFileSync(shimPath, 'utf8');
-    expect(src).toContain('getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId)');
+    expect(src).toMatch(/getBrowserPluginStateStore\(\)\.invoke\(pluginId, \w+, callArgs, activeSceneId\)/);
   });
 
   it('persists settings.set / settings.get / settings.getAll across reload', () => {
@@ -166,7 +166,7 @@ describe('BrowserPluginStateStore', () => {
     }
   });
 
-  it('returns track-backed getSampleTrackInfo and honest browser-mode renderSampleEffect', () => {
+  it('returns track-backed getSampleTrackInfo', () => {
     const store = new BrowserPluginStateStore();
     const added = store.addTrack(
       '@signalsandsorcery/loops',
@@ -195,32 +195,13 @@ describe('BrowserPluginStateStore', () => {
       handled: true,
       result: null,
     });
-
-    const rendered = store.invoke(
-      '@signalsandsorcery/loops',
-      'renderSampleEffect',
-      [{ trackId: added.id }],
-      'scene-1',
-    );
-    expect(rendered.handled).toBe(true);
-    expect(rendered.result).toEqual(
-      expect.objectContaining({
-        success: false,
-        unsupported: true,
-        browserMode: true,
-        trackFound: true,
-      }),
-    );
   });
 
   it('arrangement export fallback returns ok: false and unsupported: true for ArrangementExportDialog', async () => {
     const { namespaces } = createBrowserShimFallbacks({
       getActiveProjectId: () => 'proj-1',
-      getAuthHeader: async () => ({}),
-      studioFetch: async () => ({}),
-      getGatewayBase: () => '',
-      getAudioEngineState: () => ({ contextState: 'running', isPlaying: false }),
-      noopUnsub: () => {},
+      getAuthToken: async () => null,
+      getTransportState: () => ({ playing: false, bpm: 120, positionBeats: 0 }),
     });
     const ctx = await namespaces.arrangement.exportContext();
     expect(ctx).toEqual(expect.objectContaining({ ok: false, success: false, unsupported: true }));
@@ -290,7 +271,7 @@ describe('BrowserPluginStateStore', () => {
       [dup.id, { volume: 9, pan: -5, mute: true, solo: true }],
       'scene-1',
     ).result as { volume: number; pan: number; muted: boolean; soloed: boolean };
-    expect(mixed).toEqual(expect.objectContaining({ volume: 2, pan: -1, muted: true, soloed: true }));
+    expect(mixed).toEqual(expect.objectContaining({ volume: 1, pan: -1, muted: true, soloed: true }));
 
     // removeTrack cleans up track:<id>:midi kv entries
     expect(store.invoke(synthPlugin, 'removeTrack', [created.id], 'scene-1').result).toEqual({

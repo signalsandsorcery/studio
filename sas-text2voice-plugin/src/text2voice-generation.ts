@@ -30,6 +30,8 @@ import type {
   PluginTrackHandle,
 } from '@signalsandsorcery/plugin-sdk';
 import {
+  changeSceneData,
+  keepChangedSince,
   LLM_MODEL,
   panelMeter,
   panelQuarterNotesPerBar,
@@ -250,7 +252,7 @@ export async function generateText2Voice(
     const sectionText = cur.lines.join('\n');
     if (config.text !== sectionText) {
       config = { ...config, text: sectionText };
-      await host.setSceneData(scene, configKey, { ...storedConfig, text: sectionText }).catch(() => {});
+      await changeSceneData(host, scene, configKey, (now) => ({ ...(asText2VoiceConfig(now) ?? storedConfig), text: sectionText })).catch(() => {});
     }
     if (cur.foreign) {
       host.showToast('info', 'Shared words', `${cur.label} is sung by another plugin's track too: Text2Voice sings the same words but cannot change them.`);
@@ -310,13 +312,11 @@ export async function generateText2Voice(
           : newWords.phrase
       ).trim();
       if (lyricText) {
-        await host
-          .setSceneData(scene, configKey, {
-            ...storedConfig,
-            text: lyricText,
-            sourceMode: 'quote' as const,
-          })
-          .catch(() => {});
+        await changeSceneData(host, scene, configKey, (now) => ({
+          ...(asText2VoiceConfig(now) ?? storedConfig),
+          text: lyricText,
+          sourceMode: 'quote' as const,
+        })).catch(() => {});
       }
       host.showToast(
         'success',
@@ -736,11 +736,8 @@ export async function generateText2Voice(
       };
       await host.setSceneData(scene, services.trackDataKey(lane.dbId, TEXT2VOICE_VOICE_META_KEY), meta);
     }
-    await host.setSceneData(
-      scene,
-      services.trackDataKey(groupAnchorDbId, TEXT2VOICE_CONFIG_KEY),
-      { ...config, voiceCount: laneCount },
-    );
+    await changeSceneData(host, scene, services.trackDataKey(groupAnchorDbId, TEXT2VOICE_CONFIG_KEY), (now) =>
+      keepChangedSince(asText2VoiceConfig(now), storedConfig, { ...config, voiceCount: laneCount }));
   } catch (err) {
     // LIFO rollback: only tracks THIS run created.
     for (const handle of [...created].reverse()) {

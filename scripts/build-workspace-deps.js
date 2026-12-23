@@ -174,6 +174,39 @@ function buildInTree() {
   }
 }
 
+const USAGE = `Usage: node scripts/build-workspace-deps.js [--in-tree | --init-submodules]
+
+Installs and builds the workspace packages the app depends on, in order.
+
+  --in-tree          check every lockfile first, then install with npm ci (a source checkout)
+  --init-submodules  fetch the pinned submodules first (CI)
+  --help             show this text
+`;
+
+/** Every install runs under this Node, so an old one is refused before the first. */
+function requireNode() {
+  const wanted = readInTreeJSON('sas-app/package.json').engines.node.replace('>=', '');
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  const [needMajor, needMinor] = wanted.split('.').map(Number);
+  if (major < needMajor || (major === needMajor && minor < needMinor)) {
+    console.error(`[workspace-deps] Node ${wanted} or later is needed; this is ${process.versions.node}`);
+    process.exit(1);
+  }
+}
+
+// Answered before anything is installed: a mistyped option must not start a build.
+const options = process.argv.slice(2);
+if (options.includes('--help') || options.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+const unknown = options.find((o) => o !== '--in-tree' && o !== '--init-submodules');
+if (unknown !== undefined) {
+  console.error(`[workspace-deps] unknown option ${unknown}\n\n${USAGE}`);
+  process.exit(1);
+}
+requireNode();
+
 if (process.argv.includes('--in-tree')) {
   if (process.argv.includes('--init-submodules')) {
     console.error('[workspace-deps] --in-tree cannot be combined with --init-submodules');

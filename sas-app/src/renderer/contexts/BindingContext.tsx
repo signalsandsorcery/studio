@@ -19,6 +19,8 @@ export type BindingState =
  * Information about the bound project
  */
 export interface BoundProjectInfo {
+  playbackOwner?: number;
+  bindingRevision?: string;
   projectId: string;
   projectName: string;
   /** The open `.sasproject` package ('' when unknown). */
@@ -113,6 +115,8 @@ export function sameBoundProject(a: BoundProjectInfo | null, b: BoundProjectInfo
     a.projectName === b.projectName &&
     a.path === b.path &&
     a.documentId === b.documentId &&
+    a.playbackOwner === b.playbackOwner &&
+    a.bindingRevision === b.bindingRevision &&
     a.kind === b.kind &&
     a.readOnly === b.readOnly &&
     (a.banner?.title ?? null) === (b.banner?.title ?? null) &&
@@ -135,7 +139,12 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
   const [engineConnected, setEngineConnected] = useState(false);
   const [canOperate, setCanOperate] = useState(false);
   const [requiredAction, setRequiredAction] = useState<RequiredAction>('none');
-  const [isLoading, setIsLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(true);
+  const [launching, setLaunching] = useState(false);
+  const isLoading = refreshing || launching;
+  const latestRefresh = React.useRef(0);
+  const foregroundRequest = React.useRef(0);
+  const settledRefresh = React.useRef(0);
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -143,11 +152,16 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
    */
   const refreshState = useCallback(async (opts?: { quiet?: boolean }): Promise<void> => {
     const quiet = opts?.quiet === true;
+    const request = ++latestRefresh.current;
     try {
-      if (!quiet) setIsLoading(true);
+      if (!quiet) {
+        foregroundRequest.current = request;
+        setRefreshing(true);
+      }
       setError(null);
 
       const result = await window.electronAPI.binding.getState();
+      if (request !== latestRefresh.current) return;
 
       if (result.success) {
         setState((result.state as BindingState) || 'UNBOUND');
@@ -160,6 +174,8 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
           ...(result.boundProject.kind === 'core'
             ? {
                 kind: 'core' as const,
+                playbackOwner: result.boundProject.playbackOwner,
+                ...(typeof result.boundProject.bindingRevision === 'string' ? { bindingRevision: result.boundProject.bindingRevision } : {}),
                 readOnly: result.boundProject.readOnly === true,
                 banner: result.boundProject.banner ?? null,
                 playback: result.boundProject.playback ?? null,
@@ -178,10 +194,14 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
         setError(result.error || 'Failed to get binding state');
       }
     } catch (err) {
+      if (request !== latestRefresh.current) return;
       console.error('[BindingContext] Error refreshing state:', err);
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      if (!quiet) setIsLoading(false);
+      // A poll can own the newest data while the foreground request is still pending.
+      if (request === foregroundRequest.current) foregroundRequest.current = 0;
+      if (request === latestRefresh.current) settledRefresh.current = request;
+      if (!foregroundRequest.current && settledRefresh.current === latestRefresh.current) setRefreshing(false);
     }
   }, []);
 
@@ -190,7 +210,7 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
    */
   const launchBoundProject = useCallback(async (): Promise<boolean> => {
     try {
-      setIsLoading(true);
+      setLaunching(true);
       setError(null);
 
       const result = await window.electronAPI.binding.launchProject();
@@ -206,13 +226,14 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
       setError(err instanceof Error ? err.message : 'Unknown error');
       return false;
     } finally {
-      setIsLoading(false);
+      setLaunching(false);
     }
   }, []);
 
   // Initialize on mount
   useEffect(() => {
     refreshState();
+    return () => { latestRefresh.current += 1; };
   }, [refreshState]);
 
   // Subscribe to engine project loaded events for automatic refresh
@@ -232,6 +253,12 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
       void refreshState({ quiet: true });
     });
 
+    // The open project became another one without this window asking: a Save As made by a tool or an API call
+    // moves the document to its copy. The header and the project menu follow at once, not at the next health poll.
+    const unsubscribeSwitched = events?.onDomainEvent?.('project:switched', (): void => {
+      void refreshState({ quiet: true });
+    });
+
     // Also subscribe to scene activation events which may affect binding state
     const unsubscribeScene = window.electronAPI.engine?.onSceneActivated?.(() => {
       console.log('[BindingContext] Scene activated event received, refreshing binding state');
@@ -242,6 +269,7 @@ export function BindingProvider({ children }: BindingProviderProps): React.React
       unsubscribe?.();
       unsubscribeScene?.();
       unsubscribeHost?.();
+      unsubscribeSwitched?.();
     };
   }, [refreshState]);
 

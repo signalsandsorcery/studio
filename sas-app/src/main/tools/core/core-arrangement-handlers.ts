@@ -22,6 +22,7 @@ import { mkRemediation } from '../../services/next-steps-engine';
 import type { ArrangementStepResult } from '../../../audio-engine/arrangement-doc-client';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreArrangementClient, coreProjectArrangementId, createCoreArrangement } from '../../services/core-arrangement-doc';
 import { activeCoreDocument } from '../../services/core-document-runtime';
+import { arrangementEditInTurn } from '../../services/core-arrangement-store';
 
 export type CoreArrangementToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -103,6 +104,9 @@ async function startTool(params: Record<string, unknown>): Promise<OperationResu
     const error = r.errorCode === 'NO_PROJECT' ? 'project_not_loaded' : r.errorCode === 'NO_ARRANGEMENT' ? 'no_arrangement' : 'engine_error';
     return { ...refuse(action, r.error, error, r.retryable), changes: { coreErrorCode: r.errorCode } };
   }
+  // What the page's own button does: compose stops, the page says it is arranging, and it reads the stems when they are done.
+  const { reloadWhenDone, setArranging, stopComposing } = await import('../../services/core-arrangement-pane');
+  await stopComposing();
   const depsRaw = params.dependsOn;
   const dependsOn = Array.isArray(depsRaw) && depsRaw.every((d) => typeof d === 'string') ? (depsRaw as string[]) : undefined;
   const { startAsyncJob } = await import('../../services/async-job-helper');
@@ -118,6 +122,10 @@ async function startTool(params: Record<string, unknown>): Promise<OperationResu
     },
     (reportProgress) => startCoreArrangementStems(r.arrangementId, r.created, r.instanceCount, reportProgress)
   );
+  if (job.success) {
+    setArranging(active.state.id);
+    reloadWhenDone(job);
+  }
   // The arrangement exists now, whatever the job does: a new one is announced with the job's envelope.
   return r.created && job.success
     ? { ...job, events: [makeDomainEvent('arrangement:edited', { projectId: active.state.id, arrangementId: r.arrangementId, label: 'Start arrangement' })] }
@@ -126,6 +134,6 @@ async function startTool(params: Record<string, unknown>): Promise<OperationResu
 
 export const CORE_ARRANGEMENT_TOOL_HANDLERS: Readonly<Record<string, CoreArrangementToolHandler>> = {
   arrangement_start: (params) => startTool(params),
-  arrangement_undo: (params) => stepTool('arrangement_undo', params),
-  arrangement_redo: (params) => stepTool('arrangement_redo', params),
+  arrangement_undo: (params) => arrangementEditInTurn(() => stepTool('arrangement_undo', params)),
+  arrangement_redo: (params) => arrangementEditInTurn(() => stepTool('arrangement_redo', params)),
 };

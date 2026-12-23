@@ -4,7 +4,7 @@
  * list.
  *
  * The open (doc 12 §2.2 "Open", core column), as reworked after mgmt's red team (B1, B2):
- *   1. CHECK FIRST, close nothing yet: the target package (case-exact `.sasproject`, not in a cloud-synced folder,
+ *   1. CHECK FIRST, close nothing yet: the target package (`.sasproject` in any ASCII case, not in a cloud-synced folder,
  *      a folder holding a readable manifest; for New, a free name).
  *   2. transport stop → close the outgoing core project (`project.close`, which always commits) → the same
  *      project-switch cleanup a legacy switch ran (`cleanupForProjectSwitch`: the arrangement released, editors
@@ -29,7 +29,14 @@
  * is forwarded to it (buffered through the open window); close clears it; Save As hands it the copy's snapshot.
  */
 
+import { diskSpaceMessage, isDiskFullText } from '../../shared/disk-space-message';
+import { isFolderClosedText } from '../../shared/folder-closed';
+import { withoutDeviceName } from '../../shared/path-name';
+import { randomUUID } from 'crypto';
+import { newProjectScene } from './core-default-scene';
 import { clearCorePluginHostView, currentPluginHostView, seedCorePluginHostView } from './core-plugin-host';
+import { beginCloseAttempt, closeStatusFields, noteProjectAdopted, readUnsavedClose, rememberUnsavedClose, resetCloseStatus } from './core-close-status';
+import { assertCoreOperationCurrent } from './core-operation-guard';
 import { coreGoalsOnEvent } from './goals/core-goal-events';
 import * as fs from 'fs';
 import { legacyOpenRefusal } from './convert/run-lock';
@@ -38,6 +45,7 @@ import * as path from 'path';
 import {
   coreProjectId,
   isSasprojectPath,
+  sasprojectFolderName,
   SASPROJECT_EXTENSION,
   type ProjectRef,
 } from '../../shared/types/project-ref';
@@ -83,6 +91,7 @@ import { CHILD_DIED_GATHER_MS, EDITOR_EVENT_NAMES, childDiedBanner, editorEventS
 import { emptyTrashDoneText, emptyTrashQuestion, emptyTrashRefusalText, readCoreSetAside, readCoreTrashTotals, setAsideText, trashSizeText, type CoreSetAsideSummary, type CoreTrashTotals } from './core-trash';
 import {
   coreEngineStartGeneration,
+  currentBindingRevision,
   coreIdentityUnavailable,
   getCurrentCoreProject,
   isCoreProjectClosing,
@@ -104,7 +113,7 @@ import { coreAppDataBeforeClose, coreAppDataClient, coreAppDataOnClose, coreAppD
 import { onFreshCoreDocumentId, type PushGateDeps } from './core-cloud-identity';
 import { DATABASE_FILE_REFUSED, DATABASE_FILE_REFUSED_MESSAGE } from './database-file-refused';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
-import { documentSaveMark, markDocumentSaved } from './document-dirty-service';
+import { adoptSavedCopy, documentSaveMark, markDocumentSaved, releaseClosedDocument } from './document-dirty-service';
 
 /** doc 12 §1.1: a legacy project (DB row or `.sas`) under `core-only`. */
 /** D-672: the app ships no converter; a legacy project is refused, its file untouched. */
@@ -152,6 +161,7 @@ export interface CoreBindingInfo {
 }
 
 export interface CoreProjectSessionDeps {
+  reserveRecordingProjectChange?: () => (() => void) | undefined;
   client: CoreProjectClient;
   library(): LibraryIndex;
   /** B1: the project-switch cleanup every switch runs (arrangement released, editors, pool, plugin hosts re-keyed). */
@@ -163,7 +173,7 @@ export interface CoreProjectSessionDeps {
   applyBinding(info: CoreBindingInfo | null): void;
   /** Re-read S-E: the library index changed after a background rebuild (the project list may reload). */
   notifyLibraryChanged?(): void;
-  emitSwitched(projectId: string): void;
+  emitSwitched(projectId: string, dirtyStateHandled?: true): void;
   /** The synthetic `projectLoaded` engine event, so every panel reloads. */
   emitProjectLoaded(): void;
   toast(t: CoreSessionToast): void;
@@ -210,7 +220,10 @@ export interface CoreProjectSessionDeps {
    * lost reply or a restart) are re-sent exactly and resolved. Never blocks the open. Absent: nothing.
    */
   intentSession?(kind: 'opened'): void;
+  /** #683: the first scene `project.new` makes the project with, so it is never open without one or undoable. */
+  firstScene?(): Record<string, unknown>;
   /**
+   * The fallback for a core that ignores `project.new`'s `scene` (a project that holds a scene is left alone).
    * Trial 1 (2026-11-12): a New just opened a fresh package: make its default scene (core-default-scene.ts), the way a
    * legacy New does. Never fails the New (a failure is logged). Absent: the package stays as the core made it.
    */
@@ -235,6 +248,8 @@ export interface CoreDocumentHooks {
   movedTo(projectId: string, raw?: unknown): void;
   /** Save As is about to run (the copy gets its own uuid: not a foreign document, round 3 N-5). */
   savingAs(): void;
+  /** Save As was refused or failed: the document `savingAs` set aside is still the open one (its uuid returns). */
+  saveAsRefused?(): void;
   /**
    * S-614: hear the head of every snapshot the read model reads (its resync after a reconnect included), so the
    * session restores `refused` without a read of its own. Absent: the session does not restore from the store.
@@ -266,6 +281,7 @@ export interface CoreOpenResult {
 export interface CoreCloseResult {
   success: boolean;
   error?: string;
+  errorCode?: string;
   /** False when the close's commit did not land; true for a clean close; absent when not known. */
   saved?: boolean;
   /** The words told for an unsaved close (the same the toast and project_get_status `lastClose` carry). */
@@ -289,10 +305,11 @@ export interface CoreLastClose {
 
 /** S-614: the last unsaved close this run, or null. */
 export function lastCoreProjectClose(): CoreLastClose | null {
-  return lastCoreClose;
+  return readUnsavedClose();
 }
 
 export interface CoreSaveResult {
+  bindingRevision?: string;
   success: boolean;
   /** S-614 (S-588 S2): the core refused the commit (`SAVE_WRITE_FAILED` + `refused: true`); `code` is A10's. */
   refused?: boolean;
@@ -305,6 +322,8 @@ export interface CoreSaveResult {
   cancelled?: boolean;
   /** #233 item 10: the save point's warnings, as the core sent them (present only when any). */
   warnings?: CoreSaveWarning[];
+  /** C-7 amendment 3: a Save As that took the name of an existing project (present only then). */
+  replaced?: true;
 }
 
 /**
@@ -376,8 +395,6 @@ let eventsAttachedTo: CoreProjectClient | null = null;
 let detachEvents: (() => void) | null = null;
 /** S-614: the link-restored listener (re-reads `project.snapshot.refused` after a reconnect). */
 let detachLink: (() => void) | null = null;
-/** S-614: the last close of a core project whose commit did not land (headless: project_get_status `lastClose`). */
-let lastCoreClose: CoreLastClose | null = null;
 /** S-614: the project being closed (its name for a `commitRefused {ended: true}` that arrives after the state went). */
 let lastClosedProject: { path: string; name: string } | null = null;
 /**
@@ -489,7 +506,7 @@ export function _resetCoreProjectSessionForTests(): void {
   dropPendingPlaybackEvents();
   cancelChildDiedToast();
   setCoreIdentityUnavailable(null);
-  lastCoreClose = null;
+  resetCloseStatus();
   lastClosedProject = null;
   endedRefusalTold = null;
   refusalCheckDue = false;
@@ -541,6 +558,35 @@ export function effectiveDocumentId(cur: Pick<CoreProjectState, 'uuid'>): string
   return cur.uuid;
 }
 
+/**
+ * The words for a Save As that could not replace an existing project (ADR 0006 C-7 amendment 3), or null for any
+ * other refusal. Each says what happened to the project that was at the name: nothing is ever half-replaced.
+ */
+export function saveAsReplaceRefusalMessage(code: string, details: unknown): string | null {
+  const d = details !== null && typeof details === 'object' ? (details as Record<string, unknown>) : {};
+  switch (code) {
+    case 'SAVE_AS_TARGET_OPEN':
+      // The core's two reasons (save_as.rs): the open project itself, or a project whose lock another process holds.
+      if (typeof d.why === 'string' && d.why.includes('the open project itself')) {
+        return 'That is the project you have open now. Use Save to save it, or choose another name for the copy.';
+      }
+      return 'That project is open in another window or app, so it was not replaced. Close it there first, or choose another name.';
+    case 'SAVE_AS_REPLACE_UNSUPPORTED':
+      return "A project can't be replaced safely on this disk or system yet, so nothing was changed. Choose another name.";
+    case 'PROJECT_FILESYSTEM':
+      return `This disk${typeof d.fstype === 'string' && d.fstype !== '' ? ` (${d.fstype})` : ''} can't hold a project you work on, so nothing was saved there. Save to a disk formatted for this computer (APFS on a Mac), and copy the project to this one afterwards.`;
+    case 'SAVE_AS_NOT_OPENED':
+      if (d.restored === true) return 'The copy could not be opened, so the project that was there was put back as it was. Nothing was replaced; this project is still the open one.';
+      if (d.replaced === true) {
+        const left = typeof d.leftover === 'string' && d.leftover !== '' ? ` The project it replaced is kept in the folder ${d.leftover}.` : '';
+        return `The copy is saved under that name but could not be opened, and this project is still the open one.${left}`;
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
 export function describeOpenFailure(code: string, error: string): string {
   switch (code) {
     case 'PROJECT_LOCKED':
@@ -590,7 +636,7 @@ export function cloudSyncedReason(packagePath: string, home: string): string | n
   return null;
 }
 
-/** The target of an open: a case-exact `.sasproject` folder with a readable manifest, not cloud-synced. */
+/** The target of an open: a `.sasproject` folder (the extension in any ASCII case) with a readable manifest, not cloud-synced. */
 export function preflightOpenTarget(packagePath: string, home: string): PreflightResult {
   if (!isSasprojectPath(packagePath)) return { ok: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
   const cloud = cloudSyncedReason(packagePath, home);
@@ -810,7 +856,7 @@ function onEndedRefusal(d: CoreProjectSessionDeps, n: CoreProjectNotice): void {
   endedRefusalTold = key;
   const named: CoreProjectNotice = { ...n, projectName: project?.name ?? '' };
   if (project) {
-    lastCoreClose = {
+    rememberUnsavedClose({
       path: project.path,
       projectName: project.name,
       saved: false,
@@ -820,7 +866,7 @@ function onEndedRefusal(d: CoreProjectSessionDeps, n: CoreProjectNotice): void {
       failed: null,
       message: noticeBanner(named)?.message ?? '',
       at: d.now().toISOString(),
-    };
+    });
   }
   const b = noticeBanner(named);
   if (b) toastBanner(d, b);
@@ -1166,10 +1212,20 @@ function afterIdentity(d: CoreProjectSessionDeps, state: CoreProjectState, inter
         busyReopenTimer = setTimeout(due, BUSY_RETRY_DEFER_MS);
         return;
       }
-      busyReopens = { path: state.path, tries: tries + 1 };
-      void track(retryOpenInPlace(d, state.path, epoch)).then((r) => {
-        if (!r.success) d.warn(`[CoreProject] the in-place retry of a busy-registry open failed: ${r.errorCode ?? ''} ${r.error ?? ''}`);
-      });
+      // A retry is a full engine open. Reserve before spending a try and keep
+      // the reservation through snapshot adoption. After a refusal leave the
+      // explicit Reopen action available instead of replaying the old intent.
+      const retire = (why: string): void => {
+        if (epoch !== busyEpoch || getCurrentCoreProject()?.path !== state.path || quitting) return;
+        busyReopens = { path: state.path, tries: IDENTITY_BUSY_REOPEN_DELAYS_MS.length };
+        d.warn(`[CoreProject] the in-place retry of a busy-registry open failed: ${why}`);
+      };
+      void track(withRecordingGuard(d, () => {
+        busyReopens = { path: state.path, tries: tries + 1 };
+        return retryOpenInPlace(d, state.path, epoch);
+      })).then((r) => {
+        if (!r.success) retire(`${r.errorCode ?? ''} ${r.error ?? ''}`);
+      }, err => retire(message(err)));
     };
     busyReopenTimer = setTimeout(due, delay);
     return;
@@ -1185,7 +1241,7 @@ function afterIdentity(d: CoreProjectSessionDeps, state: CoreProjectState, inter
 /** Rework S9: the busy retry, in place: the same package opened again and adopted quietly. */
 async function retryOpenInPlace(d: CoreProjectSessionDeps, packagePath: string, epoch: number): Promise<CoreOpenResult> {
   checkNotQuitting('the busy retry');
-  const stale = (): boolean => epoch !== busyEpoch || getCurrentCoreProject()?.path !== packagePath;
+  const stale = (): boolean => quitting || epoch !== busyEpoch || getCurrentCoreProject()?.path !== packagePath;
   const again = await d.client.open(packagePath);
   // Re-read NS3: a user open, new, close or save-as moved the epoch while the RPC ran: the result is discarded
   // without a close or a clear (the newer project is theirs).
@@ -1275,16 +1331,48 @@ export function corePushGateDeps(): PushGateDeps {
  * retried, and the quit keeps its bound. While the close runs, `isCoreProjectClosing()` is set so no panel data write
  * is sent into the barrier.
  */
-async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number): Promise<CoreCloseResult> {
+// A lost close reply does not authorize another open just because the local
+// binding was detached. Only a fresh client may begin a different session.
+const unresolvedDepartures = new WeakSet<CoreProjectClient>();
+const closingClients = new WeakMap<CoreProjectClient, Promise<void>>();
+const departureUnknown = 'Studio could not verify that the previous project closed. Restart Studio and check the original project before switching.';
+
+async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number, requireReceipt: boolean | 'switch' = false): Promise<CoreCloseResult> {
+  // Join an outgoing close even if Quit exhausted its transition wait. Never
+  // issue another commit or reuse the other caller's receipt for relaunch.
+  const pending = closingClients.get(d.client);
+  if (pending) {
+    if (requireReceipt === true) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([pending, new Promise<void>(resolve => {
+          timer = setTimeout(resolve, timeoutMs ?? CORE_QUIT_CLOSE_BOUND_MS);
+        })]);
+      } finally { if (timer) clearTimeout(timer); }
+    }
+    return { success: false, errorCode: 'CLOSE_IN_PROGRESS', error: 'Another project close owns the save receipt.' };
+  }
+  let done!: () => void;
+  closingClients.set(d.client, new Promise<void>(resolve => { done = resolve; }));
+  try { return await closeOwned(d, timeoutMs, requireReceipt); }
+  finally { closingClients.delete(d.client); done(); }
+}
+
+async function closeOwned(d: CoreProjectSessionDeps, timeoutMs: number | undefined, requireReceipt: boolean | 'switch'): Promise<CoreCloseResult> {
   const cur = getCurrentCoreProject();
   if (!cur) return { success: true };
+  // S-496 (§8.1): panel data the host still holds goes out BEFORE the close starts (bounded); none is sent after.
+  const revision = currentBindingRevision();
+  const changed = () => revision !== currentBindingRevision() || getCurrentCoreProject()?.id !== cur.id;
+  const stale = { success: false, errorCode: 'PROJECT_CHANGED', error: 'The active project changed during close.' } as const;
+  const flushing = coreAppDataBeforeClose();
+  if (flushing) await flushing;
+  if (changed()) return stale;
   clearCorePluginHostView(); // S-533: the plugin host line does not outlive its project
   lastClosedProject = { path: cur.path, name: cur.name };
   cancelCommitRefresh();
-  // S-496 (§8.1): panel data the host still holds goes out BEFORE the close starts (bounded); none is sent after.
-  const flushing = coreAppDataBeforeClose();
-  if (flushing) await flushing;
   setCoreProjectClosing(true);
+  const finishAttempt = beginCloseAttempt(cur.uuid);
   let result: CoreCallResult<CoreCloseReply | void>;
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
@@ -1302,11 +1390,21 @@ async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number): Promise<
     if (timer) clearTimeout(timer);
     setCoreProjectClosing(false);
   }
+  if (!result.ok || !result.data) unresolvedDepartures.add(d.client);
+  const outcome = result.ok ? result.data : undefined;
+  const uncertain = !outcome || outcome.incompleteReceipt || outcome.refused ||
+    outcome.failed != null || outcome.code != null || (outcome.unsavedCount ?? 0) > 0;
+  finishAttempt(outcome?.saved === false ? 'unsaved' : uncertain ? 'unknown' :
+    outcome?.saved === true ? 'saved' : 'acknowledged', outcome?.warnings?.length);
+  if (changed()) return stale;
   // The close's own commit publishes projectCommitted before the reply: that refresh is the one below.
   cancelCommitRefresh();
   // The close's commit moved the package: one last row refresh (S8), before the state goes.
   refreshOpenRow(d);
+  if (changed()) return stale;
   setCurrentCoreProject(null);
+  if (getCurrentCoreProject()) return stale;
+  const detachedRevision = currentBindingRevision();
   cancelChildDiedToast(); // S-536 N5: the closed project's windows are not told under the next one
   d.document?.clear();
   // S-502: the arrangement session ended with the close.
@@ -1327,30 +1425,41 @@ async function closeNow(d: CoreProjectSessionDeps, timeoutMs?: number): Promise<
     d.warn(`[CoreProject] project.close for ${cur.path} failed: ${result.errorCode}: ${result.error}`);
     return { success: false, error: result.error };
   }
+  // Quit and replacement have their own receipt/adoption rules. Only a
+  // successful explicit close releases the dot before the tool returns.
+  if (!requireReceipt && currentBindingRevision() === detachedRevision && !getCurrentCoreProject()) {
+    releaseClosedDocument(cur.id);
+  }
   // S-614 (S-588 S8): a close whose commit did not land is never reported as a clean save.
-  const outcome = result.data;
   // #233 item 10: the close's save warnings (the quit's close too: logged, and shown while a window is up).
   const told = tellSaveWarnings(d, outcome ? outcome.warnings : undefined, 'Close');
   if (outcome && outcome.saved === false) {
     const o: CoreCloseOutcome = { saved: false, refused: outcome.refused, code: outcome.code, path: outcome.path, unsavedCount: outcome.unsavedCount, failed: outcome.failed };
     const said = closeUnsavedMessage(cur.name, o) ?? '';
-    lastCoreClose = { path: cur.path, projectName: cur.name, saved: false, refused: o.refused, code: o.code, unsavedCount: o.unsavedCount, failed: o.failed, message: said, at: d.now().toISOString() };
+    rememberUnsavedClose({ path: cur.path, projectName: cur.name, saved: false, refused: o.refused, code: o.code, unsavedCount: o.unsavedCount, failed: o.failed, message: said, at: d.now().toISOString() });
     endedRefusalTold = o.refused ? `${String(o.code)}|${o.path ?? ''}|${cur.path}` : endedRefusalTold;
     d.warn(`[CoreProject] Closed ${cur.path} UNSAVED (${o.refused ? `refused ${o.code ?? '?'}` : `failed: ${o.failed ?? '?'}`}, ${o.unsavedCount ?? '?'} unsaved)`);
     toastBanner(d, { severity: o.refused ? 'warning' : 'error', title: 'Closed without saving', message: said, sticky: false });
     return { success: true, saved: false, message: said, ...told };
   }
   d.log(`[CoreProject] Closed ${cur.path}`);
-  return { success: true, ...(outcome && outcome.saved === null ? {} : { saved: true }), ...told };
+  // A legacy success can omit saved. Contradictory evidence is never a
+  // compatible success, even if the engine also returned saved=true.
+  if (requireReceipt === 'switch' && uncertain) {
+    return { success: false, error: outcome ? 'The previous project’s save could not be verified.' : departureUnknown, ...told };
+  }
+  // Never upgrade an acknowledgement or conflicting evidence into proof of a save.
+  return { success: true, ...(!uncertain && outcome?.saved === true ? { saved: true } : {}), ...told };
 }
 
 /**
  * Close the open core project, if any. An open or save-as in flight is waited for first, at most `waitMs` (default
  * the close bound), so the quit never closes under a running transition (red team S7, N6).
  */
-export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: number }): Promise<CoreCloseResult> {
+export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: number; requireReceipt?: boolean; expected?: CoreProjectState }): Promise<CoreCloseResult> {
   const d = deps();
-  stopBusyRetries();
+  const expected = opts?.expected;
+  if (opts?.requireReceipt) stopBusyRetries();
   const pending = transition;
   if (pending) {
     const waitMs = opts?.waitMs ?? opts?.timeoutMs;
@@ -1362,7 +1471,19 @@ export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: num
     if (timer) clearTimeout(timer);
     if (transition === pending) d.warn('[CoreProject] closing while a project operation is still running (it did not finish in time)');
   }
-  return closeNow(d, opts?.timeoutMs);
+  const stillPending = transition !== null;
+  if (!opts?.requireReceipt) {
+    if (expected && expected !== getCurrentCoreProject()) {
+      return { success: false, errorCode: 'PROJECT_CHANGED', error: 'The active project changed. Check it before closing.' };
+    }
+    return withRecordingGuard(d, () => {
+      stopBusyRetries();
+      return closeNow(d, opts?.timeoutMs);
+    });
+  }
+  const closed = await closeNow(d, opts?.timeoutMs, opts?.requireReceipt);
+  if (opts?.requireReceipt && stillPending && closed.saved === true) return { ...closed, saved: undefined };
+  return closed;
 }
 
 /**
@@ -1371,7 +1492,7 @@ export async function closeCoreProject(opts?: { timeoutMs?: number; waitMs?: num
  */
 export async function closeCoreProjectForQuit(): Promise<CoreCloseResult> {
   beginCoreQuit();
-  return closeCoreProject({ timeoutMs: CORE_QUIT_CLOSE_BOUND_MS, waitMs: CORE_QUIT_TOTAL_BOUND_MS - CORE_QUIT_CLOSE_BOUND_MS });
+  return closeCoreProject({ requireReceipt: true, timeoutMs: CORE_QUIT_CLOSE_BOUND_MS, waitMs: CORE_QUIT_TOTAL_BOUND_MS - CORE_QUIT_CLOSE_BOUND_MS });
 }
 
 /** The quit deps index.ts wires (re-read S-H: testable here). */
@@ -1493,6 +1614,7 @@ async function adopt(
   noteCommittedGeneration(reply.committed.generation);
   // S-761 (red team F4): a burst gathered before this adoption is the outgoing document's (even of the same project).
   dropPendingPlaybackEvents();
+  noteProjectAdopted();
   setCurrentCoreProject(state);
   clipsUnheardSupported = head.data.clipsUnheard !== undefined;
   applySnapshotPlayback(d, head.data);
@@ -1592,7 +1714,7 @@ async function rollBack(
 async function establish(
   d: CoreProjectSessionDeps,
   packagePath: string,
-  how: { create: false } | { create: true; name: string },
+  how: { create: false } | { create: true; name: string; scene?: Record<string, unknown> },
   hooks?: CoreOpenHooks
 ): Promise<CoreOpenResult> {
   hooks?.broadcastLoadingState?.(true);
@@ -1624,7 +1746,17 @@ async function establish(
     }
     const cur = getCurrentCoreProject();
     const outgoing: Outgoing = cur ? { kind: 'core', path: cur.path, name: cur.name } : null;
-    if (cur) await closeNow(d);
+    if (cur) {
+      const closed = await closeNow(d, undefined, 'switch');
+      if (!closed.success) {
+        return { success: false, restored: false, errorCode: 'OUTGOING_UNCONFIRMED',
+          error: unresolvedDepartures.has(d.client) ? departureUnknown : closed.error };
+      }
+      if (closed.saved === false || closed.warnings?.length) {
+        return { success: false, restored: false, errorCode: 'OUTGOING_UNSAVED',
+          error: closed.message ?? 'The previous project closed with save warnings. Check the original project before switching.' };
+      }
+    }
     try {
       await d.cleanupForSwitch();
     } catch (err) {
@@ -1638,7 +1770,7 @@ async function establish(
       // from before the request, and keep only what this open's project sends.
       earlyPlaybackNotices = [];
       attachEvents(d);
-      const send = (): Promise<CoreCallResult<CoreOpenReply>> => (how.create ? d.client.create(packagePath, how.name) : d.client.open(packagePath));
+      const send = (): Promise<CoreCallResult<CoreOpenReply>> => (how.create ? d.client.create(packagePath, how.name, how.scene) : d.client.open(packagePath));
       let opened = await send();
       if (!opened.ok && opened.errorCode === 'ENGINE_BUSY' && outgoing?.kind === 'core') {
         // N3: the core's switch barrier was still draining the close; wait it out ONCE (not a retry loop on close).
@@ -1675,9 +1807,27 @@ async function establish(
   }
 }
 
+/** Reserve before effects, and retain ownership through adoption, rollback and New's seed. */
+async function withRecordingGuard<T extends CoreOpenResult | CoreSaveResult>(
+  d: CoreProjectSessionDeps, change: () => Promise<T>,
+): Promise<T | { success: false; errorCode: string; error: string }> {
+  if (unresolvedDepartures.has(d.client)) return { success: false, errorCode: 'OUTGOING_UNCONFIRMED', error: departureUnknown };
+  if (!d.reserveRecordingProjectChange) return change();
+  const release = d.reserveRecordingProjectChange();
+  if (!release) return {
+    success: false, errorCode: 'RECORDING_UNRESOLVED',
+    error: 'Project change paused. Check the Recorder and finish the current take before trying again.',
+  };
+  try { return await change(); } finally { release(); }
+}
+
 /** Open a core project (doc 12 §2.2). Refused for a path that is not a `.sasproject`. */
 export async function openCoreProject(ref: Extract<ProjectRef, { kind: 'core' }>, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
   const d = deps();
+  return withRecordingGuard(d, () => openAdmitted(d, ref, hooks));
+}
+
+async function openAdmitted(d: CoreProjectSessionDeps, ref: Extract<ProjectRef, { kind: 'core' }>, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
   stopBusyRetries(); // rework S9: a later open stops the busy retries
   if (!isSasprojectPath(ref.path)) {
     return { success: false, errorCode: 'NOT_A_PACKAGE', error: describeOpenFailure('NOT_A_PACKAGE', '') };
@@ -1695,7 +1845,7 @@ export async function openCoreProject(ref: Extract<ProjectRef, { kind: 'core' }>
 export function sanitizeProjectName(name: string): string {
   const visible = Array.from(name, (ch) => (ch.charCodeAt(0) < 0x20 ? ' ' : ch)).join('');
   const cleaned = visible.replace(/[/\\:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '');
-  return cleaned.length > 0 ? cleaned.slice(0, 120) : 'Untitled';
+  return cleaned.length > 0 ? withoutDeviceName(cleaned.slice(0, 120)) : 'Untitled';
 }
 
 /** `<folder>/<name>.sasproject`, or `<name> 2.sasproject` … when taken. */
@@ -1708,9 +1858,20 @@ export function uniquePackagePath(folder: string, name: string): string {
   return path.join(folder, `${base} ${Date.now()}.${SASPROJECT_EXTENSION}`);
 }
 
+export interface NewCoreProjectOptions {
+  name?: string;
+  folder?: string;
+  /** Without "Scene 1": the caller brings the scenes (a song from the Web). */
+  empty?: boolean;
+}
+
 /** New core project (doc 12 §2.2 "New"): `project.new {path}` in the default folder, then the open's steps. */
-export async function newCoreProject(opts?: { name?: string; folder?: string }, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
+export async function newCoreProject(opts?: NewCoreProjectOptions, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
   const d = deps();
+  return withRecordingGuard(d, () => newAdmitted(d, opts, hooks));
+}
+
+async function newAdmitted(d: CoreProjectSessionDeps, opts?: NewCoreProjectOptions, hooks?: CoreOpenHooks): Promise<CoreOpenResult> {
   stopBusyRetries();
   const name = opts?.name?.trim() || 'Untitled';
   const folder = opts?.folder ?? d.defaultProjectsFolder();
@@ -1718,13 +1879,13 @@ export async function newCoreProject(opts?: { name?: string; folder?: string }, 
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `New projects can't be made in a cloud-synced folder (${cloud}).` };
   // The folder is created by establish.
   return track(
-    establish(d, uniquePackagePath(folder, name), { create: true, name }, hooks).then(async (created) => {
+    establish(d, uniquePackagePath(folder, name), { create: true, name, ...(d.firstScene && !opts?.empty ? { scene: d.firstScene() } : {}) }, hooks).then(async (created) => {
       // Trial 1: the legacy New's default scene. It runs AFTER establish: adopt has already emitted the synthetic
       // projectLoaded, `project:switched` and the deck session, and the loading state is already cleared, so the
       // renderer may have read the project without its scene; the seed's own re-read (core-default-scene.ts `resync`)
       // brings it the scene.
       // Only this call's caller (the New IPC / tool) waits for the seed before it gets the result.
-      if (created.success && d.seedNewProject) {
+      if (created.success && d.seedNewProject && !opts?.empty) {
         try {
           await d.seedNewProject();
         } catch (err) {
@@ -1754,6 +1915,8 @@ export async function saveCoreProject(): Promise<CoreSaveResult> {
   // #606: the unsaved-changes mark is taken before the write, and cleared only by its success (D-872).
   const mark = documentSaveMark();
   const r = await d.client.save();
+  // A completed write can belong to an earlier owner. Never clear the next song's dirty mark.
+  assertCoreOperationCurrent();
   if (!r.ok) {
     // S-614 (S-588 S2): a refusal is told as one (the project stays writable), never as a write failure.
     const det = r.details;
@@ -1782,11 +1945,17 @@ export async function exportCoreProject(dest: string): Promise<CoreSaveResult> {
   if (!d.client.exportPackage) return { success: false, errorCode: 'METHOD_NOT_FOUND', error: 'The running engine cannot export a .sasproject project.' };
   const r = await d.client.exportPackage(dest);
   if (!r.ok) {
-    const msg = r.errorCode === 'METHOD_NOT_FOUND' ? 'The running engine cannot export a .sasproject project.' : r.error;
+    const msg = r.errorCode === 'METHOD_NOT_FOUND' ? 'The running engine cannot export a .sasproject project.' : copyFailedMessage(r.error);
     return { success: false, errorCode: r.errorCode, error: msg };
   }
   d.log(`[CoreProject] Exported ${cur.path} to ${r.data.path}`);
   return { success: true, projectId: cur.id, filePath: r.data.path, ...tellSaveWarnings(d, r.data.warnings, 'Export') };
+}
+
+/** The words for a copy that could not be written. A full disk and a folder that may not be written are said as such; the engine's own text names its temporary files. */
+export function copyFailedMessage(error: string, platform: NodeJS.Platform = process.platform): string {
+  if (isDiskFullText(error)) return diskSpaceMessage('save this copy');
+  return isFolderClosedText(error, platform) ? 'Nothing was saved: you may not write to that folder. Choose another one.' : error;
 }
 
 /** The core serves a save-as only from a writable document or a failed upgrade commit (ADR 0006 C-8a). */
@@ -1822,12 +1991,19 @@ export function coreSaveAsRefusal(): CoreSaveResult | null {
   return saveAsMayCopy(cur) ? null : { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
 }
 
-async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, target: string): Promise<CoreSaveResult> {
+async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, target: string, replace: boolean): Promise<CoreSaveResult> {
+  const originalBinding = currentBindingRevision();
+  const mark = documentSaveMark();
   d.document?.savingAs();
-  const r = await d.client.saveAs(target);
+  const r = replace ? await d.client.saveAs(target, true) : await d.client.saveAs(target);
   if (!r.ok) {
+    // No copy exists: re-arm the store's foreign-document check and checkpoint identity (savingAs cleared them).
+    d.document?.saveAsRefused?.();
+    const replaceWords = saveAsReplaceRefusalMessage(r.errorCode, r.details);
     const msg =
-      r.errorCode === 'SAVE_AS_EXISTS'
+      replaceWords !== null
+        ? replaceWords
+        : r.errorCode === 'SAVE_AS_EXISTS'
         ? 'A project with that name already exists there.'
         : r.errorCode === 'READ_ONLY'
           ? isWriteFailedReadOnly(cur.mode, cur.readOnlyWhy)
@@ -1837,24 +2013,26 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
             ? 'The running engine cannot Save As a .sasproject project.'
             : r.errorCode === 'PROJECT_CLOUD_SYNCED'
               ? describeOpenFailure('PROJECT_CLOUD_SYNCED', '')
-              : r.error;
+              : copyFailedMessage(r.error);
     return { success: false, errorCode: r.errorCode, error: msg };
   }
   const newPath = canonicalPackagePath(r.data.path);
   // S7: the project may have been closed while the copy ran; the copy stands, but nothing is re-pointed at it.
-  if (getCurrentCoreProject()?.id !== cur.id) {
-    return { success: false, errorCode: 'PROJECT_CHANGED', error: `The project was closed while Save As ran. The copy is at ${newPath}.`, filePath: newPath };
-  }
+  const sourceChanged = () => originalBinding !== currentBindingRevision() || getCurrentCoreProject()?.id !== cur.id;
+  const detachedCopy = { success: false, errorCode: 'PROJECT_CHANGED', error: `The project changed while Save As ran. The copy is at ${newPath}.`, filePath: newPath };
+  if (sourceChanged()) return detachedCopy;
   const newId = coreProjectId(newPath);
   // One snapshot read for both the head and the read model (red team N4).
   const full = d.document && d.client.snapshot ? await d.client.snapshot() : null;
   const head = full ? (full.ok ? { ok: true as const, data: full.data.head } : full) : await d.client.snapshotHead();
+  if (sourceChanged()) return detachedCopy;
   const patch: Partial<CoreProjectState> = {
     id: newId,
     path: newPath,
     uuid: r.data.projectId,
     committed: r.data.committed,
-    ...(r.data.identity !== undefined ? { identity: r.data.identity } : {}),
+    // The source identity cannot authorize a cloud push for the new document.
+    identity: r.data.identity ?? null,
     // S-516: the copy's own trash/ (what the core copied, if anything).
     setAside: readSetAsideOf(d, newPath),
   };
@@ -1877,6 +2055,7 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
   if (head.ok) applySnapshotPlayback(d, head.data);
   // S-731 (ruling 2): the song's action-log queue follows the open document onto the copy.
   notifyCoreProjectMoved(newId);
+  const bindingRevision = currentBindingRevision();
   try {
     const lib = d.library();
     lib.refreshFromPackage(cur.path, { onlyIfPresent: true });
@@ -1888,8 +2067,13 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
   // S-496 (§8.2): the copy is a new cloud document: it starts with no cloud sync state (the source keeps its own).
   if (r.data.projectId !== cur.uuid) freshDocumentId(d, r.data.projectId);
   d.applyBinding({ projectId: newId, projectName: next?.name ?? cur.name, path: newPath });
-  d.emitSwitched(newId);
-  return { success: true, projectId: newId, filePath: newPath, ...tellSaveWarnings(d, r.data.warnings, 'Save As') };
+  adoptSavedCopy(newId, mark);
+  d.emitSwitched(newId, true);
+  return {
+    success: true, projectId: newId, bindingRevision, filePath: newPath,
+    ...(r.data.replaced ? { replaced: true as const } : {}),
+    ...tellSaveWarnings(d, r.data.warnings, 'Save As'),
+  };
 }
 
 /**
@@ -1898,8 +2082,22 @@ async function saveAsNow(d: CoreProjectSessionDeps, cur: CoreProjectState, targe
  * id (its path) changes, so `project:switched` is emitted with the new id. Tracked as a transition (S7): the quit
  * waits for it, and the IPC handler runs it under the project-transition guard.
  */
-export async function saveCoreProjectAs(targetPath: string): Promise<CoreSaveResult> {
+export async function saveCoreProjectAs(targetPath: string, opts: SaveAsOptions = {}): Promise<CoreSaveResult> {
   const d = deps();
+  return withRecordingGuard(d, () => saveAsAdmitted(d, targetPath, opts.replace === true));
+}
+
+/**
+ * `replace: true` (ADR 0006 C-7 amendment 3): the copy may take the name of an existing project, which is deleted
+ * after the copy is open there. The one path for the project menu and for the `project_save_as` tool. The caller
+ * answers for the word: the menu passes it only when the user confirmed that exact final path (the OS dialog's own
+ * question, or the app's when it appended the extension), a tool only when its caller wrote `replace: true`.
+ */
+export interface SaveAsOptions {
+  replace?: boolean;
+}
+
+async function saveAsAdmitted(d: CoreProjectSessionDeps, targetPath: string, replace: boolean): Promise<CoreSaveResult> {
   stopBusyRetries();
   const cur = getCurrentCoreProject();
   if (!cur) return { success: false, errorCode: 'NO_PROJECT', error: 'No core project is open.' };
@@ -1909,7 +2107,7 @@ export async function saveCoreProjectAs(targetPath: string): Promise<CoreSaveRes
   if (!saveAsMayCopy(cur)) return { success: false, errorCode: 'READ_ONLY', error: saveAsReadOnlyMessage(cur.readOnlyWhy) };
   const cloud = cloudSyncedReason(targetPath, d.homeDir());
   if (cloud) return { success: false, errorCode: 'PROJECT_CLOUD_SYNCED', error: `${describeOpenFailure('PROJECT_CLOUD_SYNCED', '')} (${cloud})` };
-  return track(saveAsNow(d, cur, path.resolve(targetPath)));
+  return track(saveAsNow(d, cur, path.resolve(targetPath), replace));
 }
 
 /**
@@ -1995,7 +2193,7 @@ function sharedNames(rows: readonly Pick<LibraryProjectRow, 'name'>[]): Readonly
  */
 export function listedCoreName(row: Pick<LibraryProjectRow, 'name' | 'path'>, shared: ReadonlySet<string>): string {
   if (!shared.has(row.name)) return row.name;
-  const folder = path.basename(row.path, `.${SASPROJECT_EXTENSION}`);
+  const folder = sasprojectFolderName(row.path);
   return folder === row.name ? row.name : `${row.name} (${folder})`;
 }
 
@@ -2081,11 +2279,15 @@ export function listCoreAwareProjects(legacy: readonly LegacyListEntry[]): Merge
 // The binding state the renderer polls (binding:getState) while a core project is open
 // ---------------------------------------------------------------------------------------------------------------
 
+import { playbackOwnerId } from './core-project-state';
+
 export interface CoreBindingState {
   success: true;
   state: 'BOUND_CONNECTED' | 'BOUND_DISCONNECTED';
   boundProject: {
+    playbackOwner: number;
     projectId: string;
+    bindingRevision: string;
     projectName: string;
     /** The open `.sasproject` package. */
     path: string;
@@ -2249,7 +2451,8 @@ export function coreProjectStatus(cur: CoreProjectState): Record<string, unknown
     // loading), in the words the UI toasted.
     playbackEvents: (cur.playbackEvents ?? []).map((e) => ({ kind: e.kind, count: e.count, at: e.at, banner: e.banner, last: e.last })),
     setAside: cur.setAside ? { ...cur.setAside, text: setAsideText(cur.setAside) ?? '' } : null,
-    lastClose: lastCoreClose,
+    lastClose: null,
+    ...closeStatusFields(),
   };
 }
 
@@ -2263,11 +2466,17 @@ function pluginHostLine(): CoreBindingState['boundProject']['pluginHost'] {
 /** binding:getState's answer for the open core project (no engine query, no DB read). */
 export function coreBindingState(cur: CoreProjectState, engineRunning: boolean): CoreBindingState {
   const documentId = effectiveDocumentId(cur);
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { activeCoreDocument } = require('./core-document-runtime') as typeof import('./core-document-runtime');
+  const active = activeCoreDocument();
+  const session = active?.state.id === cur.id ? active.store.getPlaybackSession() : null;
   return {
     success: true,
     state: engineRunning ? 'BOUND_CONNECTED' : 'BOUND_DISCONNECTED',
     boundProject: {
+      playbackOwner: session ? playbackOwnerId(session) : 0,
       projectId: cur.id,
+      bindingRevision: currentBindingRevision(),
       projectName: cur.name,
       path: cur.path,
       documentId,
@@ -2299,6 +2508,24 @@ export function defaultCoreProjectsFolder(): string {
   return path.join(os.homedir(), 'Music', 'Signals and Sorcery', NEW_ENGINE_FOLDER_NAME);
 }
 
+export async function emitCoreSwitch(projectId: string, dirtyStateHandled?: true): Promise<void> {
+  // A close and reopen can reuse the same id while the imports are pending.
+  const revision = currentBindingRevision();
+  const ownsBinding = () => revision === currentBindingRevision() && getCurrentCoreProject()?.id === projectId;
+  const [{ DomainEventBus }, { makeDomainEvent }, { runUserIntent, userEventOptions }] = await Promise.all([
+    import('./domain-event-bus'),
+    import('../../shared/types/domain-events'),
+    import('./user-intent'),
+  ]);
+  if (!ownsBinding()) return;
+  await runUserIntent('project:switched', { projectId }, () => {
+    if (!ownsBinding()) return;
+    DomainEventBus.getInstance().emit(makeDomainEvent('project:switched', {
+      projectId, ...(dirtyStateHandled ? { dirtyStateHandled } : {}),
+    }, userEventOptions()));
+  });
+}
+
 export function defaultCoreProjectSessionDeps(): CoreProjectSessionDeps {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { engineCoreProjectClient } = require('./core-project-client') as typeof import('./core-project-client');
@@ -2312,6 +2539,11 @@ export function defaultCoreProjectSessionDeps(): CoreProjectSessionDeps {
   const binding = (): typeof import('../../music-engine/services/project-binding-service').projectBindingService => (require('../../music-engine/services/project-binding-service') as typeof import('../../music-engine/services/project-binding-service')).projectBindingService;
   return {
     client,
+    reserveRecordingProjectChange: () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { reserveRecordingProjectChange } = require('./core-recording-store') as typeof import('./core-recording-store');
+      return reserveRecordingProjectChange();
+    },
     document: coreDocumentHooksFor(client),
     sceneName: (sceneId: string): string | null => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -2346,18 +2578,7 @@ export function defaultCoreProjectSessionDeps(): CoreProjectSessionDeps {
       // setCurrentProject, its switch target and the retired store's binding_locked row are gone.
       svc.releaseForCoreProject(info ? info.projectId : CORE_BINDING_SENTINEL);
     },
-    emitSwitched: (projectId: string): void => {
-      void (async (): Promise<void> => {
-        const [{ DomainEventBus }, { makeDomainEvent }, { runUserIntent, userEventOptions }] = await Promise.all([
-          import('./domain-event-bus'),
-          import('../../shared/types/domain-events'),
-          import('./user-intent'),
-        ]);
-        void runUserIntent('project:switched', { projectId }, () => {
-          DomainEventBus.getInstance().emit(makeDomainEvent('project:switched', { projectId }, userEventOptions()));
-        });
-      })();
-    },
+    emitSwitched: (projectId, dirtyStateHandled) => { void emitCoreSwitch(projectId, dirtyStateHandled); },
     emitProjectLoaded: (): void => {
       void import('../../audio-engine/engine-client').then(({ emitSyntheticEngineEvent }) =>
         emitSyntheticEngineEvent({ eventName: 'projectLoaded', params: {} })
@@ -2431,13 +2652,13 @@ export function defaultCoreProjectSessionDeps(): CoreProjectSessionDeps {
         }
       });
     },
+    firstScene: () => newProjectScene(randomUUID(), Math.random),
     seedNewProject: async (): Promise<void> => {
-      const [{ seedCoreDefaultScene }, runtime, { submitCoreIntents }, { getSharedEngine }, { randomUUID }] = await Promise.all([
+      const [{ seedCoreDefaultScene }, runtime, { submitCoreIntents }, { getSharedEngine }] = await Promise.all([
         import('./core-default-scene'),
         import('./core-document-runtime'),
         import('./core-write-context'),
         import('../../audio-engine/engine-client'),
-        import('crypto'),
       ]);
       await seedCoreDefaultScene({
         document: () => runtime.activeCoreDocument()?.doc ?? null,

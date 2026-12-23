@@ -38,6 +38,7 @@ describe('bars-change-fallback (signed-out browser mode local bars resize)', () 
   it('updates local scene bars, service, and state when setBars succeeds', async () => {
     const setBars = jest.fn(async () => ({ success: true }));
     const updateServiceBars = jest.fn();
+    const onChordsCleared = jest.fn();
     const applyStateBars = jest.fn();
     const onErrorToast = jest.fn();
 
@@ -47,14 +48,23 @@ describe('bars-change-fallback (signed-out browser mode local bars resize)', () 
       setBars,
       updateServiceBars,
       applyStateBars,
+      onChordsCleared,
       onErrorToast,
     });
 
     expect(ok).toBe(true);
     expect(setBars).toHaveBeenCalledWith('scene-1', 8);
-    expect(updateServiceBars).toHaveBeenCalledWith('scene-1', 8);
-    expect(applyStateBars).toHaveBeenCalledWith('scene-1', 8);
+    expect(updateServiceBars).toHaveBeenCalledWith('scene-1', 8, false);
+    expect(applyStateBars).toHaveBeenCalledWith('scene-1', 8, false);
+    expect(onChordsCleared).not.toHaveBeenCalled();
     expect(onErrorToast).not.toHaveBeenCalled();
+
+    const clearing = jest.fn(async () => ({ success: true, chordProgressionCleared: true }));
+    expect(await applyLocalBarsChange({ sceneId: 'scene-1', bars: 2, setBars: clearing, updateServiceBars, applyStateBars, onChordsCleared }))
+      .toBe(true);
+    expect(updateServiceBars).toHaveBeenLastCalledWith('scene-1', 2, true);
+    expect(applyStateBars).toHaveBeenLastCalledWith('scene-1', 2, true);
+    expect(onChordsCleared).toHaveBeenCalledTimes(1);
   });
 
   it('shows error toast and skips state update if setBars fails', async () => {

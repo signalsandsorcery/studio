@@ -87,6 +87,8 @@ export interface CoreRefusal {
 
 /** S-614 (S-588 S8): `project.close`'s reply: `{success: true, saved: false, refused, unsavedCount}` or `{..., failed}`. */
 export interface CoreCloseReply {
+  /** Raw close evidence was lost during compatibility parsing. Never authorize a relaunch on it. */
+  incompleteReceipt?: true;
   /** False when the close's commit did not land; null when the core said nothing (a core before S-588). */
   saved: boolean | null;
   refused: boolean;
@@ -137,6 +139,8 @@ export interface CoreSaveAsReply {
   identity?: CoreIdentity | null;
   /** #233 item 10: present only when the core sent any. */
   warnings?: CoreSaveWarning[];
+  /** C-7 amendment 3: true when the copy took the name of an existing project (present only then). */
+  replaced?: true;
 }
 
 /** #233 item 10 follow-up: `project.export {dest}`'s answer. */
@@ -152,9 +156,10 @@ export interface CoreProjectClient {
   /** transport.stop; throws when the engine refused it. */
   stopTransport(): Promise<void>;
   open(packagePath: string): Promise<CoreCallResult<CoreOpenReply>>;
-  create(packagePath: string, name: string): Promise<CoreCallResult<CoreOpenReply>>;
+  create(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<CoreCallResult<CoreOpenReply>>;
   save(): Promise<CoreCallResult<CoreSaveReply>>;
-  saveAs(packagePath: string): Promise<CoreCallResult<CoreSaveAsReply>>;
+  /** `replace`: replace an existing project at that path (sent to the core only when true). */
+  saveAs(packagePath: string, replace?: boolean): Promise<CoreCallResult<CoreSaveAsReply>>;
   /** #233 item 10 follow-up: `project.export {dest}` (optional: a lifecycle-only fake has none). */
   exportPackage?(dest: string): Promise<CoreCallResult<CoreExportReply>>;
   /** S-614: `data` is the close's outcome (undefined from a fake or a core that says nothing). */
@@ -354,6 +359,7 @@ export function parseSaveAsReply(r: BridgeResult<unknown>): CoreCallResult<CoreS
       committed,
       fallback: d.fallback === true,
       ...(d.identity !== undefined ? { identity: parseCoreIdentity(d.identity) } : {}),
+      ...(d.replaced === true ? { replaced: true as const } : {}),
       ...saveWarningsOf(d),
     },
   };
@@ -377,16 +383,27 @@ export function parseCloseReply(r: BridgeResult<unknown>): CoreCallResult<CoreCl
   const d = r.data;
   if (!isRecord(d)) return shapeError('project.close', 'not an object');
   if (d.success === true) {
+    const parsed = saveWarningsOf(d);
+    // Empty lists and omitted warnings are valid. Filtering out even one row loses save evidence.
+    // The only known legacy acknowledgement is exactly { success: true }.
+    const incomplete = (typeof d.saved !== 'boolean' && ('saved' in d || Object.keys(d).length !== 1)) ||
+      (d.code != null && typeof d.code !== 'string') ||
+      (d.warnings !== undefined &&
+      (!Array.isArray(d.warnings) || d.warnings.length !== (parsed.warnings?.length ?? 0))) ||
+      (d.unsavedCount != null && !isCount(d.unsavedCount)) ||
+      (d.failed != null && typeof d.failed !== 'string') ||
+      (d.refused != null && typeof d.refused !== 'boolean' && !isRecord(d.refused));
     return {
       ok: true,
       data: {
+        ...(incomplete ? { incompleteReceipt: true as const } : {}),
         saved: typeof d.saved === 'boolean' ? d.saved : null,
         refused: d.refused === true || isRecord(d.refused),
         code: typeof d.code === 'string' ? d.code : isRecord(d.refused) && typeof d.refused.code === 'string' ? d.refused.code : null,
         path: isRecord(d.refused) && typeof d.refused.path === 'string' ? d.refused.path : null,
         unsavedCount: isCount(d.unsavedCount) ? d.unsavedCount : null,
         failed: typeof d.failed === 'string' ? d.failed : null,
-        ...saveWarningsOf(d),
+        ...parsed,
       },
     };
   }
@@ -400,9 +417,9 @@ export interface CoreProjectEngine {
   /** S-533: the plugin host's state (optional: an engine seam without it reads nothing). */
   pluginGetHostState?(): Promise<BridgeResult<unknown>>;
   coreProjectOpen(packagePath: string): Promise<BridgeResult<unknown>>;
-  coreProjectNew(packagePath: string, name: string): Promise<BridgeResult<unknown>>;
+  coreProjectNew(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<BridgeResult<unknown>>;
   coreProjectSave(): Promise<BridgeResult<unknown>>;
-  coreProjectSaveAs(packagePath: string): Promise<BridgeResult<unknown>>;
+  coreProjectSaveAs(packagePath: string, replace?: boolean): Promise<BridgeResult<unknown>>;
   /** #233 item 10 follow-up (optional so a lifecycle-only fake still implements the interface). */
   coreProjectExport?(dest: string): Promise<BridgeResult<unknown>>;
   coreProjectClose(timeoutMs?: number): Promise<BridgeResult<unknown>>;
@@ -427,8 +444,8 @@ export function makeCoreProjectClient(
     async open(packagePath: string): Promise<CoreCallResult<CoreOpenReply>> {
       return parseOpenReply('project.open', await (await getEngine()).coreProjectOpen(packagePath));
     },
-    async create(packagePath: string, name: string): Promise<CoreCallResult<CoreOpenReply>> {
-      return parseOpenReply('project.new', await (await getEngine()).coreProjectNew(packagePath, name));
+    async create(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<CoreCallResult<CoreOpenReply>> {
+      return parseOpenReply('project.new', await (await getEngine()).coreProjectNew(packagePath, name, scene));
     },
     async save(): Promise<CoreCallResult<CoreSaveReply>> {
       const engine = await getEngine();
@@ -440,8 +457,10 @@ export function makeCoreProjectClient(
       assertCoreMutationContinuation();
       return reply;
     },
-    async saveAs(packagePath: string): Promise<CoreCallResult<CoreSaveAsReply>> {
-      return parseSaveAsReply(await (await getEngine()).coreProjectSaveAs(packagePath));
+    async saveAs(packagePath: string, replace = false): Promise<CoreCallResult<CoreSaveAsReply>> {
+      const engine = await getEngine();
+      // Without `replace` the call is the old one, argument for argument.
+      return parseSaveAsReply(replace ? await engine.coreProjectSaveAs(packagePath, true) : await engine.coreProjectSaveAs(packagePath));
     },
     async exportPackage(dest: string): Promise<CoreCallResult<CoreExportReply>> {
       const engine = await getEngine();

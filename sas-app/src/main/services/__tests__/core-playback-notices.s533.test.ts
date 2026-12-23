@@ -61,6 +61,12 @@ import {
 import { getCurrentCoreProject } from '../core-project-state';
 import { parseCoreSnapshot } from '../core-document';
 
+// These sentences are read as on a Mac, whatever system the test runs on (the others: system-words.test.ts).
+jest.mock('../../../shared/system-words', () => {
+  const real = jest.requireActual<typeof import('../../../shared/system-words')>('../../../shared/system-words');
+  return { ...real, SYSTEM_WORDS: real.systemWordsFor('darwin') };
+});
+
 const ARR = '77777777-7777-4777-8777-777777777777';
 const MB = 1024 * 1024;
 

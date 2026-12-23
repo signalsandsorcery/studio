@@ -90,6 +90,8 @@ describe('browserMasterFx & browserMasterFxAudio hardening', () => {
 
     const res = chain.applyChain([
       {
+        index: 0,
+        pluginId: 'web-eq-3band',
         id: 'web-eq-3band',
         name: '3-Band EQ',
         category: 'eq',
@@ -106,6 +108,8 @@ describe('browserMasterFx & browserMasterFxAudio hardening', () => {
         },
       },
       {
+        index: 1,
+        pluginId: 'web-compressor',
         id: 'web-compressor',
         name: 'Compressor',
         category: 'dynamics',
@@ -120,9 +124,11 @@ describe('browserMasterFx & browserMasterFxAudio hardening', () => {
         },
       },
       {
+        index: 2,
+        pluginId: 'web-limiter',
         id: 'web-limiter',
         name: 'Limiter',
-        category: 'limiter',
+        category: 'dynamics',
         webAudioNode: 'DynamicsCompressorNode',
         enabled: true,
         params: {

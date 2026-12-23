@@ -304,18 +304,23 @@ export async function regenerateFill(
     };
   }
 
-  // Structural change: replace the fill wholesale.
-  const oldMembers = fill.members.map((m) => ({
-    dbId: m.dbId,
-    engineTrackId: fillEngineIdByDbId.get(m.dbId) ?? '',
-  }));
-  await deleteFill(host, ctx.sceneId, oldMembers.filter((m) => m.engineTrackId));
-  const replacementCtx: MaterializeFillContext = {
+  // Other sounds: a new fill takes the old one's place. It is made first, so when that fails the old one is still
+  // there; only when both do not fit side by side is the old one taken out before.
+  const oldMembers = fill.members
+    .map((m) => ({ dbId: m.dbId, engineTrackId: fillEngineIdByDbId.get(m.dbId) ?? '' }))
+    .filter((m) => m.engineTrackId);
+  const without: MaterializeFillContext = {
     ...ctx,
     existingFills: others,
     currentTrackCount: ctx.currentTrackCount - fill.members.length,
   };
-  return materializeFromResponse(host, replacementCtx, response);
+  if (ctx.currentTrackCount + response.parts.length > ctx.maxTracks && without.currentTrackCount + response.parts.length <= ctx.maxTracks) {
+    await deleteFill(host, ctx.sceneId, oldMembers);
+    return materializeFromResponse(host, without, response);
+  }
+  const made = await materializeFromResponse(host, { ...without, existingFills: ctx.existingFills }, response);
+  await deleteFill(host, ctx.sceneId, oldMembers);
+  return made;
 }
 
 /**

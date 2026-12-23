@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import type { AppPathGroup } from '../../shared/types/app-paths.types';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { SYSTEM_WORDS } from '../../shared/system-words';
 
 /**
  * Read-only "File Locations" panel for Settings.
@@ -68,7 +69,7 @@ const FileLocationsSection: React.FC = () => {
     <div className="space-y-5" data-testid="file-locations-section">
       <p className="text-xs text-gray-400">
         Where {APP_DISPLAY_NAME} keeps its files. These are read-only — use the buttons to open a
-        folder in Finder.
+        folder in {SYSTEM_WORDS.fileManager}.
       </p>
 
       {groups.map((group) => (

@@ -13,11 +13,12 @@
  *     `scene:levels` { levels: { [dbSceneId]: { leftDb, rightDb, clipped } } }. Deck clones drop out.
  *   - an engine from before S-374 (METHOD_NOT_FOUND) is never asked again until it restarts.
  *
- * Main process only; edge-triggered, no timers.
+ * Main process only; edge-triggered. The one timer asks again after a failed switch-on (stream-retry.ts).
  */
 import type { BrowserWindow, WebContents } from 'electron';
 
 import type { BridgeResult, SceneLevelEntry, SceneLevels } from '../../audio-engine/bridge-interface';
+import { StreamRetry } from './stream-retry';
 
 /** The engine call the stream makes (a EngineClient satisfies it). */
 export interface SceneLevelStreamEngine {
@@ -45,6 +46,7 @@ export class SceneLevelStream {
   private window: BrowserWindow | null = null;
   /** sender id → its open acquisitions (released when it reloads or goes). */
   private held = new Map<number, Array<() => void>>();
+  private readonly retry = new StreamRetry();
 
   constructor(private readonly deps: SceneLevelStreamDeps) {}
 
@@ -151,7 +153,7 @@ export class SceneLevelStream {
   private schedule(): void {
     this.chain = this.chain.then(async (): Promise<void> => {
       const want = this.wanted;
-      if (this.unsupported || this.engineState === want) return;
+      if (this.unsupported || this.engineState === want) return this.retry.clear();
       try {
         const engine = await this.deps.engine();
         const result = await engine.sceneSetLevelStreaming(want);
@@ -163,6 +165,8 @@ export class SceneLevelStream {
       } catch {
         this.engineState = null;
       }
+      if (this.engineState === null && want && !this.unsupported) this.retry.later((): void => this.schedule());
+      else this.retry.clear();
     });
   }
 }

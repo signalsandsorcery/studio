@@ -259,6 +259,46 @@ describe('S-661: the pane\'s edits on a core project', () => {
     expect(pushes.find((p) => p.channel === 'arrangement:doc-changed')?.payload).toMatchObject({ projectId: PROJECT_REF_ID, arrangementId: ARRANGEMENT_ID });
   });
 
+  it('edits made quickly while the disk is busy are all made, in order', async () => {
+    fake.busyTimes = 3;
+    const label = (at: number, text: string) => invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, at, text)], text);
+    const made = await Promise.all([label(0, 'first'), label(0, 'second'), invoke<ArrangementEditResult>('arrangement:undo', ARRANGEMENT_ID)]);
+    expect(made.map((r) => dataOf(r).ok)).toEqual([true, true, true]);
+    expect((orderedInstances(docNow())[0] as unknown as { label?: string }).label).toBe('first');
+  });
+
+  it('an agent\'s edit and the musician\'s own, made at once while the disk is busy, are both made', async () => {
+    const { CORE_TOOL_HANDLERS } = await import('../../tools/core/core-tool-handlers');
+    const { runCoreRouted } = await import('../../services/core-routed-call');
+    fake.busyTimes = 3;
+    const agent = (name: string, params: Record<string, unknown>) => runCoreRouted(name, () => CORE_TOOL_HANDLERS[name](params)) as Promise<OperationResult>;
+    const [mine, theirs] = await Promise.all([
+      invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, 0, 'mine')], 'mine'),
+      agent('arrangement_set_layer', { index: 0, track: 'Bass', play: 'off' }),
+    ]);
+    expect(dataOf(mine).ok).toBe(true);
+    expect(theirs).toMatchObject({ success: true, message: 'Edit Bass.' });
+    const both = JSON.stringify(docNow());
+    expect((orderedInstances(docNow())[0] as unknown as { label?: string }).label).toBe('mine');
+    expect((await agent('arrangement_undo', {})).success).toBe(true);
+    expect(JSON.stringify(docNow())).not.toBe(both);
+  });
+
+  it('an edit the busy disk never took is said to be not made, and the next one works', async () => {
+    let clock = 0;
+    client = new ArrangementDocClient(() => fake, { batchIds: new BatchIdMinter('abcdefghijklmnopqrst'), sleep: async (ms) => void (clock += ms), now: () => clock, log: () => undefined });
+    const before = JSON.stringify(docNow());
+    fake.busyTimes = 1_000;
+    const refused = await invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, 0, 'lost')], 'Rename section');
+    expect(refused).toMatchObject({ ok: false, userMessage: 'Your last change to the arrangement was not made: the project is busy saving. Please make it again in a moment.' });
+    expect(await invoke<ArrangementEditResult>('arrangement:undo', ARRANGEMENT_ID)).toMatchObject({ ok: false, userMessage: expect.stringContaining('was not made') });
+    expect(JSON.stringify(docNow())).toBe(before);
+    expect(fake.busyTimes).toBeLessThan(990);
+    expect(clock).toBeLessThan(40_000);
+    fake.busyTimes = 0;
+    expect(dataOf(await invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, 0, 'kept')], 'Rename section')).ok).toBe(true);
+  });
+
   it('undo then redo step the core; redo is offered after an undo and not after a new edit', async () => {
     const labelOf = (): string | undefined => {
       const inst = orderedInstances(docNow())[0] as unknown as { label?: string };
@@ -406,7 +446,7 @@ describe('S-593: "Hear without" on a core project', () => {
 });
 
 describe('S-661: the gate on a core project', () => {
-  const EDITS = ['arrangement:applyOps', 'arrangement:undo', 'arrangement:redo', 'arrangement:undoRemote', 'arrangement:enterMode', 'arrangement:renderStale', 'arrangement:setSceneGain'];
+  const EDITS = ['arrangement:applyOps', 'arrangement:undo', 'arrangement:redo', 'arrangement:undoRemote', 'arrangement:enterMode', 'arrangement:renderStale', 'arrangement:setSceneGain', 'arrangement:assignTakes'];
   const SESSION = ['arrangement:clipboardSet', 'arrangement:leaveMode', 'arrangement:setLoopRange'];
 
   it('every pane door is core-aware', () => {

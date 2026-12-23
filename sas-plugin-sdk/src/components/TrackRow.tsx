@@ -16,7 +16,7 @@ import { TrackDrawer, type DrawerTab, type TrackDrawerProps } from './TrackDrawe
 import { ConfirmDialog } from './ConfirmDialog';
 import { TrackMeterStrip } from './TrackMeterStrip';
 import type { TrackLevelsHandle } from '../hooks/useTrackLevels';
-import type { InstrumentDescriptor, PluginHost, SoundHistoryEntry, PluginMidiNote } from '../types/plugin-sdk.types';
+import type { InstrumentDescriptor, PluginHost, SoundHistoryEntry, PluginMidiNote, TrackSoundNotice } from '../types/plugin-sdk.types';
 import type { TrackRowDragProps } from '../hooks/useTrackReorder';
 import { useTrackFreeze } from '../hooks/useTrackFreeze';
 import { useRegenerateGuard } from '../hooks/useRegenerateGuard';
@@ -36,10 +36,10 @@ export interface SDKTrackRowProps {
    *  `data-track-db-id` on the row wrapper so the host can find the row to
    *  reveal it (agent auto-reveal). */
   track: { id: string; name: string; role?: string; dbId?: string };
-  /** Current prompt text (optional — omit when using contentSlot) */
+  /** Current prompt text (optional — omit when using contentSlot). Without `onPromptChange` it is shown as the part's name. */
   prompt?: string;
   /** Playback state */
-  runtimeState: { muted: boolean; solo: boolean; volume: number; pan: number };
+  runtimeState: { muted: boolean; solo: boolean; volume: number; pan: number; soundNotice?: TrackSoundNotice };
   /** True when ANOTHER track is soloed, so this (non-soloed) track is currently
    *  silenced. Renders the row dimmed while leaving its Mute button UNLIT — the
    *  engine's effective-mute model silences it without touching user-mute. Purely
@@ -148,6 +148,8 @@ export interface SDKTrackRowProps {
    * of a button that opens a modal. See TrackDrawerProps.onImportPick.
    */
   onImportPick?: TrackDrawerProps['onImportPick'];
+  /** The sounds the user saved by name. See TrackDrawerProps.mySounds. */
+  mySounds?: TrackDrawerProps['mySounds'];
   /**
    * Linked-group hint (@since SDK 2.48.0): when set, the drawer shows this
    * info line on every tab and the Shuffle button gains a small 🔗 marker +
@@ -246,6 +248,7 @@ export function TrackRow({
   onImportSound,
   importSoundLabel,
   onImportPick,
+  mySounds,
   linkedSoundHint,
   onSyncSoundToGroup,
   editNotes,
@@ -258,7 +261,7 @@ export function TrackRow({
   drag,
   levels,
 }: SDKTrackRowProps): React.ReactElement {
-  const { muted: isMuted, solo: isSoloed, volume: currentVolume, pan: currentPan } = runtimeState;
+  const { muted: isMuted, solo: isSoloed, volume: currentVolume, pan: currentPan, soundNotice } = runtimeState;
 
   // Guard the (irreversible) delete behind a confirmation modal — the bare "x"
   // was one stray click away from losing a track's MIDI + sound.
@@ -269,13 +272,15 @@ export function TrackRow({
   // freeze badge/FX/▾), so no fixed reservation fits every panel. Measure the
   // grid's left edge inside the row and size the overlay to it; until measured
   // (first paint, jsdom) fall back to the legacy fixed right-44 reservation.
+  // Only while the overlay shows: the first read lays out the whole page, and a
+  // scene switch mounts every row at once.
   const rowRef = React.useRef<HTMLDivElement | null>(null);
   const controlsRef = React.useRef<HTMLDivElement | null>(null);
   const [controlsLeft, setControlsLeft] = React.useState<number | null>(null);
 
   React.useLayoutEffect(() => {
     const controls = controlsRef.current;
-    if (!controls) return undefined;
+    if (!isGenerating || !controls) return undefined;
     const measure = (): void => {
       const left = controls.offsetLeft;
       setControlsLeft(left > 0 ? left : null);
@@ -286,7 +291,7 @@ export function TrackRow({
     observer.observe(controls);
     if (rowRef.current) observer.observe(rowRef.current);
     return () => observer.disconnect();
-  }, []);
+  }, [isGenerating]);
 
   // Freeze state lives HERE (the row never unmounts while its drawer does) —
   // shared by the ❄ button below and the drawer's Freeze tab (@since 2.47.0).
@@ -337,6 +342,10 @@ export function TrackRow({
   const fxTabOpen = drawerOpen && drawerTab === 'fx';
   const soundTabOpen = drawerOpen && drawerTab !== 'fx';
 
+  // What a screen reader calls this row's controls, which show one letter or a sign.
+  const spokenName = track.name?.trim() || 'track';
+  const freezeLabel = freezeState?.frozen ? `Unfreeze ${spokenName}` : `Freeze ${spokenName}`;
+
   const handleKeyDown = promptEnterToGenerate(regenerate.request, !onGenerate);
 
   // Amber pulse class for "needs generation" state
@@ -374,8 +383,9 @@ export function TrackRow({
             data-testid="sdk-drag-handle"
             {...drag.handleProps}
             className="flex-shrink-0 self-stretch flex items-center -ml-0.5 pr-0.5 text-sas-muted/40 hover:text-sas-muted cursor-grab active:cursor-grabbing relative z-30"
-            title="Drag to reorder"
-            aria-label="Drag to reorder track"
+            title={drag.handleProps.onKeyDown ? 'Drag to reorder, or press the up and down arrow keys' : 'Drag to reorder'}
+            {...(drag.handleProps.onKeyDown ? { role: 'button', tabIndex: 0 } : {})}
+            aria-label={drag.handleProps.onKeyDown ? `Move ${spokenName}: up and down arrow keys` : 'Drag to reorder track'}
           >
             <GripVertical className="w-3.5 h-3.5" strokeWidth={2} />
           </div>
@@ -417,9 +427,14 @@ export function TrackRow({
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => onPromptChange(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Describe your part..."
+              aria-label={`Describe ${spokenName}`}
               disabled={isGenerating}
               className="sas-input w-full px-2 py-1 text-xs disabled:opacity-50 disabled:cursor-not-allowed"
             />
+          ) : prompt ? (
+            <div className="px-2 py-0.5 text-xs text-sas-text truncate" data-testid="sdk-part-label" title={prompt}>
+              {prompt}
+            </div>
           ) : null}
           {/* Track name, volume slider, and pan slider in horizontal row */}
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 mt-1">
@@ -430,6 +445,7 @@ export function TrackRow({
             )}
             <span className="text-[9px] text-sas-muted/50 flex-shrink-0">vol:</span>
             <VolumeSlider
+              label={`Volume of ${spokenName}`}
               value={currentVolume}
               onChange={onVolumeChange}
               disabled={isGenerating}
@@ -437,6 +453,7 @@ export function TrackRow({
             />
             <span className="text-[9px] text-sas-muted/50 flex-shrink-0">pan:</span>
             <PanSlider
+              label={`Pan of ${spokenName}`}
               value={currentPan}
               onChange={onPanChange}
               disabled={isGenerating}
@@ -523,6 +540,8 @@ export function TrackRow({
                   : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
               }`}
               title={isMuted ? 'Unmute track' : 'Mute track'}
+              aria-label={`Mute ${spokenName}`}
+              aria-pressed={isMuted}
             >
               M
             </button>
@@ -532,6 +551,7 @@ export function TrackRow({
                 onClick={() => setConfirmDelete(true)}
                 className="text-sas-danger/70 hover:text-sas-danger px-1 py-0.5 transition-colors text-sm"
                 title="Delete track"
+                aria-label={`Delete ${spokenName}`}
               >
                 x
               </button>
@@ -589,6 +609,7 @@ export function TrackRow({
             {showFreeze && freezeBadge && (
               <button
                 data-testid="sdk-track-freeze-badge"
+                aria-label={freezeLabel}
                 disabled={freezeBusy || freezeBlocked || isGenerating}
                 onClick={() => {
                   void (freezeState?.frozen ? freeze.unfreeze() : freeze.freeze());
@@ -638,6 +659,8 @@ export function TrackRow({
                       : 'bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent'
                 }`}
                 title={fxTabOpen ? 'Hide FX controls' : 'Show FX controls'}
+                aria-label={`FX of ${spokenName}`}
+                aria-expanded={fxTabOpen}
               >
                 FX
               </button>
@@ -654,6 +677,8 @@ export function TrackRow({
                     : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
               }`}
               title={isSoloed ? 'Unsolo track' : 'Solo track'}
+              aria-label={`Solo ${spokenName}`}
+              aria-pressed={isSoloed}
             >
               S
             </button>
@@ -672,6 +697,8 @@ export function TrackRow({
                         : 'bg-sas-panel-alt text-sas-muted hover:bg-sas-border'
                 }`}
                 title={`Sound — presets & history${instrumentMissing ? ' (instrument missing)' : ''}`}
+                aria-label={`Sound of ${spokenName}${instrumentMissing ? ' (instrument missing)' : ''}`}
+                aria-expanded={soundTabOpen}
               >
                 <ChevronDown className="w-3 h-3" strokeWidth={2.5} />
               </button>
@@ -679,6 +706,17 @@ export function TrackRow({
           </div>
         </div>
       </div>
+
+      {soundNotice && (
+        <div
+          data-testid="sdk-track-sound-notice"
+          role="status"
+          title={soundNotice.message}
+          className="px-2 py-0.5 text-[10px] truncate border-x border-sas-border bg-sas-panel-alt text-amber-400"
+        >
+          {soundNotice.title}: {soundNotice.message}
+        </div>
+      )}
 
       {/* Thin per-track peak meter, welded to the bottom of the row (cosmetic).
           Isolated in TrackMeterStrip so its ~30Hz updates re-render only the
@@ -720,6 +758,7 @@ export function TrackRow({
             onImportSound={onImportSound}
             importSoundLabel={importSoundLabel}
             onImportPick={onImportPick}
+            mySounds={mySounds}
             linkedSoundHint={linkedSoundHint}
             editNotes={editNotes}
             onNotesChange={onNotesChange}

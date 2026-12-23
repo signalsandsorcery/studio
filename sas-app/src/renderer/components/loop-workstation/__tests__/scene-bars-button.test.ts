@@ -6,7 +6,6 @@ describe('getSceneBarsButtonState', () => {
     const st = getSceneBarsButtonState({
       option: 4,
       activeBars: 4,
-      barsLocked: false,
     });
     expect(st.isActive).toBe(true);
     expect(st.isPending).toBe(false);
@@ -24,13 +23,11 @@ describe('getSceneBarsButtonState', () => {
       option: 8,
       activeBars: 4,
       pendingBars: 8,
-      barsLocked: false,
     });
     const oldActive = getSceneBarsButtonState({
       option: 4,
       activeBars: 4,
       pendingBars: 8,
-      barsLocked: false,
     });
     expect(pressed.isActive).toBe(true);
     expect(pressed.isPending).toBe(true);
@@ -38,14 +35,5 @@ describe('getSceneBarsButtonState', () => {
     expect(pressed.className).toContain('animate-pulse');
     expect(oldActive.isActive).toBe(false);
     expect(oldActive.ariaPressed).toBe(false);
-  });
-
-  it('adds disabled styling when barsLocked is true', () => {
-    const locked = getSceneBarsButtonState({
-      option: 2,
-      activeBars: 4,
-      barsLocked: true,
-    });
-    expect(locked.className).toContain('opacity-50 cursor-not-allowed');
   });
 });

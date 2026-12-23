@@ -87,15 +87,15 @@ export const UIOrchestratorProvider: React.FC<UIOrchestratorProviderProps> = ({
   const deck = useDeck();
   // S-390: the orchestrator's own reactions, lent to the command layer: its handlers reach them through the bus.
   useCommandTarget('orchestrator', {
-    followScene: (which: 'left' | 'right', sceneId: string, trigger?: IntentTrigger): void => {
+    followScene: (which: 'left' | 'right', sceneId: string): void => {
       // D-674: the right deck (Deck B) is retired: the renderer keeps no state for it, so there is nothing to follow.
       if (which !== 'left') {
         console.log(`[UIOrchestrator] ui.deck.follow ignored for the retired ${which} deck (D-674)`);
         return;
       }
-      // Only a reaction passes a trigger (the call shape is unchanged otherwise).
-      if (trigger) deck.setDeckScene(which, sceneId || null, trigger);
-      else deck.setDeckScene(which, sceneId || null);
+      // A reaction to something an agent already did (an activation the engine has, a created scene, a moved track):
+      // the deck shows the scene and sends nothing, so there is no deck write left for the trigger to mark (S-390).
+      deck.followDeckScene(which, sceneId || null);
     },
     expandSection: (section: string): void => {
       // Record first so a panel that mounts AFTER this dispatch (app boot, project switch) can still pick the

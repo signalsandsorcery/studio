@@ -38,7 +38,11 @@ jest.mock('../../../../music-engine/services/contract-prompt-service', () => ({ 
 const mockSave = jest.fn<() => Promise<{ success: boolean; error?: string }>>();
 jest.mock('../../../services/core-project-session', () => ({ saveCoreProject: () => mockSave() }));
 import { registerProjectBindingHandlers } from '../../../handlers/project-binding';
+import { newPageUndoStep } from '../../../../shared/utils/page-undo-step';
+import { undo, redo } from '../../../services/undo-service';
+import { forgetCoreStepNames } from '../../../services/core-step-labels';
 import { composeContractTool } from '../../../workflows/compose-contract-tool';
+import { scene_generate_contract as sceneGenerateContractTool } from '../../core-ui-parity-tools';
 import { composeSceneTool } from '../../../workflows/compose-scene-tool';
 import { make_beat as makeBeatTool } from '../../../workflows/creative/make-beat';
 import { ToolRegistry } from '../../../services/tool-registry';
@@ -238,6 +242,63 @@ describe('composition failure and existing nullable IPC boundaries', () => {
     expect(await handler({}, IDS.verse, null)).toMatchObject({ success: true, stored: false });
     const clear = fake.submits().at(-1)!; expect(clear.params).toMatchObject({ ref: null, ifRef: expect.stringMatching(/^data\//), undo: true });
     setCurrentCoreProject(null); expect(await handler({}, 'legacy-scene', null)).toEqual({ success: false, errorCode: 'no_project_bound', error: 'The contract prompt was not saved: no project is open.' }); expect(mockLegacySavePrompt).not.toHaveBeenCalled(); // S-591C: no legacy store write (D-672); #601 (D-872): a typed refusal, never a silent success
+  });
+  // The agent's door: a scene an agent described and one described in the page are the same scene
+  // afterwards, so the tool stores the description too, in the undo step of its other writes (the call's own group).
+  it('scene_generate_contract stores the description on the scene, in the undo step of its batch', async () => {
+    const verse = (fake.project.decks as Json[]).flatMap(d => d.scenes as Json[]).find(s => s.id === IDS.verse)!;
+    verse.tracks = []; verse.buses = []; installFakeCoreS6(fake, { openEpoch: EPOCH });
+    registry.register(sceneGenerateContractTool);
+    expect(await run('scene_generate_contract', { sceneId: IDS.verse, prompt: 'funky breaks' })).toMatchObject({ success: true, changes: { sceneId: IDS.verse, key: 'E', mode: 'minor', prompt: 'funky breaks' } });
+    const writes = fake.submits();
+    expect(writes.map(p => p.command)).toEqual(['intent.batch', 'entity.setData']);
+    expect(writes[0]!.group).toMatch(/^plan:/); expect(writes[1]!.group).toBe(writes[0]!.group);
+    expect(writes[1]).toMatchObject({ params: { target: { kind: 'scene', id: IDS.verse }, key: 'app/scene-contract', undo: true, ifRef: null } });
+    await requireCoreSceneContract(IDS.verse);
+    expect(coreSceneContractSnapshot(activeCoreDocument()!.doc.project.decks.flatMap(d => d.scenes).find(s => s.id === IDS.verse)!)).toMatchObject({ status: 'ready', prompt: 'funky breaks' });
+  });
+  // #683 row 85 (D-1013: one action by the musician, one Undo): the Core joins writes of one `plan:` group into one
+  // undo step, so the page's token must reach every write of the real handlers. A write without it is a second step.
+  it('a page action\u2019s undo step is the group of every write of the real IPC handlers: chords with genre, genre, prompt, audit', async () => {
+    const handler = (name: string) => mockIpcHandlers.get(`project-binding:${name}`)!;
+    const step = newPageUndoStep();
+    const chordProgression = { key: { tonic: 'D', mode: 'minor' }, chords: [{ root: 'D', quality: 'm', position: 0 }], barsPerChord: 1 };
+    expect(await handler('save-scene-chord-progression')({}, { sceneId: IDS.verse, chordProgression, genre: 'techno', undoStep: step })).toMatchObject({ success: true });
+    expect(await handler('save-scene-genre')({}, IDS.verse, 'house', step)).toMatchObject({ success: true });
+    expect(await handler('save-scene-contract-prompt')({}, IDS.verse, 'dark slow techno', step)).toMatchObject({ success: true, stored: true });
+    expect(await handler('save-scene-extraction-audit')({}, IDS.verse, { key: 'D minor', progression: null, bpm: '97', genre: 'techno' }, step)).toMatchObject({ success: true });
+    expect(fake.submits().map(p => [p.command, p.group])).toEqual([['intent.batch', step], ['meta.patch', step], ['entity.setData', step], ['meta.patch', step]]);
+    // Without a token a save is its own step, as before.
+    expect(await handler('save-scene-contract-prompt')({}, IDS.verse, 'another description')).toMatchObject({ success: true });
+    expect(await handler('save-scene-genre')({}, IDS.verse, 'waltz')).toMatchObject({ success: true });
+    expect(fake.submits().slice(-2).map(p => 'group' in p)).toEqual([false, false]);
+    // A token a page may not name (an agent run's group) is refused before anything is written.
+    const sent = fake.submits().length;
+    expect(await handler('save-scene-contract-prompt')({}, IDS.verse, 'a third', 'plan:run-7')).toMatchObject({ success: false, error: expect.stringContaining('not one a page may name') });
+    expect(await handler('save-scene-genre')({}, IDS.verse, 'funk', 'plan:call-int_1')).toMatchObject({ success: false });
+    expect(fake.submits()).toHaveLength(sent);
+  });
+  it('the Undo step that stores a scene\u2019s description is called \u201cDescribe scene\u201d; other steps keep their count', async () => {
+    const handler = (name: string) => mockIpcHandlers.get(`project-binding:${name}`)!;
+    const chordProgression = { key: { tonic: 'D', mode: 'minor' }, chords: [{ root: 'D', quality: 'm', position: 0 }], barsPerChord: 1 };
+    forgetCoreStepNames(); // every case here opens the same synthetic project again, with the same numbers
+    // Two writes of one page action, no description: today's label.
+    const plain = newPageUndoStep();
+    expect(await handler('save-scene-chord-progression')({}, { sceneId: IDS.verse, chordProgression, genre: 'techno', undoStep: plain })).toMatchObject({ success: true });
+    expect(await handler('save-scene-genre')({}, IDS.verse, 'house', plain)).toMatchObject({ success: true });
+    // The musician describes the scene: the genre, the description and its audit, one step of three writes.
+    const described = newPageUndoStep();
+    expect(await handler('save-scene-genre')({}, IDS.verse, 'funk', described)).toMatchObject({ success: true });
+    expect(await handler('save-scene-contract-prompt')({}, IDS.verse, 'dark slow techno', described)).toMatchObject({ success: true, stored: true });
+    expect(await handler('save-scene-extraction-audit')({}, IDS.verse, { key: 'D minor', progression: null, bpm: '97', genre: 'funk' }, described)).toMatchObject({ success: true });
+    // A description stored by a workflow of its own is not the musician describing the scene.
+    expect(await writeCoreSceneContract(IDS.verse, 'written by a workflow')).toMatchObject({ success: true });
+
+    const labels: Array<string | undefined> = [];
+    for (let i = 0; i < 3; i++) labels.push((await undo()).label);
+    expect(labels).toEqual([expect.stringMatching(/^change \d+$/), 'Describe scene', '2 changes']);
+    expect((await redo()).label).toBe('2 changes');
+    expect((await redo()).label).toBe('Describe scene');
   });
   it('existing IPC never erases an unknown prior ref or retries a conflict', async () => {
     const handler = mockIpcHandlers.get('project-binding:save-scene-contract-prompt')!;

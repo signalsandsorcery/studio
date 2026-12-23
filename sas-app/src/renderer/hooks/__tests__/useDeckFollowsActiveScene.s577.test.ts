@@ -18,7 +18,7 @@ function harness(deckId: UIDeckId, selected: string, active: string) {
     state.selected = sceneId;
     state.seen.push(sceneId);
   });
-  const props = (): DeckFollowArgs => ({ deckId, selectedSceneId: state.selected, activeSceneId: state.active, sceneIds: SCENES, setDeckScene });
+  const props = (): DeckFollowArgs => ({ deckId, selectedSceneId: state.selected, activeSceneId: state.active, sceneIds: SCENES, followDeckScene: setDeckScene });
   const hook = renderHook((p: DeckFollowArgs) => useDeckFollowsActiveScene(p), { initialProps: props() });
   const sync = (): void => {
     for (let i = 0; i < 4; i++) hook.rerender(props());
@@ -42,6 +42,39 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 describe('the left deck after an agent activation (the orchestrator follow)', () => {
+  it('does not let the first timeout expire a later announcement for the same scene', () => {
+    const h = harness('left', 'A', 'A');
+    h.orchestratorFollows('B');
+    act(() => { jest.advanceTimersByTime(1000); });
+    h.orchestratorFollows('B');
+    act(() => { jest.advanceTimersByTime(EXTERNAL_FOLLOW_GUARD_MS - 1000); });
+    h.sync();
+    expect(h.state.selected).toBe('B');
+    act(() => { jest.advanceTimersByTime(1000); });
+    h.sync();
+    expect(h.state.selected).toBe('A');
+  });
+
+  it.each(['user', 'agent'])('settling an old %s request preserves a new click on the same target', prior => {
+    const h = harness('left', 'A', 'A');
+    const first = {};
+    const latest = {};
+    if (prior === 'agent') h.orchestratorFollows('B');
+    else {
+      act(() => { h.hook.result.current.beginUserSwitch('B', first); });
+      h.orchestratorFollows('B', false);
+    }
+    act(() => { h.hook.result.current.beginUserSwitch('B', latest); });
+    act(() => {
+      if (prior === 'agent') jest.advanceTimersByTime(EXTERNAL_FOLLOW_GUARD_MS);
+      else h.hook.result.current.endUserSwitch('B', first);
+    });
+    h.sync();
+    expect(h.state.selected).toBe('B');
+    act(() => { h.hook.result.current.endUserSwitch('B', latest); });
+    h.sync();
+    expect(h.state.seen).toEqual(['A', 'B', 'A']);
+  });
   it('is not pulled back to the old scene while the project catches up: [A, B]', () => {
     const h = harness('left', 'A', 'A');
     h.orchestratorFollows('B');

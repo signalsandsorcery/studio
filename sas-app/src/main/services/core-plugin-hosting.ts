@@ -33,6 +33,7 @@ import { beginCoreMutation, assertCoreMutationContinuation, hasCoreMutationObser
 
 import { assertCoreOperationCurrent } from './core-operation-guard';
 import { randomUUID } from 'crypto';
+import { copyAudioIntents } from './core-copy-audio';
 import {
   PluginError,
   type InstrumentDescriptor,
@@ -57,9 +58,10 @@ import type { BridgeResult } from '../../audio-engine/bridge-interface';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import { TICKS_PER_QUARTER, coreTracks, findCoreScene, findCoreTrack, type CoreBus, type CoreDocument, type CoreScene, type CoreSlot, type CoreTrack } from './core-document';
 import { getCurrentCoreProject, isCoreProjectClosing } from './core-project-state';
+import { nameCorePanelEdit } from './core-step-labels';
 import { AUDIO_CLASSIFYING_MESSAGE, PROJECT_CLOSING, isAudioClassifyingBusy, readOnlyRefusal, type CoreWriteFailure, type CoreWriteResult } from './core-intents';
 import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, noteCoreWrite, runInCoreWrite, submitCoreIntents } from './core-write-context';
-import { isCoreTrackFrozen, liftCoreFreezeAfterEdit, unrestorableEditRefusal } from './core-track-freeze';
+import { CORE_FREEZE_META_KEY, isCoreTrackFrozen, liftCoreFreezeAfterEdit, unrestorableEditRefusal } from './core-track-freeze';
 import { inCoreWriteLane } from './core-intent-inflight';
 import { getCurrentExecuteContext, getCurrentUserIntent } from './execute-context';
 import { coreSceneFor } from './core-musical-context';
@@ -72,6 +74,8 @@ export interface CoreHostingCall {
   pluginId: string;
   activeSceneId: string | null;
   projectRef: string;
+  /** A slider drag's gesture token (core-host-methods.ts `CoreHostCall.gesture`): the write joins the drag's step. */
+  gesture?: string;
   /** The panel's track limit per scene (the host's `maxTracks`). */
   maxTracks?: number;
   /** The panel's content type (the host's `generatorType`: `midi`, `sample`, …). */
@@ -594,7 +598,7 @@ async function hostingWrite<R>(call: CoreHostingCall, method: string, args: read
   const exec = getCurrentExecuteContext();
   const user = getCurrentUserIntent();
   const actor = exec?.actor ?? corePanelActorOf(call.pluginId);
-  const ctx = coreWriteContextFor(actor, exec?.intentId ?? user?.intentId ?? randomUUID());
+  const ctx = coreWriteContextFor(actor, exec?.intentId ?? user?.intentId ?? randomUUID(), call.gesture);
   if (exec !== undefined || user !== undefined) return runInCoreWrite(ctx, fn);
   const { IntentLog } = await import('./intent-log');
   const log = IntentLog.getInstance();
@@ -684,7 +688,8 @@ async function facade(call: CoreHostingCall, method: string, params: Record<stri
   if (r.ok && !refused) noteCoreWrite();
   if (structural && !refused && (r.ok || maybeApplied(r))) {
     const caughtUp = r.ok ? await awaitCoreSeq(before + 1) : false;
-    if (!caughtUp) await resyncStore();
+    if (caughtUp) nameCorePanelEdit(before + 1, method);
+    else await resyncStore();
   }
   return r;
 }
@@ -2051,20 +2056,29 @@ const copyTrackFxFrom: CoreHostingHandler = async (call, args): Promise<TrackFxC
   });
 };
 
+/** An engine without the note audition: said once, never an error in the panel that drew the note. */
+let auditionUnsupportedSaid = false;
+
 /**
- * S-647 (the S-633 ruling (P), parity first, D-403): the legacy `auditionNote` is a log-only stub (plugin-host-impl.ts:
- * it plays nothing, the C++ engine has no note audition), and so it is here: the dest's ownership asserted, one log
- * line with the duration in beats at the document's tempo, nothing sent to the core, nothing written. Fire and forget.
+ * A drawn note sounds: the engine plays it once with the track's own instrument, through its effects, fader and pan.
+ * It writes nothing (no undo step, no write context) and touches no transport. The panel does not wait for it, so a
+ * refusal is a log line and never an error on the edit itself; only a track that is not the panel's is refused.
  */
 const auditionNote: CoreHostingHandler = async (call, args): Promise<void> => {
   const [trackId, pitch, velocity, durationMs] = args;
   const { track } = ownedTrack(call, trackId);
-  const bpm = docOrThrow().project.tempo;
-  const ms = typeof durationMs === 'number' && Number.isFinite(durationMs) ? durationMs : 0;
-  const beats = (ms / 1000) * ((Number.isFinite(bpm) && bpm > 0 ? bpm : 120) / 60);
-  console.log(
-    `[CoreHosting:${call.pluginId}] auditionNote (log only, nothing plays: parity with the C++ engine): track=${track.id} pitch=${String(pitch)} vel=${String(velocity)} dur=${ms}ms (${beats.toFixed(2)} beats)`
-  );
+  try {
+    const reply = await (await hostingEngine()).coreHostingCall('track.auditionNote', { trackId: track.id, pitch, velocity, durationMs });
+    if (reply.ok) return;
+    if (reply.errorCode === 'METHOD_NOT_FOUND') {
+      if (!auditionUnsupportedSaid) console.warn('[CoreHosting] this audio engine cannot play a drawn note');
+      auditionUnsupportedSaid = true;
+      return;
+    }
+    console.warn(`[CoreHosting:${call.pluginId}] auditionNote: ${reply.error ?? reply.errorCode ?? 'refused'}`);
+  } catch (error: unknown) {
+    console.warn(`[CoreHosting:${call.pluginId}] auditionNote:`, error);
+  }
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2402,7 +2416,7 @@ const disengagePanelBus: CoreHostingHandler = async (call, args) => {
 };
 
 /** The scene's kick triggers for the Duck (kick-onset-service.ts `deriveKickOnsets`, on the document's tracks). */
-async function coreKickOnsets(scene: CoreScene, excludePluginId: string): Promise<{ onsetsQn: number[]; onsetVels: number[]; kickTrackCount: number }> {
+async function coreKickOnsets(scene: CoreScene, excludePluginId: string): Promise<{ onsetsQn: number[]; onsetVels: number[]; kickTrackCount: number; read: boolean }> {
   const { isKickRole, normalizePluginRole } = await import('../../music-engine/constants/instrument-classification');
   const triggers = scene.tracks.filter((t) => ownerOf(t) !== excludePluginId && isKickRole(normalizePluginRole(coreTrackRole(t))));
   const store = peekCoreDocumentStore();
@@ -2429,7 +2443,7 @@ async function coreKickOnsets(scene: CoreScene, excludePluginId: string): Promis
     else merged.push({ ...o });
   }
   const peak = merged.reduce((m, o) => Math.max(m, o.vel), 0);
-  return { onsetsQn: merged.map((o) => o.qn), onsetVels: merged.map((o) => (peak > 0 ? o.vel / peak : 1)), kickTrackCount };
+  return { onsetsQn: merged.map((o) => o.qn), onsetVels: merged.map((o) => (peak > 0 ? o.vel / peak : 1)), kickTrackCount, read: triggers.length === 0 || clips?.ok === true };
 }
 
 /** The legacy ghost grid (`deriveGhostOnsets`): one trigger every `stepQn` across the loop. */
@@ -2437,6 +2451,22 @@ function ghostOnsets(loop: number, stepQn: number): number[] {
   const out: number[] = [];
   for (let qn = 0; qn < loop - 1e-9; qn += stepQn) out.push(qn);
   return out;
+}
+
+/**
+ * What the Duck's source and length make of the scene as it is: the triggers, the dip's length and the loop, in the
+ * core's fields. Null when the kicks' notes could not be read.
+ */
+export async function coreBusDuckTimes(scene: CoreScene, pluginId: string, source: string, length: string): Promise<{ onsetsQn: number[]; onsetVels: number[]; duckLengthQn: number; loopLengthQn: number } | null> {
+  const loop = loopQn(scene);
+  const kicks = source === 'kicks' ? await coreKickOnsets(scene, pluginId) : null;
+  if (kicks && !kicks.read) return null;
+  return {
+    onsetsQn: kicks ? kicks.onsetsQn : ghostOnsets(loop, source === 'eighths' ? 0.5 : 1),
+    onsetVels: kicks ? kicks.onsetVels : [],
+    duckLengthQn: length === 'bar' ? qnPerBar(scene) : (DUCK_LENGTH_QN[length] ?? 0),
+    loopLengthQn: loop,
+  };
 }
 
 /** The stored duck length back to the strip's division ('bar' when it is the scene's bar and no fixed division). */
@@ -2457,7 +2487,8 @@ const getPanelBusSidechain: CoreHostingHandler = async (call, [sceneId]): Promis
   const r = await facadeRead('panelBus.getSidechain', { panelBusId: bus.id });
   if (!r.ok || !isRecord(r.data) || r.data.present !== true) return base;
   const d = r.data;
-  const knobs = busDuckKnobs.get(bus.id) ?? coreBusDuckKnobs(scene, bus.id);
+  // The document first: an Undo changes it, and never this session's memory, which only fills in for a write that failed.
+  const knobs = coreBusDuckKnobs(scene, bus.id) ?? busDuckKnobs.get(bus.id);
   const presetId = typeof d.presetId === 'string' && DUCK_PRESETS.has(d.presetId) ? (d.presetId as PanelBusSidechainState['presetId']) : 'classic';
   return {
     ...base,
@@ -2472,8 +2503,7 @@ const getPanelBusSidechain: CoreHostingHandler = async (call, [sceneId]): Promis
 /**
  * The legacy `setPanelBusSidechain`: the bus engaged, the Ducker found or created with every field
  * (`panelBus.setSidechain`: the onsets derived NOW from the scene's kicks, or the ghost grid; the duck length from the
- * strip's division), one undo step. The onsets do not follow later kick edits yet (the legacy sidechain refresh is not
- * built for these projects): setting the Duck again re-derives them.
+ * strip's division), one undo step. Later kick edits are followed by core-bus-duck-refresh.ts.
  */
 const setPanelBusSidechain: CoreHostingHandler = async (call, args) => {
   const [sceneId, amount, presetId, sourceArg, lengthArg] = args;
@@ -2487,12 +2517,9 @@ const setPanelBusSidechain: CoreHostingHandler = async (call, args) => {
   let busId: string | null = null;
   await busStripWrite(call, 'setPanelBusSidechain', args, sceneId, 'Failed to set the bus sidechain', async (bus, scene) => {
     busId = bus.id;
-    const loop = loopQn(scene);
-    const kicks = source === 'kicks' ? await coreKickOnsets(scene, call.pluginId) : null;
-    const onsetsQn = kicks ? kicks.onsetsQn : ghostOnsets(loop, source === 'eighths' ? 0.5 : 1);
-    const onsetVels = kicks ? kicks.onsetVels : [];
-    const duckLengthQn = length === 'bar' ? qnPerBar(scene) : (DUCK_LENGTH_QN[length] ?? 0);
-    const r = await facade(call, 'panelBus.setSidechain', { panelBusId: bus.id, amount: clamped, presetId, onsetsQn, onsetVels, duckLengthQn, loopLengthQn: loop }, true);
+    const times = await coreBusDuckTimes(scene, call.pluginId, source, length);
+    if (!times) throw new PluginError('ENGINE_ERROR', 'Failed to set the bus sidechain: the kick notes could not be read', { busId: bus.id });
+    const r = await facade(call, 'panelBus.setSidechain', { panelBusId: bus.id, amount: clamped, presetId, ...times }, true);
     if (!r.ok || (isRecord(r.data) && r.data.success === false)) return r;
     // S-677: the knobs ride the document (same write, one undo step); a Duck set here is re-derived, never literal
     const prev = scene.meta[META_REGISTRY.scene.busDuck];
@@ -2691,7 +2718,7 @@ function splitDataKey(k: string): { pluginId: string; name: string } | null {
  *      v1, which copied MIDI only), and (D27 *Façade copies*) the track's entity data of EVERY panel: v1's
  *      `track:<src>:*` plugin_data rows of every plugin, re-keyed, with a value naming a copied uuid remapped (D23);
  *   2. one batch: `track.move` to just after the source, onto the source's bus (v1 `reserveTrackIndexAfter` and
- *      createTrack's panel bus), and `track.rename` to v1's `<name>-copy` rule. If it fails, the copy is taken out
+ *      createTrack's panel bus), rename and restore ordinary audio clip placements. If it fails, the copy is taken out
  *      again (`track.remove`, same group; an uncertain outcome is resynced first) and the call fails;
  *   3. a check of (1): a source data entry the copy lacks is carried through that panel's own namespace
  *      (`track:<new>:<name>`); a hashed (non-identifier) name cannot be re-keyed and is a warning;
@@ -2730,6 +2757,8 @@ const duplicateTrack: CoreHostingHandler = async (call, args): Promise<PluginTra
     const m = await submitCoreIntents([
       { command: 'track.move', params: { trackId: newId, sceneId: scene.id, index: at < 0 ? others.length : at + 1, busId: track.busId } },
       { command: 'track.rename', params: { trackId: newId, name } },
+      // Core handles frozen copies itself. Never reattach a rendered stem to a live instrument.
+      ...(CORE_FREEZE_META_KEY in track.meta ? [] : copyAudioIntents(track, newId)),
     ]);
     if (!m.ok) {
       // red team AMEND 1: no stray copy. An uncertain outcome is read back first, then the copy is taken out.

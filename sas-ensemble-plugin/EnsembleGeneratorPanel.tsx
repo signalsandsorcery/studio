@@ -17,7 +17,7 @@
  * libraries, which is why specs carry real instrument registers.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type {
   PluginUIProps,
   PluginHost,
@@ -36,6 +36,7 @@ import {
   parseLLMNoteResponse,
   promptEnterToGenerate,
   useRegenerateGuard,
+  useSceneRecord,
   defaultVoiceSpecs,
   buildEnsembleSystemPrompt,
   ENSEMBLE_MIN_VOICES,
@@ -66,6 +67,22 @@ import { prepareVoiceRemoval } from './src/remove-voice';
 
 const ESTIMATED_GENERATION_MS = 45000; // one joint call + a possible guided retry
 
+/** What the group's controls show before anything is stored, and how they show what is. */
+interface HeaderConfig { instrumentation: EnsembleInstrumentation; voiceCount: number; style: EnsembleStyle; linkSounds: boolean }
+const FIRST_CONFIG: HeaderConfig = { instrumentation: 'strings', voiceCount: DEFAULT_VOICE_COUNT, style: DEFAULT_STYLE, linkSounds: false };
+function headerConfig(stored: unknown): HeaderConfig | null {
+  const cfg = asEnsembleConfig(stored);
+  if (!cfg) return null;
+  // The instrumentation first: it decides which styles there are.
+  const instrumentation = normalizeInstrumentation(cfg.instrumentation);
+  return {
+    instrumentation,
+    voiceCount: Math.max(ENSEMBLE_MIN_VOICES, Math.min(ENSEMBLE_MAX_VOICES, cfg.voiceCount)),
+    style: styleForInstrumentation(instrumentation, cfg.style),
+    linkSounds: cfg.linkSounds === true,
+  };
+}
+
 // ============================================================================
 // Group row — header (prompt + instrumentation + style + voices + Generate +
 // M/S/✕), voice rows
@@ -84,41 +101,10 @@ function EnsembleVoiceGroupRow({
   const host = ctx.services.host;
   const configKey = ctx.services.trackDataKey(anchor.dbId, ENSEMBLE_CONFIG_KEY);
 
-  const [instrumentation, setInstrumentation] = useState<EnsembleInstrumentation>('strings');
-  const [voiceCount, setVoiceCount] = useState<number>(DEFAULT_VOICE_COUNT);
-  const [style, setStyle] = useState<EnsembleStyle>(DEFAULT_STYLE);
-  const [linkSounds, setLinkSounds] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!scene) return undefined;
-    void host.getSceneData(scene, configKey).then((raw) => {
-      const cfg = asEnsembleConfig(raw);
-      if (cfg && !cancelled) {
-        // Instrumentation first: the style domain depends on it (absent on
-        // pre-instrumentation configs → 'strings', the historical behavior).
-        const instr = normalizeInstrumentation(cfg.instrumentation);
-        setInstrumentation(instr);
-        setVoiceCount(Math.max(ENSEMBLE_MIN_VOICES, Math.min(ENSEMBLE_MAX_VOICES, cfg.voiceCount)));
-        setStyle(styleForInstrumentation(instr, cfg.style));
-        setLinkSounds(cfg.linkSounds === true);
-      }
-    }).catch(() => {});
-    return () => { cancelled = true; };
-    // members.length: a per-voice delete rewrites the stored config (count
-    // shrink) — re-sync the header controls when the group's shape changes.
-  }, [host, scene, configKey, group.members.length]);
-
-  const persistConfig = (next: {
-    voiceCount: number;
-    style: EnsembleStyle;
-    instrumentation: EnsembleInstrumentation;
-    linkSounds: boolean;
-  }): void => {
-    if (!scene) return;
-    void host.setSceneData(scene, configKey, next).catch(() => {});
-  };
+  // Taking a voice out rewrites the stored settings: they are read again when the group changes.
+  const [{ instrumentation, voiceCount, style, linkSounds }, changeConfig] = useSceneRecord(host, scene, configKey, headerConfig, FIRST_CONFIG, group.members.length);
 
   const memberEngineIds = group.members.map((m) => m.track.handle.id);
   const allMuted = group.members.every((m) => m.track.runtimeState.muted);
@@ -193,9 +179,7 @@ function EnsembleVoiceGroupRow({
             // (strings ↔ winds); otherwise fall to the parent's default
             // (horns → stabs) — never a style the mode can't honor.
             const nextStyle = styleForInstrumentation(next, style);
-            setInstrumentation(next);
-            setStyle(nextStyle);
-            persistConfig({ voiceCount, style: nextStyle, instrumentation: next, linkSounds });
+            changeConfig(nextStyle === style ? { instrumentation: next } : { instrumentation: next, style: nextStyle });
           }}
           title="Instrumentation — picks the voice registers, roles and rule family; the style menu follows it"
           className="text-xs bg-sas-panel border border-sas-border rounded-sm px-1 py-0.5 text-sas-text"
@@ -209,8 +193,7 @@ function EnsembleVoiceGroupRow({
           value={style}
           onChange={(e) => {
             const next = e.target.value as EnsembleStyle;
-            setStyle(next);
-            persistConfig({ voiceCount, style: next, instrumentation, linkSounds });
+            changeConfig({ style: next });
           }}
           title="Style"
           className="text-xs bg-sas-panel border border-sas-border rounded-sm px-1 py-0.5 text-sas-text"
@@ -224,8 +207,7 @@ function EnsembleVoiceGroupRow({
           value={voiceCount}
           onChange={(e) => {
             const next = parseInt(e.target.value, 10);
-            setVoiceCount(next);
-            persistConfig({ voiceCount: next, style, instrumentation, linkSounds });
+            changeConfig({ voiceCount: next });
           }}
           title="Voices"
           className="text-xs bg-sas-panel border border-sas-border rounded-sm px-1 py-0.5 text-sas-text"
@@ -238,8 +220,7 @@ function EnsembleVoiceGroupRow({
         <button
           onClick={() => {
             const next = !linkSounds;
-            setLinkSounds(next);
-            persistConfig({ voiceCount, style, instrumentation, linkSounds: next });
+            changeConfig({ linkSounds: next });
           }}
           title={
             linkSounds

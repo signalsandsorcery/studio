@@ -12,10 +12,7 @@ import {
   encodeTrackToSMF,
   assignUniqueFilenames,
 } from '../../utils/midi-file-writer';
-import { MidiProcessor } from '../../../services/midi/post-processing/midi-processor';
-import type { ProcessingOptions } from '../../../services/midi/post-processing/midi-processor';
-import type { ClipSpec as ServicesClipSpec, Note } from '../../../services/midi/schemas/clip-spec.schema';
-import { KeySchema, ModeSchema } from '../../../services/midi/schemas/clip-spec.schema';
+import { postProcessNotes } from '../../../services/midi/post-processing/post-process-notes';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 import { LegacyDatabaseRetiredError } from '../../../music-engine/legacy-db-retirement';
 
@@ -294,92 +291,14 @@ export function MidiMethods<TBase extends GConstructor<PluginHostImplCore>>(Base
     notes: PluginMidiNote[],
     options: PostProcessOptions
   ): Promise<PluginMidiNote[]> {
-    // Convert from plugin note format to internal ClipSpec format
-    const internalNotes: Note[] = notes.map((n: PluginMidiNote): Note => ({
-      start_qn: n.startBeat,
-      dur_qn: n.durationBeats,
-      pitch: n.pitch,
-      vel: n.velocity,
-      chan: n.channel ?? 0,
-      // 303 slide flag rides through so removeOverlaps can honor it.
-      ...(n.slide === true ? { slide: true } : {}),
-    }));
-
-    // Scale enforcement needs the SCENE's key — this historically hardcoded
-    // C major, silently snapping every non-C scene's notes to the wrong
-    // scale. Fetch the musical context only when a scale-aware option is
-    // requested so plain quantize/overlap calls stay engine-RPC-free.
-    let metaKey: ServicesClipSpec['meta']['key'] = 'C';
-    let metaMode: ServicesClipSpec['meta']['mode'] = 'major';
-    let metaBars = 4;
-    if (options.enforceScale) {
+    return postProcessNotes(notes, options, async () => {
       try {
-        const ctx = await this.getMusicalContext();
-        const parsedKey = KeySchema.safeParse(ctx.key);
-        if (parsedKey.success) metaKey = parsedKey.data;
-        const parsedMode = ModeSchema.safeParse(ctx.mode);
-        if (parsedMode.success) metaMode = parsedMode.data;
-        if (Number.isInteger(ctx.bars) && ctx.bars > 0) metaBars = ctx.bars;
+        return await this.getMusicalContext();
       } catch (error: unknown) {
-        console.warn(
-          `[PluginHost:${this.pluginId}] postProcessMidi: musical context unavailable, defaulting to C major:`,
-          error
-        );
+        console.warn(`[PluginHost:${this.pluginId}] postProcessMidi: musical context unavailable, defaulting to C major:`, error);
+        return null;
       }
-    }
-
-    // Build a services-compatible ClipSpec for the processor
-    const spec: ServicesClipSpec = {
-      meta: {
-        role: 'lead' as const,
-        key: metaKey,
-        mode: metaMode,
-        bars: metaBars,
-        time_signature: 'from_project' as const,
-        swing: options.swing ?? 0,
-      },
-      constraints: {
-        density: 3,
-        allow_nondiatonic: false,
-        quantize_grid: '1/16' as const,
-        humanize: options.humanize ?? 10,
-      },
-      notes: internalNotes,
-    };
-
-    // Map PostProcessOptions to internal ProcessingOptions
-    const processingOptions: ProcessingOptions = {
-      quantize: options.quantize,
-      quantizeGrid: options.quantizeGrid,
-      quantizeStrength: options.quantizeStrength,
-      swing: options.swing,
-      humanize: options.humanize,
-      enforceScale: options.enforceScale,
-      clampRegister: options.clampRegister !== undefined,
-      removeOverlaps: options.removeOverlaps,
-    };
-
-    const processed = MidiProcessor.processClipSpec(spec, processingOptions);
-
-    // If register clamping was requested, apply it separately with actual values
-    let finalSpec = processed;
-    if (options.clampRegister) {
-      finalSpec = MidiProcessor.clampToRegister(
-        processed,
-        options.clampRegister[0],
-        options.clampRegister[1]
-      );
-    }
-
-    // Convert back to plugin note format
-    return finalSpec.notes.map((n: Note): PluginMidiNote => ({
-      pitch: n.pitch,
-      startBeat: n.start_qn,
-      durationBeats: n.dur_qn,
-      velocity: n.vel,
-      channel: n.chan ?? 0,
-      ...(n.slide === true ? { slide: true } : {}),
-    }));
+    });
   }
   };
 }

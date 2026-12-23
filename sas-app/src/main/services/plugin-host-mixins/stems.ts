@@ -247,7 +247,9 @@ export function StemMethods<TBase extends GConstructor<PluginHostImplCore>>(Base
         const args =
           op.tool === 'time-stretch'
             ? await this.buildTimeStretchProcessorArgs(op, currentInput, outputPath)
-            : buildProcessorArgs(op, currentInput, outputPath);
+            : op.tool === 'trim'
+              ? await trimProcessorArgs(op, currentInput, outputPath, i)
+              : buildProcessorArgs(op, currentInput, outputPath);
 
         try {
           await execFileAsync(processorBinary, args, { timeout: 30000 });
@@ -367,6 +369,24 @@ export function StemMethods<TBase extends GConstructor<PluginHostImplCore>>(Base
 // bundled sas-audio-tool binary. See `sas-audio-tool --help` for the
 // canonical list of subcommands.
 // ---------------------------------------------------------------------------
+/** `trim` in seconds. A bad range is the caller's to fix (VALIDATION_ERROR); an unreadable file is not. */
+async function trimProcessorArgs(
+  op: Extract<AudioProcessingOp, { tool: 'trim' }>,
+  input: string,
+  output: string,
+  step: number
+): Promise<string[]> {
+  const { buildTrimArgs } = await import('../audio-trim-args');
+  const built = await buildTrimArgs(op, input, output);
+  if ('error' in built) {
+    const code = built.code === 'TRIM_PROBE_FAILED' ? 'ENGINE_ERROR' : 'VALIDATION_ERROR';
+    throw new PluginError(code, `processAudio: 'trim' failed at step ${step}: ${built.error}. ${built.suggestion}`, {
+      reason: built.code,
+    });
+  }
+  return built.args;
+}
+
 function buildProcessorArgs(
   op: AudioProcessingOp,
   input: string,
@@ -432,14 +452,8 @@ function buildProcessorArgs(
     case 'limit':
       return ['limit', ...io];
     case 'trim':
-      // Binary's `trim` is beat-aware ("detect downbeat & trim to N bars"),
-      // not seconds-based. If the SDK op provides start/end seconds the
-      // current binary doesn't support that — throw NOT_IMPLEMENTED. Callers
-      // wanting bar-aware trim should call sas-audio-tool directly.
-      throw new PluginError(
-        'NOT_IMPLEMENTED',
-        'trim is not implemented in the bundled tool for the (start, end) seconds form. Use sas-audio-tool trim directly with --bpm/--bars for bar-aware trimming.'
-      );
+      // Handled by trimProcessorArgs (the file's sample rate is read first). Reaching here is a bug.
+      throw new PluginError('ENGINE_ERROR', 'trim is handled by trimProcessorArgs; should not reach buildProcessorArgs');
     default: {
       const exhaustive: never = op;
       throw new PluginError('NOT_IMPLEMENTED', `Unknown audio op: ${JSON.stringify(exhaustive)}`);

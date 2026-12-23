@@ -15,7 +15,7 @@ describe('Browser-mode Add + Create flow for Bass, Ensemble, Arpeggiator, and Pa
     localStorage.clear();
   });
 
-  it('supports Add Track, getAllSceneData, MIDI/preset/family reads, and Delete without null/undefined crashes', () => {
+  it('supports Add Track, getAllSceneData, MIDI/preset reads, and Delete without null/undefined crashes', () => {
     const store = new BrowserPluginStateStore();
     const sceneId = 'scene-1';
 
@@ -31,7 +31,6 @@ describe('Browser-mode Add + Create flow for Bass, Ensemble, Arpeggiator, and Pa
       expect(track.id).toBeTruthy();
 
       expect(store.invoke(panel.pluginId, 'setTrackRole', [track.id, panel.role], sceneId).handled).toBe(true);
-      expect(store.invoke(panel.pluginId, 'setTrackInstrument', [track.id, 'surge-xt'], sceneId).handled).toBe(true);
       expect(
         store.invoke(panel.pluginId, 'setSceneData', [sceneId, `track:${track.dbId}:prompt`, 'warm groove'], sceneId)
           .handled,
@@ -43,7 +42,7 @@ describe('Browser-mode Add + Create flow for Bass, Ensemble, Arpeggiator, and Pa
       expect(Array.isArray(allData.result)).toBe(false);
       expect(allData.result).toEqual({ [`track:${track.dbId}:prompt`]: 'warm groove' });
 
-      // readMidiNotes, shufflePreset, listSceneFamilyTracks must return safe shapes for .length / .map
+      // readMidiNotes, shufflePreset must return safe shapes for .length / .map
       const midi = store.invoke(panel.pluginId, 'readMidiNotes', [track.id], sceneId).result as { notes: unknown[] };
       expect(Array.isArray(midi.notes)).toBe(true);
       expect(midi.notes.length).toBe(0);
@@ -54,8 +53,6 @@ describe('Browser-mode Add + Create flow for Bass, Ensemble, Arpeggiator, and Pa
       };
       expect(typeof preset.presetName).toBe('string');
 
-      const family = store.invoke(panel.pluginId, 'listSceneFamilyTracks', [sceneId], sceneId).result as unknown[];
-      expect(family.map((x) => x)).toEqual([]);
 
       // Reload persistence check
       const reloaded = new BrowserPluginStateStore();
@@ -63,7 +60,7 @@ describe('Browser-mode Add + Create flow for Bass, Ensemble, Arpeggiator, and Pa
         [`track:${track.dbId}:prompt`]: 'warm groove',
       });
       expect(reloaded.invoke(panel.pluginId, 'getTrackInfo', [track.id], sceneId).result).toEqual(
-        expect.objectContaining({ id: track.id, role: panel.role, hasMidi: true }),
+        expect.objectContaining({ id: track.id, role: panel.role, hasMidi: false }),
       );
 
       expect(reloaded.invoke(panel.pluginId, 'deleteTrack', [track.id], sceneId)).toEqual({

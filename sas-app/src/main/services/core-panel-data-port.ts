@@ -30,6 +30,8 @@ export interface CorePanelDataCaller {
  * value as the panel stored it, or null.
  */
 export interface CorePanelDataPort {
+  /** Capture a source-specific check before asynchronous copy preparation. */
+  captureSceneCopy?(sceneId: string, tracks: readonly string[]): () => boolean;
   get(caller: CorePanelDataCaller, scope: CorePanelDataScope, key: string): Promise<unknown>;
   getAll(caller: CorePanelDataCaller, scope: CorePanelDataScope): Promise<Record<string, unknown>>;
   set(caller: CorePanelDataCaller, scope: CorePanelDataScope, key: string, value: unknown): Promise<void>;

@@ -32,13 +32,7 @@ jest.mock('../../services/tool-registry', () => ({
   },
 }));
 
-jest.mock('../../ipc-duplicate-prevention', () => ({
-  ipcDuplicatePrevention: {
-    getDuplicatePromise: (): null => null,
-    trackRequest: (): void => undefined,
-  },
-}));
-
+import { setCurrentCoreProject, type CoreProjectState } from '../../services/core-project-state';
 import { registerToolsMcpHandlers } from '../tools-mcp';
 import {
   setMutationBroadcaster,
@@ -60,6 +54,7 @@ describe('tools:execute mutation broadcast', () => {
   });
 
   afterEach(() => {
+    setCurrentCoreProject(null);
     _resetMutationBroadcasterForTests();
   });
 
@@ -68,6 +63,85 @@ describe('tools:execute mutation broadcast', () => {
     expect(handler).toBeDefined();
     return (handler as (...args: unknown[]) => Promise<unknown>)(null, method, {});
   }
+
+  const enter = (id = 'A'): void => setCurrentCoreProject({ id, openedAt: 1 } as CoreProjectState);
+  const remove = (alias: string, sender = 1) => handlers.get(alias)!(
+    { sender: { id: sender }, processId: 10, frameId: 2 }, 'recording_audio_delete', { sessionId: 'a'.repeat(32) },
+  ) as Promise<{ result: { success: boolean; error?: string } }>;
+
+  it.each(['tools:execute', 'mcp:execute'])('keeps %s results inside the original opening', async first => {
+    enter();
+    const second = first === 'tools:execute' ? 'mcp:execute' : 'tools:execute';
+    executeMock.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false, error: 'refused' });
+    expect((await remove(first)).result.success).toBe(true);
+    enter('B');
+    enter();
+    expect((await remove(second)).result.error).toBe('refused');
+    expect(executeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not replay a settled approval refusal on a fresh attempt', async () => {
+    enter();
+    executeMock.mockResolvedValueOnce({ success: false }).mockResolvedValueOnce({ success: true });
+    expect((await remove('tools:execute')).result.success).toBe(false);
+    expect((await remove('tools:execute')).result.success).toBe(true);
+    expect(executeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['tools:execute', 'mcp:execute'])('refuses %s before registry dispatch if reopened during import', async alias => {
+    enter();
+    const pending = remove(alias);
+    enter();
+    expect((await pending).result.error).toBe('RECORDING_PROJECT_CHANGED');
+    expect(executeMock).not.toHaveBeenCalled();
+  });
+
+  it('joins pending calls across aliases only within one sender and opening', async () => {
+    enter();
+    let release!: () => void;
+    const wait = new Promise<void>(r => { release = r; });
+    let signal!: () => void;
+    const started = new Promise<void>(r => { signal = r; });
+    executeMock.mockImplementationOnce(async () => { signal(); await wait; return { success: true }; })
+      .mockResolvedValue({ success: false, error: 'other' });
+    const a = remove('tools:execute');
+    await started;
+    const joined = remove('mcp:execute');
+    const other = remove('tools:execute', 2);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    release();
+    expect((await a).result.success).toBe(true);
+    expect((await joined).result.success).toBe(true);
+    expect((await other).result.error).toBe('other');
+    expect(executeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a delayed acknowledgement in its own invocation without refreshing a reopened project', async () => {
+    enter();
+    executeMock.mockImplementationOnce(async () => { enter(); return { success: true }; });
+    expect((await remove('tools:execute')).result.success).toBe(true);
+    expect(broadcasts).toHaveLength(0);
+    executeMock.mockResolvedValueOnce({ success: false, error: 'new refusal' });
+    expect((await remove('tools:execute')).result.error).toBe('new refusal');
+    expect(executeMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['sas_history_list', 'sas_inspect_history', 'midi_read_notes'])(
+    'reads fresh %s after an edit and a project switch across both IPC aliases',
+    async method => {
+      const params = method === 'midi_read_notes' ? { trackId: 't1' } : {};
+      const read = (channel: string, id: string) => handlers.get(channel)!(null, method, params, id);
+      enter('A');
+      executeMock.mockResolvedValueOnce({ success: true, seq: 1, project: 'A' })
+        .mockResolvedValueOnce({ success: true, seq: 2, project: 'A' })
+        .mockResolvedValueOnce({ success: true, seq: 1, project: 'B' });
+      expect(await read('tools:execute', 'first')).toMatchObject({ result: { project: 'A', seq: 1 } });
+      expect(await read('mcp:execute', 'edited')).toMatchObject({ result: { project: 'A', seq: 2 } });
+      enter('B');
+      expect(await read('tools:execute', 'switched')).toMatchObject({ result: { project: 'B', seq: 1 } });
+      expect(executeMock).toHaveBeenCalledTimes(3);
+    }
+  );
 
   it('broadcasts tool-executed after a successful execute', async () => {
     executeMock.mockResolvedValue({ success: true, action: 'create_transition_scene' });

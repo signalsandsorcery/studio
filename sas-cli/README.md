@@ -37,8 +37,8 @@ sas help <action>                   # man-page-style schema + prerequisites + ex
 sas <action> key=value key=value    # bare positional KV (auto-routed to `sas run`)
 sas run <action> -p key=value ...   # explicit -p form
 sas plan "<intent>"                 # produce a typed Plan you can preview before applying
-sas apply <plan.json>               # run a validated plan with auto-checkpoint
-sas history undo                    # restore the last checkpoint
+sas apply <plan.json>               # run a validated plan as one undo step
+sas undo                            # undo the newest step
 sas events stream                   # tail typed domain events (one JSON object per line)
 ```
 
@@ -141,7 +141,6 @@ Four services, all in-process under `sas-app`'s main process:
 | Build | `src/main/services/plan-builder.ts` | Free-text intent → typed `Plan`. One pure builder per `PlanType` (`scene_create`, `track_revise`, `transition_create`, `composite`, …). |
 | Validate | `src/main/services/plan-validator.ts` | Six passes; returns `{valid, errors, warnings, preview}`. Errors block `apply`. |
 | Execute | `src/main/services/plan-executor.ts` | Sequential idempotent execution against `ToolRegistry`. Resolves `${steps.X.outputs.Y}` placeholders at run-time. LIFO compensate-hook rollback on failure. |
-| Checkpoint | `src/main/services/checkpoint-service.ts` | Auto-snapshots project state before execution; restorable via `sas history undo`. |
 
 Validator passes (in order):
 
@@ -155,7 +154,7 @@ Validator passes (in order):
 CLI surface: `sas plan "<intent>"`, `sas validate <plan.json>`,
 `sas apply <plan.json>`, `sas inspect <project|scene|track|history>`,
 `sas preview <plan.json>` (renders a content-addressed audio preview
-without committing), `sas history undo`.
+without committing), `sas undo`.
 
 ---
 

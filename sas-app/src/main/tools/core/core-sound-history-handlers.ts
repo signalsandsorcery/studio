@@ -26,7 +26,7 @@
 
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import type { RemediationCategory, Clarification } from '../../../shared/types/tool-result';
-import type { PluginSynthInfo, TrackSoundSnapshot } from '../../../shared/types/plugin-sdk.types';
+import type { PluginPresetInfo, PluginSynthInfo, TrackSoundSnapshot } from '../../../shared/types/plugin-sdk.types';
 import { makeDomainEvent, type DomainEvent } from '../../../shared/types/domain-events';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { findCoreScene, findCoreTrack, type CoreDocument } from '../../services/core-document';
@@ -189,6 +189,22 @@ async function applyCoreSound(ctx: CoreSoundContext, descriptor: unknown): Promi
     return null;
   } catch (err: unknown) {
     return hostErrorText(err);
+  }
+}
+
+/** Adds an applied sound to the track's history. A failure is only logged: the sound is on the track. */
+async function recordApplied(action: string, ctx: CoreSoundContext, descriptor: unknown, label: string): Promise<void> {
+  const read = await readCoreHistory(ctx);
+  if (!read.ok) {
+    console.warn(`[${action}] the sound was applied; its history could not be read, so no entry was added: ${read.why}`);
+    return;
+  }
+  const next = withAppended(read.history, descriptor, label, capForFamily(ctx.family));
+  if (next === read.history) return;
+  try {
+    await writeCoreHistory(ctx, next);
+  } catch (err: unknown) {
+    console.warn(`[${action}] the sound was applied; its history entry was not saved: ${hostErrorText(err)}`);
   }
 }
 
@@ -410,19 +426,7 @@ const dslImportSound: CoreSoundHistoryToolHandler = async (params) => {
     return fail(action, 'engine_unreachable', `Failed to apply "${label}" to "${target.displayName}".`, { error: applied, fix: 'Check that the audio engine is running and retry.' });
   }
   const warnings = applied ? [applied.warning] : [];
-  const read = await readCoreHistory(target);
-  if (read.ok) {
-    const next = withAppended(read.history, descriptor, label, capForFamily(target.family));
-    if (next !== read.history) {
-      try {
-        await writeCoreHistory(target, next);
-      } catch (err: unknown) {
-        console.warn(`[dsl_import_sound] the sound was applied; its history entry was not saved: ${hostErrorText(err)}`);
-      }
-    }
-  } else {
-    console.warn(`[dsl_import_sound] the sound was applied; its history could not be read, so no entry was added: ${read.why}`);
-  }
+  await recordApplied(action, target, descriptor, label);
 
   return {
     success: true,
@@ -447,10 +451,154 @@ const dslImportSound: CoreSoundHistoryToolHandler = async (params) => {
   };
 };
 
+// ---------------------------------------------------------------------------------------------------------------
+// Saved sounds: the panel's own presets (plugin-preset-service.ts), one per name, on this computer, for every project.
+
+/** The category of the presets that hold a track's sound; a panel may keep presets of its own beside them. */
+const SAVED_SOUNDS = 'Sounds';
+
+/** What such a preset holds: the descriptor the track's history keeps, so both are applied the same way. */
+interface SavedSound {
+  name: string;
+  id: string;
+  descriptor: unknown;
+  /** The instrument a synth sound belongs to, when it is not the panel's usual one. */
+  instrument?: string;
+}
+
+type SavedSoundsFor = { ok: true; ctx: CoreSoundContext; name: string; sounds: SavedSound[] } | { ok: false; fail: OperationResult };
+
+/** The track, the `name` asked for (when the tool needs one) and the saved sounds of the track's panel. */
+async function savedSoundsFor(action: string, params: Record<string, unknown>, needsName: boolean): Promise<SavedSoundsFor> {
+  const selector = String(params.track ?? '').trim();
+  const name = String(params.name ?? '').trim();
+  if (!selector) return { ok: false, fail: fail(action, 'validation_failed', '`track` is required.') };
+  if (needsName && !name) return { ok: false, fail: fail(action, 'validation_failed', '`name` is required.') };
+  const c = await soundContext(action, selector);
+  if (!c.ok) return c;
+  try {
+    const presets = await invokeOwnerHost<PluginPresetInfo[]>(c.ctx.owner, 'getPluginPresets', [SAVED_SOUNDS]);
+    const sounds = presets.flatMap(({ id, name: n, data }) => data.descriptor === undefined || data.descriptor === null
+      ? []
+      : [{ id, name: n, descriptor: data.descriptor, ...(typeof data.instrument === 'string' ? { instrument: data.instrument } : {}) }]);
+    return { ok: true, ctx: c.ctx, name, sounds };
+  } catch (err: unknown) {
+    return { ok: false, fail: fail(action, 'unknown', hostErrorText(err)) };
+  }
+}
+
+function noSuchSound(action: string, name: string, sounds: SavedSound[]): OperationResult {
+  return fail(action, 'validation_failed', `There is no saved sound "${name}" for this track's panel.`, {
+    fix: sounds.length === 0 ? 'Nothing is saved yet: save one with dsl_saved_sound_save.' : `Saved: ${sounds.map((s) => s.name).join(', ')}.`,
+  });
+}
+
+const dslSavedSoundList: CoreSoundHistoryToolHandler = async (params) => {
+  const action = 'dsl_saved_sound_list';
+  const s = await savedSoundsFor(action, params, false);
+  if (!s.ok) return s.fail;
+  return {
+    success: true,
+    action,
+    message: s.sounds.length === 0 ? `No sounds are saved for the panel of "${s.ctx.displayName}" yet` : `${s.sounds.length} saved sound${s.sounds.length === 1 ? '' : 's'} for the panel of "${s.ctx.displayName}"`,
+    changes: { track: s.ctx.displayName, trackId: s.ctx.trackId, family: s.ctx.family, sounds: s.sounds.map(({ name, instrument }) => ({ name, ...(instrument ? { instrument } : {}) })) },
+  };
+};
+
+const dslSavedSoundSave: CoreSoundHistoryToolHandler = async (params) => {
+  const action = 'dsl_saved_sound_save';
+  const s = await savedSoundsFor(action, params, true);
+  if (!s.ok) return s.fail;
+  const { ctx, name } = s;
+  const replaced = s.sounds.some((p) => p.name === name);
+  if (replaced && params.replace !== true) {
+    return fail(action, 'validation_failed', `A sound named "${name}" is already saved; nothing was changed.`, { fix: 'Pick another name, or pass replace=true to replace it.' });
+  }
+  try {
+    const snapshot = await invokeOwnerHost<TrackSoundSnapshot | null>(ctx.owner, 'getTrackSound', [ctx.trackId]);
+    if (!snapshot) return fail(action, 'unsupported_value', `"${ctx.displayName}" has no sound to save.`, { fix: 'Shuffle or pick a sound for it first, then retry.' });
+    const instrument = snapshot.kind === 'preset' ? snapshot.instrument?.name : undefined;
+    await invokeOwnerHost<PluginPresetInfo>(ctx.owner, 'savePluginPreset', [
+      { name, category: SAVED_SOUNDS, data: { descriptor: snapshotToEntry(snapshot).descriptor, ...(instrument ? { instrument } : {}) } },
+    ]);
+  } catch (err: unknown) {
+    return fail(action, 'unknown', `The sound of "${ctx.displayName}" was not saved: ${hostErrorText(err)}`);
+  }
+  return {
+    success: true,
+    action,
+    message: `${replaced ? 'Replaced' : 'Saved'} the sound "${name}" from "${ctx.displayName}"`,
+    changes: { track: ctx.displayName, trackId: ctx.trackId, family: ctx.family, name, replaced },
+    nextSteps: [
+      {
+        description: 'Put it on another track of this panel, in any project',
+        cli: `sas run dsl_saved_sound_apply -p track=<track> -p name=${JSON.stringify(name)}`,
+        mcp: { tool: 'dsl_saved_sound_apply', args: { track: '<track>', name } },
+        priority: 'secondary',
+      },
+    ],
+  };
+};
+
+const dslSavedSoundApply: CoreSoundHistoryToolHandler = async (params) => {
+  const action = 'dsl_saved_sound_apply';
+  const s = await savedSoundsFor(action, params, true);
+  if (!s.ok) return s.fail;
+  const { ctx, name } = s;
+  const sound = s.sounds.find((p) => p.name === name);
+  if (!sound) return noSuchSound(action, name, s.sounds);
+  const applied = await applyCoreSound(ctx, sound.descriptor);
+  if (typeof applied === 'string') {
+    return fail(action, 'unsupported_value', `"${name}" was not put on "${ctx.displayName}": ${applied}`, {
+      ...(sound.instrument ? { fix: `This sound belongs to ${sound.instrument}: use a track that plays it.` } : {}),
+    });
+  }
+  await recordApplied(action, ctx, sound.descriptor, name);
+  const warnings = applied ? [applied.warning] : [];
+  return {
+    success: true,
+    action,
+    message: `"${ctx.displayName}" now has the saved sound "${name}"${warnings.length > 0 ? `. Warning: ${warnings.join(' ')}` : ''}`,
+    changes: { track: ctx.displayName, trackId: ctx.trackId, family: ctx.family, name, ...(warnings.length > 0 ? { warnings } : {}) },
+    events: [soundChangedEvent(ctx.family, ctx.trackId, name)],
+    nextSteps: [
+      {
+        description: 'Go back to the sound before',
+        cli: `sas run dsl_sound_restore -p track=${ctx.trackId} -p undo=true`,
+        mcp: { tool: 'dsl_sound_restore', args: { track: ctx.trackId, undo: true } },
+        priority: 'secondary',
+      },
+    ],
+  };
+};
+
+const dslSavedSoundDelete: CoreSoundHistoryToolHandler = async (params) => {
+  const action = 'dsl_saved_sound_delete';
+  const s = await savedSoundsFor(action, params, true);
+  if (!s.ok) return s.fail;
+  const sound = s.sounds.find((p) => p.name === s.name);
+  if (!sound) return noSuchSound(action, s.name, s.sounds);
+  try {
+    await invokeOwnerHost<void>(s.ctx.owner, 'deletePluginPreset', [sound.id]);
+  } catch (err: unknown) {
+    return fail(action, 'unknown', hostErrorText(err));
+  }
+  return {
+    success: true,
+    action,
+    message: `Deleted the saved sound "${s.name}". Tracks that use it keep their sound`,
+    changes: { name: s.name, family: s.ctx.family },
+  };
+};
+
 /** S-657's core handlers (spread into CORE_TOOL_HANDLERS). */
 export const CORE_SOUND_HISTORY_TOOL_HANDLERS: Readonly<Record<string, CoreSoundHistoryToolHandler>> = {
   dsl_sound_history: dslSoundHistory,
   dsl_sound_restore: dslSoundRestore,
   dsl_sound_favorite: dslSoundFavorite,
   dsl_import_sound: dslImportSound,
+  dsl_saved_sound_list: dslSavedSoundList,
+  dsl_saved_sound_save: dslSavedSoundSave,
+  dsl_saved_sound_apply: dslSavedSoundApply,
+  dsl_saved_sound_delete: dslSavedSoundDelete,
 };

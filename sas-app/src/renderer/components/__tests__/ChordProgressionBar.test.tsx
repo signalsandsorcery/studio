@@ -2,19 +2,6 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { ChordProgressionBar, ChordProgressionBarProps } from '../ChordProgressionBar';
 
-// Mock the harmonic-rules-engine
-jest.mock('../../../music-engine/harmonic-rules-engine', () => ({
-  getDiatonicChords: jest.fn(() => [
-    { degree: 1, root: 'C', chord: 'C:maj' },
-    { degree: 2, root: 'D', chord: 'D:min' },
-    { degree: 3, root: 'E', chord: 'E:min' },
-    { degree: 4, root: 'F', chord: 'F:maj' },
-    { degree: 5, root: 'G', chord: 'G:maj' },
-    { degree: 6, root: 'A', chord: 'A:min' },
-    { degree: 7, root: 'B', chord: 'B:dim' },
-  ]),
-}));
-
 const defaultProgression: ChordProgressionBarProps['progression'] = {
   key: { tonic: 'C', mode: 'major' as const },
   chords: [
@@ -54,6 +41,16 @@ describe('ChordProgressionBar — chord picker', () => {
     expect(screen.getByTestId('chord-option-G:maj')).toBeTruthy();
     expect(screen.getByTestId('chord-option-A:min')).toBeTruthy();
     expect(screen.getByTestId('chord-option-B:dim')).toBeTruthy();
+  });
+
+  it('offers the chords of a minor key, with its major V, and marks the current chord whatever its spelling', () => {
+    const progression = { ...defaultProgression, key: { tonic: 'C', mode: 'minor' as const }, chords: defaultProgression.chords.map(() => 'D#:maj') };
+    render(<ChordProgressionBar {...defaultProps} progression={progression} />);
+    fireEvent.click(screen.getByTestId('chord-beat-0-0'));
+    const offered = screen.getAllByTestId(/^chord-option-/).map((b) => b.textContent);
+    expect(offered).toEqual(['C:min', 'D:dim', 'Eb:maj', 'F:min', 'G:min', 'G:maj', 'Ab:maj', 'Bb:maj']);
+    expect(screen.getByTestId('chord-option-Eb:maj').className).toContain('bg-sas-accent');
+    expect(screen.getByTestId('chord-option-G:maj').className).not.toContain('font-semibold');
   });
 
   it('calls onChordChange with correct barIndex and chord when a chord is selected', () => {
@@ -280,5 +277,37 @@ describe('ChordProgressionBar — live playback highlight', () => {
     rerender(<ChordProgressionBar {...defaultProps} livePlaybackBarIndex={1} />);
     expect(playingAttr(0)).toBeNull();
     expect(playingAttr(1)).toBe('true');
+  });
+});
+
+describe('BPM draft ownership', () => {
+  const edit = (): HTMLElement => {
+    fireEvent.click(screen.getByTitle('Click to edit BPM'));
+    const input = screen.getByRole('spinbutton');
+    fireEvent.change(input, { target: { value: '127' } });
+    return input;
+  };
+
+  it.each(['B:1', 'A:2'])('discards the previous draft when opening %s at the same tempo', owner => {
+    const old = jest.fn();
+    const next = jest.fn();
+    const view = render(<ChordProgressionBar {...defaultProps} tempo={120} tempoOwner="A:1" canEditTempo onTempoChange={old} />);
+    const input = edit();
+    view.rerender(<ChordProgressionBar {...defaultProps} tempo={120} tempoOwner={owner} canEditTempo onTempoChange={next} />);
+    fireEvent.blur(input);
+    expect(next).not.toHaveBeenCalled();
+    expect(old).not.toHaveBeenCalled();
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+  });
+
+  it('keeps the draft on ordinary renders and submits only once across Enter and blur', () => {
+    const send = jest.fn(() => new Promise<void>(() => {}));
+    const bar = <ChordProgressionBar {...defaultProps} tempo={120} tempoOwner="A:1" canEditTempo onTempoChange={send} />;
+    const view = render(bar);
+    const input = edit();
+    view.rerender(React.cloneElement(bar, { genre: 'rock' }));
+    fireEvent.keyDown(input, { key: 'Enter' });
+    fireEvent.blur(input);
+    expect(send.mock.calls).toEqual([[127]]);
   });
 });

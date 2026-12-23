@@ -1,8 +1,8 @@
 import { CORE_PLANNING_READ_TOOLS } from '../tools/tool-core-classification';
-import { getCurrentCoreProject } from '../services/core-project-state';
+import { currentBindingRevision, getCurrentCoreProject } from '../services/core-project-state';
 import { captureCoreOperationGuard, composeCoreOperationGuards, currentCoreOperationGuard, runInCoreOperationGuard } from '../services/core-operation-guard';
 import type { ToolExecutionPolicy } from '../services/tool-registry';
-/** The IPC's unkeyed 5s dedupe is inappropriate for these core reads. Registry owns explicit-key retries. */
+/** These core reads take no part in the IPC's join of running calls. Registry owns explicit-key retries. */
 async function executeCorePlanningRead(method: string, params: Record<string, unknown>): Promise<unknown> {
   const guard = composeCoreOperationGuards(currentCoreOperationGuard(), captureCoreOperationGuard('The original IPC read project was closed or reopened.'));
   try {
@@ -36,23 +36,63 @@ export async function persistTrackGenerationError(_params: Record<string, unknow
   return;
 }
 
+// Only join a matching in-flight take mutation. A settled approval or
+// deletion result is never proof of a new attempt, even in the same window.
+const pendingTakes = new Map<string, Promise<unknown>>();
+function isTakeMutation(method: string): boolean {
+  return method === 'recording_audio_delete' || method === 'recording_session_retire';
+}
+
+function executeTake(event: Electron.IpcMainInvokeEvent, method: string, params: Record<string, unknown>, requestId?: string): Promise<unknown> {
+  const revision = currentBindingRevision();
+  const key = JSON.stringify([revision, event?.sender?.id, event?.processId, event?.frameId, method, requestId, params]);
+  const pending = pendingTakes.get(key);
+  if (pending) return pending;
+  const run = async (): Promise<unknown> => {
+    try {
+      const { ToolRegistry } = await import('../services/tool-registry');
+      if (revision !== currentBindingRevision()) {
+        return { success: true, result: { success: false, action: method, error: 'RECORDING_PROJECT_CHANGED',
+          message: 'The recording project changed. Nothing was sent.' } };
+      }
+      const registry = ToolRegistry.getInstance();
+      const result = await registry.execute(method, params || {});
+      // An acknowledgement still belongs to its caller, never to the new UI.
+      if (result.success && registry.reloadsUi(method) && revision === currentBindingRevision()) {
+        const { broadcastMutation } = await import('../services/mutation-broadcaster');
+        if (revision === currentBindingRevision()) broadcastMutation('tool-executed', { action: method, result, timestamp: Date.now() });
+      }
+      return { success: true, result };
+    } catch (error) {
+      return { success: false, error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      pendingTakes.delete(key);
+    }
+  };
+  const task = run();
+  pendingTakes.set(key, task);
+  return task;
+}
+
 export function registerToolsMcpHandlers(): void {
   // ========================================================================
   // Tool Registry handlers (replaces MCP child process)
   // ========================================================================
 
   ipcMain.handle('tools:execute', async (_event, method: string, params: Record<string, unknown>, requestId?: string) => {
+    if (isTakeMutation(method)) return executeTake(_event, method, params, requestId);
     if (getCurrentCoreProject() && CORE_PLANNING_READ_TOOLS.has(method)) return executeCorePlanningRead(method, params);
     try {
       const reqId = requestId || `ipc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 
-      // Import duplicate prevention
+      // An identical call that is still running is joined; nothing finished is answered again
+      // (ipc-duplicate-prevention.ts).
       const { ipcDuplicatePrevention } = await import('../ipc-duplicate-prevention');
-
-      // Check for duplicate request
+      const { ToolRegistry: Registry } = await import('../services/tool-registry');
+      const kind = { readOnly: Registry.getInstance().isReadOnly(method) };
       const existingPromise = ipcDuplicatePrevention.getDuplicatePromise(method, params);
       if (existingPromise) {
-        console.warn(`[IPC DUPLICATE] Request ID: ${reqId} - Returning existing promise for duplicate request: ${method}`);
+        console.warn(`[IPC DUPLICATE] Request ID: ${reqId} - Joining the identical call still running: ${method}`);
         return existingPromise;
       }
 
@@ -100,7 +140,7 @@ export function registerToolsMcpHandlers(): void {
         return { success: true, result };
       })();
 
-      ipcDuplicatePrevention.trackRequest(method, params, executionPromise);
+      ipcDuplicatePrevention.trackRequest(method, params, executionPromise, kind);
 
       return executionPromise;
     } catch (error) {
@@ -158,6 +198,7 @@ export function registerToolsMcpHandlers(): void {
 
   // mcp:execute — legacy alias that routes through ToolRegistry
   ipcMain.handle('mcp:execute', async (_event, method: string, params: Record<string, unknown>, requestId?: string) => {
+    if (isTakeMutation(method)) return executeTake(_event, method, params, requestId);
     if (getCurrentCoreProject() && CORE_PLANNING_READ_TOOLS.has(method)) return executeCorePlanningRead(method, params);
     try {
       const { ToolRegistry } = await import('../services/tool-registry');
@@ -172,9 +213,10 @@ export function registerToolsMcpHandlers(): void {
       const reqId = requestId || `ipc-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
       const { ipcDuplicatePrevention } = await import('../ipc-duplicate-prevention');
 
+      const kind = { readOnly: registry.isReadOnly(method) };
       const existingPromise = ipcDuplicatePrevention.getDuplicatePromise(method, params);
       if (existingPromise) {
-        console.warn(`[IPC DUPLICATE] Request ID: ${reqId} - Returning existing promise for: ${method}`);
+        console.warn(`[IPC DUPLICATE] Request ID: ${reqId} - Joining the identical call still running: ${method}`);
         return existingPromise;
       }
 
@@ -189,7 +231,7 @@ export function registerToolsMcpHandlers(): void {
         return { success: true, result };
       })();
 
-      ipcDuplicatePrevention.trackRequest(method, params, executionPromise);
+      ipcDuplicatePrevention.trackRequest(method, params, executionPromise, kind);
       return executionPromise;
     } catch (error) {
       console.error(`[IPC] mcp:execute error: ${method}`, error);

@@ -1,15 +1,26 @@
-import { fetchWebSamplePackIndex, type WebSamplePackManifest, type SamplePackSlice } from '../../shared/audio/webSamplePackManifest';
+import { clipLength, windowNotes } from './browserLoopWindow';
+import { fetchWebSamplePackIndex, validateWebSamplePackManifest, type WebSamplePackManifest, type SamplePackSlice } from '../../shared/audio/webSamplePackManifest';
 import { fetchAndCacheSamplePack } from './browserSamplePackCache';
-import type { TrackControlState } from './browserAudioEngine';
+import type { TrackControlState, NormalizedMidiNote } from './browserAudioEngine';
 
-import { grimoireModule, usesGrimoire } from './browserGrimoireControl';
+import { grimoireModule, usesGrimoire, type SceneSnapshot } from './browserGrimoireControl';
+import { BrowserFreezePlayback } from './browserFreezePlayback';
+import { parseOwnSound } from '../../shared/audio/own-sounds';
+import { readTrackAudio } from './browserSamples';
 import { getWebSynthPresetById, resolveDefaultWebSynthPreset, type WebSynthPreset } from '../../shared/audio/webSynthPresets';
+import type { BrowserFxInsert, TrackInsertOf } from './browserFxInsert';
+import { createCoreFader, disconnectCoreFader, setCoreFader, type CoreFader } from './browserCoreFader';
 
 const base = '/studio/sampler/';
 const prefix = 'grimoire:';
 type Zone = SamplePackSlice & { root: number; low: number; high: number };
-type Sound = { pack: WebSamplePackManifest; zones: Zone[] };
-const sounds = new Map<string, Sound>();
+/** A sound of a stock pack, or (without one) of the musician's own file, named by its digest. */
+type Sound = { pack: WebSamplePackManifest; own?: undefined; zones: Zone[] } | { pack?: undefined; own: string; root: number | null };
+const stock = new Map<string, Sound>();
+function soundOf(id: string | undefined): Sound | undefined {
+  const own = parseOwnSound(id);
+  return own ? { own: own.sha256, root: own.root } : stock.get(id ?? '');
+}
 const drums: string[] = [];
 const instruments: Array<{ categoryId: string; subdir: string; manifest: Record<string, unknown> }> = [];
 
@@ -17,16 +28,33 @@ export function drumFiles() { return drums.slice(); }
 export function instrumentFolders() { return instruments.slice(); }
 export function presetForSample(path: string, category: WebSamplePackManifest['category']) {
   const id = prefix + path.split('/').pop()?.replace(/\.wav$/i, '').replace(/-root-\d+$/, '');
-  return sounds.get(id)?.pack.category === category ? id : undefined;
+  return stock.get(id)?.pack?.category === category ? id : undefined;
+}
+
+/** The last list of sounds that came. Their audio is kept too, so what was heard once plays when the server does not answer. */
+const LIST_KEY = 'sas-sampler-list-v1';
+function keptList(): WebSamplePackManifest[] {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(LIST_KEY) ?? '[]');
+    return Array.isArray(kept) ? kept.flatMap((entry: unknown) => {
+      const checked = validateWebSamplePackManifest(entry);
+      return checked.ok ? [checked.manifest] : [];
+    }) : [];
+  } catch { return []; }
+}
+function keepList(packs: readonly WebSamplePackManifest[]): void {
+  try { localStorage.setItem(LIST_KEY, JSON.stringify(packs)); } catch { /* Full or refused storage: the list is asked for each time. */ }
 }
 
 // Same folder/role and ordered zone contracts as the desktop plug-in resolvers.
 // This fetches metadata only. Audio is requested for selected voices on play.
 export async function initSamplerCatalog() {
   if (typeof AudioWorkletNode === 'undefined' || typeof WebAssembly === 'undefined') return;
-  const packs = await fetchWebSamplePackIndex(base + 'packs.json', {
+  const came = await fetchWebSamplePackIndex(base + 'packs.json', {
     fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(5000) }),
   });
+  if (came.length > 0) keepList(came);
+  const packs = came.length > 0 ? came : keptList();
   for (const pack of packs) {
     if (pack.baseUrl !== base || pack.format !== 'wav') continue;
     if (pack.category === 'drums') {
@@ -34,7 +62,7 @@ export async function initSamplerCatalog() {
         if (!slice.label || !/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(slice.label)) continue;
         const role = slice.label === 'snare-standard' ? 'snare' : slice.label === 'hat-closed' ? 'hat' : slice.label;
         drums.push('opfs://browser-packs/' + role + '/' + id + '.wav');
-        sounds.set(prefix + id, { pack, zones: [{ ...slice, low: 0, high: 127, root: 60 }] });
+        stock.set(prefix + id, { pack, zones: [{ ...slice, low: 0, high: 127, root: 60 }] });
       }
     } else {
       const notes = Object.values(pack.notes ?? {}).filter(n => n.rootMidi !== undefined)
@@ -46,7 +74,7 @@ export async function initSamplerCatalog() {
         low: i ? Math.floor((notes[i-1].rootMidi! + n.rootMidi!) / 2) + 1 : 0,
         high: i+1 < notes.length ? Math.floor((notes[i+1].rootMidi! + n.rootMidi!) / 2) : 127,
       }));
-      sounds.set(prefix + pack.packId, { pack, zones });
+      stock.set(prefix + pack.packId, { pack, zones });
       instruments.push({ categoryId, subdir: pack.packId, manifest: {
         schema_version: 1, instrument_id: pack.packId, category_id: categoryId,
         category_display: categoryId, prompt: pack.packId, open_ended: false,
@@ -57,6 +85,21 @@ export async function initSamplerCatalog() {
   }
 }
 
+const soundMissing = () => Error("This track's sound could not be downloaded. Check your connection, then try again");
+
+let loading: Promise<void> | null = null;
+const askAgain = () => loading ??= initSamplerCatalog().finally(() => { loading = null; });
+/** The list of sounds never came, and this track needs it. */
+function lacksSound(track: TrackControlState): boolean {
+  const id = voiceId(track);
+  return usesGrimoire() && !stock.size && !(id && (getWebSynthPresetById(id) || parseOwnSound(id)));
+}
+/** The page asks for the list of sounds once, as it loads. If that failed, Play, a freeze and a drawn note ask again. */
+async function findSound(track: TrackControlState): Promise<string | undefined> {
+  if (lacksSound(track)) await askAgain();
+  return voiceId(track);
+}
+
 const modules = new WeakMap<AudioContext, Promise<WebAssembly.Module>>();
 const downloads = new Map<string, Promise<Uint8Array>>();
 function load(ctx: AudioContext) {
@@ -64,7 +107,7 @@ function load(ctx: AudioContext) {
   if (!promise) {
     promise = Promise.all([
       grimoireModule(),
-      ctx.audioWorklet.addModule(base + 'worklet.js?v=2'),
+      ctx.audioWorklet.addModule(base + 'worklet.js?v=3'),
     ]).then(([module]) => module).catch(error => { modules.delete(ctx); throw error; });
     modules.set(ctx, promise);
   }
@@ -83,31 +126,92 @@ function bytesFor(pack: WebSamplePackManifest) {
   return promise;
 }
 
-type Voice = { node: AudioWorkletNode; gain: GainNode; pan: StereoPannerNode };
+type Voice = { node: AudioWorkletNode; fader: CoreFader; mixed?: boolean };
+const clickId = Symbol('metronome');
+type SlotKey = string | typeof clickId;
+type Plan = {
+  bpm: number;
+  barBeats: number;
+  loopBeats: number;
+  notes: NormalizedMidiNote[];
+};
+type Slot = {
+  id: string; ctx: AudioContext; ready: Promise<void>; voice?: Voice;
+  signature?: string;
+  output?: AudioNode | null;
+  insert?: BrowserFxInsert | null;
+  cancel?: () => void;
+};
+
+function voiceId(t: TrackControlState) {
+  if (t.presetId?.startsWith(prefix) || parseOwnSound(t.presetId)) return t.presetId;
+  if (t.pluginId?.includes('drum') || t.presetId?.startsWith('web-drum-kit')) {
+    // Older single-hit projects store a kit name and a role instead of a pack ID.
+    const role = (t.role ?? 'kick').toLowerCase();
+    const folder = /snare|clap/.test(role) ? 'snare' : /hat|cymbal/.test(role) ? 'hat'
+      : /tom/.test(role) ? 'tom-mid' : role;
+    const byRole = (name: string) => drums.filter(path => path.includes('/' + name + '/'));
+    let matches = byRole(role);
+    if (!matches.length && role !== folder) matches = byRole(folder);
+    // Match the default kick used for unrecognised legacy single-hit roles.
+    if (!matches.length) matches = byRole('kick');
+    const path = matches[t.presetId?.endsWith('-bright') ? 1 : 0] ?? matches[0];
+    return path ? presetForSample(path, 'drums') : undefined;
+  }
+  return (getWebSynthPresetById(t.presetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role)).id;
+}
+
+const clickPatch: WebSynthPreset = {
+  ...resolveDefaultWebSynthPreset('synth'), id: 'transport-click',
+  osc1Type: 'sine', osc2Type: 'sine', osc2Mix: 0, vibratoDepthCents: 0,
+  attack: 0.0003, decay: 0.021, sustain: 0.001, release: 0.003,
+  filterFreqHz: 8000, filterEnvAmountHz: 0, filterQ: 0.7, gain: 1,
+};
 function close(v: Voice) {
   v.node.port.postMessage({ type: 'dispose' });
   v.node.disconnect();
-  v.gain.disconnect();
-  v.pan.disconnect();
+  disconnectCoreFader(v.fader);
   v.node.port.close();
 }
 
-async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset): Promise<Voice> {
-  const [module, bytes] = await Promise.all([load(ctx), sound ? bytesFor(sound.pack) : undefined]);
-  const zones = sound && bytes ? sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
+async function voiceOptions(sound: Sound | undefined, synth?: WebSynthPreset) {
+  if (sound?.own) {
+    const bytes = await readTrackAudio({ sha256: sound.own, storage: 'opfs' });
+    return { synth, drums: sound.root === null, zones: [{ low: 0, high: 127, root: sound.root ?? 60, bytes }] };
+  }
+  const bytes = sound?.pack ? await bytesFor(sound.pack) : undefined;
+  const zones = sound?.pack && bytes ? sound.zones.map(({low, high, root, offsetBytes, lengthBytes}) =>
     ({ low, high, root, bytes: bytes.slice(offsetBytes, offsetBytes + lengthBytes).buffer })) : [];
+  return { synth, drums: sound?.pack?.category === 'drums', zones };
+}
+
+// Offline rendering uses exactly the live preset resolver and sample slices.
+export async function offlineVoice(track: TrackControlState): ReturnType<typeof voiceOptions> {
+  const id = await findSound(track);
+  const preset = getWebSynthPresetById(id);
+  const sound = soundOf(id);
+  if (!sound && !preset) throw soundMissing();
+  return voiceOptions(sound, preset ?? undefined);
+}
+
+async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: WebSynthPreset): Promise<Voice> {
+  const [module, options] = await Promise.all([load(ctx), voiceOptions(sound, synth)]);
   const node = new AudioWorkletNode(ctx, 'grimoire-sampler', {
     numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
-    processorOptions: { module, synth, drums: sound?.pack.category === 'drums', zones },
+    processorOptions: { module, ...options },
   });
-  const voice = { node, gain: ctx.createGain(), pan: ctx.createStereoPanner() };
-  node.connect(voice.gain).connect(voice.pan);
+  const voice: Voice = { node, fader: createCoreFader(ctx) };
+  node.connect(voice.fader.input);
   try {
     await new Promise<void>((resolve,reject) => {
       const timeout = setTimeout(() => reject(Error('Sampler startup timed out')), 5000);
       node.onprocessorerror = () => { clearTimeout(timeout); reject(Error('Sampler unavailable')); };
       node.port.onmessage = e => {
-        if (e.data?.type === 'ready') { clearTimeout(timeout); resolve(); }
+        if (e.data?.type === 'ready') {
+          clearTimeout(timeout);
+          if (e.data.transport === 1) resolve();
+          else reject(Error('Outdated Grimoire worklet'));
+        }
       };
     });
     return voice;
@@ -117,16 +221,27 @@ async function createVoice(ctx: AudioContext, sound: Sound | undefined, synth?: 
   }
 }
 
-function synthPatch(t: TrackControlState) {
-  if (!usesGrimoire() || t.pluginId !== '@signalsandsorcery/synth-generator') return;
-  return getWebSynthPresetById(t.presetId) ?? resolveDefaultWebSynthPreset(t.pluginId, t.role);
+/** The sound a track plays with now. */
+export async function trackVoiceId(track: TrackControlState): Promise<string> {
+  const id = await findSound(track);
+  if (!id) throw soundMissing();
+  return id;
+}
+
+/** A voice beside the scene's own, for the sound `id` of trackVoiceId. The caller connects its fader and closes it. */
+export async function openTrackVoice(ctx: AudioContext, id: string): Promise<{ node: AudioWorkletNode; fader: CoreFader; close: () => void }> {
+  const sound = soundOf(id);
+  const patch = getWebSynthPresetById(id);
+  if (!sound && !patch) throw soundMissing();
+  const voice = await createVoice(ctx, sound, patch ?? undefined);
+  return { ...voice, close: () => close(voice) };
 }
 
 export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
   const patch = getWebSynthPresetById(presetId) ?? resolveDefaultWebSynthPreset('synth');
   await ctx.resume();
   const voice = await createVoice(ctx, undefined, patch);
-  voice.pan.connect(ctx.destination);
+  voice.fader.output.connect(ctx.destination);
   const frame = Math.ceil((ctx.currentTime + 0.03) * ctx.sampleRate);
   voice.node.port.postMessage({type:'notes', notes:[{
     id:1, key:patch.category === 'bass' ? 40 : 64, velocity:0.8, frame,
@@ -135,84 +250,246 @@ export async function auditionGrimoire(ctx: AudioContext, presetId?: string) {
   setTimeout(() => close(voice), (patch.release + 0.8) * 1000);
 }
 
-type Slot = { id: string; ctx: AudioContext; ready: Promise<void>; voice?: Voice };
+/** A track whose voice could not start: it stays silent while the rest of the scene plays. */
+export interface FailedVoice {
+  trackId: string;
+  error: string;
+}
+
+function reasonOf(reason: unknown): string {
+  return reason instanceof Error && reason.message ? reason.message : String(reason);
+}
+
+/**
+ * How a scene's voices came out: the ones that failed, and the error that fails the whole scene when every voice
+ * failed (the sampler itself is unavailable). One failed voice among working ones never fails the scene.
+ */
+export function settleVoices(trackIds: readonly string[], settled: readonly PromiseSettledResult<unknown>[]):
+  { failed: FailedVoice[]; fatal?: unknown } {
+  const failed: FailedVoice[] = [];
+  const rejected: PromiseRejectedResult[] = [];
+  for (const [i, result] of settled.entries()) {
+    if (result.status === 'fulfilled') continue;
+    rejected.push(result);
+    failed.push({ trackId: trackIds[i], error: reasonOf(result.reason) });
+  }
+  return rejected.length > 0 && rejected.length === settled.length ? { failed, fatal: rejected[0].reason } : { failed };
+}
 
 export class BrowserSamplers {
-  private slots = new Map<string, Slot>();
-  private serial = 0;
+  private failed: FailedVoice[] = [];
+
+  /** The voices the last prepared scene could not start (empty when every voice started). */
+  failedVoices(): readonly FailedVoice[] { return this.failed; }
+
+  private slots = new Map<SlotKey, Slot>();
+  /** A track's post-fader, pre-mute point, for its meter: its stem's while frozen, else its voice's. */
+  tapOf(id: string): AudioNode | undefined {
+    return this.frozen.tapOf(id) ?? this.slots.get(id)?.voice?.fader.tap;
+  }
+  readonly frozen: BrowserFreezePlayback;
+  /** The list of sounds came after a scene had started without it. */
+  onSoundsLoaded: () => void = () => undefined;
+
+  constructor(private readonly insertOf: TrackInsertOf = () => null) {
+    this.frozen = new BrowserFreezePlayback(insertOf);
+  }
+
+  private revision = 0;
 
   reset() {
-    for (const slot of this.slots.values()) slot.voice?.node.port.postMessage({type:'reset'});
+    this.revision++;
+    this.frozen.reset();
+    for (const slot of this.slots.values()) {
+      slot.cancel?.();
+      slot.signature = undefined;
+      slot.voice?.node.port.postMessage({type:'reset'});
+    }
   }
 
   prune(ctx: AudioContext | null, tracks: Map<string, TrackControlState>) {
+    this.frozen.prune(ctx, tracks);
     for (const [key, slot] of this.slots) {
-      if (slot.ctx !== ctx || !tracks.has(key) ||
-          (synthPatch(tracks.get(key)!)?.id ?? tracks.get(key)?.presetId) !== slot.id) {
+      const track = key === clickId ? undefined : tracks.get(key);
+      if (slot.ctx !== ctx || (key !== clickId && (!track || voiceId(track) !== slot.id))) {
         this.slots.delete(key);
+        slot.cancel?.();
         if (slot.voice) close(slot.voice);
       }
     }
   }
 
-  async sync(ctx: AudioContext, tracks: Map<string, TrackControlState>, output: (track: string) => AudioNode | null) {
-    this.prune(ctx, tracks);
-    for (const t of tracks.values()) {
-      if (t.presetId?.startsWith(prefix) && !sounds.has(t.presetId)) throw Error('Web sample pack unavailable');
+  private async connect(key: SlotKey, id: string, ctx: AudioContext, bus: () => AudioNode | null) {
+    let slot = this.slots.get(key);
+    if (!slot) {
+      const sound = soundOf(id);
+      const patch = key === clickId ? clickPatch : getWebSynthPresetById(id);
+      if (!sound && !patch) throw soundMissing();
+      const next: Slot = { id, ctx, ready: Promise.resolve() };
+      this.slots.set(key, next);
+      next.ready = createVoice(ctx, sound, patch ?? undefined).then(voice => {
+        if (this.slots.get(key) !== next) close(voice);
+        else next.voice = voice;
+      }).catch(error => {
+        if (this.slots.get(key) === next) { this.slots.delete(key); throw error; }
+      });
+      slot = next;
     }
-    const pending = [];
-    for (const [key, t] of tracks) {
-      const synth = synthPatch(t);
-      const id = synth?.id ?? t.presetId;
-      if (!id || (!synth && !id.startsWith(prefix))) continue;
-      const sound = sounds.get(id);
-      if (!sound && !synth) continue;
-      let slot = this.slots.get(key);
-      if (!slot) {
-        const next: Slot = { id, ctx, ready: Promise.resolve() };
-        this.slots.set(key, next);
-        next.ready = createVoice(ctx, sound, synth).then(voice => {
-          if (this.slots.get(key) !== next) close(voice);
-          else next.voice = voice;
-        }).catch(error => {
-          if (this.slots.get(key) === next) { this.slots.delete(key); throw error; }
-        });
-        slot = next;
+    await slot.ready;
+    if (this.slots.get(key) !== slot || !slot.voice) return;
+    // The track's effects come before its fader, as on Desktop.
+    const insert = key === clickId ? null : this.insertOf(key, 'live');
+    if (insert && insert !== slot.insert) {
+      slot.voice.node.disconnect();
+      slot.voice.node.connect(insert.input);
+      insert.routeTo(slot.voice.fader.input);
+      slot.insert = insert;
+    }
+    const out = bus();
+    if (out !== slot.output) {
+      if (slot.output) slot.voice.fader.output.disconnect();
+      if (out) slot.voice.fader.output.connect(out);
+      slot.output = out;
+    }
+    return slot;
+  }
+
+  // Prepare whole clips first. All voices then receive one common future audio
+  // frame, so loading a sample or compiling a dense clip cannot delay its peers.
+  async prepare(ctx: AudioContext, tracks: Map<string, TrackControlState>,
+    output: (id?: string) => AudioNode | null, bpm: number, barBeats: number,
+    clickStep: number, metronome: boolean, onError: () => void, scene?: SceneSnapshot) {
+    if (!usesGrimoire()) return;
+    const revision = ++this.revision;
+    const stems = await this.frozen.prepare(ctx, tracks, bpm, scene);
+    if (revision !== this.revision) return;
+    const heard = Array.from(tracks).filter(([key, track]) => stems.has(key) || track.midiNotes?.length);
+    const late = heard.filter(([key, track]) => !stems.has(key) && lacksSound(track));
+    if (late.length) {
+      const asked = askAgain();
+      // The other tracks start now, and these join them. A scene with nothing else to play waits for its sounds.
+      if (late.length < heard.length) void asked.then(() => { if (stock.size) this.onSoundsLoaded(); });
+      else await asked;
+      if (revision !== this.revision) return;
+    }
+    const ready: {slot: Slot; signature: string}[] = [];
+    const stage = async (key: SlotKey, id: string | undefined, plan: Plan) => {
+      if (!id) throw soundMissing();
+      const slot = await this.connect(key, id, ctx, () => output(key === clickId ? undefined : key));
+      if (!slot?.voice || revision !== this.revision) return;
+      slot.cancel?.();
+      const signature = JSON.stringify(plan);
+      if (slot.signature === signature) return;
+      const node = slot.voice.node;
+      await new Promise<void>((resolve, reject) => {
+        const done = (error?: Error) => {
+          clearTimeout(timeout);
+          slot.cancel = undefined;
+          if (error) reject(error);
+          else resolve();
+        };
+        const timeout = setTimeout(() => done(Error('Clip preparation timed out')), 5000);
+        slot.cancel = () => done();
+        node.onprocessorerror = () => {
+          if (this.slots.get(key) !== slot) return;
+          this.slots.delete(key);
+          if (slot.voice) close(slot.voice);
+          done(Error('Render failure'));
+          onError();
+        };
+        node.port.onmessage = ({data}) => {
+          if (data.type === 'prepared' && data.revision === revision) {
+            done(data.ok ? undefined : Error('Invalid MIDI plan'));
+          } else if (data.type === 'transport-error') {
+            onError();
+          } else if (data.type === 'late') {
+            console.warn('Grimoire received a late transport command', data.frames);
+          }
+        };
+        node.port.postMessage({type:'plan', revision, ...plan});
+      });
+      ready.push({slot, signature});
+    };
+    const jobs: Promise<void>[] = [];
+    const jobKeys: SlotKey[] = [];
+    for (const [key, track] of tracks) {
+      if (stems.has(key)) continue;
+      if (!track.midiNotes?.length) {
+        const slot = this.slots.get(key);
+        if (slot) {
+          slot.cancel?.();
+          slot.signature = undefined;
+          slot.voice?.node.port.postMessage({type:'reset'});
+        }
+        continue;
       }
-      const current = slot;
-      pending.push(current.ready.then(() => {
-        if (this.slots.get(key) !== current || !current.voice) return;
-        const bus = output(key);
-        const {pan} = current.voice;
-        pan.disconnect();
-        if (bus) pan.connect(bus);
-      }));
+      jobKeys.push(key);
+      const { window, midiNotes } = track;
+      jobs.push(stage(key, voiceId(track), window
+        ? { bpm, barBeats, loopBeats: window.beats, notes: windowNotes(midiNotes, clipLength(midiNotes, track.loopBeats, barBeats), window) }
+        : { bpm, barBeats, loopBeats: track.loopBeats ?? 0, notes: midiNotes }));
     }
-    await Promise.all(pending);
+    if (metronome) {
+      const notes = Array.from({ length: Math.round(barBeats / clickStep) }, (_, i) => ({
+        pitch: i === 0 ? 86 : 79, velocity: i === 0 ? 1 : 0.63, startBeat: i * clickStep,
+        durationBeats: 0.025 * bpm / 60,
+      }));
+      jobKeys.push(clickId);
+      jobs.push(stage(clickId, clickPatch.id, { bpm, barBeats, loopBeats: barBeats, notes }));
+    } else {
+      const click = this.slots.get(clickId);
+      if (click?.voice) {
+        click.cancel?.();
+        click.signature = undefined;
+        click.voice.node.port.postMessage({type:'reset'});
+      }
+    }
+    // One voice that cannot start leaves that track silent and names it; the rest of the scene plays. Only a scene
+    // whose every voice failed (the sampler itself is unavailable) fails Play.
+    const settled = await Promise.allSettled(jobs);
+    if (revision !== this.revision) return;
+    const outcome = settleVoices(jobKeys.map(key => key === clickId ? 'metronome' : key), settled);
+    for (const [i, result] of settled.entries()) {
+      if (result.status === 'fulfilled') continue;
+      const slot = this.slots.get(jobKeys[i]);
+      if (slot) {
+        slot.cancel?.();
+        slot.signature = undefined;
+        slot.voice?.node.port.postMessage({type:'reset'});
+      }
+    }
+    this.failed = outcome.fatal ? [] : [...outcome.failed, ...this.frozen.missing];
+    if (outcome.fatal) throw outcome.fatal;
+    for (const key of stems.keys()) {
+      const live = this.slots.get(key);
+      if (!live) continue;
+      this.slots.delete(key);
+      live.cancel?.();
+      if (live.voice) close(live.voice);
+    }
     this.mix(tracks);
+    return (frame: number, beat: number, tempoOnly: boolean) => {
+      if (revision !== this.revision) return;
+      this.frozen.launch(ctx, stems, tracks, output, frame, beat, bpm);
+      for (const {slot, signature} of ready) {
+        slot.signature = signature;
+        slot.voice?.node.port.postMessage({type:'launch', revision, frame, beat, tempoOnly});
+      }
+    };
   }
 
   mix(tracks: Map<string, TrackControlState>) {
+    this.frozen.mix(tracks);
     if (!this.slots.size) return;
     const solo = Array.from(tracks.values()).some(t => t.solo);
     for (const [key, slot] of this.slots) {
-      if (!slot.voice) continue;
+      if (!slot.voice || key === clickId) continue;
       const t = tracks.get(key);
       const silent = !t || t.muted || (solo && !t.solo);
-      slot.voice.gain.gain.value = silent ? 0 : t.volume;
-      slot.voice.pan.pan.value = t?.pan ?? 0;
-      if (silent) slot.voice.node.port.postMessage({type:'reset'});
+      // Muting gates output. It must never rewind or discard a running clip.
+      // The Core fader rule (browserCoreFader): balance pan, 50 ms ramps, mute and solo as a step.
+      setCoreFader(slot.ctx, slot.voice.fader, t?.volume ?? 0, t?.pan, !silent, !slot.voice.mixed);
+      slot.voice.mixed = true;
     }
-  }
-
-  schedule(track: string, key: number, velocity: number, when: number, duration: number) {
-    const slot = this.slots.get(track);
-    if (!slot) return false;
-    const rate = slot.ctx.sampleRate;
-    const frame = Math.round(when * rate);
-    slot.voice?.node.port.postMessage({type:'notes', notes:[{
-      id: ++this.serial, key, velocity, frame, end: frame + Math.max(1,Math.round(duration * rate)),
-    }]});
-    return true;
   }
 }

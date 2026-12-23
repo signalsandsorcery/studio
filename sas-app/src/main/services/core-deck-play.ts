@@ -20,6 +20,7 @@
  * A legacy-engine project never reaches this module (D-418): the callers fork on `isCoreProjectOpen()`.
  */
 
+import { playbackOwnerId } from './core-project-state';
 import { activeCoreDocument } from './core-document-runtime';
 import { coreScenes, findCoreScene, type CoreDocument } from './core-document';
 import { shortId, traceSceneSwitchDecision } from '../../audio-engine/scene-switch-trace';
@@ -45,6 +46,7 @@ export interface CoreDeckBPlayback {
 export interface CoreDeckDeps {
   engine(): Promise<CoreDeckEngine>;
   document(): CoreDocument | null;
+  session?: () => object | null;
   warn(message: string): void;
   deckB: CoreDeckBPlayback;
 }
@@ -78,6 +80,7 @@ export function defaultCoreDeckDeps(): CoreDeckDeps {
   return {
     engine: defaultEngine,
     document: () => activeCoreDocument()?.doc ?? null,
+    session: () => activeCoreDocument()?.store.getPlaybackSession() ?? null,
     warn: (m: string): void => console.warn(m),
     deckB: defaultDeckB,
   };
@@ -133,6 +136,21 @@ function startRefusal(r: { error?: string; errorCode?: string; details?: unknown
   return { success: false, error: r.error ?? fallback, ...(r.errorCode ? { code: r.errorCode } : {}), sceneId };
 }
 
+// Acquire in request order even if the engine promises settle in reverse.
+// Retain the watermark weakly so late acquisitions cannot revive a retired start.
+let deckSequence = 0;
+const deckAOwner = new WeakMap<CoreDeckEngine, number>();
+async function acquireTransport(deps: CoreDeckDeps, operation: 'play' | 'stop') {
+  const ticket = ++deckSequence;
+  const session = deps.session?.();
+  const engine = await deps.engine();
+  // Stop remains available while loading, but a delayed stop must not cross the next open.
+  const sameSession = () => (operation === 'stop' || session !== null) && deps.session?.() === session;
+  if (sameSession() && (deckAOwner.get(engine) ?? 0) < ticket) deckAOwner.set(engine, ticket);
+  return { engine, current: () => deckAOwner.get(engine) === ticket && sameSession() };
+}
+const superseded = (): CoreDeckReply => ({ success: false, code: 'DECK_REQUEST_SUPERSEDED', error: 'Deck request superseded' });
+
 /** Play a deck on a core project (see the header). */
 export async function coreDeckPlay(req: { deckId: string; contentId?: string }, deps: CoreDeckDeps = defaultCoreDeckDeps()): Promise<CoreDeckReply> {
   if (req.deckId === 'loop-b') {
@@ -144,24 +162,44 @@ export async function coreDeckPlay(req: { deckId: string; contentId?: string }, 
   if (!doc) return { success: false, error: 'The project document is not loaded yet.', code: 'PROJECT_NOT_LOADED' };
   const scene = sceneToPlay(doc, req.contentId);
   if ('error' in scene) return { success: false, error: scene.error };
-  const engine = await deps.engine();
+  const { engine, current: ownsTransport } = await acquireTransport(deps, 'play');
+  const current = () => ownsTransport() && !!deps.document();
+  if (!current()) return superseded();
   const activated = await activateOnLoopA(engine, doc, scene, 'deck:play');
   if (activated) return activated;
+  if (!current()) return superseded();
   const p = await engine.deckPlay('loop-a');
+  if (!current()) return superseded();
   if (!p.ok) return startRefusal(p, 'The new engine did not start deck A', scene.id);
-  const t = await engine.transportPlay();
+  const rollback = async () => {
+    if (!current()) return;
+    try {
+      const result = await engine.deckStop('loop-a');
+      if (!result.ok) deps.warn('[CoreDeck] start rollback refused: ' + (result.error ?? 'unknown'));
+    } catch (error) {
+      deps.warn('[CoreDeck] start rollback failed: ' + String(error));
+    }
+  };
+  let t: Awaited<ReturnType<CoreDeckEngine['transportPlay']>>;
+  try {
+    t = await engine.transportPlay();
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
   if (!t.ok) {
-    // The deck started but the transport was refused: undo it the way Stop does, so nothing is left half-started.
-    await engine.deckStop('loop-a').catch(() => undefined);
+    await rollback();
     return startRefusal(t, 'The new engine did not start the transport', scene.id);
   }
+  if (!current()) return superseded();
   return { success: true, sceneId: scene.id };
 }
 
 /** Stop a deck on a core project. A stop is never refused for a deck that is not playing. */
 export async function coreDeckStop(deckId: string, deps: CoreDeckDeps = defaultCoreDeckDeps()): Promise<CoreDeckReply> {
   if (deckId !== 'loop-a' && deckId !== 'loop-b') return { success: false, error: `Deck not found: ${deckId}` };
-  const engine = await deps.engine();
+  const { engine, current } = await acquireTransport(deps, 'stop');
+  if (!current()) return superseded();
   if (deckId === 'loop-b') {
     const b = await deps.deckB.stop();
     if (!b.success) return { success: false, error: b.error };
@@ -169,25 +207,35 @@ export async function coreDeckStop(deckId: string, deps: CoreDeckDeps = defaultC
     const s = await engine.deckStop(deckId);
     if (!s.ok) return { success: false, error: s.error ?? `The new engine did not stop ${deckId}` };
   }
+  return finishStop(engine, current);
+}
+
+async function finishStop(engine: CoreDeckEngine, current: () => boolean): Promise<CoreDeckReply> {
+  if (!current()) return superseded();
   const t = await engine.transportStop();
+  if (!current()) return superseded();
   return t.ok ? { success: true } : { success: true, warning: `The transport did not stop: ${t.error ?? 'unknown'}` };
 }
 
 /** Stop every deck on a core project. */
 export async function coreDeckStopAll(deps: CoreDeckDeps = defaultCoreDeckDeps()): Promise<CoreDeckReply> {
-  const engine = await deps.engine();
+  const { engine, current } = await acquireTransport(deps, 'stop');
+  if (!current()) return superseded();
   const s = await engine.deckStopAll();
   if (!s.ok) return { success: false, error: s.error ?? 'The new engine did not stop the decks' };
+  if (!current()) return superseded();
   // deck.stopAll stops deck B's clock but keeps its position (KI-41): reset it and drop its queue, as the legacy engine's stop all
   const b = await deps.deckB.stop();
   if (!b.success) deps.warn(`[CoreDeck] stop all: deck B did not reset: ${b.error}`);
-  const t = await engine.transportStop();
-  return t.ok ? { success: true } : { success: true, warning: `The transport did not stop: ${t.error ?? 'unknown'}` };
+  return finishStop(engine, current);
 }
 
-/** `deck:setActiveScene` on a core project: loop-a's active scene (and its loop length); loop-b sends nothing. */
+// A pending selection belongs to one open document, independently of Play and Stop.
+const pendingSelections = new WeakMap<object, object>();
+
+/** `deck:setActiveScene` on a core project: loop-a's active scene; loop-b sends nothing. */
 export async function coreDeckSetActiveScene(
-  req: { deckId: string; contentId: string },
+  req: { deckId: string; contentId: string; playbackOwner?: number },
   deps: CoreDeckDeps = defaultCoreDeckDeps()
 ): Promise<CoreDeckReply & { deferTrackLoading?: boolean }> {
   if (req.deckId === 'loop-b') return { success: true, deferTrackLoading: false };
@@ -196,24 +244,41 @@ export async function coreDeckSetActiveScene(
   if (!doc) return { success: false, error: 'The project document is not loaded yet.', code: 'PROJECT_NOT_LOADED' };
   const scene = sceneToPlay(doc, req.contentId);
   if ('error' in scene) return { success: false, error: scene.error };
-  const engine = await deps.engine();
-  const activated = await activateOnLoopA(engine, doc, scene, 'deck:setActiveScene');
-  if (activated) return activated;
-  return { success: true, sceneId: scene.id, deferTrackLoading: false };
+  const owner = deps.session ? deps.session() : doc;
+  if (!owner || (req.playbackOwner !== undefined && playbackOwnerId(owner) !== req.playbackOwner)) return superseded();
+  const token = {};
+  pendingSelections.set(owner, token);
+  const current = () => pendingSelections.get(owner) === token &&
+    (deps.session ? deps.session() === owner : deps.document() === owner);
+  try {
+    const engine = await deps.engine();
+    if (!current()) return superseded();
+    const latest = deps.document();
+    if (!latest) return superseded();
+    const target = sceneToPlay(latest, scene.id);
+    if ('error' in target) return { success: false, error: target.error };
+    const activated = await activateOnLoopA(engine, latest, target, 'deck:setActiveScene');
+    if (!current()) return superseded();
+    return activated ?? { success: true, sceneId: target.id, deferTrackLoading: false };
+  } catch (error) {
+    if (!current()) return superseded();
+    throw error;
+  } finally {
+    if (pendingSelections.get(owner) === token) pendingSelections.delete(owner);
+  }
 }
 
 /**
  * S-578 (mgmt review): `deck:setLoopBars` on a core project. The loop IS the active scene's length there, and the
- * core's `deck.setLoopBars` writes it (`scene.setLength`, an intent past scene_set_bars' checks: a populated scene
- * changed length and its chords were cleared). So: loop-b and the scene's own length are a no-op (nothing sent, no
- * undo step); another length goes through scene:setBars' path (`coreSetSceneBars`: the allowed lengths, the
- * has_tracks refusal) and is the user's scene-length change, in words when refused.
+ * core's `deck.setLoopBars` writes it (`scene.setLength`, an intent past scene_set_bars' checks). So: loop-b and the
+ * scene's own length are a no-op (nothing sent, no undo step); another length goes through scene:setBars' path
+ * (`coreSetSceneBars`: the allowed lengths) and is the user's scene-length change: the same rule at every control.
  */
 export async function coreDeckSetLoopBars(
   req: { deckId: string; bars: number },
   deps: CoreDeckDeps = defaultCoreDeckDeps(),
-  setSceneBars: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string; reason?: string }> = defaultSetSceneBars
-): Promise<CoreDeckReply & { reason?: string }> {
+  setSceneBars: (sceneId: string, bars: number) => Promise<{ success: boolean; chordProgressionCleared?: boolean; error?: string; reason?: string }> = defaultSetSceneBars
+): Promise<CoreDeckReply & { reason?: string; chordProgressionCleared?: boolean }> {
   if (req.deckId === 'loop-b') return { success: true };
   if (req.deckId !== 'loop-a') return { success: false, error: `Deck not found: ${req.deckId}` };
   const doc = deps.document();
@@ -222,12 +287,8 @@ export async function coreDeckSetLoopBars(
   if ('error' in scene) return { success: false, error: scene.error };
   if (req.bars === scene.lengthBars) return { success: true, sceneId: scene.id };
   const r = await setSceneBars(scene.id, req.bars);
-  if (r.success) return { success: true, sceneId: scene.id };
-  const words =
-    r.reason === 'has_tracks'
-      ? `The loop is the scene's length (${scene.lengthBars} bars) on projects made with the new engine, and this scene already has tracks, so its length can't change to ${req.bars} bars.`
-      : (r.error ?? `The scene's length could not change to ${req.bars} bars`);
-  return { success: false, error: words, sceneId: scene.id, ...(r.reason ? { reason: r.reason } : {}) };
+  if (r.success) return { success: true, sceneId: scene.id, chordProgressionCleared: r.chordProgressionCleared === true };
+  return { success: false, error: r.error ?? `The scene's length could not change to ${req.bars} bars`, sceneId: scene.id, ...(r.reason ? { reason: r.reason } : {}) };
 }
 
 /**

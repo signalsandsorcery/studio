@@ -8,6 +8,11 @@
  * without having direct access to the engine or any Electron main-process APIs.
  */
 
+import { isBrowserShimActive } from './browserModeAuth';
+import { asReadMidiResult } from './read-midi-result';
+import { editStep, hostSliderStep } from './slider-press';
+import { UNSUPPORTED_ON_WEB } from './unsupportedOnWeb';
+import type { LoopEffect } from '../../shared/audio/loop-effects';
 import type {
   PluginHost,
   CreateTrackOptions,
@@ -98,6 +103,7 @@ import type {
   AudioInputDevice,
   RecordingTargetInfo,
   RecordingChunkFinalizedEvent,
+  RecordingEndedEvent,
   DrumKit,
   InstrumentSampler,
   ListAudioFilesOptions,
@@ -207,6 +213,8 @@ let anySoloShared: (() => Promise<boolean>) | null = null;
  * a failing panel or a retry loop must not stack them on top of the panel's own message.
  */
 const PLATFORM_TOAST_THROTTLE_MS = 30_000;
+/** A dragged fader calls many times: one message per drag, and a later press says it again. */
+const UNSUPPORTED_TOAST_THROTTLE_MS = 5_000;
 const platformToastShownAt = new Map<string, number>();
 
 /** Test seam: forget when each platform toast last showed. */
@@ -245,10 +253,19 @@ export class RendererPluginHost implements PluginHost {
   private readonly pluginId: string;
   private readonly _settings: RendererSettingsStore;
   private _activeSceneId: string | null = null;
+  /** The undo step every call through this object belongs to: only on a view from `asOneUndoStep`. */
+  private readonly undoStep?: string;
 
   constructor(pluginId: string) {
     this.pluginId = pluginId;
     this._settings = new RendererSettingsStore(pluginId);
+    // Web has no pushed bus meter and installs no sample packs: without these methods a
+    // panel shows no such control, and polls the meter instead.
+    if (typeof window !== 'undefined' && isBrowserShimActive(window.electronAPI)) {
+      for (const missing of ['onPanelBusLevels', 'startSamplePackDownload']) {
+        Object.defineProperty(this, missing, { value: undefined });
+      }
+    }
   }
 
   /** Update the cached active scene ID (called by PluginAccordionSection when props change) */
@@ -265,11 +282,17 @@ export class RendererPluginHost implements PluginHost {
     return this._settings;
   }
 
+  asOneUndoStep(): PluginHost {
+    // The same host in all but the step: the scene, the settings and the listeners stay this object's.
+    return Object.create(this, { undoStep: { value: editStep(this.pluginId) } }) as RendererPluginHost;
+  }
+
   // Helper: invoke a method on the main-process PluginHostImpl
   private async invoke<T = unknown>(method: string, ...args: unknown[]): Promise<T> {
     let result: unknown;
     try {
-      result = await window.electronAPI.pluginHost.invoke(this.pluginId, method, args, this._activeSceneId);
+      const step = this.undoStep ?? hostSliderStep(this.pluginId, method, args);
+      result = await window.electronAPI.pluginHost.invoke(this.pluginId, method, args, this._activeSceneId, ...(step === undefined ? [] : [step]));
     } catch (error: unknown) {
       this.handlePlatformError(error);
       throw error;
@@ -292,10 +315,19 @@ export class RendererPluginHost implements PluginHost {
   private handlePlatformError(error: unknown): void {
     if (!error || typeof error !== 'object') return;
 
-    const err = error as { code?: string; message?: string };
+    const err = error as { code?: string; message?: string; details?: { tellMusician?: unknown; reason?: unknown } };
     const code = err.code;
     const message = err.message || 'An error occurred';
 
+    // A family of calls that refuses in its own file throws, with the reason beside a general code.
+    if (code === UNSUPPORTED_ON_WEB || err.details?.reason === UNSUPPORTED_ON_WEB) {
+      if (code === UNSUPPORTED_ON_WEB && err.details?.tellMusician !== true) return;
+      const now = Date.now();
+      if (now - (platformToastShownAt.get(message) ?? -Infinity) < UNSUPPORTED_TOAST_THROTTLE_MS) return;
+      platformToastShownAt.set(message, now);
+      this.showToast('warning', 'Not in Web Studio', message);
+      return;
+    }
     if (code !== 'LLM_BUDGET_EXCEEDED' && code !== 'NOT_AUTHENTICATED' && code !== 'LLM_UNAVAILABLE') return;
     const now = Date.now();
     const shownAt = platformToastShownAt.get(code);
@@ -404,7 +436,7 @@ export class RendererPluginHost implements PluginHost {
     return this.invoke<void>('clearMidi', trackId);
   }
   async readMidiNotes(trackId: string): Promise<ReadMidiResult> {
-    return this.invoke<ReadMidiResult>('readMidiNotes', trackId);
+    return asReadMidiResult(await this.invoke<unknown>('readMidiNotes', trackId));
   }
   async exportTracksAsMidiBundle(options?: ExportMidiBundleOptions): Promise<ExportMidiBundleResult> {
     return this.invoke<ExportMidiBundleResult>('exportTracksAsMidiBundle', options);
@@ -558,7 +590,7 @@ export class RendererPluginHost implements PluginHost {
     return this.invoke<TrackSoundSnapshot | null>('getTrackSound', sourceTrackDbId);
   }
   async readImportableTrackMidi(sourceTrackDbId: string): Promise<ReadMidiResult> {
-    return this.invoke<ReadMidiResult>('readImportableTrackMidi', sourceTrackDbId);
+    return asReadMidiResult(await this.invoke<unknown>('readImportableTrackMidi', sourceTrackDbId));
   }
   async listSceneFamilyTracks(sceneDbId: string): Promise<SceneFamilyTrack[]> {
     return this.invoke<SceneFamilyTrack[]>('listSceneFamilyTracks', sceneDbId);
@@ -1201,7 +1233,7 @@ export class RendererPluginHost implements PluginHost {
   }
   async renderSampleEffect(
     sampleId: string,
-    spec: { effect: 'stutter' | 'chopped'; bars: number; bpm: number; repeats?: number; slices?: number },
+    spec: LoopEffect,
   ): Promise<PluginSampleInfo> {
     return this.invoke('renderSampleEffect', sampleId, spec);
   }
@@ -1358,6 +1390,9 @@ export class RendererPluginHost implements PluginHost {
   async savePluginPreset(options: SavePluginPresetOptions): Promise<PluginPresetInfo> {
     return this.invoke<PluginPresetInfo>('savePluginPreset', options);
   }
+  async renamePluginPreset(id: string, name: string): Promise<PluginPresetInfo> {
+    return this.invoke<PluginPresetInfo>('renamePluginPreset', id, name);
+  }
   async deletePluginPreset(id: string): Promise<void> {
     return this.invoke<void>('deletePluginPreset', id);
   }
@@ -1436,6 +1471,12 @@ export class RendererPluginHost implements PluginHost {
         listener(event as RecordingChunkFinalizedEvent);
       }
     );
+  }
+
+  onRecordingEnded(listener: (event: RecordingEndedEvent) => void): UnsubscribeFn {
+    return window.electronAPI.pluginHost.subscribe(this.pluginId, 'recordingEnded', (event: unknown) => {
+      listener(event as RecordingEndedEvent);
+    });
   }
 
   // SDK 2.2.0 — platform-owned input device + latency accessors.

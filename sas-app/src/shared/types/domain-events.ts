@@ -98,7 +98,8 @@ export type SceneLevelChangedEvent = BaseDomainEvent<
 
 export type SceneBarsChangedEvent = BaseDomainEvent<
   'scene:bars-changed',
-  { sceneId: string; bars: number }
+  /** `chordsCleared`: the scene had chords and the new length cleared them (undo brings them back). */
+  { sceneId: string; bars: number; chordsCleared?: boolean }
 >;
 
 export type SceneTimeSignatureChangedEvent = BaseDomainEvent<
@@ -397,7 +398,7 @@ export type ProjectCreatedEvent = BaseDomainEvent<
 
 export type ProjectSwitchedEvent = BaseDomainEvent<
   'project:switched',
-  { projectId: string }
+  { projectId: string; dirtyStateHandled?: true }
 >;
 
 export type ProjectDeletedEvent = BaseDomainEvent<
@@ -407,7 +408,11 @@ export type ProjectDeletedEvent = BaseDomainEvent<
 
 export type ProjectSavedEvent = BaseDomainEvent<
   'project:saved',
-  { projectId: string }
+  {
+    projectId: string;
+    /** The core already checked the edit generation at write completion. */
+    dirtyStateHandled?: true;
+  }
 >;
 
 export type ProjectExportedEvent = BaseDomainEvent<
@@ -611,12 +616,6 @@ export type DeckLoopBarsChangedEvent = BaseDomainEvent<
 export type ClipLauncherEnabledChangedEvent = BaseDomainEvent<
   'clip-launcher:enabled-changed',
   { enabled: boolean }
->;
-
-/** Launch quantisation changed. Emitted by clip_launcher_set_quantisation. */
-export type ClipLauncherQuantisationChangedEvent = BaseDomainEvent<
-  'clip-launcher:quantisation-changed',
-  { quantisation: string }
 >;
 
 export type RenderCacheUpdatedEvent = BaseDomainEvent<
@@ -859,7 +858,6 @@ export type DomainEvent =
   | DeckQueueChangedEvent
   | DeckLoopBarsChangedEvent
   | ClipLauncherEnabledChangedEvent
-  | ClipLauncherQuantisationChangedEvent
   | RenderCacheUpdatedEvent
   | RenderCacheStaleEvent
   | RenderCachePrunedEvent

@@ -2,6 +2,7 @@ import { browserStorageKey } from './browserClerkLoader';
 // localStorage-backed Web Audio-compatible masterMonitor FX chain (S-1109 / web-shim).
 
 import type { StorageLike } from './browserProjectPersistence';
+import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
 import {
   BrowserMasterFxAudioChain,
   type WebAudioContextLike,
@@ -243,7 +244,9 @@ export class BrowserMasterFxStore {
       store.setItem(MASTER_FX_KEY, JSON.stringify(serializeMasterFxState(this.chain)));
       return { ok: true };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      const words = storageErrorWords(err);
+      tellRefusedWrite(words);
+      return { ok: false, error: words };
     }
   }
 

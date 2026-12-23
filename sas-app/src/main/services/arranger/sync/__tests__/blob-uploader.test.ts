@@ -120,12 +120,17 @@ describe('D-089 phase 1: the streaming uploader', () => {
 
   it('honours a cap (bytes/s) within ~10 %', async () => {
     const bytes = 4 * 1024 * 1024;
-    const started = Date.now();
-    await uploader.put(url, file('c.wav', bytes), { capBps: 2 * 1024 * 1024 }); // 4 MB at 2 MB/s ≈ 2 s
-    const took = Date.now() - started;
-    expect(took).toBeGreaterThanOrEqual(1800); // ≥ 90 % of the ideal (the first 256 KB chunk goes at once)
+    const source = file('c.wav', bytes);
+    let took = Infinity;
+    // A busy computer only ever adds time: too fast is wrong every time, too slow is wrong when no try is in time.
+    for (let tries = 0; took >= 3000 && tries < 4; tries++) {
+      const started = Date.now();
+      await uploader.put(url, source, { capBps: 2 * 1024 * 1024 }); // 4 MB at 2 MB/s ≈ 2 s
+      took = Date.now() - started;
+      expect(took).toBeGreaterThanOrEqual(1800); // ≥ 90 % of the ideal (the first 256 KB chunk goes at once)
+    }
     expect(took).toBeLessThan(3000);
-  });
+  }, 40_000);
 
   it('aborts at once on its signal — rejects UploadAbortedError, not retried, the server sees the request cut', async () => {
     const total = 4 * 1024 * 1024; // at 512 KB/s the whole body would take ~8 s

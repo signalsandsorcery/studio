@@ -27,7 +27,10 @@ import type { OperationResult, ToolDefinition } from '../../../shared/types/tool
 import type { Actor } from '../../../shared/types/actor';
 import { FakeCore, coreState, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
 import { __resetProjectTransitionGuardForTesting, runExclusiveProjectTransition } from '../project-transition-guard';
-import { setCurrentCoreProject } from '../core-project-state';
+import { setCurrentCoreProject, updateCurrentCoreProject } from '../core-project-state';
+import { recording_audio_delete, recording_session_retire } from '../../tools/recording-tools';
+import * as approvals from '../approval-gate';
+import { getSharedEngine } from '../../../audio-engine/engine-client';
 import { IDS } from './fixtures/core-s3-transcripts';
 import { coreDocumentTools } from '../../tools/core-document-tools';
 import { RunRecorder } from '../run-recorder';
@@ -83,6 +86,82 @@ afterEach(() => {
   uninstallFakeCore();
   registry.clear();
   jest.restoreAllMocks();
+});
+
+describe('recorded audio belongs to the opening that requested removal', () => {
+  const previous = process.env.SAS_STORE_RECORDING;
+  const sessionId = 'a'.repeat(32);
+  const dispatch = jest.fn(async () => ({ ok: true, data: { complete: true } }));
+  beforeEach(() => {
+    process.env.SAS_STORE_RECORDING = '1';
+    installFakeCore();
+    registry.registerAll([recording_audio_delete, recording_session_retire]);
+    dispatch.mockReset().mockResolvedValue({ ok: true, data: { complete: true } });
+    jest.mocked(getSharedEngine).mockResolvedValue({ recStoreCall: dispatch } as never);
+  });
+  afterEach(() => {
+    if (previous === undefined) delete process.env.SAS_STORE_RECORDING;
+    else process.env.SAS_STORE_RECORDING = previous;
+    jest.mocked(getSharedEngine).mockReset().mockRejectedValue(new Error('the legacy engine was called'));
+  });
+
+  it.each(['different', 'reopened', 'closed'])('rejects a delayed approval after the original project is %s', async (change) => {
+    const approval = jest.spyOn(approvals, 'requireToolApproval').mockImplementationOnce(async () => {
+      setCurrentCoreProject(null);
+      if (change !== 'closed') setCurrentCoreProject(coreState(change === 'different' ? { id: 'other' } : {}));
+      return { approved: true };
+    });
+    const result = await registry.execute('recording_audio_delete', { sessionId });
+    expect(approval).toHaveBeenCalledTimes(1);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ success: false, error: 'RECORDING_PROJECT_CHANGED' });
+  });
+
+  it.each(['recording_audio_delete', 'recording_session_retire'])('rechecks %s after acquiring the engine', async (name) => {
+    jest.spyOn(approvals, 'requireToolApproval').mockResolvedValue({ approved: true });
+    jest.mocked(getSharedEngine).mockImplementationOnce(async () => {
+      setCurrentCoreProject(coreState());
+      return { recStoreCall: dispatch } as never;
+    });
+    const result = await registry.execute(name, { sessionId });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ success: false, error: 'RECORDING_PROJECT_CHANGED' });
+  });
+
+  it('never confirms deletion from a cached result of an earlier opening', async () => {
+    const approve = jest.spyOn(approvals, 'requireToolApproval').mockResolvedValue({ approved: true });
+    const params = { sessionId, idempotencyKey: 'one-removal' };
+    const remove = () => registry.execute('recording_audio_delete', params);
+    await Promise.all([remove(), remove()]);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    setCurrentCoreProject(null);
+    setCurrentCoreProject(coreState());
+    dispatch.mockResolvedValueOnce({ ok: false, error: 'New opening refused', errorCode: 'STORE_BLOCKED' } as never);
+    expect((await remove()).success).toBe(false);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(approve).toHaveBeenCalledTimes(3);
+    expect((await registry.execute('recording_audio_delete', { sessionId })).success).toBe(true);
+    expect(dispatch).toHaveBeenCalledTimes(3);
+  });
+
+  it('accepts a metadata update while waiting and dispatches just once', async () => {
+    jest.spyOn(approvals, 'requireToolApproval').mockImplementationOnce(async () => {
+      updateCurrentCoreProject({ name: 'Renamed' });
+      return { approved: true };
+    });
+    expect((await registry.execute('recording_audio_delete', { sessionId })).success).toBe(true);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith('recStore.deleteAudio', { sid: sessionId });
+  });
+
+  it('preserves a refusal even when the project changes', async () => {
+    jest.spyOn(approvals, 'requireToolApproval').mockImplementationOnce(async () => {
+      setCurrentCoreProject(null);
+      return { approved: false, reason: 'Declined' };
+    });
+    expect((await registry.execute('recording_audio_delete', { sessionId })).error).toBe('Declined');
+    expect(dispatch).not.toHaveBeenCalled();
+  });
 });
 
 describe('no core project open (the legacy pin)', () => {

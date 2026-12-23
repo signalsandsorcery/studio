@@ -26,6 +26,7 @@ import { coreFailureResult } from '../lib/core-tool-result';
 import { chordIntents, coreChordsFromLegacy, legacyFromCore, type LegacyChordEntry } from '../../services/core-chords';
 import { coreSceneGenre, isMetaLimit, metaPatchIntent, metaPatchIsNoop, withoutMeta } from '../../services/core-meta';
 import { coreSceneHasContractPrompt } from '../../services/core-scene-contract-service';
+import { contractFillMode, type ContractFillMode } from '../../../shared/utils/contract-fill-mode';
 import { coreSceneFor } from '../../services/core-musical-context';
 import {
   awaitDurable,
@@ -37,14 +38,12 @@ import {
 } from '../../services/core-app-data';
 import { _internals as musicalContextParsers } from '../musical-context-tools';
 import { findSceneBySelector } from '../lib/prerequisites';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange, tempoRangeDetails, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 
 export type CoreAppDataToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
 const NOT_LOADED = 'The project document is not loaded yet.';
 /** The legacy tempo range (tools/transport-controls.ts) and the core's (`crates/model/src/types.rs`). */
-const LEGACY_TEMPO_MIN = 20;
-const LEGACY_TEMPO_MAX = 960;
-const CORE_TEMPO_MAX = 300;
 /** The legacy journal cap (tools/notes-tools.ts); the core's is 1 MiB, larger. */
 export const NOTES_MAX_BODY_BYTES = 1_000_000;
 /** How long a journal write waits for the core to say it is durable (an autosave is about 2 s). */
@@ -137,6 +136,15 @@ interface Plan {
   events: DomainEvent[];
 }
 
+/** The shared contract rule, read from a core scene. */
+export function coreContractFillMode(scene: CoreScene): ContractFillMode {
+  return contractFillMode({
+    genre: coreSceneGenre(scene),
+    contractPrompt: coreSceneHasContractPrompt(scene) ? 'set' : null,
+    chordProgression: { chords: scene.chords.segments },
+  }, scene.tracks.length);
+}
+
 /**
  * #585: with tracks in the scene, the contract (key/chords/genre) is locked, except that a scene which has NO contract
  * yet (the composer's rule: a genre or a contract prompt, and chords) may have the missing parts filled in. Filling in
@@ -151,10 +159,9 @@ export function contractFillRefusal(
   scene: CoreScene,
   args: { keyStr?: string; chordsStr?: string; genre?: string | null }
 ): 'locked' | 'chords_set' | null {
-  const hasChords = scene.chords.segments.length > 0;
-  const described = coreSceneGenre(scene) !== null || coreSceneHasContractPrompt(scene);
-  if (described && hasChords) return 'locked';
-  if (hasChords && (args.keyStr !== undefined || args.chordsStr !== undefined)) return 'chords_set';
+  const mode = coreContractFillMode(scene);
+  if (mode === 'locked') return 'locked';
+  if (mode === 'genreOnly' && (args.keyStr !== undefined || args.chordsStr !== undefined)) return 'chords_set';
   return null;
 }
 
@@ -283,16 +290,14 @@ export async function setCoreMusicalContextForScene(params: Record<string, unkno
       suggestion: 'Pass bpm=<n>, chords="..." with key="...", or genre="..." (or any combination).',
     };
   }
-  if (bpm !== undefined && (!Number.isFinite(bpm) || bpm < LEGACY_TEMPO_MIN || bpm > LEGACY_TEMPO_MAX)) {
-    return { success: false, action, message: `BPM ${String(params.bpm)} is out of range`, error: 'BPM out of range', suggestion: 'Choose a BPM between 20 and 960. Typical music sits in 60–180 BPM.' };
-  }
-  if (bpm !== undefined && bpm > CORE_TEMPO_MAX) {
+  if (bpm !== undefined && !isTempoInRange(bpm)) {
     return {
       success: false,
       action,
-      message: `Projects made with the new engine play at ${LEGACY_TEMPO_MIN}–${CORE_TEMPO_MAX} BPM (got ${bpm})`,
+      message: tempoRangeMessage(params.bpm),
       error: 'BPM out of range',
-      remediation: mkRemediation('unsupported_value', { reason: `The new engine's tempo range is ${LEGACY_TEMPO_MIN}–${CORE_TEMPO_MAX} BPM.`, fix: `Choose a BPM up to ${CORE_TEMPO_MAX}.`, retryable: false }),
+      errorDetails: tempoRangeDetails(params.bpm),
+      remediation: mkRemediation('unsupported_value', { reason: `A project's tempo is ${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM} BPM.`, fix: `Choose a BPM from ${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM}.`, retryable: false }),
     };
   }
   if (chordsStr && !keyStr) {

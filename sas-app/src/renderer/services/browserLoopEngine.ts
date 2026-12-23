@@ -1,0 +1,92 @@
+import { buildWav, decodeSamples, parseWavHeader } from '../../shared/audio/loop-wav';
+import pin from './browserLoopEngine.pin.json';
+import { sha256Hex } from './browserWavImport';
+
+/** The desktop audio tool's tempo detection and time stretch, as WebAssembly in a worker. */
+export interface LoopEngine {
+  /** The tempo of a WAV in beats per minute, or null when it has none. */
+  bpm(wav: Uint8Array): Promise<number | null>;
+  /** The WAV at `speed` times its tempo, pitch kept, as 32-bit float at the same sample rate. */
+  stretch(wav: Uint8Array, speed: number): Promise<Uint8Array>;
+}
+
+type Reply = { id: number; error?: string; bpm?: number; stretched?: Float32Array };
+
+const FOLDER = '/studio/loop-web/';
+const TIMEOUT_MS = 60_000;
+
+const NOT_LOADED = 'the part of Studio that fits loops could not be loaded. Check your internet connection and try again';
+
+async function loadModule(): Promise<WebAssembly.Module> {
+  const reply = await fetch(`${FOLDER}loop_web.wasm?v=${pin.sha256.slice(0, 12)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    .catch(() => { throw Error(NOT_LOADED); });
+  const bytes = new Uint8Array(await reply.arrayBuffer());
+  // The gateway answers a missing file with the app's page and status 200, so the digest is the check.
+  if (!reply.ok || await sha256Hex(bytes) !== pin.sha256) throw Error(NOT_LOADED);
+  return WebAssembly.compile(bytes);
+}
+
+let worker: Promise<Worker> | undefined;
+let serial = 0;
+/** One call at a time: the module's memory holds one loop. */
+let queue: Promise<unknown> = Promise.resolve();
+
+function start(): Promise<Worker> {
+  return worker ??= loadModule().then(module => {
+    const next = new Worker(`${FOLDER}worker.js?v=${pin.sha256.slice(0, 12)}`);
+    next.postMessage({ module });
+    return next;
+  }).catch((error: unknown) => {
+    worker = undefined;
+    throw error;
+  });
+}
+
+function ask(call: 'bpm' | 'stretch', wav: Uint8Array, speed = 1): Promise<Reply> {
+  const run = async (): Promise<Reply> => {
+    const fmt = parseWavHeader(wav);
+    const samples = Float32Array.from(decodeSamples(wav.subarray(fmt.dataStart, fmt.dataStart + fmt.dataSize), fmt));
+    const engine = await start();
+    const id = ++serial;
+    return new Promise<Reply>((resolve, reject) => {
+      const stop = (error: Error): void => {
+        clearTimeout(timer);
+        engine.terminate();
+        worker = undefined;
+        reject(error);
+      };
+      const timer = setTimeout(() => stop(Error('the loop engine took too long')), TIMEOUT_MS);
+      engine.onerror = event => stop(Error(event.message || 'the loop engine stopped'));
+      engine.onmessage = ({ data }: MessageEvent<Reply>) => {
+        if (data.id !== id) return;
+        clearTimeout(timer);
+        if (data.error) {
+          // The worker closes itself after a trap. Starting again is cheap, so do so after any refusal.
+          engine.terminate();
+          worker = undefined;
+          reject(Error(data.error));
+        } else resolve(data);
+      };
+      engine.postMessage({ id, call, samples, channels: fmt.channels, rate: fmt.sampleRate, speed }, [samples.buffer]);
+    });
+  };
+  const next = queue.then(run, run);
+  queue = next.catch(() => undefined);
+  return next;
+}
+
+export const browserLoopEngine: LoopEngine = {
+  async bpm(wav) {
+    const { bpm } = await ask('bpm', wav);
+    return bpm && Number.isFinite(bpm) && bpm > 0 ? bpm : null;
+  },
+  async stretch(wav, speed) {
+    const { stretched } = await ask('stretch', wav, speed);
+    if (!stretched) throw Error('the loop engine gave no audio');
+    const { channels, sampleRate } = parseWavHeader(wav);
+    return buildWav({
+      audioFormat: 3, channels, sampleRate, byteRate: sampleRate * channels * 4, blockAlign: channels * 4,
+      bitsPerSample: 32, dataStart: 44, dataSize: stretched.byteLength, fmtChunkSize: 16,
+    }, new Uint8Array(stretched.buffer, stretched.byteOffset, stretched.byteLength));
+  },
+};

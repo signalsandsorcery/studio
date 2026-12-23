@@ -26,6 +26,7 @@ import { jest, describe, it, expect, beforeEach } from '@jest/globals';
 const mockHandlers = new Map<string, (event: unknown, ...args: unknown[]) => Promise<unknown>>();
 const mockStoreReads = jest.fn();
 let mockCoreOpen = false;
+let mockOpening = 1;
 const mockCoreSaveTempo = jest.fn(async (bpm: number) => ({ success: true, bpm }));
 let mockCoreResponse: unknown = null;
 
@@ -55,8 +56,13 @@ jest.mock('../../../music-engine/services/project-binding-service', () => ({
     }
   ),
 }));
-jest.mock('../../services/core-project-state', () => ({ isCoreProjectOpen: () => mockCoreOpen }));
-jest.mock('../../services/core-scene-ipc', () => ({ coreSaveTempo: (bpm: number) => mockCoreSaveTempo(bpm) }));
+jest.mock('../../services/core-project-state', () => ({ isCoreProjectOpen: () => mockCoreOpen, getCurrentCoreProject: () => mockCoreOpen ? { id: 'B' } : null, isCoreProjectOpening: () => false, isCoreProjectClosing: () => false, currentBindingRevision: () => String(mockOpening) }));
+const mockEdit = jest.fn<() => Promise<unknown>>();
+jest.mock('../../services/core-transitions', () => ({ coreCreateTransitionScene: () => mockEdit() }));
+jest.mock('../../services/core-scene-ipc', () => ({
+  coreSwitchActiveScene: async () => Boolean(await mockEdit()),
+  coreCreateScene: () => mockEdit(), coreDuplicateScene: () => mockEdit(), coreDeleteScene: () => mockEdit(),
+  coreSaveTempo: (bpm: number) => mockCoreSaveTempo(bpm) }));
 jest.mock('../../services/core-document-runtime', () => ({ coreCurrentProjectResponse: () => mockCoreResponse }));
 const mockEmitted: string[] = [];
 jest.mock('../../services/domain-event-bus', () => ({
@@ -87,6 +93,23 @@ beforeEach(() => {
 });
 
 describe('S-591C: no legacy project, no music DB', () => {
+  describe.each(['switch-active-scene', 'duplicate-scene', 'delete-scene', 'create-scene', 'create-transition-scene'])('%s ownership', channel => {
+    it.each(['import', 'reply', 'stable'])('protects the initiating opening across %s', async phase => {
+      mockCoreOpen = true;
+      mockEdit.mockReset();
+      const scene = { id: 'copy', name: 'Copy' };
+      mockEdit.mockImplementation(async () => {
+        if (phase === 'reply') mockOpening++;
+        return { success: true, scene, dbScene: scene, newActiveSceneId: scene.id };
+      });
+      const result = call('project-binding:' + channel, 'scene', 'target', 4);
+      if (phase === 'import') mockOpening++;
+      await result;
+      expect(mockEdit).toHaveBeenCalledTimes(phase === 'import' ? 0 : 1);
+      expect(mockEmitted).toHaveLength(phase === 'stable' ? 1 : 0);
+    });
+  });
+
   it('save-tempo answers the binding store error it always gave, and writes nothing', async () => {
     expect(await call('project-binding:save-tempo', 128, 'stale-id')).toEqual({
       success: false,
@@ -94,6 +117,44 @@ describe('S-591C: no legacy project, no music DB', () => {
     });
     expect(mockCoreSaveTempo).not.toHaveBeenCalled();
     expect(mockStoreReads).not.toHaveBeenCalled();
+  });
+
+  it('refuses a tempo from A while B is bound without dispatching to Core', async () => {
+    mockCoreOpen = true;
+    expect(await call('project-binding:save-tempo', 131, 'A')).toMatchObject({ success: false, errorCode: 'stale_project' });
+    expect(mockCoreSaveTempo).not.toHaveBeenCalled();
+    expect(await call('project-binding:save-tempo', 131, 'B')).toEqual({ success: true, bpm: 131 });
+    expect(mockCoreSaveTempo).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a same-ID reopen during tempo dispatch', async () => {
+    mockCoreOpen = true;
+    const pending = call('project-binding:save-tempo', 126, 'B');
+    mockOpening++;
+    expect(await pending).toMatchObject({ success: false, errorCode: 'stale_project' });
+    expect(mockCoreSaveTempo).not.toHaveBeenCalled();
+  });
+
+  it('refuses an old opening supplied with the same ID', async () => {
+    mockCoreOpen = true;
+    expect(await call('project-binding:save-tempo', 131, 'B', String(mockOpening - 1))).toMatchObject({
+      success: false, errorCode: 'stale_project',
+    });
+    expect(mockCoreSaveTempo).not.toHaveBeenCalled();
+  });
+
+  it('maintains opening ownership after asynchronous work starts', async () => {
+    mockCoreOpen = true;
+    const { assertCoreOperationCurrent } = await import('../../services/core-operation-guard');
+    mockCoreSaveTempo.mockImplementationOnce(async bpm => {
+      await Promise.resolve();
+      mockOpening++;
+      assertCoreOperationCurrent();
+      return { success: true, bpm };
+    });
+    expect(await call('project-binding:save-tempo', 131, 'B', String(mockOpening))).toMatchObject({
+      success: false, errorCode: 'stale_project',
+    });
   });
 
   it('save-tempo on a core project is the core tempo', async () => {

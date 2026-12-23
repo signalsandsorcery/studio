@@ -19,6 +19,16 @@ export interface MixAssetTag {
   sampleName?: string;
 }
 
+/** What one stored value marks its track as; null when it marks nothing. */
+export function mixAssetTagOf(value: unknown): MixAssetTag | null {
+  const meta = (value ?? {}) as { kind?: unknown; sampleName?: unknown };
+  if (typeof meta.kind !== 'string' || !MIX_ASSET_KINDS.has(meta.kind)) return null;
+  return {
+    kind: meta.kind as MixAssetTag['kind'],
+    ...(typeof meta.sampleName === 'string' ? { sampleName: meta.sampleName } : {}),
+  };
+}
+
 export function loadMixAssetTags(
   db: Database.Database,
   projectId: string,
@@ -40,13 +50,8 @@ export function loadMixAssetTags(
     const match = MIX_ASSET_KEY_RE.exec(row.key);
     if (!match) continue;
     try {
-      const meta = JSON.parse(row.value) as { kind?: unknown; sampleName?: unknown };
-      if (typeof meta.kind === 'string' && MIX_ASSET_KINDS.has(meta.kind)) {
-        tags.set(match[1], {
-          kind: meta.kind as MixAssetTag['kind'],
-          ...(typeof meta.sampleName === 'string' ? { sampleName: meta.sampleName } : {}),
-        });
-      }
+      const tag = mixAssetTagOf(JSON.parse(row.value));
+      if (tag) tags.set(match[1], tag);
     } catch {
       // malformed value → untagged
     }

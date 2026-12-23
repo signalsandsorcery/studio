@@ -85,6 +85,9 @@ describe('#584: an exported copy keeps its source name in project.json; the list
     expect(listedCoreName({ name: 'Song', path: '/x/Song.sasproject' }, shared)).toBe('Song');
     expect(listedCoreName({ name: 'Song', path: '/y/Song 2.sasproject' }, shared)).toBe('Song (Song 2)');
     expect(listedCoreName({ name: 'Other', path: '/y/Song 2.sasproject' }, shared)).toBe('Other');
+    // The folder's name is read without its extension in whatever case that is written.
+    expect(listedCoreName({ name: 'Song', path: '/x/Song.SASPROJECT' }, shared)).toBe('Song');
+    expect(listedCoreName({ name: 'Song', path: '/y/Song 2.SasProject' }, shared)).toBe('Song (Song 2)');
   });
 
   it('distinguishes repeated exports that keep the source filename in different directories', () => {

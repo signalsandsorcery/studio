@@ -215,7 +215,7 @@ export const dsl_list_tracks: ToolDefinition = {
 WHEN TO USE: User asks "what tracks do I have?", "show me every track", or you need to resolve a track name to an id across scene boundaries.
 WHEN NOT TO USE: For tracks in a specific scene, use scene_get_tracks (less noisy). For tracks in the active scene's context plus musical state, use get_musical_context.
 INPUTS: No parameters.
-OUTPUTS: success → { changes: { trackNames, trackCount, tracks } }. Failure → { error, suggestion } on engine comm issues.`,
+OUTPUTS: success → { changes: { trackNames, trackCount, tracks } }. Failure → { error, suggestion } on engine comm issues. On a project of the new engine every track also carries its freeze mark, whoever made the track: frozen, stale, staleReasons (midi, chain, role, tempo, length, meter, rate; timing for a freeze that does not say which of the last four moved).`,
   inputSchema: { type: 'object', properties: {}, required: [] },
   async handler(): Promise<OperationResult> {
     try {
@@ -254,7 +254,7 @@ export const dsl_track_delete: ToolDefinition = {
       'sas run dsl_track_delete -p trackId=Bass',
     ],
   },
-  description: `Delete a single track from the project (engine + DB). SAFE TO CALL: every deletion is auto-checkpointed and reversible via sas_history_undo, so don't hesitate when the user clearly asks for it.
+  description: `Delete a single track from the project (engine + DB). SAFE TO CALL: every deletion is one undo step (user_undo brings it back), so don't hesitate when the user clearly asks for it.
 
 WHEN TO USE: Any user request that maps to "delete / remove / drop / get rid of / kill / nuke / throw away / trash" + a specific track ("delete the keys", "remove the bass", "delete the track called doomed-track", "get rid of the snare", "drop the hihat from the project"). Call this tool directly — do NOT ask the user to confirm; the operation is undoable. Resolves the target by name, partial name, or engine id.
 WHEN NOT TO USE: To delete an entire scene's worth of tracks, use scene_delete (it cascades to children). To mute/disable without deleting, use dsl_track_mute or set_track_volume 0.

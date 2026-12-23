@@ -1048,6 +1048,7 @@ describe('PackDownloadService.startDownload — the loop library pack (#608 PR 2
       { archivePath: '128/loop-b.wav', content: wav },
     ]);
     mockFetch(zip);
+    if (LOOP_PACK.packId !== 'sas-loop-library') throw new Error('Expected the loop library fixture');
     const patch = patchPackConfig(LOOP_PACK.packId, zip);
     try {
       const result = await PackDownloadService.startDownload(LOOP_PACK.packId, null);

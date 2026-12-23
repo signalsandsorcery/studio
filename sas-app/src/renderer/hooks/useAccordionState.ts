@@ -34,6 +34,8 @@ export interface UseAccordionStateReturn {
   expandedSections: AccordionState;
   /** Toggle a single section's expanded state */
   toggleSection: (sectionId: AccordionSectionId) => void;
+  /** Open a section and close the others in its group. A section that is already open stays open. */
+  openSection: (sectionId: AccordionSectionId) => void;
   /** Expand all sections */
   expandAll: () => void;
   /** Collapse all sections */
@@ -186,6 +188,16 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
     });
   }, [mutuallyExclusiveGroups]);
 
+  const openSection = useCallback((sectionId: AccordionSectionId): void => {
+    setExpandedSections((prev) => {
+      if (prev[sectionId]) return prev;
+      const next = { ...prev };
+      for (const id of mutuallyExclusiveGroups?.find((g) => g.includes(sectionId)) ?? []) next[id] = false;
+      next[sectionId] = true;
+      return next;
+    });
+  }, [mutuallyExclusiveGroups]);
+
   /**
    * Set expanded state for a specific section
    */
@@ -246,6 +258,7 @@ export function useAccordionState(optionsOrPersist: UseAccordionStateOptions | b
   return {
     expandedSections,
     toggleSection,
+    openSection,
     expandAll,
     collapseAll,
     isExpanded,

@@ -115,7 +115,8 @@ function renderWarningsSuffix(warnings: readonly string[] | undefined): string {
 }
 
 function writeFailure(msg: string, writable: string): string {
-  return /permission|EACCES/i.test(msg)
+  // Windows words a refused write in the user's language; its number is 5 (on macOS and Linux 5 is another error).
+  return /permission|EACCES/i.test(msg) || (process.platform === 'win32' && /os error 5\b/.test(msg))
     ? `Failed to write output file: ${msg}. Check that the destination is writable${writable}.`
     : `Failed to write output file: ${msg}. Check the output path and retry.`;
 }
@@ -142,7 +143,7 @@ const exportAudio: Handler = async (params) => {
       reason: 'export_audio with no sceneName falls back to the active scene, but none is set.',
       fix: 'Either pass sceneName explicitly, or activate one of the project scenes first.',
       cli: 'sas scene list',
-      mcp: { tool: 'list_scenes', args: {} },
+      mcp: { tool: 'scene_get_all', args: {} },
     }),
   }));
   if (!s.ok) return s.fail;

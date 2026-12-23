@@ -25,7 +25,6 @@ import { assertCoreMutationContinuation, hasCoreMutationObserver } from './core-
  * model. A core that sends no epoch gets exactly the requests it got before.
  */
 
-import { AsyncLocalStorage } from 'async_hooks';
 import type { Actor } from '../../shared/types/actor';
 import {
   buildIntentBatchRequest,
@@ -40,39 +39,22 @@ import {
   type CoreWriteResult,
 } from './core-intents';
 import { peekCoreDocumentStore, whenCoreDocumentAt } from './core-document-runtime';
+import { fadesThatFollow } from './core-fade-timing';
+import { nameCoreEdit, nameCoreStep, noteCoreGroupWrite } from './core-step-labels';
 import { epochMismatch, inCoreWriteLane, submitIntentBatch } from './core-intent-inflight';
+import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject } from './core-project-state';
 import { RunRecorder } from './run-recorder';
+import { isPageUndoStep } from '../../shared/utils/page-undo-step';
+import { coreWriteStorage as storage, currentCoreWrite, type CoreWriteContext } from './core-write-store';
 
-export interface CoreWriteContext {
-  /** The C-9 actor string. */
-  actor: string;
-  /** The D26 group token (always set by `coreWriteContextFor`). */
-  group?: string;
-  /** The OPEN agent run this call belongs to, when it has one (an in-run `user_undo` is refused). */
-  runId?: string;
-  /** Re-read N9: the core project the call started on; a write after a switch to another one is refused. */
-  projectRef?: string;
-  /** Every seq this call's intents got, in order. */
-  seqs: number[];
-  /**
-   * S-578 (doc 12 R14): set once the call changed the document (an intent that changed something, or a façade write
-   * the core accepted), so a sound edit lifts a freeze only after it wrote.
-   */
-  wrote?: boolean;
-}
-
-const storage = new AsyncLocalStorage<CoreWriteContext>();
+export { currentCoreWrite, type CoreWriteContext };
 
 /** How long a write waits for the store to show it. */
 export const READ_YOUR_WRITES_BOUND_MS = 2_000;
 
 /** The note a reply carries when the store had not caught up within the bound. */
 export const VIEW_MAY_LAG = 'The change is applied; the project view may take a moment to show it.';
-
-export function currentCoreWrite(): CoreWriteContext | undefined {
-  return storage.getStore();
-}
 
 /** The context a top-level call opens (see the header for the group rule). */
 export function coreWriteContextFor(actor: Actor, intentId: string, gesture?: string): CoreWriteContext {
@@ -125,6 +107,29 @@ export function runInCoreWrite<R>(ctx: CoreWriteContext, fn: () => R): R {
   return storage.run(ctx, fn);
 }
 
+/** The undo step a page named, or undefined when it named none; a token of another shape is refused. */
+export function pageUndoStep(undoStep: unknown): string | undefined {
+  if (undoStep === undefined || undoStep === null) return undefined;
+  if (!isPageUndoStep(undoStep)) throw new Error('The undo step of this save is not one a page may name; nothing was written.');
+  return undoStep;
+}
+
+/**
+ * #683 row 85 (D-1013: one action by the musician, one Undo). Run one save of a page action in the undo step the page
+ * named (shared/utils/page-undo-step.ts): every write made inside carries the token as its D26 group, so the saves of
+ * one action are one step of the Core's history, whatever their number and timing. An IPC save has no write context
+ * of its own (actor `app`, no group: its own step); this opens one with the same actor and that group. Inside a call
+ * that already has a context (a tool, a gateway command) that call's group stays. No token: `fn` runs as before. A
+ * token of another shape is refused before anything is written: it could name an agent run's step.
+ */
+export function runInPageUndoStep<R>(undoStep: unknown, fn: () => R): R {
+  const step = pageUndoStep(undoStep);
+  if (step === undefined) return fn();
+  if (storage.getStore()) return fn();
+  const projectRef = getCurrentCoreProject()?.id;
+  return storage.run({ actor: 'app', group: step, ...(projectRef !== undefined ? { projectRef } : {}), seqs: [] }, fn);
+}
+
 /** The options a write sends: the context's actor and group (an app-internal write outside any call: `app`). */
 export function coreWriteOptions(baseSeq?: number, baseEpoch?: string): CoreWriteOptions {
   const ctx = storage.getStore();
@@ -145,6 +150,7 @@ function note(seq: number): void {
   const ctx = storage.getStore();
   if (!ctx) return;
   ctx.seqs.push(seq);
+  if (ctx.group !== undefined) noteCoreGroupWrite(ctx.group, seq);
   ctx.wrote = true;
 }
 
@@ -161,36 +167,79 @@ export function noteCoreWrite(): void {
   if (ctx) ctx.wrote = true;
 }
 
+// A reply still belongs to the originating command after a reopen. Its
+// sequence must never advance, refresh or confirm a different document.
+function captureReadbackOwner(): () => boolean {
+  const binding = coreOperationBindingKey();
+  const store = peekCoreDocumentStore();
+  return () => binding === coreOperationBindingKey() && store === peekCoreDocumentStore();
+}
+
 /**
  * Wait until the store's document holds `seq` (S3's `whenAtLeast`, bounded). Returns whether it caught up. A miss is
  * logged and a re-read is asked for; it is never an error (the write landed).
  */
 export async function awaitCoreSeq(seq: number, boundMs: number = READ_YOUR_WRITES_BOUND_MS): Promise<boolean> {
+  const current = captureReadbackOwner();
   const store = peekCoreDocumentStore();
   if (!store || !store.getDocument()) return false;
   if ((store.getDocument()?.seq ?? -1) >= seq) return true;
   try {
     await whenCoreDocumentAt(seq, boundMs);
     assertCoreMutationContinuation();
-    return true;
+    return current();
   } catch (err: unknown) {
     assertCoreMutationContinuation();
+    if (!current()) return false;
     console.warn(`[CoreWrite] read-your-writes: ${err instanceof Error ? err.message : String(err)}`);
-    const held = peekCoreDocumentStore();
-    if (held?.getDocument()) void held.resync();
+    if (store.getDocument()) void store.resync();
     return false;
+  }
+}
+
+/** Whether a failed write may still have landed (a timeout or a lost link: the core may have applied it). */
+export function isUncertainWrite(r: { ok: false; errorCode: string }): boolean {
+  return r.errorCode === 'UNCERTAIN' || r.errorCode === 'RPC_TIMEOUT';
+}
+
+/**
+ * S-1118: the one resync after a write whose outcome is unknown. The held document (and with it Undo/Redo and the
+ * next step's target) is re-read before the failure is reported, waiting at most `boundMs`; a definite refusal
+ * applied nothing and reads nothing. Every write path that can answer UNCERTAIN calls this, and nothing else does.
+ */
+export async function resyncIfUncertain(r: { ok: false; errorCode: string }, boundMs: number = READ_YOUR_WRITES_BOUND_MS): Promise<void> {
+  if (!isUncertainWrite(r)) return;
+  const store = peekCoreDocumentStore();
+  if (!store?.getDocument()) return;
+  let cancel: (() => void) | undefined;
+  const bound = new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, boundMs);
+    cancel = (): void => clearTimeout(t);
+  });
+  try {
+    await Promise.race([store.resync().catch((): undefined => undefined), bound]);
+  } finally {
+    cancel?.();
   }
 }
 
 /** One intent (or a batch of several, as one seq), in the current context; waits (bounded) for the store to show it. */
 export async function submitCoreIntents(
   intents: readonly CoreIntent[],
-  opts: { baseSeq?: number; baseEpoch?: string | null } = {}
+  opts: { baseSeq?: number; baseEpoch?: string | null; beforeSingleSubmit?: () => void } = {}
 ): Promise<CoreWriteResult<CoreSubmitReply & { caughtUp: boolean }>> {
   const moved = projectMoved<CoreSubmitReply & { caughtUp: boolean }>();
   if (moved) return moved;
+  const current = captureReadbackOwner();
   const client = coreIntentClient();
   const o = coreWriteOptions(opts.baseSeq, opts.baseEpoch ?? undefined);
+  if (opts.beforeSingleSubmit) {
+    if (intents.length !== 1) return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Expected one guarded intent.', retryable: false };
+    o.beforeSingleSubmit = opts.beforeSingleSubmit;
+  }
+  // A fade lasts as long as its scene: a new tempo, length or meter takes the fades with it, in the same step.
+  const project = peekCoreDocumentStore()?.getDocument()?.project;
+  const all = opts.beforeSingleSubmit || !project ? intents : [...intents, ...fadesThatFollow(project, intents)];
   // r2 (B1): every write of the document waits in its lane behind any unresolved batch (a core before track B: none).
   // Opted-in composites retain uncertain outcomes rather than creating a globally replayable outbox entry.
   // Cancellation must not let an ordinary later drain send this job's mutation into another session.
@@ -200,27 +249,50 @@ export async function submitCoreIntents(
     if (mismatch) return mismatch;
     const base = peekCoreDocumentStore()?.basePoint();
     if (!base) return { ok: false, errorCode: 'INVALID_PARAMS', error: 'Composition requires a retry epoch.', retryable: false };
-    const built = buildIntentBatchRequest(intents, o, { batchId: randomUUID(), firstBaseSeq: o.baseSeq ?? base.seq, firstBaseEpoch: o.baseEpoch ?? base.openEpoch });
+    const built = buildIntentBatchRequest(all, o, { batchId: randomUUID(), firstBaseSeq: o.baseSeq ?? base.seq, firstBaseEpoch: o.baseEpoch ?? base.openEpoch });
     return built.ok ? client.sendBatchRequest(built.request) : built;
   });
-  const r = intents.length === 1 ? await inCoreWriteLane(async () => epochMismatch<CoreSubmitReply>(o.baseEpoch) ?? (await client.submit(intents[0] as CoreIntent, o))) : hasCoreMutationObserver() ? await sendOnce() : await submitIntentBatch(intents, o);
+  const r = all.length === 1 ? await inCoreWriteLane(async () => epochMismatch<CoreSubmitReply>(o.baseEpoch) ?? (await client.submit(all[0] as CoreIntent, o))) : hasCoreMutationObserver() ? await sendOnce() : await submitIntentBatch(all, o);
   assertCoreMutationContinuation();
-  if (!r.ok) return r;
+  if (!r.ok) {
+    // Only the document this write was meant for is re-read: after a reopen the store is another owner's.
+    if (current()) await resyncIfUncertain(r);
+    return r;
+  }
+  if (!current()) {
+    if (!('changed' in r.data) || r.data.changed) note(r.data.seq);
+    return { ok: true, data: { ...r.data, caughtUp: false } };
+  }
   learnReply(r.data.seq, r.data.openEpoch);
   if (!r.data.changed) return { ok: true, data: { ...r.data, caughtUp: true } };
+  const stepName = currentCoreWrite()?.stepName;
+  if (stepName !== undefined) nameCoreStep(r.data.seq, stepName);
+  else nameCoreEdit(r.data.seq, intents);
   note(r.data.seq);
   return { ok: true, data: { ...r.data, caughtUp: await awaitCoreSeq(r.data.seq) } };
 }
 
-/** `intent.undo` / `intent.redo` in the current context; waits (bounded) for the store to show it. */
-export async function stepCore(undo: boolean): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
+/**
+ * `intent.undo` / `intent.redo` in the current context; waits (bounded) for the store to show it. With a `base` the
+ * engine refuses the step when anything was written since that point was read.
+ */
+export async function stepCore(undo: boolean, base?: { seq: number; openEpoch: string }): Promise<CoreWriteResult<CoreStepReply & { caughtUp: boolean }>> {
   const moved = projectMoved<CoreStepReply & { caughtUp: boolean }>();
   if (moved) return moved;
+  const current = captureReadbackOwner();
   const client = coreIntentClient();
-  const o = coreWriteOptions();
+  const o = coreWriteOptions(base?.seq, base?.openEpoch);
   const r = await inCoreWriteLane(() => (undo ? client.undo(o) : client.redo(o)));
   assertCoreMutationContinuation();
-  if (!r.ok) return r;
+  if (!r.ok) {
+    // Only the document this write was meant for is re-read: after a reopen the store is another owner's.
+    if (current()) await resyncIfUncertain(r);
+    return r;
+  }
+  if (!current()) {
+    if (!('changed' in r.data) || r.data.changed) note(r.data.seq);
+    return { ok: true, data: { ...r.data, caughtUp: false } };
+  }
   learnReply(r.data.seq, r.data.openEpoch);
   note(r.data.seq);
   return { ok: true, data: { ...r.data, caughtUp: await awaitCoreSeq(r.data.seq) } };

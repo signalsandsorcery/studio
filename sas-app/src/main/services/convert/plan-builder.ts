@@ -27,6 +27,7 @@
 import { createHash } from 'crypto';
 import * as path from 'path';
 import { clampEngineBpm } from '../../../shared/utils/bpm-clamp';
+import { isTempoInRange } from '../../../shared/constants/tempo-range';
 import { sliderToDb } from '../../../shared/utils/volume-conversion';
 import { coreChordsFromLegacy, coreKeyFromLegacy, kindIntent, type LegacyChordEntry } from '../core-chords';
 import { TICKS_PER_QUARTER, type CoreChords, type CoreKey, type CoreMeter } from '../core-document';
@@ -1107,7 +1108,7 @@ export function buildConvertPlan(inp: PlanInputs): BuiltPlan {
 
   // §2.1: tempo and meter.
   let tempo = typeof project.tempo === 'number' && Number.isFinite(project.tempo) ? project.tempo : DEFAULT_TEMPO;
-  if (tempo < 20 || tempo > 300) {
+  if (!isTempoInRange(tempo)) {
     rep.diff('tempo clamped to 20-300 bpm', 1, `${tempo} bpm`);
     tempo = clampEngineBpm(tempo);
   }

@@ -1106,12 +1106,9 @@ describe('PluginHostImpl', () => {
       expect(categories).toContain('Winds');
     });
 
-    it('getRandomPreset() returns null', async () => {
-      expect(await host.getRandomPreset('Bass')).toBeNull();
-    });
-
-    it('getPresetByName() returns null', async () => {
-      expect(await host.getPresetByName('Bass', 'Init')).toBeNull();
+    it('getRandomPreset() and getPresetByName() refuse when no preset library is installed', async () => {
+      await expect(host.getRandomPreset('Bass')).rejects.toMatchObject({ details: { reason: 'PRESETS_NOT_INSTALLED' } });
+      await expect(host.getPresetByName('Bass', 'Init')).rejects.toMatchObject({ details: { reason: 'PRESETS_NOT_INSTALLED' } });
     });
   });
 

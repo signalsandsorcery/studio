@@ -14,6 +14,7 @@ import { mkRemediation } from '../../services/next-steps-engine';
 import { playRefusalRemediation } from '../lib/play-takeover-remediation';
 import { ALLOWED_SCENE_BARS } from '../../../music-engine/services/transition-bars';
 import { deckBRetiredResult } from '../lib/deck-b-retired';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange, tempoRangeDetails, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 
 type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -77,7 +78,10 @@ const sceneActivate: Handler = async (params) => {
   const { coreDeckSetActiveScene } = await import('../../services/core-deck-play');
   const { shortId, traceSceneSwitchDecision } = await import('../../../audio-engine/scene-switch-trace');
   traceSceneSwitchDecision(`tool ${action} '${s.sceneName}' ${shortId(s.sceneId)}: loop-a's active scene through deck:setActiveScene's path`);
-  const r = await coreDeckSetActiveScene({ deckId: 'loop-a', contentId: s.sceneId });
+  const r = await coreDeckSetActiveScene({
+    deckId: 'loop-a', contentId: s.sceneId,
+    ...(typeof params.playbackOwner === 'number' ? { playbackOwner: params.playbackOwner } : {}),
+  });
   if (!r.success) return { success: false, action, message: `Could not select '${s.sceneName}' on loop-a${r.error ? `: ${r.error}` : ''}`, error: r.code ?? r.error ?? 'activate_failed' };
   // `scene.activate` is a session change with no seq: the held document keeps the old active scene until it is read
   // again, and the renderer's reload after this tool re-selects whatever it reads (s577-r1: it put Scene 1 back).
@@ -124,14 +128,10 @@ function toolDeckOf(action: string, params: Record<string, unknown>): { ok: true
   return deckIdOf(action, params.deck ?? params.deckId);
 }
 
-/** deck_set_bpm's range (tools/deck-operations.ts). */
-const DECK_BPM_MIN = 40;
-const DECK_BPM_MAX = 220;
-
 /**
  * S-600 (D-475, tool = button): `deck_set_loop_bars` on a core project runs what `deck:setLoopBars` runs there
  * (coreDeckSetLoopBars): the loop is the active scene's length, so its own length is a no-op and another one is the
- * scene's length change (scene:setBars' path, refused in words when the scene has tracks).
+ * scene's length change (scene:setBars' path).
  */
 const deckSetLoopBars: Handler = async (params) => {
   const action = 'deck_set_loop_bars';
@@ -146,24 +146,28 @@ const deckSetLoopBars: Handler = async (params) => {
   const r = await coreDeckSetLoopBars({ deckId: id.deckId, bars });
   if (!r.success) {
     const reason = r.error ?? `The loop could not change to ${bars} bars`;
-    const hasTracks = r.reason === 'has_tracks';
     return {
       success: false,
       action,
       message: `Failed to set loop bars on '${id.deckId}': ${reason}`,
-      error: hasTracks ? 'has_tracks' : (r.code ?? 'loop_bars_refused'),
-      remediation: mkRemediation(hasTracks ? 'unsupported_value' : 'validation_failed', {
+      error: r.code ?? 'loop_bars_refused',
+      remediation: mkRemediation('validation_failed', {
         reason,
-        fix: hasTracks ? 'Ask the user before changing the length of a scene that has tracks; keep the loop at the scene length.' : 'Check the deck and the bars, then retry.',
+        fix: 'Check the deck and the bars, then retry.',
         retryable: false,
       }),
     };
   }
+  const cleared = r.chordProgressionCleared === true;
+  const { makeDomainEvent } = await import('../../../shared/types/domain-events');
+  // Set only when the length really changed (its own length and loop-b are no-ops).
+  const changed = r.sceneId !== undefined && r.chordProgressionCleared !== undefined;
   return {
     success: true,
     action,
-    message: `'${id.deckId}' loops ${bars} bars (the active scene's length on projects made with the new engine)`,
-    changes: { deckId: id.deckId, bars, mode: 'scene-length', ...(r.sceneId ? { sceneId: r.sceneId } : {}) },
+    message: `'${id.deckId}' loops ${bars} bars (the active scene's length on projects made with the new engine)${cleared ? '. Its chords were cleared for the new length; undo brings them back' : ''}`,
+    changes: { deckId: id.deckId, bars, mode: 'scene-length', ...(r.sceneId ? { sceneId: r.sceneId } : {}), ...(changed ? { chordProgressionCleared: cleared } : {}) },
+    ...(changed && r.sceneId ? { events: [makeDomainEvent('scene:bars-changed', { sceneId: r.sceneId, bars, ...(cleared ? { chordsCleared: true } : {}) })] } : {}),
   };
 };
 
@@ -176,9 +180,10 @@ const deckSetBpm: Handler = async (params) => {
   const id = toolDeckOf(action, params);
   if (!id.ok) return id.fail;
   const bpm = Number(params.bpm);
-  if (!Number.isFinite(bpm) || bpm < DECK_BPM_MIN || bpm > DECK_BPM_MAX) {
-    const reason = `BPM must be between ${DECK_BPM_MIN} and ${DECK_BPM_MAX} (got ${String(params.bpm)}).`;
-    return { success: false, action, message: 'BPM out of range', error: 'Invalid BPM', remediation: mkRemediation('validation_failed', { reason, fix: `Pick a BPM between ${DECK_BPM_MIN} and ${DECK_BPM_MAX}.`, retryable: false }) };
+  // The project's one range (shared/constants/tempo-range.ts): deck_set_bpm sets the project tempo.
+  if (!isTempoInRange(bpm)) {
+    const reason = tempoRangeMessage(params.bpm);
+    return { success: false, action, message: 'BPM out of range', error: 'Invalid BPM', errorDetails: tempoRangeDetails(params.bpm), remediation: mkRemediation('validation_failed', { reason, fix: `Pick a BPM from ${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM}.`, retryable: false }) };
   }
   const { coreDeckSetBPM } = await import('../../services/core-deck-play');
   const r = await coreDeckSetBPM({ deckId: id.deckId, bpm });

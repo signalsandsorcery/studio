@@ -21,7 +21,7 @@ import { recordDiagnostic } from '../services/browserDiagnostics';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import type { LoopProject } from '../../music-engine/models/LoopProject';
 import { parseExtractedBpm, isExtractedBpmDifferent } from '../../shared/utils/bpm-display';
-import { getDiatonicChords } from '../../music-engine/harmonic-rules-engine';
+import { chordPickerChoices, isSameChord } from '../../music-engine/chord-picker-choices';
 import { chordSlotToString, collapseSlotRuns } from '../../shared/utils/chord-grid';
 import {
   DEFAULT_TIME_SIGNATURE,
@@ -66,6 +66,8 @@ export interface ChordProgressionBarProps {
   tempo?: number;
   /** Whether BPM can be edited (false when audio tracks exist) */
   canEditTempo?: boolean;
+  /** Opening that owns the input draft, even when two songs share the same BPM. */
+  tempoOwner?: string;
   /** Callback when tempo is changed */
   onTempoChange?: (newBpm: number) => Promise<void>;
   /** Current genre value (optional) */
@@ -110,6 +112,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   hideRefreshButtons = false,
   tempo,
   canEditTempo = false,
+  tempoOwner,
   onTempoChange,
   genre,
   extractedBpm,
@@ -164,14 +167,10 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
     previewPlayerRef.current = null;
   }, []);
 
-  // Compute diatonic chord options from current key
+  // The chords of the key's own mode
   const diatonicChordOptions = useMemo((): string[] => {
     if (!progression.key?.tonic || !progression.key?.mode) return [];
-    try {
-      return getDiatonicChords(progression.key).map((c: { chord: string }) => c.chord);
-    } catch {
-      return [];
-    }
+    return chordPickerChoices(progression.key);
   }, [progression.key]);
 
   // Close picker on click-outside
@@ -252,10 +251,16 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   }, [previewSegments, getPreviewPlayer, tempo, timeSignature]);
 
   // Stop playback if chords/tempo/meter change mid-preview — the running
-  // schedule would no longer match what the user sees.
+  // schedule would no longer match what the user sees. Compared by what the segments say, not by which array holds
+  // them: a re-read of the project (500 ms after every edit) hands over an equal progression in a new array, and
+  // that must not stop a preview started just after the contract was written.
+  const previewContent = useMemo(
+    (): string => previewSegments.map(({ symbol, startQn, endQn }) => `${symbol}@${startQn}-${endQn}`).join('|'),
+    [previewSegments]
+  );
   useEffect(() => {
     previewPlayerRef.current?.stop();
-  }, [previewSegments, tempo, timeSignature]);
+  }, [previewContent, tempo, timeSignature]);
 
   const isPreviewPlaying = playingBarIndex !== null;
 
@@ -269,6 +274,13 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
   const [bpmEditValue, setBpmEditValue] = useState(String(tempo ?? 120));
   const [isUpdatingBpm, setIsUpdatingBpm] = useState(false);
   const bpmInputRef = useRef<HTMLInputElement>(null);
+
+  const bpmEdit = useRef<{ submitted: boolean } | null>(null);
+  React.useLayoutEffect(() => {
+    setIsEditingBpm(false);
+    setIsUpdatingBpm(false);
+    return () => { bpmEdit.current = null; };
+  }, [tempoOwner, canEditTempo]);
 
   // Sync editValue when tempo changes externally
   useEffect(() => {
@@ -287,13 +299,17 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
 
   const handleStartBpmEdit = (): void => {
     if (canEditTempo && !isUpdatingBpm && onTempoChange) {
+      bpmEdit.current = { submitted: false };
       setIsEditingBpm(true);
       setBpmEditValue(String(tempo ?? 120));
     }
   };
 
   const handleBpmSubmit = async (): Promise<void> => {
-    if (!onTempoChange || tempo === undefined) {
+    const edit = bpmEdit.current;
+    if (!edit || edit.submitted) return;
+    edit.submitted = true;
+    if (!canEditTempo || !onTempoChange || tempo === undefined) {
       setIsEditingBpm(false);
       return;
     }
@@ -317,18 +333,24 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
     try {
       await onTempoChange(newBpm);
     } catch (error) {
+      if (bpmEdit.current !== edit) return;
       console.error('[ChordProgressionBar] Failed to update tempo:', error);
       setBpmEditValue(String(tempo));
     } finally {
-      setIsUpdatingBpm(false);
-      setIsEditingBpm(false);
+      if (bpmEdit.current === edit) {
+        bpmEdit.current = null;
+        setIsUpdatingBpm(false);
+        setIsEditingBpm(false);
+      }
     }
   };
 
   const handleBpmKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') {
       handleBpmSubmit();
     } else if (e.key === 'Escape') {
+      bpmEdit.current = null;
       setBpmEditValue(String(tempo ?? 120));
       setIsEditingBpm(false);
     }
@@ -605,7 +627,7 @@ export const ChordProgressionBar: React.FC<ChordProgressionBarProps> = ({
                         data-testid={`chord-option-${chord}`}
                         onClick={() => handleChordSelect(barIndex, chord)}
                         className={`flex-1 text-center rounded-sm px-1 py-0.5 text-xs transition-colors ${
-                          chord === pickTargetStr
+                          isSameChord(chord, pickTargetStr)
                             ? 'bg-sas-accent text-white font-semibold'
                             : 'bg-sas-panel border border-sas-border text-sas-text hover:border-sas-accent hover:text-sas-accent'
                         }`}

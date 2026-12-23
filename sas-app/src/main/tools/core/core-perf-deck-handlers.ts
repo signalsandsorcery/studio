@@ -26,6 +26,7 @@ import { freezePlayGate } from '../lib/freeze-play-gate';
 import { playRefusalRemediation } from '../lib/play-takeover-remediation';
 import { CORE_SHARED_HANDLER_TOOLS } from '../lib/core-shared-route';
 import { deckBRetiredResult, refuseDeckB } from '../lib/deck-b-retired';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange, tempoRangeDetails, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 
 export type CorePerfDeckToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -69,22 +70,7 @@ const deckLoadScene: CorePerfDeckToolHandler = async (params) => {
   };
 };
 
-const deckUnload: CorePerfDeckToolHandler = async (params) => {
-  const action = 'deck_unload';
-  const retired = refuseDeckB(action, params.deck);
-  if (retired) return retired;
-  if (!activeCoreDocument()) return notLoaded(action);
-  // Deck A holds no assignment on a core project (its load selects the scene in place): nothing to unload.
-  const deckId = 'loop-a';
-  const count = 0;
-  return {
-    success: true,
-    action,
-    message: `Unloaded ${count} assignment(s) from ${deckId}`,
-    changes: { deckId, count },
-    events: [makeDomainEvent('deck:queue-changed', { deckId, queued: null })],
-  };
-};
+const deckUnload: CorePerfDeckToolHandler = async (params) => (await import('../deck-load-tools')).deck_unload.handler(params);
 
 // ---------------------------------------------------------------------------------------------------------------
 // scene_queue
@@ -112,12 +98,12 @@ const deckSetGlobalBpm: CorePerfDeckToolHandler = async (params) => {
   const renderGate = await requireTransitionNotRendering(action);
   if (!renderGate.ok) return renderGate.errorResult;
   const bpm = Number(params.bpm);
-  if (!Number.isFinite(bpm) || bpm < 20 || bpm > 960) {
+  if (!isTempoInRange(bpm)) {
     const remediation = mkRemediation('validation_failed', {
-      reason: `BPM must be between 20 and 960 (got ${String(params.bpm)}).`,
-      fix: 'Pick a BPM between 20 and 960. Typical music sits in 60–180 BPM.',
+      reason: tempoRangeMessage(params.bpm),
+      fix: `Pick a BPM from ${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM}. Typical music sits in 60–180 BPM.`,
     });
-    return { success: false, action, message: 'BPM out of range', error: 'Invalid BPM', remediation, suggestion: remediationToSuggestion(remediation) };
+    return { success: false, action, message: 'BPM out of range', error: 'Invalid BPM', errorDetails: tempoRangeDetails(params.bpm), remediation, suggestion: remediationToSuggestion(remediation) };
   }
   const { coreDeckSetBPM } = await import('../../services/core-deck-play');
   const r = await coreDeckSetBPM({ deckId: 'loop-a', bpm });
@@ -216,7 +202,7 @@ const playScene: CorePerfDeckToolHandler = async (params) => {
   if (freezeGate) return freezeGate;
   const renderGate = await requireTransitionNotRendering(action);
   if (!renderGate.ok) return renderGate.errorResult;
-  const t = await playTarget(action, params.sceneName);
+  const t = await playTarget(action, params.sceneId ?? params.sceneName);
   if (!t.ok) return t.fail;
   if (t.tracks === 0) return emptyScene(action, t.name);
   const deck = 'preview';

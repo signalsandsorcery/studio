@@ -69,6 +69,7 @@ function makeDeps(overrides?: Partial<TimeSignatureChangeDeps>): TimeSignatureCh
   const deps = {
     scene: { id: 'scene-1', bars: 8, timeSignature: '4/4', contractPrompt: null },
     locked: false,
+    current: () => true,
     service: {
       updateSceneTimeSignature: jest.fn(),
       updateChordProgression: jest.fn().mockResolvedValue(undefined),
@@ -289,5 +290,36 @@ describe('runTimeSignatureChange — stored-prompt regeneration', () => {
     expect(deps.applyContractToState).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('Chord Regen Failed', 'llm down');
     expect(deps.setGenerating).toHaveBeenLastCalledWith('scene-1', false);
+  });
+});
+
+describe('meter edit ownership', () => {
+  it.each(['persist', 'generate', 'chords', 'reject'])('ignores invalidation during %s', async step => {
+    const toast = installToast();
+    const api = installApi();
+    let current = true;
+    const deps = makeDeps({
+      current: () => current,
+      scene: { id: 'scene-1', bars: 8, contractPrompt: 'sway' },
+    });
+    const delayed = step === 'generate' ? api.contractPrompt.generate
+      : step === 'chords' ? deps.service.updateChordProgression : api.scene.setTimeSignature;
+    const valid = delayed.getMockImplementation()!;
+    delayed.mockImplementationOnce(async () => {
+      current = false;
+      if (step === 'reject') throw new Error('obsolete');
+      return valid();
+    });
+    await runTimeSignatureChange('3/4', deps);
+    if (step === 'persist' || step === 'reject') {
+      expect(deps.service.updateSceneTimeSignature).not.toHaveBeenCalled();
+      expect(deps.applyMeterToState).not.toHaveBeenCalled();
+      expect(api.contractPrompt.generate).not.toHaveBeenCalled();
+    }
+    expect(deps.service.updateChordProgression).toHaveBeenCalledTimes(step === 'chords' ? 1 : 0);
+    expect(deps.applyContractToState).not.toHaveBeenCalled();
+    expect(deps.setGenerating).not.toHaveBeenCalledWith('scene-1', false);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

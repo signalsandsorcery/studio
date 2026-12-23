@@ -24,6 +24,7 @@
  * Nothing here reads or writes the music DB.
  */
 
+import type { AssignTakesOutcome, AssignTakesRequest } from '../../shared/types/assign-takes.types';
 import type { Op } from '@signalsandsorcery/arranger-contract';
 
 import type { ArrangementEditResult, ArrangementIpcReply, ArrangementStemsStatusEvent, ArrangementViewState, ViewStemStatus } from '../../shared/types/arrangement-editor.types';
@@ -32,7 +33,8 @@ import { activeCoreDocument } from './core-document-runtime';
 import { findCoreTrack } from './core-document';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, coreSceneCatalog, readCoreArrangement } from './core-arrangement-doc';
 import { coreArrangementState, coreStemCounts, cueCoreArrangement, layersNeedingStems, type CoreArrangementState } from './core-arrangement-transport';
-import { openCoreArrangementStore } from './core-arrangement-store';
+import { refreshArrangedLayers, stopRefreshingLayers } from './core-arrangement-refresh';
+import { arrangementEditInTurn, openCoreArrangementStore } from './core-arrangement-store';
 
 type Reply<T> = ArrangementIpcReply<T>;
 
@@ -40,8 +42,12 @@ function fail<T>(error: string, errorCode?: string, userMessage?: string): Reply
   return { ok: false, error, ...(errorCode ? { errorCode } : {}), ...(userMessage ? { userMessage } : {}) };
 }
 
+/** The engine could not take the edit now, after it was offered again and again (arrangement-doc-client.ts). */
+const BUSY = new Set<unknown>(['WRITER_BUSY', 'ENGINE_BUSY', 'ENGINE_BUSY_ARR_APPLY']);
+const BUSY_WORDS = 'Your last change to the arrangement was not made: the project is busy saving. Please make it again in a moment.';
+
 function failOf<T>(r: OperationResult): Reply<T> {
-  const words = r.message || r.error || 'The new engine refused it';
+  const words = BUSY.has(r.changes?.coreErrorCode) ? BUSY_WORDS : r.message || r.error || 'The new engine refused it';
   return fail(words, typeof r.error === 'string' ? r.error : undefined, words);
 }
 
@@ -102,10 +108,12 @@ export function _resetCorePaneForTests(): void {
   broadcaster = defaultBroadcast;
   stopListening?.();
   stopListening = null;
+  stopRefreshingLayers();
 }
 
 /** A core project closed or another opened: the pane's session state is that project's. */
 export function noteCorePaneSessionChanged(): void {
+  stopRefreshingLayers();
   arrangingProject = null;
   redoDepth.clear();
   sessionGen += 1;
@@ -160,10 +168,18 @@ let stopListening: (() => void) | null = null;
 export async function listenForCoreArrangementEdits(): Promise<void> {
   if (stopListening) return;
   const { DomainEventBus } = await import('./domain-event-bus');
-  stopListening = DomainEventBus.getInstance().subscribe('arrangement:edited', (): void => {
+  const bus = DomainEventBus.getInstance();
+  const offEdits = bus.subscribe('arrangement:edited', (): void => {
     if (!activeCoreDocument()) return;
     void pushDocChanged('agent').catch(() => undefined);
   });
+  const offChanges = bus.subscribe('core:document-changed', (event): void => {
+    refreshArrangedLayers(String((event.payload as { projectId?: unknown }).projectId), { arranging: () => arrangingProject, changed: pushCoreStemsChanged });
+  });
+  stopListening = (): void => {
+    offEdits();
+    offChanges();
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -304,8 +320,12 @@ async function editResult(arrangementId: string, ok: boolean, label: string | un
   return { ok: true, data: { ok, doc, dropped: [], undo: undoView(arrangementId, top), ...(label ? { label } : {}), ...extra } };
 }
 
-/** `arrangement:applyOps` on a core project: ONE batch through the S-636 edit store (one undo step), based on the head read now. */
-export async function coreIpcApplyOps(arrangementId: string, ops: readonly Op[], label: string): Promise<Reply<ArrangementEditResult>> {
+/** `arrangement:applyOps` on a core project: ONE batch through the edit store (one undo step), based on the head read now. */
+export function coreIpcApplyOps(arrangementId: string, ops: readonly Op[], label: string): Promise<Reply<ArrangementEditResult>> {
+  return arrangementEditInTurn(() => applyOpsNow(arrangementId, ops, label));
+}
+
+async function applyOpsNow(arrangementId: string, ops: readonly Op[], label: string): Promise<Reply<ArrangementEditResult>> {
   const open = await openCoreArrangementStore('arrangement_apply_ops');
   if (!open.ok) return failOf(open.result);
   if (open.arrangementId !== arrangementId) return fail('That arrangement is not this project\'s.', 'NO_ARRANGEMENT');
@@ -328,7 +348,11 @@ export async function coreIpcApplyOps(arrangementId: string, ops: readonly Op[],
   };
 }
 
-async function step(kind: 'undo' | 'redo' | 'undoRemote', arrangementId: string): Promise<Reply<ArrangementEditResult>> {
+function step(kind: 'undo' | 'redo' | 'undoRemote', arrangementId: string): Promise<Reply<ArrangementEditResult>> {
+  return arrangementEditInTurn(() => stepNow(kind, arrangementId));
+}
+
+async function stepNow(kind: 'undo' | 'redo' | 'undoRemote', arrangementId: string): Promise<Reply<ArrangementEditResult>> {
   const which = coreProjectArrangementId();
   if (!which.ok) return fail(CORE_ARRANGEMENT_ABSENCE_WORDS[which.absence], 'NO_ARRANGEMENT');
   if (which.arrangementId !== arrangementId) return fail('That arrangement is not this project\'s.', 'NO_ARRANGEMENT');
@@ -360,7 +384,7 @@ export const coreIpcUndoRemote = (arrangementId: string): Promise<Reply<Arrangem
 // ---------------------------------------------------------------------------------------------------------------
 
 /** When a stem job ends the pane reloads its view (`built`), as the legacy build announces. */
-function reloadWhenDone(r: OperationResult): void {
+export function reloadWhenDone(r: OperationResult): void {
   const jobId = typeof r.changes?.jobId === 'string' ? r.changes.jobId : null;
   if (!jobId) return;
   const gen = sessionGen;
@@ -373,22 +397,33 @@ function reloadWhenDone(r: OperationResult): void {
     .catch(() => undefined);
 }
 
-/** `arrangement:enterMode` on a core project: compose stops; arrangement_start's core path (make + stems job). */
-export async function coreIpcEnterMode(expected?: unknown): Promise<Reply<ArrangementViewState>> {
-  const active = activeCoreDocument();
-  if (!active) return fail('The project document is not loaded yet.', 'NO_PROJECT');
-  if (typeof expected === 'string' && expected && expected !== active.state.id) return fail('The project is still switching.', 'PROJECT_MISMATCH');
-  // D-039: entering arrange mode stops the composition.
+/** Compose stops (the composition and the arrangement never play together). */
+export async function stopComposing(): Promise<void> {
   try {
     const { coreDeckStopAll } = await import('./core-deck-play');
     await coreDeckStopAll();
   } catch (err) {
     console.warn(`[CoreArrangementPane] the decks did not stop before arrange mode: ${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+/** The page arranges `projectId` from now on, or composes again (null), whoever asked: its button or an agent's tool. */
+export function setArranging(projectId: string | null): void {
+  if (arrangingProject === projectId) return;
+  arrangingProject = projectId;
+  if (projectId === null) stopRefreshingLayers();
+  broadcaster('arrangement:mode-changed', { projectId, arrangeMode: projectId !== null });
+}
+
+/** `arrangement:enterMode` on a core project: compose stops; arrangement_start's core path (make + stems job). */
+export async function coreIpcEnterMode(expected?: unknown): Promise<Reply<ArrangementViewState>> {
+  const active = activeCoreDocument();
+  if (!active) return fail('The project document is not loaded yet.', 'NO_PROJECT');
+  if (typeof expected === 'string' && expected && expected !== active.state.id) return fail('The project is still switching.', 'PROJECT_MISMATCH');
+  await stopComposing();
   const r = await toolRunner('arrangement_start', {});
   if (!r.success) return failOf(r);
-  arrangingProject = active.state.id;
-  broadcaster('arrangement:mode-changed', { projectId: arrangingProject, arrangeMode: true });
+  setArranging(active.state.id);
   reloadWhenDone(r);
   return coreIpcView(expected);
 }
@@ -397,9 +432,23 @@ export async function coreIpcEnterMode(expected?: unknown): Promise<Reply<Arrang
 export async function coreIpcLeaveMode(): Promise<Reply<ArrangementViewState>> {
   const st = await coreArrangementState();
   if (st.ok && st.data.playing) await toolRunner('arrangement_stop', {});
-  arrangingProject = null;
-  broadcaster('arrangement:mode-changed', { projectId: null, arrangeMode: false });
+  setArranging(null);
   return coreIpcView();
+}
+
+/**
+ * Asked before a project is opened again after the engine ended by itself; the answer, run once it is open, cues its
+ * arrangement again when the arrange editor was on it. The page then reads the view again: it still shows the
+ * arrangement playing, and no engine is left to say that it stopped.
+ */
+export function arrangeAgainAfterRestart(): () => Promise<void> {
+  const projectId = arrangingProject;
+  return async () => {
+    if (projectId === null) return;
+    const r = await coreIpcEnterMode(projectId);
+    if (!r.ok) broadcaster('arrangement:mode-changed', { projectId: null, arrangeMode: false });
+    broadcaster('arrangement:playback-event', { type: 'built', planId: '' });
+  };
 }
 
 async function prepUnderWay(): Promise<boolean> {
@@ -444,6 +493,17 @@ export async function coreIpcSetLoopRange(loop: { startBeat: number; endBeat: nu
 export async function coreIpcSetHearWithout(on: boolean): Promise<Reply<true>> {
   const r = await toolRunner('arrangement_set_hear_without', { on });
   return r.success ? { ok: true, data: true } : failOf(r);
+}
+
+/** "Takes in order", and one section's take: `arrangement_assign_takes`, its reply in the button's shape. */
+export async function coreIpcAssignTakes(req: AssignTakesRequest): Promise<Reply<AssignTakesOutcome>> {
+  const { apply, sceneId, instanceId, take } = req;
+  const r = await toolRunner('arrangement_assign_takes', { apply, scene: sceneId, instanceId, take });
+  if (!r.success) return failOf(r);
+  const { status, assignments, applied, dropped, pruned, summary } = r.changes as unknown as Omit<AssignTakesOutcome, 'groups'> & {
+    assignments: AssignTakesOutcome['groups'];
+  };
+  return { ok: true, data: { status, groups: assignments, applied, dropped, pruned, summary } };
 }
 
 /** `arrangement:setSceneGain` on a core project: arrangement_set_scene_gain's core handler (the scene strip). */

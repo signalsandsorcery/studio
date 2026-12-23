@@ -7,6 +7,15 @@
 // guarded; a refusal throws with the culprit's stack). See jest.real-data-guard.js.
 require('./jest.real-data-guard');
 
+// JSDOM has one document per suite and lacks the Web Locks API. The actual
+// two-page writer and IndexedDB fallback are exercised by Playwright.
+if (typeof navigator !== 'undefined' && !navigator.locks) {
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: async (_name, apply) => apply() },
+  });
+}
+
 // Event-contract strict mode: a tool that declares `emits` but succeeds
 // without returning events THROWS in tests (production only warns). See
 // ToolRegistry.execute() + tool-event-contract.test.ts.

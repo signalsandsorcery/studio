@@ -25,9 +25,22 @@ const mockSoundHistory = {
 };
 const mockReorder = { dragPropsFor: () => ({}) };
 
+// Stable across renders, as the real hook's: loadTracks lists it in its deps. Nothing is unsaved here.
+const mockSoundEdits = {
+  run: (_dbId: string, work: () => Promise<unknown>) => work(),
+  beginLoad: () => () => false,
+};
+const mockPromptDrafts = {
+  type: jest.fn(),
+  beginLoad: () => (_dbId: string, loaded: string) => loaded,
+  flush: jest.fn(),
+  forget: jest.fn(),
+};
+
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   TrackRow: () => require('react').createElement('div', { 'data-testid': 'track-row' }),
   PanelMasterStrip: () => null,
+  mySoundsPort: () => undefined,
   ImportTrackModal: () => null,
   CrossfadeTrackRow: () => null,
   TransitionDesigner: () => null,
@@ -35,6 +48,8 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   SamplePackCTACard: () => null,
   usePanelBus: () => mockPanelBus,
   useAnySolo: () => false,
+  usePromptDrafts: () => mockPromptDrafts,
+  useSoundEdits: () => mockSoundEdits,
   useSoundHistory: () => mockSoundHistory,
   useTrackReorder: () => mockReorder,
   useTrackLevels: () => null,
@@ -82,6 +97,7 @@ function makeHost(): PluginHost {
     getTrackInfo: fn().mockResolvedValue({ muted: false, soloed: false, volume: 0.75, pan: 0, hasMidi: false }),
     // Listeners.
     onEngineReady: fn().mockReturnValue(() => {}),
+    onTrackStateChange: fn().mockReturnValue(() => {}),
     onAfterAgentMutation: fn().mockReturnValue(() => {}),
     // Add Track.
     createTrack: fn().mockResolvedValue(makeHandle('t2')),

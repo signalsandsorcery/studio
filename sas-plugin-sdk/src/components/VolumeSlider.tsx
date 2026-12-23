@@ -17,6 +17,8 @@ interface VolumeSliderProps {
   disabled?: boolean;
   /** Additional CSS classes */
   className?: string;
+  /** What a screen reader calls it, for example "Volume of Lead" (default "Volume"). */
+  label?: string;
 }
 
 /**
@@ -73,6 +75,7 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
   onChange,
   disabled = false,
   className = '',
+  label = 'Volume',
 }) => {
   // Local state for immediate visual feedback
   const [localValue, setLocalValue] = useState(value);
@@ -121,6 +124,8 @@ export const VolumeSlider: React.FC<VolumeSliderProps> = ({
         max="1"
         step="0.01"
         value={localValue}
+        aria-label={label}
+        aria-valuetext={formatDb(localValue)}
         onChange={handleChange}
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}

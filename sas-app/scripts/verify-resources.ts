@@ -988,7 +988,9 @@ export function checkRustReleaseContract(platform = process.platform, arch = pro
       return [{ status: 'PASS', message: 'Required Windows payload verified' }];
     }
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const contract: { assertReleaseResources: (root: string) => void } = require('./rust-release-contract');
+    const { privateReleaseStep }: { privateReleaseStep: (name: string) => unknown } = require('./private-release-step');
+    const contract = privateReleaseStep('rust-release-contract') as { assertReleaseResources: (root: string) => void } | null;
+    if (!contract) return [{ status: 'WARN', message: 'Release checks skipped: they are not part of the public source' }];
     contract.assertReleaseResources(PROJECT_ROOT);
     return [{ status: 'PASS', message: 'Required Rust resources and cutover evidence verified' }];
   } catch (error) {

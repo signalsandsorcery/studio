@@ -13,7 +13,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
-const { regular, sha256 } = require('./rust-release-contract');
+const { regular, sha256 } = require('./stage-files');
 const { planWindowsCoreStage } = require('./plan-windows-core-stage');
 const { assertDescendsFrom } = require('./stage-linux-payload');
 

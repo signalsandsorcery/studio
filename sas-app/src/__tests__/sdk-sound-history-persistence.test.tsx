@@ -33,6 +33,20 @@ function makeSceneDataStore() {
 }
 
 describe('useSoundHistory — scene-data persistence round-trip', () => {
+  it('a sound starred while an earlier one is loaded again keeps its star', async () => {
+    const scene = makeSceneDataStore();
+    let loaded = (): void => undefined;
+    const slow = (): Promise<void> => new Promise((done) => { loaded = done; });
+    const { result } = renderHook(() => useSoundHistory(slow, { onChange: scene.persist }));
+    act(() => { result.current.record('t1', { state: 'A' }, 'Acid Bass'); });
+    act(() => { result.current.record('t1', { state: 'B' }, 'Sub Bass'); });
+    let undone: Promise<boolean> = Promise.resolve(false);
+    act(() => { undone = result.current.undo('t1'); });
+    act(() => { result.current.toggleFavorite('t1', 1); });
+    await act(async () => { loaded(); await undone; });
+    expect(scene.read('t1')).toMatchObject({ entries: [{ label: 'Acid Bass' }, { label: 'Sub Bass', favorite: true }], cursor: 0 });
+  });
+
   it('history recorded in one session is restored verbatim after reopen', () => {
     const scene = makeSceneDataStore();
     const applySound = jest.fn(async () => {});

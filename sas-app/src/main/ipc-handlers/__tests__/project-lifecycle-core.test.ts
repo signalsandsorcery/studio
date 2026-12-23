@@ -15,6 +15,10 @@ import * as path from 'path';
 type Handler = (...args: unknown[]) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
 
+const mockOpenWebSong = jest.fn<(...args: unknown[]) => Promise<Record<string, unknown>>>();
+const mockToastWarning = jest.fn();
+jest.mock('../../services/web-song-open', () => ({ openWebSong: (...args: unknown[]) => mockOpenWebSong(...args) }));
+jest.mock('../../toast-helper', () => ({ toast: { warning: (...args: unknown[]) => mockToastWarning(...args) } }));
 jest.mock('electron', () => ({
   ipcMain: { handle: jest.fn((ch: string, fn: Handler) => handlers.set(ch, fn)) },
   dialog: { showOpenDialog: jest.fn(), showSaveDialog: jest.fn(), showMessageBox: jest.fn() },
@@ -78,8 +82,9 @@ import type { BrowserWindow } from 'electron';
 import { registerProjectLifecycleHandlers } from '../project-lifecycle';
 import { switchToProjectById } from '../../services/project-switch-service';
 import * as session from '../../services/core-project-session';
-import { setCoreProjectOpening, setCurrentCoreProject, type CoreProjectState } from '../../services/core-project-state';
+import { currentBindingRevision, notifyCoreProjectMoved, setCoreProjectOpening, setCurrentCoreProject, updateCurrentCoreProject, type CoreProjectState } from '../../services/core-project-state';
 import { getProjectTransitionInProgress } from '../../services/project-transition-guard';
+import { assertCoreOperationCurrent } from '../../services/core-operation-guard';
 
 const win = { webContents: { send: jest.fn() }, isDestroyed: () => false } as unknown as BrowserWindow;
 const call = (ch: string, ...args: unknown[]): Promise<unknown> => {
@@ -130,7 +135,7 @@ describe('the core is the only engine (S-880 P10b: no selector)', () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: true, filePaths: [] } as never);
     await call('project:open');
     expect(dialog.showOpenDialog).toHaveBeenCalledWith(win, {
-      title: 'Open Project', filters: [{ name: 'Signals & Sorcery Studio Project', extensions: ['sasproject', 'sas'] }], properties: ['openFile', 'openDirectory'],
+      title: 'Open Project', filters: [{ name: 'Signals & Sorcery Studio Project', extensions: ['sasproject', 'sas', 'sasplay'] }], properties: ['openFile', 'openDirectory'],
     });
   });
 
@@ -140,6 +145,16 @@ describe('the core is the only engine (S-880 P10b: no selector)', () => {
     expect(session.prepareLegacyOpen).not.toHaveBeenCalled();
     const access = jest.requireMock('../engine-access') as { getEngineForTransport: jest.Mock };
     expect(access.getEngineForTransport).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ name: '  Night Train ' }, 'Night Train'],
+    [{ name: '   ' }, 'Untitled'],
+    [{ name: 7 }, 'Untitled'],
+    [undefined, 'Untitled'],
+  ])('New names the project as asked: %j', async (options, name) => {
+    await call('binding:newProject', options);
+    expect(session.newCoreProject).toHaveBeenCalledWith({ name }, expect.anything());
   });
 
   it('explicit New is the same core path without an experimental opt-in', async () => {
@@ -252,11 +267,31 @@ describe('core projects', () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [pkg] } as never);
     const r = await call('project:open');
     expect((dialog.showOpenDialog as jest.Mock).mock.calls[0][1]).toMatchObject({
-      filters: [{ extensions: ['sasproject', 'sas'] }],
+      filters: [{ extensions: ['sasproject', 'sas', 'sasplay'] }],
       properties: ['openFile', 'openDirectory'],
     });
     expect(switchToProjectById).toHaveBeenCalledWith(`core:${pkg}`, expect.anything());
     expect(r).toMatchObject({ success: true, kind: 'core' });
+  });
+
+  it.each(['Song.sasplay', 'Loud.SASPLAY'])('project:open: a song file from the Web (%s) becomes a new project, and what is missing is told', async (name) => {
+    emitted.length = 0;
+    const file = path.join(scratch, name);
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [file] } as never);
+    mockOpenWebSong.mockResolvedValueOnce({ success: true, projectId: 'core:/m/Song.sasproject', projectName: 'Song', projectPath: '/m/Song.sasproject', warnings: ['Kick is silent.'] });
+    expect(await call('project:open')).toMatchObject({ success: true, kind: 'core', projectId: 'core:/m/Song.sasproject', outcome: 'imported', warnings: ['Kick is silent.'] });
+    expect(mockOpenWebSong).toHaveBeenCalledWith(file, expect.anything());
+    expect(win.webContents.send).toHaveBeenCalledWith('project:reset');
+    expect(emitted.map((e) => e.type)).toContain('project:created');
+    expect(mockToastWarning).toHaveBeenCalledWith('Opened as a new project', 'Kick is silent.', expect.any(Number));
+    expect(switchToProjectById).not.toHaveBeenCalled();
+  });
+
+  it('project:open: a song file that cannot be read is refused in the reader\'s words', async () => {
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [path.join(scratch, 'Bad.sasplay')] } as never);
+    mockOpenWebSong.mockResolvedValueOnce({ success: false, errorCode: 'WEB_SONG_FILE', error: 'This file is not a song.' });
+    expect(await call('project:open')).toEqual({ success: false, errorCode: 'WEB_SONG_FILE', error: 'This file is not a song.', warnings: [] });
+    expect(win.webContents.send).not.toHaveBeenCalledWith('project:reset');
   });
 
   it('non-core folder refuses before any legacy document read', async () => {
@@ -268,7 +303,141 @@ describe('core projects', () => {
   it('remove and save take the core branch for a core id', async () => {
     expect(await call('binding:removeProject', 'core:/m/A.sasproject')).toEqual({ success: true });
     expect(session.removeCoreProjectFromList).toHaveBeenCalledWith('/m/A.sasproject');
+    setCurrentCoreProject(core);
     expect(await call('project:save', 'core:/m/A.sasproject')).toEqual({ success: true, core: true });
+  });
+
+  it.each(['project:save', 'project:saveAs'])('%s: a stale rendered revision cannot save a reopened copy of the same path', async channel => {
+    setCurrentCoreProject(core);
+    const old = currentBindingRevision();
+    updateCurrentCoreProject({ seq: 2 });
+    expect(currentBindingRevision()).toBe(old);
+    setCurrentCoreProject(null);
+    setCurrentCoreProject({ ...core });
+    const fresh = currentBindingRevision();
+    expect(fresh).not.toBe(old);
+    expect(await call(channel, core.id, old)).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED' });
+    expect(session.saveCoreProject).not.toHaveBeenCalled();
+    expect(session.saveCoreProjectAs).not.toHaveBeenCalled();
+    expect(dialog.showSaveDialog).not.toHaveBeenCalled();
+    if (channel === 'project:saveAs') (dialog.showSaveDialog as jest.Mock).mockResolvedValueOnce({ canceled: false, filePath: '/m/B' } as never);
+    expect(await call(channel, core.id, fresh)).toMatchObject({ success: true });
+    notifyCoreProjectMoved(core.id);
+    expect(currentBindingRevision()).not.toBe(fresh);
+  });
+
+  it('save: refuses an unbound or stale window without committing a different song', async () => {
+    expect(await call('project:save', core.id)).toMatchObject({ success: false, errorCode: 'NO_PROJECT' });
+    setCurrentCoreProject({ ...core, id: 'core:/m/B.sasproject', uuid: 'u-b' });
+    expect(await call('project:save', core.id)).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED' });
+    expect(session.saveCoreProject).not.toHaveBeenCalled();
+  });
+
+  it('save: a same-path replacement before the service loads cancels the old request', async () => {
+    setCurrentCoreProject(core);
+    const result = call('project:save', core.id);
+    setCurrentCoreProject(null);
+    setCurrentCoreProject({ ...core });
+    expect(await result).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED' });
+    expect(session.saveCoreProject).not.toHaveBeenCalled();
+  });
+
+  it('save: the guard reaches the delayed engine send and ordinary metadata edits stay valid', async () => {
+    setCurrentCoreProject(core);
+    const sent = jest.fn();
+    (session.saveCoreProject as jest.Mock).mockImplementationOnce(async () => {
+      updateCurrentCoreProject({ seq: 4 });
+      assertCoreOperationCurrent();
+      notifyCoreProjectMoved('core:/m/B.sasproject');
+      await Promise.resolve();
+      assertCoreOperationCurrent();
+      sent();
+      return { success: true };
+    });
+    expect(await call('project:save', core.id)).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED' });
+    expect(sent).not.toHaveBeenCalled();
+    updateCurrentCoreProject({ seq: 5 });
+    expect(await call('project:save', core.id)).toMatchObject({ success: true });
+  });
+
+  it.each(['picker', 'copy'])('saveAs: refuses a second sender while the %s is outstanding', async phase => {
+    setCurrentCoreProject(core);
+    let resume!: () => void;
+    const held = new Promise<void>(resolve => { resume = resolve; });
+    const picker = dialog.showSaveDialog as jest.Mock;
+    picker.mockResolvedValue({ canceled: true } as never).mockImplementationOnce(async () => {
+      if (phase === 'picker') await held;
+      return { canceled: false, filePath: '/m/B' };
+    });
+    (session.saveCoreProjectAs as jest.Mock).mockImplementationOnce(async () => {
+      if (phase === 'copy') await held;
+      return { success: true, filePath: '/m/B.sasproject' };
+    });
+    const saveAs = handlers.get('project:saveAs')!;
+    const first = saveAs({ sender: { id: 1 } }, core.id);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const guard = getProjectTransitionInProgress();
+    const second = await saveAs({ sender: { id: 2 } }, core.id);
+    if (phase === 'picker') {
+      expect(await call('project:save', core.id)).toMatchObject({ success: true });
+      updateCurrentCoreProject({ seq: 2 });
+    }
+    resume();
+    expect(await first).toMatchObject({ success: true });
+    expect(guard?.kind ?? null).toBe(phase === 'picker' ? null : 'save-as');
+    expect(second).toMatchObject({ success: false, busy: true });
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(session.saveCoreProjectAs).toHaveBeenCalledTimes(1);
+    expect(getProjectTransitionInProgress()).toBeNull();
+  });
+
+  it.each(['other', 'same'])('saveAs: never copies the replacement after reopening the %s path during selection', async which => {
+    setCurrentCoreProject(core);
+    (dialog.showSaveDialog as jest.Mock).mockImplementationOnce(async () => {
+      setCurrentCoreProject(null);
+      setCurrentCoreProject(which === 'same' ? { ...core } : { ...core, id: 'core:/m/C.sasproject', uuid: 'u-c' });
+      return { canceled: false, filePath: '/m/B' };
+    });
+    expect(await call('project:saveAs', core.id)).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED' });
+    expect(session.saveCoreProjectAs).not.toHaveBeenCalled();
+    expect(getProjectTransitionInProgress()).toBeNull();
+  });
+
+  it('saveAs: a move and return invalidates the picker, but the copy itself may move the project', async () => {
+    setCurrentCoreProject(core);
+    const chosen = { canceled: false, filePath: '/m/B' };
+    (dialog.showSaveDialog as jest.Mock).mockImplementationOnce(async () => {
+      notifyCoreProjectMoved('core:/m/C.sasproject');
+      notifyCoreProjectMoved(core.id);
+      return chosen;
+    }).mockResolvedValueOnce(chosen as never);
+    expect(await call('project:saveAs', core.id)).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED' });
+    expect(session.saveCoreProjectAs).not.toHaveBeenCalled();
+    (session.saveCoreProjectAs as jest.Mock).mockImplementationOnce(async () => {
+      notifyCoreProjectMoved('core:/m/B.sasproject');
+      return { success: true, projectId: 'core:/m/B.sasproject', bindingRevision: currentBindingRevision(), filePath: '/m/B.sasproject' };
+    });
+    expect(await call('project:saveAs', core.id)).toMatchObject({
+      success: true, documentPath: '/m/B.sasproject', projectId: 'core:/m/B.sasproject', bindingRevision: currentBindingRevision(),
+    });
+  });
+
+  it('saveAs: a stale sender cannot open a picker for a different project', async () => {
+    setCurrentCoreProject(core);
+    expect(await call('project:saveAs', 'core:/m/C.sasproject')).toMatchObject({ success: false, errorCode: 'PROJECT_CHANGED' });
+    expect(dialog.showSaveDialog).not.toHaveBeenCalled();
+  });
+
+  it('saveAs: a cancelled or throwing picker releases the next attempt', async () => {
+    setCurrentCoreProject(core);
+    (dialog.showSaveDialog as jest.Mock)
+      .mockResolvedValueOnce({ canceled: true } as never)
+      .mockRejectedValueOnce(new Error('picker unavailable') as never)
+      .mockResolvedValueOnce({ canceled: false, filePath: '/m/B' } as never);
+    expect(await call('project:saveAs', core.id)).toMatchObject({ cancelled: true });
+    expect(await call('project:saveAs', core.id)).toMatchObject({ success: false, error: 'picker unavailable' });
+    expect(await call('project:saveAs', core.id)).toMatchObject({ success: true });
+    expect(session.saveCoreProjectAs).toHaveBeenCalledTimes(1);
   });
 
   it('saveAs: the dialog runs OUTSIDE the guard (re-read S-F); only the copy holds it', async () => {
@@ -295,6 +464,69 @@ describe('core projects', () => {
     (dialog.showSaveDialog as jest.Mock).mockResolvedValue({ canceled: true } as never);
     expect(await call('project:saveAs', core.id)).toMatchObject({ success: false, cancelled: true });
     expect(session.saveCoreProjectAs).not.toHaveBeenCalled();
+  });
+
+  describe('saveAs onto an existing project (replace only when the user confirmed that exact final path)', () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'save-as-replace-'));
+      fs.mkdirSync(path.join(dir, 'Song.sasproject'));
+      setCurrentCoreProject(core);
+      (dialog.showSaveDialog as jest.Mock).mockReset();
+      (dialog.showMessageBox as jest.Mock).mockReset();
+      (session.saveCoreProjectAs as jest.Mock).mockClear();
+      (session.saveCoreProjectAs as jest.Mock).mockImplementation(async (p: unknown, opts?: unknown) => ({ success: true, filePath: p, ...((opts as { replace?: boolean } | undefined)?.replace ? { replaced: true } : {}) }));
+    });
+    afterEach(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const pick = (name: string): void => {
+      (dialog.showSaveDialog as jest.Mock).mockResolvedValue({ canceled: false, filePath: path.join(dir, name) } as never);
+    };
+
+    it('the picker asks Linux to confirm an existing name', async () => {
+      pick('New.sasproject');
+      await call('project:saveAs', core.id);
+      expect((dialog.showSaveDialog as jest.Mock).mock.calls[0][1]).toMatchObject({ properties: ['showOverwriteConfirmation'] });
+    });
+
+    it('a new name: a plain Save As, no question, no replace', async () => {
+      pick('New.sasproject');
+      expect(await call('project:saveAs', core.id)).toEqual({ success: true, filePath: path.join(dir, 'New.sasproject'), documentPath: path.join(dir, 'New.sasproject') });
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'New.sasproject')]]);
+      expect(dialog.showMessageBox).not.toHaveBeenCalled();
+    });
+
+    it('the exact name the OS dialog returned exists: its question was the yes, so replace is passed', async () => {
+      pick('Song.sasproject');
+      expect(await call('project:saveAs', core.id)).toEqual({ success: true, filePath: path.join(dir, 'Song.sasproject'), documentPath: path.join(dir, 'Song.sasproject'), replaced: true });
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true }]]);
+      expect(dialog.showMessageBox).not.toHaveBeenCalled();
+    });
+
+    it('the extension gap, answered Replace: the app asks about the longer name, then replace is passed', async () => {
+      pick('Song');
+      (dialog.showMessageBox as jest.Mock).mockResolvedValue({ response: 0 } as never);
+      expect(await call('project:saveAs', core.id)).toMatchObject({ success: true, replaced: true });
+      const [, question] = (dialog.showMessageBox as jest.Mock).mock.calls[0] as [unknown, Record<string, unknown>];
+      expect(question).toMatchObject({ message: '“Song.sasproject” already exists. Do you want to replace it?', buttons: ['Replace', 'Cancel'], defaultId: 1, cancelId: 1 });
+      expect((session.saveCoreProjectAs as jest.Mock).mock.calls).toEqual([[path.join(dir, 'Song.sasproject'), { replace: true }]]);
+    });
+
+    it('the extension gap, answered Cancel: nothing is copied and the guard is never taken', async () => {
+      pick('Song');
+      (dialog.showMessageBox as jest.Mock).mockResolvedValue({ response: 1 } as never);
+      expect(await call('project:saveAs', core.id)).toMatchObject({ success: false, cancelled: true });
+      expect(dialog.showMessageBox).toHaveBeenCalledTimes(1);
+      expect(session.saveCoreProjectAs).not.toHaveBeenCalled();
+      expect(getProjectTransitionInProgress()).toBeNull();
+    });
+
+    it('a refused replace reaches the user in the session\'s words', async () => {
+      pick('Song.sasproject');
+      (session.saveCoreProjectAs as jest.Mock).mockImplementationOnce(async () => ({ success: false, errorCode: 'SAVE_AS_REPLACE_UNSUPPORTED', error: "A project can't be replaced safely on this disk or system yet, so nothing was changed. Choose another name." }));
+      expect(await call('project:saveAs', core.id)).toMatchObject({ success: false, error: "A project can't be replaced safely on this disk or system yet, so nothing was changed. Choose another name." });
+    });
   });
 
   it('S-572 saveAs: a refusal known before the dialog is answered in words and no dialog is shown', async () => {

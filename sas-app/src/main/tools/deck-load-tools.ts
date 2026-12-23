@@ -14,7 +14,6 @@ import type {
   ToolDefinition,
   OperationResult,
 } from '../../shared/types/tool-registry.types';
-import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { mkRemediation } from '../services/next-steps-engine';
 import {
@@ -23,6 +22,7 @@ import {
   findSceneBySelector,
 } from './lib/prerequisites';
 import { refuseDeckB } from './lib/deck-b-retired';
+import { nothingHeard } from './lib/nothing-heard';
 import type { DeckId } from '../../shared/types/deck.types';
 
 /** D-674: loop-a is the only deck (loop-b is refused before anything runs). */
@@ -155,43 +155,25 @@ OUTPUTS: success → { changes: { deckId, sceneId, sceneName, result } }.`,
 export const deck_unload: ToolDefinition = {
   name: 'deck_unload',
   scope: 'project',
-  deferLoading: true,
-  emits: ['deck:queue-changed'],
+  notOffered: true,
   cli: {
     command: 'deck unload',
     examples: ['sas run deck_unload -p deck=loop-a'],
   },
-  description: `Unload a deck: deletes the cloned engine content (when present) and clears the deck's assignments. Mirrors the deck-assignment:unload-deck flow.
+  description: `Changes nothing: the deck plays the project's own scenes, so there is nothing to unload. To silence the deck use deck_stop.
 
-INPUTS: deck ('loop-a', default 'loop-a'; Deck B is retired, D-674: loop-b is refused with DECK_B_RETIRED).
-OUTPUTS: success → { changes: { deckId, count } }.`,
+INPUTS: deck ('loop-a', the default).
+OUTPUTS: success → a message that nothing was changed.`,
   inputSchema: {
     type: 'object',
     properties: {
-      deck: { type: 'string', enum: ['loop-a'], description: 'loop-a (Deck B is retired, D-674)' },
+      deck: { type: 'string', enum: ['loop-a'], description: 'loop-a, the only deck' },
     },
     required: [],
   },
   async handler(params): Promise<OperationResult> {
-    const retired = refuseDeckB('deck_unload', params.deck);
-    if (retired) return retired;
-    const projectCheck = await requireProjectAsync('deck_unload');
-    if (!projectCheck.ok) return projectCheck.errorResult;
-    const deckId = LOOP_A;
-    try {
-      // The deck's assignments were the retired music DB's (D-672): thrown inside the try, so the caught envelope is
-      // unchanged. deck_unload is core-routed on a core project.
-      throw new LegacyDatabaseRetiredError(`deck_unload: ${deckId} (${projectCheck.project.id})`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      return {
-        success: false,
-        action: 'deck_unload',
-        message: `Failed to unload ${deckId}: ${msg}`,
-        error: msg,
-        remediation: mkRemediation('engine_unreachable', { retryable: true }),
-      };
-    }
+    return refuseDeckB('deck_unload', params.deck)
+      ?? nothingHeard('deck_unload', "the deck plays the project's own scenes, so there is nothing to unload. To silence it, use deck_stop.");
   },
 };
 

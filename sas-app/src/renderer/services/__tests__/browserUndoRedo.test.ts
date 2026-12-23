@@ -17,19 +17,25 @@ interface ShimApi {
   };
   projectBinding: {
     saveTempo: (bpm: number) => Promise<{ success: boolean }>;
+    getCurrentProject: () => Promise<{ project: { scenes: Array<{ length_bars: number; chord_progression: { chords: string[] } }> } }>;
     saveSceneContractPrompt: (sceneId: string, prompt: string) => Promise<{ success: boolean }>;
   };
   scene: {
-    setBars: (sceneId: string, bars: number) => Promise<{ success: boolean }>;
+    setBars: (sceneId: string, bars: number) => Promise<{ success: boolean; chordProgressionCleared?: boolean }>;
+  };
+  deck: { setLoopBars: (deckId: string, bars: number) => Promise<{ success: boolean }> };
+  pluginHost: {
+    invoke: (pluginId: string, method: string, args?: unknown[], sceneId?: string | null) => Promise<unknown>;
   };
 }
 
-function loadFreshShim(): ShimApi {
+function loadFreshShim(preload?: object): ShimApi {
   localStorage.clear();
   const win = window as unknown as Record<string, unknown>;
   delete win.electronAPI;
   delete win.__SAS_PHASE3__;
   delete win.__SAS_CLERK_GET_TOKEN__;
+  if (preload) win.electronAPI = preload;
 
   const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
   const rawSource = fs
@@ -62,6 +68,41 @@ function loadFreshShim(): ShimApi {
 }
 
 describe('browserElectronApiShim Undo/Redo stack', () => {
+  it('leaves the Electron preload in charge without installing Web storage or playback hooks', () => {
+    const preload = Object.freeze({ undo: Object.freeze({ canUndo: jest.fn() }) });
+    const listen = jest.spyOn(window, 'addEventListener');
+    const write = jest.spyOn(Storage.prototype, 'setItem');
+    try {
+      jest.isolateModules(() => {
+        expect(loadFreshShim(preload)).toBe(preload);
+      });
+      expect(window).not.toHaveProperty('__SAS_PHASE3__');
+      expect(write).not.toHaveBeenCalled();
+      expect(listen).not.toHaveBeenCalled();
+    } finally {
+      listen.mockRestore();
+      write.mockRestore();
+      delete (window as unknown as Record<string, unknown>).electronAPI;
+    }
+  });
+
+  it.each(['scene', 'deck'] as const)('a new length from the %s control clears the chords, shows none, and one undo restores both', async control => {
+    const api = loadFreshShim();
+    const shown = async () => {
+      const [scene] = (await api.projectBinding.getCurrentProject()).project.scenes;
+      return { bars: scene.length_bars, chords: scene.chord_progression.chords };
+    };
+    const before = await shown();
+    expect(before.bars).toBe(4);
+    expect(before.chords).toHaveLength(16);
+    expect(await (control === 'scene' ? api.scene.setBars('scene-1', 8) : api.deck.setLoopBars('loop-a', 8)))
+      .toMatchObject({ success: true });
+    expect(await shown()).toEqual({ bars: 8, chords: [] });
+    expect((await api.undo.undo()).success).toBe(true);
+    expect(await shown()).toEqual(before);
+    expect(await api.undo.canUndo()).toBe(false);
+  });
+
   it('supports undo/redo across tempo, bars, and contract prompt edits with edit:undo-changed events', async () => {
     const api = loadFreshShim();
     let changedEvents = 0;
@@ -126,6 +167,65 @@ describe('browserElectronApiShim Undo/Redo stack', () => {
       expect(changedEvents).toBeGreaterThanOrEqual(8);
     } finally {
       window.removeEventListener('edit:undo-changed', onChanged);
+    }
+  });
+
+  it('records one step each for adding a track, renaming it and writing its notes, like Desktop', async () => {
+    const api = loadFreshShim();
+    const synth = '@signalsandsorcery/synth-generator';
+    const tracks = async (): Promise<Array<{ id: string; name: string }>> =>
+      (await api.pluginHost.invoke(synth, 'getSceneTracks', [])) as Array<{ id: string; name: string }>;
+    const notes = async (id: string): Promise<number> =>
+      ((await api.pluginHost.invoke(synth, 'readMidiNotes', [id])) as { notes: unknown[] }).notes.length;
+
+    const added = (await api.pluginHost.invoke(synth, 'addTrack', [{ name: 'Lead' }])) as { id: string };
+    await api.pluginHost.invoke(synth, 'setTrackName', [added.id, 'Hook']);
+    const written = (await api.pluginHost.invoke(synth, 'writeMidiClip', [
+      added.id,
+      { notes: [{ pitch: 60, velocity: 100, startBeat: 0, durationBeats: 1 }] },
+    ])) as { success: boolean };
+    expect(written.success).toBe(true);
+    expect(await notes(added.id)).toBe(1);
+
+    // Undo walks back one step at a time, newest first.
+    expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Write notes' });
+    expect(await notes(added.id)).toBe(0);
+    expect((await tracks()).map((t) => t.name)).toEqual(['Hook']);
+
+    expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Rename track' });
+    expect((await tracks()).map((t) => t.name)).toEqual(['Lead']);
+
+    expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Add track' });
+    expect(await tracks()).toEqual([]);
+    expect(await api.undo.canUndo()).toBe(false);
+
+    // Redo brings each back with the same track id.
+    expect(await api.undo.redo()).toMatchObject({ ok: true, label: 'Add track' });
+    expect((await tracks()).map((t) => [t.id, t.name])).toEqual([[added.id, 'Lead']]);
+    expect(await api.undo.redo()).toMatchObject({ ok: true, label: 'Rename track' });
+    expect(await api.undo.redo()).toMatchObject({ ok: true, label: 'Write notes' });
+    expect((await tracks()).map((t) => t.name)).toEqual(['Hook']);
+    expect(await notes(added.id)).toBe(1);
+  });
+
+  it('records no step for a rename that changes nothing, whenever it is written', async () => {
+    // Every write stamps the track with the time, so the clock must not decide whether an edit changed anything.
+    // Only Date is faked: the shim's own timers keep running.
+    jest.useFakeTimers({
+      now: new Date('2026-01-01T00:00:00.000Z'),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate',
+        'nextTick', 'queueMicrotask', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+    });
+    try {
+      const api = loadFreshShim();
+      const synth = '@signalsandsorcery/synth-generator';
+      const added = (await api.pluginHost.invoke(synth, 'addTrack', [{ name: 'Pad' }])) as { id: string };
+      jest.setSystemTime(new Date('2026-01-01T00:00:05.000Z'));
+      await api.pluginHost.invoke(synth, 'setTrackName', [added.id, 'Pad']);
+      expect(await api.undo.undo()).toMatchObject({ ok: true, label: 'Add track' });
+      expect(await api.undo.canUndo()).toBe(false);
+    } finally {
+      jest.useRealTimers();
     }
   });
 });

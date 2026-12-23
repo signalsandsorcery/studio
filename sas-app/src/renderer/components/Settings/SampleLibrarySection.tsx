@@ -18,6 +18,7 @@ import type {
   UserSamplePackSummary,
   UserSamplePackUsage,
 } from '../../../shared/types/user-samples.types';
+import { isBrowserShimActive } from '../../services/browserModeAuth';
 import { StockLibrariesSection } from './StockLibrariesSection';
 
 function formatBytes(n: number): string {
@@ -33,6 +34,7 @@ export const SampleLibrarySection: React.FC = () => {
   const [status, setStatus] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ pack: UserSamplePackSummary; usage: UserSamplePackUsage } | null>(null);
   const [busy, setBusy] = useState(false);
+  const isWeb = isBrowserShimActive(window.electronAPI);
 
   const reload = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -139,11 +141,11 @@ export const SampleLibrarySection: React.FC = () => {
   return (
     <div className="space-y-3">
       {/* What's installed of the shipped libraries (+ compact→complete upgrade) */}
-      <StockLibrariesSection />
+      {!isWeb && <StockLibrariesSection />}
 
       <p className="text-xs text-gray-400">
         Import your own sample packs into the drum and instrument plugins. Imported samples are kept
-        completely separate from the packs we ship and are safe to back up.
+        completely separate from the packs we ship{isWeb ? '.' : ' and are safe to back up.'}
       </p>
 
       {/* Import buttons */}
@@ -209,7 +211,7 @@ export const SampleLibrarySection: React.FC = () => {
                             : ' (in undo history only).'}
                         </>
                       ) : (
-                        'No tracks currently use this pack.'
+                        'Your songs keep their own copies of its sounds. You can no longer pick them for a track.'
                       )}
                     </p>
                     <div className="flex gap-2 mt-2">
@@ -237,7 +239,7 @@ export const SampleLibrarySection: React.FC = () => {
       </div>
 
       {/* Backup / Restore */}
-      <div className="flex gap-2">
+      {!isWeb && <div className="flex gap-2">
         <button
           onClick={() => void backup()}
           disabled={busy}
@@ -252,12 +254,12 @@ export const SampleLibrarySection: React.FC = () => {
         >
           Restore…
         </button>
-      </div>
+      </div>}
 
       <p className="text-[11px] text-gray-500">
-        Your imported samples are copied into one folder under the app&apos;s data directory — the
-        original folders you imported from are no longer needed. Use Back Up My Samples… to save a
-        portable zip you can restore on any machine.
+        {isWeb
+          ? 'Your samples are kept in this browser on this computer. Keep the original folders: on another computer, or after clearing this site\'s data, import them again.'
+          : 'Your imported samples are copied into one folder under the app\'s data directory — the original folders you imported from are no longer needed. Use Back Up My Samples… to save a portable zip you can restore on any machine.'}
       </p>
 
       {status && <p className="text-xs text-teal-300">{status}</p>}

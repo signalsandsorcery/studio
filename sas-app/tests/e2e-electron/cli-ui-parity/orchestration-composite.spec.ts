@@ -13,33 +13,15 @@
  */
 
 import { test, expect } from './_harness';
+import { SIGNED_OUT } from '../fixtures/http-helper';
 
 test.describe('CLI ↔ UI parity · composite workflow:completed', () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
 
   const uniq = (): string =>
     `sas-orch-comp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const createdSceneIds: string[] = [];
 
-  test.beforeAll(async ({ app }) => {
-    const ready = await app.hasBoundProject();
-    test.skip(
-      !ready,
-      'No bound project — composite orchestration tests require one.'
-    );
-  });
-
-  test.afterAll(async ({ cli }) => {
-    for (const id of createdSceneIds) {
-      try {
-        await cli.execute('scene_delete', { sceneId: id });
-      } catch {
-        /* ignore */
-      }
-    }
-  });
-
-  test('compose_scene returns a workflow:completed event after children', async ({
+  test('the compose_scene job ends with a workflow:completed event after its children', async ({
     cli,
   }) => {
     const sceneName = uniq();
@@ -51,19 +33,19 @@ test.describe('CLI ↔ UI parity · composite workflow:completed', () => {
       ],
     });
 
-    expect(result.success).toBe(true);
-    const sceneId = (result.changes?.sceneId as string) ?? '';
-    if (sceneId) createdSceneIds.push(sceneId);
+    const job = await cli.finish(result);
+    test.skip(SIGNED_OUT.test(JSON.stringify(job)), 'No account is signed in, so the composition does not finish.');
+    expect(job.status, job.error).toBe('completed');
 
     // Workflow events appear in `events` alongside child events. The
     // workflow:completed event should be the LAST one in the array
     // (composite emits it after all children settled).
-    const events = (result as { events?: Array<{ type: string }> }).events ?? [];
+    const events = (job.result as { events?: Array<{ type: string }> } | undefined)?.events ?? [];
     const lastEvent = events[events.length - 1];
     expect(lastEvent?.type).toBe('workflow:completed');
   });
 
-  test('failing compose_scene still emits workflow:completed with success=false', async ({
+  test('compose_scene with no tracks is refused before it starts', async ({
     cli,
   }) => {
     // Empty tracks array trips the input-validation guard — the workflow

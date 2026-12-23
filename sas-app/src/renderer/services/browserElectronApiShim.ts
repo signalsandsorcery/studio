@@ -1,7 +1,10 @@
 import { resolveModelId, GEMINI_THINKING } from '../../shared/config/llm-models';
+import { isPageUndoStep } from '../../shared/utils/page-undo-step';
+import { afterTrackMix, beforeTrackMix, putTrackMix, sameTrackMix, type TrackMixStep } from './browserTrackMixUndo';
 import { geminiNativeGenerateContentPath } from '../../shared/types/gateway-client.types';
-import { browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
+import { browserFill, browserHarmony, browserPattern, browserToolBody, browserToolPattern } from './browserPanelPatterns';
 import { getBrowserAudioEngine } from './browserAudioEngine';
+import { BrowserChangeEvents } from './browserChangeEvents';
 import { drumFiles } from './browserGrimoireSampler';
 import {
   getWebSynthPresetById,
@@ -10,38 +13,64 @@ import {
   resolveDefaultWebSynthPreset,
 } from '../../shared/audio/webSynthPresets';
 import { auditionWebSynthPreset } from './browserPolySynth';
-import { createBrowserDeckPhaseController } from './browserDeckPhase';
-import { usesGrimoire } from './browserGrimoireControl';
+import { computeDeckPhaseSnapshot, createBrowserDeckPhaseController } from './browserDeckPhase';
+import { grimoireReady, initGrimoire, usesGrimoire } from './browserGrimoireControl';
 import { auditionGrimoire } from './browserGrimoireSampler';
 import { syncActiveSceneChords, syncGeneratedContractChords } from './browserSceneChordsSync';
 import { browserStorageKey, initBrowserClerk } from './browserClerkLoader';
+import { copySignInLink, openSignInTab } from './browserSignInTab';
 import { getBrowserSamplePackCache } from './browserSamplePackCache';
+import { isOwnSoundPath, parseOwnSound } from '../../shared/audio/own-sounds';
+import { BrowserOwnSamples } from './browserOwnSamples';
 import { getBrowserUserSampleRoots, listBrowserAudioFiles } from './browserSampleRoots';
 import { importAudioBytes, getLocalImportedBlobs } from './browserWavImport';
-import { buildSasplayZip } from './browserSasplayExport';
+import { browserLoopEngine } from './browserLoopEngine';
+import { BrowserSamples, keepAudio, SampleError, sweepAudio } from './browserSamples';
+import { encodePluginErrorForIpc } from '../../shared/plugin-error-ipc';
+import { buildSasplayZip, exportSasplayTrack } from './browserSasplayExport';
 import { parseSasplayZip, restoreSasplayProject } from './browserSasplayImport';
+import {
+  beginFreezeOperation, endFreezeOperation, freezePlayRefusal, getFreezeOperationSnapshot, setFreezeOperationPush,
+} from '../../shared/freeze/freeze-operation-state';
+import type { FreezeOperationSnapshot } from '../../shared/types/freeze-operation.types';
+import {
+  beginProjectDocumentSave, configureProjectSaveProgressBroadcaster, type ProjectSaveProgressEvent,
+} from '../../main/services/project-save-progress';
+import { readSasplayMidi } from './browserSasplayMidi';
+import { activeProjectKey as BROWSER_ACTIVE_PROJECT_KEY, BrowserProjectSession, changedInAnotherTab } from './browserProjectSession';
+import { CLIP_EDITS, clipEditsInTurn, type ClipEdit } from './browserClipEdits';
+import { refuseMissingCalls } from './webMissingCalls';
+import { BrowserLostTakes } from './browserLostTakes';
+import { holdUnplacedRecording, holdUnsavedRecording } from './browserUnplacedRecording';
+import { tellWhenAnotherTabPlays } from './browserOtherPlayer';
+import { hasLateWrites, noteLateWrite, pageIsLeaving, restoreLateWrites, watchPageLeaving } from './browserLateWrites';
 import { BrowserMasterFxStore } from './browserMasterFx';
 import {
   getBrowserAudioEngineStatus,
   getBrowserConnectionStatus,
   getBrowserSurgeStatus,
+  setBrowserEngineProbe,
   subscribeBrowserConnectionStatus,
   subscribeBrowserSurgeStatus,
 } from './browserConnectionStatus';
 import {
-  anchorMixApply as persistAnchorMixApply,
   createSceneInBrowser as persistCreateScene,
   deleteProjectState as deleteBrowserProjectState,
   deleteScene as persistDeleteScene,
   duplicateScene as persistDuplicateScene,
-  freezeScene as persistFreezeScene,
+  projectStateKey,
+  activeSceneOf,
   loadProjectState as loadBrowserProjectState,
   performBrowserSaveProjectAs,
   saveProjectState as saveBrowserProjectState,
+  SCENE_NOT_FOUND,
   saveSceneChordProgression as persistSaveSceneChordProgression,
   saveSceneContractPrompt as persistSceneContractPrompt,
   saveSceneExtractionAudit as persistSceneExtractionAudit,
   saveSceneGenre as persistSceneGenre,
+  setPanelBus as persistPanelBus,
+  setSceneLevel as persistSceneLevel,
+  setSceneAnimations as persistSceneAnimations,
   setProjectBpm as persistProjectBpm,
   setSceneBars as persistSceneBars,
   setSceneName as persistSceneName,
@@ -51,14 +80,55 @@ import { buildSasseedContainer } from './sasseedContainer';
 import { generateContractPromptViaGateway, type BrowserContractPromptParams } from './browserContractPrompt';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { recordDiagnostic } from './browserDiagnostics';
-import { getBrowserPluginStateStore } from './browserPluginState';
+import { getBrowserPluginStateStore, leftUnreadKey, pluginSnapshotKey, type RemovedTrack, type BrowserPluginTrack } from './browserPluginState';
+import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
+import { createBrowserArrangement, copyArrangement } from './browserArrangement';
+import { BrowserAnchorMix, type AnchorMixRequest } from './browserAnchorMix';
+import { renderTrackStem } from './browserFreezeRender';
+import { BrowserAltGroups, type AltGroupStep } from './browserAltGroups';
+import { BrowserRecorder } from './browserRecorder';
+import { BrowserRecordingCalls, type RecordingScene } from './browserRecordingCalls';
+import { BrowserTrackCopies } from './browserTrackCopies';
+import { animateToolsOf } from '../../main/tools/animate-tool-handlers';
+import { assembleGenerationContext } from '../../main/services/generation-context-service';
+import type { PluginAppToolResult } from '../../shared/types/plugin-sdk.types';
+import { newBrowserEntityId } from '../../shared/utils/browser-ids';
+import { BrowserPluginPresets } from './browserPluginPresets';
+import { EXPORT_TOOL, runExportTool, type ExportToolHost } from './browserExportTool';
+import { exportSceneFile } from './browserSceneExport';
+import { animationsOnCopy, BrowserAnimate } from './browserAnimations';
+import { animateToolScene, BrowserAppTools, type AppToolsHost } from './browserAppTools';
+import { BrowserPanels } from './browserPanels';
+import { BrowserSongLyrics } from './browserSongLyrics';
+import { BrowserSongCalls, type ProjectDataStep, type SongCallsHost } from './browserSongCalls';
+import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
+import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
+import { BUS_FX_CALLS, type FxChainPlace, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
+import { availableWebFx, MAX_PANEL_FX, panelFxEntries, toPanelFxChain, type PanelFx } from './browserPanelFx';
+import { sceneKicks } from './browserBusShape';
+import { clipLoopBeats } from './browserGrimoireControl';
+import { clipLength } from './browserLoopWindow';
+import { normalizeMidiNotes } from './browserAudioEngine';
+import { laneAtNewLength, toVolumeLane, volumeLaneFrom, type VolumeLanePoint } from '../../shared/sasplay/volume-lane';
+import { duckFrom, motionWith, NO_DUCK, NO_MOTION, type MotionSettings } from '../../shared/sasplay/panel-shape';
+import { clampSceneBars } from '../../shared/utils/bars-clamp';
+import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
 import {
+  barsToQn,
+  barsToSeconds,
   DEFAULT_TIME_SIGNATURE,
   formatMeter,
   tryParseTimeSignature,
 } from '../../shared/utils/time-signature';
+import { normalizeLoopRange, type SceneLoopRange } from '../../shared/utils/scene-loop-range';
 import { toErrorMessage } from '../../shared/utils/error-message';
+import { isTempoInRange, tempoRangeMessage } from '../../shared/constants/tempo-range';
+import { DEFAULT_ENGINE_BPM } from '../../shared/utils/bpm-clamp';
+import { unsupportedOnWeb } from './unsupportedOnWeb';
+import type { PluginMidiNote, PostProcessOptions } from '../../shared/types/plugin-sdk.types';
+import { postProcessNotes } from '../../services/midi/post-processing/post-process-notes';
+import { WEB_UNSUPPORTED_CALLS, answerUnbuiltPanelCall, missingTrackError } from './webPanelCalls';
 
 // Browser-mode window.electronAPI shim for running sas-app/src/renderer outside Electron.
 // Desktop-only namespaces are safe no-op/graceful stubs; auth, store, deck, projectBinding,
@@ -224,8 +294,10 @@ function createBrowserStore() {
     set: async (key: string, value: unknown) => {
       try {
         localStorage.setItem(`${STORE_PREFIX}${key}`, JSON.stringify(value));
-      } catch {
-        // Ignore quota errors in browser preview
+      } catch (error) {
+        const words = storageErrorWords(error);
+        tellRefusedWrite(words);
+        throw new Error(words);
       }
     },
     delete: async (key: string) => {
@@ -241,9 +313,10 @@ function createBrowserStore() {
         const toRemove: string[] = [];
         for (let i = 0; i < localStorage.length; i += 1) {
           const k = localStorage.key(i);
-          if (k && (k.startsWith(STORE_PREFIX) || k.startsWith(LEGACY_STORE_PREFIX))) {
-            toRemove.push(k);
-          }
+          const prefix = [STORE_PREFIX, LEGACY_STORE_PREFIX].find((start) => k?.startsWith(start));
+          // A setting's name is one word. The songs, their tracks and their sounds share the prefix (`browser-projects`,
+          // `web-plugin-state-v1`): a reset of the settings leaves them, as Desktop's does.
+          if (k && prefix && /^\w+$/.test(k.slice(prefix.length))) toRemove.push(k);
         }
         for (const k of toRemove) {
           localStorage.removeItem(k);
@@ -255,17 +328,25 @@ function createBrowserStore() {
   };
 }
 
-function createBrowserDeck() {
+function createBrowserDeck(
+  session: BrowserProjectSession,
+  setTempo: (bpm: number, undoStep?: string) => Promise<{ success: boolean }>,
+  beforePlay: () => void,
+  setSceneLength: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string }>,
+) {
   const audio = getBrowserAudioEngine();
-  let activeSceneId: string | null = null;
-  let currentLoopBars = 4;
+  const read = () => loadBrowserProjectState(session.id());
   const phaseController = createBrowserDeckPhaseController(audio);
+  // The playhead loops over the project's active scene, whoever made it active (a click, an agent, an opened project).
+  phaseController.readLoopBarsFrom(() => {
+    const { activeSceneId, scenes } = read();
+    return activeSceneId ? scenes[activeSceneId]?.bars : null;
+  });
   return {
     addTrack: async (trackId: string, deckId: string) => ({ success: true, trackId, deckId }),
     getBpmLockStatus: async () => {
       const bpm = audio.getState().bpm;
-      const pid = readActiveProjectId() || 'browser-default';
-      const sceneCount = Object.keys(loadBrowserProjectState(pid).scenes).length;
+      const sceneCount = Object.keys(read().scenes).length;
       return {
         success: true,
         lockStatus: {
@@ -280,14 +361,19 @@ function createBrowserDeck() {
     },
     getPhase: async () => {
       const st = audio.getState();
-      return { playing: st.playing, beat: st.positionBeats, bar: Math.floor(st.positionBeats / st.beatsPerBar) + 1, bpm: st.bpm, sceneId: activeSceneId };
+      const { activeSceneId, scenes } = read();
+      const loopBars = (activeSceneId && scenes[activeSceneId]?.bars) || 4;
+      const { phase, currentBar, currentBeat } = computeDeckPhaseSnapshot({ ...st, deckId: 'loop-a', loopBars });
+      const loopCount = Math.floor(st.positionBeats / (loopBars * st.beatsPerBar));
+      return { success: true, data: { phase, currentBar, currentBeat, loopCount }, playing: st.playing };
     },
     getSceneQueue: async () => ({
-      playingSceneId: activeSceneId,
+      playingSceneId: read().activeSceneId,
       queuedSceneId: null,
     }),
     getState: async (deckId: string) => {
       const st = audio.getState();
+      const { activeSceneId, scenes } = read();
       return {
         success: true,
         deck: {
@@ -295,20 +381,24 @@ function createBrowserDeck() {
           playing: st.playing,
           bpm: st.bpm,
           activeSceneId,
-          loopBars: currentLoopBars,
+          loopBars: (activeSceneId && scenes[activeSceneId]?.bars) || 4,
         },
       };
     },
     list: async () => ({ decks: [] }),
     mute: async () => audio.setMuted(true),
     unmute: async () => audio.setMuted(false),
-    onLoopBoundary: () => noopUnsub,
+    onLoopBoundary: (cb: (data: { deckId: string; loopCount: number; boundaryTime: number }) => void): Unsub =>
+      audio.onLoopWrapped(({ loop, at }) => cb({ deckId: 'loop-a', loopCount: loop, boundaryTime: at })),
     onPhaseUpdate: (cb: (p: unknown) => void): Unsub => phaseController.onPhaseUpdate(cb),
     onSceneQueueChanged: () => noopUnsub,
     play: async (deckId?: string) => {
       if (typeof deckId === 'string') {
         phaseController.setActiveDeckId(deckId);
       }
+      const refusal = freezePlayRefusal();
+      if (refusal) return { success: false, error: refusal.message, code: refusal.code };
+      beforePlay();
       return audio.play();
     },
     stop: async (deckId?: string) => {
@@ -317,7 +407,7 @@ function createBrowserDeck() {
       }
       return audio.stop();
     },
-    stopAll: async () => audio.stop(),
+    stopAll: async () => { beforePlay(); return audio.stop(); },
     setActiveScene: async (deckIdOrSceneId: string, contentId?: string) => {
       // Canonical preload signature: setActiveScene(deckId, contentId, contentType?, trigger?)
       const hasDeckArg = typeof contentId === 'string' && contentId.length > 0;
@@ -325,31 +415,39 @@ function createBrowserDeck() {
       if (hasDeckArg && typeof deckIdOrSceneId === 'string') {
         phaseController.setActiveDeckId(deckIdOrSceneId);
       }
-      activeSceneId = sceneId;
-      const pid = readActiveProjectId() || 'browser-default';
-      const seeded = ensureDefaultBrowserScene(pid, audio.getState().bpm);
-      syncActiveSceneChords({ audioEngine: audio, scenes: seeded.scenes, activeSceneId: sceneId });
+      const next = read();
+      if (!Object.hasOwn(next.scenes, sceneId)) return { success: false, error: SCENE_NOT_FOUND };
+      // DeckContext sends a trailing, debounced projection. Replaying it as
+      // an edit can revert a newer project selection and stop the Arranger.
+      if (next.activeSceneId !== sceneId) {
+        return { success: false, error: 'Scene is no longer selected in the project' };
+      }
+      phaseController.setLoopBars(next.scenes[sceneId].bars ?? 4);
       return { success: true, sceneId };
     },
-    setBPM: async (_deckId: string, nextBpm: number) => audio.setTempo(nextBpm),
-    setGlobalBPM: async (nextBpm: number) => audio.setTempo(nextBpm),
+    setBPM: async (_deckId: string, bpm: number) => setTempo(bpm),
+    setGlobalBPM: async (bpm: number, undoStep?: string) => setTempo(bpm, undoStep),
     setLoopBars: async (deckIdOrBars: string | number, maybeBars?: number) => {
       const bars = typeof maybeBars === 'number' ? maybeBars : Number(deckIdOrBars);
-      if (Number.isFinite(bars) && bars > 0) {
-        currentLoopBars = bars;
-        phaseController.setLoopBars(bars);
-        const pid = readActiveProjectId() || 'default';
-        const sid = activeSceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
-        persistSceneBars(pid, sid, bars);
+      const state = read();
+      const sid = state.activeSceneId;
+      if (!sid || !state.scenes[sid] || !Number.isInteger(bars) || bars < 1) {
+        return { success: false, error: 'Invalid scene or bar count' };
       }
-      return { success: true, bars: Number.isFinite(bars) ? bars : 4 };
+      if (state.scenes[sid].bars !== bars) {
+        const saved = await setSceneLength(sid, bars);
+        if (!saved.success) return saved;
+      }
+      const committed = read().scenes[sid]?.bars;
+      if (!committed) return { success: false, error: 'Missing scene' };
+      phaseController.setLoopBars(committed);
+      return { success: true, bars: committed };
     },
-    setOutputDevice: async () => ({ success: true }),
+    setOutputDevice: unsupportedDesktopTool,
   };
 }
 
 const BROWSER_PROJECTS_KEY = `${STORE_PREFIX}browser-projects`;
-const BROWSER_ACTIVE_PROJECT_KEY = `${STORE_PREFIX}browser-active-project`;
 
 interface BrowserProjectRecord {
   id: string;
@@ -359,12 +457,33 @@ interface BrowserProjectRecord {
   fileName?: string;
 }
 
+function checkedProjects(): BrowserProjectRecord[] {
+  const raw = localStorage.getItem(BROWSER_PROJECTS_KEY);
+  if (raw === null) return [];
+  const rows: unknown = JSON.parse(raw);
+  const ids = new Set<string>();
+  if (!Array.isArray(rows) || rows.some(row => {
+    if (!row || typeof row.id !== 'string' || !row.id.trim() || typeof row.name !== 'string' || ids.has(row.id)) return true;
+    ids.add(row.id);
+    return false;
+  })) throw Error('Invalid project list. Existing projects were left untouched.');
+  return rows;
+}
+
+function availableId(prefix: string, requested?: string): string {
+  const ids = new Set(checkedProjects().map(p => p.id));
+  ids.add(readActiveProjectId() || 'browser-default');
+  for (let i = 0; i < 8; i++) {
+    const id = requested && i === 0 ? requested : prefix + '-' + crypto.randomUUID();
+    if (!ids.has(id) && localStorage.getItem(projectStateKey(id)) === null &&
+      localStorage.getItem(pluginSnapshotKey(id)) === null) return id;
+  }
+  throw Error('Could not allocate a safe project ID');
+}
+
 function readLocalProjects(): BrowserProjectRecord[] {
   try {
-    const raw = localStorage.getItem(BROWSER_PROJECTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return checkedProjects();
   } catch {
     return [];
   }
@@ -375,7 +494,7 @@ function writeLocalProjects(projects: BrowserProjectRecord[]): { ok: boolean; er
     localStorage.setItem(BROWSER_PROJECTS_KEY, JSON.stringify(projects));
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: toErrorMessage(err) };
+    return { ok: false, error: storageErrorWords(err) };
   }
 }
 
@@ -387,7 +506,12 @@ function readActiveProjectId(): string | null {
   }
 }
 
-function ensureDefaultBrowserScene(projectId: string, bpm: number) {
+/**
+ * The project as the page reads it, with a first scene if it has none. `bpm` is the tempo of a project that has
+ * none stored. A caller that opens or creates a project passes `DEFAULT_ENGINE_BPM`, so a new project starts at
+ * 120 as on Desktop, whatever was playing before; a caller that reads the open project passes the engine's tempo.
+ */
+function ensureDefaultBrowserScene(projectId: string, bpm: number, initialize = false) {
   const pid = projectId || 'default';
   const existing = loadBrowserProjectState(pid);
   const sceneKeys = Object.keys(existing.scenes);
@@ -420,14 +544,14 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
       },
       updatedAt: new Date().toISOString(),
     };
-    saveBrowserProjectState(state);
+    if (initialize) saveBrowserProjectState(state);
   } else if (!state.activeSceneId || !state.scenes[state.activeSceneId]) {
     state = {
       ...state,
       activeSceneId: sceneKeys[0],
       updatedAt: new Date().toISOString(),
     };
-    saveBrowserProjectState(state);
+    if (initialize) saveBrowserProjectState(state);
   }
   const scenes = Object.values(state.scenes).map((sc, idx) => {
     const isStarter = pid === 'browser-default';
@@ -437,11 +561,11 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     const ts = sc.timeSignature ?? '4/4';
     const beatsPerBar = tryParseTimeSignature(ts)?.slotsPerBar ?? 4;
     const baseChords =
-      Array.isArray(sc.chords) && sc.chords.length > 0
+      Array.isArray(sc.chords)
         ? [...sc.chords]
         : ['C:maj', 'A:min', 'F:maj', 'G:maj'];
     const chords =
-      baseChords.length === bars * beatsPerBar
+      baseChords.length === 0 || baseChords.length === bars * beatsPerBar
         ? baseChords
         : expandChordsToBeats(baseChords, bars, beatsPerBar);
     const chordProgression = {
@@ -459,7 +583,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     displayName: sc.name ?? `Scene ${idx + 1}`,
     display_name: sc.name ?? `Scene ${idx + 1}`,
     position: idx,
-    color: '#3B82F6',
+    color: sc.color ?? '#3B82F6',
     bars: sc.bars ?? 4,
     length_bars: sc.bars ?? 4,
     startBar: 1,
@@ -482,6 +606,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
   const activeSceneId = state.activeSceneId ?? scenes[0]?.id ?? 'scene-1';
   const localRec = readLocalProjects().find((p) => p.id === pid);
   const activeScene = scenes.find((s) => s.id === activeSceneId) ?? scenes[0];
+  const tracks = getBrowserPluginStateStore().listAllTracks();
   const project = {
     id: pid,
     name: localRec?.name ?? 'Untitled Studio Project',
@@ -489,7 +614,7 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
     activeSceneId,
     active_scene_id: activeSceneId,
     scenes,
-    tracks: [],
+    tracks,
     currentLoop: {
       id: 'default-loop',
       name: 'Loop 1',
@@ -502,10 +627,17 @@ function ensureDefaultBrowserScene(projectId: string, bpm: number) {
         locked: false,
         seed: 12345,
       },
-      tracks: [],
+      tracks: tracks.filter(track => track.sceneId === activeSceneId),
     },
   };
   return { project, scenes, activeSceneId };
+}
+
+function onBrowserProjectLoaded(cb?: (payload: unknown) => void): Unsub {
+  if (typeof cb !== 'function' || typeof window === 'undefined') return noopUnsub;
+  const handler = (ev: Event): void => cb((ev as CustomEvent).detail);
+  window.addEventListener('newProjectSceneData', handler);
+  return () => window.removeEventListener('newProjectSceneData', handler);
 }
 
 function emitNewProjectSceneData(projectId: string, scene: { id: string; name: string; position: number; color: string; bars: number }) {
@@ -543,7 +675,7 @@ function writeActiveProjectId(id: string | null): { ok: boolean; error?: string 
     else localStorage.setItem(BROWSER_ACTIVE_PROJECT_KEY, id);
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: toErrorMessage(err) };
+    return { ok: false, error: storageErrorWords(err) };
   }
 }
 
@@ -565,7 +697,7 @@ function emitOpenErrorToast(message: string): void {
     }
     window.dispatchEvent(
       new CustomEvent('sas:plugin-toast', {
-        detail: { pluginId: 'studio', type: 'error', title: 'Could not open .sasplay', message },
+        detail: { pluginId: 'studio', type: 'error', title: 'Could not open the song', message },
       }),
     );
   } catch {
@@ -576,7 +708,7 @@ function emitOpenErrorToast(message: string): void {
 interface PickedProjectFile {
   canceled: boolean;
   fileName?: string;
-  content?: string;
+  /** Absent when the browser could not read the file. */
   bytes?: Uint8Array;
 }
 
@@ -584,7 +716,7 @@ function pickLocalProjectFile(): Promise<PickedProjectFile> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.sasplay,.sasproj,.saspack,.json';
+    input.accept = '.sasplay';
     input.style.display = 'none';
     let settled = false;
     const done = (res: PickedProjectFile) => {
@@ -600,18 +732,12 @@ function pickLocalProjectFile(): Promise<PickedProjectFile> {
         return;
       }
       const reader = new FileReader();
-      const isSasplay = file.name.toLowerCase().endsWith('.sasplay');
       reader.onload = () => {
-        if (isSasplay) {
-          const buf = reader.result instanceof ArrayBuffer ? new Uint8Array(reader.result) : new Uint8Array(0);
-          done({ canceled: false, fileName: file.name, bytes: buf });
-        } else {
-          done({ canceled: false, fileName: file.name, content: String(reader.result ?? '') });
-        }
+        const buf = reader.result instanceof ArrayBuffer ? new Uint8Array(reader.result) : new Uint8Array(0);
+        done({ canceled: false, fileName: file.name, bytes: buf });
       };
-      reader.onerror = () => done({ canceled: true });
-      if (isSasplay) reader.readAsArrayBuffer(file);
-      else reader.readAsText(file);
+      reader.onerror = () => done({ canceled: false, fileName: file.name });
+      reader.readAsArrayBuffer(file);
     });
     input.addEventListener('cancel', () => done({ canceled: true }));
     document.body.appendChild(input);
@@ -691,16 +817,276 @@ async function callGatewayJson(
   }
 }
 
+// Read requests and musical generation never hold the storage lock.
+const pluginEdits = new Set([
+  'addTrack', 'createTrack', 'removeTrack', 'deleteTrack', 'updateTrack', 'setTrackMix',
+  'setTrackMute', 'setTrackSolo', 'setTrackVolume', 'setTrackPan', 'setTrackName', 'setTrackRole',
+  'duplicateTrack', 'reorderTracks', 'clearMidi', 'shufflePreset', 'setTrackDrumKit',
+  'setTrackInstrumentSampler', 'save', 'delete', 'setSceneData', 'deleteSceneData', 'settings.set',
+]);
+
+/** Plug-in host edits after which a panel must list its tracks again: the track list, or what a row shows. */
+const trackListEdits = new Set([
+  'addTrack', 'createTrack', 'duplicateTrack', 'removeTrack', 'deleteTrack', 'updateTrack', 'setTrackMix',
+  'setTrackName', 'setTrackRole', 'setTrackVolume', 'setTrackPan', 'shufflePreset', 'setTrackDrumKit',
+  'setTrackInstrumentSampler', 'clearMidi',
+]);
+
+/**
+ * The page API takes no id from the caller when it creates a track, as on Desktop: the store mints the id and the
+ * reply carries it. Returns the call's arguments without `id` and `dbId`.
+ */
+function withoutCallerIds(args: unknown[]): unknown[] {
+  const [options, ...rest] = args;
+  if (typeof options !== 'object' || options === null) return args;
+  const kept: Record<string, unknown> = { ...(options as Record<string, unknown>) };
+  delete kept.id;
+  delete kept.dbId;
+  return [kept, ...rest];
+}
+
+/** False for a refusal (`false`, `{ success: false }`, `{ ok: false }`): a refused edit changed nothing and sends nothing. */
+function succeeded(result: unknown): boolean {
+  if (result === false) return false;
+  if (typeof result !== 'object' || result === null) return true;
+  const answer = result as { success?: unknown; ok?: unknown };
+  return answer.success !== false && answer.ok !== false;
+}
+
+/** The panel bus calls Web answers. A panel's bus is its part of the scene: a level, a mute, a solo and a meter. */
+const BUS_CALLS: ReadonlySet<string> = new Set([
+  'getPanelBusState', 'getPanelBusLevels', 'setPanelBusVolume', 'setPanelBusMute', 'setPanelBusSolo', 'disengagePanelBus',
+  'getPanelBusSidechain', 'setPanelBusSidechain', 'getPanelBusMotion', 'setPanelBusMotion',
+  ...BUS_FX_CALLS.keys(),
+]);
+/** The effect calls of one track that Web answers. */
+const TRACK_FX: ReadonlySet<string> = new Set(['setTrackVolumeAutomation', 'getTrackExternalFx', 'copyTrackFxFrom', ...TRACK_FX_CALLS.keys()]);
+/** Quick changes of one fader without a named step join, as on Desktop. */
+const FADER_DRAG_MS = 1000;
+const BUS_LABELS: Readonly<Record<string, string>> = {
+  setPanelBusVolume: 'Change panel volume', setPanelBusMute: 'Mute panel', setPanelBusSolo: 'Solo panel',
+  setPanelBusSidechain: 'Change panel ducking', setPanelBusMotion: 'Change panel Motion',
+};
+
+/** A desktop-only tool, refused with the one Web refusal (./unsupportedOnWeb). */
+const unsupportedDesktopTool = unsupportedOnWeb('This desktop tool');
+
+/** The edit-history label of a track rename (setTrackName, or updateTrack with a name), or null for any other call. */
+function trackRenameLabel(method: string, args: unknown[] | undefined): string | null {
+  if (method === 'setTrackName') return 'Rename track';
+  const patch = args?.[1];
+  if (method === 'updateTrack' && patch && typeof patch === 'object' && typeof (patch as { name?: unknown }).name === 'string') {
+    return 'Rename track';
+  }
+  return null;
+}
+
 function createBrowserElectronAPI() {
   const store = createBrowserStore();
-  const deck = createBrowserDeck();
   const audioEngine = getBrowserAudioEngine();
+  // The engine status reads this engine each time (browserConnectionStatus), never a constant.
+  setBrowserEngineProbe(() => ({
+    webAudio: Boolean(window.AudioContext || (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext),
+    contextState: audioEngine.contextState(),
+    stoppedBySuspension: audioEngine.stoppedBySuspension(),
+    wasmEngine: usesGrimoire(),
+    wasmReady: grimoireReady(),
+  }));
+  /**
+   * Start the Web engine: a context, resumed if a gesture allows, and the WASM engine loaded when this build uses it.
+   * `restart` first closes the old context. The reply is the status read afterwards: success only when it runs.
+   */
+  const startWebEngine = async (restart: boolean) => {
+    if (restart) audioEngine.reset();
+    await audioEngine.resume();
+    let cause: string | undefined;
+    if (usesGrimoire() && !grimoireReady()) {
+      try {
+        await initGrimoire();
+      } catch (error: unknown) {
+        cause = toErrorMessage(error);
+      }
+    }
+    const status = getBrowserAudioEngineStatus();
+    const error = status.error && cause ? `${status.error} (${cause})` : status.error;
+    return { ...status, ...(error ? { error } : {}), success: status.status === 'running' };
+  };
+  // A track whose voice could not start stays silent while its scene plays: say which, once per change.
+  audioEngine.onVoicesFailed((failed) => {
+    if (!failed.length) return;
+    const tracks = getBrowserPluginStateStore().listAllTracks();
+    const names = failed.map((f) => tracks.find((t) => t.id === f.trackId)?.name || f.trackId);
+    const reasons = Array.from(new Set(failed.map((f) => f.error))).join('; ');
+    try {
+      window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+        detail: {
+          pluginId: 'studio',
+          type: 'warning',
+          title: failed.length === 1 ? 'One track is silent' : `${failed.length} tracks are silent`,
+          message: `${names.join(', ')}: ${reasons}. The rest of the scene plays.`,
+        },
+      }));
+    } catch {
+      // Ignore event dispatch errors in headless/non-DOM environments
+    }
+  });
+  const session = new BrowserProjectSession();
+  const currentId = session.id;
+  const refuse = (error: unknown) => ({ success: false as const, error: toErrorMessage(error) });
+  const commit = <T>(apply: () => T) => session.write(apply).catch(refuse);
+  const saveListeners = new Set<(event: ProjectSaveProgressEvent) => void>();
+  configureProjectSaveProgressBroadcaster(event => { for (const listener of saveListeners) listener(event); });
+  /** A save the musician asked for. It can wait for another tab's write, and the page shows that. */
+  const commitSave = <T>(projectId: string, apply: () => T) => {
+    const filePath = readLocalProjects().find(p => p.id === projectId)?.fileName ?? 'browser storage';
+    return commit(apply).finally(beginProjectDocumentSave({ projectId, filePath }));
+  };
+  // #683 3f: a call that changes the document tells the renderer on the channels Desktop's handlers use, so the
+  // page shows the edit at once whoever made it. See ./browserChangeEvents.
+  const changes = new BrowserChangeEvents();
+  /** The stored project without its save stamps. Equal before and after an edit: the edit changed nothing. */
+  const storedProject = (id: string): string | null => {
+    try {
+      return localStorage.getItem(projectStateKey(id))?.replace(/"updatedAt":"[^"]*"/g, '') ?? null;
+    } catch {
+      return null;
+    }
+  };
+  /**
+   * Commits one document edit. When it succeeded and changed the document: `core:document-changed` with what it
+   * touched, then `then`. An edit that stored what was already there sends nothing, so a listener that reacts to
+   * the event by writing the same value again cannot keep the page re-reading. Track edits are not compared:
+   * their store also holds every note, too much to compare on each fader move.
+   */
+  const edit = <T>(scope: string, apply: () => T, then?: () => void) => {
+    let id = currentId();
+    let before: string | null = null;
+    return commit(() => {
+      id = currentId();
+      // A project is never edited without a stored scene. What the page shows for a project that has none is a
+      // default scene that exists on screen only, and an edit of it would be refused as a scene the project does
+      // not have. It is stored here, under the write fence of a tab that is still current; a read never stores.
+      ensureDefaultBrowserScene(id, audioEngine.getState().bpm, true);
+      if (scope !== 'tracks') before = storedProject(id);
+      return apply();
+    }).then((result) => {
+      if (succeeded(result) && (scope === 'tracks' || before === null || storedProject(id) !== before)) {
+        changes.documentChanged(id, [scope]);
+        then?.();
+      }
+      return result;
+    });
+  };
+  /** An alternative says whether another one plays now. Its Mute stays the musician's own. */
+  const waitingOf = (track: BrowserPluginTrack): { waiting?: boolean } =>
+    (track.altGroupId ? { waiting: audioEngine.isWaitingForTurn(track.id) } : {});
+  /** One track's Mute and Solo as its panel row shows them (the plug-in host's `trackStateChange`). */
+  const tellTrackState = (trackId: string): void => {
+    const track = getBrowserPluginStateStore().listAllTracks().find(t => t.id === trackId);
+    if (!track) return;
+    changes.trackState(track.pluginId, trackId, {
+      id: trackId, muted: track.muted === true, ...waitingOf(track), solo: track.soloed === true, volume: track.volume, pan: track.pan,
+    });
+  };
+  const plugins = getBrowserPluginStateStore();
+  // What a closed page noted is put back before any panel reads. A refusal leaves the notes for the next load.
+  const lateWrites = hasLateWrites()
+    ? session.write(() => restoreLateWrites(currentId(),
+      late => plugins.get(late.pluginId, late.key, late.sceneId),
+      late => { plugins.save(late.pluginId, late.key, late.value, late.sceneId); })).catch(() => undefined)
+    : null;
+  session.beforeEdit = () => {
+    try {
+      plugins.flushSteps();
+    } catch (error) {
+      // The storage refused the steps: the faders and the sound go back to what is stored.
+      const tracks = plugins.listAllTracks();
+      for (const pluginId of new Set(tracks.map(track => track.pluginId))) notifyTracks(pluginId, null);
+      throw error;
+    }
+  };
+  // An edit that does nothing itself stores what waits, and tells the user when it is refused.
+  plugins.setSaveSteps(() => { void session.write(() => undefined).catch(() => undefined); });
+  const storeStepsNow = (): void => {
+    if (!plugins.hasWaitingSteps()) return;
+    try {
+      session.writeBeforeLeaving(() => plugins.flushSteps());
+    } catch { /* The storage refused it, and the page is no longer there to say so. */ }
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', storeStepsNow);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') storeStepsNow(); });
+  }
+  const arrangement = createBrowserArrangement(session, audioEngine);
+  const deck = createBrowserDeck(session, setLocalTempo, () => { void arrangement.stop(true); },
+    (sceneId, bars) => setSceneLength(sceneId, bars));
+  const renderListeners = new Set<(event: FreezeRenderEvent) => void>();
+  void sweepAudio();
+  const warnMusician = (title: string, message: string): void => {
+    window.dispatchEvent(new CustomEvent('sas:plugin-toast', { detail: { pluginId: 'studio', type: 'warning', title, message } }));
+  };
+  const samples = new BrowserSamples({
+    engine: browserLoopEngine,
+    audio: audioEngine,
+    scene: (sceneId) => {
+      const state = loadBrowserProjectState(currentId());
+      const scene = state.scenes[sceneId ?? state.activeSceneId ?? ''];
+      return { bars: scene?.bars ?? 4, bpm: audioEngine.getState().bpm, timeSignature: scene?.timeSignature };
+    },
+    tracks: (sceneId, pluginId) => plugins.listAllTracks().filter(t => t.pluginId === pluginId && (sceneId == null || t.sceneId === sceneId)),
+    warn: warnMusician,
+  });
+  const ownSamples = new BrowserOwnSamples(warnMusician);
+  /** A refusal with a code reaches the panel as the desktop's host sends it; anything else is thrown. */
+  const asPluginError = (error: unknown): unknown => {
+    const envelope = encodePluginErrorForIpc(error);
+    if (!envelope) throw error;
+    return envelope;
+  };
+  const freeze = new BrowserFreeze(session, () => audioEngine.syncTracks(plugins.listAllTracks()), () => {
+    void arrangement.stop(true);
+    audioEngine.stop();
+  }, event => { for (const listener of renderListeners) listener(event); });
+  const freezeOperationListeners = new Set<(snapshot: FreezeOperationSnapshot) => void>();
+  setFreezeOperationPush(snapshot => { for (const listener of freezeOperationListeners) listener(snapshot); });
   const masterFx = new BrowserMasterFxStore();
   audioEngine.attachMasterFxStore(masterFx);
-  audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(readActiveProjectId() || 'browser-default'));
+  /** The scenes' loop markers. Playback only: never saved, copied or undone, as on Desktop. */
+  // Every project's first scene has the same id, so the project is part of the key.
+  const loopRanges = new Map<string, SceneLoopRange>();
+  const loopRangeKey = (sceneId: string): string => JSON.stringify([currentId(), sceneId]);
+  /** The markers of a scene as it is now: a scene made shorter pulls them in, or loses them. */
+  const loopRangeOf = (sceneId: string): SceneLoopRange | null => {
+    const range = loopRanges.get(loopRangeKey(sceneId));
+    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
+    if (!range || !scene) return null;
+    const bars = scene.bars ?? 4;
+    const fitted = normalizeLoopRange(Math.min(range.startBar, bars - 1), Math.min(range.endBar, bars), bars);
+    return fitted.kind === 'range' ? fitted.range : null;
+  };
+  audioEngine.bindLoopWindows((sceneId) => {
+    const range = loopRangeOf(sceneId);
+    if (!range) return null;
+    const meter = loadBrowserProjectState(currentId()).scenes[sceneId]?.timeSignature ?? DEFAULT_TIME_SIGNATURE;
+    return { startBeat: barsToQn(range.startBar, meter), beats: barsToQn(range.endBar - range.startBar, meter) };
+  });
+  const setLoopRange = async (sceneId: string, range: SceneLoopRange | null) => {
+    const state = loadBrowserProjectState(currentId());
+    const scene = state.scenes[sceneId];
+    if (!scene) return { success: false, error: 'Scene not found' };
+    const sceneBars = scene.bars ?? 4;
+    const asked = range === null ? { kind: 'full' as const } : normalizeLoopRange(range.startBar, range.endBar, sceneBars);
+    if (asked.kind === 'invalid') return { success: false, error: asked.error };
+    if (asked.kind === 'range') loopRanges.set(loopRangeKey(sceneId), asked.range);
+    else loopRanges.delete(loopRangeKey(sceneId));
+    if (state.activeSceneId === sceneId) audioEngine.syncTracks(plugins.listAllTracks());
+    return { success: true, range: asked.kind === 'range' ? asked.range : null, sceneBars };
+  };
+  audioEngine.bindSceneSnapshot(() => loadBrowserProjectState(currentId()));
   audioEngine.attachPluginStateStore(getBrowserPluginStateStore());
-  const initialPid = readActiveProjectId() || 'browser-default';
-  const initialSeeded = ensureDefaultBrowserScene(initialPid, audioEngine.getState().bpm);
+  const initialPid = currentId();
+  const initialSeeded = ensureDefaultBrowserScene(initialPid, DEFAULT_ENGINE_BPM, true);
+  audioEngine.setTempo(initialSeeded.project.tempo);
   syncActiveSceneChords({
     audioEngine,
     scenes: initialSeeded.scenes,
@@ -712,12 +1098,29 @@ function createBrowserElectronAPI() {
       return hdr.Authorization ? hdr.Authorization.replace(/^Bearer\s+/i, '') : null;
     },
     getTransportState: () => audioEngine.getState(),
-    getActiveProjectId: readActiveProjectId,
+    getActiveProjectId: currentId,
   });
 
   type UndoSnap = ReturnType<typeof loadBrowserProjectState>;
-  type UndoEntry = { label: string; projectId: string; before: UndoSnap; after: UndoSnap };
+  /** One track before and after an edit: null where the track did not exist (before an add). */
+  type TrackStep = { pluginId: string; sceneId: string; id: string; before: RemovedTrack | null; after: RemovedTrack | null };
+  /** The volume curve of a fade that went with a change of its scene's length in seconds. */
+  type FadeStep = { trackId: string; sceneId: string; before: VolumeLanePoint[]; after: VolumeLanePoint[] };
+  /** `step`: the page's name for the action this entry records; later saves with it join the entry. */
+  type UndoEntry = { label: string; projectId: string; step?: string } & (
+    | { before: UndoSnap; after: UndoSnap; fades?: FadeStep[] }
+    | { removed: RemovedTrack }
+    | { track: TrackStep }
+    | { tracks: TrackStep[]; takes?: { recording: string; at: number } }
+    | { alternatives: AltGroupStep }
+    | { sound: SoundStep }
+    | { mix: TrackMixStep }
+    | { projectData: ProjectDataStep }
+  );
   const MAX_BROWSER_UNDO = 50;
+  /** Takes of one recording that follow each other within this time were placed together. */
+  const TAKES_TOGETHER_MS = 10_000;
+  const FRESH_TAKE_MS = 2000;
   const undoStack: UndoEntry[] = [];
   const redoStack: UndoEntry[] = [];
   const cloneSnap = (s: UndoSnap): UndoSnap => JSON.parse(JSON.stringify(s)) as UndoSnap;
@@ -726,53 +1129,871 @@ function createBrowserElectronAPI() {
       window.dispatchEvent(new CustomEvent('edit:undo-changed'));
     }
   };
-  const recordBrowserUndo = (label: string, pid: string, before: UndoSnap, after: UndoSnap): void => {
-    if (
-      before.bpm === after.bpm &&
-      before.activeSceneId === after.activeSceneId &&
-      JSON.stringify(before.scenes) === JSON.stringify(after.scenes)
-    ) {
-      return;
-    }
-    undoStack.push({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after) });
+  const pushUndo = (entry: UndoEntry): void => {
+    if (entry.projectId !== currentId()) return;
+    undoStack.push(entry);
     if (undoStack.length > MAX_BROWSER_UNDO) undoStack.shift();
     redoStack.length = 0;
     emitUndoChanged();
   };
-  const applyUndoSnapshot = async (snap: UndoSnap): Promise<void> => {
-    saveBrowserProjectState(cloneSnap(snap));
-    audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
-    if (typeof snap.bpm === 'number' && Number.isFinite(snap.bpm)) {
-      await audioEngine.setTempo(snap.bpm);
+  /** Two snapshots hold the same document. Every write stamps a scene's `updatedAt`, so the stamp alone is no change. */
+  const sameSnap = (a: UndoSnap, b: UndoSnap): boolean => {
+    const unstamped = (snap: UndoSnap): string =>
+      JSON.stringify(Object.entries(snap.scenes).map(([id, scene]) => [id, { ...scene, updatedAt: '' }]));
+    return a.bpm === b.bpm && a.activeSceneId === b.activeSceneId && unstamped(a) === unstamped(b);
+  };
+  /**
+   * One action by the musician is one Undo. A save that carries the page's undo step joins the
+   * last entry when that entry was made with the same step, so one Undo restores every save of the action and one Redo
+   * brings them all back. Only the last entry can be joined: any other edit in between ends the step. A save without
+   * a step is its own entry, as before. The page names the step; nothing here joins edits by time.
+   */
+  const recordBrowserUndo = (label: string, pid: string, before: UndoSnap, after: UndoSnap, step?: unknown, fades: FadeStep[] = []): void => {
+    const named = isPageUndoStep(step) ? step : undefined;
+    const last = undoStack.at(-1);
+    if (named && last && last.step === named && last.projectId === pid && 'before' in last) {
+      last.after = cloneSnap(after);
+      last.fades = [...fades, ...(last.fades ?? []).filter((held) => !fades.some((fade) => sameFade(fade, held)))];
+      // Saves of different kinds in one page action are a scene's description; a slider's are all of one kind.
+      if (last.label !== label) last.label = 'Describe scene';
+      // Saves that brought the document back to where the action began leave nothing to undo.
+      if (sameSnap(last.before, last.after)) undoStack.pop();
+      redoStack.length = 0;
+      emitUndoChanged();
+      return;
     }
-    syncActiveSceneChords({
-      audioEngine,
-      scenes: Object.values(snap.scenes),
-      activeSceneId: snap.activeSceneId,
+    if (sameSnap(before, after)) return;
+    pushUndo({ label, projectId: pid, before: cloneSnap(before), after: cloneSnap(after), ...(fades.length > 0 ? { fades } : {}), ...(named ? { step: named } : {}) });
+  };
+  const sameFade = (a: { trackId: string; sceneId: string }, b: { trackId: string; sceneId: string }): boolean =>
+    a.trackId === b.trackId && a.sceneId === b.sceneId;
+  const putFades = (fades: readonly FadeStep[], side: 'before' | 'after') =>
+    (fades.length === 0 ? { success: true } : plugins.setVolumeLanes(fades.map((fade) => ({ ...fade, points: fade[side] }))));
+  /**
+   * Save a change of the tempo, or of a scene's length or meter, and with it the fades that last as long as their scene:
+   * both or neither, and one Undo step. A drag saves many times in one step; each time the fades are taken from where the
+   * drag began, so no rounding adds up.
+   */
+  const saveTiming = <T extends { success: boolean; error?: string; state?: UndoSnap }>(label: string, pid: string, step: unknown, save: () => T): T | { success: false; error: string } => {
+    const before = cloneSnap(loadBrowserProjectState(pid));
+    const result = save();
+    if (!result.success || !result.state) return result;
+    const { state } = result;
+    const last = undoStack.at(-1);
+    const joined = last && isPageUndoStep(step) && last.step === step && last.projectId === pid && 'before' in last ? last : null;
+    const seconds = (snap: UndoSnap, sceneId: string): number => {
+      const scene = snap.scenes[sceneId];
+      const meter = tryParseTimeSignature(scene?.timeSignature)?.quarterNotesPerBar ?? 4;
+      return scene ? ((scene.bars ?? 4) * meter * 60) / (snap.bpm ?? DEFAULT_ENGINE_BPM) : 0;
+    };
+    const fades = plugins.listAllTracks().flatMap((track): FadeStep[] => {
+      const at = { trackId: track.id, sceneId: track.sceneId };
+      const held = joined?.fades?.find((fade) => sameFade(fade, at));
+      const [from, points] = held && joined ? [joined.before, held.before] : [before, toVolumeLane(track.meta?.volumeLane)];
+      const after = laneAtNewLength(points, seconds(from, track.sceneId), seconds(state, track.sceneId)) ?? held?.before;
+      return after ? [{ ...at, before: points, after }] : [];
     });
+    const followed = putFades(fades, 'after');
+    if (!followed.success) {
+      saveBrowserProjectState(before);
+      return { success: false, error: followed.error ?? 'The project could not be saved' };
+    }
+    recordBrowserUndo(label, pid, before, state, step, fades);
+    if (fades.length > 0) audioEngine.syncTracks(plugins.listAllTracks());
+    return result;
+  };
+  let drag: { key: string; at: number; entry: UndoEntry } | null = null;
+  /**
+   * Record a mixer edit. A press of a fader names its own `step`. Without one (the keyboard, an agent), values of the
+   * fader `dragKey` that follow each other quickly are one step.
+   */
+  const recordMix = (label: string, before: ReturnType<typeof loadBrowserProjectState>, after: ReturnType<typeof loadBrowserProjectState>, dragKey?: string, step?: unknown): void => {
+    if (isPageUndoStep(step)) {
+      drag = null;
+      recordBrowserUndo(label, after.projectId, before, after, step);
+      return;
+    }
+    const last = undoStack.at(-1);
+    const same = dragKey !== undefined && drag !== null && drag.key === dragKey && drag.entry === last
+      && Date.now() - drag.at < FADER_DRAG_MS;
+    if (same && last && 'after' in last) {
+      last.after = cloneSnap(after);
+      redoStack.length = 0;
+      emitUndoChanged();
+    } else recordBrowserUndo(label, after.projectId, before, after);
+    const entry = undoStack.at(-1);
+    drag = dragKey !== undefined && entry ? { key: dragKey, at: Date.now(), entry } : null;
+  };
+  /** The same rules for a track's own fader, pan, mute and solo: a press is one step, quick changes without one join. */
+  const recordTrackMix = (label: string, mix: TrackMixStep, step?: unknown): void => {
+    const named = isPageUndoStep(step) ? step : undefined;
+    const last = undoStack.at(-1);
+    const quick = drag !== null && drag.entry === last && Date.now() - drag.at < FADER_DRAG_MS;
+    const joins = named ? last?.step === named : typeof mix.after === 'number' && quick;
+    if (last && 'mix' in last && last.projectId === currentId() && joins && sameTrackMix(last.mix, mix)) {
+      last.mix.after = mix.after;
+      if (last.mix.before === last.mix.after) undoStack.pop();
+      redoStack.length = 0;
+      emitUndoChanged();
+    } else if (mix.before !== mix.after) {
+      pushUndo({ label, projectId: currentId(), mix, ...(named ? { step: named } : {}) });
+    }
+    const entry = undoStack.at(-1);
+    drag = !named && entry && 'mix' in entry ? { key: '', at: Date.now(), entry } : null;
+  };
+  const setSceneLevel = async (sceneId: string, levelDb: number, step?: unknown) => {
+    if (typeof levelDb !== 'number' || !Number.isFinite(levelDb)) return { success: false, error: 'invalid level' };
+    return edit('scenes', () => {
+      const pid = currentId();
+      const before = cloneSnap(loadBrowserProjectState(pid));
+      const res = persistSceneLevel(pid, sceneId, levelDb);
+      if (!res.success || !res.state) return { success: false, error: res.error };
+      recordMix('Change scene level', before, res.state, JSON.stringify([pid, sceneId]), step);
+      const set = toSceneLevelDb(levelDb);
+      if (res.state.activeSceneId === sceneId) audioEngine.setSceneLevel(set);
+      return { success: true, levelDb: set };
+    });
+  };
+  /** The scene cards' meters: only the playing scene has sound, and a frame is sent only when it changed. */
+  const sceneMeters = { listeners: new Set<(push: { levels: Record<string, StereoDb> }) => void>(), wanted: 0, timer: 0, last: '' };
+  const pushSceneMeter = (): void => {
+    const sceneId = activeSceneOf(currentId());
+    if (!sceneId) return;
+    const levels = { [sceneId]: audioEngine.getSceneLevel() };
+    const frame = JSON.stringify(levels);
+    if (frame === sceneMeters.last) return;
+    sceneMeters.last = frame;
+    for (const listener of [...sceneMeters.listeners]) listener({ levels });
+  };
+  /** One panel bus call on Web. The bus is saved in its scene, so Save, a scene copy and Undo carry it. */
+  const panelBusCall = async (
+    pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown,
+  ): Promise<unknown> => {
+    const sceneId = typeof args[0] === 'string' && args[0] ? args[0] : activeSceneId ?? '';
+    if (method === 'getPanelBusLevels') {
+      return activeSceneOf(currentId()) === sceneId ? audioEngine.getPanelBusLevels(pluginId) : null;
+    }
+    const scene = loadBrowserProjectState(currentId()).scenes[sceneId];
+    if (method === 'getPanelBusState') {
+      const bus = toPanelBus(scene?.panelBuses?.[pluginId]);
+      const engaged = scene?.panelBuses?.[pluginId] !== undefined || plugins.listSceneTracks(sceneId).some((t) => t.pluginId === pluginId);
+      return { engaged, volume: bus.volumeDb, muted: bus.muted, soloed: bus.soloed, fx: panelFxEntries(bus.fx ?? []) };
+    }
+    /** The panel's effects in this scene as they are saved now. */
+    const chainNow = (): PanelFx[] =>
+      toPanelBus(loadBrowserProjectState(currentId()).scenes[sceneId]?.panelBuses?.[pluginId]).fx ?? [];
+    const change = (to: Partial<BrowserPanelBus> | (() => Partial<BrowserPanelBus> | null), label: string, dragKey?: string, press: unknown = step) => edit('scenes', () => {
+      const pid = currentId();
+      const before = cloneSnap(loadBrowserProjectState(pid));
+      const values = typeof to === 'function' ? to() : to;
+      if (!values) return { success: true };
+      const res = persistPanelBus(pid, sceneId, pluginId, values);
+      if (!res.success || !res.state) return { success: false, error: res.error };
+      recordMix(label, before, res.state, dragKey, press);
+      if (res.state.activeSceneId === sceneId) audioEngine.setPanelBuses(res.state.scenes[sceneId]?.panelBuses);
+      return { success: true };
+    });
+    const label = BUS_LABELS[method] ?? 'Reset panel bus';
+    if (method === 'setPanelBusVolume') {
+      if (typeof args[1] !== 'number' || !Number.isFinite(args[1])) return { success: false, error: 'invalid volume' };
+      return change({ volumeDb: args[1] }, label, JSON.stringify([currentId(), sceneId, pluginId]));
+    }
+    if (method === 'getPanelBusSidechain') {
+      const { duck } = toPanelBus(scene?.panelBuses?.[pluginId]);
+      const barQn = tryParseTimeSignature(scene?.timeSignature)?.quarterNotesPerBar ?? 4;
+      const kicks = sceneKicks(plugins.listSceneTracks(sceneId).map((t) => {
+        const saved = plugins.get(t.pluginId, `track:${t.id}:midi`, sceneId);
+        const notes = normalizeMidiNotes(saved);
+        return { pluginId: t.pluginId, role: t.role, notes, loopQn: clipLength(notes, clipLoopBeats(saved, notes), barQn) };
+      }), pluginId, clampSceneBars(scene?.bars) * barQn);
+      return { engaged: duck !== undefined, ...(duck ?? NO_DUCK), kickTrackCount: kicks.kickTrackCount, kickOnsetCount: kicks.onsetsQn.length };
+    }
+    if (method === 'getPanelBusMotion') {
+      const { motion } = toPanelBus(scene?.panelBuses?.[pluginId]);
+      return { engaged: motion !== undefined, ...(motion ?? NO_MOTION) };
+    }
+    if (method === 'setPanelBusSidechain') {
+      const duck = duckFrom(args[1], args[2], args[3], args[4]);
+      if (typeof duck === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', duck);
+      return change({ duck }, label, JSON.stringify([currentId(), sceneId, pluginId, 'duck']));
+    }
+    if (method === 'setPanelBusMotion') {
+      const motionNow = (): MotionSettings =>
+        toPanelBus(loadBrowserProjectState(currentId()).scenes[sceneId]?.panelBuses?.[pluginId]).motion ?? NO_MOTION;
+      const refused = motionWith(motionNow(), args[1]);
+      if (typeof refused === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', refused);
+      return change(() => {
+        const motion = motionWith(motionNow(), args[1]);
+        return typeof motion === 'string' ? null : { motion };
+      }, label, JSON.stringify([currentId(), sceneId, pluginId, 'motion', Object.keys(args[1] as object).sort()]));
+    }
+    if (method === 'disengagePanelBus') return change({ ...NEUTRAL_BUS, fx: [], duck: undefined, motion: undefined }, label);
+    if (method === 'setPanelBusMute' || method === 'setPanelBusSolo') {
+      if (typeof args[1] !== 'boolean') return { success: false, error: 'invalid value' };
+      return change(method === 'setPanelBusMute' ? { muted: args[1] } : { soloed: args[1] }, label);
+    }
+    const edits = BUS_FX_CALLS.get(method);
+    const pid = currentId();
+    return edits ? fxCall(edits, method, args.slice(1), {
+      read: () => (currentId() === pid && loadBrowserProjectState(pid).scenes[sceneId] ? chainNow() : null),
+      save: async (edited, words, dragged, press) => {
+        let chain: PanelFx[] | null = null;
+        const saved = await change(() => {
+          chain = currentId() === pid ? edited(chainNow()) : null;
+          return chain && { fx: chain };
+        }, words, dragged && JSON.stringify([pid, sceneId, pluginId, dragged]), press ?? step);
+        return { success: succeeded(saved), chain, error: 'The project could not be saved' };
+      },
+    }) : { success: false, error: 'Unknown panel bus call' };
+  };
+  /**
+   * Record one track's new volume curve. A fade between two tracks writes both curves, and a dragged fade writes them many
+   * times: with one page step all of it is one Undo step, and so are quick changes of one track without a step.
+   */
+  const recordTrackCurve = (made: TrackStep, step?: unknown): void => {
+    const named = isPageUndoStep(step) ? step : undefined;
+    const last = undoStack.at(-1);
+    const key = JSON.stringify([made.id, 'curve']);
+    const quick = drag !== null && drag.entry === last && drag.key === key && Date.now() - drag.at < FADER_DRAG_MS;
+    if (last && 'tracks' in last && last.projectId === currentId() && (named ? last.step === named : quick)) {
+      const held = last.tracks.find((one) => one.id === made.id);
+      if (held) held.after = made.after;
+      else last.tracks.push(made);
+      redoStack.length = 0;
+      emitUndoChanged();
+    } else pushUndo({ label: 'Change volume curve', projectId: currentId(), tracks: [made], ...(named ? { step: named } : {}) });
+    const entry = undoStack.at(-1);
+    drag = !named && entry ? { key, at: Date.now(), entry } : null;
+  };
+  /** One effect call on a track. Its effects are saved with it, so a copy of the track or its scene has them too. */
+  const trackFxCall = async (pluginId: string, method: string, args: unknown[], activeSceneId: string | null, step?: unknown): Promise<unknown> => {
+    const trackId = typeof args[0] === 'string' ? args[0] : '';
+    const pid = currentId();
+    const find = () => (currentId() === pid ? plugins.captureTrack(pluginId, trackId, activeSceneId) : null);
+    const read = (): PanelFx[] | null => {
+      const held = find();
+      return held && toPanelFxChain(held.track.meta?.fx);
+    };
+    const save: FxChainPlace['save'] = (edited, label, dragged, press) => edit('tracks', () => {
+      const before = find();
+      if (!before) return { success: false, error: `Track not found: ${trackId}` };
+      const fx = edited(toPanelFxChain(before.track.meta?.fx));
+      if (!fx) return { success: true, chain: null };
+      const sceneId = before.track.sceneId;
+      const after = { ...before, track: { ...before.track, meta: { ...before.track.meta, fx } } };
+      if (!plugins.setTrackState(pluginId, trackId, sceneId, after)) return { success: false, error: 'The project could not be saved' };
+      const named = press ?? step;
+      const key = dragged && JSON.stringify([pid, trackId, dragged]);
+      const last = undoStack.at(-1);
+      const joins = last && 'track' in last && drag !== null && drag.entry === last && key !== undefined && drag.key === key
+        && (isPageUndoStep(named) ? last.step === named : Date.now() - drag.at < FADER_DRAG_MS);
+      if (joins) {
+        last.track.after = after;
+        redoStack.length = 0;
+        emitUndoChanged();
+      } else pushUndo({ label, projectId: pid, track: { pluginId, sceneId, id: trackId, before, after }, ...(isPageUndoStep(named) ? { step: named } : {}) });
+      const entry = undoStack.at(-1);
+      drag = key !== undefined && entry ? { key, at: Date.now(), entry } : null;
+      notifyTracks(pluginId, sceneId);
+      audioEngine.syncTracks(plugins.listAllTracks());
+      return { success: true, chain: fx };
+    });
+    if (method === 'setTrackVolumeAutomation') {
+      const points = volumeLaneFrom(args[1]);
+      if (typeof points === 'string') return refusedFxCall(method, 'VALIDATION_ERROR', `setTrackVolumeAutomation: ${points}`);
+      return edit('tracks', () => {
+        const before = find();
+        if (!before) return refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
+        const { volumeLane: held, ...meta } = before.track.meta ?? {};
+        // A panel sends its fades again whenever it opens: the same curve is no edit.
+        if (JSON.stringify(toVolumeLane(held)) === JSON.stringify(points)) return { success: true };
+        const { sceneId } = before.track;
+        const after = { ...before, track: { ...before.track, meta: points.length > 0 ? { ...meta, volumeLane: points } : meta } };
+        if (!plugins.setTrackState(pluginId, trackId, sceneId, after)) return { success: false, error: 'The project could not be saved' };
+        recordTrackCurve({ pluginId, sceneId, id: trackId, before, after }, step);
+        notifyTracks(pluginId, sceneId);
+        audioEngine.syncTracks(plugins.listAllTracks());
+        return { success: true };
+      });
+    }
+    if (method === 'getTrackExternalFx') {
+      const own = read();
+      return own ? panelFxEntries(own) : refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
+    }
+    if (method === 'copyTrackFxFrom') {
+      const own = read();
+      if (!own) return refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
+      const source = plugins.listAllTracks().find((t) => (t.dbId ?? t.id) === args[1]);
+      if (source?.id === trackId) return refusedFxCall(method, 'SAME_TRACK', 'A track cannot copy its own effects');
+      let copied = toPanelFxChain(source?.meta?.fx);
+      if (copied.length > 0) {
+        const saved = await save((now) => {
+          copied = copied.slice(0, MAX_PANEL_FX - now.length);
+          return [...now, ...copied];
+        }, 'Copy effects');
+        if (!saved.success) return saved;
+      }
+      return { builtIn: [], externalCopied: copied.length, externalMissing: [] };
+    }
+    const edits = TRACK_FX_CALLS.get(method);
+    return edits ? fxCall(edits, method, args.slice(1), { read, save }) : { success: false, error: 'Unknown track effect call' };
+  };
+  /** Every control that changes a scene's length ends here: one step, undone with the chords it cleared. */
+  const setSceneLength = (sceneId: string, bars: number, undoStep?: string) => edit('scenes', () => {
+    const pid = currentId();
+    const res = saveTiming('Change scene bars', pid, undoStep, () => persistSceneBars(pid, sceneId, bars));
+    if ('state' in res && res.success && res.state?.activeSceneId === sceneId) audioEngine.setSceneBars(bars);
+    return res;
+  });
+  /**
+   * Record one track edit as one step, like Desktop: adding a track, renaming one, writing its notes. `before` is the
+   * capture taken before the edit (null for an add); nothing is recorded when the edit changed nothing.
+   */
+  /** Two captures of one track hold the same state. Every write stamps `updatedAt`, so the stamp alone is no change. */
+  const sameTrackState = (a: RemovedTrack, b: RemovedTrack): boolean => {
+    const unstamped = (t: RemovedTrack): string => JSON.stringify({ ...t, track: { ...t.track, updatedAt: '' } });
+    return unstamped(a) === unstamped(b);
+  };
+  const recordTrackStep = (label: string, pluginId: string, sceneId: string, id: string, before: RemovedTrack | null): void => {
+    const after = plugins.captureTrack(pluginId, id, sceneId);
+    if (!after && !before) return;
+    if (before && after && sameTrackState(before, after)) return;
+    pushUndo({ label, projectId: currentId(), track: { pluginId, sceneId, id, before, after } });
+  };
+  /** An edit that is no step of its own: Redo of the step before it brings it back too. */
+  const joinTrackStep = (before: RemovedTrack): void => {
+    const last = undoStack.at(-1);
+    if (!last || !('track' in last) || last.track.id !== before.track.id || !last.track.after || !sameTrackState(last.track.after, before)) return;
+    last.track.after = plugins.captureTrack(before.track.pluginId, before.track.id, before.track.sceneId);
+  };
+  /**
+   * A panel saves the place of a fade's fader after the curves, with the same page step: what the step holds of that track
+   * gets it too, or Redo would bring back the curve and not the fader.
+   */
+  const joinPanelData = (pluginId: string, key: unknown, step: unknown): void => {
+    const last = undoStack.at(-1);
+    if (!last || !('tracks' in last) || !isPageUndoStep(step) || last.step !== step || last.projectId !== currentId()) return;
+    const held = last.tracks.find((one) => one.pluginId === pluginId && typeof key === 'string' && key.startsWith(`track:${one.id}:`));
+    if (held?.after) held.after = plugins.captureTrack(pluginId, held.id, held.sceneId);
+  };
+  /** A take that was just placed: its mute and its offset belong to the same step, once each and at once. */
+  let freshTake: { step: TrackStep; until: number; waits: Set<string> } | null = null;
+  const refusedTakes = new Set<string>();
+  /** Takes the steps of this one track out of the list, and says whether the track was made in one of them. */
+  const withdrawSteps = (id: string): boolean => {
+    let made = false;
+    for (let i = undoStack.length - 1; i >= 0 && !made; i -= 1) {
+      const entry = undoStack[i];
+      if (!('track' in entry ? entry.track.id === id : 'mix' in entry && entry.mix.trackId === id)) continue;
+      made = 'track' in entry && entry.track.before === null;
+      undoStack.splice(i, 1);
+    }
+    return made;
+  };
+  /** One Undo takes back all that one Stop placed. Takes that waited for their scene are a step of their own. */
+  const joinTake = (recording: string, pluginId: string, sceneId: string, id: string): void => {
+    const own = undoStack.some((entry) => 'track' in entry && entry.track.id === id && entry.track.before === null);
+    const after = plugins.captureTrack(pluginId, id, sceneId);
+    if (!own || !after) return;
+    withdrawSteps(id);
+    const step: TrackStep = { pluginId, sceneId, id, before: null, after };
+    const at = Date.now();
+    const batch = undoStack.find((entry) => 'tracks' in entry && entry.takes?.recording === recording && at - entry.takes.at < TAKES_TOGETHER_MS);
+    if (batch && 'tracks' in batch) {
+      batch.tracks.push(step);
+      batch.takes = { recording, at };
+      emitUndoChanged();
+    } else pushUndo({ label: 'Record takes', projectId: currentId(), tracks: [step], takes: { recording, at } });
+    freshTake = { step, until: at + FRESH_TAKE_MS, waits: new Set(['setTrackMute', 'setAudioOffsetSamples']) };
+  };
+  const settleTake = (method: string, id: unknown): void => {
+    if (!freshTake || freshTake.step.id !== id || Date.now() > freshTake.until || !freshTake.waits.delete(method)) return;
+    const last = undoStack.at(-1);
+    if (last && ('track' in last ? last.track.id === id : 'mix' in last && last.mix.trackId === id)) undoStack.pop();
+    const { pluginId, sceneId } = freshTake.step;
+    freshTake.step.after = plugins.captureTrack(pluginId, freshTake.step.id, sceneId);
     emitUndoChanged();
+  };
+  /** The take did not get onto its track, and the panel takes the empty track away: nothing happened. */
+  const refuseTake = (recording: string | null, id: unknown): void => {
+    if (!recording || typeof id !== 'string' || !withdrawSteps(id)) return;
+    refusedTakes.add(id);
+    emitUndoChanged();
+  };
+  /** Put several tracks back to one side of their steps: all of them, or none. */
+  const setTracks = (steps: readonly TrackStep[], side: 'before' | 'after'): boolean => {
+    const put = (step: TrackStep, to: 'before' | 'after'): boolean => plugins.setTrackState(step.pluginId, step.id, step.sceneId, step[to]);
+    const failed = steps.findIndex((step) => !put(step, side));
+    if (failed >= 0) for (const step of steps.slice(0, failed)) put(step, side === 'before' ? 'after' : 'before');
+    for (const pluginId of new Set(steps.map((step) => step.pluginId))) notifyTracks(pluginId, steps[0].sceneId);
+    audioEngine.syncTracks(plugins.listAllTracks());
+    return failed < 0;
+  };
+  const anchorMix = new BrowserAnchorMix({
+    project: () => loadBrowserProjectState(currentId()),
+    tracks: (sceneId) => plugins.listSceneTracks(sceneId),
+    busDb: (scene, pluginId) => toPanelBus(scene.panelBuses?.[pluginId]).volumeDb,
+    render: (track, scene) => renderTrackStem(track, scene, audioEngine.getState().bpm, 48000),
+    move: (sceneId, volumes) => edit('tracks', () => {
+      const steps: TrackStep[] = [];
+      for (const { id, pluginId } of plugins.listSceneTracks(sceneId)) {
+        const volume = volumes.get(id);
+        const before = volume === undefined ? null : plugins.captureTrack(pluginId, id, sceneId);
+        if (volume === undefined || !before) continue;
+        steps.push({ pluginId, sceneId, id, before, after: { ...before, track: { ...before.track, volume } } });
+      }
+      if (!setTracks(steps, 'after')) return { success: false, error: 'The project could not be saved, so no fader was moved' };
+      pushUndo({ label: 'Anchor mix', projectId: currentId(), tracks: steps });
+      return { success: true };
+    }),
+  });
+  const trackSound = new BrowserTrackSound({
+    store: plugins,
+    write: apply => session.write(apply),
+    record: step => pushUndo({ label: 'Change sound', projectId: currentId(), sound: step }),
+    changed: (method, step) => {
+      notifyTracks(step.pluginId, step.sceneId);
+      changes.documentChanged(currentId(), ['tracks']);
+      changes.toolExecuted(`pluginHost.${method}`, undefined);
+    },
+  });
+  const presets = new BrowserPluginPresets(STORE_PREFIX, warnMusician);
+  const panels = new BrowserPanels(STORE_PREFIX, changes.panelsChanged);
+  const appTools = new BrowserAppTools({
+    scene: () => sceneNow(),
+    invoke: (pluginId, method, args) => {
+      const sceneId = loadBrowserProjectState(currentId()).activeSceneId ?? null;
+      return (BUS_CALLS.has(method) ? panelBusCall : trackFxCall)(pluginId, method, args, sceneId);
+    },
+  });
+  const lyrics = new BrowserSongLyrics({
+    store: plugins,
+    project: () => loadBrowserProjectState(currentId()),
+    write: apply => session.write(apply),
+    changed: (...what) => changes.lyricsChanged(...what),
+  });
+  arrangement.on('arrangement:doc-changed', () => lyrics.follow());
+  window.addEventListener('sas:project-switched', () => changes.tellLyrics(lyrics.read()));
+  const animate = new BrowserAnimate({
+    scene: (sceneId) => {
+      const { scenes } = loadBrowserProjectState(currentId());
+      if (!Object.hasOwn(scenes, sceneId)) return null;
+      const scene = scenes[sceneId];
+      const barQn = tryParseTimeSignature(scene.timeSignature)?.quarterNotesPerBar ?? 4;
+      return {
+        animations: scene.animations,
+        shape: { barQn, loopLengthQn: clampSceneBars(scene.bars) * barQn, bpm: audioEngine.getState().bpm },
+        tracks: plugins.listSceneTracks(sceneId).map((t) => {
+          const saved = plugins.get(t.pluginId, `track:${t.id}:midi`, sceneId);
+          const notes = normalizeMidiNotes(saved);
+          return { id: t.id, name: t.name, volumeLane: t.meta?.volumeLane, notes, loopQn: clipLength(notes, clipLoopBeats(saved, notes), barQn) };
+        }),
+      };
+    },
+    save: (sceneId, change, step) => edit('scenes', () => {
+      const made = change();
+      if (!made) return { success: true };
+      const { animations, label, dragKey } = made;
+      const pid = currentId();
+      const before = cloneSnap(loadBrowserProjectState(pid));
+      const res = persistSceneAnimations(pid, sceneId, animations);
+      if (!res.success || !res.state) return { success: false, error: res.error };
+      recordMix(label, before, res.state, dragKey && JSON.stringify([pid, sceneId, 'animate', dragKey]), step);
+      audioEngine.syncTracks(plugins.listAllTracks());
+      return { success: true };
+    }),
+  });
+  const sceneNow: AppToolsHost['scene'] = () => {
+    const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
+    return activeSceneId && Object.hasOwn(scenes, activeSceneId)
+      ? { id: activeSceneId, tracks: plugins.listSceneTracks(activeSceneId) } : null;
+  };
+  const animateTools = animateToolsOf({
+    ...animateToolScene(sceneNow),
+    invoke: <T>(method: string, args: unknown[], sceneId: string) => animate.invoke(method, args, sceneId) as Promise<T>,
+    newId: newBrowserEntityId,
+  });
+  const runAnimateTool = async ({ name, handler }: (typeof animateTools)[number], params: unknown): Promise<PluginAppToolResult> => {
+    const result = await handler(params !== null && typeof params === 'object' ? { ...params } : {});
+    // An open Animate panel reads its list again.
+    if (result.success && name !== 'dsl_animate_list') changes.toolExecuted(name, result);
+    return { ...result, message: result.message ?? '', data: result.changes };
+  };
+  const sceneExport: ExportToolHost = {
+    settled: () => session.settled(),
+    read: (sceneId) => {
+      const state = loadBrowserProjectState(currentId());
+      const scene = Object.hasOwn(state.scenes, sceneId) ? state.scenes[sceneId] : undefined;
+      return scene ? { scene, tracks: plugins.listSceneTracks(sceneId), bpm: state.bpm } : null;
+    },
+    scenes: () => {
+      const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
+      return { active: activeSceneId ?? null, all: Object.values(scenes).map(({ id, name }) => ({ id, name: name ?? id })) };
+    },
+  };
+  const tools: SongCallsHost['tools'] = {
+    list: options => [
+      ...appTools.list(options), ...lyrics.list(options),
+      ...(options?.scope === 'project' ? [] : [...animateTools.map(({ name, description, inputSchema }) => ({ name, description, scope: 'scene' as const, inputSchema })), { ...EXPORT_TOOL }]),
+    ],
+    has: name => name === EXPORT_TOOL.name || appTools.has(name) || lyrics.has(name) || animateTools.some((one) => one.name === name),
+    run: (name, params) => {
+      if (name === EXPORT_TOOL.name) return runExportTool(sceneExport, params);
+      const animated = animateTools.find((one) => one.name === name);
+      return animated ? runAnimateTool(animated, params) : (lyrics.has(name) ? lyrics : appTools).run(name, params);
+    },
+  };
+  const songCalls = new BrowserSongCalls({
+    tools,
+    lyrics,
+    store: plugins,
+    project: () => loadBrowserProjectState(currentId()),
+    transport: () => audioEngine.getState(),
+    write: apply => session.write(apply),
+    record: step => pushUndo({ label: 'Change panel data', projectId: currentId(), projectData: step }),
+  });
+  const recorder = new BrowserRecorder({
+    context: () => audioEngine.ensureContext(),
+    save: keepAudio,
+    pass: (wrapped) => audioEngine.pass(wrapped),
+    refusal: () => (changedInAnotherTab() ? 'This project changed in another tab. Load the latest version, then record.' : null),
+  }, './recorder/worklet.js');
+  recorder.onTakeFinished((pluginId, take) => changes.takeFinished(pluginId, take));
+  recorder.onEnded(holdUnplacedRecording);
+  recorder.onUnsaved(holdUnsavedRecording);
+  recorder.onInterrupted((pluginId, event, failure) => {
+    changes.recordingEnded(pluginId, event);
+    const cause = event.reason === 'deviceLost' ? 'The microphone was disconnected. Connect it again, or choose another one.'
+      : failure instanceof Error ? failure.message : 'The recording could not be saved in this browser.';
+    const kept = event.empty ? 'Nothing was recorded.' : failure ? 'The takes saved before that are kept.' : 'What you played until then is kept.';
+    warnMusician('Recording stopped', `${cause} ${kept}`);
+  });
+  const lostTakes = new BrowserLostTakes({
+    place: () => {
+      const { sceneId, bars, bpm, timeSignature } = recordedScene();
+      return { projectId: currentId(), sceneId, bars: bars ?? 4, bpm, timeSignature, latency: recorder.latencySamples() };
+    },
+    hasScene: sceneId => Object.hasOwn(loadBrowserProjectState(currentId()).scenes, sceneId),
+    invoke: async (...call) => (window as unknown as { electronAPI: { pluginHost: { invoke(...args: unknown[]): Promise<unknown> } } }).electronAPI.pluginHost.invoke(...call),
+    tell: (count) => {
+      changes.toolExecuted('recording:recovered', undefined);
+      warnMusician('Recorded takes are back', `${count === 1 ? 'A take that was' : `${count} takes that were`} on no track yet ${count === 1 ? 'is' : 'are'} in the Recorder panel, muted.`);
+    },
+  });
+  recorder.onBegan(() => lostTakes.begin());
+  recorder.onTakeFinished((pluginId, take) => lostTakes.keep(pluginId, take));
+  window.addEventListener('sas:project-switched', () => { void lostTakes.recover(); });
+  setTimeout(() => { void lostTakes.recover(); }, 0);
+  tellWhenAnotherTabPlays(audioEngine);
+  const sceneCalled = (id: string) => {
+    const { scenes } = loadBrowserProjectState(currentId());
+    return Object.hasOwn(scenes, id) ? scenes[id] : undefined;
+  };
+  /** Desktop's event for each new pass of the loop. The times are the sound card's, in seconds. */
+  const onDeckBoundary = (cb: (event: Record<string, unknown>) => void): Unsub => audioEngine.onLoopWrapped(({ loop, at }) => {
+    const { bars, bpm, timeSignature } = recordedScene();
+    const loopBars = clampSceneBars(bars ?? undefined);
+    cb({
+      deckId: 'loop-a', loopCount: loop, boundaryTime: at, nextBoundaryTime: at + barsToSeconds(loopBars, bpm, timeSignature),
+      loopBars, bpm, boundaryHostTimeNs: at * 1e9,
+    });
+  });
+  audioEngine.onLoopWrapped(({ loop, at }) => changes.deckBoundary({
+    deckId: 'loop-a', bar: 1, beat: 1, loopCount: loop, boundaryHostTimeNs: at * 1e9,
+  }));
+  const recordedScene = (): RecordingScene => {
+    const { activeSceneId, scenes } = loadBrowserProjectState(currentId());
+    const scene = activeSceneId ? scenes[activeSceneId] : undefined;
+    const meter = tryParseTimeSignature(scene?.timeSignature);
+    return {
+      sceneId: scene ? activeSceneId ?? null : null, bars: scene?.bars ?? null, bpm: audioEngine.getState().bpm,
+      timeSignature: meter ? formatMeter(meter) : DEFAULT_TIME_SIGNATURE,
+      sampleRate: audioEngine.ensureContext()?.sampleRate ?? 48000,
+    };
+  };
+  const recording = new BrowserRecordingCalls(recorder, recordedScene);
+  const onStalled = (cb: (data: { deckId: string; reason: string }) => void): Unsub =>
+    audioEngine.onStoppedItself((reason) => cb({ deckId: 'loop-a', reason }));
+  /** Desktop's deck event, for the one deck Web has. */
+  const onDeckPlaying = (cb: (event: { deckId: string; property: string; value: unknown }) => void): Unsub => {
+    let { playing } = audioEngine.getState();
+    return audioEngine.onStateChanged((state) => {
+      if (state.playing === playing) return;
+      playing = state.playing;
+      cb({ deckId: 'loop-a', property: 'playing', value: playing });
+    });
+  };
+  /** Play, Stop and a new tempo, as Electron tells them: the engine's own listeners hear its position eight times a second. */
+  const onTransportTurn = (cb: (state: unknown) => void): Unsub => {
+    let { playing, bpm } = audioEngine.getState();
+    return audioEngine.onStateChanged((state) => {
+      if (state.playing === playing && state.bpm === bpm) return;
+      ({ playing, bpm } = state);
+      cb(state);
+    });
+  };
+  const altGroups = new BrowserAltGroups({
+    store: plugins,
+    projectId: currentId,
+    write: apply => session.write(apply),
+    record: (label, step) => pushUndo({ label, projectId: currentId(), alternatives: step }),
+    changed: (method, step) => {
+      notifyTracks(step.pluginId, step.sceneId);
+      changes.documentChanged(currentId(), ['tracks']);
+      changes.toolExecuted(`pluginHost.${method}`, undefined);
+    },
+  });
+  const trackCopies = new BrowserTrackCopies({
+    store: plugins,
+    project: () => loadBrowserProjectState(currentId()),
+    bpm: () => audioEngine.getState().bpm,
+    write: apply => session.write(apply),
+    copied: (track) => {
+      recordTrackStep('Import track', track.pluginId, track.sceneId, track.id, null);
+      notifyTracks(track.pluginId, track.sceneId);
+      audioEngine.syncTracks(plugins.listAllTracks());
+      changes.documentChanged(currentId(), ['tracks']);
+      changes.toolExecuted('pluginHost.importTrack', undefined);
+    },
+  });
+  audioEngine.setAltRotationHost({
+    isPinned: groupId => {
+      const sceneId = loadBrowserProjectState(currentId()).activeSceneId;
+      return !!sceneId && altGroups.isPinned(sceneId, groupId);
+    },
+    changed: ids => ids.forEach(tellTrackState),
+  });
+  const hasEntry = (stack: UndoEntry[]): boolean => stack.at(-1)?.projectId === currentId();
+  const stepHistory = (direction: 'undo' | 'redo') => {
+    const [from, to] = direction === 'undo' ? [undoStack, redoStack] : [redoStack, undoStack];
+    const entry = from.at(-1);
+    if (!entry || !hasEntry(from)) return { ok: false, success: false, error: 'Nothing to ' + direction };
+    try {
+      if ('track' in entry) {
+        const step = entry.track;
+        if (!loadBrowserProjectState(entry.projectId).scenes[step.sceneId]) throw new Error('Missing track scene');
+        const target = direction === 'undo' ? step.before : step.after;
+        if (!plugins.setTrackState(step.pluginId, step.id, step.sceneId, target)) {
+          throw new Error('Could not ' + direction + ' ' + entry.label.toLowerCase());
+        }
+        notifyTracks(step.pluginId, step.sceneId);
+        audioEngine.syncTracks(plugins.listAllTracks());
+        // Notes changed under any frozen render: the same signal a note write sends.
+        if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+      } else if ('tracks' in entry) {
+        if (!setTracks(entry.tracks, direction === 'undo' ? 'before' : 'after')) {
+          throw new Error('Could not ' + direction + ' ' + entry.label.toLowerCase());
+        }
+      } else if ('alternatives' in entry) {
+        const { pluginId, sceneId, before, after } = entry.alternatives;
+        if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
+        plugins.setAltMemberships(sceneId, direction === 'undo' ? before : after);
+        notifyTracks(pluginId, sceneId);
+      } else if ('mix' in entry) {
+        if (!putTrackMix(plugins, entry.mix, direction === 'undo' ? 'before' : 'after')) throw new Error('Missing track');
+        notifyTracks(entry.mix.pluginId, entry.mix.sceneId);
+        audioEngine.syncTracks(plugins.listAllTracks());
+        tellTrackState(entry.mix.trackId);
+      } else if ('projectData' in entry) {
+        const { pluginId, key, before, after } = entry.projectData;
+        plugins.setProjectData(pluginId, key, direction === 'undo' ? before : after);
+      } else if ('sound' in entry) {
+        // Only the preset: the panel's own data on the track, such as its sound history, stays as it is.
+        const { pluginId, sceneId, trackId, before, after, samplePaths } = entry.sound;
+        const sample = samplePaths && { path: samplePaths[direction === 'undo' ? 'before' : 'after'] };
+        if (!plugins.setTrackPreset(trackId, sceneId, direction === 'undo' ? before : after, sample)) throw new Error('Missing track');
+        notifyTracks(pluginId, sceneId);
+      } else if ('removed' in entry) {
+        const { pluginId, sceneId, id } = entry.removed.track;
+        if (!loadBrowserProjectState(entry.projectId).scenes[sceneId]) throw new Error('Missing track scene');
+        const changed = direction === 'undo'
+          ? plugins.restoreTrack(entry.removed)
+          : plugins.removeTrack(pluginId, id, sceneId).removed;
+        if (!changed) throw new Error('Could not ' + direction + ' track deletion');
+        notifyTracks(pluginId, sceneId);
+      } else {
+        const snap = cloneSnap(direction === 'undo' ? entry.before : entry.after);
+        const shown = loadBrowserProjectState(entry.projectId).scenes;
+        // The Arranger owns its own history, independent of Compose edits.
+        snap.arrangement = loadBrowserProjectState(entry.projectId).arrangement;
+        const [to, back] = direction === 'undo' ? ['before', 'after'] as const : ['after', 'before'] as const;
+        const faded = putFades(entry.fades ?? [], to);
+        if (!faded.success) throw new Error(faded.error);
+        const saved = saveBrowserProjectState(snap);
+        if (!saved.success) {
+          putFades(entry.fades ?? [], back);
+          throw new Error(saved.error);
+        }
+        if (typeof snap.bpm === 'number') audioEngine.setTempo(snap.bpm);
+        const seeded = ensureDefaultBrowserScene(entry.projectId, audioEngine.getState().bpm);
+        syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: seeded.activeSceneId });
+        audioEngine.syncTracks(plugins.listAllTracks());
+        for (const [id, scene] of Object.entries(snap.scenes)) {
+          const levelDb = scene.levelDb ?? 0;
+          if (levelDb !== (shown[id]?.levelDb ?? 0)) changes.sceneLevelChanged(id, levelDb);
+        }
+      }
+      from.pop();
+      to.push(entry);
+      emitUndoChanged();
+      return { ok: true, success: true, label: entry.label };
+    } catch (error) {
+      return { ok: false, success: false, error: toErrorMessage(error) };
+    }
+  };
+  /** Undo or redo through the write gate. A step that moved changes the document and the track lists. */
+  const stepped = (direction: 'undo' | 'redo') => session.write(() => stepHistory(direction))
+    .catch(e => ({ ok: false, ...refuse(e) }))
+    .then((result) => {
+      if (succeeded(result)) {
+        changes.documentChanged(currentId(), ['history']);
+        changes.toolExecuted(`undo.${direction}`, result);
+      }
+      return result;
+    });
+
+  async function selectScene(sceneId: string): Promise<boolean> {
+    if (typeof sceneId !== 'string' || !sceneId.trim()) return false;
+    // A queued write can outlive stem preparation. Cancel the request now
+    // and stop an already playing timeline only once the switch commits.
+    const scene = loadBrowserProjectState(currentId());
+    if (!Object.hasOwn(scene.scenes, sceneId)) return false;
+    const moving = scene.activeSceneId !== sceneId;
+    if (moving) arrangement.cancelPreparation();
+    return session.write(() => {
+      const pid = currentId();
+      const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
+      const st = loadBrowserProjectState(pid);
+      if (!Object.prototype.hasOwnProperty.call(st.scenes, sceneId)) {
+        return false;
+      }
+      const switching = st.activeSceneId !== sceneId;
+      st.activeSceneId = sceneId;
+      if (!saveBrowserProjectState(st).success) return false;
+      if (switching) void arrangement.stop(true);
+      audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+      syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sceneId });
+      return true;
+    }).then((switched) => {
+      // Selecting the scene that is already active changes nothing and sends nothing.
+      if (switched && moving) changes.documentChanged(currentId(), ['activeScene']);
+      return switched;
+    }).catch(() => false);
+  }
+
+  function saveLocalTempo(pid: string, bpm: number, undoStep?: string) {
+    return edit('tempo', () => {
+      if (pid !== currentId()) return superseded;
+      if (!isTempoInRange(bpm)) return { success: false, error: tempoRangeMessage(bpm) };
+      const result = saveTiming('Change tempo', pid, undoStep, () => persistProjectBpm(pid, bpm));
+      if (result.success) audioEngine.setTempo(bpm);
+      return result;
+    });
+  }
+
+  async function setLocalTempo(bpm: number, undoStep?: string) {
+    const result = await saveLocalTempo(currentId(), bpm, undoStep);
+    return { success: result.success, bpm: audioEngine.getState().bpm, error: result.error };
+  }
+
+  // Resolve asynchronous opens against the latest request. Publish the active
+  // scene only after both the project and its track data have been adopted.
+  let bindingRequest = 0;
+  const superseded = { success: false, error: 'Project request superseded' };
+  const changedDocument = (id: string): void => {
+    session.adopt(id);
+    undoStack.length = redoStack.length = 0;
+    arrangement.reset();
+    audioEngine.stop();
+    const seeded = ensureDefaultBrowserScene(id, DEFAULT_ENGINE_BPM, true);
+    audioEngine.setTempo(seeded.project.tempo);
+    audioEngine.syncTracks(plugins.listAllTracks());
+    const scene = seeded.scenes.find(s => s.id === seeded.activeSceneId) ?? seeded.scenes[0];
+    if (scene) {
+      syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: scene.id });
+      emitNewProjectSceneData(id, scene);
+    }
+    emitUndoChanged();
+    emitProjectSwitched(id, seeded.project.name);
+    // The panels list their tracks for a scene id, and the first scene of every Web project has the same id. So a
+    // panel cannot see by itself that the project under it changed: tell it, as after any edit that changes which
+    // tracks a scene has. Without this the last project's tracks stay on screen until a reload.
+    changes.toolExecuted('project_switch', { success: true, projectId: id });
+  };
+
+  function adoptProject(
+    rec: BrowserProjectRecord,
+    request: number,
+    imported?: () => { success: boolean; error?: string },
+  ) {
+    if (request !== bindingRequest) return superseded;
+    const oldId = currentId();
+    const { id } = rec;
+    const switched = plugins.transition(
+      [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(oldId), leftUnreadKey(oldId)],
+      () => {
+        if (oldId !== id) plugins.leave(oldId);
+        const list = writeLocalProjects([rec, ...checkedProjects().filter(p => p.id !== id)]);
+        if (!list.ok) return { success: false, error: list.error };
+        const pointer = writeActiveProjectId(id);
+        if (!pointer.ok) return { success: false, error: pointer.error };
+        const tracks = imported ? imported() : plugins.openSnapshot(id);
+        if (!tracks.success) return tracks;
+        // Not the engine's tempo: that is still the tempo of the project being left.
+        ensureDefaultBrowserScene(id, DEFAULT_ENGINE_BPM, true);
+        if (!localStorage.getItem(projectStateKey(id))) return { success: false, error: 'Could not store project' };
+        return tracks;
+      },
+    );
+    if (!switched.success) return switched;
+    changedDocument(id);
+    return { ...switched, kind: 'core', projectId: id, projectName: rec.name };
+  }
+
+  function notifyTracks(pluginId: string, sceneId?: string | null): void {
+    audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+    window.dispatchEvent(new CustomEvent('sas:browser-plugin-tracks-changed', {
+      detail: { pluginId, sceneId: sceneId ?? null },
+    }));
+    window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+  }
+
+  /** The key, meter, length, tempo and chords of a scene of the open project (the active one when none is named). */
+  const sceneMusic = (activeSceneId?: string | null) => {
+    const pid = currentId();
+    const st = loadBrowserProjectState(pid);
+    const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
+    const sc = st.scenes[sid];
+    const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
+    const parsedTs = tryParseTimeSignature(sc?.timeSignature);
+    const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
+    const bpm = audioEngine.getState().bpm || 120;
+    const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
+    const chords = Array.isArray(sc?.chords) ? sc.chords : [];
+    return {
+      bpm,
+      bars,
+      timeSignature,
+      key: key.tonic,
+      mode: key.mode,
+      contractPrompt: sc?.contractPrompt ?? null,
+      chords,
+      chordProgression: browserHarmony(sc).timing,
+      genre: typeof sc?.genre === 'string' ? sc.genre : '',
+      sceneId: sid,
+      sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
+    };
   };
 
   return {
     __isBrowserShim: true,
     ...fallbacks.namespaces,
+    arrangement,
     undo: {
-      canUndo: async () => undoStack.length > 0,
-      canRedo: async () => redoStack.length > 0,
-      undo: async () => {
-        const entry = undoStack.pop();
-        if (!entry) return { ok: false, success: false, error: 'Nothing to undo' };
-        redoStack.push(entry);
-        await applyUndoSnapshot(entry.before);
-        return { ok: true, success: true, label: entry.label };
-      },
-      redo: async () => {
-        const entry = redoStack.pop();
-        if (!entry) return { ok: false, success: false, error: 'Nothing to redo' };
-        undoStack.push(entry);
-        await applyUndoSnapshot(entry.after);
-        return { ok: true, success: true, label: entry.label };
-      },
+      canUndo: async () => hasEntry(undoStack),
+      canRedo: async () => hasEntry(redoStack),
+      undo: async () => stepped('undo'),
+      redo: async () => stepped('redo'),
     },
     capabilities: {
       isWeb: true,
@@ -780,6 +2001,8 @@ function createBrowserElectronAPI() {
       supportsNativeSurge: false,
       supportsLocalFs: false,
       supportsWebAudio: true,
+      // The page shows "+ Transition" disabled with the reason, instead of offering what cannot work here.
+      supportsTransitions: false,
       supportsOpfs: typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function',
     },
     store,
@@ -799,19 +2022,8 @@ function createBrowserElectronAPI() {
           win.__SAS_CLERK_OPEN_SIGN_IN__();
           return { success: false, pending: true, code: 'AUTH_PENDING' };
         }
-        const returnUrl = encodeURIComponent(window.location.href);
-        const popup = window.open(
-          `${getGatewayBase()}/sign-in?redirect_url=${returnUrl}`,
-          '_blank',
-          'noopener,noreferrer',
-        );
-        if (!popup) {
-          return {
-            success: false,
-            error: 'Sign-in unavailable offline or popup blocked. Please check your connection and try again.',
-          };
-        }
-        return { success: false, pending: true };
+        // Clerk's dialog could not be set up in this tab: the gateway's sign-in page, in a new tab.
+        return openSignInTab(getGatewayBase());
       },
       clerkCancelLogin: async () => ({ success: true }),
       clerkLogout: async () => {
@@ -835,10 +2047,11 @@ function createBrowserElectronAPI() {
         }
         return { success: true };
       },
-      copyPendingAuthUrl: async () => ({ success: false }),
+      copyPendingAuthUrl: async () => copySignInLink(getGatewayBase()),
       ...fallbacks.authExtensions,
     },
-    invoke: async () => ({ success: false, unsupported: true }),
+    invoke: async (channel: string, ...args: unknown[]) =>
+      ownSamples.handles(channel) ? ownSamples.invoke(channel, args) : unsupportedOnWeb('Desktop IPC')(),
     gateway: {
       getUser: async () => {
         const hdr = await getAuthHeader();
@@ -886,7 +2099,7 @@ function createBrowserElectronAPI() {
     binding: {
       getState: async () => {
         const projects = readLocalProjects();
-        const activeId = readActiveProjectId();
+        const activeId = currentId();
         const active = activeId ? projects.find((p) => p.id === activeId) ?? null : null;
         return {
           success: true,
@@ -923,6 +2136,7 @@ function createBrowserElectronAPI() {
         return { success: true, projects: readLocalProjects() };
       },
       newProject: async (payload?: Record<string, unknown>) => {
+        const request = ++bindingRequest;
         const rawName =
           typeof payload?.title === 'string' && payload.title.trim()
             ? payload.title.trim()
@@ -938,7 +2152,8 @@ function createBrowserElectronAPI() {
               body: JSON.stringify({ title: name }),
             });
             const meta = created?.meta;
-            const id = meta?.id ?? created?.projectId ?? created?.id ?? `web-${Date.now()}`;
+            const id = meta?.id ?? created?.projectId ?? created?.id;
+            if (!id) throw Error('Missing project ID from server');
             if (meta?.current_generation) recordRemoteGeneration(id, meta.current_generation);
             const resolvedName = (meta?.title ?? created?.title ?? created?.name ?? name).trim() || name;
             const rec: BrowserProjectRecord = {
@@ -947,46 +2162,37 @@ function createBrowserElectronAPI() {
               kind: 'core',
               updatedAt: meta?.updated_at ?? new Date().toISOString(),
             };
-            writeLocalProjects([rec, ...readLocalProjects().filter((p) => p.id !== id)]);
-            writeActiveProjectId(id);
-            audioEngine.stop();
-            getBrowserPluginStateStore().clearTracksAndSceneData();
-            audioEngine.syncTracks([]);
-            const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
-            if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
-            return { success: true, kind: 'core', projectId: id, projectName: rec.name };
+            return commit(() => adoptProject(rec, request));
           } catch (err) {
             console.warn('[studio-shim] newProject failed, using local fallback', {
               error: toErrorMessage(err),
             });
           }
         }
-        const id = `browser-${Date.now()}`;
-        const rec: BrowserProjectRecord = { id, name, kind: 'core', updatedAt: new Date().toISOString() };
-        writeLocalProjects([rec, ...readLocalProjects()]);
-        writeActiveProjectId(id);
-        audioEngine.stop();
-        getBrowserPluginStateStore().clearTracksAndSceneData();
-        audioEngine.syncTracks([]);
-        const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
-        if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
-        return { success: true, kind: 'core', projectId: id, projectName: rec.name };
+        return commit(() => adoptProject({
+          id: availableId('browser'), name, kind: 'core', updatedAt: new Date().toISOString(),
+        }, request));
       },
       openProject: async (id: string) => {
+        const request = ++bindingRequest;
         const hdr = await getAuthHeader();
+        if (request !== bindingRequest) return superseded;
+        try { session.assertCurrent(); } catch (error) { return refuse(error); }
+        // Picking the active song again must not replace its current working
+        // copy with an older checkpoint or discard the user's edit history.
+        if (id === currentId()) {
+          const current = readLocalProjects().find(project => project.id === id);
+          if (current) return { success: true, kind: 'core', projectId: id, projectName: current.name };
+        }
         if (hdr.Authorization && !isLocalOnlyProjectId(id)) {
           try {
             const detail = await studioFetch<StudioProjectDetail>(`/v1/studio/projects/${encodeURIComponent(id)}`);
             if (detail?.meta?.current_generation) {
               recordRemoteGeneration(id, detail.meta.current_generation);
             }
-            const resolvedName = detail?.meta?.title ?? detail?.title ?? detail?.name;
-            writeActiveProjectId(id);
-            const seeded = ensureDefaultBrowserScene(id, audioEngine.getState().bpm);
-            if (seeded.scenes[0]) emitNewProjectSceneData(id, seeded.scenes[0]);
-            return resolvedName
-              ? { success: true, kind: 'core', projectId: id, projectName: resolvedName }
-              : { success: true, kind: 'core', projectId: id };
+            const name = detail?.meta?.title ?? detail?.title ?? detail?.name ??
+              readLocalProjects().find(p => p.id === id)?.name ?? 'Untitled Studio Project';
+            return commit(() => adoptProject({ id, name, kind: 'core', updatedAt: detail?.meta?.updated_at ?? new Date().toISOString() }, request));
           } catch (err) {
             console.warn('[studio-shim] openProject failed, using local lookup', {
               id,
@@ -996,105 +2202,69 @@ function createBrowserElectronAPI() {
         }
         const found = readLocalProjects().find((p) => p.id === id);
         if (!found) return { success: false, error: 'Project not found' };
-        writeActiveProjectId(found.id);
-        const seeded = ensureDefaultBrowserScene(found.id, audioEngine.getState().bpm);
-        if (seeded.scenes[0]) emitNewProjectSceneData(found.id, seeded.scenes[0]);
-        return { success: true, kind: 'core', projectId: found.id, projectName: found.name };
+        return commit(() => adoptProject(found, request));
       },
       openProjectFile: async () => {
+        const request = ++bindingRequest;
         const picked = await pickLocalProjectFile();
+        if (request !== bindingRequest) return superseded;
         if (picked.canceled) {
           return { success: false, canceled: true, error: 'Open cancelled' };
         }
-        if (picked.fileName?.toLowerCase().endsWith('.sasplay')) {
-          const parsed = parseSasplayZip(picked.bytes ?? new Uint8Array(0));
-          if (!parsed.ok) {
-            emitOpenErrorToast(parsed.error);
-            return { success: false, error: parsed.error };
-          }
-          const restored = restoreSasplayProject(parsed.project, {
-            storage: localStorage,
-            pluginStore: getBrowserPluginStateStore(),
-          });
-          if (!restored.success) {
-            const msg = restored.error ?? 'Failed to restore project';
-            emitOpenErrorToast(msg);
-            return { success: false, error: msg };
-          }
-          await audioEngine.setTempo(parsed.project.bpm);
-          const id = parsed.project.projectId;
-          const rec: BrowserProjectRecord = {
-            id,
-            name: parsed.project.projectName,
-            kind: 'core',
-            fileName: picked.fileName,
-            updatedAt: new Date().toISOString(),
+        const refuse = (error: string) => {
+          emitOpenErrorToast(error);
+          return { success: false, error };
+        };
+        if (!picked.bytes) return refuse('The browser could not read this file. Check that it is still there, then try again.');
+        const parsed = parseSasplayZip(picked.bytes);
+        if (!parsed.ok) {
+          return refuse(/\.(sasproj|sasproject|saspack)$/i.test(picked.fileName ?? '')
+            ? 'This is a project of Studio on the desktop. Studio on the Web opens .sasplay files only.' : parsed.error);
+        }
+        const result = await commit(() => {
+          const { project } = parsed;
+          const id = availableId('web', project.projectId);
+          const imported = id === project.projectId ? project : {
+            ...project, projectId: id,
+            arrangement: project.arrangement && copyArrangement(project.arrangement, id),
           };
-          writeLocalProjects([rec, ...readLocalProjects().filter((p) => p.id !== id)]);
-          writeActiveProjectId(id);
-          const activeScene =
-            parsed.project.scenes.find((s) => s.id === parsed.project.activeSceneId) ??
-            parsed.project.scenes[0];
-          if (activeScene) {
-            emitNewProjectSceneData(id, {
-              id: activeScene.id,
-              name: activeScene.name ?? 'Scene 1',
-              position: 0,
-              color: '#8b5cf6',
-              bars: activeScene.bars ?? 4,
-            });
+          return adoptProject({
+            id, name: project.projectName, kind: 'core', fileName: picked.fileName,
+            updatedAt: new Date().toISOString(),
+          }, request, () => restoreSasplayProject(imported, { storage: localStorage, pluginStore: plugins }));
+        });
+        if (!result.success) emitOpenErrorToast(result.error ?? 'Failed to restore project');
+        return result;
+      },
+      onSaveProgress: (listener: (event: ProjectSaveProgressEvent) => void): Unsub => {
+        saveListeners.add(listener);
+        return () => { saveListeners.delete(listener); };
+      },
+      saveProject: async () => commitSave(currentId(), () => {
+        const activeId = currentId();
+        const projects = checkedProjects();
+        const active = projects.find((p) => p.id === activeId);
+        const now = new Date().toISOString();
+        return plugins.transition([BROWSER_PROJECTS_KEY, pluginSnapshotKey(activeId)], () => {
+          plugins.checkpoint(activeId);
+          if (active) {
+            const saved = writeLocalProjects(projects.map(p =>
+              p.id === activeId ? { ...p, updatedAt: now } : p));
+            if (!saved.ok) return { success: false, error: saved.error };
           }
-          emitProjectSwitched(id, rec.name);
           return {
             success: true,
-            kind: 'core',
-            projectId: id,
-            projectName: rec.name,
-            scenesRestored: restored.scenesRestored,
-            tracksRestored: restored.tracksRestored,
+            projectId: activeId,
+            projectName: active?.name ?? 'Untitled Studio Project',
+            filePath: active?.fileName ?? 'browser storage',
           };
-        }
-        let parsedName = (picked.fileName ?? 'Imported Project').replace(/\.(sasproj|saspack|json)$/i, '');
-        if (picked.content && picked.fileName?.toLowerCase().endsWith('.json')) {
-          try {
-            const parsed = JSON.parse(picked.content) as { name?: unknown };
-            if (typeof parsed?.name === 'string' && parsed.name.trim()) parsedName = parsed.name.trim();
-          } catch {
-            // Read-only fallback: keep filename-derived title without crashing
-          }
-        }
-        const id = `import-${Date.now()}`;
-        const rec: BrowserProjectRecord = {
-          id,
-          name: parsedName,
-          kind: 'core',
-          fileName: picked.fileName,
-          updatedAt: new Date().toISOString(),
-        };
-        writeLocalProjects([rec, ...readLocalProjects()]);
-        writeActiveProjectId(id);
-        return { success: true, kind: 'core', projectId: id, projectName: rec.name };
-      },
-      saveProject: async () => {
-        const activeId = readActiveProjectId() ?? 'browser-default';
-        const active = readLocalProjects().find((p) => p.id === activeId);
-        const now = new Date().toISOString();
-        if (active) {
-          writeLocalProjects(
-            readLocalProjects().map((p) => (p.id === activeId ? { ...p, updatedAt: now } : p)),
-          );
-        }
-        return {
-          success: true,
-          projectId: activeId,
-          projectName: active?.name ?? 'Untitled Studio Project',
-          filePath: active?.fileName ?? 'browser storage',
-        };
-      },
+        });
+      }),
       saveProjectAs: async (projectId?: string) => {
-        const targetId = projectId || readActiveProjectId() || 'browser-default';
-        const existing = readLocalProjects();
-        const current = existing.find((p) => p.id === targetId);
+        const targetId = projectId || currentId();
+        if (targetId !== currentId()) return superseded;
+        try { session.assertCurrent(); } catch (error) { return refuse(error); }
+        const current = readLocalProjects().find((p) => p.id === targetId);
         const defaultName = current?.name ?? 'Untitled Studio Project';
         const entered = typeof window !== 'undefined' && typeof window.prompt === 'function'
           ? window.prompt('Save project as:', defaultName)
@@ -1103,69 +2273,106 @@ function createBrowserElectronAPI() {
           return { success: false, canceled: true };
         }
         const projectName = entered.trim() || defaultName;
-        const id = `web-${Date.now()}`;
-        const rec: BrowserProjectRecord = {
-          id,
-          name: projectName,
-          kind: 'core',
-          updatedAt: new Date().toISOString(),
-        };
-        const st = audioEngine.getState();
-        const sourceState = loadBrowserProjectState(targetId);
-        const pluginStore = getBrowserPluginStateStore();
-        const sceneIds = Object.keys(sourceState.scenes);
-        const seenTrackIds = new Set<string>();
-        const tracks: Record<string, unknown>[] = [];
-        for (const sid of sceneIds.length > 0 ? sceneIds : [sourceState.activeSceneId ?? 'scene-1']) {
-          for (const trk of pluginStore.listSceneTracks(sid)) {
-            if (!seenTrackIds.has(trk.id)) {
-              seenTrackIds.add(trk.id);
-              tracks.push({ ...trk });
+        const request = ++bindingRequest;
+        return commitSave(targetId, () => {
+          if (request !== bindingRequest || targetId !== currentId()) return superseded;
+          const existing = checkedProjects();
+          const id = availableId('web');
+          const rec: BrowserProjectRecord = {
+            id,
+            name: projectName,
+            kind: 'core',
+            updatedAt: new Date().toISOString(),
+          };
+          const saved = plugins.transition(
+            [BROWSER_PROJECTS_KEY, projectStateKey(id), pluginSnapshotKey(targetId)],
+            () => {
+              plugins.checkpoint(targetId);
+              const st = audioEngine.getState();
+              const sourceState = loadBrowserProjectState(targetId);
+              const copied = sourceState.arrangement && copyArrangement(sourceState.arrangement, id);
+              const state = saveBrowserProjectState({ ...sourceState, projectId: id, arrangement: copied });
+              if (!state.success) return { success: false, error: state.error };
+              const tracks = plugins.listAllTracks().filter(t => Object.hasOwn(sourceState.scenes, t.sceneId))
+                .map(track => exportSasplayTrack(track, plugins));
+              return performBrowserSaveProjectAs({
+                projectId: id,
+                sourceProjectId: targetId,
+                projectName,
+                bpm: st.bpm,
+                beatsPerBar: st.beatsPerBar,
+                tracks,
+                persistProjects: () => writeLocalProjects([rec, ...existing]),
+                persistActiveProject: () => {
+                  const result = writeActiveProjectId(id);
+                  if (!result.ok) return result;
+                  const copiedTracks = plugins.replaceSnapshot(plugins.snapshot());
+                  return { ok: copiedTracks.success, error: copiedTracks.error };
+                },
+                buildZip: input => buildSasplayZip({ ...input, arrangement: copied }),
+              });
+            },
+          );
+          if (saved.success) {
+            changedDocument(id);
+            const named = (type: string): string => plugins.listAllTracks()
+              .filter(t => t.contentType === type || (type === 'sample' && parseOwnSound(t.meta?.presetId))).map(t => t.name).join(', ');
+            const loops = named('sample');
+            const audio = named('audio');
+            const words = lyrics.hasWords();
+            const animated = Object.values(loadBrowserProjectState(id).scenes).some((scene) => scene.animations);
+            if (loops || audio || words || animated) {
+              window.dispatchEvent(new CustomEvent('sas:plugin-toast', {
+                detail: {
+                  pluginId: 'studio', type: 'warning', title: loops || audio ? 'The audio of this song stays on this computer' : 'Part of this song stays in this browser',
+                  message: [
+                    loops && `On another computer, import the files again to hear: ${loops}.`,
+                    audio && `Only this browser can play: ${audio}.`,
+                    words && 'The saved file does not hold the lyrics and the description of the song.',
+                    animated && 'The saved file does not hold what Animate does.',
+                  ].filter(Boolean).join(' '),
+                },
+              }));
             }
           }
-        }
-        const saveRes = performBrowserSaveProjectAs({
-          projectId: id,
-          sourceProjectId: targetId,
-          projectName,
-          bpm: st.bpm,
-          beatsPerBar: st.beatsPerBar,
-          tracks,
-          persistProjects: () => writeLocalProjects([rec, ...existing]),
-          persistActiveProject: () => writeActiveProjectId(id),
-          buildZip: buildSasplayZip,
+          return saved;
         });
-        if (saveRes.success) {
-          saveBrowserProjectState({
-            ...sourceState,
-            projectId: id,
-            updatedAt: new Date().toISOString(),
-          });
-        }
-        return saveRes;
       },
-      removeProject: async (projectId?: string) => {
-        if (projectId) {
-          const remaining = readLocalProjects().filter((p) => p.id !== projectId);
-          writeLocalProjects(remaining);
-          deleteBrowserProjectState(projectId);
-          if (readActiveProjectId() === projectId) {
-            writeActiveProjectId(remaining[0]?.id ?? null);
-          }
-        }
-        return { success: true };
-      },
-      launchProject: async () => ({ success: true }),
-      emptyCoreProjectTrash: async () => ({ success: true }),
-      exportProjectToAbleton: async () => ({ success: false, unsupported: true }),
-      exportSceneToAbleton: async () => ({ success: false, unsupported: true }),
-      restartCorePluginHost: async () => ({ success: true }),
+      removeProject: async (projectId?: string) => commit(() => {
+        if (!projectId) return { success: false, error: 'Missing project' };
+        const projects = checkedProjects();
+        if (!projects.some(p => p.id === projectId)) return { success: false, error: 'Project not found' };
+        const remaining = projects.filter(p => p.id !== projectId);
+        const active = currentId() === projectId;
+        const nextId = remaining[0]?.id ?? 'browser-default';
+        ++bindingRequest;
+        const removed = plugins.transition(
+          [BROWSER_PROJECTS_KEY, projectStateKey(projectId), pluginSnapshotKey(projectId), leftUnreadKey(projectId)],
+          () => {
+            const saved = writeLocalProjects(remaining);
+            if (!saved.ok) return { success: false, error: saved.error };
+            localStorage.removeItem(pluginSnapshotKey(projectId));
+            localStorage.removeItem(leftUnreadKey(projectId));
+            if (!deleteBrowserProjectState(projectId).success) return { success: false, error: 'Could not remove project' };
+            if (!active) return { success: true };
+            const pointer = writeActiveProjectId(remaining[0]?.id ?? null);
+            if (!pointer.ok) return { success: false, error: pointer.error };
+            return plugins.openSnapshot(nextId);
+          },
+        );
+        if (active && removed.success) changedDocument(nextId);
+        return removed;
+      }),
+      launchProject: unsupportedDesktopTool,
+      emptyCoreProjectTrash: unsupportedDesktopTool,
+      exportProjectToAbleton: unsupportedOnWeb('Ableton project export'),
+      exportSceneToAbleton: unsupportedOnWeb('Ableton scene export'),
+      restartCorePluginHost: unsupportedDesktopTool,
       onLibraryChanged: () => noopUnsub,
     },
     projectBinding: {
       getCurrentProject: async () => {
-        const pid = readActiveProjectId() || 'browser-default';
-        if (!readActiveProjectId()) writeActiveProjectId(pid);
+        const pid = currentId();
         const { project } = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
         return { success: true, project };
       },
@@ -1173,22 +2380,14 @@ function createBrowserElectronAPI() {
         success: true,
         tracks: getBrowserPluginStateStore().listAllTracks(),
       }),
-      switchActiveScene: async (sceneId: string): Promise<boolean> => {
-        if (typeof sceneId !== 'string' || !sceneId.trim()) return false;
-        const pid = readActiveProjectId() || 'browser-default';
-        const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
-        const st = loadBrowserProjectState(pid);
-        if (!Object.prototype.hasOwnProperty.call(st.scenes, sceneId)) {
-          return false;
-        }
-        st.activeSceneId = sceneId;
-        if (!saveBrowserProjectState(st).success) return false;
-        audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
-        syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sceneId });
-        return true;
-      },
-      saveTempo: async (tempoOrProjectId: number | string, projectIdOrTempo?: string | number) => {
-        // Canonical preload signature: saveTempo(tempo: number, projectId?: string).
+      switchActiveScene: selectScene,
+      saveTempo: async (
+        tempoOrProjectId: number | string,
+        projectIdOrTempo?: string | number,
+        _revision?: string,
+        undoStep?: string,
+      ) => {
+        // Canonical preload signature: saveTempo(tempo: number, projectId?: string, revision?, undoStep?).
         const isSwapped = typeof tempoOrProjectId === 'string' && typeof projectIdOrTempo === 'number';
         const bpm = isSwapped ? projectIdOrTempo : Number(tempoOrProjectId);
         const pid =
@@ -1197,17 +2396,12 @@ function createBrowserElectronAPI() {
             : typeof projectIdOrTempo === 'string'
               ? projectIdOrTempo
               : '') ||
-          readActiveProjectId() ||
-          'browser-default';
+          currentId();
         if (!Number.isFinite(bpm)) {
           return { success: false, error: 'Invalid tempo value' };
         }
-        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
-        await audioEngine.setTempo(bpm);
-        const persistRes = persistProjectBpm(pid, bpm);
-        if (persistRes.success && persistRes.state) {
-          recordBrowserUndo('Change tempo', pid, beforeSnap, persistRes.state);
-        }
+        const saved = await saveLocalTempo(pid, bpm, undoStep);
+        if (!saved.success) return saved;
         const hdr = await getAuthHeader();
         const expectedGen = remoteProjectGenerations.get(pid);
         if (!hdr.Authorization || isLocalOnlyProjectId(pid) || !expectedGen) {
@@ -1234,19 +2428,26 @@ function createBrowserElectronAPI() {
             return { success: true, localOnly: true, bpm };
           });
       },
-      saveSceneGenre: async (sceneIdOrProjectId: string, genreOrSceneId: string | null, maybeGenre?: string) => {
-        // Canonical preload signature: saveSceneGenre(sceneId, genre).
-        const isLegacy3 = maybeGenre !== undefined;
-        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+      saveSceneGenre: async (
+        sceneIdOrProjectId: string,
+        genreOrSceneId: string | null,
+        maybeGenre?: string,
+        maybeStep?: string,
+      ) => edit('scenes', () => {
+        // Canonical preload signature: saveSceneGenre(sceneId, genre, undoStep?). A third argument that is a page's
+        // undo step is not the older (projectId, sceneId, genre) form.
+        const isLegacy3 = maybeGenre !== undefined && !isPageUndoStep(maybeGenre);
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
+        if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? (genreOrSceneId ?? '') : sceneIdOrProjectId;
         const genre = (isLegacy3 ? maybeGenre : genreOrSceneId) ?? '';
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneGenre(pid, sid, genre);
         if (res.success && res.state) {
-          recordBrowserUndo('Change genre', pid, beforeSnap, res.state);
+          recordBrowserUndo('Change genre', pid, beforeSnap, res.state, isLegacy3 ? maybeStep : maybeGenre);
         }
         return res;
-      },
+      }),
       saveSceneChordProgression: async (params: {
         sceneId?: string;
         chordProgression?: {
@@ -1256,55 +2457,70 @@ function createBrowserElectronAPI() {
           locked?: boolean;
           seed?: number;
         };
-      }) => {
-        const pid = readActiveProjectId() || 'browser-default';
+        genre?: string | null;
+        undoStep?: string;
+      }) => edit('scenes', () => {
+        const pid = currentId();
         const sid =
           params?.sceneId || loadBrowserProjectState(pid).activeSceneId || 'scene-1';
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
-        const res = persistSaveSceneChordProgression(pid, sid, params?.chordProgression ?? {});
+        // With a genre (a contract description's write) the genre is in the same save: one undo step.
+        const res = persistSaveSceneChordProgression(pid, sid, params?.chordProgression ?? {}, undefined, params?.genre);
         if (res.success) {
           if (res.state) {
-            recordBrowserUndo('Change chords', pid, beforeSnap, res.state);
+            recordBrowserUndo('Change chords', pid, beforeSnap, res.state, params?.undoStep);
           }
+          // The engine plays the active scene's chords. The scene just edited may be another one.
           const seeded = ensureDefaultBrowserScene(pid, audioEngine.getState().bpm);
-          syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: sid });
+          syncActiveSceneChords({ audioEngine, scenes: seeded.scenes, activeSceneId: seeded.activeSceneId });
         }
         return res;
-      },
+      }),
       saveSceneContractPrompt: async (
         sceneIdOrProjectId: string,
         promptOrSceneId: string | null,
         maybePrompt?: string,
-      ) => {
-        // Canonical preload signature: saveSceneContractPrompt(sceneId, prompt).
-        const isLegacy3 = maybePrompt !== undefined;
-        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        maybeStep?: string,
+      ) => edit('scenes', () => {
+        // Canonical preload signature: saveSceneContractPrompt(sceneId, prompt, undoStep?). A third argument that is
+        // a page's undo step is not the older (projectId, sceneId, prompt) form.
+        const isLegacy3 = maybePrompt !== undefined && !isPageUndoStep(maybePrompt);
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
+        if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? (promptOrSceneId ?? '') : sceneIdOrProjectId;
         const prompt = (isLegacy3 ? maybePrompt : promptOrSceneId) ?? '';
         const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
         const res = persistSceneContractPrompt(pid, sid, prompt);
         if (res.success && res.state) {
-          recordBrowserUndo('Edit contract prompt', pid, beforeSnap, res.state);
+          recordBrowserUndo('Edit contract prompt', pid, beforeSnap, res.state, isLegacy3 ? maybeStep : maybePrompt);
         }
         return res;
-      },
+      }),
       saveSceneExtractionAudit: async (
         sceneIdOrProjectId: string,
         auditOrSceneId: Record<string, unknown> | string,
-        maybeAudit?: Record<string, unknown>,
-      ) => {
-        // Canonical preload signature: saveSceneExtractionAudit(sceneId, audit).
+        maybeAudit?: Record<string, unknown> | string,
+      ) => edit('scenes', () => {
+        // Canonical preload signature: saveSceneExtractionAudit(sceneId, audit, undoStep?).
         const isLegacy3 = typeof auditOrSceneId === 'string';
-        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
+        if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? auditOrSceneId : sceneIdOrProjectId;
         const audit = isLegacy3 ? maybeAudit : auditOrSceneId;
-        return persistSceneExtractionAudit(pid, sid, (audit as Record<string, unknown>) ?? {});
-      },
-      createScene: async (name?: string, color?: string) => {
-        const pid = readActiveProjectId() || 'browser-default';
-        if (!readActiveProjectId()) writeActiveProjectId(pid);
+        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
+        const res = persistSceneExtractionAudit(pid, sid, (audit as Record<string, unknown>) ?? {});
+        // The audit is recorded only as part of the action that wrote it (a contract description), never alone.
+        const step = isLegacy3 ? undefined : maybeAudit;
+        if (res.success && res.state && isPageUndoStep(step)) recordBrowserUndo('Describe scene', pid, beforeSnap, res.state, step);
+        return res;
+      }),
+      createScene: async (name?: string, color?: string) => edit('scenes', () => {
+        const pid = currentId();
         const res = persistCreateScene(pid, name, color);
-        if (res.success) audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+        if (res.success) {
+          void arrangement.stop(true);
+          audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
+        }
         const created = res.sceneId ? res.state?.scenes[res.sceneId] : undefined;
         const finalName = created?.name ?? (name || 'Scene');
         return {
@@ -1315,27 +2531,48 @@ function createBrowserElectronAPI() {
           name: finalName,
           color: created?.color ?? color,
         };
-      },
-      deleteScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => {
+      }),
+      deleteScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => edit('scenes', () => {
         const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
-        const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'browser-default';
+        const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
-        const res = persistDeleteScene(pid, sid);
+        if (pid !== currentId()) return superseded;
+        const res = plugins.transition([projectStateKey(pid)], () => {
+          const deleted = persistDeleteScene(pid, sid);
+          if (deleted.success) getBrowserPluginStateStore().removeSceneTracks(sid);
+          return deleted;
+        });
         if (res.success) {
-          getBrowserPluginStateStore().removeSceneTracks(sid);
+          void arrangement.stop(true);
           audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
+        if (!res.success) return { ...res, newActiveSceneId: null };
         return { ...res, newActiveSceneId: res.state?.activeSceneId ?? null };
-      },
-      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string, newSceneId?: string) => {
+      }),
+      // No third argument: the page API takes no id for the copy, as on Desktop. The store mints it.
+      duplicateScene: async (projectIdOrSceneId: string, maybeSceneId?: string) => edit('scenes', () => {
         const hasExplicitProject = typeof maybeSceneId === 'string' && maybeSceneId.length > 0;
-        const pid = hasExplicitProject ? projectIdOrSceneId : readActiveProjectId() || 'browser-default';
+        const pid = hasExplicitProject ? projectIdOrSceneId : currentId();
         const sid = hasExplicitProject ? maybeSceneId! : projectIdOrSceneId;
-        const res = persistDuplicateScene(pid, sid, newSceneId);
+        if (pid !== currentId()) return superseded;
+        const res = plugins.transition([projectStateKey(pid)], () => {
+          const copy = persistDuplicateScene(pid, sid);
+          if (copy.success && copy.sceneId) {
+            const ids = plugins.listAllTracks().filter((t) => t.sceneId === sid).map((t) => t.id);
+            const copies = plugins.cloneSceneTracks(sid, copy.sceneId);
+            const held = copy.state?.scenes[sid]?.animations;
+            if (held) {
+              const moved = persistSceneAnimations(pid, copy.sceneId, animationsOnCopy(held, new Map(ids.map((id, i) => [id, copies[i]?.id ?? ''])), newBrowserEntityId));
+              return { ...moved, sceneId: copy.sceneId };
+            }
+          }
+          return copy;
+        });
+        if (!res.success) return res;
         let tracksCopied = 0;
         if (res.success && res.sceneId) {
           const store = getBrowserPluginStateStore();
-          store.cloneSceneTracks(sid, res.sceneId);
+          void arrangement.stop(true);
           const allTracks = store.listAllTracks();
           tracksCopied = allTracks.filter((t) => t.sceneId === res.sceneId).length;
           audioEngine.syncTracks(allTracks);
@@ -1357,7 +2594,7 @@ function createBrowserElectronAPI() {
           sampleTracksCopied: 0,
           audioTracksCopied: 0,
         };
-      },
+      }),
       freezeScene: async (
         sceneIdOrProjectId: string,
         unfreezeOrSceneId?: boolean | string,
@@ -1365,41 +2602,30 @@ function createBrowserElectronAPI() {
       ) => {
         // Canonical preload signature: freezeScene(sceneId, unfreeze?, operationId?).
         const isLegacy3 = typeof unfreezeOrSceneId === 'string';
-        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || readActiveProjectId() || 'browser-default';
+        const pid = (isLegacy3 ? sceneIdOrProjectId : '') || currentId();
+        if (pid !== currentId()) return superseded;
         const sid = isLegacy3 ? unfreezeOrSceneId : sceneIdOrProjectId;
         const frozen = isLegacy3
           ? (typeof maybeFrozenOrOpId === 'boolean' ? maybeFrozenOrOpId : true)
           : unfreezeOrSceneId !== true;
-        return persistFreezeScene(pid, sid, frozen);
+        return freeze.scene(pid, sid, frozen, !isLegacy3 && typeof maybeFrozenOrOpId === 'string' ? maybeFrozenOrOpId : undefined);
       },
-      beginFreezeOperation: async () => ({ success: true }),
-      endFreezeOperation: async () => ({ success: true }),
-      getSceneFreezeStates: async (projectId?: string) => {
-        const pid = projectId || readActiveProjectId();
-        if (!pid) return { success: true, states: {} };
-        const st = loadBrowserProjectState(pid);
-        const states: Record<string, boolean> = {};
-        for (const [sid, sc] of Object.entries(st.scenes)) {
-          states[sid] = Boolean(sc.frozen);
-        }
-        return { success: true, states };
+      beginFreezeOperation: async (params?: { label?: unknown; total?: unknown }) => {
+        const total = typeof params?.total === 'number' && Number.isFinite(params.total) ? params.total : 0;
+        const label = typeof params?.label === 'string' && params.label ? params.label : 'Freeze all';
+        return { success: true, operationId: beginFreezeOperation({ label, total, heldBy: 'renderer' }).id };
       },
-      anchorMixPlan: async () => ({ success: true, plan: null }),
-      anchorMixApply: async (
-        paramsOrProjectId: Record<string, unknown> | string,
-        sceneId?: string,
-        plan?: Record<string, unknown>,
-      ) => {
-        // Canonical preload signature: anchorMixApply({ targetPeakDb, anchorTrackId? }).
-        if (typeof paramsOrProjectId === 'object' && paramsOrProjectId !== null) {
-          const pid = readActiveProjectId() || 'browser-default';
-          const sid = loadBrowserProjectState(pid).activeSceneId || 'scene-1';
-          return persistAnchorMixApply(pid, sid, paramsOrProjectId);
-        }
-        const pid = paramsOrProjectId || readActiveProjectId() || 'browser-default';
-        return persistAnchorMixApply(pid, sceneId || 'scene-1', plan ?? {});
+      endFreezeOperation: async (operationId?: unknown) => ({ success: typeof operationId === 'string' && endFreezeOperation(operationId) }),
+      getFreezeOperation: async () => getFreezeOperationSnapshot(),
+      onFreezeOperation: (listener: (snapshot: FreezeOperationSnapshot) => void): Unsub => {
+        freezeOperationListeners.add(listener);
+        return () => { freezeOperationListeners.delete(listener); };
       },
+      getSceneFreezeStates: (projectId?: string) => freeze.states(projectId),
+      anchorMixPlan: (request: AnchorMixRequest) => anchorMix.plan(request),
+      anchorMixApply: (request: AnchorMixRequest) => anchorMix.apply(request),
       ...fallbacks.projectBindingExtensions,
+      onFreezeTrackChanged: freeze.subscribe,
     },
     pack: {
       getAvailable: async () => {
@@ -1411,8 +2637,9 @@ function createBrowserElectronAPI() {
         return { packs };
       },
       getInstalledInfo: async () => ({ installed: ['browser-web'], version: 'browser-web-1.0.0' }),
-      onProgress: () => noopUnsub,
-      startDownload: async () => ({ success: false, unsupported: true }),
+      // The musician's own packs are the only ones that change while the page is open.
+      onProgress: ownSamples.onProgress.bind(ownSamples),
+      startDownload: unsupportedOnWeb('Sample pack downloads'),
     },
     connection: {
       status: async () => getBrowserConnectionStatus(),
@@ -1428,64 +2655,37 @@ function createBrowserElectronAPI() {
       checkAudioEngine: async () => getBrowserAudioEngineStatus(),
       checkAudioTool: async () => ({ installed: true }),
       checkPresets: async () => ({ installed: true, status: 'ready' }),
-      installBundledDeps: async () => ({ success: true }),
-      reinstallAudioTool: async () => ({ success: true }),
-      restartAudioEngine: async () => ({ success: true, ...getBrowserAudioEngineStatus() }),
-      startAudioEngine: async () => ({ success: true, ...getBrowserAudioEngineStatus() }),
+      installBundledDeps: unsupportedDesktopTool,
+      reinstallAudioTool: unsupportedDesktopTool,
+      restartAudioEngine: async () => startWebEngine(true),
+      startAudioEngine: async () => startWebEngine(false),
       onPresetsStatusChanged: () => noopUnsub,
       linuxSurgeSetup: undefined,
       ...fallbacks.setupExtensions,
     },
-    audioDevice: (() => {
-      let inputGain = 1;
-      let latencyOffsetMs = 0;
-      let bufferSize = 512;
-      let currentInputId: string | null = null;
-      return {
-        list: async () => ({
-          devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
-        }),
-        listInputs: async () => ({ devices: [] }),
-        getCurrentInput: async () => ({ deviceId: currentInputId }),
-        getInputGain: async () => ({ gain: inputGain }),
-        getInputLevel: async () => ({ level: 0, peak: 0, clipping: false }),
-        getRecordingLatencyOffset: async () => ({ offsetMs: latencyOffsetMs }),
-        setBufferSize: async (size: number) => {
-          if (Number.isFinite(size) && size > 0) bufferSize = Math.round(size);
-          return { success: true, bufferSize };
-        },
-        setInput: async (deviceId: string | null) => {
-          currentInputId = deviceId ?? null;
-          return { success: true, deviceId: currentInputId };
-        },
-        setInputGain: async (gain: number) => {
-          if (Number.isFinite(gain)) inputGain = Math.max(0, Math.min(4, gain));
-          return { success: true, gain: inputGain };
-        },
-        setRecordingLatencyOffset: async (offsetMs: number) => {
-          if (Number.isFinite(offsetMs)) latencyOffsetMs = offsetMs;
-          return { success: true, offsetMs: latencyOffsetMs };
-        },
-        autoSetInputGain: async () => ({ success: true, gain: inputGain }),
-        clearInputClipIndicator: async () => ({ success: true }),
-        startInputMonitoring: async () => ({ success: true }),
-        stopInputMonitoring: async () => ({ success: true }),
-        onInputDeviceChanged: () => noopUnsub,
-      };
-    })(),
+    audioDevice: {
+      list: async () => ({
+        devices: [{ id: 'browser-default', name: 'Browser Audio Output', isDefault: true, isEnabled: true }],
+      }),
+      ...recording.inputSettings,
+      getInputGain: async () => ({ db: 0 }),
+      setBufferSize: unsupportedDesktopTool,
+      setInputGain: unsupportedDesktopTool,
+      autoSetInputGain: unsupportedDesktopTool,
+    },
     audioRouting: {
       getConfig: async () => ({ mode: 'stereo', inputId: null, outputId: 'browser-default' }),
       getDeviceCapabilities: async () => ({ inputs: [], outputs: [], sampleRates: [48000] }),
-      applyConfig: async () => ({ success: true }),
-      useSystemDefault: async () => ({ success: true }),
-      probeMicLatency: async () => ({ latencyMs: 0 }),
+      applyConfig: unsupportedDesktopTool,
+      useSystemDefault: unsupportedDesktopTool,
+      probeMicLatency: unsupportedDesktopTool,
     },
     audioTexture: {
       getStoragePath: async () => ({ path: '', success: true }),
     },
     audio: {
       getStoragePath: async () => ({ path: '', success: true }),
-      exportScene: async () => ({ success: false, unsupported: true }),
+      exportScene: (params: { sceneId: string; defaultFilename?: string }) => exportSceneFile(sceneExport, params),
     },
     audioTrack: {
       loadToEngine: async () => ({ success: true, tracksLoaded: 0 }),
@@ -1512,13 +2712,134 @@ function createBrowserElectronAPI() {
         method?: string,
         args?: unknown[],
         activeSceneId?: string | null,
+        undoStep?: unknown,
       ) => {
         if (pluginId && method) {
           activeSceneId =
             activeSceneId ||
-            loadBrowserProjectState(readActiveProjectId() || 'browser-default').activeSceneId ||
+            activeSceneOf(currentId()) ||
             activeSceneId;
-          const handled = getBrowserPluginStateStore().invoke(pluginId, method, args ?? [], activeSceneId);
+          // Scene data saved as the page goes (the last words typed in a prompt) is noted at once: the lock may come too late.
+          let noted: (() => void) | null = null;
+          if (method === 'setSceneData' && pageIsLeaving() && typeof args?.[1] === 'string') {
+            const sceneId = typeof args[0] === 'string' ? args[0] : activeSceneId ?? null;
+            noted = noteLateWrite({ projectId: currentId(), pluginId, sceneId, key: args[1], before: plugins.get(pluginId, args[1], sceneId), value: args[2] });
+          }
+          if (lateWrites) await lateWrites;
+          if (method === 'getTrackFreezeState' || method === 'freezeTrack' || method === 'unfreezeTrack') {
+            return freeze.track(pluginId, activeSceneId, method, args ?? []);
+          }
+          if (method === 'auditionNote') {
+            const [trackId, pitch, velocity, durationMs] = args ?? [];
+            if (typeof trackId !== 'string' || !plugins.getTrackInfo(pluginId, trackId, activeSceneId)) {
+              throw new Error('Cannot audition a note of a track this panel does not have');
+            }
+            // Nothing waits for the sound, and a sound that cannot be made must not stop the drawing.
+            void audioEngine.auditionNote(trackId, Number(pitch), Number(velocity), Number(durationMs))
+              .catch((error: unknown) => console.warn('[audition]', error));
+            return undefined;
+          }
+          if (method === 'getTrackInfo' && typeof args?.[0] === 'string') {
+            const info = plugins.getTrackInfo(pluginId, args[0], activeSceneId);
+            return info && { ...info, ...waitingOf(info) };
+          }
+          if (songCalls.handles(method)) return songCalls.invoke(pluginId, method, args ?? []);
+          if (animate.handles(method)) return animate.invoke(method, args ?? [], activeSceneId ?? null, undoStep);
+          if (recording.handles(method)) return recording.invoke(pluginId, method, args ?? []);
+          if (presets.handles(method)) return presets.invoke(pluginId, method, args ?? []);
+          if (trackSound.handles(method)) return trackSound.invoke(pluginId, method, args ?? []);
+          if (altGroups.handles(method)) {
+            const answer = await altGroups.invoke(pluginId, method, args ?? [], activeSceneId);
+            if (method === 'setAltGroupPinned') audioEngine.refreshTurns();
+            return answer;
+          }
+          if (trackCopies.handles(method)) return trackCopies.invoke(pluginId, method, args ?? [], activeSceneId).catch(asPluginError);
+          if (method === 'readTextFile') {
+            const words = ownSamples.words(args?.[0]);
+            if (words !== null) return words;
+          }
+          if (method === 'scanInstrumentLibrary' && isOwnSoundPath(args?.[0])) return ownSamples.library(args[0]);
+          if (method === 'listSceneAudioTracks') {
+            const audio = activeSceneId ? plugins.listSceneTracks(activeSceneId).filter(t => t.contentType === 'sample' || t.contentType === 'audio') : [];
+            return audio.sort((a, b) => Number(a.contentType === 'audio') - Number(b.contentType === 'audio'))
+              .map(({ id, name, contentType, pluginId: owner }) => ({ dbId: id, name, kind: contentType, pluginId: owner }));
+          }
+          if (samples.methods.has(method)) {
+            return await samples.call(method, args ?? [], pluginId, activeSceneId).catch(asPluginError);
+          }
+          // A sample track is a track of the project like any other once its audio is kept.
+          if (method === 'createSampleTrack') {
+            const projectId = currentId();
+            try {
+              args = [await samples.trackOptions(String(args?.[0] ?? ''), (args?.[1] as { name?: unknown } | undefined)?.name)];
+            } catch (error) {
+              return asPluginError(error);
+            }
+            if (projectId !== currentId()) return asPluginError(new SampleError('NO_ACTIVE_SCENE', 'The project changed; the loop was not added.'));
+            method = 'createTrack';
+          } else if (method === 'deleteSampleTrack') {
+            method = 'deleteTrack';
+          }
+          // Audio on a track is a change of that track, and one Undo step.
+          let audioLabel: string | null = null;
+          const asked = method;
+          const placedFile = method === 'writeAudioClip' ? args?.[1] : null;
+          const takeOf = placedFile ? lostTakes.recordingOf(placedFile) : null;
+          let clipEdit: ClipEdit | null = null;
+          if (method === 'writeAudioClip' || method === 'setAudioOffsetSamples' || CLIP_EDITS.has(method)) {
+            const projectId = currentId();
+            const placing = method === 'writeAudioClip';
+            try {
+              if (CLIP_EDITS.has(method)) clipEdit = await samples.clipEdit(method, pluginId, activeSceneId, args ?? []);
+              const change = clipEdit?.change
+                ?? await (placing ? samples.clipChange(pluginId, activeSceneId, args ?? []) : samples.offsetChange(pluginId, activeSceneId, args ?? []));
+              if (!change) return undefined;
+              if (projectId !== currentId()) throw new SampleError('NO_ACTIVE_SCENE', 'The project changed; the audio was not placed.');
+              args = [args?.[0], change];
+            } catch (error) {
+              refuseTake(takeOf, args?.[0]);
+              return asPluginError(error);
+            }
+            audioLabel = clipEdit ? clipEdit.label ?? 'Audio details' : placing ? 'Place audio' : 'Move audio';
+            method = 'updateTrack';
+          }
+          const removal = (method === 'deleteTrack' || method === 'removeTrack') && typeof args?.[0] === 'string'
+            ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
+          const renameLabel = audioLabel ?? trackRenameLabel(method, args);
+          const renaming = renameLabel && typeof args?.[0] === 'string'
+            ? plugins.captureTrack(pluginId, args[0], activeSceneId) : null;
+          const sounding = trackSound.beforeChange(pluginId, method, args ?? []);
+          const mixing = beforeTrackMix(plugins, method, args?.[0]);
+          const callArgs = method === 'addTrack' || method === 'createTrack' ? withoutCallerIds(args ?? []) : args ?? [];
+          const edit = method;
+          const invoke = () => getBrowserPluginStateStore().invoke(pluginId, edit, callArgs, activeSceneId);
+          const dragged = method === 'setTrackVolume' || method === 'setTrackPan';
+          const handled = dragged ? await session.writeStep(() => plugins.step(invoke))
+            : pluginEdits.has(method) ? await session.write(invoke) : invoke();
+          noted?.();
+          const missing = handled.handled ? missingTrackError(method, args?.[0], handled.result) : null;
+          if (missing) return missing;
+          if (removal && refusedTakes.delete(removal.track.id)) emitUndoChanged();
+          else if (removal && handled.handled && !plugins.getTrackInfo(pluginId, removal.track.id, activeSceneId)) {
+            pushUndo({ label: 'Delete track', projectId: currentId(), removed: removal });
+          }
+          if (handled.handled && (method === 'addTrack' || method === 'createTrack')) {
+            const added = handled.result as { id?: unknown; sceneId?: unknown } | null;
+            if (added && typeof added.id === 'string' && typeof added.sceneId === 'string') {
+              recordTrackStep('Add track', pluginId, added.sceneId, added.id, null);
+            }
+          }
+          if (handled.handled && sounding) trackSound.recordChange(sounding);
+          if (handled.handled && method === 'setSceneData') joinPanelData(pluginId, args?.[1], undoStep);
+          const mixed = handled.handled && mixing ? afterTrackMix(plugins, method, mixing) : null;
+          if (mixed) recordTrackMix(mixed.label, mixed.step, undoStep);
+          if (handled.handled && placedFile) lostTakes.placed(placedFile);
+          if (handled.handled && renameLabel && renaming) {
+            if (clipEdit && !clipEdit.label) joinTrackStep(renaming);
+            else recordTrackStep(renameLabel, pluginId, renaming.track.sceneId, renaming.track.id, renaming);
+            if (takeOf) joinTake(takeOf, pluginId, renaming.track.sceneId, renaming.track.id);
+          }
+          if (handled.handled) settleTake(asked, args?.[0]);
           if (handled.handled) {
             const targetId = typeof args?.[0] === 'string' ? args[0] : '';
             if (
@@ -1534,14 +2855,7 @@ function createBrowserElectronAPI() {
               method === 'setTrackDrumKit' ||
               method === 'setTrackRole'
             ) {
-              audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
-              if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-                window.dispatchEvent(
-                  new CustomEvent('sas:browser-plugin-tracks-changed', {
-                    detail: { pluginId, sceneId: activeSceneId ?? null },
-                  }),
-                );
-              }
+              notifyTracks(pluginId, activeSceneId);
             } else if (targetId) {
               if (method === 'setTrackMute') {
                 audioEngine.setTrackMute(targetId, Boolean(args?.[1]));
@@ -1553,15 +2867,26 @@ function createBrowserElectronAPI() {
                 audioEngine.setTrackPan(targetId, args[1]);
               }
             }
-            return handled.result;
+            // #683 3f: the renderer hears of the edit as it does on Desktop.
+            if (succeeded(handled.result)) {
+              if (trackListEdits.has(method)) {
+                changes.documentChanged(currentId(), ['tracks']);
+                changes.toolExecuted(`pluginHost.${method}`, handled.result);
+              } else if (method === 'setTrackMute' || method === 'setTrackSolo') {
+                changes.documentChanged(currentId(), ['tracks']);
+                if (targetId) tellTrackState(targetId);
+              }
+            }
+            return audioLabel ? clipEdit?.answer : handled.result;
           }
         }
         if (method === 'getUserSampleRoots') {
-          return getBrowserUserSampleRoots(args?.[0], {
+          return [...getBrowserUserSampleRoots(args?.[0], {
             getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
-          });
+          }), ...ownSamples.roots(args?.[0])];
         }
         if (method === 'listAudioFiles') {
+          if (isOwnSoundPath(args?.[0])) return ownSamples.audioFiles(args[0]);
           if (pluginId?.includes('drum-generator') && args?.[0] === 'opfs://browser-packs') {
             const files = drumFiles();
             if (files.length) return files;
@@ -1573,36 +2898,22 @@ function createBrowserElectronAPI() {
             getCachedPackIds: () => getBrowserSamplePackCache().listCachedPackIds(),
           });
         }
-        if (method === 'getMusicalContext') {
-          const pid = readActiveProjectId() ?? 'browser-default';
-          const st = loadBrowserProjectState(pid);
-          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
-          const sc = st.scenes[sid];
-          const bars = typeof sc?.bars === 'number' && Number.isFinite(sc.bars) && sc.bars > 0 ? sc.bars : 4;
-          const parsedTs = tryParseTimeSignature(sc?.timeSignature);
-          const timeSignature = parsedTs ? formatMeter(parsedTs) : DEFAULT_TIME_SIGNATURE;
-          const bpm = audioEngine.getState().bpm || 120;
-          const key = sc?.key && typeof sc.key === 'object' ? sc.key : { tonic: 'C', mode: 'major' };
-          const chords = Array.isArray(sc?.chords) ? sc.chords : [];
-          return {
-            bpm,
-            bars,
-            timeSignature,
-            key: key.tonic,
-            mode: key.mode,
-            contractPrompt: sc?.contractPrompt ?? null,
-            chords,
-            chordProgression: browserHarmony(sc).timing,
-            genre: typeof sc?.genre === 'string' ? sc.genre : '',
-            sceneId: sid,
-            sceneName: typeof sc?.name === 'string' ? sc.name : 'Scene 1',
-          };
-        }
+        if (method === 'getMusicalContext') return sceneMusic(activeSceneId);
         if (method === 'getGenerationContext') {
-          const pid = readActiveProjectId() ?? 'browser-default';
-          const st = loadBrowserProjectState(pid);
-          const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
-          return { sceneId: sid, concurrentTracks: [] };
+          // The scene's other parts, chosen and cut into chords as on Desktop. Another panel's prompt is that panel's own.
+          const { sceneId, key, mode, genre, chordProgression } = sceneMusic(activeSceneId);
+          const parts = plugins.listSceneTracks(sceneId).flatMap((track) => {
+            const notes = track.id === args?.[0] ? [] : normalizeMidiNotes(plugins.get(track.pluginId, `track:${track.id}:midi`, sceneId))
+              .map((n) => ({ ...n, velocity: Math.max(1, Math.round(n.velocity * 127)) }));
+            return notes.length === 0 ? [] : [{
+              trackId: track.id, dbId: track.dbId ?? track.id, name: track.name, role: track.role ?? null, pluginId: track.pluginId,
+              prompt: null, noteCount: notes.length, notes,
+            }];
+          });
+          const pins = (args?.[1] as { pinTrackDbIds?: unknown } | undefined)?.pinTrackDbIds;
+          return assembleGenerationContext(parts, { key, mode, genre: genre || null, chordProgression }, {
+            ...(Array.isArray(pins) ? { pinTrackDbIds: pins.filter((id): id is string => typeof id === 'string') } : {}), logTag: pluginId ?? 'Web',
+          });
         }
         if (method === 'isLLMAvailable') {
           return true;
@@ -1610,7 +2921,7 @@ function createBrowserElectronAPI() {
         if (method === 'generateWithLLM') {
           const req = (args?.[0] && typeof args[0] === 'object' ? args[0] : {}) as Record<string, unknown>;
           const userText = typeof req.user === 'string' ? req.user.toLowerCase() : '';
-          const pid = readActiveProjectId() ?? 'browser-default';
+          const pid = currentId();
           const st = loadBrowserProjectState(pid);
           const sid = activeSceneId || st.activeSceneId || Object.keys(st.scenes)[0] || 'scene-1';
           const sc = st.scenes[sid];
@@ -1645,7 +2956,7 @@ function createBrowserElectronAPI() {
             return { content, model, tokensUsed: 0 };
           }
           return {
-            content: JSON.stringify(browserPattern(pluginId ?? '', userText, sc)),
+            content: JSON.stringify(browserFill(String(req.system ?? ''), String(req.user ?? ''), sc) ?? browserPattern(pluginId ?? '', userText, sc)),
             model: 'browser-offline-pattern',
             usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
           };
@@ -1658,85 +2969,61 @@ function createBrowserElectronAPI() {
             if (!result.success) throw new Error(result.error || 'No tool response from gateway');
             return result.data;
           }
-          const state = loadBrowserProjectState(readActiveProjectId() ?? 'browser-default');
+          const state = loadBrowserProjectState(currentId());
           const scene = state.scenes[activeSceneId || state.activeSceneId || 'scene-1'];
           return browserToolPattern(args[0] as Parameters<typeof browserToolPattern>[0], scene);
         }
         if (method === 'postProcessMidi') {
-          return Array.isArray(args?.[0]) ? args[0] : [];
+          return postProcessNotes(args?.[0] as PluginMidiNote[], (args?.[1] ?? {}) as PostProcessOptions, async () => sceneMusic(activeSceneId));
         }
         if (method === 'writeMidiClip') {
           const trackId = typeof args?.[0] === 'string' ? args[0] : '';
-          const clipData = args?.[1] && typeof args[1] === 'object' ? (args[1] as Record<string, unknown>) : null;
-          if (pluginId && trackId && clipData) {
-            const stateStore = getBrowserPluginStateStore();
-            const existingTrack = stateStore.listAllTracks().find((t) => t.id === trackId && t.pluginId === pluginId);
-            const sid =
-              activeSceneId ??
-              existingTrack?.sceneId ??
-              (loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId || 'scene-1');
-            if (existingTrack && !existingTrack.meta?.presetId) {
-              const presetId = pluginId.includes('drum') ? 'web-drum-kit'
-                : resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
-              stateStore.updateTrackById(trackId, { meta: { presetId } });
-            }
-            stateStore.invoke(pluginId, 'setSceneData', [sid, `track:${trackId}:midi`, clipData], sid);
-            audioEngine.syncTracks(stateStore.listAllTracks());
-          }
-          const notes = Array.isArray(clipData?.notes) ? clipData.notes : [];
-          return { success: true, trackId, noteCount: notes.length };
+          const clip = readSasplayMidi(args?.[1]);
+          if (!pluginId || !trackId || !clip) throw Error('Invalid MIDI clip or track');
+          const stateStore = getBrowserPluginStateStore();
+          const existingTrack = stateStore.listAllTracks().find(t => t.id === trackId && t.pluginId === pluginId);
+          const sid = activeSceneId ?? existingTrack?.sceneId;
+          if (!existingTrack || !sid || existingTrack.sceneId !== sid) throw Error('Track is not in the selected scene');
+          const presetId = pluginId.includes('drum') ? 'web-drum-kit'
+            : resolveDefaultWebSynthPreset(pluginId, existingTrack.role).id;
+          await session.write(() => {
+            const beforeNotes = stateStore.captureTrack(pluginId, trackId, sid);
+            stateStore.writeClip(pluginId, sid, trackId, clip, presetId);
+            recordTrackStep('Write notes', pluginId, sid, trackId, beforeNotes);
+          });
+          audioEngine.syncTracks(stateStore.listAllTracks());
+          window.dispatchEvent(new CustomEvent('sas:freeze-changed'));
+          changes.documentChanged(currentId(), ['notes']);
+          changes.toolExecuted('pluginHost.writeMidiClip', { trackId });
+          return { success: true, trackId, noteCount: clip.notes.length, notesInserted: clip.notes.length };
         }
         if (method === 'getSamplePackRoot') return 'opfs://browser-packs';
         if (method === 'getSamplePackInstalledVersion') return 'browser-web-1.0.0';
         if (method === 'getSamplePackInfo') return null;
         if (method === 'isSamplePackCurrent') return true;
-        if (method === 'getPanelBusState') {
-          return { engaged: false, volume: 0, muted: false, soloed: false, fx: [] };
+        if (method && pluginId && BUS_CALLS.has(method)) {
+          return panelBusCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
         }
-        if (method === 'getPanelBusSidechain') {
-          return {
-            engaged: false,
-            amount: 0,
-            presetId: 'classic',
-            source: 'kicks',
-            length: 'preset',
-            kickTrackCount: 0,
-            kickOnsetCount: 0,
-          };
+        if (method && pluginId && TRACK_FX.has(method)) {
+          return trackFxCall(pluginId, method, args ?? [], activeSceneId ?? null, undoStep);
         }
-        if (method === 'getPanelBusMotion') {
-          return {
-            engaged: false,
-            amount: 0,
-            target: 'filter',
-            mode: 'lfo',
-            filter: 'lp',
-            shape: 'sine',
-            rateQn: 1,
-            patternQn: [],
-            phase01: 0,
-            baseHz: 2000,
-            depthOct: 2,
-            resonance01: 0,
-            sweepFromHz: 200,
-            sweepToHz: 8000,
-            sweepCurve: 'exp',
-          };
-        }
+        if (method === 'getAvailableFx' || method === 'rescanAvailableFx') return availableWebFx();
+        if (method === 'getTrackLevels') return pluginId ? audioEngine.getTrackLevels(pluginId) : [];
         if (method === 'settings.getAll') return {};
         if (method === 'getPresetCategories') {
           return getWebSynthPresetCategories();
         }
         if (method === 'getPluginPresets') {
           const category = typeof args?.[0] === 'string' ? args[0] : typeof args?.[1] === 'string' ? args[1] : null;
-          return getWebSynthPresets(category).map((p) => ({
+          const saved = presets.list(String(pluginId), category ?? undefined);
+          return [...getWebSynthPresets(category).map((p) => ({
             id: p.id,
             name: p.name,
             category: p.category,
             description: p.description,
             pluginId: 'web-synth',
             format: usesGrimoire() ? 'wasm' : 'web-audio',
-          }));
+          })), ...saved];
         }
         if (method === 'getAvailableInstruments') {
           const defaultPreset = resolveDefaultWebSynthPreset(pluginId);
@@ -1748,6 +3035,7 @@ function createBrowserElectronAPI() {
               manufacturer: 'Signals & Sorcery',
               type: 'synth',
               format: usesGrimoire() ? 'wasm' : 'web-audio',
+              isDefault: true,
               defaultPresetId: defaultPreset.id,
               presetCount: getWebSynthPresets().length,
             },
@@ -1764,84 +3052,27 @@ function createBrowserElectronAPI() {
           const scheduled = auditionWebSynthPreset(ctx, out, presetId);
           return { success: scheduled > 0, presetId: getWebSynthPresetById(presetId)?.id ?? null };
         }
-        if (
-          method === 'getSamples' ||
-          method === 'getTrackPlugins' ||
-          method === 'getAvailableFx' ||
-          method === 'rescanAvailableFx' ||
-          method === 'getTrackExternalFx' ||
-          method === 'getTrackLevels' ||
-          method === 'getAudioInputDevices'
-        ) {
-          return [];
-        }
-        if (method && /list|getAll|roots|Tracks$/i.test(method)) return [];
-        return null;
+        if (method === 'getHostCapabilities') return { projectKind: 'core', unsupported: [...WEB_UNSUPPORTED_CALLS], revision: 1 };
+        return answerUnbuiltPanelCall(String(method));
       },
-      subscribe: () => noopUnsub,
+      subscribe: changes.subscribeHost,
     },
-    pluginManager: (() => {
-      const ORDER_KEY = `${STORE_PREFIX}browser-plugin-order`;
-      const ENABLED_KEY = `${STORE_PREFIX}browser-plugin-enabled`;
-      const readOrder = (): string[] => {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(ORDER_KEY) ?? '[]');
-          return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-        } catch {
-          return [];
-        }
-      };
-      const readEnabled = (): Record<string, boolean> => {
-        try {
-          const parsed = JSON.parse(localStorage.getItem(ENABLED_KEY) ?? '{}');
-          return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, boolean>) : {};
-        } catch {
-          return {};
-        }
-      };
-      return {
-        list: async () => {
-          const enabled = readEnabled();
-          return readOrder().map((id) => ({ id, enabled: enabled[id] !== false }));
-        },
-        install: async () => ({ success: false, unsupported: true }),
-        remove: async () => ({ success: false, unsupported: true }),
-        reorder: async (ids: string[]) => {
-          if (Array.isArray(ids)) {
-            try {
-              localStorage.setItem(ORDER_KEY, JSON.stringify(ids));
-            } catch {
-              // ignore storage errors
-            }
-          }
-          return { success: true };
-        },
-        setEnabled: async (id: string, enabled: boolean) => {
-          if (typeof id === 'string' && id) {
-            const map = readEnabled();
-            map[id] = Boolean(enabled);
-            try {
-              localStorage.setItem(ENABLED_KEY, JSON.stringify(map));
-            } catch {
-              // ignore storage errors
-            }
-          }
-          return { success: true };
-        },
-        refresh: async () => {
-          const enabled = readEnabled();
-          return readOrder().map((id) => ({ id, enabled: enabled[id] !== false }));
-        },
-        scan: async () => ({
-          success: false,
-          unsupported: true,
-          plugins: [],
-          message: 'Native VST3/AU plugin scanning is available in the desktop app.',
-        }),
-        openFolder: async () => ({ success: false, unsupported: true }),
-        relaunchApp: async () => ({ success: false, unsupported: true }),
-      };
-    })(),
+    pluginManager: {
+      list: panels.list,
+      reorder: panels.reorder,
+      setEnabled: panels.setEnabled,
+      refresh: panels.list,
+      install: unsupportedOnWeb('Installing panel plugins'),
+      remove: unsupportedOnWeb('Removing panel plugins'),
+      scan: async () => ({
+        success: false,
+        unsupported: true,
+        plugins: [],
+        message: 'Native VST3/AU plugin scanning is available in the desktop app.',
+      }),
+      openFolder: unsupportedOnWeb('Opening the plugins folder'),
+      relaunchApp: unsupportedOnWeb('Relaunching the app'),
+    },
     logging: {
       enable: async () => ({ enabled: false }),
       disable: async () => ({ enabled: false }),
@@ -1867,7 +3098,7 @@ function createBrowserElectronAPI() {
     appPaths: {
       getPaths: async () => [],
       reveal: async () => ({ success: false }),
-      clearAbletonExports: async () => ({ success: true }),
+      clearAbletonExports: unsupportedDesktopTool,
     },
     cli: {
       getStatus: async () => ({ installed: false }),
@@ -1908,37 +3139,40 @@ function createBrowserElectronAPI() {
     },
     engine: {
       start: async () => audioEngine.resume(),
-      stop: async () => audioEngine.stop(),
-      play: async () => audioEngine.play(),
+      stop: async () => deck.stopAll(),
+      play: async () => deck.play(),
       pause: async () => audioEngine.pause(),
       seek: async (beats: number) => audioEngine.seek(beats),
-      setTempo: async (bpm: number) => audioEngine.setTempo(bpm),
+      setTempo: setLocalTempo,
       setMasterVolume: async (volume: number) => audioEngine.setMasterVolume(volume),
       setMasterMute: async (muted: boolean) => audioEngine.setMuted(muted),
       getHealthMetrics: async () => ({
         ok: true,
-        cpu: 0,
-        xruns: 0,
+        // Not measured in the browser: null, never a clean zero.
+        cpu: null,
+        xruns: null,
         audioContextState: audioEngine.getState().contextState,
       }),
-      onAllDecksStopped: () => noopUnsub,
+      onDeckBoundary,
+      onAllDecksStopped: (cb: () => void): Unsub => onDeckPlaying(({ value }) => { if (value === false) cb(); }),
       onAudioDevicesChanged: () => noopUnsub,
-      onDeckStateChanged: () => noopUnsub,
+      onDeckStateChanged: onDeckPlaying,
       onGraphReady: () => noopUnsub,
       onPerformanceDeckStateChanged: () => noopUnsub,
-      onPlaybackStalled: () => noopUnsub,
-      onProjectLoaded: () => noopUnsub,
+      // The Web engine stopping itself (a scene that can no longer be armed) reaches the deck as Electron's stall
+      // does: the deck stops showing "playing" and the reason is shown.
+      onPlaybackStalled: onStalled,
+      onProjectLoaded: onBrowserProjectLoaded,
       onSystemDefaultDeviceChanged: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
       onTransportStateChanged: (cb?: (st: unknown) => void) =>
-        typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
+        typeof cb === 'function' ? onTransportTurn(cb) : noopUnsub,
       ...fallbacks.engineExtensions,
     },
     engineState: {
       getState: async () => {
         const st = audioEngine.getState();
-        const pid = readActiveProjectId() || 'browser-default';
-        if (!readActiveProjectId()) writeActiveProjectId(pid);
+        const pid = currentId();
         const seeded = ensureDefaultBrowserScene(pid, st.bpm);
         syncActiveSceneChords({
           audioEngine,
@@ -1950,30 +3184,45 @@ function createBrowserElectronAPI() {
           project: seeded.project,
           scenes: seeded.scenes,
           activeSceneId: seeded.activeSceneId,
-          tracks: [],
+          tracks: seeded.project.tracks,
           decks: [],
           transport: { playing: st.playing, bpm: st.bpm, positionBeats: st.positionBeats },
         };
       },
       refreshState: async () => ({ success: true }),
-      onStateChanged: (cb?: (st: unknown) => void) =>
-        typeof cb === 'function' ? audioEngine.onStateChanged(cb) : noopUnsub,
-      onDeckStateChanged: () => noopUnsub,
-      onProjectLoaded: (cb?: (payload: unknown) => void) => {
-        if (typeof cb !== 'function' || typeof window === 'undefined') return noopUnsub;
-        const handler = (ev: Event) => cb((ev as CustomEvent).detail);
-        window.addEventListener('newProjectSceneData', handler);
-        return () => window.removeEventListener('newProjectSceneData', handler);
-      },
+      // Tells a whole engine state (tracks, decks), which only Electron's engine holds. The transport is told above.
+      onStateChanged: () => noopUnsub,
+      onDeckStateChanged: onDeckPlaying,
+      onGraphReady: () => noopUnsub,
+      onPerformanceDeckStateChanged: () => noopUnsub,
+      onPlaybackStalled: onStalled,
+      onProjectLoaded: onBrowserProjectLoaded,
       onProjectLoadingState: () => noopUnsub,
       onTrackStateChanged: () => noopUnsub,
     },
     events: {
-      onDomainEvent: () => noopUnsub,
+      onDomainEvent: changes.onDomainEvent,
+    },
+    mutations: {
+      onToolExecuted: changes.onToolExecuted,
     },
     loopProject: {
-      updateSceneDisplayName: async (sceneId: string, displayName: string | null) =>
-        persistSceneName(readActiveProjectId() || 'browser-default', sceneId, displayName ?? ''),
+      updateSceneDisplayName: async (sceneId: string, displayName: string | null, undoStep?: string) =>
+        edit('scenes', () => {
+          const pid = currentId();
+          const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
+          const res = persistSceneName(pid, sceneId, displayName ?? '');
+          // A rename is one Undo step, as in every DAW; the scene's first name, written by a contract
+          // description, is part of that description's step.
+          if (res.success && res.state) recordBrowserUndo('Rename scene', pid, beforeSnap, res.state, undoStep);
+          return { ...res, displayName: res.state?.scenes[sceneId]?.name };
+        }),
+    },
+    transition: {
+      onRenderLockEvent: (listener: (event: FreezeRenderEvent) => void): Unsub => {
+        renderListeners.add(listener);
+        return () => { renderListeners.delete(listener); };
+      },
     },
     masterMonitor: {
       applyPersisted: async (snapshot?: unknown) => masterFx.applyPersisted(snapshot),
@@ -1996,14 +3245,14 @@ function createBrowserElectronAPI() {
       onChanged: (cb: (fx: unknown) => void) => masterFx.onChanged(cb),
     },
     mcp: {
-      initialize: async () => ({ success: true }),
-      getStatus: async () => ({ connected: true }),
-      callTool: async () => ({ success: true }),
-      execute: async () => ({ success: true }),
+      initialize: unsupportedDesktopTool,
+      getStatus: async () => ({ connected: false }),
+      callTool: unsupportedDesktopTool,
+      execute: unsupportedDesktopTool,
       getTools: async () => ({ tools: [] }),
       start: async () => {},
       stop: async () => {},
-      setProvider: async (provider: string) => ({ success: true, provider }),
+      setProvider: unsupportedDesktopTool,
       onStatusChange: () => noopUnsub,
       onError: () => noopUnsub,
     },
@@ -2037,7 +3286,7 @@ function createBrowserElectronAPI() {
         return (await getBrowserSamplePackCache().get(packId)) !== null;
       },
       onProgress: () => noopUnsub,
-      startDownload: async () => ({ success: false, unsupported: true, error: 'Sample pack downloads are available in the desktop app.' }),
+      startDownload: unsupportedOnWeb('Sample pack downloads'),
     },
     scanner: {
       onScanComplete: () => noopUnsub,
@@ -2045,24 +3294,53 @@ function createBrowserElectronAPI() {
       onStructureViolation: () => noopUnsub,
     },
     scene: {
-      setBars: async (sceneId: string, bars: number) => {
-        const pid = readActiveProjectId() || 'browser-default';
-        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
-        const res = persistSceneBars(pid, sceneId, bars);
-        if (res.success && res.state) {
-          recordBrowserUndo('Change scene bars', pid, beforeSnap, res.state);
+      getLevels: async () => ({
+        success: true,
+        supported: 'yes' as const,
+        levels: Object.fromEntries(Object.entries(loadBrowserProjectState(currentId()).scenes)
+          .flatMap(([id, scene]) => (scene.levelDb ? [[id, scene.levelDb]] : []))),
+      }),
+      setLevel: setSceneLevel,
+      setLoopRange,
+      getLoopRanges: async (sceneIds: string[]) => ({
+        success: true, ranges: Object.fromEntries(sceneIds.map((id) => [id, loopRangeOf(id)])),
+      }),
+      acquireLevelStream: async () => {
+        sceneMeters.wanted += 1;
+        if (!sceneMeters.timer) sceneMeters.timer = window.setInterval(pushSceneMeter, 66);
+        return { success: true };
+      },
+      releaseLevelStream: async () => {
+        sceneMeters.wanted = Math.max(0, sceneMeters.wanted - 1);
+        if (sceneMeters.wanted === 0) {
+          window.clearInterval(sceneMeters.timer);
+          sceneMeters.timer = 0;
+        }
+        return { success: true };
+      },
+      onLevels: (listener: (push: { levels: Record<string, StereoDb> }) => void) => {
+        sceneMeters.listeners.add(listener);
+        sceneMeters.last = '';
+        return () => { sceneMeters.listeners.delete(listener); };
+      },
+      getBars: async (sceneId: string) => {
+        const scene = sceneCalled(sceneId);
+        return scene ? { success: true, bars: clampSceneBars(scene.bars) } : { success: false, error: 'Scene not found' };
+      },
+      getTimeSignature: async (sceneId: string) => {
+        const scene = sceneCalled(sceneId);
+        const meter = tryParseTimeSignature(scene?.timeSignature);
+        return scene ? { success: true, timeSignature: meter ? formatMeter(meter) : DEFAULT_TIME_SIGNATURE } : { success: false, error: 'Scene not found' };
+      },
+      setBars: setSceneLength,
+      setTimeSignature: async (sceneId: string, timeSignature: string, undoStep?: string) => edit('scenes', () => {
+        const pid = currentId();
+        const res = saveTiming('Change time signature', pid, undoStep, () => persistSceneTimeSignature(pid, sceneId, timeSignature));
+        if ('state' in res && res.success && res.state) {
+          if (res.state.activeSceneId === sceneId) audioEngine.syncTracks(getBrowserPluginStateStore().listAllTracks());
         }
         return res;
-      },
-      setTimeSignature: async (sceneId: string, timeSignature: string) => {
-        const pid = readActiveProjectId() || 'browser-default';
-        const beforeSnap = cloneSnap(loadBrowserProjectState(pid));
-        const res = persistSceneTimeSignature(pid, sceneId, timeSignature);
-        if (res.success && res.state) {
-          recordBrowserUndo('Change time signature', pid, beforeSnap, res.state);
-        }
-        return res;
-      },
+      }),
     },
     toast: {
       show: async (payload: unknown) => {
@@ -2072,54 +3350,54 @@ function createBrowserElectronAPI() {
         }
         return { success: true };
       },
-      onShow: (cb?: (payload: unknown) => void) => {
-        if (typeof cb !== 'function' || typeof window === 'undefined') return noopUnsub;
-        const handler = (ev: Event) => cb((ev as CustomEvent).detail);
-        window.addEventListener('sas:plugin-toast', handler);
-        return () => window.removeEventListener('sas:plugin-toast', handler);
-      },
+      // BrowserToastHost shows these on Web. Desktop's own toasts would show each one a second time.
+      onShow: () => noopUnsub,
     },
     tools: {
-      execute: async () => ({ success: true }),
+      execute: async (name: string, params?: unknown) => tools.has(name) ? tools.run(name, params) : unsupportedDesktopTool(),
       list: async () => ({ tools: [] }),
     },
     trackControl: {
       setMute: async (
         arg1: string | { trackId: string; muted: boolean },
         muted?: boolean,
-      ) => {
+      ) => edit('tracks', () => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
-        const val = typeof arg1 === 'string' ? Boolean(muted) : Boolean(arg1.muted);
-        getBrowserPluginStateStore().updateTrackById(trackId, { muted: val });
+        const val = typeof arg1 === 'string' ? muted : arg1.muted;
+        if (typeof val !== 'boolean') return { success: false, error: 'Invalid muted value' };
+        if (!plugins.updateTrackById(trackId, { muted: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackMute(trackId, val);
-      },
+      }, () => tellTrackState(typeof arg1 === 'string' ? arg1 : arg1.trackId)),
       setPan: async (
         arg1: string | { trackId: string; pan: number },
         pan?: number,
-      ) => {
+      ) => edit('tracks', () => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
-        const val = typeof arg1 === 'string' ? Number(pan ?? 0) : Number(arg1.pan);
-        getBrowserPluginStateStore().updateTrackById(trackId, { pan: val });
+        const val = typeof arg1 === 'string' ? pan : arg1.pan;
+        if (typeof val !== 'number' || !Number.isFinite(val)) return { success: false, error: 'Invalid pan value' };
+        if (!plugins.updateTrackById(trackId, { pan: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackPan(trackId, val);
-      },
+      }),
       setSolo: async (
         arg1: string | { trackId: string; solo: boolean },
         solo?: boolean,
-      ) => {
+      ) => edit('tracks', () => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
-        const val = typeof arg1 === 'string' ? Boolean(solo) : Boolean(arg1.solo);
-        getBrowserPluginStateStore().updateTrackById(trackId, { soloed: val });
+        const val = typeof arg1 === 'string' ? solo : arg1.solo;
+        if (typeof val !== 'boolean') return { success: false, error: 'Invalid solo value' };
+        if (!plugins.updateTrackById(trackId, { soloed: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackSolo(trackId, val);
-      },
+      }, () => tellTrackState(typeof arg1 === 'string' ? arg1 : arg1.trackId)),
       setVolume: async (
         arg1: string | { trackId: string; volume: number },
         volume?: number,
-      ) => {
+      ) => edit('tracks', () => {
         const trackId = typeof arg1 === 'string' ? arg1 : arg1.trackId;
-        const val = typeof arg1 === 'string' ? Number(volume ?? 0.8) : Number(arg1.volume);
-        getBrowserPluginStateStore().updateTrackById(trackId, { volume: val });
+        const val = typeof arg1 === 'string' ? volume : arg1.volume;
+        if (typeof val !== 'number' || !Number.isFinite(val)) return { success: false, error: 'Invalid volume value' };
+        if (!plugins.updateTrackById(trackId, { volume: val })) return { success: false, error: 'Track not found' };
         return audioEngine.setTrackVolume(trackId, val);
-      },
+      }),
     },
     versionUpdate: {
       onUpdateAvailable: () => noopUnsub,
@@ -2131,7 +3409,12 @@ function createBrowserElectronAPI() {
 }
 
 if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unknown }).electronAPI) {
-  (window as unknown as { electronAPI: unknown }).electronAPI = createBrowserElectronAPI();
+  watchPageLeaving();
+  const electronAPI = createBrowserElectronAPI();
+  refuseMissingCalls(electronAPI);
+  const { pluginHost } = electronAPI;
+  pluginHost.invoke = clipEditsInTurn(pluginHost.invoke, () => loadBrowserProjectState(readActiveProjectId() ?? 'browser-default').activeSceneId);
+  (window as unknown as { electronAPI: unknown }).electronAPI = electronAPI;
   const packCache = getBrowserSamplePackCache();
   (window as unknown as { __SAS_PHASE3__?: unknown }).__SAS_PHASE3__ = {
     importAudioBytes: async (fileName: string, byteArray: number[]) =>
@@ -2154,7 +3437,7 @@ if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unkn
         for (const trk of pluginStore.listSceneTracks(sid)) {
           if (!seenTrackIds.has(trk.id)) {
             seenTrackIds.add(trk.id);
-            tracks.push({ ...trk });
+            tracks.push(exportSasplayTrack(trk, pluginStore));
           }
         }
       }
@@ -2164,6 +3447,7 @@ if (typeof window !== 'undefined' && !(window as unknown as { electronAPI?: unkn
         bpm: st.bpm,
         beatsPerBar: st.beatsPerBar,
         activeSceneId: persisted.activeSceneId,
+        arrangement: persisted.arrangement,
         scenes: Object.values(persisted.scenes).map((s) => ({ ...s })),
         tracks,
       });

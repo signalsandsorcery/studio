@@ -3,8 +3,11 @@
  * services and Web Studio browser services.
  */
 
-export const MIN_ENGINE_BPM = 20;
-export const MAX_ENGINE_BPM = 300;
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM } from '../constants/tempo-range';
+
+/** The project tempo range (`shared/constants/tempo-range.ts` owns it). */
+export const MIN_ENGINE_BPM = TEMPO_MIN_BPM;
+export const MAX_ENGINE_BPM = TEMPO_MAX_BPM;
 export const DEFAULT_ENGINE_BPM = 120;
 
 /**

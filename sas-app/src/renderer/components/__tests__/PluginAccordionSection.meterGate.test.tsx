@@ -108,6 +108,7 @@ function renderSection(opts: {
       host={host}
       isExpanded={opts.isExpanded ?? true}
       onToggle={jest.fn()}
+      onExpand={jest.fn()}
       activeSceneId="scene-1"
       isAuthenticated={true}
       isConnected={true}

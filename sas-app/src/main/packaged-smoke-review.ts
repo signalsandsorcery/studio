@@ -12,7 +12,7 @@ import * as os from 'os';
 export const SMOKE_SANDBOX_CONTROLS = Object.freeze(['protected-files', 'scratch-writes', 'descendant-inheritance', 'cfprefsd-mach',
   'loopback-network', 'electron-owned-preferences', 'electron-temp-cache'] as const);
 export const SMOKE_REVIEW_FILE = 'smoke-sandbox-review.json';
-export const SMOKE_REVIEW_PENDING = 'PACKAGED_SMOKE_CUTOVER_PENDING: joint bootstrap/runtime confinement review is pending; confined /bin/ps is denied, reviewed non-setuid metadata inspection is required';
+export const SMOKE_REVIEW_PENDING = 'PACKAGED_SMOKE_CUTOVER_PENDING: the control directory holds no passed sandbox review for this macOS release';
 
 const HASH = /^[a-f0-9]{64}$/;
 const EVIDENCE = /^release-evidence\/[\w.-]+\.json$/;

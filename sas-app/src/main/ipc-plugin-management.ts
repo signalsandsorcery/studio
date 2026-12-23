@@ -10,6 +10,7 @@
  * - Open plugin folder in OS file manager
  */
 
+import type { PluginInfo } from '../shared/types/plugin-info.types';
 import { app, ipcMain, shell } from 'electron';
 import { PluginRegistry } from './services/plugin-registry';
 import { installFromGitHub } from './services/plugin-installer';
@@ -19,33 +20,13 @@ import { DomainEventBus } from './services/domain-event-bus';
 import { makeDomainEvent } from '../shared/types/domain-events';
 import type {
   PluginRegistration,
-  PluginStatus,
 } from '../shared/types/plugin-sdk.types';
 import type { SasProjPluginDependency } from '../shared/types/sasproj.types';
 import type { PluginInstallResult } from './services/plugin-installer';
 import { userEventOptions, userIntentHandler } from './services/user-intent';
 
 /** Serializable plugin info sent to renderer */
-export interface PluginInfo {
-  id: string;
-  displayName: string;
-  version: string;
-  description: string;
-  generatorType: string;
-  status: PluginStatus;
-  enabled: boolean;
-  sortOrder: number;
-  error?: string;
-  builtIn: boolean;
-  capabilities: Record<string, unknown>;
-  /** URL to load the renderer UMD bundle via sas-plugin:// protocol. Null for built-in plugins. */
-  rendererUrl: string | null;
-  sourceUrl: string | null;
-  installMethod: string;
-  /** Manifest meter declaration (SDK 2.50.0). Absent ⇒ 4/4-only. The renderer
-   *  chrome uses it to disable panels on unsupported scene meters. */
-  supportedTimeSignatures?: string[] | '*';
-}
+export type { PluginInfo };
 
 function registrationToInfo(reg: PluginRegistration): PluginInfo {
   // Build renderer URL for external plugins with a renderer field
@@ -86,7 +67,9 @@ function registrationToInfo(reg: PluginRegistration): PluginInfo {
  * Register all plugin management IPC handlers.
  * Call once during app startup.
  */
-export function registerPluginManagementHandlers(): void {
+export function registerPluginManagementHandlers(
+  requestRestart?: () => Promise<{ success: boolean; message?: string }>,
+): void {
   const registry = PluginRegistry.getInstance();
 
   // ─── List all plugins ────────────────────────────────────────────
@@ -211,7 +194,7 @@ export function registerPluginManagementHandlers(): void {
   //   tries to load localhost:5173, fails, and shows a black screen. We
   //   detect this via app.isPackaged and refuse — the renderer shows a
   //   message telling the dev to quit and re-run the dev script.
-  ipcMain.handle('plugin:relaunchApp', (): { success: boolean; message?: string } => {
+  ipcMain.handle('plugin:relaunchApp', () => {
     if (!app.isPackaged) {
       return {
         success: false,
@@ -219,9 +202,8 @@ export function registerPluginManagementHandlers(): void {
           'Auto-restart is only available in packaged builds. Quit the app and re-run `npm run electron:dev` manually.',
       };
     }
-    app.relaunch();
-    app.quit();
-    return { success: true };
+    // Only the owner of the accepted quit may schedule a relaunch.
+    return requestRestart?.() ?? { success: false, message: 'Restart is unavailable.' };
   });
 
   // ─── Install plugin from GitHub URL ────────────────────────────

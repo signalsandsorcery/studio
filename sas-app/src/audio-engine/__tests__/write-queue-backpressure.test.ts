@@ -18,6 +18,7 @@ import { captureCoreOperationGuard, runInCoreOperationGuard } from '../../main/s
 import { captureCoreGenerationGuard, runInCoreGenerationGuard } from '../../main/services/core-generation-guard';
 import { setCurrentCoreProject } from '../../main/services/core-project-state';
 import { coreState } from '../../main/services/__tests__/fixtures/core-s4-fake-core';
+import * as trial from '../../main/services/trial-core-guards';
 import { EngineClientCore } from '../engine-client-core';
 import type { BridgeResult } from '../bridge-interface';
 
@@ -139,6 +140,96 @@ afterEach(() => {
 });
 
 describe('write-queue backpressure', () => {
+  it.each(['recStore.deleteAudio', 'recStore.retireSession'])('discards unsent %s at timeout and preserves live FIFO neighbours', async (method) => {
+    const eng = new TestEngine();
+    await eng.initialize();
+    const sock = currentSocket();
+    const sent = () => sock.written.map(line => (JSON.parse(line) as { method: string }).method);
+    jest.useFakeTimers();
+    try {
+      sock.writeReturns = [false];
+      const first = eng.call('transport.getState', {}, 500);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(sent()).toEqual(['transport.getState']);
+      respond(sock, writtenId(sock, 0), {});
+      expect((await first).ok).toBe(true);
+      const before = eng.call('transport.getState', { index: 1 }, 500);
+      const settled = jest.fn();
+      const expired = eng.call(method, { sid: 'a'.repeat(32) }, 20).then(result => {
+        settled(result);
+        return result;
+      });
+      const after = eng.call('transport.getState', { index: 2 }, 500);
+      await jest.advanceTimersByTimeAsync(19);
+      expect(settled).not.toHaveBeenCalled();
+      expect(sock.written).toHaveLength(1);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(await expired).toMatchObject({ ok: false, errorCode: 'RPC_TIMEOUT' });
+      sock.emit('drain');
+      expect(sent()).toEqual(['transport.getState', 'transport.getState', 'transport.getState']);
+      respond(sock, writtenId(sock, 1), { index: 1 });
+      respond(sock, writtenId(sock, 2), { index: 2 });
+      expect(await before).toMatchObject({ ok: true, data: { index: 1 } });
+      expect(await after).toMatchObject({ ok: true, data: { index: 2 } });
+      sock.emit('drain');
+      await jest.advanceTimersByTimeAsync(501);
+      expect(settled).toHaveBeenCalledTimes(1);
+      expect(sock.written).toHaveLength(3);
+    } finally {
+      eng.closeSocket();
+      jest.useRealTimers();
+    }
+  });
+
+  it('releases an expired reservation once before drain and keeps its successor intact', async () => {
+    const eng = new TestEngine();
+    await eng.initialize();
+    const sock = currentSocket();
+    const expiredGate = { refused: null, written: jest.fn(), unsent: jest.fn(), replied: jest.fn() };
+    const nextGate = { refused: null, written: jest.fn(), unsent: jest.fn(), replied: jest.fn() };
+    jest.useFakeTimers();
+    try {
+      sock.writeReturns = [false];
+      const first = eng.call('transport.getState', {}, 500);
+      await jest.advanceTimersByTimeAsync(0);
+      respond(sock, writtenId(sock, 0), {});
+      await first;
+      jest.spyOn(trial, 'coreMethodGate').mockReturnValueOnce(expiredGate).mockReturnValueOnce(nextGate);
+      const expired = eng.call('transport.getState', { n: 1 }, 20);
+      await jest.advanceTimersByTimeAsync(20);
+      expect((await expired).ok).toBe(false);
+      expect(expiredGate.unsent).toHaveBeenCalledTimes(1);
+      expect(expiredGate.written).not.toHaveBeenCalled();
+      const next = eng.call('transport.getState', { n: 2 }, 500);
+      await jest.advanceTimersByTimeAsync(0);
+      sock.emit('drain');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(sock.written).toHaveLength(2);
+      expect(nextGate.written).toHaveBeenCalledTimes(1);
+      respond(sock, writtenId(sock, 1), {});
+      expect((await next).ok).toBe(true);
+      expect(nextGate.unsent).not.toHaveBeenCalled();
+      expect(expiredGate.unsent).toHaveBeenCalledTimes(1);
+      expect(expiredGate.written).not.toHaveBeenCalled();
+    } finally {
+      eng.closeSocket();
+      jest.useRealTimers();
+    }
+  });
+
+  it('never resends an already accepted write after a timeout and late drain', async () => {
+    const eng = new TestEngine();
+    await eng.initialize();
+    const sock = currentSocket();
+    sock.writeReturns = [false];
+    const result = await eng.call('recStore.deleteAudio', { sid: 'a'.repeat(32) }, 20);
+    expect(result).toMatchObject({ ok: false, errorCode: 'RPC_TIMEOUT' });
+    expect(sock.written).toHaveLength(1);
+    sock.emit('drain');
+    expect(sock.written).toHaveLength(1);
+    eng.closeSocket();
+  });
+
   it('pauses on write()=false, queues subsequent sends, and flushes FIFO on drain — each caller resolved by its own response', async () => {
     const eng = new TestEngine();
     await eng.initialize();

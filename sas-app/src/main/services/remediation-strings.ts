@@ -57,8 +57,8 @@ export const REMEDIATION_STRINGS: Record<RemediationCategory, Omit<Remediation, 
   transition_render_in_progress: {
     reason: 'A transition render job is already running for this pair.',
     fix: 'Wait for the running job to finish, or cancel it.',
-    cli: 'sas job list --status running',
-    mcp: { tool: 'job_list', args: { status: 'running' } },
+    cli: 'sas run list_jobs -p status=running',
+    mcp: { tool: 'list_jobs', args: { status: 'running' } },
   },
   // S-255 (D-104): a freeze operation blocks every Play path until its last track ends.
   freeze_in_progress: {
@@ -92,8 +92,8 @@ export const REMEDIATION_STRINGS: Record<RemediationCategory, Omit<Remediation, 
   transition_not_found: {
     reason: "The transition id or scene pair didn't resolve.",
     fix: 'List existing transitions or create one between two scenes.',
-    cli: 'sas run list_transitions',
-    mcp: { tool: 'list_transitions', args: {} },
+    cli: 'sas run scene_get_all',
+    mcp: { tool: 'scene_get_all', args: {} },
   },
   plugin_not_enabled: {
     reason: 'The plugin is not enabled in this project.',
@@ -104,8 +104,8 @@ export const REMEDIATION_STRINGS: Record<RemediationCategory, Omit<Remediation, 
   sample_lib_not_indexed: {
     reason: 'The sample library has not been indexed yet.',
     fix: 'Import or sync the sample library before searching it.',
-    cli: 'sas sample sync',
-    mcp: { tool: 'sample_sync', args: {} },
+    cli: 'sas run library_sync',
+    mcp: { tool: 'library_sync', args: {} },
   },
   deck_busy: {
     reason: 'The target deck is currently in use or transitioning.',
@@ -146,3 +146,20 @@ export const REMEDIATION_STRINGS: Record<RemediationCategory, Omit<Remediation, 
     fix: 'Check the error message for details.',
   },
 };
+
+/**
+ * Build a structured `Remediation` from the canonical taxonomy. Any field
+ * passed in `overrides` replaces the canonical version — used to inject
+ * tool-specific context (e.g. "Scene 'Verse' has no tracks" instead of the
+ * generic "No active scene").
+ *
+ * Strings live in `remediation-strings.ts` so future i18n / per-surface
+ * adjustments swap one file without touching this factory.
+ */
+export function mkRemediation(
+  category: RemediationCategory,
+  overrides?: Partial<Omit<Remediation, 'category'>>
+): Remediation {
+  const base = REMEDIATION_STRINGS[category];
+  return { category, ...base, ...overrides };
+}

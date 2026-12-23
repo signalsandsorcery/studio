@@ -11,8 +11,9 @@
  *   - dsl_sound_favorite — ⭐ an entry so it survives the cap
  *   - dsl_import_sound   — copy a sound from another scene's track onto a track
  *                          here (sound only — no new track, no MIDI/FX)
+ *   - dsl_saved_sound_*  — the user's own named sounds: list, save, apply, delete
  *
- * All four are scene-scoped, default-visible, and synchronous (one fast apply;
+ * All are scene-scoped, default-visible, and synchronous (one fast apply;
  * no async-job wrapping). They mirror `dsl_shuffle_preset`'s gate stack
  * (requireProjectAsync + findTrackBySelector) so the AST prereq-graph walker
  * records their prerequisites, and reuse the shared sound-history store + apply
@@ -492,9 +493,164 @@ OUTPUTS: success → { changes: { targetTrack, targetTrackId, family, label } } 
   },
 };
 
+// ---------------------------------------------------------------------------
+// dsl_saved_sound_* — the user's own sounds, kept on this computer
+// ---------------------------------------------------------------------------
+
+const TRACK_INPUT = {
+  type: 'string' as const,
+  aliases: ['trackId', 'trackGuid'],
+  description: 'Track selector (name, GUID, or engine ID).',
+};
+const SAVED_NAME = { type: 'string' as const, description: 'The name of the saved sound, exactly as listed.' };
+
+export const dsl_saved_sound_list: ToolDefinition = {
+  name: 'dsl_saved_sound_list',
+  cli: { command: 'track saved-sounds', examples: ['sas track saved-sounds --track Bass'] },
+  description: `List the sounds the user has saved by name for the panel this track belongs to. They are kept on this computer and shared by all projects.
+
+WHEN TO USE: User asks "what sounds have I saved?", or before dsl_saved_sound_apply to see the exact names.
+WHEN NOT TO USE: To see the sounds this one track has had (use dsl_sound_history).
+INPUTS: track="Bass" (required).
+OUTPUTS: success → { changes: { track, trackId, family, sounds: [{ name, instrument? }] } }. Failure → 'no_project_bound', 'track_not_found'/'clarification_needed', or 'unsupported_value' (sample/audio track).`,
+  inputSchema: { type: 'object', properties: { track: TRACK_INPUT }, required: ['track'] },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      track: { type: 'string', description: 'Track name' },
+      trackId: { type: 'string', description: 'Track id' },
+      family: { type: 'string', description: 'synth | drum | instrument' },
+      sounds: { type: 'array', description: 'The saved sounds by name' },
+    },
+    required: ['track', 'trackId', 'family', 'sounds'],
+  },
+  readOnly: true,
+  scope: 'scene',
+  async handler(params): Promise<OperationResult> {
+    const projectGate = await requireProjectAsync('dsl_saved_sound_list');
+    if (!projectGate.ok) return projectGate.errorResult;
+    const trackGate = await findTrackBySelector(String(params.track ?? '').trim(), 'dsl_saved_sound_list');
+    if (!trackGate.ok) return trackGate.errorResult;
+    // The panels' presets are core-routed (core-sound-history-handlers.ts).
+    throw new LegacyDatabaseRetiredError('dsl_saved_sound_list');
+  },
+};
+
+export const dsl_saved_sound_save: ToolDefinition = {
+  name: 'dsl_saved_sound_save',
+  cli: { command: 'track save-sound', examples: ['sas track save-sound --track Bass --name "Warm sub"'] },
+  description: `Save the sound a track has now (preset, drum sample or sampled instrument) under a name, to use again on other tracks and in other projects. The track and its notes are not changed.
+
+WHEN TO USE: User says "save this sound", "keep this bass as Warm sub", "save as a preset".
+WHEN NOT TO USE: To star a sound in one track's history (use dsl_sound_favorite).
+INPUTS: track="Bass" (required); name="Warm sub" (required); replace=true (optional — needed when the name is already saved; the old sound is then gone for good).
+OUTPUTS: success → { changes: { track, trackId, family, name, replaced } }. Failure → 'validation_failed' (the name is taken), 'unsupported_value' (the track has no sound yet), 'no_project_bound', or 'track_not_found'/'clarification_needed'.`,
+  inputSchema: {
+    type: 'object',
+    properties: {
+      track: TRACK_INPUT,
+      name: { type: 'string', description: 'The name to save it under.' },
+      replace: { type: 'boolean', description: 'Replace the saved sound that has this name. Ask the user first.' },
+    },
+    required: ['track', 'name'],
+  },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      track: { type: 'string', description: 'Track name' },
+      trackId: { type: 'string', description: 'Track id' },
+      family: { type: 'string', description: 'synth | drum | instrument' },
+      name: { type: 'string', description: 'The name it is saved under' },
+      replaced: { type: 'boolean', description: 'Whether a sound of that name was replaced' },
+    },
+    required: ['track', 'trackId', 'family', 'name', 'replaced'],
+  },
+  scope: 'scene',
+  emits: [],
+  emitsNone: 'a saved sound is a file of the app, not of the project; no view shows it',
+  irreversible: true,
+  irreversibleWhen: (params) => params.replace === true,
+  async handler(params): Promise<OperationResult> {
+    const projectGate = await requireProjectAsync('dsl_saved_sound_save');
+    if (!projectGate.ok) return projectGate.errorResult;
+    const trackGate = await findTrackBySelector(String(params.track ?? '').trim(), 'dsl_saved_sound_save');
+    if (!trackGate.ok) return trackGate.errorResult;
+    // The panels' presets are core-routed (core-sound-history-handlers.ts).
+    throw new LegacyDatabaseRetiredError('dsl_saved_sound_save');
+  },
+};
+
+export const dsl_saved_sound_apply: ToolDefinition = {
+  name: 'dsl_saved_sound_apply',
+  cli: { command: 'track apply-sound', examples: ['sas track apply-sound --track Bass --name "Warm sub"'] },
+  description: `Put a sound the user saved earlier on a track of the same panel. Only the sound changes: notes and effects stay. The sound is added to the track's history.
+
+WHEN TO USE: User says "use my Warm sub here", "load the bass I saved".
+WHEN NOT TO USE: To copy a sound from another scene's track (use dsl_import_sound) or go back to an earlier one (use dsl_sound_restore).
+INPUTS: track="Bass" (required); name="Warm sub" (required — from dsl_saved_sound_list).
+OUTPUTS: success → { changes: { track, trackId, family, name } } and emits preset:loaded / track:instrument-changed. Failure → 'validation_failed' (no such name), 'unsupported_value' (the track plays another instrument than the sound belongs to), 'no_project_bound', or 'track_not_found'/'clarification_needed'.`,
+  inputSchema: { type: 'object', properties: { track: TRACK_INPUT, name: SAVED_NAME }, required: ['track', 'name'] },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      track: { type: 'string', description: 'Track name' },
+      trackId: { type: 'string', description: 'Track id' },
+      family: { type: 'string', description: 'synth | drum | instrument' },
+      name: { type: 'string', description: 'The saved sound' },
+    },
+    required: ['track', 'trackId', 'family', 'name'],
+  },
+  scope: 'scene',
+  emits: ['preset:loaded', 'track:instrument-changed'],
+  async handler(params): Promise<OperationResult> {
+    const projectGate = await requireProjectAsync('dsl_saved_sound_apply');
+    if (!projectGate.ok) return projectGate.errorResult;
+    const trackGate = await findTrackBySelector(String(params.track ?? '').trim(), 'dsl_saved_sound_apply');
+    if (!trackGate.ok) return trackGate.errorResult;
+    // The panels' presets are core-routed (core-sound-history-handlers.ts).
+    throw new LegacyDatabaseRetiredError('dsl_saved_sound_apply');
+  },
+};
+
+export const dsl_saved_sound_delete: ToolDefinition = {
+  name: 'dsl_saved_sound_delete',
+  cli: { command: 'track delete-saved-sound', examples: ['sas track delete-saved-sound --track Bass --name "Warm sub"'] },
+  description: `Delete a sound the user saved. It cannot be brought back; tracks that use it keep their sound.
+
+WHEN TO USE: User says "delete my Warm sub sound".
+WHEN NOT TO USE: To take a sound off a track (use dsl_sound_restore or dsl_shuffle_preset).
+INPUTS: track="Bass" (required — any track of the panel the sound was saved for); name="Warm sub" (required — from dsl_saved_sound_list).
+OUTPUTS: success → { changes: { name, family } }. Failure → 'validation_failed' (no such name), 'no_project_bound', or 'track_not_found'/'clarification_needed'.`,
+  inputSchema: { type: 'object', properties: { track: TRACK_INPUT, name: SAVED_NAME }, required: ['track', 'name'] },
+  outputSchema: {
+    type: 'object',
+    properties: {
+      name: { type: 'string', description: 'The deleted sound' },
+      family: { type: 'string', description: 'synth | drum | instrument' },
+    },
+    required: ['name', 'family'],
+  },
+  scope: 'scene',
+  emits: [],
+  emitsNone: 'a saved sound is a file of the app, not of the project; no view shows it',
+  irreversible: true,
+  async handler(params): Promise<OperationResult> {
+    const projectGate = await requireProjectAsync('dsl_saved_sound_delete');
+    if (!projectGate.ok) return projectGate.errorResult;
+    const trackGate = await findTrackBySelector(String(params.track ?? '').trim(), 'dsl_saved_sound_delete');
+    if (!trackGate.ok) return trackGate.errorResult;
+    // The panels' presets are core-routed (core-sound-history-handlers.ts).
+    throw new LegacyDatabaseRetiredError('dsl_saved_sound_delete');
+  },
+};
+
 export const soundHistoryTools: ToolDefinition[] = [
   dsl_sound_history,
   dsl_sound_restore,
   dsl_sound_favorite,
   dsl_import_sound,
+  dsl_saved_sound_list,
+  dsl_saved_sound_save,
+  dsl_saved_sound_apply,
+  dsl_saved_sound_delete,
 ];

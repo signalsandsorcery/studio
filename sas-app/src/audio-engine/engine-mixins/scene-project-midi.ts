@@ -358,9 +358,9 @@ export function SceneProjectMidiMethods<TBase extends GConstructor<EngineClientC
     return this.callMethod<unknown>('project.open', { path: packagePath }, 0, PROJECT_IO_TIMEOUT_MS);
   }
 
-  /** `project.new {name, path}`: the core creates the package and opens it. */
-  async coreProjectNew(packagePath: string, name: string): Promise<BridgeResult<unknown>> {
-    return this.callMethod<unknown>('project.new', { name, path: packagePath }, 0, PROJECT_IO_TIMEOUT_MS);
+  /** `project.new {name, path, scene?}`: the core creates the package, with its first scene in it, and opens it. */
+  async coreProjectNew(packagePath: string, name: string, scene?: Record<string, unknown>): Promise<BridgeResult<unknown>> {
+    return this.callMethod<unknown>('project.new', { name, path: packagePath, ...(scene ? { scene } : {}) }, 0, PROJECT_IO_TIMEOUT_MS);
   }
 
   /** `project.save {}`: one commit (`{success:false, errorCode:'SAVE_NOTHING_TO_SAVE'}` counts as success). */
@@ -368,9 +368,14 @@ export function SceneProjectMidiMethods<TBase extends GConstructor<EngineClientC
     return this.callMethod<unknown>('project.save', {}, 0, PROJECT_IO_TIMEOUT_MS);
   }
 
-  /** `project.saveAs {path}` (core ask C-7): copy the open package to `path` and move the document there. */
-  async coreProjectSaveAs(packagePath: string): Promise<BridgeResult<unknown>> {
-    return this.callMethod<unknown>('project.saveAs', { path: packagePath }, 0, CORE_SAVE_AS_TIMEOUT_MS);
+  /**
+   * `project.saveAs {path}` (core ask C-7): copy the open package to `path` and move the document there.
+   * `replace` (C-7 amendment 3) is sent only when true: the core then replaces an existing project at `path`. Only a
+   * caller that holds the user's confirmation of that exact path, or a tool call that names it, may pass it.
+   */
+  async coreProjectSaveAs(packagePath: string, replace = false): Promise<BridgeResult<unknown>> {
+    const params = replace ? { path: packagePath, replace: true } : { path: packagePath };
+    return this.callMethod<unknown>('project.saveAs', params, 0, CORE_SAVE_AS_TIMEOUT_MS);
   }
 
   /**

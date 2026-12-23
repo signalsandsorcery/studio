@@ -2,13 +2,45 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { createRequire } from 'node:module';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
+// The preview server answers for /studio as the production gateway does (isolation headers, index.html for every
+// path that names no file). A CommonJS script, so Jest can load it too: scripts/__tests__/studio-gateway-mirror.test.ts.
+const { studioGatewayMirrorPlugin } = createRequire(import.meta.url)('./scripts/studio-gateway-mirror.js');
 
 export default defineConfig({
-  plugins: [react(), {
+  plugins: [react(), studioGatewayMirrorPlugin(), {
     name: 'studio-browser-entry',
+    configurePreviewServer(server) {
+      // The gateway serves the app at its base with or without the last slash,
+      // and does not redirect. Vite preview answers 404 without it, so a test
+      // of the address without the slash could never pass here.
+      const bare = (process.env.STUDIO_BASE || '/studio/').replace(/\/$/, '');
+      server.middlewares.use((req, _res, next) => {
+        const url = req.url ?? '';
+        if (req.method === 'GET' && bare && (url === bare || url.startsWith(`${bare}?`))) {
+          req.url = `${bare}/${url.slice(bare.length)}`;
+        }
+        next();
+      });
+      if (process.env.STUDIO_E2E_GUEST !== '1') return;
+      // Vite preview has no gateway. Provide its guest bootstrap response
+      // here so the browser fixture can still fail on every HTTP error.
+      server.middlewares.use((req, res, next) => {
+        if (req.method !== 'GET') return next();
+        // Chromium also asks the origin for an icon outside /studio/.
+        if (req.url === '/favicon.ico') {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
+        if (req.url !== '/s/_/config.json') return next();
+        res.setHeader('Content-Type', 'application/json');
+        res.end('{}');
+      });
+    },
     transformIndexHtml: {
       order: 'pre',
       handler: html => html.replace('/src/renderer/main.tsx', '/src/renderer/browserMain.ts'),
@@ -20,6 +52,7 @@ export default defineConfig({
       '@main': resolve(__dirname, './src/main'),
       '@renderer': resolve(__dirname, './src/renderer'),
       '@shared': resolve(__dirname, './src/shared'),
+      '@signalsandsorcery/plugin-sdk/song-lyrics': resolve(__dirname, '../sas-plugin-sdk/src/utils/song-lyrics.ts'),
       '@signalsandsorcery/plugin-sdk': resolve(__dirname, '../sas-plugin-sdk/src/index.ts'),
       '@signalsandsorcery/arranger-ui': resolve(__dirname, '../sas-arranger/packages/ui/src/index.ts'),
       '@signalsandsorcery/arranger-contract': resolve(__dirname, '../sas-arranger/packages/contract/src/index.ts'),

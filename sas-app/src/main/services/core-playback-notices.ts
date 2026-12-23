@@ -83,6 +83,9 @@ import type { CoreProjectBanner } from './core-project-notices';
 import { panelBusLabel, pluginIdOfBusKey } from '../../shared/utils/panel-bus-label';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
 import * as fs from 'fs';
+import { SYSTEM_WORDS } from '../../shared/system-words';
+import { lastPathPart } from '../../shared/path-name';
+import { isOpaqueDeviceId } from '../../shared/constants/audio-buffer';
 
 /** E12 (Steve, D-861): the memory-lock limit the Linux .deb's install writes for the audio group. */
 export const LINUX_INSTALLED_LIMITS = '/etc/security/limits.d/95-signals-and-sorcery.conf';
@@ -257,11 +260,11 @@ function slotPhrase(slotId: string | null, ownerId: string | null, names: CoreNo
 function unresolvedWhy(code: string | null, reason: string | null): { why: string; rescan: boolean } {
   switch (code) {
     case 'notInScanRecord':
-      return { why: "isn't in this Mac's plugin list (not installed, or not found by the last scan)", rescan: true };
+      return { why: `isn't in ${SYSTEM_WORDS.thisComputer}'s plugin list (not installed, or not found by the last scan)`, rescan: true };
     case 'scanRecordAbsent':
-      return { why: "can't be found yet: plugins haven't been scanned on this Mac", rescan: true };
+      return { why: `can't be found yet: plugins haven't been scanned on ${SYSTEM_WORDS.thisComputer}`, rescan: true };
     case 'scanRecordInvalid':
-      return { why: "can't be found: this Mac's plugin list can't be read", rescan: true };
+      return { why: `can't be found: ${SYSTEM_WORDS.thisComputer}'s plugin list can't be read`, rescan: true };
     case 'ambiguous':
       return { why: 'matches more than one installed copy of the plugin', rescan: false };
     default:
@@ -445,7 +448,7 @@ export function applyPlaybackNotice(prev: readonly CorePlaybackIssue[], n: CoreP
 function audioFile(path: unknown): string {
   const p = str(path);
   if (!p) return 'an audio file';
-  const base = p.split('/').pop() ?? p;
+  const base = lastPathPart(p);
   const stem = base.replace(/\.[A-Za-z0-9]{1,5}$/, '');
   return base === '' || /^(sha256[:-])?[0-9a-f]{32,}$/i.test(stem) ? 'an audio file' : `the audio file "${base}"`;
 }
@@ -1086,7 +1089,8 @@ function capitalise(s: string): string {
 /** The audio output a device notice names, for a sentence. */
 function deviceName(device: unknown): string {
   const d = str(device);
-  return !d || d === 'default' ? 'the default audio output' : `the audio output "${d}"`;
+  if (!d || d === 'default') return 'the default audio output';
+  return isOpaqueDeviceId(d) ? 'the audio output you chose' : `the audio output "${d}"`;
 }
 
 /** The engine notices' audio advice for a platform: macOS's own settings, or the Linux sound settings. */
@@ -1120,7 +1124,7 @@ function deviceWhy(reason: unknown, platform: NodeJS.Platform = 'darwin'): strin
     case 'noDevice':
       return 'no audio output was found';
     case 'noBuiltInSpeaker':
-      return "this Mac's built-in speakers weren't found";
+      return `${SYSTEM_WORDS.thisComputer}'s built-in speakers weren't found`;
     case 'ambiguousSpeaker':
       return 'more than one built-in output matches';
     case 'notAlive':
@@ -1149,7 +1153,7 @@ function seconds(ms: unknown): string | null {
 export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platform = 'darwin'): CoreProjectBanner | null {
   const file = (p: unknown): string => {
     const v = str(p);
-    const base = v ? (v.split('/').pop() ?? '') : '';
+    const base = v ? lastPathPart(v) : '';
     return base !== '' ? `"${base}"` : 'its file';
   };
   switch (n.kind) {
@@ -1207,11 +1211,12 @@ export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platfo
       };
     }
     case 'deviceLost': {
-      const remedy = platform === 'linux' ? 'Reconnect the device or choose a working output in Settings → Audio. ' : '';
+      // The engine takes the output back when the user picks it again.
+      const remedy = 'Reconnect the device if it was unplugged, then pick the output again in Settings → Audio.';
       return {
         severity: 'error',
         title: 'No sound: audio output lost',
-        message: `${capital(deviceName(n.device))} ${str(n.reason) === 'changed' ? 'was changed by another app (its sample rate or buffer size)' : 'stopped working or was disconnected'}, so the new engine plays silently. ${remedy}Quit and reopen ${APP_DISPLAY_NAME} to use it again.`,
+        message: `${capital(deviceName(n.device))} ${str(n.reason) === 'changed' ? 'was changed by another app (its sample rate or buffer size)' : 'stopped working or was disconnected'}, so the new engine plays silently. ${remedy}`,
         sticky: false,
       };
     }
@@ -1293,7 +1298,7 @@ export function engineNoticeBanner(n: CoreProjectNotice, platform: NodeJS.Platfo
       return {
         severity: 'warning',
         title: 'Audio settings not loaded',
-        message: `The new engine couldn't read this Mac's saved audio settings${str(n.reason) ? ` (${str(n.reason)})` : ''}, so it runs with defaults (no recording latency offset) and won't change them this run. Quit and reopen ${APP_DISPLAY_NAME} to try again.`,
+        message: `The new engine couldn't read ${SYSTEM_WORDS.thisComputer}'s saved audio settings${str(n.reason) ? ` (${str(n.reason)})` : ''}, so it runs with defaults (no recording latency offset) and won't change them this run. Quit and reopen ${APP_DISPLAY_NAME} to try again.`,
         sticky: false,
       };
     default:

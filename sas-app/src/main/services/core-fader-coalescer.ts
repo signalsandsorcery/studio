@@ -28,7 +28,7 @@ export const FADER_COALESCE_MS = 30;
 /** A tick after this much quiet starts a new drag (a new D26 gesture); below the core's 1.5 s join window. */
 export const FADER_GESTURE_IDLE_MS = 1_000;
 
-type Send = (args: unknown[], drag: number) => Promise<unknown>;
+type Send = (args: unknown[], drag: number, step?: string) => Promise<unknown>;
 type RunIn = <R>(fn: () => R) => R;
 
 interface Waiter {
@@ -44,6 +44,8 @@ interface Lane {
   timer: ReturnType<typeof setTimeout> | null;
   inflight: boolean;
   drag: number;
+  /** The step the page named for this press; then the drag number says nothing. */
+  step: string | undefined;
   send: Send;
 }
 
@@ -75,12 +77,12 @@ async function flush(key: string, lane: Lane): Promise<void> {
   const waiters = lane.waiting;
   const runIn = lane.runIn;
   const send = lane.send;
-  const drag = lane.drag;
+  const { drag, step } = lane;
   lane.latest = null;
   lane.waiting = [];
   lane.inflight = true;
   try {
-    const v = await runIn(() => send(args, drag));
+    const v = await runIn(() => send(args, drag, step));
     for (const w of waiters) w.resolve(v);
   } catch (err: unknown) {
     for (const w of waiters) w.reject(err);
@@ -109,14 +111,16 @@ function dragFor(fader: string, context: string, t: number): number {
  * One fader tick: resolves with the answer of the send that carried this value or a later one. `fader` names the
  * control (plugin, method, track); `context` names the caller context (an execute context's intent id, or the panel).
  * `send` gets the args and the drag number (the caller turns it into the gesture token).
+ * `step`: the undo step the page minted at pointer-down. It is the drag, from press to release, however long it rests;
+ * no idle time ends it. Without one (the keyboard, a caller that is no pointer) the quiet between ticks decides.
  */
-export function coalesceFaderTick(fader: string, context: string, args: unknown[], send: Send): Promise<unknown> {
-  const drag = dragFor(fader, context, now());
-  // One lane per (fader, context, drag): a new drag never rides a send of the last one.
-  const key = `${fader}\u0001${context}\u0001${drag}`;
+export function coalesceFaderTick(fader: string, context: string, args: unknown[], send: Send, step?: string): Promise<unknown> {
+  const drag = step === undefined ? dragFor(fader, context, now()) : 0;
+  // One lane per (fader, context, drag or named step): a new drag never rides a send of the last one.
+  const key = `${fader}\u0001${context}\u0001${step ?? drag}`;
   let lane = lanes.get(key);
   if (!lane) {
-    lane = { latest: null, runIn: AsyncLocalStorage.snapshot(), waiting: [], timer: null, inflight: false, drag, send };
+    lane = { latest: null, runIn: AsyncLocalStorage.snapshot(), waiting: [], timer: null, inflight: false, drag, step, send };
     lanes.set(key, lane);
   }
   lane.latest = args;

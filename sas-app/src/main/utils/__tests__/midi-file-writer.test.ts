@@ -207,8 +207,8 @@ describe('midi-file-writer', () => {
      * omitted `timeSignature` produces byte-identical legacy output.
      */
     const LEGACY_PIN_HEX =
-      '4d546864000000060000000100804d54726b0000003600ff510307a12000ff030850696e547261636b' +
-      '00903c648100803c640091405040814050810099247f814089247f00ff2f0000ff2f00';
+      '4d546864000000060000000100804d54726b0000003200ff510307a12000ff030850696e547261636b' +
+      '00903c648100803c640091405040814050810099247f814089247f00ff2f00';
 
     function toHex(bytes: Uint8Array): string {
       return Array.from(bytes)
@@ -250,6 +250,31 @@ describe('midi-file-writer', () => {
       view.setUint32(lenOffset, view.getUint32(lenOffset) - 8);
       return out;
     }
+
+    describe('notes on the first beat', () => {
+      const at = (pitch: number, startBeat: number) => ({ pitch, startBeat, durationBeats: 1, velocity: 100, channel: 0 });
+      /** Everything after an empty track name, as the file holds it. */
+      const events = (notes: ReturnType<typeof at>[]): string =>
+        toHex(encodeTrackToSMF({ ...pinInput, trackName: '', clips: [{ startTime: 0, endTime: 4, notes }] })).split('00ff0300')[1];
+
+      it('a chord stays together, in every track, and the end mark is there once, at the end', () => {
+        // '8100' is a beat (128 ticks); '00' is the same moment as the event before.
+        expect([events([at(60, 0), at(64, 0), at(67, 0)]), events([at(36, 0), at(48, 0)])]).toEqual([
+          ['00903c64', '00904064', '00904364', '8100803c64', '00804064', '00804364', '00ff2f00'].join(''),
+          ['00902464', '00903064', '8100802464', '00803064', '00ff2f00'].join(''),
+        ]);
+      });
+
+      it('a note ends before the same pitch begins again, whichever is given first', () => {
+        const twice = ['00903c64', '8100803c64', '00903c64', '8100803c64', '00ff2f00'].join('');
+        expect([events([at(60, 0), at(60, 1)]), events([at(60, 1), at(60, 0)])]).toEqual([twice, twice]);
+      });
+
+      it('tempo, time signature and name stand before the first note, at the start of the track', () => {
+        const file = toHex(encodeTrackToSMF({ ...pinInput, timeSignature: '6/8', clips: [{ startTime: 0, endTime: 4, notes: [at(60, 0), at(64, 0)] }] }));
+        expect(file.slice(44)).toMatch(/^00ff510307a120(00ff580406030c08)00ff030850696e547261636b00903c6400904064/);
+      });
+    });
 
     it('PIN: omitted timeSignature is byte-identical to the pre-meter writer', () => {
       expect(toHex(encodeTrackToSMF(pinInput))).toBe(LEGACY_PIN_HEX);

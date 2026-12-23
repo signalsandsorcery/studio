@@ -70,9 +70,6 @@ const noNote = (family: CoreUnsupportedFamily, note: string): CoreToolClass => (
 /** P4a (S-871, D-682 "Refuse, point elsewhere"): the music DB is not the truth of a new-engine project. */
 export const CORE_DB_QUERY_NOTE =
   'the music database holds no project truth for projects made with the new engine; read the project with project_document_read, the sas_inspect_* tools or project_intent_log instead';
-/** P4a (S-871, D-679 "Undo only for now"): one undo history, no named checkpoints yet. */
-export const CORE_HISTORY_CHECKPOINT_NOTE =
-  'projects made with the new engine have one undo history: use user_undo / user_redo (sas_history_list shows the steps); named checkpoints are not available yet';
 /** S-871 P12 (D-673): the routing setup tools refused on core projects (the preview list's output-routing item). */
 export const CORE_ROUTING_SETUP_NOTE =
   'this preview plays on outputs 1-2 of one output device; other output pairs, the stored routing setup and the buffer size cannot be changed yet';
@@ -132,6 +129,10 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'dsl_sound_restore',
   'dsl_sound_favorite',
   'dsl_import_sound',
+  'dsl_saved_sound_list',
+  'dsl_saved_sound_save',
+  'dsl_saved_sound_apply',
+  'dsl_saved_sound_delete',
   // S-642 (D-499): deck A's load, the global BPM, the transport tools and the deck reads (core-perf-deck-handlers.ts);
   // D-674 retired deck B's tools (RETIRED_TOOLS) and refuses loop-b on these with DECK_B_RETIRED
   'deck_load_scene',
@@ -222,6 +223,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'arrangement_resize_instance',
   'arrangement_set_layer',
   'arrangement_fade_section',
+  'arrangement_place_treatment',
   'arrangement_remove_treatment',
   'arrangement_copy',
   'arrangement_paste',
@@ -231,6 +233,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'arrangement_join',
   'arrangement_trim_clip',
   'arrangement_set_clip',
+  'arrangement_assign_takes',
   'arrangement_set_track_mute',
   'arrangement_set_track_solo',
   'arrangement_restore_track',
@@ -325,8 +328,7 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   'add_sample_track',
   // S-871 P3a (D-488, D-499): import_samples imports the files INTO THE PROJECT through the core's audio.import
   // (services/core-project-samples.ts). S-577 AMEND (D-452, D-488): every sample-LIBRARY writer stays refused in words
-  // on core (the v1 sample library stays untouched until the migration): the user packs, the library import/sync, the
-  // pack download
+  // on core (the v1 sample library stays untouched until the migration): the library import and sync
   'import_samples',
   // J6 (S-871): the legacy scan and filter (machine-level), then the matches INTO THE PROJECT through the same
   // audio.import path (core/core-sample-handlers.ts); never the v1 library (D-488)
@@ -334,10 +336,6 @@ export const CORE_ROUTED_TOOLS: readonly string[] = [
   // D-688 (Steve: "A 'remove sample' command (Recommended)"): an explicit remove of a project sample, refused while a
   // track or clip uses it; the blob is left to the core's GC (core/core-sample-handlers.ts)
   'remove_project_sample',
-  'user_sample_import',
-  'user_sample_remove',
-  'user_sample_restore',
-  'user_sample_disable_factory',
   'library_import_directory',
   'library_sync',
   'pack_download',
@@ -543,6 +541,8 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   // state (never the project's), which the core hosts through its plugin host in C++'s masterMonitor.* shapes; the tools
   // persist it to the app's electron-store as on the legacy engine.
   ...each(['master_monitor_inspect', 'master_monitor_set_fx'], ENGINE_SESSION),
+  // The click is the engine's run state (this computer's preference, never the project's)
+  ...each(['metronome_get', 'metronome_set'], ENGINE_SESSION),
   // S-533: the engine core's plugin host (its own state, served by the core; services/core-plugin-host.ts)
   ...each(['plugin_host_status', 'plugin_host_restart'], ENGINE_SESSION),
   // D-825: the hardware output device (the engine's run state and a machine setting, never the project's): the core
@@ -587,6 +587,12 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
       'user_sample_list',
       'user_sample_usage',
       'user_sample_backup',
+      // A user's own packs are files under the app's data folder, with no database row; a project keeps its own copy
+      // of every sound it uses, so none of these changes a project.
+      'user_sample_import',
+      'user_sample_restore',
+      'user_sample_remove',
+      'user_sample_disable_factory',
       'scan_audio_directory',
       'pack_list_available',
       'pack_get_status',
@@ -641,11 +647,8 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   ),
   ...each(
     [
-      // S-636: placing a treatment (the core's plan plays none), takes (no takes groups on core projects), Match
-      // (its measurement inputs read the music DB), and the cloud sync / push / share / status / Ableton hand-off (no
+      // Match (its measurement inputs read the music DB), and the cloud sync / push / share / status / Ableton hand-off (no
       // sync or push pipeline on core projects yet) stay refused; the rest of the row is routed (CORE_ROUTED_TOOLS)
-      'arrangement_place_treatment',
-      'arrangement_assign_takes',
       'arrangement_normalize_kick_levels',
       'arranger_push',
       'arranger_create_draft',
@@ -695,18 +698,20 @@ const ENTRIES: Array<[string, CoreToolClass]> = [
   // P4a (S-871): sas_history_list / sas_inspect_history are routed (intent.history, CORE_ROUTED_TOOLS); project_delete
   // is lifecycle (D-681: a core project leaves the library list only). The rest refuse with a pointer (D-679, D-682).
   ...each(['db_query', 'db_describe_schema'], noNote('legacy-db', CORE_DB_QUERY_NOTE)),
-  ...each(['sas_history_checkpoint', 'sas_history_undo', 'sas_history_prune', 'sas_history_delete'], noNote('legacy-db', CORE_HISTORY_CHECKPOINT_NOTE)),
   ...each(['sas_reconcile_scan', 'sas_reconcile_surface'], noNote('legacy-db', CORE_RECONCILE_NOTE)),
   // S-871 P4b: project_verify_backup is `machine` (above) and project_dependencies is routed (CORE_ROUTED_TOOLS);
   // #233 item 10 follow-up: project_export is routed too (the core's project.export).
 ];
+
+const CHECKPOINT_TOOLS_RETIRED =
+  'named checkpoints are not available; a project has one undo history: user_undo and user_redo step it, sas_history_list shows it';
 
 /**
  * D-674 (Steve: "performance-stack tools and Deck B are formally retired: remove tools + code with this recorded
  * decision (supersedes D-503 'Deck B: no work')"): the agent tools removed with Deck B (the performance deck) and the
  * performance stack. None is registered and none is classified above; the guard
  * (`src/main/__tests__/tool-core-classification.test.ts`) fails if one comes back. A name here is not a tool: an
- * agent calling it gets the registry's unknown-tool answer. The deck tools that remain refuse `loop-b` with
+ * agent calling it gets TOOL_RETIRED with the reason given here (`retiredToolReason`). The deck tools that remain refuse `loop-b` with
  * `DECK_B_RETIRED` (lib/deck-b-retired.ts). D-686 (Steve: "Retire both (Recommended)") retired the MatterGraph spike's
  * three tools the same way.
  */
@@ -725,11 +730,22 @@ export const RETIRED_TOOLS: Readonly<Record<string, string>> = {
   mattergraph_list_skins: 'D-686: MatterGraph (the dormant modal sound engine spike) is retired; this listed its SoundSkins',
   mattergraph_save_skin: 'D-686: MatterGraph (the dormant modal sound engine spike) is retired; this saved one of its SoundSkins',
   // S-591C (part C): the legacy arranger cloud sync tools, removed with the sync service
-  arrangement_sync_status: 'S-591C: the legacy arranger cloud sync is removed (it failed with LEGACY_DB_RETIRED); Arranger cloud is not available in this preview (D-685), its return on the new engine is sas-app-mgmt #595',
-  arrangement_sync: 'S-591C: the legacy arranger cloud sync is removed (it failed with LEGACY_DB_RETIRED); Arranger cloud is not available in this preview (D-685), its return on the new engine is sas-app-mgmt #595',
-  arrangement_import_proposal: 'S-591C: the legacy arranger cloud sync is removed (it failed with LEGACY_DB_RETIRED); Arranger cloud is not available in this preview (D-685), its return on the new engine is sas-app-mgmt #595',
-  arrangement_share: 'S-591C: the legacy arranger cloud sync is removed (it failed with LEGACY_DB_RETIRED); Arranger cloud is not available in this preview (D-685), its return on the new engine is sas-app-mgmt #595',
+  arrangement_sync_status: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
+  arrangement_sync: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
+  arrangement_import_proposal: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
+  arrangement_share: 'the legacy arranger cloud sync is removed; Arranger cloud is not available in this preview',
+  // Named checkpoints: a project has one undo history, and named restore points may come later
+  sas_history_checkpoint: CHECKPOINT_TOOLS_RETIRED,
+  sas_history_undo: CHECKPOINT_TOOLS_RETIRED,
+  sas_history_prune: CHECKPOINT_TOOLS_RETIRED,
+  sas_history_delete: CHECKPOINT_TOOLS_RETIRED,
 };
+
+/** Why a tool was retired, in words for an agent: the reason above without its decision number. */
+export function retiredToolReason(name: string): string | undefined {
+  if (!Object.prototype.hasOwnProperty.call(RETIRED_TOOLS, name)) return undefined;
+  return RETIRED_TOOLS[name].replace(/^[A-Z]-\w+: /, '');
+}
 
 /** The ledger (name → class). Built once; a duplicate name throws at load (the guard test loads it). */
 export const TOOL_CORE_CLASSIFICATION: ReadonlyMap<string, CoreToolClass> = ((): Map<string, CoreToolClass> => {

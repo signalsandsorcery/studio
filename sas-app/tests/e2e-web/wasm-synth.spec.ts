@@ -124,6 +124,9 @@ test('Synth panel renders generated MIDI and shuffled presets through Grimoire W
     }
   };
   await expect.poll(readTrack, {timeout:90000}).toBeTruthy();
+  // The notes are stored under a default preset first, then the panel picks the track's own. Shuffle unlocks when that
+  // is done; read earlier, the test would listen to a preset that never plays.
+  await expect(section.getByTestId('sdk-shuffle-button')).toBeEnabled();
   const generated = (await readTrack())!;
   await checkPlayback(generated);
   await section.getByTestId('sdk-shuffle-button').click();

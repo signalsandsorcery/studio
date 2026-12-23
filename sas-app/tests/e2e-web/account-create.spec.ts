@@ -1,0 +1,90 @@
+/** Create and Fills: what the model is sent through the account and what comes of its answer, and Fills without an account. The gateway is this test's own. */
+import type { Page } from '@playwright/test';
+import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { openPanel } from '../flows/studio-page';
+import { launchStudio } from './helpers/studio-harness';
+
+const DRUMS = '@signalsandsorcery/drum-generator';
+const BASS = '@signalsandsorcery/bass-generator';
+type Note = { pitch: number; velocity: number; startBeat: number; durationBeats: number };
+type Lab = { electronAPI: { pluginHost: { invoke<T>(plugin: string, method: string, args?: unknown[], scene?: string): Promise<T> } } };
+type Sent = { messages: { role: string; content: string }[] };
+const note = (pitch: number, startBeat: number, durationBeats = 0.25): Note => ({ pitch, velocity: 100, startBeat, durationBeats });
+const invoke = <T>(page: Page, plugin: string, method: string, args: unknown[] = [], scene?: string): Promise<T> =>
+  page.evaluate(([p, m, a, s]) => (window as unknown as Lab).electronAPI.pluginHost.invoke(p, m, a as unknown[], s as string | undefined), [plugin, method, args, scene] as const) as Promise<T>;
+
+/** A signed-in page whose every request to the model is kept and answered with `reply`. */
+async function signedIn(page: Page, webLabUrl: string, reply: (prompt: string, count: number) => object): Promise<string[]> {
+  const prompts: string[] = [];
+  await page.route(/\/v1\//, (route) => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname === '/v1/me') return route.fulfill({ json: { id: 'tester', plan: 'free' } });
+    if (pathname !== '/v1/gemini/chat/completions') return route.fulfill({ json: {} });
+    expect(route.request().headers().authorization).toBe('Bearer generated-session');
+    const prompt = (route.request().postDataJSON() as Sent).messages.find(({ role }) => role === 'user')?.content ?? '';
+    prompts.push(prompt);
+    return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify(reply(prompt, prompts.length)) } }] } });
+  });
+  await page.addInitScript(() => { Object.assign(window, { __SAS_CLERK_GET_TOKEN__: async () => 'generated-session' }); });
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  return prompts;
+}
+
+async function kick(page: Page): Promise<{ id: string; sceneId: string }> {
+  const track = await invoke<{ id: string; sceneId: string }>(page, DRUMS, 'createTrack', [{ name: 'Kick', role: 'kicks' }]);
+  await invoke(page, DRUMS, 'writeMidiClip', [track.id, { notes: [note(60, 0), note(60, 2.75), note(60, 8)] }]);
+  return track;
+}
+
+test('account-create: Create sends the notes of the other parts and keeps the answer @web', async ({ page, webLabUrl }) => {
+  const prompts = await signedIn(page, webLabUrl, () => ({ notes: [note(40, 0, 1), note(43, 2.75, 1)] }));
+  const { sceneId } = await kick(page);
+  const bass = await invoke<{ id: string }>(page, BASS, 'createTrack', [{ name: 'Low', role: 'bass' }]);
+  await openPanel(page, 'bass');
+  const section = page.getByTestId('accordion-section-bass');
+  await section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first().fill('follow the kick');
+  await section.getByTestId('sdk-generate-button').first().click();
+  await expect.poll(async () => (await invoke<{ notes: Note[] }>(page, BASS, 'readMidiNotes', [bass.id], sceneId)).notes.map(({ startBeat }) => startBeat)).toEqual([0, 2.75]);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain('User request: "follow the kick"');
+  expect(prompts[0]).toContain('RHYTHM ANCHORS');
+  expect(prompts[0]).toContain('{"pitch":60,"startBeat":2.75,"durationBeats":0.25,"velocity":100}');
+});
+
+test('account-create: three fills answer the groove, differ from one another and stay after a reload @web', async ({ page, webLabUrl }) => {
+  const prompts = await signedIn(page, webLabUrl, (_, count) => ({
+    name: `Rush ${count}`, lengthBars: 1, parts: [{ role: 'kicks', notes: [note(60, 0), note(60, 15), note(60, 15.5)] }],
+  }));
+  const { id, sceneId } = await kick(page);
+  await openPanel(page, 'drums');
+  await page.getByTestId('drum-fills-cta').click();
+  const rows = page.locator('[data-testid^="drum-fill-row-"]');
+  await expect(rows).toHaveCount(3);
+  expect(prompts).toHaveLength(3);
+  expect(prompts[0]).toMatch(/"?startBeat"?:\s*2\.75/);
+  expect(prompts[2]).toContain('Rush 2');
+  const tracks = await invoke<{ id: string; altGroupId?: string }[]>(page, DRUMS, 'listSceneTracks', [], sceneId);
+  const fills = tracks.filter((track) => track.id !== id);
+  expect(fills).toHaveLength(3);
+  expect(new Set(fills.map(({ altGroupId }) => altGroupId)).size, 'one group, so one plays each time round').toBe(1);
+  expect(fills[0].altGroupId).toBeTruthy();
+  for (const fill of fills) {
+    // Only the last bar: the note the model put on the first beat is taken out.
+    expect((await invoke<{ notes: Note[] }>(page, DRUMS, 'readMidiNotes', [fill.id], sceneId)).notes.map(({ startBeat }) => startBeat)).toEqual([15, 15.5]);
+  }
+  await page.reload();
+  await openPanel(page, 'drums');
+  await expect(rows).toHaveCount(3);
+});
+
+test('account-create: without an account the built-in fills play over the last bar, each its own @web', async ({ page }) => {
+  await launchStudio(page, { e2eTestMode: true });
+  const { id, sceneId } = await kick(page);
+  await openPanel(page, 'drums');
+  await page.getByTestId('drum-fills-cta').click();
+  await expect(page.locator('[data-testid^="drum-fill-row-"]')).toHaveCount(3);
+  const fills = (await invoke<{ id: string }[]>(page, DRUMS, 'listSceneTracks', [], sceneId)).filter((track) => track.id !== id);
+  const starts = await Promise.all(fills.map(async (fill) => (await invoke<{ notes: Note[] }>(page, DRUMS, 'readMidiNotes', [fill.id], sceneId)).notes.map(({ startBeat }) => startBeat)));
+  expect(starts.flat().every((at) => at >= 12 && at < 16)).toBe(true);
+  expect(new Set(starts.map(String)).size).toBe(3);
+});

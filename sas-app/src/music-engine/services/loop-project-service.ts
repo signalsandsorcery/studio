@@ -74,6 +74,60 @@ export function unboundLoopProject(name: string): LoopProject {
 }
 
 export class LoopProjectServiceCore extends SimpleEventEmitter {
+  protected observedOpening?: string;
+  private replaceOnReload = false;
+
+  /** The binding health refresh can announce a reopen without projectSwitched.
+   * Both workstation decks share this service, so deduplicate by opening. */
+  async observeCoreOpening(revision: string | null): Promise<void> {
+    if (!revision && this.observedOpening === undefined) return;
+    const next = revision ?? '';
+    if (this.observedOpening === next) return;
+    const initial = this.observedOpening === undefined;
+    this.observedOpening = next;
+    if (initial) return;
+
+    this.invalidateStartup();
+    this.trackRead = undefined;
+    this.chordRead = undefined;
+    this.transportApplied = this.transportRequest;
+    this.replaceOnReload = true;
+    if (revision) await this.reloadTracks({ withChords: true });
+  }
+
+  private trackRead?: symbol;
+  protected chordRead?: symbol;
+
+  // Both the legacy chord-only refresh and a full workstation reload use
+  // the active scene from one getCurrentProject response.
+  protected adoptLoopChords(data: unknown): boolean {
+    const source = data as { kind?: string; key?: Key | null; chordProgression?: {
+      key: Key; chords: Array<{ root: string; quality: string } | string>;
+      barsPerChord?: number; locked?: boolean; seed?: number;
+    } | null };
+    if (!this.currentProject) return false;
+    const cp = source.chordProgression;
+    if (source.kind === 'core' && cp === null) {
+      // Core deliberately omits the keyed projection for empty, incomplete
+      // or keyless scenes. Never play the previous scene's legacy loop.
+      const loop = this.currentProject.currentLoop;
+      loop.chordProgression = {
+        key: source.key ?? loop.chordProgression.key,
+        chords: [], barsPerChord: 1, locked: false
+      };
+      return true;
+    }
+    if (!cp || !Array.isArray(cp.chords)) return false;
+    this.currentProject.currentLoop.chordProgression = {
+      key: cp.key,
+      chords: cp.chords.map(c => typeof c === 'string' ? c : `${c.root}:${c.quality}`),
+      barsPerChord: cp.barsPerChord || 1,
+      locked: cp.locked || false,
+      seed: cp.seed
+    };
+    return true;
+  }
+
   protected currentProject: LoopProject | null = null;
   protected mcpClient: any | null = null; // Changed type to any to avoid import issues
   protected generationQueue: Map<string, AbortController> = new Map();
@@ -92,6 +146,14 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
   // tick stacked another concurrent full sync+load (observed ~5× redundant runs
   // per open). True while a cycle is running; new ticks no-op until it settles.
   protected initializationInFlight: boolean = false;
+  private startupRead?: symbol;
+  private transportRequest = 0;
+  private transportApplied = 0;
+
+  private invalidateStartup(): void {
+    this.startupRead = undefined;
+    this.initializationInFlight = false;
+  }
   protected transportPollInterval: NodeJS.Timeout | null = null;
   protected lastTransportTimestamp: number = 0;
 
@@ -222,34 +284,25 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
   private startInitializationPolling(): void {
     DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Starting initialization polling...');
 
-    // Poll every 2 seconds until initialized or max attempts reached
-    const pollInterval = setInterval(async () => {
-      this.initializationAttempts++;
-      console.log(`[LoopProjectService] Initialization attempt ${this.initializationAttempts}/${this.maxInitializationAttempts}`);
-
+    const attempt = async (): Promise<void> => {
       if (this.hasInitialized) {
-        DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Already initialized, stopping polling');
         clearInterval(pollInterval);
         return;
       }
-
-      // Try to initialize with persisted data
+      // Slow reads can span many ticks. Only count completed attempts for
+      // this opening. A skipped tick must never install default chords.
+      if (this.initializationInFlight) return;
+      const owner = this.currentProject;
+      const read = this.trackRead;
       const initialized = await this.tryInitializeWithPersistedData();
-
-      if (initialized) {
-        DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Successfully initialized with persisted data');
-        this.hasInitialized = true;
-        clearInterval(pollInterval);
-      } else if (this.initializationAttempts >= this.maxInitializationAttempts) {
-        DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Max initialization attempts reached, using default data');
-        await this.initializeWithDefaultData();
-        this.hasInitialized = true;
-        clearInterval(pollInterval);
-      }
-    }, 2000); // Poll every 2 seconds
-
-    // Try immediately as well
-    this.tryInitializeWithPersistedData();
+      if (this.hasInitialized || owner !== this.currentProject || read !== this.trackRead) return;
+      if (!initialized && ++this.initializationAttempts < this.maxInitializationAttempts) return;
+      clearInterval(pollInterval);
+      this.hasInitialized = true;
+      if (!initialized) await this.initializeWithDefaultData();
+    };
+    const pollInterval = setInterval(attempt, 2000);
+    void attempt();
   }
 
   /**
@@ -286,7 +339,19 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
       }
 
       // Get transport state from IPC (reads JSON file written by Lua)
+      const owner = this.currentProject;
+      const id = owner?.id;
+      const playing = this.playingSceneId;
+      const active = owner?.activeSceneId;
+      const request = (this.transportRequest ?? 0) + 1;
+      this.transportRequest = request;
       const transportState = await window.electronAPI.system.getTransportState();
+
+      // Compare completed polls, not started polls. IPC slower than the
+      // polling period must still be able to advance the progress bar.
+      if (request <= (this.transportApplied ?? 0) || this.currentProject !== owner ||
+          owner?.id !== id || owner?.activeSceneId !== active || playing !== this.playingSceneId) return;
+      this.transportApplied = request;
 
       DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Transport state received:', transportState);
 
@@ -369,6 +434,12 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
       DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Init already in flight, skipping this cycle');
       return false;
     }
+    const owner = this.currentProject;
+    const id = owner?.id;
+    const request = Symbol();
+    this.startupRead = request;
+    const current = (): boolean =>
+      this.startupRead === request && this.currentProject === owner && owner?.id === id;
     this.initializationInFlight = true;
     try {
       DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Attempting to load persisted data...');
@@ -384,6 +455,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         try {
           DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] Loading tracks from database...');
           const projectResult = await window.electronAPI.projectBinding.getCurrentProject();
+          if (!current()) return false;
 
             DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] getCurrentProject result:', JSON.stringify({
               success: projectResult?.success,
@@ -644,6 +716,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               this.currentProject.audioTracks = [];
             }
           } catch (error) {
+            if (!current()) return false;
             console.error('[LoopProjectService] Error loading tracks from database:', error);
             if (!this.currentProject) return false;
             this.currentProject.currentLoop.tracks = [];
@@ -677,9 +750,8 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
       console.error('[LoopProjectService] Error loading persisted data:', error);
       return false;
     } finally {
-      // Always release the single-flight latch so the next poll tick can run a
-      // fresh cycle (whether this one succeeded, returned early, or threw).
-      this.initializationInFlight = false;
+      // A replacement opening may already have its own read pending.
+      if (this.startupRead === request) this.invalidateStartup();
     }
   }
 
@@ -800,13 +872,13 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
     const tracks = this.currentProject.currentLoop.tracks;
 
     // Always log for debugging the lock issue
-    console.log(`[LoopProjectService] 🔒 recalculateSceneLockedStates() called:`);
-    console.log(`[LoopProjectService] 🔒   Total tracks: ${tracks.length}`);
-    console.log(`[LoopProjectService] 🔒   Scene count: ${this.currentProject.scenes.length}`);
-    console.log(`[LoopProjectService] 🔒   Active scene ID: ${this.currentProject.activeSceneId}`);
+    DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒 recalculateSceneLockedStates() called:`);
+    DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Total tracks: ${tracks.length}`);
+    DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Scene count: ${this.currentProject.scenes.length}`);
+    DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Active scene ID: ${this.currentProject.activeSceneId}`);
     if (tracks.length > 0) {
-      console.log(`[LoopProjectService] 🔒   Track IDs: ${tracks.map(t => t.id).join(', ')}`);
-      console.log(`[LoopProjectService] 🔒   Track sceneIds: ${tracks.map(t => t.sceneId).join(', ')}`);
+      DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Track IDs: ${tracks.map(t => t.id).join(', ')}`);
+      DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Track sceneIds: ${tracks.map(t => t.sceneId).join(', ')}`);
     }
 
     // Update each scene's locked state based on its track count
@@ -818,9 +890,9 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         const wasLocked = scene.chordProgression.locked;
         scene.chordProgression.locked = shouldBeLocked;
 
-        console.log(`[LoopProjectService] 🔒   Scene "${scene.name}" (${scene.id}): ${wasLocked} → ${shouldBeLocked} (${sceneTracks.length} tracks)`);
+        DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Scene "${scene.name}" (${scene.id}): ${wasLocked} → ${shouldBeLocked} (${sceneTracks.length} tracks)`);
       } else {
-        console.log(`[LoopProjectService] 🔒   Scene "${scene.name}" (${scene.id}): NO chordProgression object!`);
+        DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   Scene "${scene.name}" (${scene.id}): NO chordProgression object!`);
       }
     }
 
@@ -831,13 +903,13 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
       const activeSceneShouldBeLocked = activeSceneTracks.length > 0;
       const wasCurrLoopLocked = this.currentProject.currentLoop.chordProgression.locked;
       this.currentProject.currentLoop.chordProgression.locked = activeSceneShouldBeLocked;
-      console.log(`[LoopProjectService] 🔒   currentLoop.locked: ${wasCurrLoopLocked} → ${activeSceneShouldBeLocked} (${activeSceneTracks.length} tracks in active scene)`);
+      DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   currentLoop.locked: ${wasCurrLoopLocked} → ${activeSceneShouldBeLocked} (${activeSceneTracks.length} tracks in active scene)`);
     } else {
       // No active scene - check all tracks
       const allTracksLocked = tracks.length > 0;
       const wasCurrLoopLocked = this.currentProject.currentLoop.chordProgression.locked;
       this.currentProject.currentLoop.chordProgression.locked = allTracksLocked;
-      console.log(`[LoopProjectService] 🔒   No active scene, currentLoop.locked: ${wasCurrLoopLocked} → ${allTracksLocked} (${tracks.length} total tracks)`);
+      DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔒   No active scene, currentLoop.locked: ${wasCurrLoopLocked} → ${allTracksLocked} (${tracks.length} total tracks)`);
     }
   }
 
@@ -845,7 +917,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
    * Reload tracks from database, applying binding status filter
    * This should be called when the scanner detects track changes
    */
-  async reloadTracks(): Promise<void> {
+  async reloadTracks(options?: { withChords?: boolean }): Promise<void> {
     DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] 🔵🔵🔵 reloadTracks() called');
     DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] 🔵 this.currentProject exists?', !!this.currentProject);
     DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] 🔵 Current in-memory track count:', this.currentProject?.currentLoop?.tracks?.length);
@@ -867,7 +939,17 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
       // Load from database via IPC
       if (typeof window !== 'undefined' && window.electronAPI?.projectBinding) {
         DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: Calling getCurrentProject() via IPC...');
+        // Reload can adopt a new id in place. Only the most recent request
+        // from the original opening may do so, including same-id reopens.
+        const owner = this.currentProject;
+        const id = owner.id;
+        const request = Symbol();
+        this.invalidateStartup();
+        this.trackRead = request;
+        this.chordRead = undefined;
         const projectData = await window.electronAPI.projectBinding.getCurrentProject();
+        if (this.trackRead !== request || this.currentProject !== owner || owner.id !== id) return;
+
         DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: Got response from IPC:', {
           success: projectData?.success,
           hasProject: !!projectData?.project,
@@ -876,15 +958,16 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
         });
 
         if (projectData?.success && projectData.project?.tracks) {
-          console.log(`[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: Raw tracks from DB: ${projectData.project.tracks.length} total`);
+          DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: Raw tracks from DB: ${projectData.project.tracks.length} total`);
 
           // CRITICAL: Detect if we switched to a different project
           // If project ID changed, clear in-memory tracks to avoid merging with wrong project's data
           const dbProjectId = projectData.project.id;
           const currentProjectId = this.currentProject.id;
-          if (dbProjectId && dbProjectId !== currentProjectId) {
+          const freshOpening = this.replaceOnReload;
+          if (dbProjectId && (freshOpening || dbProjectId !== currentProjectId)) {
             console.log(`[LoopProjectService] 🔄 PROJECT SWITCH DETECTED: ${currentProjectId} → ${dbProjectId}`);
-            console.log(`[LoopProjectService] 🔄 Clearing in-memory tracks for clean load from database`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔄 Clearing in-memory tracks for clean load from database`);
 
             // Update project metadata
             this.currentProject.id = dbProjectId;
@@ -918,13 +1001,14 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               }));
             }
 
-            console.log(`[LoopProjectService] 🔄 Project switch complete - ready to load ${projectData.project.tracks.length} tracks`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔄 Project switch complete - ready to load ${projectData.project.tracks.length} tracks`);
           }
 
           // Sync tempo from database - ensures UI reflects current engine tempo
           // This is critical to prevent tempo from reverting after scanner fires
           if (projectData.project.tempo !== undefined) {
             this.currentProject.tempo = projectData.project.tempo;
+            this.currentProject.currentLoop.bpm = projectData.project.tempo;
           }
 
           if (projectData.project.tracks.length === 0) {
@@ -932,7 +1016,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
           }
 
           projectData.project.tracks.forEach((t: { id: string; displayName?: string; name?: string; bindingStatus?: string; sceneId?: string; parentFolderGuid?: string; createdAt?: string; errorMessage?: string }, idx: number) => {
-            console.log(`[LoopProjectService] 🎨 TRACK ${idx} FROM IPC:`, {
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🎨 TRACK ${idx} FROM IPC:`, {
               id: t.id,
               name: t.displayName || t.name,
               bindingStatus: t.bindingStatus,
@@ -958,18 +1042,18 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               const createdTime = new Date(t.createdAt).getTime();
               const ageInSeconds = (now - createdTime) / 1000;
               if (ageInSeconds < 60) {
-                console.log(`[LoopProjectService] 🛡️ UI GRACE PERIOD: Including track "${t.displayName}" despite status "${t.bindingStatus}" (age: ${ageInSeconds.toFixed(1)}s)`);
+                DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🛡️ UI GRACE PERIOD: Including track "${t.displayName}" despite status "${t.bindingStatus}" (age: ${ageInSeconds.toFixed(1)}s)`);
                 return true;
               }
             }
 
             return false;
           });
-          console.log(`[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: After filtering: ${boundTracks.length} tracks out of ${projectData.project.tracks.length} total`);
+          DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: After filtering: ${boundTracks.length} tracks out of ${projectData.project.tracks.length} total`);
 
           // Log each bound track with full details
           boundTracks.forEach((t: any, i: number) => {
-            console.log(`[LoopProjectService] Bound track ${i}: id=${t.id}, name=${t.displayName}, index=${t.index}, guid=${t.guid}`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Bound track ${i}: id=${t.id}, name=${t.displayName}, index=${t.index}, guid=${t.guid}`);
           });
 
           // CRITICAL: Merge DB data with existing in-memory tracks
@@ -986,14 +1070,14 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
             // If track still exists in DB, merge it
             if (dbTrack) {
-              console.log(`[LoopProjectService] Merging DB data into existing track ${dbTrack.id}`);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Merging DB data into existing track ${dbTrack.id}`);
 
               // CRITICAL: Only update fields from DB if DB version is newer
               const dbUpdatedAt = dbTrack.updated_at ? new Date(dbTrack.updated_at) : new Date(0);
               const memUpdatedAt = existingTrack.updatedAt || new Date(0);
               const useDbData = dbUpdatedAt >= memUpdatedAt;
 
-              console.log(`[LoopProjectService] Track ${dbTrack.id} timestamp comparison:`, {
+              DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Track ${dbTrack.id} timestamp comparison:`, {
                 dbUpdatedAt: dbUpdatedAt.toISOString(),
                 memUpdatedAt: memUpdatedAt.toISOString(),
                 useDbData,
@@ -1054,16 +1138,16 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
                 updatedAt: useDbData ? dbUpdatedAt : memUpdatedAt
               };
 
-              console.log('🔄 [DB MERGE DEBUG] ==========================================');
-              console.log('🔄 [DB MERGE DEBUG] Merging track from DB:');
-              console.log('🔄 [DB MERGE DEBUG]   Track ID:', dbTrack.id);
-              console.log('🔄 [DB MERGE DEBUG]   Track name:', dbTrack.name);
-              console.log('🔄 [DB MERGE DEBUG]   DB sceneId:', dbTrack.sceneId);
-              console.log('🔄 [DB MERGE DEBUG]   Memory sceneId:', existingTrack.sceneId);
-              console.log('🔄 [DB MERGE DEBUG]   Final sceneId:', mergedTrack.sceneId);
-              console.log('🔄 [DB MERGE DEBUG] ==========================================');
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG] ==========================================');
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG] Merging track from DB:');
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   Track ID:', dbTrack.id);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   Track name:', dbTrack.name);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   DB sceneId:', dbTrack.sceneId);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   Memory sceneId:', existingTrack.sceneId);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG]   Final sceneId:', mergedTrack.sceneId);
+              DEBUG_LOOP_PROJECT_SERVICE && console.log('🔄 [DB MERGE DEBUG] ==========================================');
 
-              console.log(`[LoopProjectService] 🎨 ROLE DEBUG - Merged track ${dbTrack.id}:`, {
+              DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🎨 ROLE DEBUG - Merged track ${dbTrack.id}:`, {
                 dbRole: dbTrack.role,
                 existingRole: existingTrack.role,
                 finalRole: mergedTrack.role,
@@ -1080,7 +1164,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
           // Then, add any NEW tracks from DB that weren't in memory
           for (const [trackId, dbTrack] of dbTracksMap.entries()) {
-            console.log(`[LoopProjectService] Adding new track from DB: ${trackId}`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Adding new track from DB: ${trackId}`);
 
             // Restore preset info from preset_state JSON
             const parsedPreset = dbTrack.presetState ? JSON.parse(dbTrack.presetState) : null;
@@ -1116,7 +1200,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               updatedAt: dbTrack.updated_at ? new Date(dbTrack.updated_at) : new Date()
             };
 
-            console.log(`[LoopProjectService] 🎨 ROLE DEBUG - Created new track: id=${loopTrack.id}, name=${loopTrack.name}, role=${loopTrack.role}, dbTrack.role=${dbTrack.role}`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🎨 ROLE DEBUG - Created new track: id=${loopTrack.id}, name=${loopTrack.name}, role=${loopTrack.role}, dbTrack.role=${dbTrack.role}`);
             mergedTracks.push(loopTrack);
           }
 
@@ -1127,7 +1211,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
           // Update scenes list if available from IPC (Migration 005)
           if (projectData.project.scenes) {
-            console.log(`[LoopProjectService] Updating scenes: ${projectData.project.scenes.length} scenes`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Updating scenes: ${projectData.project.scenes.length} scenes`);
 
             // Create a map of existing in-memory scenes for merging
             const existingScenesMap = new Map(
@@ -1135,10 +1219,10 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
             );
 
             // DEBUG: Log what chord progressions are coming from DB vs in-memory
-            console.log('[LoopProjectService] 🎹🎹🎹 RELOAD SCENES - CHORD PROGRESSION DEBUG:');
+            DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] 🎹🎹🎹 RELOAD SCENES - CHORD PROGRESSION DEBUG:');
             projectData.project.scenes.forEach((dbScene: { id: string; name: string; chord_progression: unknown }) => {
               const existingScene = existingScenesMap.get(dbScene.id);
-              console.log(`[LoopProjectService] 🎹   Scene ${dbScene.id}:`, {
+              DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] 🎹   Scene ${dbScene.id}:`, {
                 dbChords: dbScene.chord_progression,
                 memoryChords: existingScene?.chordProgression,
                 willUse: dbScene.chord_progression || null
@@ -1156,29 +1240,11 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
               const engineFolderId = existingScene?.engineFolderId || scene.engine_item_id || scene.engine_folder_id || null;
 
               if (existingScene?.engineFolderId && !scene.engine_folder_id) {
-                console.log(`[LoopProjectService] ⚠️ Preserving in-memory engineFolderId for scene ${scene.id}: ${existingScene.engineFolderId} (DB was null)`);
+                DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] ⚠️ Preserving in-memory engineFolderId for scene ${scene.id}: ${existingScene.engineFolderId} (DB was null)`);
               }
 
-              // CRITICAL: Prefer in-memory chord progression over DB if in-memory has a value
-              // This prevents losing shuffled chords when addTrack triggers reloadTracks
-              // The save to DB is async and might not have completed yet
-              let chordProgression = scene.chord_progression || null;
-              // S-485 (red team S7): on a core project the core's progression is the truth (an agent's, the CLI's or
-              // another window's scene.setChords must replace what this UI holds); never keep the in-memory one.
-              const coreProject = (projectData.project as { kind?: string }).kind === 'core';
-              if (!coreProject && existingScene?.chordProgression && existingScene.chordProgression.chords?.length > 0) {
-                // Check if in-memory chords differ from DB (user shuffled)
-                const memoryChords = existingScene.chordProgression.chords;
-                const dbChords = scene.chord_progression?.chords || [];
-                const chordsMatch = JSON.stringify(memoryChords) === JSON.stringify(dbChords);
-
-                if (!chordsMatch) {
-                  console.log(`[LoopProjectService] ⚠️ Preserving in-memory chord progression for scene ${scene.id} (DB differs)`);
-                  console.log(`[LoopProjectService]   Memory chords: ${memoryChords.slice(0, 4).join(', ')}`);
-                  console.log(`[LoopProjectService]   DB chords: ${dbChords.slice?.(0, 4)?.join(', ') || 'none'}`);
-                  chordProgression = existingScene.chordProgression;
-                }
-              }
+              // The document's chords are the truth: an undo, an agent, another tab or window may have changed them.
+              const chordProgression = scene.chord_progression || null;
 
               return {
                 id: scene.id,
@@ -1207,7 +1273,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
 
           // Update active scene ID if available (IPC uses snake_case: active_scene_id)
           if (projectData.project.active_scene_id !== undefined && projectData.project.active_scene_id !== null) {
-            console.log(`[LoopProjectService] Updating active scene ID from DB: ${projectData.project.active_scene_id}`);
+            DEBUG_LOOP_PROJECT_SERVICE && console.log(`[LoopProjectService] Updating active scene ID from DB: ${projectData.project.active_scene_id}`);
             this.currentProject.activeSceneId = projectData.project.active_scene_id;
           }
 
@@ -1215,9 +1281,18 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
           // This ensures the locked state always reflects reality
           this.recalculateSceneLockedStates();
 
-          // Emit update event - this will trigger the LoopWorkstation event handler
-          // which is the ONLY place that calls setProject()
-          this.emit('project-updated', this.currentProject);
+          // A startup tick may have begun while this snapshot was pending.
+          // The successful reload is now authoritative, even for empty songs.
+          this.invalidateStartup();
+          this.hasInitialized = true;
+          this.chordRead = undefined;
+          const changedChords = (freshOpening || options?.withChords) && this.adoptLoopChords(projectData.project);
+          this.replaceOnReload = false;
+          if (freshOpening) this.emit('project-updated', owner, true);
+          else this.emit('project-updated', owner);
+          if (changedChords && this.currentProject === owner && this.trackRead === request) {
+            this.emit('chord-progression-updated', owner.currentLoop.chordProgression.chords);
+          }
         } else {
           DEBUG_LOOP_PROJECT_SERVICE && console.log('[LoopProjectService] 🔵🔵🔵 RELOAD TRACKS: ⚠️ IPC call failed or returned no data!', {
             success: projectData?.success,
@@ -1958,6 +2033,10 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
    * Clear the current project
    */
   clearProject(): void {
+    this.invalidateStartup();
+    this.initializationAttempts = 0;
+    this.trackRead = undefined;
+    this.chordRead = undefined;
     // Cancel all generations
     for (const controller of this.generationQueue.values()) {
       controller.abort();

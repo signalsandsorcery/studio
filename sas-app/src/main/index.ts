@@ -5,7 +5,7 @@ import path from 'path';
 import * as dns from 'dns';
 import * as os from 'os';
 import { setupIPC } from './ipc';
-import { shouldHideWindowOnClose, shouldReuseExistingWindow } from './window-lifecycle-policy';
+import { localRendererRecovery, rendererLaunchPolicy, makeRestartRequest, recordingCloseGuard, routeWindowClose, shouldReuseExistingWindow } from './window-lifecycle-policy';
 import { hideWindowOnClose } from './window-hide-on-close';
 import { registerSetupHandlers } from './setup-handlers';
 import { ConnectionManager } from './connection-manager';
@@ -128,6 +128,9 @@ let connectionManager: ConnectionManager | null = null;
 // 'close' handler hides the window instead of destroying it UNLESS we are truly
 // quitting — see the close handler + 'activate' handler below.
 let isQuitting = false;
+let holdRecordingClose: () => boolean = () => false;
+let reserveQuit: (() => (() => void) | undefined) | undefined;
+let startupRecovery: ReturnType<typeof localRendererRecovery> | undefined;
 const startupBoundary = new StartupFailureBoundary(
   code => app.exit(code),
   error => console.error('[Main] Fatal startup failure:', error),
@@ -195,17 +198,11 @@ process.on('SIGINT', () => {
   app.quit();
 });
 
-// Check if we're in development mode
-// Priority: VITE_DEV_SERVER_URL presence > explicit production flag > packaged status
-const isDev = !!process.env.VITE_DEV_SERVER_URL ||
-              (process.env.NODE_ENV !== 'production' && !app.isPackaged);
-crashLogger.log('info', 'Development mode check', {
-  isDev,
-  VITE_DEV_SERVER_URL: process.env.VITE_DEV_SERVER_URL,
-  NODE_ENV: process.env.NODE_ENV,
-  isPackaged: app.isPackaged
+const { developmentUrl, startTestServer } = rendererLaunchPolicy(app.isPackaged, process.env);
+crashLogger.log('info', 'Renderer launch mode', {
+  isDev: developmentUrl !== null,
+  isPackaged: app.isPackaged,
 });
-const VITE_DEV_SERVER_URL = process.env.VITE_DEV_SERVER_URL || 'http://localhost:5173';
 
 /**
  * Stop all audio when the window is hidden on macOS close. The engine PROCESS
@@ -307,9 +304,11 @@ async function createWindow() {
 
   // Show window when ready
   mainWindow.once('ready-to-show', () => {
-    if (startupBoundary.failed) return;
-    mainWindow!.show();
-    mainWindow!.focus();
+    // The window starts visible. A delayed first paint must respect a user hide.
+    if (startupBoundary.failed || isQuitting || mainWindow !== ownedStartupWindow ||
+        ownedStartupWindow.isDestroyed() || !ownedStartupWindow.isVisible() ||
+        ownedStartupWindow.isMinimized()) return;
+    ownedStartupWindow.focus();
 
     // Force to front on macOS
     if (process.platform === 'darwin') {
@@ -393,6 +392,12 @@ async function createWindow() {
   // Register all tools with the in-process ToolRegistry (replaces MCP child process)
   try {
     registerAllTools();
+    // The click follows this computer's setting on every open, also after an engine restart.
+    const { METRONOME_SETTING_KEY, metronomeFollowsEngine } = await import('./services/metronome');
+    const { onSharedEngineEvent: onEngineEvent } = await import('../audio-engine/engine-client');
+    const { DomainEventBus: bus } = await import('./services/domain-event-bus');
+    const { makeDomainEvent: event } = await import('../shared/types/domain-events');
+    metronomeFollowsEngine(onEngineEvent, () => bus.getInstance().emit(event('settings:changed', { key: METRONOME_SETTING_KEY })));
     crashLogger.log('info', 'ToolRegistry initialized');
     console.log('[Main] ToolRegistry initialized');
   } catch (toolError) {
@@ -457,7 +462,7 @@ async function createWindow() {
   console.log('[Main] Conversation tracker handlers registered');
 
   registerPluginHostHandlers(() => mainWindow);
-  registerPluginManagementHandlers();
+  registerPluginManagementHandlers(requestRestart);
   registerChatPluginIpc(() => mainWindow);
   // S-645 (D-499): approvals wait only while this window is attached (visible, minimised or Cmd-H); otherwise they answer at once.
   setApprovalPresence(windowApprovalPresence(() => mainWindow, () => process.platform === 'darwin' && app.isHidden()));
@@ -645,13 +650,39 @@ async function createWindow() {
     console.error('[Main] Engine boot notice could not be shown:', err);
   }
 
+  // Words typed and not sent are kept in the page's storage, which reaches the disk only every few seconds. After a short
+  // pause in typing it is written at once, so that they outlive a crash.
+  {
+    const { webContents } = mainWindow;
+    let pause: ReturnType<typeof setTimeout> | undefined;
+    webContents.on('input-event', (_event, { type }) => {
+      if (type !== 'keyDown' && type !== 'rawKeyDown' && type !== 'char') return;
+      clearTimeout(pause);
+      pause = setTimeout(() => { if (!webContents.isDestroyed()) webContents.session.flushStorageData(); }, 500);
+    });
+  }
+
+  // The last quit could not do a project's last save: said now, once.
+  try {
+    const { takeLastSaveNote } = await import('./services/last-save-note');
+    const note = takeLastSaveNote(store);
+    if (note) {
+      const { showToast } = await import('./toast-helper');
+      mainWindow.webContents.once('did-finish-load', () => {
+        showToast({ type: 'warning', title: note.title, message: note.message, duration: 15000 });
+      });
+    }
+  } catch (err) {
+    console.error('[Main] The note about the last quit could not be shown:', err);
+  }
+
   // NOW load the app after handlers are ready
   crashLogger.log('info', 'Loading app UI...');
-  if (isDev) {
-    logger.info(`Loading dev server from: ${VITE_DEV_SERVER_URL}`, 'Main');
-    crashLogger.log('info', `Loading dev server from: ${VITE_DEV_SERVER_URL}`);
+  if (developmentUrl) {
+    logger.info('Loading development renderer', 'Main');
+    crashLogger.log('info', 'Loading development renderer');
     // In dev mode, Vite serves from root
-    mainWindow.loadURL(VITE_DEV_SERVER_URL).catch(err => {
+    mainWindow.loadURL(developmentUrl).catch(err => {
       logger.error('Failed to load URL', err as Error, 'Main');
       crashLogger.log('error', `Failed to load URL: ${err}`);
     });
@@ -689,20 +720,50 @@ async function createWindow() {
   } else {
     // From dist/main, go up one level to dist, then into renderer
     const indexPath = path.join(__dirname, '../renderer/index.html');
-    logger.info(`Loading production build from: ${indexPath}`, 'Main');
-    crashLogger.log('info', `Loading production build from: ${indexPath}`);
-    mainWindow.loadFile(indexPath).catch(err => {
-      logger.error('Failed to load production build', err as Error, 'Main');
-      crashLogger.log('error', `Failed to load production build: ${err}`);
-      console.error('Failed to load:', err);
+    const win = ownedStartupWindow;
+    const ownsWindow = () => mainWindow === win && !startupBoundary.failed &&
+      !win.isDestroyed() && !win.webContents.isDestroyed();
+    const recovery = localRendererRecovery({
+      live: ownsWindow,
+      visible: () => !isQuitting && !isServerMode() && win.isVisible() && !win.isMinimized(),
+      load: () => win.loadFile(indexPath),
+      report(stage) {
+        const message = stage === 'load' ? 'Failed to load the local workstation' : 'Unable to display recovery options';
+        logger.error(message, undefined, 'Main');
+        crashLogger.log('error', message);
+      },
+      async prompt(retry) {
+        const result = await dialog.showMessageBox(win, {
+          type: 'error',
+          message: 'The workstation could not open.',
+          detail: retry ? 'Try loading the workstation again.' : 'Quit and reopen the app to try again.',
+          buttons: retry ? ['Retry', 'Quit'] : ['Quit'],
+          defaultId: 0,
+          cancelId: retry ? 1 : 0,
+        });
+        return retry && result.response === 0;
+      },
+      quit: () => app.quit(),
     });
-    
-    // Add production error handlers
-    mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
-      logger.error(`Production load failed: ${errorCode} - ${errorDescription}`, undefined, 'Main');
-      console.error('Load failed:', errorCode, errorDescription);
+    startupRecovery = recovery;
+    const showFailure = () => { void recovery.present(); };
+    win.on('hide', recovery.hidden);
+    win.on('minimize', recovery.hidden);
+    win.on('show', showFailure);
+    win.on('restore', showFailure);
+    win.once('closed', () => {
+      win.off('hide', recovery.hidden);
+      win.off('minimize', recovery.hidden);
+      win.off('show', showFailure);
+      win.off('restore', showFailure);
+      if (startupRecovery === recovery) startupRecovery = undefined;
     });
-    
+    // Events can arrive late for a previous attempt. Only the owned promise can prompt.
+    win.webContents.on('did-fail-load', (_event, code, _description, _url, mainFrame) => {
+      if (mainFrame && code !== -3 && ownsWindow()) crashLogger.log('error', 'Main frame load failed: ' + code);
+    });
+    void recovery.start();
+
     // DevTools disabled in production - uncomment for debugging
     // mainWindow.webContents.openDevTools();
     
@@ -728,8 +789,8 @@ async function createWindow() {
   // single window and re-show it on 'activate'. The engine is stopped only on a
   // real quit, in the 'before-quit' handler below.
   mainWindow.on('close', (event) => {
-    if (shouldHideWindowOnClose(process.platform, isQuitting)) {
-      event.preventDefault();
+    if (restartCommitted) return;
+    routeWindowClose(event, process.platform, isQuitting, holdRecordingClose, () => {
       // Hide first. Keep the engine PROCESS alive (instant reopen, no re-init
       // crash path) but stop any audio so a scene/deck doesn't keep playing with
       // no window, and close every native plugin/FX editor window (S-046,
@@ -740,15 +801,14 @@ async function createWindow() {
         closeAllPluginEditors: closePluginEditorsOnHide,
       });
       console.log('[Main] Window hidden on close (macOS); stopping playback and closing plugin editors, engine kept alive');
-    }
-    // Non-macOS: allow the window to close; 'window-all-closed' quits the app.
+    }, () => app.quit());
   });
 
   // Services already initialized and IPC handlers set up before loading the page
   // This section is now just for starting additional services
     
     // Start test server for programmatic testing
-    if (process.env.ENABLE_TEST_SERVER === 'true' || isDev) {
+    if (startTestServer) {
       import('./simple-test-server').then(({ SimpleTestServer }) => {
         const testServer = new SimpleTestServer();
         if (connectionManager) {
@@ -772,13 +832,7 @@ async function createWindow() {
     // docs/chat-cli-architecture.md — used to be wired only on the api-server
     // surface, so any mutation through executeAppTool would silently fail to
     // refresh the UI.)
-    import('./services/mutation-broadcaster').then(({ setMutationBroadcaster }) => {
-      setMutationBroadcaster((event: string, data: unknown) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send(`mutations:${event}`, data);
-        }
-      });
-    });
+    import('./services/mutation-broadcaster').then(({ broadcastMutationsTo }) => broadcastMutationsTo(() => mainWindow));
 
     // Wire alt-track round-robin: subscribe to the engine's per-loop-cycle
     // `deckBoundary` push so grouped alternatives rotate one member per loop
@@ -1149,8 +1203,19 @@ app.whenReady().then(() => startupBoundary.run(async () => {
     // The application menu: the standard menus with an arrangement-aware Edit
     // menu (S-099). Replaces Electron's default before any window opens.
     try {
-      const { installAppMenu } = await import('./app-menu');
-      installAppMenu();
+      const { installAppMenu, askRecordingClose } = await import('./app-menu');
+      const { storeRecordingLab } = await import('./services/store-recording-lab');
+      const recording = storeRecordingLab() ? await import('./services/core-recording-store') : undefined;
+      reserveQuit = recording?.reserveRecordingQuit;
+      const control = recording?.recordingControl;
+      if (control) {
+        holdRecordingClose = recordingCloseGuard(
+          control.read,
+          phase => askRecordingClose(mainWindow, phase, () => control.read().phase),
+          () => dialog.showErrorBox('Recording status unknown', 'Check the Recorder before closing the window.'),
+        );
+      }
+      installAppMenu(control);
     } catch (menuErr) {
       crashLogger.log('warn', 'App menu install failed (keeping the default):', menuErr);
     }
@@ -1499,6 +1564,7 @@ app.whenReady().then(() => startupBoundary.run(async () => {
     }
 
     app.on('activate', async () => {
+      if (isQuitting || startupBoundary.failed) return;
       // macOS dock reactivation. Prefer re-showing the existing (hidden) window —
       // createWindow() re-runs process-global init (protocol + IPC handler
       // registration) and must not run a second time. Only create a fresh window
@@ -1533,22 +1599,36 @@ app.on('window-all-closed', () => {
 
 // Track if we're already cleaning up to avoid infinite loop
 let isCleaningUp = false;
+let restartCommitted = false;
+const requestRestart = makeRestartRequest(() => prepareExit(true), () => {
+  // The quit sequence has already closed the project and services. Allow the
+  // final native quit to close the window without re-entering that sequence.
+  try {
+    app.relaunch();
+    restartCommitted = true;
+    app.quit();
+  } catch (error) {
+    crashLogger.log('error', 'Relaunch failed after shutdown', error);
+    app.exit(1);
+  }
+});
 
 // Clean up on quit - use 'before-quit' to ensure we can block quit until cleanup is done
 app.on('before-quit', (event) => {
-  if (startupBoundary.failed) { event.preventDefault(); return; }
-  // A real quit is underway — let the window 'close' handler stop hiding the
-  // window (macOS) so it can actually close.
-  isQuitting = true;
-
-  // If already cleaning up, let the quit proceed
-  if (isCleaningUp) {
-    return;
-  }
-
-  // Prevent default to give us time to clean up
+  if (restartCommitted) return;
   event.preventDefault();
+  void prepareExit().then(approved => {
+    if (approved) finishOrdinaryExit();
+  }).catch(error => crashLogger.log('error', 'Quit failed', error));
+});
+
+async function prepareExit(restarting = false): Promise<boolean> {
+  if (startupBoundary.failed || isCleaningUp || holdRecordingClose()) return false;
+  const releaseRecording = reserveQuit?.();
+  if (reserveQuit && !releaseRecording) return false;
   isCleaningUp = true;
+  isQuitting = true;
+  startupRecovery?.hidden();
 
   crashLogger.log('info', 'Application shutting down...');
   console.log('[Main] Application shutting down, cleaning up child processes...');
@@ -1558,7 +1638,7 @@ app.on('before-quit', (event) => {
   // order — the DB closes LAST (database.ts no longer closes it from its own before-quit listener,
   // which ran before every awaited step here: the quit capture never worked, and a cancelled quit
   // left the app running with no DB).
-  (async () => {
+  return (async () => {
     // S-550 (G9, R2-S1): a copy being made stops first, bounded (worker <= 3 s, its child SIGTERM then SIGKILL after
     // 5 s); a failure is logged and never aborts or reorders the quit steps below.
     try {
@@ -1567,10 +1647,11 @@ app.on('before-quit', (event) => {
     } catch (err: unknown) {
       console.warn('[Main] copy converter quit step:', err instanceof Error ? err.message : String(err));
     }
-    const { runQuitSequence } = await import('./services/quit-sequence');
+    const { runQuitSequenceWithReport } = await import('./services/quit-sequence');
     const { isEngineSaveSuppressed } = await import('./services/engine-save-guard');
     let ownedEngineProcesses: ProcRow[] = [];
-    const outcome = await runQuitSequence({
+    let servicesClean = true;
+    const { outcome, canRestart } = await runQuitSequenceWithReport({
       // Save-changes prompt (user quit). FIRST, so Cancel aborts the quit entirely. This governs the
       // portable `.sas` the user backs up; the engine working-file save below is the local safety net.
       promptSaveIfDirty: async (): Promise<string> => {
@@ -1616,6 +1697,7 @@ app.on('before-quit', (event) => {
           await audioEngineManager.stop();
           console.log('[Main] Audio engine stopped');
         } catch (audioEngineError) {
+          servicesClean = false;
           console.error('[Main] Error stopping audio engine:', audioEngineError);
         }
         if (ownedEngineProcesses.length === 0) return;
@@ -1634,6 +1716,7 @@ app.on('before-quit', (event) => {
             connectionManager.destroy();
           }
         } catch (error) {
+          servicesClean = false;
           crashLogger.logError(error as Error, 'Cleanup on quit');
         }
         // Stop the native MCP server cleanly so its discovery file is removed.
@@ -1645,6 +1728,7 @@ app.on('before-quit', (event) => {
             await mcpServer.stop();
           }
         } catch (mcpErr) {
+          servicesClean = false;
           console.warn('[Main] Native MCP server stop failed on quit:', mcpErr);
         }
       },
@@ -1662,19 +1746,43 @@ app.on('before-quit', (event) => {
         const { coreQuitDeps } = require('./services/core-project-session') as typeof import('./services/core-project-session');
         return coreQuitDeps().isCoreProject();
       },
-      closeCoreProject: async (): Promise<{ success: boolean; error?: string }> => {
+      closeCoreProject: async (): Promise<{ success: boolean; saved?: boolean; error?: string }> => {
         const { coreQuitDeps } = await import('./services/core-project-session');
-        return coreQuitDeps().closeCoreProject();
+        const { getCurrentCoreProject } = await import('./services/core-project-state');
+        const name = getCurrentCoreProject()?.name;
+        const closed = await coreQuitDeps().closeCoreProject();
+        if (name !== undefined && closed.saved !== true) {
+          try {
+            const { noteQuitWithoutLastSave } = await import('./services/last-save-note');
+            const { lastCoreProjectClose } = await import('./services/core-project-session');
+            // Only a refused save says that the changes are kept in the project's log.
+            noteQuitWithoutLastSave(store, name, closed.saved !== false || lastCoreProjectClose()?.refused !== true);
+          } catch (err) {
+            console.warn('[Main] The note about the missing last save could not be kept:', err);
+          }
+        }
+        return closed;
       },
     });
     if (outcome === 'cancelled') {
+      releaseRecording?.();
       isQuitting = false;
       isCleaningUp = false;
-      return; // quit was preventDefault'd; app keeps running (DB still open)
+      void startupRecovery?.quitCancelled();
+      return false;
     }
-
-    console.log('[Main] Cleanup complete, exiting...');
-    // Now actually quit
-    app.exit(0);
+    if (restarting && (!canRestart || !servicesClean)) {
+      // The session is already torn down. Do not turn this into a cancelled quit.
+      try {
+        dialog.showErrorBox('Studio could not restart', 'Studio could not confirm that all changes were saved and shutdown completed. Check your project when you reopen Studio.');
+      } finally { finishOrdinaryExit(); }
+      return false;
+    }
+    return true;
   })();
-});
+}
+
+function finishOrdinaryExit(): void {
+  console.log('[Main] Cleanup complete, exiting...');
+  app.exit(0);
+}

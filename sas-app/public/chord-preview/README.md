@@ -56,5 +56,8 @@ different timbre, own-recorded), the replacement must be:
 - Any format Web Audio can `decodeAudioData` (mp3, ogg, wav, flac — mp3 preferred for size).
 - Permissive license (CC0, CC-BY with attribution added here, or owned-in-house).
 
-No code changes are needed — the player reads the file at
-`public/chord-preview/piano-c4.mp3`.
+No player code changes are needed — the player reads the file at
+`public/chord-preview/piano-c4.mp3`. One test pins the file's size and
+checksum so a checkout cannot lose it unnoticed: update both numbers in
+`src/renderer/services/__tests__/chord-preview-sample.test.ts` and the
+table above with the new file.

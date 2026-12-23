@@ -1,19 +1,35 @@
+import { STORAGE_FULL } from '../browserStoredRecords';
 import { describe, it, expect, beforeEach, jest } from '@jest/globals';
 import {
-  anchorMixApply,
+  activeSceneOf,
   createSceneInBrowser,
   deleteScene,
   duplicateScene,
   freezeScene,
   loadProjectState,
   performBrowserSaveProjectAs,
+  SCENE_NOT_FOUND,
+  saveProjectState,
+  saveSceneChordProgression,
   saveSceneContractPrompt,
+  saveSceneExtractionAudit,
   saveSceneGenre,
   setSceneBars,
+  setSceneName,
   setSceneTimeSignature,
+  type PersistResult,
   type StorageLike,
 } from '../browserProjectPersistence';
 import { buildSasplayZip } from '../browserSasplayExport';
+
+/** A stored project that has these scenes; the first is the active one. An edit never makes a scene. */
+function seedScenes(projectId: string, ids: string[], storage?: StorageLike): void {
+  const updatedAt = new Date(0).toISOString();
+  saveProjectState({
+    projectId, activeSceneId: ids[0], updatedAt,
+    scenes: Object.fromEntries(ids.map(id => [id, { id, updatedAt }])),
+  }, storage);
+}
 
 class MemoryStorage implements StorageLike {
   private map = new Map<string, string>();
@@ -44,27 +60,27 @@ describe('browserProjectPersistence + Save As fixes', () => {
     store = new MemoryStorage();
   });
 
-  it('persists scene genre, contractPrompt, bars, timeSignature, freeze, anchorMix, duplicate, and delete', () => {
+  it('persists scene genre, contractPrompt, bars, timeSignature, freeze, duplicate, and delete', () => {
+    seedScenes('p1', ['s1'], store);
     expect(saveSceneGenre('p1', 's1', 'ambient', store).success).toBe(true);
     expect(saveSceneContractPrompt('p1', 's1', 'warm analog pad', store).success).toBe(true);
     expect(setSceneBars('p1', 's1', 8, store).success).toBe(true);
     expect(setSceneTimeSignature('p1', 's1', '3/4', store).success).toBe(true);
     expect(freezeScene('p1', 's1', true, store).success).toBe(true);
-    expect(anchorMixApply('p1', 's1', { lufs: -14 }, store).success).toBe(true);
 
     const dup = duplicateScene('p1', 's1', 's2', store);
     expect(dup.success).toBe(true);
     expect(dup.sceneId).toBe('s2');
 
     const loaded = loadProjectState('p1', store);
-    expect(loaded.activeSceneId).toBe('s2');
+    // The copy is added; the scene that was active stays active. The Duplicate control activates the copy itself.
+    expect(loaded.activeSceneId).toBe('s1');
     expect(loaded.scenes.s1).toMatchObject({
       genre: 'ambient',
       contractPrompt: 'warm analog pad',
       bars: 8,
       timeSignature: '3/4',
       frozen: true,
-      anchorMix: { lufs: -14 },
     });
     expect(loaded.scenes.s2).toMatchObject({
       id: 's2',
@@ -79,10 +95,11 @@ describe('browserProjectPersistence + Save As fixes', () => {
   });
 
   it('propagates localStorage quota errors instead of swallowing them', () => {
+    seedScenes('p1', ['s1'], store);
     store.throwOnSet = new Error('QuotaExceededError');
     const res = saveSceneGenre('p1', 's1', 'techno', store);
     expect(res.success).toBe(false);
-    expect(res.error).toContain('QuotaExceededError');
+    expect(res.error).toBe(STORAGE_FULL);
   });
 
   it('includes activeSceneId and scenes metadata in buildSasplayZip', () => {
@@ -105,16 +122,17 @@ describe('browserProjectPersistence + Save As fixes', () => {
     const removeMock = jest.fn();
     const doc = {
       body: { appendChild: jest.fn() },
-      createElement: jest.fn().mockReturnValue({
+      createElement: jest.fn((_tag: string) => ({
         href: '',
         download: '',
         rel: '',
         click: clickMock,
         remove: removeMock,
-      }),
+      })),
     };
     const urlApi = { revokeObjectURL: revokeMock };
 
+    seedScenes('p-save', ['scene-a'], store);
     saveSceneGenre('p-save', 'scene-a', 'house', store);
     let capturedScenes: readonly Record<string, unknown>[] | undefined;
     const okRes = performBrowserSaveProjectAs({
@@ -191,6 +209,7 @@ describe('browserProjectPersistence + Save As fixes', () => {
   });
 
   it('clamps setSceneBars to finite integer bounds 1..64', () => {
+    seedScenes('p-bars', ['s1'], store);
     expect(setSceneBars('p-bars', 's1', 0, store).state?.scenes.s1.bars).toBe(1);
     expect(setSceneBars('p-bars', 's1', -12, store).state?.scenes.s1.bars).toBe(1);
     expect(setSceneBars('p-bars', 's1', 999, store).state?.scenes.s1.bars).toBe(64);
@@ -200,6 +219,7 @@ describe('browserProjectPersistence + Save As fixes', () => {
   });
 
   it('validates timeSignature against /^\\d+\\/\\d+$/', () => {
+    seedScenes('p-ts', ['s1'], store);
     expect(setSceneTimeSignature('p-ts', 's1', '7/8', store).success).toBe(true);
     expect(loadProjectState('p-ts', store).scenes.s1.timeSignature).toBe('7/8');
     expect(setSceneTimeSignature('p-ts', 's1', ' 3/4 ', store).state?.scenes.s1.timeSignature).toBe('3/4');
@@ -267,18 +287,19 @@ describe('browserProjectPersistence + Save As fixes', () => {
     expect(loaded.scenes).toEqual({});
   });
 
-  it('surfaces DOMException-style QuotaExceededError names even when message is empty', () => {
+  it('knows a full storage by its name even when the message is empty', () => {
+    seedScenes('p-quota-dom', ['s1'], store);
     const quotaErr = Object.assign(new Error(''), { name: 'QuotaExceededError' });
     store.throwOnSet = quotaErr;
     const res = saveSceneGenre('p-quota-dom', 's1', 'dnb', store);
     expect(res.success).toBe(false);
-    expect(res.error).toBe('QuotaExceededError');
+    expect(res.error).toBe(STORAGE_FULL);
 
     const geckoQuota = Object.assign(new Error(''), { name: 'NS_ERROR_DOM_QUOTA_REACHED' });
     store.throwOnSet = geckoQuota;
     const res2 = saveSceneGenre('p-quota-dom', 's1', 'dnb', store);
     expect(res2.success).toBe(false);
-    expect(res2.error).toBe('NS_ERROR_DOM_QUOTA_REACHED');
+    expect(res2.error).toBe(STORAGE_FULL);
   });
 
   it('rejects whitespace-padded unsafe scene/project IDs and strips them on load', () => {
@@ -307,6 +328,57 @@ describe('browserProjectPersistence + Save As fixes', () => {
     expect(badProjLoaded.scenes).toEqual({});
   });
 
+  // #683 row 82: an edit changes the scene it names and nothing else. Only switchActiveScene, and adding a scene
+  // to a project that has none, change which scene is active.
+  describe('an edit of a scene', () => {
+    const edits: [string, (sceneId: string) => PersistResult][] = [
+      ['saveSceneGenre', id => saveSceneGenre('p-edit', id, 'house', store)],
+      ['saveSceneContractPrompt', id => saveSceneContractPrompt('p-edit', id, 'warm lofi', store)],
+      ['saveSceneChordProgression', id => saveSceneChordProgression('p-edit', id,
+        { key: { tonic: 'A', mode: 'minor' }, chords: ['A:min'] }, store)],
+      ['freezeScene', id => freezeScene('p-edit', id, true, store)],
+      ['setSceneBars', id => setSceneBars('p-edit', id, 8, store)],
+      ['setSceneTimeSignature', id => setSceneTimeSignature('p-edit', id, '3/4', store)],
+      ['saveSceneExtractionAudit', id => saveSceneExtractionAudit('p-edit', id, { tempo: 140 }, store)],
+      ['setSceneName', id => setSceneName('p-edit', id, 'Chorus', store)],
+    ];
+
+    it.each(edits)('%s on a scene that is not active leaves the active scene alone', (_name, call) => {
+      seedScenes('p-edit', ['s1', 's2'], store);
+      const before = loadProjectState('p-edit', store);
+      const res = call('s2');
+      expect(res).toMatchObject({ success: true, sceneId: 's2' });
+      const after = loadProjectState('p-edit', store);
+      expect(after.activeSceneId).toBe('s1');
+      expect(after.scenes.s1).toEqual(before.scenes.s1);
+      expect(after.scenes.s2).not.toEqual(before.scenes.s2);
+    });
+
+    it.each(edits)('%s refuses a scene the project does not have and writes nothing', (_name, call) => {
+      seedScenes('p-edit', ['s1', 's2'], store);
+      const before = store.getItem('sas_browser_project_state::p-edit');
+      expect(call('gone')).toEqual({ success: false, error: SCENE_NOT_FOUND });
+      expect(store.getItem('sas_browser_project_state::p-edit')).toBe(before);
+    });
+
+    it.each(edits)('%s makes no scene in a project that has none', (_name, call) => {
+      expect(call('s1')).toEqual({ success: false, error: SCENE_NOT_FOUND });
+      expect(store.getItem('sas_browser_project_state::p-edit')).toBeNull();
+    });
+
+    it('deleteScene and duplicateScene refuse a scene the project does not have, with the same word', () => {
+      seedScenes('p-edit', ['s1', 's2'], store);
+      const before = store.getItem('sas_browser_project_state::p-edit');
+      expect(deleteScene('p-edit', 'gone', store)).toEqual({ success: false, error: SCENE_NOT_FOUND });
+      expect(duplicateScene('p-edit', 'gone', undefined, store)).toEqual({ success: false, error: SCENE_NOT_FOUND });
+      expect(store.getItem('sas_browser_project_state::p-edit')).toBe(before);
+      // Also when it would be the last scene: there is nothing to keep.
+      seedScenes('p-one', ['s1'], store);
+      expect(deleteScene('p-one', 'gone', store)).toEqual({ success: false, error: SCENE_NOT_FOUND });
+      expect(deleteScene('p-one', 's1', store)).toMatchObject({ success: false, error: 'Cannot delete the last remaining scene' });
+    });
+  });
+
   it('handles throwing globalThis.localStorage getter gracefully', () => {
     const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
     Object.defineProperty(globalThis, 'localStorage', {
@@ -329,5 +401,22 @@ describe('browserProjectPersistence + Save As fixes', () => {
         delete (globalThis as Record<string, unknown>).localStorage;
       }
     }
+  });
+});
+
+describe('activeSceneOf', () => {
+  it('follows every change of the stored project and does not parse it again without one', () => {
+    const storage = new MemoryStorage();
+    seedScenes('song', ['verse', 'chorus'], storage);
+    seedScenes('other', ['intro'], storage);
+    expect(activeSceneOf('song', storage)).toBe('verse');
+    const parse = jest.spyOn(JSON, 'parse');
+    expect(activeSceneOf('song', storage)).toBe('verse');
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
+    expect(activeSceneOf('other', storage)).toBe('intro');
+    saveProjectState({ ...loadProjectState('song', storage), activeSceneId: 'chorus' }, storage);
+    expect(activeSceneOf('song', storage)).toBe('chorus');
+    expect(activeSceneOf('nothing', storage)).toBeNull();
   });
 });

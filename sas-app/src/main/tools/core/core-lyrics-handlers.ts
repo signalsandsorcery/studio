@@ -23,9 +23,8 @@
 
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import type { RemediationCategory } from '../../../shared/types/tool-result';
-import type { SongLyrics, SongLyricsSectionPatch, SongLyricsWriteFailure } from '../../../shared/types/song-lyrics.types';
-import { applySongDescription, applySongLyricsPatch } from '@signalsandsorcery/plugin-sdk/song-lyrics';
-import { chorusRepeatPatches, type RepeatPatch } from '../../../shared/song-lyrics/chorus-rule';
+import type { SongLyrics, SongLyricsSectionPatch } from '../../../shared/types/song-lyrics.types';
+import { applySongDescription } from '@signalsandsorcery/plugin-sdk/song-lyrics';
 import { mkRemediation } from '../../services/next-steps-engine';
 import { findInstanceBySelector } from '../lib/prerequisites';
 import {
@@ -36,6 +35,7 @@ import {
 } from '../../services/core-arrangement-doc';
 import { readCoreSongLyrics, writeCoreSongLyrics } from '../../services/core-song-lyrics';
 import { awaitDurable, sideFateNote } from '../../services/core-app-data';
+import { getCurrentExecuteContext } from '../../services/execute-context';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { findCoreTrack } from '../../services/core-document';
 import { coreTrackOwner } from '../../services/core-host-methods';
@@ -46,7 +46,9 @@ import {
   songWriterTools,
   type SongLyricsTarget,
 } from '../../services/arranger/song-lyrics-service';
-import { patchOfParams } from '../lyrics-tools';
+import {
+  isLyricsFailure, lyricsOwnershipFailure, patchOfParams, planSection, type LyricsFailure, type PlannedLyrics,
+} from '../../services/arranger/song-lyrics-plan';
 import { planSongLyricsTakePins, SONG_LYRICS_TAKES_LABEL } from '../../services/arranger/song-lyrics-service';
 import { openCoreArrangementStore } from '../../services/core-arrangement-store';
 import { makeDomainEvent } from '../../../shared/types/domain-events';
@@ -60,9 +62,7 @@ export const LYRICS_CONFLICT_RETRIES = 2;
 
 const GET_STEP = { description: "Read the song's lyrics", cli: 'sas run lyrics_get', mcp: { tool: 'lyrics_get', args: {} } };
 
-type Failure = { ok: false; reason: SongLyricsWriteFailure; detail: string };
-
-function refusal(action: string, failure: Failure): OperationResult {
+function refusal(action: string, failure: LyricsFailure): OperationResult {
   const category: RemediationCategory = failure.reason === 'no-arrangement' ? 'unsupported_value' : 'validation_failed';
   const remediation = mkRemediation(category, { reason: failure.detail, cli: GET_STEP.cli, mcp: GET_STEP.mcp });
   return { success: false, action, message: failure.detail, error: failure.reason, remediation, changes: { reason: failure.reason } };
@@ -112,70 +112,16 @@ function coreOwnerOf(trackId: string): string | null | undefined {
   return place ? coreTrackOwner(place.track) : undefined;
 }
 
-/** The legacy ownership rule (song-lyrics-service.ts `songLyricsOwnershipFailure`, removed in S-591C) over core tracks. */
-export function coreLyricsOwnershipFailure(
-  pluginId: string,
-  doc: SongLyrics | null,
-  instanceId: string,
-  patch: SongLyricsSectionPatch,
-  ownerOf: (trackId: string) => string | null | undefined = coreOwnerOf
-): Failure | null {
-  const current = doc?.sections[instanceId]?.voiceTrackDbId;
-  if (current) {
-    const owner = ownerOf(current);
-    if (owner !== undefined && owner !== pluginId) return { ok: false, reason: 'not-owned', detail: `Section "${instanceId}" is sung by another plugin's track` };
-  }
-  const claim = patch !== null && typeof patch === 'object' ? patch.voiceTrackDbId : undefined;
-  if (typeof claim === 'string' && ownerOf(claim) !== pluginId) {
-    return { ok: false, reason: 'not-owned', detail: `Track "${claim}" is not owned by plugin "${pluginId}"` };
-  }
-  return null;
-}
-
-interface Planned {
-  doc: SongLyrics;
-  changed: boolean;
-  instanceIds: string[];
-  description?: boolean;
-  repeats: RepeatPatch[];
-}
-
-/** One section's write planned on `before` (the legacy `writeSectionLyrics` without the DB). */
-function planSection(before: SongLyrics | null, t: SongLyricsTarget, instanceId: string, patch: SongLyricsSectionPatch, chorusRule: boolean, now: number): Planned | Failure {
-  const ctx = { arrangementId: t.arrangementId, placements: t.placements, now };
-  const r = applySongLyricsPatch(before, ctx, instanceId, patch);
-  if (!r.ok) return { ok: false, reason: r.reason, detail: r.detail };
-  let doc = r.doc;
-  let changed = r.changed;
-  const ids = [...(r.change.instanceIds ?? [])];
-  const repeats: RepeatPatch[] = [];
-  if (chorusRule && patch !== null && typeof patch === 'object' && typeof patch.role === 'string') {
-    for (const link of chorusRepeatPatches(t.placements, doc, [instanceId])) {
-      const linked = applySongLyricsPatch(doc, ctx, link.instanceId, { sameAs: link.sameAs });
-      if (!linked.ok || !linked.changed) continue;
-      doc = linked.doc;
-      changed = true;
-      for (const id of linked.change.instanceIds ?? []) if (!ids.includes(id)) ids.push(id);
-      repeats.push(link);
-    }
-  }
-  return { doc, changed, instanceIds: ids, repeats };
-}
-
-function isFailure(v: Planned | Failure): v is Failure {
-  return (v as Failure).ok === false;
-}
-
 /** Plan, write with `ifSha`, re-read and re-plan on SIDE_CONFLICT (bounded). */
 async function writePlanned(
   action: string,
   first: Extract<Loaded, { ok: true }>,
-  plan: (before: SongLyrics | null, t: SongLyricsTarget) => Planned | Failure
-): Promise<{ ok: true; loaded: Extract<Loaded, { ok: true }>; planned: Planned; durable: string | null } | { ok: false; result: OperationResult }> {
+  plan: (before: SongLyrics | null, t: SongLyricsTarget) => PlannedLyrics | LyricsFailure
+): Promise<{ ok: true; loaded: Extract<Loaded, { ok: true }>; planned: PlannedLyrics; durable: string | null } | { ok: false; result: OperationResult }> {
   let loaded = first;
   for (let attempt = 0; ; attempt++) {
     const planned = plan(loaded.doc, loaded.target);
-    if (isFailure(planned)) return { ok: false, result: refusal(action, planned) };
+    if (isLyricsFailure(planned)) return { ok: false, result: refusal(action, planned) };
     if (!planned.changed) return { ok: true, loaded, planned, durable: null };
     // r2 (S6): pinned to the project and the arrangement the plan was made on, with no await before the write (the
     // core's `pluginData.put` does not check that the scope exists, so a stale write would leave an orphan file).
@@ -183,6 +129,10 @@ async function writePlanned(
     if (pinned) return { ok: false, result: pinned };
     const w = await writeCoreSongLyrics(loaded.read.arrangementId, planned.doc, loaded.sha);
     if (w.ok) {
+      // An agent hears whether its words are saved. The page does not wait seconds for that to show a word or a lock:
+      // the project has the words now, and saves them with everything else.
+      const surface = getCurrentExecuteContext()?.actor.surface;
+      if (surface === 'ui' || surface === 'internal') return { ok: true, loaded, planned, durable: null };
       const fate = await awaitDurable(w.data.durable, LYRICS_DURABLE_WAIT_MS);
       return { ok: true, loaded, planned, durable: sideFateNote(fate) };
     }
@@ -266,7 +216,7 @@ const lyricsSetSection: CoreLyricsToolHandler = async (params) => {
   const now = Date.now();
   const w = await writePlanned(action, l, (before, t) => {
     if (writer) {
-      const denied = coreLyricsOwnershipFailure(writer.pluginId, before, id, sectionPatch);
+      const denied = lyricsOwnershipFailure(writer.pluginId, before, id, sectionPatch, coreOwnerOf);
       if (denied) return denied;
     }
     return planSection(before, t, id, sectionPatch, !writer && params.vary !== true, now);

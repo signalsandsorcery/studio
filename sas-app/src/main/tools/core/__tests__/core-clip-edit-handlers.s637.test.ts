@@ -97,6 +97,9 @@ import { CORE_ROUTED_DOC_FREE, CORE_ROUTED_READS, CORE_ROUTED_TOOLS, classifyToo
 import { CORE_TOOL_HANDLERS } from '../core-tool-handlers';
 import { CORE_CLIP_EDIT_TOOL_HANDLERS } from '../core-clip-edit-handlers';
 import { LOOPS_PLUGIN_ID } from '../core-sample-handlers';
+import { search_samples } from '../../sample-tools';
+import { _setProjectSampleAnalyzerForTests, projectSamplesNamed } from '../../../services/core-project-samples';
+import * as projectState from '../../../services/core-project-state';
 import { _resetCoreHostingForTests, _setCoreHostingEngineForTests } from '../../../services/core-plugin-hosting';
 import { _resetCoreFitsForTests, coreScratchSampleInfo } from '../../../services/core-sample-tracks';
 import { registerCorePanelDataPort } from '../../../services/core-panel-data-port';
@@ -260,6 +263,40 @@ describe('fit_sample_to_scene / edit_sample (scratch, never the library)', () =>
     expect(fake.adds.length).toBe(1);
     expect(await run('edit_sample', { sampleId: 'smp-break', operations: [] })).toMatchObject({ success: false, error: 'missing_operations' });
     expect(await run('add_sample_track', { sampleId: 'core-fit:gone' })).toMatchObject({ success: false, error: 'sample_not_found' });
+  });
+});
+
+describe('a file imported into the project is found by its name', () => {
+  let id: string;
+  beforeEach(async () => {
+    _setProjectSampleAnalyzerForTests(async () => null);
+    fs.writeFileSync(path.join(dir, 'Old Door 90bpm.wav'), 'RIFF');
+    id = ((await run('import_samples', { paths: [path.join(dir, 'Old Door 90bpm.wav')] })).changes as { sampleIds: string[] }).sampleIds[0]!;
+  });
+  afterEach(() => _setProjectSampleAnalyzerForTests(null));
+  const found = async (params: Record<string, unknown>) => ((await search_samples.handler(params)).changes as { samples: { id: string }[] }).samples.map((s) => s.id);
+
+  it('search_samples lists it with the library\'s own, by words and tempo; a key or a category it does not have', async () => {
+    expect(await found({ query: 'door' })).toEqual([id]);
+    expect(await found({})).toEqual([id, 'smp-break']);
+    expect(await found({ query: 'door', bpm: 91 })).toEqual([id]);
+    expect(await found({ query: 'door', bpm: 120 })).toEqual([]);
+    expect(await found({ query: 'door', category: 'drums' })).toEqual([]);
+    expect(await found({ query: 'break' })).toEqual(['smp-break']);
+  });
+
+  it('add_sample_track, fit_sample_to_scene and edit_sample take the name; one that is only in the library is still found there', async () => {
+    expect(await run('add_sample_track', { sampleName: 'old door' })).toMatchObject({ success: true, changes: { originalSampleId: id } });
+    await run('fit_sample_to_scene', { sampleName: 'door', sceneId: IDS.verse });
+    expect(mockInvokes.at(-1)).toMatchObject({ method: 'fitSampleToScene', args: [id] });
+    const [file] = await projectSamplesNamed('door');
+    const blob = path.join(dir, file!.source);
+    fs.mkdirSync(path.dirname(blob), { recursive: true });
+    fs.writeFileSync(blob, 'RIFF');
+    const open = projectState.getCurrentCoreProject()!;
+    jest.spyOn(projectState, 'getCurrentCoreProject').mockReturnValue({ ...open, path: dir });
+    expect(await run('edit_sample', { sampleName: 'door', operations: [{ tool: 'normalize' }] })).toMatchObject({ success: true, changes: { originalSampleId: id, bpm: 90 } });
+    expect(await run('fit_sample_to_scene', { sampleName: 'break', sceneId: IDS.verse })).toMatchObject({ success: true, changes: { originalSampleId: 'smp-break' } });
   });
 });
 

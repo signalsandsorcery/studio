@@ -233,6 +233,8 @@ export interface InstrumentDescriptor {
   version?: string;
   /** Whether this plugin is currently installed/available */
   missing?: boolean;
+  /** What a track plays when no instrument is chosen for it. When no instrument says so, that is Surge XT. */
+  isDefault?: boolean;
 }
 
 /**
@@ -293,7 +295,11 @@ export interface TrackFreezeState {
   frozen: boolean;
   /** Only meaningful when frozen: sound inputs changed since the stem rendered. */
   stale: boolean;
-  /** Which inputs changed ('midi' | 'preset' | 'instrument' | 'external-fx' | 'role'). */
+  /**
+   * Which inputs changed. The new engine: 'midi' | 'chain' | 'role', and for the timing 'tempo' | 'length' | 'meter' |
+   * 'rate', or 'timing' for a freeze that does not say which of those four moved (every freeze before 2026-12-22).
+   * The previous engine: 'midi' | 'preset' | 'instrument' | 'external-fx' | 'role'.
+   */
   staleReasons: string[];
   /** PROVEN-missing plugins (blocks unfreeze; never populated on rumor). */
   missingDeps: FreezeDep[];
@@ -765,6 +771,14 @@ export interface PluginHost {
 
   /** Set track volume (linear 0.0 - 1.0). Only works on owned tracks. */
   setTrackVolume(trackId: string, volume: number): Promise<void>;
+  /**
+   * This host, with every write through the returned object in one Undo step: for an edit that writes through several
+   * methods, or a moment after the change (a debounced slider). Call it in the change handler and keep the result
+   * for the write. For all values of one press of a slider it names the same step, however long the press lasts;
+   * otherwise each call names a new one. Optional: without it, write through the host itself.
+   */
+  asOneUndoStep?(): PluginHost;
+
   /**
    * Set/replace a time-based volume automation curve (a fade envelope) on a track,
    * or clear it with an empty array. Points are {time: seconds, db}; linear between
@@ -1689,6 +1703,13 @@ export interface PluginHost {
    */
   refreshAnimations?(sceneId: string): Promise<void>;
 
+  /**
+   * System-facing: the panel bus's sidechain derived again from the scene's
+   * kicks as they are now. The host calls this by itself after note, track and
+   * scene changes and after Undo and Redo; panels never need it.
+   */
+  refreshPanelBusSidechain?(sceneId: string): Promise<void>;
+
   // -------------------------------------------------------------------------
   // Track external FX (third-party VST3/AU inserts on ONE track) — the track
   // analogue of the panel-bus FX chain, and since SDK 3.0.0 the ONLY
@@ -2456,7 +2477,8 @@ export interface PluginHost {
   getCuePoints(trackId: string): Promise<PluginCuePoints | null>;
 
   /**
-   * Set the manual sample-offset applied to the track's audio clip during
+   * Set the manual sample-offset (in frames of the clip's own file) applied to
+   * the track's audio clip, counted from the scene's start, during
    * playback. Positive shifts later, negative shifts earlier with head
    * silence (clamped to 0 in playback for v1; the signed value persists).
    *
@@ -2575,11 +2597,22 @@ export interface PluginHost {
   /** Get presets for this plugin, optionally filtered by category. */
   getPluginPresets(category?: string): Promise<PluginPresetInfo[]>;
 
-  /** Save a new preset for this plugin. */
+  /**
+   * Save a preset for this plugin. A name is one preset: saving it again
+   * replaces that preset, which keeps its id.
+   */
   savePluginPreset(options: SavePluginPresetOptions): Promise<PluginPresetInfo>;
 
   /** Delete a plugin preset by ID. */
   deletePluginPreset(id: string): Promise<void>;
+
+  /**
+   * Give a preset of this plugin another name; it keeps its id and its data.
+   * A name another preset has is refused. Absent on a host that keeps no
+   * presets, so it is also the check for the saved sounds of a track.
+   * @since SDK 3.25.0
+   */
+  renamePluginPreset?(id: string, name: string): Promise<PluginPresetInfo>;
 
   // --- Performance / Logging (Phase 2) ---
 
@@ -2668,6 +2701,13 @@ export interface PluginHost {
   onRecordingChunkFinalized(
     listener: (event: RecordingChunkFinalizedEvent) => void
   ): UnsubscribeFn;
+
+  /**
+   * The recording ended and nobody asked it to (the input was unplugged, the disk is full, ...). It comes after the
+   * session's last `RecordingChunkFinalizedEvent`. The host tells the user why; a panel ends its session as if Stop
+   * had been pressed. Absent on a host that cannot tell.
+   */
+  onRecordingEnded?(listener: (event: RecordingEndedEvent) => void): UnsubscribeFn;
 
   /**
    * Get the platform-configured audio input device, or null when no
@@ -2972,6 +3012,10 @@ export interface ListImportableTracksOptions {
 export interface PluginTrackInfo extends PluginTrackHandle {
   /** Is track muted? */
   muted: boolean;
+  /** As `PluginTrackRuntimeState.waiting`. */
+  waiting?: boolean;
+  /** As `PluginTrackRuntimeState.soundNotice`. */
+  soundNotice?: TrackSoundNotice;
   /** Is track soloed? */
   soloed: boolean;
   /** Volume (linear 0-1) */
@@ -3008,6 +3052,19 @@ export interface PluginTrackRuntimeState {
   solo: boolean;
   volume: number;
   pan: number;
+  /**
+   * For a track in a group of alternatives: another alternative plays this loop, so the host keeps this one silent.
+   * `muted` stays the musician's own Mute. Left out by a host that does not tell, and for a track in no group.
+   */
+  waiting?: boolean;
+  /** Why this track makes no sound now, when the cause is not the musician's: its plugin stopped. Else left out. */
+  soundNotice?: TrackSoundNotice;
+}
+
+/** A track's line about its own sound: a few words for the row, and what happened and what helps. */
+export interface TrackSoundNotice {
+  title: string;
+  message: string;
 }
 
 /** Listener for real-time track state changes */
@@ -4012,6 +4069,12 @@ export interface RecordingTargetInfo {
   recordingCompatibilityReason?: string;
 }
 
+/** A recording that ended by itself: `empty` when it left no file at all. `reason` is open: new ones may come. */
+export interface RecordingEndedEvent {
+  reason: string;
+  empty: boolean;
+}
+
 /**
  * Event payload fired when the engine finalizes a recording chunk WAV
  * file (either at a boundary mark or at session stop).
@@ -4041,6 +4104,12 @@ export interface RecordingChunkFinalizedEvent {
   recorderSampleStart?: number;
   recorderSampleEnd?: number;
   boundaryHostTimeNs?: number;
+  /**
+   * Where deck A was at the output when this chunk's own first frame was captured, in engine frames from the scene's
+   * start (not from a loop range's). No latency is taken off. Undefined when the deck did not play, for a take that was
+   * recovered after a crash, and on an engine that does not say it.
+   */
+  deckPositionFrames?: number;
 }
 
 // ============================================================================

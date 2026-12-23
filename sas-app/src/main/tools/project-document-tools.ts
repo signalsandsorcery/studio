@@ -91,14 +91,18 @@ export const project_save_as: ToolDefinition = {
   },
   description: `Save the bound project to an EXPLICIT .sas path, bind the document to that path, and rename the project to the file's basename (standard document-app Save As). May overwrite an existing file — requires user approval.
 
-INPUTS: outputPath (string, required; supports ~; '.sas' appended when missing).
-OUTPUTS: success → { changes: { filePath, projectName, warnings } }.`,
+INPUTS: outputPath (string, required; supports ~; '.sas' appended when missing). replace (boolean, optional): true replaces the project that already exists at outputPath; without it an existing project is kept and the call fails with SAVE_AS_EXISTS.
+OUTPUTS: success → { changes: { filePath, projectName, warnings, replaced? } }.`,
   inputSchema: {
     type: 'object',
     properties: {
       outputPath: {
         type: 'string',
         description: 'Destination .sas path (supports ~). Parent directory must exist.',
+      },
+      replace: {
+        type: 'boolean',
+        description: 'true: replace the project that already exists at outputPath (it is deleted once the copy is open there). Without it an existing project is never touched and the call fails with SAVE_AS_EXISTS.',
       },
     },
     required: ['outputPath'],
@@ -115,12 +119,15 @@ OUTPUTS: success → { changes: { filePath, projectName, warnings } }.`,
 /**
  * P4a (S-871, D-681): `project_delete` of a new-engine project. It removes the library-index row only
  * (`removeCoreProjectFromList` → `LibraryIndex.remove`, one SQL DELETE in `<userData>/library.db`); nothing on this path
- * removes, trashes or writes a file of the package (guard: project-delete-core.p4a.test.ts). The open project is refused.
+ * removes, trashes or writes a file of the package (guard: project-delete-core.p4a.test.ts).
+ * The open project is removed like any other and STAYS OPEN (#683, Mac A's ruling of 2026-12-22: the tool agrees with
+ * the project list's "Remove from list" control, which never refused it): it leaves the list, nothing is closed, and
+ * its tracks, its document and its folder are as they were.
  * D-691 ("Remember removals (Recommended)"): the removal is remembered, so the next library rebuild does not list the
  * package again; opening the folder again brings it back.
  */
 
-/** True when `projectId` names the core project open now (#139 L3: checked before the approval gate too). */
+/** True when `projectId` names the core project open now. */
 function isOpenCoreProject(projectId: string): boolean {
   const ref = toProjectRef(projectId);
   if (ref.kind !== 'core') return false;
@@ -132,15 +139,7 @@ async function deleteCoreProjectFromList(projectId: string): Promise<OperationRe
   const action = 'project_delete';
   const ref = toProjectRef(projectId);
   if (ref.kind !== 'core') return { success: false, action, message: `Not a new-engine project id: ${projectId}`, error: 'invalid_project_id', remediation: mkRemediation('validation_failed', { retryable: false }) };
-  if (isOpenCoreProject(projectId)) {
-    return {
-      success: false,
-      action,
-      message: 'Refusing to delete the project that is open now. Open another project first.',
-      error: 'project_currently_bound',
-      remediation: mkRemediation('validation_failed', { retryable: false }),
-    };
-  }
+  const stillOpen = isOpenCoreProject(projectId);
   const { removeCoreProjectFromList } = await import('../services/core-project-session');
   const r = removeCoreProjectFromList(ref.path);
   if (!r.success) {
@@ -149,8 +148,10 @@ async function deleteCoreProjectFromList(projectId: string): Promise<OperationRe
   return {
     success: true,
     action,
-    message: `Removed "${path.basename(ref.path)}" from the project list. Its folder on disk was not touched; open it again to bring it back.`,
-    changes: { projectId, kind: 'core', path: ref.path, folderTouched: false },
+    message: stillOpen
+      ? `Removed "${path.basename(ref.path)}" from the project list. It is still open, and its folder on disk was not touched; opening it again lists it again.`
+      : `Removed "${path.basename(ref.path)}" from the project list. Its folder on disk was not touched; open it again to bring it back.`,
+    changes: { projectId, kind: 'core', path: ref.path, folderTouched: false, stillOpen },
     events: [makeDomainEvent('project:deleted', { projectId })],
   };
 }
@@ -160,9 +161,6 @@ export const project_delete: ToolDefinition = {
   scope: 'project',
   deferLoading: true,
   irreversible: true,
-  // #139 L3: deleting the core project open now is refused by the handler, so it is not gated: no approval dialog for
-  // a call that will be refused anyway (the handler's check stands on its own)
-  irreversibleWhen: (params: Record<string, unknown>): boolean => !(typeof params.projectId === 'string' && isCoreProjectId(params.projectId) && isOpenCoreProject(params.projectId)),
   emits: ['project:deleted'],
   cli: {
     command: 'project delete',
@@ -170,8 +168,8 @@ export const project_delete: ToolDefinition = {
   },
   description: `Remove a project from the app's project list. A project made with the new engine (id "core:<path>") leaves the list only: its .sasproject folder on disk is never touched, the removal is remembered (the library rescan at the next launch does not list it again), and it comes back by opening the folder again. A legacy project's DB rows cascade-delete (scenes, tracks, renders); its .sas file on disk is NOT touched. Requires user approval.
 
-INPUTS: projectId (string, required — get it from list_projects). Refuses to delete the project that is open now.
-OUTPUTS: success → { changes: { projectId, kind, folderTouched: false } }.`,
+INPUTS: projectId (string, required — get it from list_projects). The project that is open now is removed from the list too and stays open.
+OUTPUTS: success → { changes: { projectId, kind, folderTouched: false, stillOpen } }.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -266,12 +264,14 @@ OUTPUTS: success → { changes: { projectId, projectPath } }.`,
           }),
         };
       }
+      // The session resolves aliases. Consumers must see the actual bound id.
+      const adoptedId = result.projectId ?? projectId;
       return {
         success: true,
         action: 'project_switch',
-        message: `Switched to project ${projectId}`,
-        changes: { projectId, projectPath: result.projectPath ?? '' },
-        events: [makeDomainEvent('project:switched', { projectId })],
+        message: `Switched to project ${adoptedId}`,
+        changes: { projectId: adoptedId, projectPath: result.projectPath ?? '' },
+        events: [makeDomainEvent('project:switched', { projectId: adoptedId })],
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -320,11 +320,40 @@ async function openCorePackage(sourcePath: string): Promise<OperationResult> {
   return outcome;
 }
 
+/** A song file from Studio on the Web: always a new project, never the open one. */
+async function importWebSong(sourcePath: string): Promise<OperationResult> {
+  const { openWebSong } = await import('../services/web-song-open');
+  const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
+  const outcome = await runExclusiveProjectTransition('new', sourcePath, async (): Promise<OperationResult> => {
+    const opened = await openWebSong(sourcePath);
+    if (!opened.success) {
+      return {
+        success: false,
+        action: 'project_open',
+        message: `Open failed: ${opened.error}`,
+        error: opened.errorCode === 'WEB_SONG_FILE' ? 'web_song_file' : opened.errorCode,
+        remediation: mkRemediation('unsupported_value', { reason: opened.error, retryable: false }),
+        changes: { warnings: [] },
+      };
+    }
+    const { projectId, projectName, projectPath, warnings } = opened;
+    return {
+      success: true,
+      action: 'project_open',
+      message: [`Opened the Web song as a new project, '${projectName}'.`, ...warnings].join(' '),
+      changes: { projectId, projectName, path: projectPath, kind: 'core', outcome: 'imported', warnings },
+      events: [makeDomainEvent('project:created', { projectId, name: projectName })],
+    };
+  });
+  if (isProjectTransitionBusyResult(outcome)) return projectTransitionBusyFailure('project_open', outcome);
+  return outcome;
+}
+
 export const project_open: ToolDefinition = {
   name: 'project_open',
   scope: 'project',
   deferLoading: true,
-  emits: ['project:imported', 'project:switched'],
+  emits: ['project:created', 'project:imported', 'project:switched'],
   cli: {
     command: 'project open',
     examples: ['sas run project_open -p path="~/Music/Signals and Sorcery/New engine/MySet.sasproject"'],
@@ -333,12 +362,14 @@ export const project_open: ToolDefinition = {
 
 A .sas document or a .sasproj file uses the retired engine format: it is refused (error LEGACY_REFUSED) before the file is read, and nothing is changed. Open its converted copy (a .sasproject) instead; this app ships no converter.
 
+A .sasplay song file saved by Studio on the Web opens as a NEW project (outcome 'imported'; the file is not changed); warnings names what did not come across, such as the tracks that need a sound.
+
 INPUTS: path (string, required; supports ~).
-OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), not_a_project (any other path), file_not_found.`,
+OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched' | 'imported', warnings, kind: 'core' } }. Failure → LEGACY_REFUSED (a .sas/.sasproj), web_song_file (a .sasplay that cannot be read), not_a_project (any other path), file_not_found.`,
   inputSchema: {
     type: 'object',
     properties: {
-      path: { type: 'string', description: 'Path to a .sasproject package (supports ~); a .sas / .sasproj is refused (D-672)' },
+      path: { type: 'string', description: 'Path to a .sasproject package or a .sasplay song file (supports ~); a .sas / .sasproj is refused' },
     },
     required: ['path'],
   },
@@ -361,7 +392,7 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', w
         : rawPath;
       // D-672: the Rust-only app opens only a .sasproject package. A legacy project (.sas / .sasproj) is refused
       // before anything reads it (the file stays byte-identical); no converter ships.
-      const { isSasprojectPath, isLegacyProjectPath } = await import('../../shared/types/project-ref');
+      const { isSasprojectPath, isLegacyProjectPath, isWebSongPath } = await import('../../shared/types/project-ref');
       if (!isSasprojectPath(sourcePath)) {
         if (isLegacyProjectPath(sourcePath)) {
           const { REFUSE_LEGACY_IN_CORE_ONLY, LEGACY_PROJECT_REFUSED_CODE } = await import('../services/core-project-session');
@@ -372,6 +403,9 @@ OUTPUTS: success → { changes: { projectId, projectName, outcome: 'switched', w
             error: LEGACY_PROJECT_REFUSED_CODE,
             remediation: mkRemediation('unsupported_value', { reason: REFUSE_LEGACY_IN_CORE_ONLY, retryable: false }),
           };
+        }
+        if (isWebSongPath(sourcePath)) {
+          return importWebSong(path.resolve(sourcePath));
         }
         return {
           success: false,
@@ -444,14 +478,14 @@ OUTPUTS: success → { changes: { closed: true|false, unsaved, message? } } (clo
       const { closeCoreProject } = await import('../services/core-project-session');
       const { runExclusiveProjectTransition, isProjectTransitionBusyResult } = await import('../services/project-transition-guard');
       const outcome = await runExclusiveProjectTransition('close', core.path, async (): Promise<OperationResult> => {
-        const r = await closeCoreProject();
+        const r = await closeCoreProject({ expected: core });
         if (!r.success) {
           return {
             success: false,
             action: 'project_close',
             message: `Close failed: ${r.error ?? 'unknown'}`,
-            error: r.error ?? 'close_failed',
-            remediation: mkRemediation('unknown', { retryable: true }),
+            error: r.errorCode ?? r.error ?? 'close_failed',
+            remediation: mkRemediation('unknown', { retryable: !r.errorCode, reason: r.error }),
           };
         }
         const unsaved = r.saved === false;

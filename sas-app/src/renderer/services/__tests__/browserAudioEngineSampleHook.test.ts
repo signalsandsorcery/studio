@@ -55,7 +55,7 @@ function createMockCtx() {
         detune: { setValueAtTime: jest.fn(), connect: jest.fn() },
         connect: jest.fn(),
         disconnect: jest.fn(),
-        start: jest.fn((when = 0) => {
+        start: jest.fn((when: number = 0) => {
           rec.startAt = when;
           startedOscs.push(rec);
         }),
@@ -81,7 +81,7 @@ function createMockCtx() {
         },
         connect: jest.fn(),
         disconnect: jest.fn(),
-        start: jest.fn((when = 0) => {
+        start: jest.fn((when: number = 0) => {
           rec.startAt = when;
         }),
         stop: jest.fn(),

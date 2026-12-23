@@ -1,46 +1,33 @@
-/**
- * Dual-target Web Lab transport-tools spec (browser-mode equivalent of cli-ui-parity/transport-tools.spec.ts).
- * Verifies play/pause/stop/tempo controls and AudioContext state transitions.
- */
-import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { assertNoErrorBoundary, launchStudio } from './helpers/studio-harness';
+import type { Page } from '@playwright/test';
+import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+import { exerciseAddSceneWhilePlaying, exerciseTransportTools, type TransportHost } from '../flows/transport-tools';
+import { openNewProject } from './helpers/page-host';
 
-test('transport-tools: play, pause, stop, and AudioContext state transitions @web', async ({ page }) => {
-  const errors = await launchStudio(page, { e2eTestMode: true });
-  const res = await page.evaluate(async () => {
-    const audio = (window as unknown as {
-      __SAS_BROWSER_AUDIO__?: {
-        play: () => Promise<{ success: boolean; state: string }>;
-        pause: () => { success: boolean };
-        stop: () => { success: boolean };
-        setMuted: (m: boolean) => unknown;
-        getState: () => { contextState: string; playing: boolean; bpm: number };
-      };
-    }).__SAS_BROWSER_AUDIO__;
-    if (!audio) return { supported: false };
+type Web = { electronAPI: {
+  projectBinding: { saveTempo(bpm: number): Promise<{ success: boolean }> };
+  deck: { getPhase(): Promise<{ playing: boolean }> };
+} };
 
-    audio.setMuted(true);
-    await audio.play();
-    const whilePlaying = audio.getState();
-    audio.pause();
-    const whilePaused = audio.getState();
-    audio.stop();
-    const afterStop = audio.getState();
+const host = async (page: Page, name: string): Promise<TransportHost> => {
+  const web = await openNewProject(page, name);
+  const playButton = page.getByTestId('deck-play-button').first();
+  return {
+    addTrack: async name => { await web.plugin('createTrack', [{ name, role: 'lead' }]); },
+    setTempo: async bpm => {
+      expect(await page.evaluate(bpm => (window as unknown as Web).electronAPI.projectBinding.saveTempo(bpm), bpm))
+        .toMatchObject({ success: true });
+    },
+    // Web's door to the transport is the button itself; a browser starts audio only from a gesture.
+    play: () => playButton.click(),
+    stop: async () => { if (await playButton.getAttribute('title') === 'Stop') await playButton.click(); },
+    playing: () => page.evaluate(async () => (await (window as unknown as Web).electronAPI.deck.getPhase()).playing),
+  };
+};
 
-    return {
-      supported: true,
-      runningWhilePlaying: whilePlaying.contextState === 'running',
-      playingFlag: whilePlaying.playing,
-      pausedFlag: whilePaused.playing,
-      stoppedFlag: afterStop.playing,
-    };
-  });
+test('transport-tools: tempo through the page API, Play and Stop through the button @web', async ({ page }) => {
+  await exerciseTransportTools(page, await host(page, 'Transport'));
+});
 
-  expect(res.supported).toBe(true);
-  expect(res.runningWhilePlaying).toBe(true);
-  expect(res.playingFlag).toBe(true);
-  expect(res.pausedFlag).toBe(false);
-  expect(res.stoppedFlag).toBe(false);
-  await assertNoErrorBoundary(page);
-  await errors.assertClean();
+test('transport-tools: Add Scene while it plays lists the scene and leaves what is heard @web', async ({ page }) => {
+  await exerciseAddSceneWhilePlaying(page, await host(page, 'Add while playing'));
 });

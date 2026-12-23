@@ -1,7 +1,6 @@
 /**
- * Pure Web Audio chord-pad synthesizer helper for browser mode.
- * Parses simple chord symbols (e.g. "C:maj", "A:min", "F:maj", "G:maj", "Dm7")
- * into MIDI frequencies and schedules soft detuned triangle OscillatorNodes.
+ * Chord symbols for browser mode: parses a simple symbol (e.g. "C:maj", "A:min", "F:maj", "G:maj", "Dm7")
+ * into the MIDI notes of the chord.
  */
 
 import {
@@ -49,56 +48,4 @@ export function parseChordSymbolToMidi(symbol: string): number[] {
     intervals = CHORD_TYPES.MAJ.intervals;
   }
   return intervals.map((iv) => rootMidi + iv);
-}
-
-export interface ChordPadActiveSource {
-  stop?: (when?: number) => void;
-  disconnect?: () => void;
-  onended?: (() => void) | null;
-}
-
-export function scheduleChordPad(opts: {
-  ctx: AudioContext | null;
-  out: AudioNode | null;
-  chordSymbol: string;
-  when: number;
-  durationSec: number;
-  trackSource: (src: ChordPadActiveSource) => void;
-  gainScale?: number;
-}): number {
-  const { ctx, out, chordSymbol, when, durationSec, trackSource, gainScale = 1 } = opts;
-  if (!ctx || !out || gainScale <= 0 || durationSec <= 0) return 0;
-
-  const notes = parseChordSymbolToMidi(chordSymbol);
-  if (notes.length === 0) return 0;
-
-  const padGain = ctx.createGain();
-  const peak = Math.max(0.002, 0.08 * gainScale);
-  const attackEnd = when + Math.min(0.05, durationSec * 0.15);
-  const releaseStart = Math.max(attackEnd, when + durationSec * 0.85);
-  const stopAt = when + durationSec;
-
-  padGain.gain.setValueAtTime(0.0001, when);
-  padGain.gain.exponentialRampToValueAtTime(peak, attackEnd);
-  padGain.gain.setValueAtTime(peak, releaseStart);
-  padGain.gain.exponentialRampToValueAtTime(0.0001, stopAt);
-  padGain.connect(out);
-
-  const detuneCents = [-4, 0, 4, 2];
-  let scheduled = 0;
-  notes.forEach((midi, idx) => {
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(midiToFreq(midi), when);
-    if (osc.detune && typeof osc.detune.setValueAtTime === 'function') {
-      osc.detune.setValueAtTime(detuneCents[idx % detuneCents.length], when);
-    }
-    osc.connect(padGain);
-    trackSource(osc as unknown as ChordPadActiveSource);
-    osc.start(when);
-    osc.stop(stopAt + 0.01);
-    scheduled += 1;
-  });
-
-  return scheduled;
 }

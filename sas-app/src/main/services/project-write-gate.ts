@@ -20,6 +20,7 @@ import { CHANNEL_TOOL_MAP, EXCLUDED_CHANNELS } from '../tools/tool-coverage-ledg
 import { classifyToolForCore, coreClassReason, isPreviewRecordingTool } from '../tools/tool-core-classification';
 import { HOST_METHOD_TOOL_MAP } from '../tools/plugin-host-coverage-ledger';
 import { gateProjectWrite, isProjectTransitionInProgress } from './project-transition-guard';
+import { coreOperationBindingKey } from './core-operation-guard';
 import { getCurrentCoreProject, isCoreProjectOpening } from './core-project-state';
 import { PluginError } from '../../shared/types/plugin-sdk.types';
 import { classifyHostMethodForCore, coreHostUnsupportedError } from './plugin-host-core-classification';
@@ -68,6 +69,11 @@ const CORE_NO_DOCUMENT_IPC_CHANNELS: readonly string[] = [
   'pack:start-download', // #608: a stock folder pack's install (files under the app's sample-packs root)
   'pack:cancel-download',
   'sample-pack:cancel-download',
+  // A user's own drum and instrument packs: files under the app's data folder, no database row and no project
+  'user-samples:commit',
+  'user-samples:restore',
+  'user-samples:remove-pack',
+  'user-samples:disable-factory-pack',
   'audio:exportScene',
 ];
 
@@ -185,6 +191,7 @@ export const CORE_AWARE_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'arrangement:enterMode',
   'arrangement:renderStale',
   'arrangement:setSceneGain',
+  'arrangement:assignTakes',
   // S-729: the scene card's level fader (the handler forks to core-scene-level-ipc.ts: coalesced scene_set_level, one
   // mix.setLevel per send). A document write, NOT read-only safe. It was refused here, so the card sent nothing.
   'scene:setLevel',
@@ -228,15 +235,10 @@ export function projectKindKey(): string {
 
 /**
  * S-577 AMEND (D-452, D-488: the v1 music database and its sample library stay as they are until the migration): the
- * renderer's sample-library writes (the import wizard's commit, a user pack's removal/restore, the factory-pack switch,
- * the library import and sync, the pack downloads, the time stretch). On a core project they are refused, as every
+ * renderer's sample-library writes (the library import and sync, the pack downloads). On a core project they are refused, as every
  * unlisted gated channel is, but in the words the agent tools and panels use (reads of the library stay allowed).
  */
 export const CORE_LIBRARY_WRITE_CHANNELS: ReadonlySet<string> = new Set([
-  'user-samples:commit',
-  'user-samples:remove-pack',
-  'user-samples:restore',
-  'user-samples:disable-factory-pack',
   'sample-library:import-directory',
   'sample-library:sync',
   // #608: pack:start-download left this list: the folder packs write no library (the service refuses a library pack)
@@ -281,7 +283,7 @@ export const CORE_AUDIO_SETTINGS_REFUSAL_WORDS: Readonly<Record<string, string>>
   'audioRouting:applyConfig':
     'Changing the output setup here is not available in this preview yet: it plays on outputs 1-2 of the current output device.',
   'audioRouting:useSystemDefault':
-    'Following the system default device is not available in this preview yet; choose the output device here.',
+    'This switch is not available in this preview yet. To follow the system default, choose System default in the output device list.',
 };
 
 /** The refusal a gated IPC channel answers on a core project, or null when it may run. */
@@ -291,7 +293,7 @@ export function coreIpcRefusal(channel: string): CoreIpcRefusal | null {
   if (storeRecordingLab() && STORE_RECORDING_IPC_CHANNELS.includes(channel)) return null;
   if (PREVIEW_RECORDING_IPC_CHANNELS.has(channel)) return refusalOf('unsupported_in_core_project', recordingRefusalMessage(channel));
   // S-903 AMEND 2: the sample-library writers refuse with or without a project (no project open = the welcome
-  // screen, where the legacy bodies would write the v1 user-samples library)
+  // screen, where the legacy bodies would write the retired database)
   if (CORE_LIBRARY_WRITE_CHANNELS.has(channel)) {
     const w = IMPORT_ON_HOLD.charAt(0).toUpperCase() + IMPORT_ON_HOLD.slice(1);
     return refusalOf('library_import_not_on_new_engine', w);
@@ -363,6 +365,7 @@ export const PROJECT_WRITING_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Se
   'loadSynthPlugin',
   'persistTrackPresetState',
   'refreshAnimations', // re-applies a panel's animations to its tracks
+  'refreshPanelBusSidechain', // re-derives a panel bus's Duck from the scene's kicks
   'renderVocalLine', // renders into the panel's track
   'replaceTrackAudio',
   'setCuePoints',
@@ -405,6 +408,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'credentialGetStatus',
   'credentialSetProfile',
   'deletePluginPreset',
+  'renamePluginPreset',
   'deleteSecret',
   'downloadFile',
   'generateWithLLM',
@@ -445,6 +449,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'storeSecret',
   'writePluginFile',
   // previews, dialogs, installers, status / progress, editor windows, event subscriptions
+  'asOneUndoStep', // writes nothing itself: the writes through its result pass the gate as they are
   'auditionNote',
   // clearRecordingInputClipIndicator is covered by the recording_clear_input_clip_indicator tool (no longer excluded)
   'confirmAction',
@@ -469,6 +474,7 @@ export const NON_PROJECT_EXCLUDED_HOST_METHODS: ReadonlySet<string> = new Set([
   'onInputDeviceChange',
   'onPanelBusLevels',
   'onRecordingChunkFinalized',
+  'onRecordingEnded',
   'onRevealRequest',
   'onSamplePackProgress',
   'onSceneChange',
@@ -616,10 +622,15 @@ export function gateIpcListener(channel: string, listener: IpcInvokeListener): I
     // Idle (the normal case): the handler runs exactly as registered — no extra tick.
     if (!isProjectTransitionInProgress()) return listener(event, ...args);
     const before = projectKindKey();
+    // Reopening the same path may recycle both project and scene identifiers.
+    const sceneBinding = channel === 'scene:setBars' || channel === 'scene:setTimeSignature'
+      ? coreOperationBindingKey() : undefined;
     return gateProjectWrite(`IPC ${channel}`).then((refusal: unknown) => {
       if (refusal) return refusal;
       // Red team B1: re-decided after the wait; a switch of kind (or of core project) refuses the call.
-      if (projectKindKey() !== before) return projectChangedRefusal(channel);
+      if (projectKindKey() !== before || (sceneBinding !== undefined && sceneBinding !== coreOperationBindingKey())) {
+        return projectChangedRefusal(channel);
+      }
       const late = coreIpcRefusal(channel);
       if (late) {
         logCoreIpcRefusal(channel, late);

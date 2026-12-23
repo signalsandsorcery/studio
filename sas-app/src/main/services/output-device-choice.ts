@@ -10,7 +10,7 @@
  * - A picked device missing at launch is kept (the core plays on the default and says so); it is forgotten only by an
  *   explicit move to the default.
  */
-import { OUTPUT_DEVICE_STORE_KEY, isUsableOutputDeviceId } from '../../shared/constants/audio-buffer';
+import { OUTPUT_DEVICE_NAME_STORE_KEY, OUTPUT_DEVICE_STORE_KEY, isUsableOutputDeviceId } from '../../shared/constants/audio-buffer';
 import { readStoredAudioRoutingConfig, setStoredFollowSystemDefault } from './audio-routing-service';
 
 interface DeviceStore {
@@ -35,15 +35,35 @@ export async function readPickedOutputDevice(): Promise<string | null> {
   }
 }
 
+/** The picked output's name when it was last connected, or null. Never throws. */
+export async function readPickedOutputDeviceName(): Promise<string | null> {
+  try {
+    const v = (await deviceStore()).get(OUTPUT_DEVICE_NAME_STORE_KEY);
+    return typeof v === 'string' && v !== '' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Keep the picked output's name: said when it is not connected. */
+export async function notePickedOutputDeviceName(name: string): Promise<void> {
+  if (name !== '' && (await readPickedOutputDeviceName()) !== name) (await deviceStore()).set(OUTPUT_DEVICE_NAME_STORE_KEY, name);
+}
+
 /** Keep `id` as the pick (the engine has taken it) and stop following the system default. */
-export async function savePickedOutputDevice(id: string): Promise<void> {
-  (await deviceStore()).set(OUTPUT_DEVICE_STORE_KEY, id);
+export async function savePickedOutputDevice(id: string, name?: string): Promise<void> {
+  const store = await deviceStore();
+  store.set(OUTPUT_DEVICE_STORE_KEY, id);
+  if (name) store.set(OUTPUT_DEVICE_NAME_STORE_KEY, name);
+  else store.delete(OUTPUT_DEVICE_NAME_STORE_KEY); // never the name of the pick before
   await setStoredFollowSystemDefault(false);
 }
 
 /** The engine is on the system default by the user's choice: forget the pick and follow the default again. */
 export async function forgetPickedOutputDevice(): Promise<void> {
-  (await deviceStore()).delete(OUTPUT_DEVICE_STORE_KEY);
+  const store = await deviceStore();
+  store.delete(OUTPUT_DEVICE_STORE_KEY);
+  store.delete(OUTPUT_DEVICE_NAME_STORE_KEY);
   await setStoredFollowSystemDefault(true);
 }
 

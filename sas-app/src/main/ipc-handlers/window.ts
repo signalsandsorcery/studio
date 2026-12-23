@@ -1,5 +1,4 @@
 import { ipcMain, type BrowserWindow } from 'electron';
-import { getSharedEngine } from '../../audio-engine/engine-client';
 
 /**
  * Window control IPC handlers (minimize / maximize / close). Extracted verbatim
@@ -21,15 +20,7 @@ export function registerWindowHandlers(mainWindow: BrowserWindow): void {
   });
 
   ipcMain.handle('window:close', () => {
-    // Fire & forget: Stop playback before window closes
-    getSharedEngine().then(engine => {
-      engine.transportStop().catch(err => {
-        console.debug('[IPC] Failed to stop playback on close:', err);
-      });
-    }).catch(() => {
-      // Engine not available — closing anyway
-    });
-
+    // Close can be cancelled. Only the accepted hide or quit owns playback cleanup.
     mainWindow.close();
   });
 }

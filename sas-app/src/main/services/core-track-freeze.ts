@@ -39,7 +39,7 @@ import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runti
 import { coreTracks, findCoreTrack, type CoreAudioClip, type CoreDocument, type CoreScene, type CoreSlot, type CoreTrack } from './core-document';
 import { getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpen } from './core-project-state';
 import { coreWriteFailure, readOnlyRefusal, type CoreIntent, type CoreWriteResult } from './core-intents';
-import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, runInCoreWrite, submitCoreIntents } from './core-write-context';
+import { awaitCoreSeq, coreWriteContextFor, coreWriteOptions, currentCoreWrite, resyncIfUncertain, runInCoreWrite, submitCoreIntents } from './core-write-context';
 import { inCoreWriteLane } from './core-intent-inflight';
 import { getCurrentExecuteContext, getCurrentUserIntent } from './execute-context';
 import { coreTrackRole, metaPatchIntent, metaValueBytes, META_VALUE_MAX_BYTES } from './core-meta';
@@ -90,8 +90,15 @@ function clipsDoNotFit(label: string, n: number): CoreFreezeError {
 
 /** The hash's version prefix (a new part list gets a new prefix; an old record then reads stale, never fresh). */
 const HASH_VERSION = 'c1';
-const HASH_PARTS = ['role', 'chain', 'midi', 'tempo'] as const;
+// The fourth part is the hash of the four timing values (tempo, length, meter, rate). The names are not in the hash.
+const HASH_PARTS = ['role', 'chain', 'midi', 'timing'] as const;
 type HashPart = (typeof HASH_PARTS)[number];
+/**
+ * Why a freeze is stale. `timing` is a freeze whose record does not say which of the four timing values it was made
+ * at (every freeze before 2026-12-22, and a record too long to carry them): one of them moved, it cannot say which.
+ * A record that carries them names the one that moved: `tempo`, `length` (the scene's bars), `meter`, `rate`.
+ */
+export type FreezeStaleReason = HashPart | 'tempo' | 'length' | 'meter' | 'rate';
 
 /** The render's RPC bound is the mixin's (60 s); the app's render lock waits at most this long. */
 const RENDER_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
@@ -106,6 +113,12 @@ export interface CoreFreezeRecord {
   clipGainDb: number;
   snapshot: CoreFreezeSnapshot;
   frozenAt: string;
+  /**
+   * The four timing values this freeze was rendered at, beside the hash that covers them, so a stale freeze can name
+   * the one that moved. Written by every freeze this app makes since 2026-12-22; absent on older records, on carried
+   * ones until they are re-based, and when the record would not fit with it.
+   */
+  timing?: CoreFreezeTempo;
   /**
    * S-677 / D-527: a freeze the copy converter carried whose chain an unfreeze cannot fully restore (a plugin's state
    * not carried, or a plugin the new engine cannot load): the slot ids, or `true` when they did not fit the record.
@@ -240,7 +253,17 @@ export function coreFreezeRecordOf(track: CoreTrack): CoreFreezeRecord | null {
   if (!snap) return null;
   const u = v.unrestorable;
   const unrestorable = u === true ? true : strings(u);
-  return { freezeHash, wavSha, clipGainDb, frozenAt, snapshot: snap, ...(unrestorable && (unrestorable === true || unrestorable.length > 0) ? { unrestorable } : {}) };
+  const timing = timingOf(v.timing);
+  return { freezeHash, wavSha, clipGainDb, frozenAt, snapshot: snap, ...(timing ? { timing } : {}), ...(unrestorable && (unrestorable === true || unrestorable.length > 0) ? { unrestorable } : {}) };
+}
+
+/** A record's timing values, in the order they are hashed in; null when any is missing or not a number. */
+function timingOf(v: unknown): CoreFreezeTempo | null {
+  if (!isRecord(v)) return null;
+  const { bpm, bars, num, den, sampleRate } = v;
+  if (typeof bpm !== 'number' || typeof bars !== 'number' || typeof num !== 'number' || typeof den !== 'number') return null;
+  if (sampleRate !== null && typeof sampleRate !== 'number') return null;
+  return { bpm, bars, num, den, sampleRate };
 }
 
 /**
@@ -338,33 +361,72 @@ function tempoOf(doc: CoreDocument, scene: CoreScene, sampleRate: number | null)
   return { bpm: doc.project.tempo, bars: scene.lengthBars, num: scene.meter.num, den: scene.meter.den, sampleRate };
 }
 
-/** `c1-<role>-<chain>-<midi>-<tempo>`. `notes` null: the clip could not be read (its part then never matches). */
-function freezeHashOf(track: CoreTrack, notes: unknown[] | null, tempo: CoreFreezeTempo): string {
+/**
+ * `c1-<role>-<chain>-<midi>-<tempo>`. `notes` null: the clip could not be read (its part then never matches).
+ * Exported for the staleness tests, which write a record as a freeze would.
+ */
+export function freezeHashOf(track: CoreTrack, notes: unknown[] | null, tempo: CoreFreezeTempo): string {
   const parts: Record<HashPart, string> = {
     role: h8(coreTrackRole(track) ?? null),
     chain: h8(track.chain.map(slotSound)),
     midi: notes === null ? 'xxxxxxxx' : h8(notes),
-    tempo: h8(tempo),
+    timing: h8(tempo),
   };
   return [HASH_VERSION, ...HASH_PARTS.map((p) => parts[p])].join('-');
 }
 
-/** Which parts differ (`external-fx` / `instrument` are named `chain`); a hash of another version differs in all. */
-function staleReasonsOf(frozen: string, current: string): string[] {
-  const a = frozen.split('-');
+/**
+ * Which parts differ (`external-fx` / `instrument` are named `chain`); a hash of another version differs in all. A
+ * moved timing part is named by its value when the record carries the values it was made at.
+ */
+function staleReasonsOf(rec: CoreFreezeRecord, current: string, now: CoreFreezeTempo): FreezeStaleReason[] {
+  const a = rec.freezeHash.split('-');
   const b = current.split('-');
   if (a[0] !== HASH_VERSION || a.length !== HASH_PARTS.length + 1) return [...HASH_PARTS];
-  return HASH_PARTS.filter((_p, i) => a[i + 1] !== b[i + 1] || b[i + 1] === 'xxxxxxxx');
+  const reasons: FreezeStaleReason[] = [];
+  HASH_PARTS.forEach((part, i) => {
+    const frozen = a[i + 1];
+    if (frozen === b[i + 1] && b[i + 1] !== 'xxxxxxxx') return;
+    if (part === 'timing') reasons.push(...timingReasons(rec.timing, frozen, now));
+    else reasons.push(part);
+  });
+  return reasons;
 }
 
-async function trackNotes(track: CoreTrack): Promise<Array<{ start: number; dur: number; pitch: number; vel: number }> | null> {
+/**
+ * The timing values that moved since the freeze. The stored values count only while they are the ones the hash was
+ * made of (a record edited by hand, or a number the document did not keep exactly, says nothing): then, and when no
+ * value is stored, the answer is the unnamed `timing`.
+ */
+function timingReasons(was: CoreFreezeTempo | undefined, frozenPart: string | undefined, now: CoreFreezeTempo): FreezeStaleReason[] {
+  if (!was || h8(was) !== frozenPart) return ['timing'];
+  const named: FreezeStaleReason[] = [];
+  if (was.bpm !== now.bpm) named.push('tempo');
+  if (was.bars !== now.bars) named.push('length');
+  if (was.num !== now.num || was.den !== now.den) named.push('meter');
+  if (was.sampleRate !== now.sampleRate) named.push('rate');
+  return named.length > 0 ? named : ['timing'];
+}
+
+type FreezeNote = { start: number; dur: number; pitch: number; vel: number };
+
+async function trackNotes(track: CoreTrack): Promise<FreezeNote[] | null> {
+  return (await notesOfTracks([track])).get(track.id) ?? null;
+}
+
+/** The notes of each track's clip, in the order they are hashed in, in ONE read; a track whose clip cannot be read is absent. */
+async function notesOfTracks(tracks: readonly CoreTrack[]): Promise<Map<string, FreezeNote[]>> {
+  const out = new Map<string, FreezeNote[]>();
   const store = peekCoreDocumentStore();
-  if (!store || !track.clipId) return null;
-  const r = await store.getClips([track.clipId]);
-  if (!r.ok) return null;
-  const clip = r.data.find((c) => c.id === track.clipId);
-  if (!clip) return null;
-  return [...clip.notes].sort((x, y) => x.start - y.start || x.pitch - y.pitch || x.dur - y.dur || x.vel - y.vel);
+  const withClip = tracks.filter((t) => !!t.clipId);
+  if (!store || withClip.length === 0) return out;
+  const r = await store.getClips(withClip.map((t) => t.clipId));
+  if (!r.ok) return out;
+  for (const track of withClip) {
+    const clip = r.data.find((c) => c.id === track.clipId);
+    if (clip) out.set(track.id, [...clip.notes].sort((x, y) => x.start - y.start || x.pitch - y.pitch || x.dur - y.dur || x.vel - y.vel));
+  }
+  return out;
 }
 
 /**
@@ -422,9 +484,47 @@ export async function coreTrackFreezeState(trackId: string): Promise<TrackFreeze
   const base: TrackFreezeState = { frozen: false, stale: false, staleReasons: [], missingDeps: [], deps: [], latentFreshFreeze: false, freezable: freezable(scene) };
   if (!rec) return base;
   // S-677: an imported baseline is current until it is re-based (never stale, so never re-rendered for staleness)
-  const current = isImportedFreezeBaseline(rec) ? rec.freezeHash : freezeHashOf(track, await trackNotes(track), tempoOf(doc, scene, await knownSampleRate()));
-  const reasons = rec.freezeHash === current ? [] : staleReasonsOf(rec.freezeHash, current);
+  const reasons = isImportedFreezeBaseline(rec) ? [] : staleReasonsNow(rec, track, await trackNotes(track), tempoOf(doc, scene, await knownSampleRate()));
   return { ...base, frozen: true, stale: reasons.length > 0, staleReasons: reasons, frozenAt: rec.frozenAt, freezeId: `core-${rec.wavSha.slice(0, 12)}` };
+}
+
+/**
+ * Part by part, never the whole hash at once: a part made while the clip could not be read matches nothing, not
+ * even itself, so such a record reads stale until it is rendered again from notes that can be read.
+ */
+function staleReasonsNow(rec: CoreFreezeRecord, track: CoreTrack, notes: FreezeNote[] | null, now: CoreFreezeTempo): FreezeStaleReason[] {
+  return staleReasonsOf(rec, freezeHashOf(track, notes, now), now);
+}
+
+/** A track's freeze mark as a track list carries it. */
+export interface CoreFreezeMark {
+  frozen: boolean;
+  stale: boolean;
+  /** Why it is stale (`FreezeStaleReason`s, as `track_freeze_state` answers them); empty when it is not. */
+  staleReasons: string[];
+}
+
+/**
+ * The freeze mark of every track of the document, whoever made the track: the same judgement as
+ * `coreTrackFreezeState`, read-only, with one read of the frozen tracks' notes and one of the rate (none at all when
+ * nothing is frozen).
+ */
+export async function coreFreezeMarks(doc: CoreDocument): Promise<Map<string, CoreFreezeMark>> {
+  const marks = new Map<string, CoreFreezeMark>();
+  const judged: Array<{ track: CoreTrack; scene: CoreScene; rec: CoreFreezeRecord }> = [];
+  for (const { track, scene } of coreTracks(doc.project)) {
+    const rec = coreFreezeRecordOf(track);
+    if (!rec) marks.set(track.id, { frozen: false, stale: false, staleReasons: [] });
+    else if (isImportedFreezeBaseline(rec)) marks.set(track.id, { frozen: true, stale: false, staleReasons: [] });
+    else judged.push({ track, scene, rec });
+  }
+  if (judged.length === 0) return marks;
+  const [notes, rate] = await Promise.all([notesOfTracks(judged.map((j) => j.track)), knownSampleRate()]);
+  for (const { track, scene, rec } of judged) {
+    const reasons = staleReasonsNow(rec, track, notes.get(track.id) ?? null, tempoOf(doc, scene, rate));
+    marks.set(track.id, { frozen: true, stale: reasons.length > 0, staleReasons: reasons });
+  }
+  return marks;
 }
 
 /** The scene ❄ counts on a core project (`freeze:scene-states`, the legacy shape), from the document. */
@@ -480,23 +580,31 @@ async function swapCall(method: 'track.freezeSwap' | 'track.unfreezeSwap', param
     return { ok: true, data: isRecord(res.data) ? res.data : {} };
   });
   if (r.ok && r.data.success === false) return { ok: false, errorCode: 'REFUSED', error: typeof r.data.error === 'string' ? r.data.error : `${method} was refused`, retryable: false };
-  const maybe = !r.ok && (r.errorCode === 'RPC_TIMEOUT' || r.errorCode === 'UNCERTAIN');
-  if (r.ok || maybe) {
-    const caught = r.ok ? await awaitCoreSeq(before + 1) : false;
-    if (!caught) {
-      const store = peekCoreDocumentStore();
-      if (store?.getDocument()) await store.resync().catch((): undefined => undefined);
-    }
+  if (!r.ok) {
+    await resyncIfUncertain(r);
+    return r;
+  }
+  if (!(await awaitCoreSeq(before + 1))) {
+    const store = peekCoreDocumentStore();
+    if (store?.getDocument()) await store.resync().catch((): undefined => undefined);
   }
   return r;
 }
 
-/** The record as a meta value that fits (1 KiB): the `disabled` list, else the `bypassed` list. */
-function recordValue(base: Omit<CoreFreezeRecord, 'snapshot'>, disabled: readonly string[] | null, bypassed: readonly string[]): CoreFreezeRecord {
-  const a: CoreFreezeRecord = { ...base, snapshot: { disabled: [...(disabled ?? [])] } };
-  const b: CoreFreezeRecord = { ...base, snapshot: { bypassed: [...bypassed] } };
-  if (disabled !== null && metaValueBytes(a) <= META_VALUE_MAX_BYTES) return a;
-  if (metaValueBytes(b) <= META_VALUE_MAX_BYTES) return b;
+/**
+ * The record as a meta value that fits (1 KiB): the `disabled` list, else the `bypassed` list. Exported for the tests
+ * of what a record gives up when it is too long.
+ */
+export function coreFreezeRecordValue(full: Omit<CoreFreezeRecord, 'snapshot'>, disabled: readonly string[] | null, bypassed: readonly string[]): CoreFreezeRecord {
+  // The timing values are the first thing a record that does not fit gives up: without them it still says "timing".
+  const bare = { ...full };
+  delete bare.timing;
+  for (const base of full.timing ? [full, bare] : [bare]) {
+    const a: CoreFreezeRecord = { ...base, snapshot: { disabled: [...(disabled ?? [])] } };
+    const b: CoreFreezeRecord = { ...base, snapshot: { bypassed: [...bypassed] } };
+    if (disabled !== null && metaValueBytes(a) <= META_VALUE_MAX_BYTES) return a;
+    if (metaValueBytes(b) <= META_VALUE_MAX_BYTES) return b;
+  }
   throw new CoreFreezeError('engine_error', `The freeze record would not fit in the track's 1 KiB (a chain of ${bypassed.length} bypassed slots); nothing was frozen`);
 }
 
@@ -684,7 +792,8 @@ async function freezeOnce(trackId: string, opts: CoreFreezeOptions): Promise<Cor
     throw clipsDoNotFit(label, originals.length);
   }
   const sampleRate = await knownSampleRate();
-  const freezeHash = freezeHashOf(place.track, notes, tempoOf(place.doc, place.scene, sampleRate));
+  const timing = tempoOf(place.doc, place.scene, sampleRate);
+  const freezeHash = freezeHashOf(place.track, notes, timing);
 
   let stem: RenderedStem;
   let wavSha: string;
@@ -701,9 +810,9 @@ async function freezeOnce(trackId: string, opts: CoreFreezeOptions): Promise<Cor
 
   // The record's snapshot is the reply's `disabled` list; it is only known after the swap, so the record sent with
   // the swap holds what the app knows now (the slots off before it), and is exact either way (coreKeepDisabled).
-  const base = { freezeHash, wavSha, clipGainDb: stem.clipGainDb, frozenAt: deps.now().toISOString() };
+  const base = { freezeHash, wavSha, clipGainDb: stem.clipGainDb, frozenAt: deps.now().toISOString(), timing };
   const enabledNow = place.track.chain.filter((s: CoreSlot) => s.enabled).map((s: CoreSlot) => s.id);
-  const rec = recordValue(base, enabledNow, bypassed);
+  const rec = coreFreezeRecordValue(base, enabledNow, bypassed);
   const r = await swapCall('track.freezeSwap', { trackId, filePath: stem.outputPath, gainDb: stem.clipGainDb, position: 0, meta: { set: { [CORE_FREEZE_META_KEY]: rec, [CORE_FREEZE_CLIPS_META_KEY]: originals } } });
   if (!r.ok) {
     const err = new CoreFreezeError('engine_error', `Failed to freeze "${label}": ${r.error}`, { coreCode: r.errorCode, ...(r.errorCode === 'RPC_TIMEOUT' || r.errorCode === 'UNCERTAIN' ? { maybeApplied: true } : {}) });
@@ -749,8 +858,8 @@ async function refreezeOldStem(
     return;
   }
   const chain = place.track.chain;
-  const rec = recordValue(
-    { freezeHash: old.freezeHash, wavSha: old.wavSha, clipGainDb: old.clipGainDb, frozenAt: old.frozenAt },
+  const rec = coreFreezeRecordValue(
+    { freezeHash: old.freezeHash, wavSha: old.wavSha, clipGainDb: old.clipGainDb, frozenAt: old.frozenAt, ...(old.timing ? { timing: old.timing } : {}) },
     chain.filter((s: CoreSlot) => s.enabled).map((s: CoreSlot) => s.id),
     chain.filter((s: CoreSlot) => !s.enabled).map((s: CoreSlot) => s.id)
   );
@@ -909,9 +1018,12 @@ async function rebaseOnce(): Promise<number> {
   for (const { track, scene } of coreTracks(a.doc.project)) {
     const rec = coreFreezeRecordOf(track);
     if (!rec || !isImportedFreezeBaseline(rec)) continue;
-    const freezeHash = freezeHashOf(track, await trackNotes(track), tempoOf(a.doc, scene, sampleRate));
+    const timing = tempoOf(a.doc, scene, sampleRate);
+    const freezeHash = freezeHashOf(track, await trackNotes(track), timing);
     if (freezeHash.includes('xxxxxxxx')) return 0; // the notes are not readable yet: the next document change retries
-    const p = metaPatchIntent({ kind: 'track', id: track.id }, { [CORE_FREEZE_META_KEY]: { ...rec, freezeHash } });
+    // The re-based record carries the timing values it was hashed at, unless it would not fit with them.
+    const named = metaPatchIntent({ kind: 'track', id: track.id }, { [CORE_FREEZE_META_KEY]: { ...rec, freezeHash, timing } });
+    const p = named.ok ? named : metaPatchIntent({ kind: 'track', id: track.id }, { [CORE_FREEZE_META_KEY]: { ...rec, freezeHash } });
     if (p.ok) intents.push(p.intent);
     else console.warn(`[CoreFreeze] "${track.name}": the imported freeze could not be re-based (${p.error})`);
   }

@@ -7,6 +7,7 @@
  * The choice applies at once (no Save needed).
  */
 import React, { useCallback, useEffect, useState } from 'react';
+import { SYSTEM_WORDS } from '../../../shared/system-words';
 
 type DiagMode = 'off' | 'normal' | 'verbose';
 
@@ -68,7 +69,7 @@ export const DiagnosticsSection: React.FC = () => {
   return (
     <div className="space-y-3" data-testid="settings-diagnostics">
       <p className="text-xs text-gray-400">
-        Logs for the engine core, kept on this Mac in <span className="font-mono text-gray-300">{state.folder}</span>. Nothing is sent anywhere.
+        Logs for the engine core, kept on {SYSTEM_WORDS.thisComputer} in <span className="font-mono text-gray-300">{state.folder}</span>. Nothing is sent anywhere.
       </p>
       <div className="flex gap-4" role="radiogroup" aria-label="Diagnostics">
         {MODES.map((m) => (
@@ -94,7 +95,7 @@ export const DiagnosticsSection: React.FC = () => {
           type="button"
           data-testid="settings-diagnostics-save"
           disabled={busy || !state.hasLogs}
-          title={state.hasLogs ? undefined : 'No engine core logs on this Mac yet'}
+          title={state.hasLogs ? undefined : `No engine core logs on ${SYSTEM_WORDS.thisComputer} yet`}
           onClick={(): void => void save()}
           className="px-3 py-1 text-xs font-medium text-white bg-primary rounded hover:bg-primary-dark disabled:opacity-50"
         >
@@ -112,7 +113,7 @@ export const DiagnosticsSection: React.FC = () => {
       </div>
       {!state.hasLogs && (
         <p className="text-xs text-gray-400" data-testid="settings-diagnostics-nologs">
-          No engine core logs on this Mac yet.
+          No engine core logs on {SYSTEM_WORDS.thisComputer} yet.
         </p>
       )}
       {note && (

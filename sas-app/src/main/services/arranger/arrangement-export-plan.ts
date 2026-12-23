@@ -183,6 +183,9 @@ const KNOWN_PANELS: Record<string, string> = {
   '@signalsandsorcery/freesound': 'Freesound',
 };
 
+/** A panel's name as the musician knows it. */
+export const panelLabel = (pluginId: string): string => KNOWN_PANELS[pluginId] ?? panelLabelFromId(pluginId);
+
 /** Labels from the scene catalog: "Kick (Verse)" per layer, the panel name per bus stem. */
 export function catalogLabels(catalog: SceneCatalog, arrangementName: string): ExportLabels {
   const sceneName = new Map(catalog.scenes.map((s) => [String(s.id), s.name]));
@@ -195,7 +198,7 @@ export function catalogLabels(catalog: SceneCatalog, arrangementName: string): E
       const t = trackName.get(trackId);
       return t ? `${t.name} (${sceneName.get(t.scene) ?? t.scene})` : trackId;
     },
-    panelLabel: (pluginId: string): string => KNOWN_PANELS[pluginId] ?? panelLabelFromId(pluginId),
+    panelLabel,
   };
 }
 

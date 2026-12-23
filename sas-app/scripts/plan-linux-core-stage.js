@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { regular, sha256 } = require('./rust-release-contract');
+const { regular, sha256 } = require('./stage-files');
 const { CODEC_PATH, checkHostCoversCore } = require('./linux-protocol-kinds');
 
 const target = 'x86_64-unknown-linux-gnu';

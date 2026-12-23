@@ -3,6 +3,7 @@ import { commandBus, commandTargets } from '../commands';
 import { focusModality } from '../commands/focus-modality';
 import { SpaceTransportMachine, spaceDisposition } from '../commands/space-transport';
 import { installTransportContextTracking, transportContext } from '../commands/transport-context';
+import { isTextField } from '../services/edit-command-router';
 
 interface ShortcutHandler {
   key: string;
@@ -12,11 +13,19 @@ interface ShortcutHandler {
   alt?: boolean;
   handler: () => void;
   description: string;
+  /**
+   * Works wherever the cursor is: in a text field and in the arrangement editor too. Without it the browser takes the
+   * key there (its own "save this page" window for Save).
+   */
+  everywhere?: boolean;
 }
+
+/** On the Web, Shift+Cmd/Ctrl+R is the browser's full reload, and there is no local service to reconnect. */
+const onWeb = (): boolean => (window.electronAPI as unknown as { capabilities?: { isWeb?: boolean } } | undefined)?.capabilities?.isWeb === true;
 
 export function useKeyboardShortcuts() {
 
-  const shortcuts: ShortcutHandler[] = [
+  const all: ShortcutHandler[] = [
     {
       key: ',',
       cmd: true,
@@ -24,7 +33,8 @@ export function useKeyboardShortcuts() {
         // Open settings (S-390: through the command bus; it dispatches the same event)
         void commandBus().dispatch('ui.settings.open', {}, { source: 'keyboard' });
       },
-      description: 'Open settings'
+      description: 'Open settings',
+      everywhere: true
     },
     {
       key: '/',
@@ -33,7 +43,8 @@ export function useKeyboardShortcuts() {
         // Show keyboard shortcuts
         void commandBus().dispatch('ui.shortcuts.show', {}, { source: 'keyboard' });
       },
-      description: 'Show shortcuts'
+      description: 'Show shortcuts',
+      everywhere: true
     },
     {
       key: 'r',
@@ -53,7 +64,8 @@ export function useKeyboardShortcuts() {
         // so dispatch an event it listens for rather than calling the API here.
         void commandBus().dispatch('ui.project.save', {}, { source: 'keyboard' });
       },
-      description: 'Save project'
+      description: 'Save project',
+      everywhere: true
     },
     {
       key: 's',
@@ -62,7 +74,8 @@ export function useKeyboardShortcuts() {
       handler: () => {
         void commandBus().dispatch('ui.project.saveAs', {}, { source: 'keyboard' });
       },
-      description: 'Save project as'
+      description: 'Save project as',
+      everywhere: true
     },
     {
       key: 'o',
@@ -70,7 +83,8 @@ export function useKeyboardShortcuts() {
       handler: () => {
         void commandBus().dispatch('ui.project.open', {}, { source: 'keyboard' });
       },
-      description: 'Open project'
+      description: 'Open project',
+      everywhere: true
     },
     {
       key: 'z',
@@ -100,6 +114,7 @@ export function useKeyboardShortcuts() {
       description: 'Close modals'
     }
   ];
+  const shortcuts = onWeb() ? all.filter((s) => s.key !== 'r') : all;
 
   // S-419 (D-223): Space plays/stops the active row; a double Space plays/stops the selected scene. The first press
   // acts at once; the commands of successive presses run in order (a second press waits for the first's Play to be
@@ -156,25 +171,14 @@ export function useKeyboardShortcuts() {
   }, [handleSpace, handleSpaceUp]);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
-    // Check if user is typing in an input
-    const target = e.target as HTMLElement | null;
-    const isTyping =
-      !!target &&
-      (target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.tagName === 'SELECT' ||
-        target.isContentEditable ||
-        target.contentEditable === 'true');
-
-    // Don't trigger shortcuts while typing (except Escape)
-    if (isTyping && e.key !== 'Escape') {
-      return;
-    }
-    // A region with its own shortcuts (the arrangement editor: its Cmd-Z undoes
-    // the ARRANGEMENT, not the composition) handles them itself.
-    if (target && typeof target.closest === 'function' && target.closest('[data-own-shortcuts]')) {
-      return;
-    }
+    const target = e.target instanceof Element ? e.target : null;
+    // A text field keeps the keys that edit text (its own undo). A slider or a menu that still has focus after a click
+    // is no text field: the shortcuts work there.
+    const typing = isTextField(target);
+    // A region with its own shortcuts (the arrangement editor: its Cmd-Z undoes the ARRANGEMENT, not the composition)
+    // handles them itself. A window that is open on top keeps every key.
+    const region = target?.closest('[data-own-shortcuts]') ?? null;
+    if (region && region.getAttribute('data-own-shortcuts') !== 'arrangement') return;
 
     for (const shortcut of shortcuts) {
       // Use navigator.platform for browser compatibility
@@ -186,6 +190,8 @@ export function useKeyboardShortcuts() {
           (shortcut.ctrl ? e.ctrlKey : true) &&
           (shortcut.shift ? e.shiftKey : !e.shiftKey) &&
           (shortcut.alt ? e.altKey : !e.altKey)) {
+        if (typing && !shortcut.everywhere && shortcut.key !== 'Escape') return;
+        if (region && (!shortcut.everywhere || e.defaultPrevented)) return;
         e.preventDefault();
         shortcut.handler();
         break;

@@ -14,20 +14,13 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
-jest.mock('../../../music-engine/harmonic-rules-engine', () => ({
-  getDiatonicChords: jest.fn(() => [
-    { degree: 1, root: 'C', chord: 'C:maj' },
-    { degree: 4, root: 'F', chord: 'F:maj' },
-    { degree: 5, root: 'G', chord: 'G:maj' },
-  ]),
-}));
-
 // Spy on the preview player so the meter pass-through is observable.
 const mockPlay = jest.fn().mockResolvedValue(undefined);
+const mockStop = jest.fn();
 jest.mock('../../services/chord-preview-player', () => ({
   ChordPreviewPlayer: jest.fn().mockImplementation(() => ({
     play: mockPlay,
-    stop: jest.fn(),
+    stop: mockStop,
     isPlaying: jest.fn().mockReturnValue(false),
     addListener: jest.fn().mockReturnValue(() => undefined),
     dispose: jest.fn(),
@@ -255,5 +248,31 @@ describe('ChordProgressionBar — preview meter pass-through', () => {
     expect(mockPlay).toHaveBeenCalledWith(
       expect.objectContaining({ bpm: 120, timeSignature: '6/8' })
     );
+  });
+});
+
+describe('ChordProgressionBar — a running preview and a re-read of the project', () => {
+  // The page reads the project again 500 ms after every edit and hands over an equal progression in a new array.
+  it('keeps playing when equal chords arrive in a new array, and stops when the chords, tempo or meter change', () => {
+    const chords = denseChords(4, 4);
+    const props = makeProps({ tempo: 108 });
+    const { rerender } = render(<ChordProgressionBar {...props} />);
+    fireEvent.click(screen.getByTestId('chord-preview-button'));
+    expect(mockPlay).toHaveBeenCalledTimes(1);
+    mockStop.mockClear();
+
+    rerender(<ChordProgressionBar {...props} progression={{ ...props.progression, chords: [...chords] }} />);
+    expect(mockStop).not.toHaveBeenCalled();
+
+    const changed = [...chords];
+    changed[4] = 'F:maj';
+    rerender(<ChordProgressionBar {...props} progression={{ ...props.progression, chords: changed }} />);
+    expect(mockStop).toHaveBeenCalledTimes(1);
+
+    rerender(<ChordProgressionBar {...props} tempo={96} progression={{ ...props.progression, chords: changed }} />);
+    expect(mockStop).toHaveBeenCalledTimes(2);
+
+    rerender(<ChordProgressionBar {...props} tempo={96} timeSignature="3/4" progression={{ ...props.progression, chords: changed }} />);
+    expect(mockStop).toHaveBeenCalledTimes(3);
   });
 });

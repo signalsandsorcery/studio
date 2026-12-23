@@ -9,6 +9,7 @@ import { isPassedSmokeReview, requirePassedSmokeReview, SMOKE_REVIEW_FILE, SMOKE
 
 // main-entry runs enter() on import; the ordinary (non-smoke) path imports ./index, which these tests never boot.
 jest.mock('../index', () => ({}));
+jest.mock('electron', () => ({ app: { isPackaged: false } }));
 
 const hex = (c: string): string => c.repeat(64);
 function passed(): Record<string, unknown> {

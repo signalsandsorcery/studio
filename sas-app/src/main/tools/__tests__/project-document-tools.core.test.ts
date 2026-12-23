@@ -12,6 +12,8 @@ import * as os from 'os';
 import * as path from 'path';
 
 const mockSwitch = jest.fn();
+const mockOpenWebSong = jest.fn<Promise<Record<string, unknown>>, [string]>();
+jest.mock('../../services/web-song-open', () => ({ openWebSong: (file: string) => mockOpenWebSong(file) }));
 jest.mock('../../services/project-switch-service', () => ({ switchToProjectById: (...a: unknown[]) => mockSwitch(...a) }));
 
 
@@ -30,7 +32,7 @@ jest.mock('../../../music-engine/services/project-binding-service', () => ({
   projectBindingService: { getCurrentProject: () => mockLegacy.value },
 }));
 
-import { project_close, project_open, projectDocumentTools } from '../project-document-tools';
+import { project_close, project_open, project_switch, projectDocumentTools } from '../project-document-tools';
 import { runExclusiveProjectTransition, TRANSITION_STARTER_TOOLS } from '../../services/project-transition-guard';
 import { classifyToolForCore } from '../tool-core-classification';
 
@@ -61,6 +63,21 @@ beforeEach(() => {
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
   jest.restoreAllMocks();
+});
+
+describe('project_switch identity', () => {
+  it.each([true, false])('uses the adopted id when available (%s)', async (resolved) => {
+    const requested = 'core:' + path.join(dir, 'Alias.sasproject');
+    const adopted = 'core:' + pkg;
+    const expected = resolved ? adopted : requested;
+    mockSwitch.mockResolvedValueOnce({ success: true, projectId: resolved ? adopted : undefined, projectPath: pkg });
+    const result = await project_switch.handler({ projectId: requested });
+    expect(mockSwitch).toHaveBeenCalledWith(requested, { emitSwitchedEvent: false });
+    expect(result.changes).toMatchObject({ projectId: expected, projectPath: pkg });
+    expect(result.message).toContain(expected);
+    expect(result.events).toHaveLength(1);
+    expect(result.events?.[0]).toMatchObject({ type: 'project:switched', payload: { projectId: expected } });
+  });
 });
 
 describe('project_open: the core fork', () => {
@@ -120,6 +137,25 @@ describe('project_open: the core fork', () => {
     expect(mockSwitch).not.toHaveBeenCalled();
   });
 
+  it('a song file saved on the Web opens as a new project, and says what did not come across', async () => {
+    mockOpenWebSong.mockResolvedValueOnce({ success: true, projectId: 'core:/m/Web Song.sasproject', projectName: 'Web Song', projectPath: '/m/Web Song.sasproject', warnings: ['Kick is silent.'] });
+    const song = path.join(dir, 'Web Song.SASPLAY');
+    const r = await project_open.handler({ path: song });
+    expect(mockOpenWebSong).toHaveBeenCalledWith(song);
+    expect(r).toMatchObject({ success: true, changes: { projectId: 'core:/m/Web Song.sasproject', outcome: 'imported', kind: 'core', warnings: ['Kick is silent.'] } });
+    expect(r.message).toContain('Kick is silent.');
+    expect(r.events?.map((e) => e.type)).toEqual(['project:created']);
+    expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
+  it('a song file that cannot be read is refused in the reader\'s own words', async () => {
+    mockOpenWebSong.mockResolvedValueOnce({ success: false, errorCode: 'WEB_SONG_FILE', error: 'This file is not a song.' });
+    const r = await project_open.handler({ path: path.join(dir, 'Web Song.sasplay') });
+    expect(r).toMatchObject({ success: false, error: 'web_song_file' });
+    expect(r.message).toContain('This file is not a song.');
+    expect(mockSwitch).not.toHaveBeenCalled();
+  });
+
   it('a busy transition is refused with the busy envelope; nothing opened', async () => {
     let release: () => void = () => undefined;
     const held = runExclusiveProjectTransition('open', 'other', () => new Promise<void>((r) => { release = r; }));
@@ -159,12 +195,41 @@ describe('project_close', () => {
     expect(r.message).toBe('Jazz Funk closed without saving its last edits.');
   });
 
+  it.each([true, false])('a late close notice cannot reset the next binding (same id %s)', async (same) => {
+    const dirty = await import('../../services/document-dirty-service');
+    const { DomainEventBus } = await import('../../services/domain-event-bus');
+    const id = 'core:' + pkg;
+    mockCore.value = { id, path: pkg, name: 'Jazz Funk' };
+    const result = await project_close.handler({});
+    const event = result.events![0];
+    expect(event.payload).toEqual({ projectId: id, unsaved: false });
+    dirty.__resetDocumentDirtyForTesting();
+    try {
+      dirty.initDocumentDirtyTracking();
+      const next = same ? id : 'core:' + path.join(dir, 'Next.sasproject');
+      dirty.markDocumentDirty(next);
+      DomainEventBus.getInstance().emit({ ...event, provenance: 'agent' });
+      expect(dirty.getDocumentDirtyState()).toEqual({ projectId: next, dirty: true });
+    } finally {
+      dirty.__resetDocumentDirtyForTesting();
+    }
+  });
+
   it('a failed close answers its error', async () => {
     mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
     mockClose.mockResolvedValueOnce({ success: false, error: 'RPC_TIMEOUT' });
     const r = await project_close.handler({});
     expect(r.success).toBe(false);
     expect(r.error).toBe('RPC_TIMEOUT');
+  });
+
+  it('does not encourage retry or emit a close when the take is unresolved', async () => {
+    mockCore.value = { id: `core:${pkg}`, path: pkg, name: 'Jazz Funk' };
+    mockClose.mockResolvedValueOnce({ success: false, errorCode: 'RECORDING_UNRESOLVED', error: 'Check the Recorder.' });
+    const r = await project_close.handler({});
+    expect(r).toMatchObject({ success: false, error: 'RECORDING_UNRESOLVED', remediation: { retryable: false } });
+    expect(r.message).toContain('Check the Recorder');
+    expect(r.events).toBeUndefined();
   });
 
   it('no project open: success, closed false; nothing closed', async () => {

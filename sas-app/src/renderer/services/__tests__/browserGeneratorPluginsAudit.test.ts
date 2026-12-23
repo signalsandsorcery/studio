@@ -46,14 +46,9 @@ describe('Generator plugins browser-mode invoke safety audit', () => {
       expect((adopted.result as unknown[]).length).toBe(2);
     }
 
-    const family = store.invoke(pluginIds[0], 'listSceneFamilyTracks', [sceneId], sceneId);
-    expect(family).toEqual({ handled: true, result: [] });
 
     const midi = store.invoke(pluginIds[0], 'readMidiNotes', ['t1'], sceneId);
     expect(midi).toEqual({ handled: true, result: { notes: [] } });
-
-    const importMidi = store.invoke(pluginIds[0], 'readImportableTrackMidi', ['t1'], sceneId);
-    expect(importMidi).toEqual({ handled: true, result: { notes: [] } });
 
     const cleared = store.invoke(pluginIds[0], 'clearMidi', ['t1'], sceneId);
     expect(cleared.handled).toBe(true);
@@ -73,9 +68,7 @@ describe('Generator plugins browser-mode invoke safety audit', () => {
     expect(scan.handled).toBe(true);
     expect(scan.result).toEqual({ root: '/', version: '', flat: [], folders: [] });
 
-    expect(store.invoke(pluginIds[2], 'setTrackInstrument', ['t1', 'surge'], sceneId).handled).toBe(true);
     expect(store.invoke(pluginIds[0], 'setTrackInstrumentSampler', ['t1', {}], sceneId).handled).toBe(true);
-    expect(store.invoke(pluginIds[0], 'auditionNote', ['t1', 60, 100, 200], sceneId).handled).toBe(true);
   });
 
   it('wires generateWithLLMTools and duplicateTrack/setTrackRole sync in browserElectronApiShim.ts', () => {

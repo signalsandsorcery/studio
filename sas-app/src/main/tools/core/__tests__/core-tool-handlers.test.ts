@@ -169,9 +169,14 @@ describe('tempo (project.setTempo)', () => {
     expect(r.changes).toEqual(expect.objectContaining({ old_tempo: 120, new_tempo: 92 }));
     expect(r.action).toBe('transport_set_tempo');
     const fast = await run('dsl_set_tempo', { bpm: 400 });
-    expect(fast).toEqual(expect.objectContaining({ success: false, error: 'BPM out of range' }));
-    expect(fast.message).toMatch(/new engine play at 20–300 BPM/);
-    expect((await run('dsl_set_tempo', { bpm: 1000 })).message).toMatch(/between 20 and 960/);
+    expect(fast).toEqual(expect.objectContaining({ success: false, error: 'BPM out of range', errorDetails: expect.objectContaining({ code: 'TEMPO_OUT_OF_RANGE', pointer: '/bpm', bpm: 400 }) }));
+    expect(fast.message).toBe('Tempo must be between 20 and 300 BPM (got 400)');
+    expect((await run('dsl_set_tempo', { bpm: 1000 })).message).toBe('Tempo must be between 20 and 300 BPM (got 1000)');
+    expect((await run('dsl_set_tempo', { bpm: 19.9 })).message).toBe('Tempo must be between 20 and 300 BPM (got 19.9)');
+    // deck_set_bpm sets the same tempo: the same one range (it was 40-220).
+    const deck = await run('deck_set_bpm', { deck: 'loop-a', bpm: 301 });
+    expect(deck).toEqual(expect.objectContaining({ success: false, errorDetails: expect.objectContaining({ code: 'TEMPO_OUT_OF_RANGE', bpm: 301 }) }));
+    expect(deck.remediation?.reason).toBe('Tempo must be between 20 and 300 BPM (got 301)');
     expect(fake.submits().length).toBe(1);
     expect((await run('dsl_get_tempo_info')).changes).toEqual(expect.objectContaining({ bpm: 92, timeSignature: '4/4' }));
   });
@@ -260,8 +265,8 @@ describe('MIDI (clip.editNotes)', () => {
     expect(late.remediation?.reason).toMatch(/24 beats in 3\/4/);
     const long = await run('midi_write_notes', { track: 'Bass', notes: [], bars: 8 });
     expect(long.remediation?.reason).toMatch(/exceeds the scene's 4 bars/);
-    // S-560: scene_set_bars refuses a populated scene (has_tracks), so the hint never sends the agent there.
-    expect(long.remediation?.reason).toMatch(/write within the scene's 4 bars, or lengthen an empty scene/);
+    // S-560: a new length clears the scene's chords, so the hint never sends the agent to scene_set_bars.
+    expect(long.remediation?.reason).toMatch(/write within the scene's 4 bars/);
     expect(long.remediation?.reason).not.toMatch(/scene_set_bars/);
     expect(long.suggestion).toBeTruthy();
     const notArray = await run('midi_write_notes', { track: 'Bass', notes: 'x' });
@@ -397,14 +402,26 @@ describe('Trial 1 r2 (red team AMEND): scene:setBars / scene:setTimeSignature fo
     expect(fake.submits()).toEqual([]);
   });
 
-  it('a scene with tracks keeps its length: the legacy has_tracks refusal, nothing sent (contract-prompt path too)', async () => {
+  it('a scene with tracks takes a new length: its tracks stay, its chords go, and the reply says so', async () => {
     const { coreSetSceneBars } = await import('../../../services/core-scene-ipc');
-    const r = await coreSetSceneBars(IDS.verse, 8);
-    expect(r).toMatchObject({ success: false, reason: 'has_tracks', error: 'Cannot change bars on a scene that already has tracks' });
-    expect((await run('scene_set_bars', { sceneId: IDS.verse, barLength: 8 })).error).toBe('has_tracks');
-    expect(fake.submits()).toEqual([]);
-    // the same length on a populated scene is a no-op, not a refusal
-    expect((await coreSetSceneBars(IDS.verse, 4)).success).toBe(true);
+    const tracks = JSON.stringify(verse()?.tracks);
+    expect(verse()?.tracks.length).toBeGreaterThan(0);
+    expect(verse()?.chords.segments.length).toBeGreaterThan(0);
+    // the same length changes nothing and clears nothing
+    expect(await coreSetSceneBars(IDS.verse, 4)).toMatchObject({ success: true, chordProgressionCleared: false });
+    expect(verse()?.chords.segments.length).toBeGreaterThan(0);
+
+    const first = await run('scene_set_bars', { sceneId: IDS.verse, barLength: 8 });
+    expect(first).toMatchObject({ success: true, changes: { barLength: 8, previous: 4, chordProgressionCleared: true } });
+    expect(first.message).toMatch(/chords were cleared.*undo brings them back/);
+    expect(first.events?.[0]).toMatchObject({ type: 'scene:bars-changed', payload: { bars: 8, chordsCleared: true } });
+    expect(verse()?.chords.segments).toEqual([]);
+    // nothing left to clear: nothing is said about chords
+    const second = await run('scene_set_bars', { sceneId: IDS.verse, barLength: 2 });
+    expect(second.changes?.chordProgressionCleared).toBe(false);
+    expect(second.message).not.toMatch(/chords/);
+    expect(verse()?.lengthBars).toBe(2);
+    expect(JSON.stringify(verse()?.tracks)).toBe(tracks);
   });
 
   it('a 2-bar empty transition with no chords: setLength sent, chordProgressionCleared false (no chords existed)', async () => {
@@ -446,12 +463,12 @@ describe('Trial 1 r4: the contract apply on the REAL core handlers (tempo, scene
 
   it('coreRenameScene: scene.rename; the same name sends nothing; null puts the default name', async () => {
     const { coreRenameScene } = await import('../../../services/core-scene-ipc');
-    expect(await coreRenameScene(IDS.verse, 'Funky b')).toEqual({ success: true });
+    expect(await coreRenameScene(IDS.verse, 'Funky b')).toEqual({ success: true, displayName: 'Funky b' });
     expect(fake.submits().map((s) => s.command)).toEqual(['scene.rename']);
     expect(verse()?.name).toBe('Funky b');
-    expect(await coreRenameScene(IDS.verse, 'Funky b')).toEqual({ success: true });
+    expect(await coreRenameScene(IDS.verse, 'Funky b')).toEqual({ success: true, displayName: 'Funky b' });
     expect(fake.submits()).toHaveLength(1);
-    expect(await coreRenameScene(IDS.verse, null)).toEqual({ success: true });
+    expect(await coreRenameScene(IDS.verse, null)).toEqual({ success: true, displayName: expect.stringMatching(/^Scene \d+$/) });
     expect(verse()?.name).toBe('Scene 1');
     expect((await coreRenameScene('99999999-9999-4999-8999-999999999999', 'x')).success).toBe(false);
   });

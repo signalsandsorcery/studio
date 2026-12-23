@@ -8,7 +8,7 @@
 
 type EngineEventListener = (event: { eventName: string; params: Record<string, unknown> }) => void;
 
-const setStreamingMock = jest.fn<Promise<{ ok: boolean }>, [boolean, number?]>();
+const setStreamingMock = jest.fn<Promise<{ ok: boolean; errorCode?: string }>, [boolean, number?]>();
 const engineEventListeners = new Set<EngineEventListener>();
 
 jest.mock('../../../audio-engine/engine-client', () => ({
@@ -173,6 +173,43 @@ describe('engine restart re-assert', () => {
     for (const call of setStreamingMock.mock.calls) {
       expect(call[0]).toBe(false);
     }
+  });
+
+  describe('a failed switch-on is tried again', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('after a second, then after two, until the engine takes it, and not after that', async () => {
+      setStreamingMock.mockRejectedValueOnce(new Error('timed out')).mockResolvedValueOnce({ ok: false });
+      acquirePanelBusLevelStream();
+      await settle();
+      expect(setStreamingMock).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(999);
+      expect(setStreamingMock).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(setStreamingMock).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(setStreamingMock).toHaveBeenCalledTimes(3);
+      expect(setStreamingMock).toHaveBeenLastCalledWith(true);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(setStreamingMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('not when the last meter has gone, nor on an engine without the stream', async () => {
+      setStreamingMock.mockRejectedValueOnce(new Error('timed out'));
+      const release = acquirePanelBusLevelStream();
+      await settle();
+      release();
+      await settle();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(setStreamingMock.mock.calls.filter(([on]) => on)).toHaveLength(1);
+
+      setStreamingMock.mockReset().mockResolvedValue({ ok: false, errorCode: 'METHOD_NOT_FOUND' });
+      acquirePanelBusLevelStream();
+      await settle();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(setStreamingMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('an engine failure leaves state unknown so the next transition retries', async () => {

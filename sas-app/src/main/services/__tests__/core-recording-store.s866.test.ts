@@ -22,6 +22,7 @@ const mockEngine: {
 
 jest.mock('../../../audio-engine/engine-client', () => ({
   getSharedEngine: async () => ({
+    captureStoreRecordingPeer() { return this; },
     startStoreRecording: async (deviceId: string, opts: Record<string, unknown>) => {
       mockEngine.sent.push({ method: 'audio.startRecording', params: { deviceId, store: true, ...opts } });
       return mockEngine.answer('audio.startRecording', { deviceId, ...opts });
@@ -43,13 +44,18 @@ jest.mock('../../../audio-engine/engine-client', () => ({
 
 import {
   _resetCoreRecordingStoreForTesting,
+  recordingControl,
+  captureStoreStop,
   attachStoreChunk,
   liveStoreSession,
   startStoreTake,
+  stopTakeOfPanel,
   stopStoreTake,
   storeChunkFor,
   storeTakeTiming,
 } from '../core-recording-store';
+
+import { runInPageUndoStep } from '../core-write-context';
 
 const SID = '0123456789abcdef0123456789abcdef';
 const BASE = '/lab/home/Library/Application Support/signals-and-sorcery/recordings/audio';
@@ -100,6 +106,18 @@ beforeEach(() => {
 });
 
 describe('a store take', () => {
+  it('ends with the panel that records, and not with another one or for a tool', async () => {
+    await startStoreTake('core:/p', '', {}, undefined, 'recorder');
+    await stopTakeOfPanel('other');
+    expect(methods()).not.toContain('audio.stopRecording');
+    await stopTakeOfPanel('recorder');
+    expect(methods().filter((m) => m === 'audio.stopRecording')).toHaveLength(1);
+    await stopTakeOfPanel('recorder');
+    await startStoreTake('core:/p', '', {});
+    await stopTakeOfPanel('recorder');
+    expect(methods().filter((m) => m === 'audio.stopRecording')).toHaveLength(1);
+  });
+
   it('starts with store:true (no outputDir) and remembers only its own chunks', async () => {
     const r = await startStoreTake('core:/p', '', { channels: 1, bitDepth: 16, sampleRate: 48_000 });
     expect(r).toEqual({ ok: true, data: { sessionId: SID } });
@@ -108,9 +126,26 @@ describe('a store take', () => {
     expect(liveStoreSession()).toBe(SID);
     chunk(SID, 1);
     chunk('f'.repeat(32), 1); // another session's (not this process's take)
-    expect(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)).toEqual({ sessionId: SID, chunkIndex: 1, filePath: `${BASE}/${SID}/chunk-1.wav`, sampleRate: 48_000, channels: 1 });
+    expect(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)).toEqual({ sessionId: SID, chunkIndex: 1, filePath: `${BASE}/${SID}/chunk-1.wav`, sampleRate: 48_000, channels: 1, durationMs: 1000 });
     expect(storeChunkFor(`${BASE}/${'f'.repeat(32)}/chunk-1.wav`)).toBeNull();
     expect(storeChunkFor('/elsewhere/take.wav')).toBeNull();
+  });
+
+  it.each<[string, string, Record<string, unknown>, string, number]>([
+    ['with a last file', 'recording.chunkFinalized', { filePath: `${BASE}/${SID}/chunk-1.wav`, chunkIndex: 1, interrupted: 'deviceLost' }, 'idle', 1],
+    ['before its first sound', 'projectNotice', { kind: 'takeEndedEmpty', why: 'deviceLost' }, 'idle', 1],
+    ['of an earlier recording', 'recording.chunkFinalized', { filePath: `${BASE}/${'f'.repeat(32)}/chunk-1.wav`, chunkIndex: 1, interrupted: 'deviceLost' }, 'live', 0],
+  ])('an end by the engine itself, %s, is known with no panel open', async (_what, eventName, params, phase, stops) => {
+    await startStoreTake('core:/p', '', {});
+    for (const l of mockEngine.listeners) l({ eventName, params });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect([recordingControl.read().phase, methods().filter((m) => m === 'audio.stopRecording').length]).toEqual([phase, stops]);
+    // The next recording is not touched by it.
+    if (phase === 'idle') {
+      await stopStoreTake();
+      await startStoreTake('core:/p', '', {});
+      expect(recordingControl.read().phase).toBe('live');
+    }
   });
 
   it('refuses a start reply with no session id', async () => {
@@ -128,6 +163,29 @@ describe('a store take', () => {
 });
 
 describe('attach and settle', () => {
+  it('suggests a final chunk only if that exact take and file were observed before Stop', async () => {
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    const first = await stopStoreTake();
+    chunk(SID, 2);
+    expect(first).not.toHaveProperty('confirmedChunk');
+    await startStoreTake('core:/p', '', {});
+    expect(await stopStoreTake()).not.toHaveProperty('confirmedChunk');
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 2);
+    expect(await stopStoreTake()).toMatchObject({ confirmedChunk: { projectId: 'core:/p', index: 2 } });
+  });
+
+  it('an attach is in the undo step of the call that asked for it, and names none outside of one', async () => {
+    await startStoreTake('core:/p', '', {});
+    chunk(SID, 1);
+    chunk(SID, 2);
+    await stopStoreTake();
+    await runInPageUndoStep('plan:page-one', () => attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0));
+    await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-2.wav`)!, TRACK, 0);
+    expect(mockEngine.sent.filter((s) => s.method === 'recStore.attach').map((s) => s.params.group)).toEqual(['plan:page-one', undefined]);
+  });
+
   it('attaches each chunk; once stopped and all attached, retires (nothing discarded) and deletes the audio', async () => {
     await startStoreTake('core:/p', '', {});
     chunk(SID, 1);
@@ -202,7 +260,7 @@ describe('S-866 A3: what the takes view reads', () => {
     expect(storeTakeTiming(SID)).toEqual({ startedAt: 1_700_000_000_000, durationMs: null });
     chunk(SID, 1);
     await stopStoreTake();
-    expect(storeTakeTiming(SID)).toEqual({ startedAt: 1_700_000_000_000, durationMs: 1000 });
+    expect(storeTakeTiming(SID)).toEqual({ startedAt: 1_700_000_000_000, durationMs: 2000 }); // part 1, and part 2 from the reply
     expect(storeTakeTiming('f'.repeat(32))).toBeNull();
     now.mockRestore();
   });
@@ -246,5 +304,66 @@ describe('a lost attach reply', () => {
     const r = await attachStoreChunk(storeChunkFor(`${BASE}/${SID}/chunk-1.wav`)!, TRACK, 0);
     expect(r).toMatchObject({ ok: false, errorCode: 'ATTACH_UNKNOWN', uncertain: true });
     expect(methods().filter((m) => m === 'recStore.attach')).toHaveLength(1);
+  });
+});
+
+describe('main-only recovery control', () => {
+  it('requires a confirmed live owner and joins a concurrent tool stop', async () => {
+    expect(captureStoreStop()).toBeUndefined();
+    const start = startStoreTake('core:/p', '', {});
+    expect(captureStoreStop()).toBeUndefined();
+    await start;
+    const control = captureStoreStop();
+    expect(control).toBeDefined();
+    const action = control!();
+    expect(stopStoreTake()).toBe(action);
+    await expect(action).resolves.toMatchObject({ ok: true });
+    expect(captureStoreStop()).toBeUndefined();
+    expect(methods().filter(m => m === 'audio.stopRecording')).toHaveLength(1);
+    expect(methods()).not.toContain('recStore.attach');
+  });
+
+  it('never stops a later take even when it has the same session ID', async () => {
+    await startStoreTake('core:/p', '', {});
+    const stale = captureStoreStop();
+    await stopStoreTake();
+    await startStoreTake('core:/other', '', {});
+    await expect(stale!()).resolves.toMatchObject({ ok: false, errorCode: 'RECORDING_STOP_SUPERSEDED' });
+    expect(liveStoreSession()).toBe(SID);
+    expect(methods().filter(m => m === 'audio.stopRecording')).toHaveLength(1);
+  });
+
+  it('does not replay a lost response after rebuilding the menu', async () => {
+    happyCore({ 'audio.stopRecording': () => { throw new Error('reply lost'); } });
+    await startStoreTake('core:/p', '', {});
+    const control = captureStoreStop();
+    await expect(control!()).rejects.toThrow('reply lost');
+    expect(captureStoreStop()).toBeUndefined();
+    await expect(control!()).rejects.toThrow('reply lost');
+    expect(methods().filter(m => m === 'audio.stopRecording')).toHaveLength(1);
+  });
+});
+
+describe('trusted control state', () => {
+  it('publishes the live take then stopping and idle, even if another observer throws', async () => {
+    const phases: string[] = [];
+    const offBad = recordingControl.watch(() => { throw new Error('gone'); });
+    const off = recordingControl.watch(() => { phases.push(recordingControl.read().phase); });
+    try {
+      await startStoreTake('core:/p', '', {});
+      const current = recordingControl.read();
+      if (current.phase !== 'live') throw new Error('missing live control');
+      await current.stop();
+      expect(phases).toEqual(['starting', 'live', 'stopping', 'idle']);
+      off();
+      await startStoreTake('core:/q', '', {});
+      expect(phases).toHaveLength(4);
+    } finally { off(); offBad(); }
+  });
+  it('does not offer another Stop after a lost tool response', async () => {
+    happyCore({ 'audio.stopRecording': () => { throw new Error('lost'); } });
+    await startStoreTake('core:/p', '', {});
+    await expect(stopStoreTake()).rejects.toThrow('lost');
+    expect(recordingControl.read()).toEqual({ phase: 'unknown' });
   });
 });

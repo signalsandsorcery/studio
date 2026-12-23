@@ -11,6 +11,8 @@ import { initBrowserClerk } from './services/browserClerkLoader';
 import './services/electronApi'; // Import the compatibility layer
 void initBrowserClerk();
 import './plugin-sdk-globals'; // Expose React + SDK components as globals for plugin UMD bundles
+import { watchSliderPresses } from './services/slider-press';
+watchSliderPresses(); // One press of a slider is one Undo step
 
 console.log('main.tsx loading...');
 

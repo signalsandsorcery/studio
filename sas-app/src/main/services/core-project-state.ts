@@ -68,7 +68,22 @@ export interface CoreProjectState {
   openedAt: number;
 }
 
+// Process-local correlation only. The session object rotates on each open, even for identical project IDs.
+const playbackOwners = new WeakMap<object, number>();
+let lastPlaybackOwner = 0;
+export function playbackOwnerId(session: object): number {
+  const currentOwner = playbackOwners.get(session);
+  if (currentOwner !== undefined) return currentOwner;
+  const id = ++lastPlaybackOwner;
+  playbackOwners.set(session, id);
+  return id;
+}
+
 let current: CoreProjectState | null = null;
+// Process-local lifetime of the displayed binding. A path, UUID and even the clock
+// can be identical when the same package is closed and opened again.
+let bindingGeneration = 0;
+export function currentBindingRevision(): string { return `binding-${bindingGeneration}`; }
 let closing = false;
 let opening = false;
 /** S-496 (D32 as built): the core said `identityUnavailable {why}` (it runs without a registry): no push while set. */
@@ -215,6 +230,7 @@ export function onCoreProjectMoved(listener: (newId: string) => void): () => voi
 
 /** Written by core-project-session.ts only (Save As, right after the state is updated to the copy). */
 export function notifyCoreProjectMoved(newId: string): void {
+  bindingGeneration++;
   for (const l of [...movedListeners]) {
     try {
       l(newId);
@@ -255,7 +271,10 @@ export function isCoreProjectOpen(): boolean {
 export function setCurrentCoreProject(next: CoreProjectState | null): void {
   const was = current;
   current = next;
-  if (was !== next) notifyStateChanged();
+  if (was !== next) {
+    bindingGeneration++;
+    notifyStateChanged();
+  }
 }
 
 /** Written by core-project-session.ts only. */

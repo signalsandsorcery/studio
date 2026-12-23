@@ -13,7 +13,6 @@ jest.mock(
       }
     },
   }),
-  { virtual: true },
 );
 
 import { BrowserPluginStateStore } from '../browserPluginState';
@@ -86,7 +85,7 @@ describe('Browser mode Delete Track confirm -> BrowserPluginStateStore & localSt
     const host = new RendererPluginHost('@signalsandsorcery/drum-generator');
     host._setActiveSceneId('scene-1');
 
-    const created = (await host.invoke('createTrack', { name: 'Kick' })) as { id: string };
+    const created = await host.createTrack({ name: 'Kick' });
     expect(created.id).toBeTruthy();
 
     const rawBefore = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}') as {

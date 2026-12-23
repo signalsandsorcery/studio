@@ -55,6 +55,91 @@ describe('LoopProjectService.reloadTracks on a core project', () => {
     jest.restoreAllMocks();
   });
 
+  it.each(['switch', 'same', 'clear'])('S-1115: discard an old track read after %s', async (mode) => {
+    serve(songProject());
+    const old = dto;
+    let resolve!: (value: unknown) => void;
+    mockGetCurrentProject.mockImplementationOnce(() => new Promise<unknown>(r => { resolve = r; }));
+    const pending = service.reloadTracks();
+    if (mode === 'clear') {
+      service.clearProject();
+    } else {
+      serve(songProject());
+      const next = (dto as { project: { id: string; tempo: number } }).project;
+      if (mode === 'switch') next.id = 'core:/scratch/second.sasproject';
+      next.tempo = 153;
+      await service.reloadTracks();
+      expect(proj(service).tempo).toBe(153);
+    }
+    const before = JSON.stringify(proj(service));
+    const updated = jest.fn();
+    service.on('project-updated', updated);
+    resolve(old);
+    await pending;
+    expect(updated).not.toHaveBeenCalled();
+    expect(JSON.stringify(proj(service))).toBe(before);
+  });
+
+  it('S-1115: discard a delayed chord reply after a newer full reload', async () => {
+    let resolve!: (value: unknown) => void;
+    mockGetCurrentProject.mockImplementationOnce(() => new Promise<unknown>(r => { resolve = r; }));
+    const pending = service.reloadChordProgression();
+    serve(songProject());
+    await service.reloadTracks();
+    const before = JSON.stringify(proj(service));
+    const updated = jest.fn();
+    service.on('chord-progression-updated', updated);
+    resolve({ success: true, project: { id: PROJECT_REF_ID, chordProgression: {
+      key: { tonic: 'D', mode: 'minor' }, chords: [{ root: 'D', quality: 'min' }]
+    } } });
+    await pending;
+    expect(updated).not.toHaveBeenCalled();
+    expect(JSON.stringify(proj(service))).toBe(before);
+  });
+
+  it('S-1115: a paired read adopts tracks and chords from one snapshot', async () => {
+    serve(withVerseChords([{ start: 0, end: 4 * 192_000, root: 'D', quality: 'min' }]));
+    mockGetCurrentProject.mockClear();
+    const updated = jest.fn();
+    service.on('chord-progression-updated', updated);
+    await service.reloadTracks({ withChords: true });
+    expect(mockGetCurrentProject).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenCalledTimes(1);
+    expect(proj(service).currentLoop.chordProgression.chords[0]).toBe('D:min');
+  });
+
+  it('S-1115: a newly empty active scene cannot retain the previous loop chords', async () => {
+    serve(songProject());
+    await service.reloadTracks({ withChords: true });
+    expect(proj(service).currentLoop.chordProgression.chords.length).toBeGreaterThan(0);
+    serve(withVerseChords([]));
+    await service.reloadTracks({ withChords: true });
+    expect(proj(service).currentLoop.chordProgression.chords).toEqual([]);
+  });
+
+  it('S-1115: a quiet same-ID reopen replaces prompts and drops pre-reopen replies', async () => {
+    serve(songProject());
+    await service.observeCoreOpening('binding-1');
+    await service.reloadTracks();
+    const bass = proj(service).currentLoop.tracks.find(t => t.id === IDS.bass);
+    if (!bass) throw new Error('no bass');
+    bass.prompt = 'unsaved previous opening';
+    const old = dto;
+    let resolve!: (value: unknown) => void;
+    mockGetCurrentProject.mockImplementationOnce(() => new Promise<unknown>(r => { resolve = r; }));
+    const previous = service.reloadTracks();
+    serve(songProject());
+    (dto as { project: { tempo: number } }).project.tempo = 153;
+    mockGetCurrentProject.mockClear();
+    await service.observeCoreOpening('binding-2');
+    await service.observeCoreOpening('binding-2');
+    resolve(old);
+    await previous;
+    expect(mockGetCurrentProject).toHaveBeenCalledTimes(1);
+    expect(proj(service).tempo).toBe(153);
+    expect(proj(service).currentLoop.tracks.find(t => t.id === IDS.bass)?.prompt).not.toBe('unsaved previous opening');
+  });
+
   it('#591: a reloaded track takes its engine id and index from the DTO\'s guid / index (no legacy reaperGuid key)', async () => {
     serve(songProject());
     await service.reloadTracks();

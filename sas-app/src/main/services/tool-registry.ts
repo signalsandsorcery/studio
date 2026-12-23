@@ -1,6 +1,6 @@
 import type { ToolExecutionPolicy } from './tool-execution-policy';
 import { captureCoreOperationGuard, composeCoreOperationGuards, coreOperationSessionKey, currentCoreOperationGuard, runInCoreOperationGuard } from './core-operation-guard';
-import { CORE_PLANNING_READ_TOOLS, TOOL_CORE_CLASSIFICATION, isPreviewRecordingTool, storeRecordingToolRouted } from '../tools/tool-core-classification';
+import { CORE_PLANNING_READ_TOOLS, TOOL_CORE_CLASSIFICATION, isPreviewRecordingTool, retiredToolReason, storeRecordingToolRouted } from '../tools/tool-core-classification';
 import { PREVIEW_SAMPLE_LIBRARY_TOOLS } from '../../shared/preview/preview-limitations';
 import { recordingRefusalMessage } from './store-recording-lab';
 /**
@@ -42,7 +42,7 @@ import { ConsentLedger, runWithConsentScope, type ConsentScope } from './consent
 // S-487 (L5 S4, doc 12 §4): the core-project gate. None of these touch the engine or the DB (core-write-context pulls in
 // the S3 document runtime, which is engine- and DB-free); the legacy path pays one or two state reads per call, and the
 // core handlers are imported lazily, only while a core project is open.
-import { getCurrentCoreProject, isCoreProjectOpen } from './core-project-state';
+import { currentBindingRevision, getCurrentCoreProject, isCoreProjectOpen } from './core-project-state';
 import {
   CORE_ONLY_TOOLS,
   CORE_ROUTED_DOC_FREE,
@@ -210,6 +210,8 @@ export class ToolRegistry {
   private async executeAdmitted(name: string, params: Record<string, unknown>, options: ExecuteOptions | undefined, policy: ToolExecutionPolicy, cacheNamespace?: string): Promise<OperationResult> {
     const tool = this.tools.get(name);
     if (!tool) {
+      const retired = retiredToolReason(name);
+      if (retired) return { success: false, action: name, message: `${name} is retired: ${retired}.`, error: 'TOOL_RETIRED' };
       return {
         success: false,
         action: name,
@@ -259,6 +261,17 @@ export class ToolRegistry {
     }
 
     // S-487 (red team B1): the project kind (and the core project) this call STARTED on; re-read after the S-242 wait.
+    // Retirement and deletion can wait on a project transition, a confirmation
+    // or engine acquisition. An approval belongs to the original opening only.
+    const takeMutation = name === 'recording_audio_delete' || name === 'recording_session_retire';
+    const revision = takeMutation && isCoreProjectOpen() ? currentBindingRevision() : undefined;
+    const takeGuard = revision === undefined ? undefined : composeCoreOperationGuards(
+      currentCoreOperationGuard(),
+      captureCoreOperationGuard('The recording project was closed or reopened.'),
+      () => {
+        if (currentBindingRevision() !== revision) throw new Error('The recording project changed.');
+      },
+    );
     const kindAtStart = coreProjectKey();
 
     // S-242 (10-04): a top-level WRITE waits out an in-flight project open / create / bind (bounded), so it runs
@@ -318,7 +331,7 @@ export class ToolRegistry {
       return refused;
     }
     // S-903 AMEND 2: the sample-library writers refuse with no project open too (the welcome screen), with the same
-    // answer as on a core project; their legacy bodies would write the v1 user-samples library.
+    // answer as on a core project; their legacy bodies would write the retired database.
     if (!coreOpen && PREVIEW_SAMPLE_LIBRARY_TOOLS.has(name)) {
       const { CORE_SAMPLE_TOOL_HANDLERS } = await import('../tools/core/core-sample-handlers');
       const refused = await CORE_SAMPLE_TOOL_HANDLERS[name]({});
@@ -475,11 +488,20 @@ export class ToolRegistry {
           coreHandler = CORE_STORE_RECORDING_TOOL_HANDLERS[name];
         }
         if (!coreHandler) return unsupportedInCoreResult(name, 'its core handler is missing');
-        return runCoreRouted(name, () => coreHandler(handlerParams, {
+        const invoke = () => runCoreRouted(name, () => coreHandler(handlerParams, {
           has: toolName => this.has(toolName),
           getOutputProperties: toolName => this.get(toolName)?.outputSchema?.properties,
           handlerNames: new Set(Object.keys(CORE_TOOL_HANDLERS)),
         }));
+        if (!takeGuard) return invoke();
+        try {
+          takeGuard();
+        } catch {
+          return { success: false, action: name, error: 'RECORDING_PROJECT_CHANGED', message: 'The recording project changed. Nothing was sent.' };
+        }
+        // Keep the check alive through the final engine send. Once dispatched,
+        // never reinterpret a real acknowledgement as a safe-to-retry failure.
+        return runInCoreOperationGuard(takeGuard, invoke);
       }
       return tool.handler(handlerParams);
     };
@@ -647,7 +669,8 @@ export class ToolRegistry {
         action: name,
         params: handlerParams,
         projectId,
-        namespace: cacheNamespace,
+        // Reopening the same package must not replay a deletion receipt.
+        namespace: revision === undefined ? cacheNamespace : 'take:' + revision,
         executor: loggedHandler,
       })
     );
@@ -712,6 +735,7 @@ export class ToolRegistry {
     // core project the unsupported tools are left out; elsewhere the core-only tools are.
     const coreOpen = isCoreProjectOpen();
     for (const tool of this.tools.values()) {
+      if (tool.notOffered) continue;
       if (!includeDeferred && tool.deferLoading === true) continue;
       let unavailable: string | undefined;
       // S-903 (review NIT): the preview's recording tools are refused with or without a project, so they are listed

@@ -134,38 +134,39 @@ describe('P4a: project_delete of a new-engine project (D-681: remove from list o
     expect(fs.statSync(pkg).mtimeMs).toBe(mtime);
   });
 
-  it('refuses the project that is open now (nothing removed)', async () => {
+  it('#683: the open project comes off the list and stays open; its folder is byte-identical', async () => {
     const pkg = path.join(scratch, 'Open.sasproject');
     writePackage(pkg, 'u-open', 'Open');
-    lib.recordOpened(pkg, { uuid: 'u-keep', name: 'Keep Me', tempo: 120 }, '2026-11-24T10:00:00.000Z');
-    setCurrentCoreProject(coreState(pkg));
+    lib.recordOpened(pkg, { uuid: 'u-open', name: 'Open', tempo: 120 }, '2026-11-24T10:00:00.000Z');
+    const open = coreState(pkg);
+    setCurrentCoreProject(open);
+    const before = fingerprint(pkg);
     const r = await project_delete.handler({ projectId: coreProjectId(pkg) });
-    expect(r).toMatchObject({ success: false, error: 'project_currently_bound' });
-    expect(lib.get(pkg)).not.toBeNull();
-  });
-
-  it('#139 L3: the open project is not approval-gated (the handler refuses it), any other core project is', () => {
-    const open = path.join(scratch, 'Open.sasproject');
+    expect(r).toMatchObject({ success: true, changes: { kind: 'core', path: pkg, folderTouched: false, stillOpen: true } });
+    expect(r.message).toContain('still open');
+    expect(lib.get(pkg)).toBeNull();
+    // Nothing was closed: the same project is the open one.
+    const { getCurrentCoreProject } = await import('../../services/core-project-state');
+    expect(getCurrentCoreProject()).toBe(open);
+    expect(fingerprint(pkg)).toEqual(before);
+    // The same folder by another spelling (a trailing slash) is the open project too.
+    lib.recordOpened(pkg, { uuid: 'u-open', name: 'Open', tempo: 120 }, '2026-11-24T10:00:00.000Z');
+    expect(await project_delete.handler({ projectId: coreProjectId(`${pkg}/`) })).toMatchObject({ success: true, changes: { stillOpen: true } });
+    // Another project, while this one is open, is not marked open.
     const other = path.join(scratch, 'Other.sasproject');
-    writePackage(open, 'u-open', 'Open');
     writePackage(other, 'u-other', 'Other');
-    const gated = project_delete.irreversibleWhen!;
-    expect(project_delete.irreversible).toBe(true);
-    // nothing open: every call is gated
-    expect(gated({ projectId: coreProjectId(open) })).toBe(true);
-    setCurrentCoreProject(coreState(open));
-    expect(gated({ projectId: coreProjectId(open) })).toBe(false);
-    // the same folder by another spelling (a trailing slash) is the open project too
-    expect(gated({ projectId: coreProjectId(`${open}/`) })).toBe(false);
-    expect(gated({ projectId: coreProjectId(other) })).toBe(true);
-    // a legacy id and a missing id keep the gate
-    expect(gated({ projectId: 'legacy-uuid-1' })).toBe(true);
-    expect(gated({})).toBe(true);
+    lib.recordOpened(other, { uuid: 'u-other', name: 'Other', tempo: 120 }, '2026-11-24T10:00:00.000Z');
+    expect(await project_delete.handler({ projectId: coreProjectId(other) })).toMatchObject({ success: true, changes: { stillOpen: false } });
   });
 
-  it('#139 L3: through the registry, deleting the open project is refused without an approval request', async () => {
+  it('#683: every project_delete is approval-gated, the open project like any other', () => {
+    expect(project_delete.irreversible).toBe(true);
+    expect(project_delete.irreversibleWhen).toBeUndefined();
+  });
+
+  it('#683: through the registry, removing the open project asks for approval and, approved, removes it from the list', async () => {
     const approval = await import('../../services/approval-gate');
-    const ask = jest.spyOn(approval, 'requireToolApproval');
+    const ask = jest.spyOn(approval, 'requireToolApproval').mockResolvedValue({ approved: true } as never);
     const { ToolRegistry } = await import('../../services/tool-registry');
     const reg = ToolRegistry.getInstance();
     reg.clear();
@@ -175,9 +176,10 @@ describe('P4a: project_delete of a new-engine project (D-681: remove from list o
     lib.recordOpened(open, { uuid: 'u-open', name: 'Open', tempo: 120 }, '2026-11-24T10:00:00.000Z');
     setCurrentCoreProject(coreState(open));
     const r = await reg.execute('project_delete', { projectId: coreProjectId(open) }, { provenance: 'agent' });
-    expect(r).toMatchObject({ success: false, error: 'project_currently_bound' });
-    expect(ask).not.toHaveBeenCalled();
-    expect(lib.get(open)).not.toBeNull();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ success: true, changes: { stillOpen: true } });
+    expect(lib.get(open)).toBeNull();
+    ask.mockRestore();
     reg.clear();
   });
 

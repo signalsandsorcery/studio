@@ -1,3 +1,4 @@
+import type { LoopBars } from '../../../shared/types/deck.types';
 import { isAuthRelatedError } from '../../../shared/utils/auth-error';
 import { isBrowserShimActive } from '../../services/browserModeAuth';
 
@@ -18,10 +19,11 @@ export function shouldFallbackToLocalBars(
 
 export interface LocalBarsChangeDeps {
   sceneId: string;
-  bars: number;
-  setBars: (sceneId: string, bars: number) => Promise<{ success: boolean; error?: string }>;
-  updateServiceBars?: (sceneId: string, bars: number) => void;
-  applyStateBars: (sceneId: string, bars: number) => void;
+  bars: LoopBars;
+  setBars: (sceneId: string, bars: LoopBars) => Promise<{ success: boolean; chordProgressionCleared?: boolean; error?: string }>;
+  updateServiceBars?: (sceneId: string, bars: number, chordsCleared: boolean) => void;
+  applyStateBars: (sceneId: string, bars: number, chordsCleared: boolean) => void;
+  onChordsCleared?: () => void;
   onErrorToast?: (title: string, message: string) => void;
 }
 
@@ -35,7 +37,9 @@ export async function applyLocalBarsChange(deps: LocalBarsChangeDeps): Promise<b
     deps.onErrorToast?.('Set Bars Failed', result.error || 'Could not update bars');
     return false;
   }
-  deps.updateServiceBars?.(deps.sceneId, deps.bars);
-  deps.applyStateBars(deps.sceneId, deps.bars);
+  const chordsCleared = result.chordProgressionCleared === true;
+  deps.updateServiceBars?.(deps.sceneId, deps.bars, chordsCleared);
+  deps.applyStateBars(deps.sceneId, deps.bars, chordsCleared);
+  if (chordsCleared) deps.onChordsCleared?.();
   return true;
 }

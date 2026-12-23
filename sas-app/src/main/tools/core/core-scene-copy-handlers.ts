@@ -12,12 +12,16 @@
  */
 
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
+import { buildAudioSceneCopy } from '../../services/core-audio-scene-copy';
+import { coreOperationBindingKey } from '../../services/core-operation-guard';
+import { corePanelDataPort } from '../../services/core-panel-data-port';
+import { captureSceneContractForCopy } from '../../services/core-scene-contract-service';
 import { makeDomainEvent } from '../../../shared/types/domain-events';
 import type { BridgeResult } from '../../../audio-engine/bridge-interface';
 import { mkRemediation } from '../../services/next-steps-engine';
 import { activeCoreDocument, peekCoreDocumentStore } from '../../services/core-document-runtime';
 import { coreScenes, findCoreScene, findCoreTrack, type CoreDocument, type CoreScene } from '../../services/core-document';
-import { awaitCoreSeq, coreWriteOptions, submitCoreIntents } from '../../services/core-write-context';
+import { awaitCoreSeq, coreWriteOptions, resyncIfUncertain, submitCoreIntents } from '../../services/core-write-context';
 import { inCoreWriteLane } from '../../services/core-intent-inflight';
 import { coreWriteFailure, type CoreWriteFailure, type CoreWriteResult } from '../../services/core-intents';
 import { coreFailureResult } from '../lib/core-tool-result';
@@ -27,6 +31,8 @@ type Handler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
 /** The engine seam: the core's legacy façade methods (`scene.duplicate`), as the plugin hosting's calls go. */
 export interface SceneCopyEngine {
+  coreProjectSnapshot?(): Promise<BridgeResult<unknown>>;
+  coreProjectClips?(ids: string[]): Promise<BridgeResult<unknown>>;
   coreHostingCall(method: string, params: Record<string, unknown>): Promise<BridgeResult<unknown>>;
 }
 
@@ -86,11 +92,11 @@ async function duplicateCall(params: Record<string, unknown>): Promise<CoreWrite
     if (!res.ok) return coreWriteFailure<Record<string, unknown>>(res);
     return { ok: true, data: isRecord(res.data) ? res.data : {} };
   });
-  const maybe = !r.ok && (r.errorCode === 'RPC_TIMEOUT' || r.errorCode === 'UNCERTAIN');
-  if (r.ok || maybe) {
-    const caught = r.ok ? await awaitCoreSeq(before + 1) : false;
-    if (!caught) await peekCoreDocumentStore()?.resync().catch((): undefined => undefined);
+  if (!r.ok) {
+    await resyncIfUncertain(r);
+    return r;
   }
+  if (!(await awaitCoreSeq(before + 1))) await peekCoreDocumentStore()?.resync().catch((): undefined => undefined);
   return r;
 }
 
@@ -98,8 +104,82 @@ async function duplicateCall(params: Record<string, unknown>): Promise<CoreWrite
 // scene_duplicate
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Publication is separate from acknowledgement. Check the actual projection before
+ * announcing a newly created scene. A missing or different result must never cause a resend. */
+function visibleMixedCopy(held: CoreDocument, deckId: string, expected: Record<string, unknown>): boolean {
+  if (typeof expected.id !== 'string' || !Array.isArray(expected.tracks)) return false;
+  const place = findCoreScene(held.project, expected.id);
+  if (!place || place.deckId !== deckId || place.scene.tracks.length !== expected.tracks.length) return false;
+  const tracks = new Map(place.scene.tracks.map(t => [t.id, t]));
+  return expected.tracks.every((track: unknown) => {
+    if (!isRecord(track) || typeof track.id !== 'string' || !Array.isArray(track.audioClips)) return false;
+    const found = tracks.get(track.id);
+    if (!found || found.clipId !== track.clipId || found.audioClips.length !== track.audioClips.length) return false;
+    const clips = new Map(found.audioClips.map(c => [c.id, c]));
+    return track.audioClips.every((c: unknown) => {
+      if (!isRecord(c) || typeof c.id !== 'string') return false;
+      const clip = clips.get(c.id);
+      return !!clip && clip.source === c.source && clip.rate === c.rate && clip.startFrames === c.startFrames &&
+        clip.offsetFrames === c.offsetFrames && clip.lengthFrames === c.lengthFrames && clip.gainDb === c.gainDb;
+    });
+  });
+}
+
+/** Ordinary audio must be present at the same revision as the duplicate.
+ * The compatibility facade omits these clips. Never fall back to it on failure. */
+async function insertMixedScene(doc: CoreDocument, scene: CoreScene, deckId: string, index: number, name: string): Promise<CoreWriteResult<Record<string, unknown>>> {
+  const fail = (error: string): CoreWriteFailure => ({ ok: false, errorCode: 'INVALID_PARAMS', error, retryable: false });
+  const epoch = doc.openEpoch;
+  const binding = coreOperationBindingKey();
+  const port = corePanelDataPort();
+  const ready = port?.captureSceneCopy?.(scene.id, scene.tracks.map(t => t.id));
+  const contractReady = captureSceneContractForCopy(scene.id);
+  const panelReady = (): boolean => contractReady() && corePanelDataPort() === port && (!port || ready?.() === true);
+  if (!panelReady()) return fail('Resolve unsaved panel changes before copying this scene.');
+  if (!epoch || doc.stale || doc.readOnly) return fail('The project must be current and writable to copy audio.');
+  const e = await engine();
+  if (!e.coreProjectSnapshot || !e.coreProjectClips) return fail('The engine cannot read a complete scene with audio.');
+  const current = (): boolean => {
+    const held = activeCoreDocument()?.doc;
+    return panelReady() && binding === coreOperationBindingKey() && held?.openEpoch === epoch && held.project.id === doc.project.id &&
+      held.seq === doc.seq && !held.stale && !held.readOnly;
+  };
+  const changed = 'The song changed while preparing the copy. Try duplicating the scene again.';
+  if (!current()) return fail(changed);
+  const before = await e.coreProjectSnapshot();
+  if (!before.ok || !isRecord(before.data) || before.data.openEpoch !== epoch || before.data.seq !== doc.seq ||
+      !isRecord(before.data.project) || before.data.project.id !== doc.project.id || !current()) return fail(changed);
+  const clips = await e.coreProjectClips(scene.tracks.map(t => t.clipId));
+  if (!clips.ok || !current()) return fail('Could not read current MIDI notes for the scene.');
+  const after = await e.coreProjectSnapshot();
+  if (!after.ok || !current()) return fail(changed);
+  let intent;
+  try {
+    intent = buildAudioSceneCopy(after.data, clips.data, {
+      projectId: doc.project.id, epoch, seq: doc.seq, sourceId: scene.id, deckId, index, name,
+    });
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : 'Unable to copy all audio in this scene.');
+  }
+  const written = await submitCoreIntents([intent], {
+    baseSeq: doc.seq, baseEpoch: epoch,
+    beforeSingleSubmit: () => { if (!current()) throw new Error(changed); },
+  });
+  if (!written.ok) return written;
+  const inserted = intent.params.scene;
+  const held = activeCoreDocument()?.doc;
+  if (!isRecord(inserted) || !written.data.changed || written.data.result.sceneId !== inserted.id ||
+      written.data.seq !== doc.seq + 1 || (written.data.openEpoch && written.data.openEpoch !== epoch) ||
+      !written.data.caughtUp || binding !== coreOperationBindingKey() || held?.openEpoch !== epoch ||
+      held.stale || held.project.id !== doc.project.id || held.seq !== written.data.seq || !visibleMixedCopy(held, deckId, inserted)) {
+    return { ok: false, errorCode: 'UNCERTAIN', error: 'Scene copy could not be confirmed. Refresh before retrying.', retryable: false };
+  }
+  return { ok: true, data: written.data.result };
+}
+
 const sceneDuplicate: Handler = async (params) => {
   const action = 'scene_duplicate';
+  const opening = coreOperationBindingKey();
   const d = docOrFail(action);
   if ('fail' in d) return d.fail;
   const sel = str(params.sceneId);
@@ -118,8 +198,17 @@ const sceneDuplicate: Handler = async (params) => {
   if (!deck) return { success: false, action, message: 'The scene is not in the project', error: 'not_found', remediation: mkRemediation('scene_not_found') };
   const sourceName = source.name;
   const newName = `${sourceName} (copy)`;
-  const r = await duplicateCall({ sourceSceneId: source.id, newName, targetDeckId: deck.deckId, index: deck.userScenes.length });
+  const ordinaryAudio = source.tracks.some(t => t.audioClips.length > 0 && !('app.freeze' in t.meta));
+  if (ordinaryAudio && opening !== coreOperationBindingKey()) {
+    return coreFailureResult(action, { ok: false, errorCode: 'INVALID_PARAMS', error: 'Song changed during scene selection.', retryable: false }, 'scene');
+  }
+  const r = ordinaryAudio
+    ? await insertMixedScene(d.doc, source, deck.deckId, deck.userScenes.length, newName)
+    : await duplicateCall({ sourceSceneId: source.id, newName, targetDeckId: deck.deckId, index: deck.userScenes.length });
   if (!r.ok) return coreFailureResult(action, r as CoreWriteFailure, 'scene');
+  if (ordinaryAudio && (opening !== coreOperationBindingKey() || activeCoreDocument()?.doc.openEpoch !== d.doc.openEpoch)) {
+    return coreFailureResult(action, { ok: false, errorCode: 'UNCERTAIN', error: 'Song changed after copy. Check the original song before retrying.', retryable: false }, 'scene');
+  }
   const newSceneId = typeof r.data.sceneId === 'string' ? r.data.sceneId : '';
   if (!newSceneId) {
     return { success: false, action, message: `scene.duplicate answered ${JSON.stringify(r.data).slice(0, 200)}`, error: 'engine_error', remediation: mkRemediation('engine_unreachable', { retryable: false }) };

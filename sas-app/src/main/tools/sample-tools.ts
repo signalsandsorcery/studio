@@ -142,7 +142,11 @@ OUTPUTS: success → { changes: { samples: [{id, name, path, bpm, key, category,
         filter.key = parseKey(params.key);
       }
 
-      const all = getSampleLibraryService().getFilteredSamples(filter as never);
+      // A file imported into the project is not in the library. It has a name and a tempo, but no key and no category.
+      const { projectSampleInfo, projectSamplesNamed } = await import('../services/core-project-samples');
+      const imported = filter.key || filter.category ? [] : (await projectSamplesNamed(String(filter.searchQuery ?? '')))
+        .map(projectSampleInfo).filter(({ bpm }) => typeof params.bpm !== 'number' || (bpm != null && Math.abs(bpm - params.bpm) <= 2));
+      const all: unknown[] = [...imported, ...getSampleLibraryService().getFilteredSamples(filter as never)];
       const samples = all.slice(0, limit).map((s) => toSemanticSample(s as DbSampleShape));
 
       if (all.length === 0) {
@@ -152,7 +156,7 @@ OUTPUTS: success → { changes: { samples: [{id, name, path, bpm, key, category,
           message: 'No samples match those filters (0 samples)',
           changes: { samples, count: 0 },
           suggestion:
-            'Broaden the filters (drop bpm/key/category), or call import_samples to add new audio files to the library.',
+            'Broaden the filters (drop bpm/key/category), or call import_samples to add new audio files.',
         };
       }
 

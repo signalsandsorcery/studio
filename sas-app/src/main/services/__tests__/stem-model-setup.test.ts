@@ -272,7 +272,11 @@ describe('verified stem model setup', () => {
       || !('cancelStemModelInstall' in setup) || typeof setup.cancelStemModelInstall !== 'function') {
       throw new Error('Stem model methods were not exposed');
     }
-    return setup;
+    return {
+      checkStemModel: setup.checkStemModel,
+      installStemModel: setup.installStemModel,
+      cancelStemModelInstall: setup.cancelStemModelInstall,
+    };
   }
 
   it('routes the actual preload and main setup handlers through cancel and retry', async () => {

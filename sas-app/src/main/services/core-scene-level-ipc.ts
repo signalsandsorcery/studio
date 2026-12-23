@@ -17,6 +17,7 @@
  *     ends the card's drag (r3 R4 of S-497): the card's next tick starts a new gesture;
  *   - `scene:getLevels` answers the core document's scene levels (never the music DB).
  */
+import { pageUndoStep } from './core-write-context';
 import { AsyncLocalStorage } from 'async_hooks';
 import type { SceneGain } from '@signalsandsorcery/arranger-contract';
 
@@ -75,18 +76,19 @@ export function endSceneCardDragUnlessCard(sceneId: string): void {
  * `executeOptions` are the tick's user-intent options (`userExecuteOptions()`, taken inside the IPC handler's wrapper);
  * a send runs with its latest tick's.
  */
-export async function coreSceneCardSetLevel(sceneId: string, levelDb: number, executeOptions: ExecuteOptions): Promise<SceneCardLevelReply> {
+export async function coreSceneCardSetLevel(sceneId: string, levelDb: number, executeOptions: ExecuteOptions, undoStep?: unknown): Promise<SceneCardLevelReply> {
+  const named = pageUndoStep(undoStep);
   const startedOn = getCurrentCoreProject()?.id ?? 'legacy';
   // R1: the caller context names the lane (an agent's ui.* command vs the person at the card).
   const context = getCurrentExecuteContext()?.intentId ?? 'card';
-  const send = async (latest: unknown[], drag: number): Promise<SceneCardLevelReply> => {
+  const send = async (latest: unknown[], drag: number, step?: string): Promise<SceneCardLevelReply> => {
     const [id, db, opts] = latest as [string, number, ExecuteOptions];
     // S1: a tick of the project that was open when it arrived never lands in another one.
     if ((getCurrentCoreProject()?.id ?? 'legacy') !== startedOn) {
       return { success: false, error: 'The project changed before the scene level was sent; nothing was written' };
     }
     const { ToolRegistry } = await import('./tool-registry');
-    const gesture = sceneLevelGestureGroup(id, drag);
+    const gesture = step ?? sceneLevelGestureGroup(id, drag);
     const result = await cardSend.run(id, () =>
       ToolRegistry.getInstance().execute('scene_set_level', { scene: id, levelDb: db }, {
         ...opts,
@@ -97,7 +99,7 @@ export async function coreSceneCardSetLevel(sceneId: string, levelDb: number, ex
     const changes = (result.changes ?? {}) as { levelDb?: number };
     return { success: true, levelDb: changes.levelDb ?? db };
   };
-  return (await coalesceFaderTick(sceneLevelFaderKey(sceneId), context, [sceneId, levelDb, executeOptions], send)) as SceneCardLevelReply;
+  return (await coalesceFaderTick(sceneLevelFaderKey(sceneId), context, [sceneId, levelDb, executeOptions], send, named)) as SceneCardLevelReply;
 }
 
 /** `scene:getLevels` on a core project: every scene's level from the document (D-167: one level; no legacy part). */

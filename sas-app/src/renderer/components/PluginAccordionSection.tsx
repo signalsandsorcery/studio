@@ -10,7 +10,7 @@
 
 import React, { Component, useState, useEffect, useCallback, type ErrorInfo, type ReactNode, type ComponentType } from 'react';
 import { AccordionSection } from './AccordionSection';
-import { RecordingPreviewNotice } from './RecordingPreviewNotice';
+import { recordingOffSubtitle, RecordingPreviewNotice } from './RecordingPreviewNotice';
 import { BrowserWebSynthPresetPicker } from './BrowserWebSynthPresetPicker';
 import { BrowserSamplePackStatusBadge } from './BrowserSamplePackStatusBadge';
 import type {
@@ -158,6 +158,8 @@ interface PluginAccordionSectionProps {
   isExpanded: boolean;
   /** Toggle callback */
   onToggle: (sectionId: string) => void;
+  /** Opens the section for a panel that asks to be seen. Never closes it. */
+  onExpand: (sectionId: string) => void;
   /** Active scene ID */
   activeSceneId: string | null;
   /** Whether user is authenticated */
@@ -205,6 +207,7 @@ export function PluginAccordionSection({
   host,
   isExpanded,
   onToggle,
+  onExpand,
   activeSceneId,
   isAuthenticated,
   isConnected,
@@ -260,11 +263,11 @@ export function PluginAccordionSection({
   }, []);
 
   // Build the props the plugin component receives
+  // A panel calls this after a wait (Add Track, an import), often from an older render, when the musician may have opened
+  // the section already. So it says "open", never "toggle".
   const handleExpandSelf = useCallback((): void => {
-    if (!isExpanded) {
-      onToggle(plugin.id);
-    }
-  }, [isExpanded, onToggle, plugin.id]);
+    onExpand(plugin.id);
+  }, [onExpand, plugin.id]);
 
   const pluginUIProps: PluginUIProps = {
     host,
@@ -294,7 +297,7 @@ export function PluginAccordionSection({
         isLoading={false}
         testId={testId}
         backgroundStyle={backgroundStyle}
-        subtitle="coming in the next update"
+        subtitle={recordingOffSubtitle()}
       >
         <RecordingPreviewNotice />
       </AccordionSection>

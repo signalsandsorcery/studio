@@ -1,7 +1,7 @@
 import { BrowserPluginStateStore } from '../browserPluginState';
 import { loadProjectState } from '../browserProjectPersistence';
 import { buildSasplayZip } from '../browserSasplayExport';
-import { parseSasplayZip, restoreSasplayProject } from '../browserSasplayImport';
+import { PLAYABLE_SONG_MESSAGE, parseSasplayZip, restoreSasplayProject } from '../browserSasplayImport';
 
 function crc32(data: Uint8Array): number {
   let crc = 0xffffffff;
@@ -55,6 +55,24 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     localStorage.clear();
   });
 
+  it('keeps where a clip starts, and drops a place that is out of range', () => {
+    const audio = { sha256: 'a'.repeat(64), storage: 'opfs', rate: 48000, frames: 100, offset: 24000 };
+    const opened = (offset: number): unknown => {
+      const zip = buildSasplayZip({
+        projectId: 'p', projectName: 'Takes', bpm: 120, beatsPerBar: 4, activeSceneId: 's', scenes: [{ id: 's', name: 'Verse' }],
+        tracks: [{
+          id: 't', pluginId: 'recorder', sceneId: 's', name: 'Take', role: null, contentType: 'audio',
+          volume: 0.75, pan: 0, muted: false, soloed: false, meta: { audio: { ...audio, offset } },
+        }],
+      });
+      const read = parseSasplayZip(zip.bytes);
+      if (!read.ok) throw Error(read.error);
+      return JSON.parse(JSON.stringify(read)).project.tracks[0].meta.audio;
+    };
+    expect(opened(24000)).toEqual(audio);
+    expect(opened(-100)).toEqual({ sha256: audio.sha256, storage: 'opfs' });
+  });
+
   it('round-trips buildSasplayZip -> parseSasplayZip -> restoreSasplayProject identically', () => {
     const zip = buildSasplayZip({
       projectId: 'proj-rt-1',
@@ -70,6 +88,7 @@ describe('browserSasplayImport round-trip & safety validation', () => {
           bars: 8,
           timeSignature: '3/4',
           contractPrompt: 'warm tape pad',
+          chords: [], // cleared by a new length
         },
       ],
       tracks: [
@@ -129,6 +148,7 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     expect(persisted.beatsPerBar).toBe(3);
     expect(persisted.activeSceneId).toBe('scene-1');
     expect(persisted.scenes['scene-1'].timeSignature).toBe('3/4');
+    expect(persisted.scenes['scene-1'].chords).toEqual([]);
     expect(pluginStore.listSceneTracks('scene-1')).toHaveLength(2);
   });
 
@@ -142,6 +162,25 @@ describe('browserSasplayImport round-trip & safety validation', () => {
 
     const truncated = buildSingleEntryZip('project.json', '{"id":"x"}').subarray(0, 35);
     expect(parseSasplayZip(truncated).ok).toBe(false);
+  });
+
+  it('names a playable song bundle instead of reporting a missing project.json (#683 Q-W2)', () => {
+    const song = buildZipEntries([
+      { name: 'manifest.json', payload: JSON.stringify({ proposalVersion: 3, requiredFeatures: [], sampleRateHz: 48000 }) },
+      { name: 'audio/clip-a.flac', payload: 'fLaC' },
+    ]);
+    const res = parseSasplayZip(song);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.code).toBe('PLAYABLE_SONG');
+    expect(res.error).toBe(PLAYABLE_SONG_MESSAGE);
+    expect(res.error).not.toMatch(/project\.json/);
+
+    // Not a song: a manifest without an integer proposalVersion keeps the old refusal.
+    for (const manifest of ['{}', '{"proposalVersion":"3"}', '{"proposalVersion":3.5}', 'not-json']) {
+      const other = parseSasplayZip(buildSingleEntryZip('manifest.json', manifest));
+      expect(other).toEqual({ ok: false, error: 'This file is not a song saved by Studio. (no project.json)' });
+    }
   });
 
   it('strips prototype-pollution keys and clamps out-of-range numeric fields', () => {
@@ -172,7 +211,7 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     expect(parsed.project.scenes[0].bars).toBe(64);
     expect(parsed.project.scenes[0].timeSignature).toBeUndefined();
     expect(parsed.project.tracks).toHaveLength(1);
-    expect(parsed.project.tracks[0]).toMatchObject({ id: 'trk-ok', volume: 2, pan: -1 });
+    expect(parsed.project.tracks[0]).toMatchObject({ id: 'trk-ok', volume: 1, pan: -1 });
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
@@ -233,5 +272,37 @@ describe('browserSasplayImport round-trip & safety validation', () => {
     if (!crcRes.ok) {
       expect(crcRes.error).toMatch(/crc32/i);
     }
+  });
+
+  const song = (change: Record<string, unknown> = {}): Uint8Array => buildSingleEntryZip('project.json', JSON.stringify({
+    id: 'p', name: 'Song', bpm: 97, activeSceneId: 's1', scenes: [{ id: 's1' }],
+    tracks: [{ id: 't', pluginId: 'synth', sceneId: 's1', midiClip: { notes: [{ pitch: 60, startBeat: 0, durationBeats: 1, velocity: 90 }] } }],
+    ...change,
+  }));
+
+  it('refuses a file cut anywhere in the song, in a sentence the musician can read', () => {
+    const whole = song();
+    const end = whole.length - 22; // the directory's end follows, which holds no music
+    expect(parseSasplayZip(whole.subarray(0, end)).ok).toBe(true);
+    for (let length = 0; length < end; length += 1) {
+      const read = parseSasplayZip(whole.subarray(0, length));
+      expect(read.ok ? 'opened' : read.error).toMatch(/^This song file is damaged, so it was not opened\. \(it is .*cut short\)$/);
+    }
+  });
+
+  it('opens files of the first versions: no list of tracks, no scenes, tracks without notes', () => {
+    expect(parseSasplayZip(song({ activeSceneId: null, scenes: [], tracks: undefined }))).toMatchObject({ ok: true, project: { bpm: 97, scenes: [], tracks: [] } });
+    expect(parseSasplayZip(song({ activeSceneId: null, scenes: [], tracks: [{ id: 't', pluginId: 'synth', sceneId: 'scene-1', hasMidi: true, volume: 0.4 }] })))
+      .toMatchObject({ ok: true, project: { tracks: [{ id: 't', sceneId: 'scene-1', volume: 0.4 }] } });
+  });
+
+  it.each([
+    ['tracks that are no list', { tracks: 'zzz' }],
+    ['scenes that are no list', { scenes: {} }],
+    ['two scenes with one id', { scenes: [{ id: 's1', name: 'Verse' }, { id: 's1', name: 'Chorus' }] }],
+    ['a note no song reaches', { tracks: [{ id: 't', pluginId: 'synth', sceneId: 's1', midiClip: { notes: [{ pitch: 60, startBeat: 1e300, durationBeats: 1, velocity: 90 }] } }] }],
+  ])('refuses %s, where it would open with music missing or never end', (_what, change) => {
+    const read = parseSasplayZip(song(change));
+    expect(read.ok ? 'opened' : read.error).toMatch(/^This song file is damaged/);
   });
 });

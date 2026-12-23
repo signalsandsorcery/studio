@@ -10,9 +10,7 @@
  *     sceneId, levelDb}`; a playing arrangement is re-cued so it plays the new level.
  *   - S-704: `scene_set_level` (the scene card's fader) shares that body, with its own `levelDb` parameter and result.
  *
- * Not routed here (listed in the S-636 report): placing a treatment (the core's arrangement plan plays none:
- * `arr_play.rs` plans with `PlanOptions::default()`, no treatment renders), assigning takes (takes groups have no
- * home on core projects), "Match scene levels" (its measurement inputs read the music DB), and the cloud sync / push /
+ * Not routed here: "Match scene levels" (its measurement inputs read the music DB), and the cloud sync / push /
  * share / status / Ableton tools (no sync or push pipeline runs on core projects yet).
  */
 
@@ -28,6 +26,7 @@ import { coreProjectArrangementId } from '../../services/core-arrangement-doc';
 import { followCoreArrangementEdit } from '../../services/core-arrangement-store';
 import { coreFailureResult } from '../lib/core-tool-result';
 import { findSceneBySelector } from '../lib/prerequisites';
+import { arrangementEditInTurn } from '../../services/core-arrangement-store';
 import { CORE_SHARED_HANDLER_TOOLS } from '../lib/core-shared-route';
 import { endSceneCardDragUnlessCard } from '../../services/core-scene-level-ipc';
 
@@ -50,7 +49,9 @@ function shared(name: string): CoreArrangementEditToolHandler {
       const remediation = mkRemediation('unsupported_value', { reason: `${name} has no shared handler.` });
       return { success: false, action: name, message: remediation.reason, error: 'unsupported_in_core_project', remediation };
     }
-    return tool.handler(params);
+    // An agent's edit and the musician's own wait for each other; a read waits for nobody.
+    const edits = name.startsWith('arrangement_') && name !== 'arrangement_get';
+    return edits ? arrangementEditInTurn(() => tool.handler(params)) : tool.handler(params);
   };
 }
 

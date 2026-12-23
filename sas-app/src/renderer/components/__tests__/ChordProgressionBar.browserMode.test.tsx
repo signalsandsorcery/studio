@@ -21,6 +21,10 @@ describe('ChordProgressionBar — browser mode offline contract & shuffle/BPM sm
       { prompt: 'dark dubstep 140 bpm', allowOfflineFallback: true },
       noTokenGateway,
     );
+    expect(initial.success).toBe(true);
+    if (!initial.success || !initial.parameters || !initial.chords) {
+      throw new Error('Expected an initial offline contract with parameters and chords');
+    }
 
     expect(initial.usedDefaults).toBe(true);
     expect(initial.parameters.bpm).toBe(140);
@@ -32,6 +36,8 @@ describe('ChordProgressionBar — browser mode offline contract & shuffle/BPM sm
         { prompt: 'dubstep', bars: 4, barsAuthority: 'caller', allowOfflineFallback: true },
         noTokenGateway,
       );
+      expect(res.success).toBe(true);
+      if (!res.success || !res.chords) throw new Error('Expected refreshed key chords');
       expect(res.chords).toHaveLength(16);
     });
 
@@ -40,6 +46,10 @@ describe('ChordProgressionBar — browser mode offline contract & shuffle/BPM sm
         { prompt: 'dubstep in C minor', bars: 4, barsAuthority: 'caller', allowOfflineFallback: true },
         noTokenGateway,
       );
+      expect(res.success).toBe(true);
+      if (!res.success || !res.parameters || !res.chords) {
+        throw new Error('Expected refreshed chord parameters and chords');
+      }
       expect(res.parameters.key).toEqual({ tonic: 'C', mode: 'minor' });
       expect(res.chords).toHaveLength(16);
     });

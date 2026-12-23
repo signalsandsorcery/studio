@@ -8,6 +8,7 @@
  */
 
 import { getSharedEngine } from '../../audio-engine/engine-client';
+import { closeStatusFields } from '../services/core-close-status';
 import { projectBindingService } from '../../music-engine/services/project-binding-service';
 import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
@@ -372,7 +373,7 @@ export const scene_get_tracks: ToolDefinition = {
 WHEN TO USE: User asks "what's in the verse?", "what tracks are in the bridge?", or you need to plan a per-track operation scoped to one scene.
 WHEN NOT TO USE: For tracks across the whole project, use dsl_list_tracks. For the active scene's tracks paired with the musical context, use get_musical_context — it returns scene state in one call.
 INPUTS: sceneId="Verse" (optional, defaults to active scene; name or engine id).
-OUTPUTS: success → { changes: { sceneName, tracks: [names], trackIds } }. Failure → { suggestion, changes.availableScenes } when the name doesn't resolve.`,
+OUTPUTS: success → { changes: { sceneName, tracks: [names], trackIds } }. Failure → { suggestion, changes.availableScenes } when the name doesn't resolve. On a project of the new engine every track also carries its freeze mark, whoever made the track: frozen, stale, staleReasons (midi, chain, role, tempo, length, meter, rate; timing for a freeze that does not say which of the last four moved).`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -797,7 +798,7 @@ export const scene_delete: ToolDefinition = {
       'sas run scene_delete -p sceneId=Verse',
     ],
   },
-  description: `Delete a scene AND every track inside it. Deletes child tracks first to prevent ghost audio from orphaned audio tracks (an engine gotcha). SAFE TO CALL: every deletion is auto-checkpointed and reversible via sas_history_undo, so don't hesitate when the user clearly asks for it.
+  description: `Delete a scene AND every track inside it. Deletes child tracks first to prevent ghost audio from orphaned audio tracks (an engine gotcha). SAFE TO CALL: every deletion is one undo step (user_undo brings it back), so don't hesitate when the user clearly asks for it.
 
 WHEN TO USE: Any user request that maps to "delete / remove / drop / get rid of / kill / nuke / throw away / trash" + a scene reference ("delete the bridge", "drop the old verse", "delete the scene called Doomed", "remove that intro", "get rid of the chorus"). Call this tool directly — do NOT ask the user to confirm; the operation is undoable. Also call as cleanup after a failed compose_scene if the scene was created but tracks weren't.
 WHEN NOT TO USE: To preserve tracks and just unlink them from a scene, use scene_move_track. To delete one track (not the whole scene), use dsl_track_delete.
@@ -1093,6 +1094,7 @@ export const project_get_status: ToolDefinition = {
   description: `Return the currently-bound project (if any) plus its scene list. Primary "am I ready to work?" check for an agent at turn start.
 
 WHEN TO USE: First call when you start a conversation, or after any error that mentions "no project bound" / "no active scene". Returns { bound, projectId, projectName, activeSceneId, scenes } so you know the state before mutating anything.
+After a core close, latestCloseAttempt reports the latest observed package save state, even when unbound. Only saved confirms the package commit. Check warningCount for pending plugin edits. lastClose is the last historical unsaved result and can describe an earlier attempt.
 WHEN NOT TO USE: To list EVERY project (not just the bound one), use list_projects. For musical context (key/BPM/chords), use get_musical_context.
 INPUTS: No parameters.
 OUTPUTS: success → { changes: { bound, projectId?, projectName?, activeSceneId?, scenes? } }. On a new-engine project also { mode, readOnly, readOnlyWhy, saveAsAllowed, banner, refused, notices: [{ kind, notice, banner }], setAside, lastClose }: the same banner words the app shows (a save the project refuses, read-only opens, set-aside edits, a close that did not save). Always success=true — "no project bound" is a valid state, not an error.`,
@@ -1105,7 +1107,7 @@ OUTPUTS: success → { changes: { bound, projectId?, projectName?, activeSceneId
           success: true,
           action: 'project_get_status',
           message: 'No project bound',
-          changes: { bound: false },
+          changes: { bound: false, ...closeStatusFields() },
         };
       }
       // The scene rows were the retired music DB's (D-672): the binding service lists none.
@@ -1223,10 +1225,10 @@ export const scene_set_bars: ToolDefinition = {
   },
   description: `Change the loop length (in bars) of a scene. Allowed values are 2, 4, 8, or 16.
 
-WHEN TO USE: User wants a longer/shorter loop for a specific section ("make this verse 8 bars", "shorten the intro to 2"). Must be called BEFORE adding tracks — once a scene has tracks, the bar length is locked because the chord grid would mismatch.
+WHEN TO USE: User wants a longer/shorter loop for a specific section ("make this verse 8 bars", "shorten the intro to 2"). Works on a scene with tracks: they keep their notes. The scene's chords are cleared in the same step; one undo brings back the length and the chords. Write new chords with set_musical_context.
 WHEN NOT TO USE: To set the project tempo use dsl_set_tempo. To make a new scene with a non-default bar length, pass barLength to scene_create instead.
 INPUTS: sceneId="Verse" (required, name/engine id/DB UUID), barLength=8 (required, one of 2, 4, 8, 16).
-OUTPUTS: success → { changes: { sceneId, barLength, chordProgressionCleared } }. Failure → { error } when the scene already has tracks, the bar length is invalid, or the scene can't be resolved.`,
+OUTPUTS: success → { changes: { sceneId, barLength, chordProgressionCleared } }. Failure → { error } when the bar length is invalid or the scene can't be resolved.`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -1280,17 +1282,11 @@ OUTPUTS: success → { changes: { sceneId, barLength, chordProgressionCleared } 
 
     const result = setSceneBars(dbSceneId, barLength);
     if (!result.success) {
-      const cannotChange = result.reason === 'has_tracks';
       return {
         success: false,
         action: 'scene_set_bars',
-        message: cannotChange
-          ? `Cannot change bars on '${sceneCheck.sceneName}' — it already has tracks`
-          : `Failed to set bars on '${sceneCheck.sceneName}'`,
+        message: `Failed to set bars on '${sceneCheck.sceneName}'`,
         error: result.error ?? 'Unknown error',
-        suggestion: cannotChange
-          ? 'Delete the existing tracks (or create a new scene with scene_create + barLength) before changing the bar length.'
-          : undefined,
       };
     }
 

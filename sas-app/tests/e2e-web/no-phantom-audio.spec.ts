@@ -58,6 +58,8 @@ async function assertEmptyTracksProduceZeroAudio(
     localStorage.setItem('sas-studio-metronome-enabled', '0');
   }, emptyTracks);
 
+  // WebKit reports a request that a reload cancels as a page error: let the first load's requests end.
+  await page.waitForLoadState('networkidle');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => Boolean((window as unknown as Record<string, unknown>).__SAS_BROWSER_AUDIO__), {
     timeout: 15000,

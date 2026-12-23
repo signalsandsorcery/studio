@@ -27,8 +27,8 @@ describe('BrowserAudioEngine + BrowserMasterFxStore integration', () => {
   it('lazily attaches Master FX graph on ensureContext(), syncs mutations, handles suspended ctx, and detaches on reset()', async () => {
     const createdNodes: Array<{ kind: string; connect: jest.Mock; disconnect: jest.Mock }> = [];
     const mockDest = { id: 'ctx-destination' };
-    const closeMock = jest.fn().mockResolvedValue(undefined);
-    const resumeMock = jest.fn().mockRejectedValue(new Error('gesture required'));
+    const closeMock = jest.fn<() => Promise<void>>().mockResolvedValue(undefined);
+    const resumeMock = jest.fn<() => Promise<void>>().mockRejectedValue(new Error('gesture required'));
 
     const mockCtx = {
       state: 'suspended' as AudioContextState,

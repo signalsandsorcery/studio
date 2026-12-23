@@ -234,6 +234,58 @@ describe('the write context: seqs and read-your-writes', () => {
     expect(fake.submits()[0]).toEqual(expect.objectContaining({ actor: 'app', group: 'plan:call-int_1' }));
   });
 
+  it.each(['single', 'batch', 'undo', 'redo'])('keeps a delayed %s acknowledgement out of a reopened document', async kind => {
+    const fake = installFakeCore();
+    const edit = { command: 'project.setTempo', params: { bpm: 96 } };
+    if (kind === 'undo' || kind === 'redo') await submitCoreIntents([edit]);
+    if (kind === 'redo') await stepCore(true);
+    fake.publishEvents = false;
+    const replacement = new FakeCore();
+    replacement.seq = 50;
+    const replace = () => installFakeCore(replacement);
+    const submit = fake.coreIntentSubmit.bind(fake);
+    const step = fake.coreIntentStep.bind(fake);
+    const learned = jest.fn();
+    const switchBeforeReply = () => {
+      replace();
+      jest.spyOn(peekCoreDocumentStore()!, 'noteReply').mockImplementation(learned);
+    };
+    fake.coreIntentSubmit = async params => {
+      const reply = await submit(params);
+      switchBeforeReply();
+      return reply.ok ? { ok: true, data: { ...Object(reply.data), openEpoch: '000000000000000a' } } : reply;
+    };
+    fake.coreIntentStep = async (undo, params) => {
+      const reply = await step(undo, params);
+      switchBeforeReply();
+      return reply.ok ? { ok: true, data: { ...Object(reply.data), openEpoch: '000000000000000a' } } : reply;
+    };
+    const ctx = coreWriteContextFor(LOCAL_OWNER_ACTOR, 'late');
+    const result = await runInCoreWrite(ctx, async () => {
+      if (kind === 'undo' || kind === 'redo') return stepCore(kind === 'undo');
+      return submitCoreIntents(kind === 'single' ? [edit] : [edit, { command: 'mix.setMute', params: { strip: IDS.bass, muted: true } }]);
+    });
+    expect(result).toMatchObject({ ok: true, data: { seq: fake.seq, caughtUp: false } });
+    expect(ctx.seqs).toEqual([fake.seq]);
+    expect(learned).not.toHaveBeenCalled();
+    expect(replacement.submits()).toEqual([]);
+    expect(peekCoreDocumentStore()?.getDocument()?.project.tempo).toBe(120);
+  });
+
+  it.each(['resolve', 'timeout'])('does not trust a replacement while waiting for a sequence (%s)', async mode => {
+    installFakeCore();
+    const store = peekCoreDocumentStore()!;
+    const resync = jest.fn(async () => undefined);
+    jest.spyOn(store, 'whenAtLeast').mockImplementationOnce(async () => {
+      installFakeCore();
+      jest.spyOn(peekCoreDocumentStore()!, 'resync').mockImplementation(resync);
+      if (mode === 'timeout') throw Error('old wait timed out');
+      return peekCoreDocumentStore()!.getDocument()!;
+    });
+    expect(await awaitCoreSeq(6)).toBe(false);
+    expect(resync).not.toHaveBeenCalled();
+  });
+
   it('a lost event: the write still succeeds, says the view may lag, and asks for a re-read', async () => {
     const fake = installFakeCore();
     fake.publishEvents = false;

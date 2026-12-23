@@ -26,6 +26,7 @@ import {
   onSharedEngineEvent,
 } from '../../audio-engine/engine-client';
 import type { EngineEvent } from '../../audio-engine/engine-client';
+import { StreamRetry } from './stream-retry';
 
 let refCount = 0;
 let windowVisible = true;
@@ -35,6 +36,7 @@ let engineStreamState: boolean | null = null;
 let syncChain: Promise<void> = Promise.resolve();
 let wiredWindow: BrowserWindow | null = null;
 let reassertWired = false;
+const retry = new StreamRetry();
 
 function desiredEnabled(): boolean {
   return refCount > 0 && windowVisible;
@@ -44,20 +46,24 @@ function desiredEnabled(): boolean {
  * Append one sync step to the chain. Steps run strictly in order and each
  * re-reads `desiredEnabled()` at execution time, so a burst of transitions
  * collapses to no-ops once the engine matches the final state. A failed
- * call leaves the engine state unknown (null) so the next scheduled step
- * (or the projectLoaded re-assert) retries.
+ * call leaves the engine state unknown (null) and, while the stream is
+ * wanted, is tried again after a wait (stream-retry.ts).
  */
 function scheduleSync(): void {
   syncChain = syncChain.then(async (): Promise<void> => {
     const want = desiredEnabled();
-    if (engineStreamState === want) return;
+    if (engineStreamState === want) return retry.clear();
+    let known = true;
     try {
       const engine = await getSharedEngine();
       const result = await engine.setPanelBusLevelStreaming(want);
       engineStreamState = result.ok ? want : null;
+      known = result.ok || result.errorCode !== 'METHOD_NOT_FOUND'; // an engine without the stream is not asked again
     } catch {
       engineStreamState = null;
     }
+    if (engineStreamState === null && want && known) retry.later(scheduleSync);
+    else retry.clear();
   });
 }
 
@@ -118,4 +124,5 @@ export function __resetPanelBusLevelStreamForTests(): void {
   syncChain = Promise.resolve();
   wiredWindow = null;
   reassertWired = false;
+  retry.clear();
 }

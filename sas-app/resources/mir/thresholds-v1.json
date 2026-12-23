@@ -12,7 +12,7 @@
     "max_peak_db": {
       "value": -90,
       "basis": "mirrors_code",
-      "provenance": "sas-app/src/main/services/anchor-mix-service.ts:186 SILENT_PEAK_DB (a render at or below this peak is silence, not a level); the removed arranger stem-silence / push-service rules (S-591C) used the same -90 dBFS."
+      "provenance": "sas-app/src/shared/utils/anchor-mix-plan.ts:22 SILENT_PEAK_DB (a render at or below this peak is silence, not a level); the removed arranger stem-silence / push-service rules (S-591C) used the same -90 dBFS."
     }
   },
   "tolerances": {

@@ -416,9 +416,8 @@ it('records an imported Synth preset only after the target state applies', async
     handles: [H1],
     sceneData: { [historyKey]: { entries: [entryA], cursor: 0 } },
   });
-  mock.host.getTrackPlugins.mockResolvedValue([
-    { name: 'Surge XT', index: 2, role: 'instrument', type: 'Internal', instrumentId },
-  ]);
+  const instrument = { name: 'Surge XT', index: 2, role: 'instrument', type: 'Internal', instrumentId };
+  mock.host.getTrackPlugins.mockResolvedValue([instrument]);
   mock.host.getTrackSound.mockResolvedValue({ kind: 'preset', ...descriptorB, label: entryB.label });
   let finishApply!: () => void;
   mock.host.setPluginState.mockReturnValueOnce(new Promise<void>((resolve) => {
@@ -571,6 +570,18 @@ describe('alt-track groups', () => {
       ),
     );
     expect(screen.getByTestId('sdk-alt-active-db-1').getAttribute('title')).toContain('Silent');
+  });
+
+  it('with a host that sends waiting, the dot reads it and Mute stays the musician\'s own', async () => {
+    const [A1, A2] = grouped();
+    const mock = createMockPluginHost({
+      handles: [A1, A2],
+      trackInfo: { 'eng-1': { muted: false, waiting: true }, 'eng-2': { muted: false, waiting: false } },
+    });
+    renderPanel(mock);
+    await screen.findByTestId('sdk-alt-group-g1');
+    await waitFor(() => expect(screen.getByTestId('sdk-alt-active-db-2').getAttribute('title')).toBe('Playing this loop'));
+    expect(screen.getByTestId('sdk-alt-active-db-1').getAttribute('title')).toContain('waiting its turn');
   });
 
   it('renders no bracket for a singleton group', async () => {

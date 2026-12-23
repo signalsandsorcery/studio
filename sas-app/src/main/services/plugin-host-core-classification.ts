@@ -56,12 +56,11 @@ const HOST_FAMILY_REASON: Readonly<Record<CoreHostFamily, string>> = {
 
 /**
  * S-577 AMEND (Steve, D-488: the v1 tracks and their database stay as they are until the migration is complete): the
- * words of the sample-LIBRARY writers' refusal on a core project (the user packs, the import wizard, the library
- * import/sync, the pack download). S-871 P3a: a file itself is imported into the project (the host's importSamples and
+ * words of the sample-LIBRARY writers' refusal on a core project (the library import and sync, the pack download). A file itself is imported into the project (the host's importSamples and
  * the import_samples tool, through the core's `audio.import`: core-project-samples.ts).
  */
 export const IMPORT_ON_HOLD =
-  "importing your own samples into the sample library isn't available yet; add the file to a track directly (drag it onto a track, or use the import button)";
+  "importing a folder into the Loop & Sample library isn't available yet; add the file to a track directly (drag it onto a track, or use the import button)";
 
 const ROUTE: CoreHostClass = { core: 'route' };
 const HOST_STATE: CoreHostClass = { core: 'as-is', why: 'host-state' };
@@ -171,8 +170,8 @@ export const CORE_ROUTED_HOST_METHODS: readonly string[] = [
   'removeTrackExternalFx',
   'setTrackExternalFxEnabled',
   'moveTrackExternalFx',
-  // S-647 (sas-engine-core S-633, ADR 0006 CF1-CF9): another track's effects copied as ONE track.copyFxFrom; and the
-  // note audition as the legacy log-only stub (the S-633 ruling (P): the C++ engine plays nothing)
+  // Another track's effects copied as ONE track.copyFxFrom; and a drawn note played with the track's own sound
+  // (track.auditionNote)
   'copyTrackFxFrom',
   'auditionNote',
   // the panels' Copy button: the core's track.copyToScene, placed and renamed as v1, one undo step (core-plugin-hosting.ts)
@@ -200,6 +199,8 @@ export const CORE_ROUTED_HOST_METHODS: readonly string[] = [
   'setPanelBusSolo',
   'disengagePanelBus',
   'setPanelBusSidechain',
+  // the Duck follows the scene's kicks (core-bus-duck-refresh.ts); called by the refresh service only
+  'refreshPanelBusSidechain',
   'setPanelBusMotion',
   // S-565 G6: the role as track meta (`app.role` + `app.layerFamily`)
   'setTrackRole',
@@ -316,6 +317,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
       'getPluginPresets',
       'savePluginPreset',
       'deletePluginPreset',
+      'renamePluginPreset',
       'classifyPresetCategory',
       'prewarmPresetDescriptions',
       'getPresetByName',
@@ -351,7 +353,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
     ],
     MACHINE
   ),
-  ...each(['showToast', 'setProgress', 'setStatusMessage', 'reportProgress', 'confirmAction', 'showOpenDialog', 'showSaveDialog'], UI),
+  ...each(['asOneUndoStep', 'showToast', 'setProgress', 'setStatusMessage', 'reportProgress', 'confirmAction', 'showOpenDialog', 'showSaveDialog'], UI),
   ...each(
     [
       'onAfterAgentMutation',
@@ -365,6 +367,7 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
       'onInputDeviceChange',
       'onPanelBusLevels',
       'onRecordingChunkFinalized',
+      'onRecordingEnded',
       'onSamplePackProgress',
       'onSceneChange',
       'onSurgeXtStatus',
@@ -374,16 +377,15 @@ const ENTRIES: Array<[string, CoreHostClass]> = [
     EVENTS
   ),
   // Plugin hosting the app does not route yet, each with what it waits for (`note`; mgmt reads the core gaps here).
-  // S-647: copyTrackFxFrom (the core's track.copyFxFrom, S-633) and auditionNote (its log-only stub) are routed above.
+  // copyTrackFxFrom (the core's track.copyFxFrom) and auditionNote (track.auditionNote) are routed above.
   // (S-573: the bus strip's writes are routed above; S-649: reorderTracks too.) J7/J8 (S-871): the freeze-render family
   // left (readTrackOnsets, renderSampleEffect, generateAudioTexture, splitStems are routed above).
   // S-577 AMEND (D-452, D-488): the sample LIBRARY writers stay refused on core (the v1 library stays untouched until the
-  // migration): a pack download ingests rows; the import wizard writes user packs, whose commit IPC is refused with these
-  // words as well (project-write-gate.ts). S-871 P3a: importSamples imports into the project (routed above).
+  // migration). A user's own drum and instrument packs are files, not rows, so the import wizard opens. importSamples imports into the project (routed above).
   // #608: the stock folder packs (drums, instruments, the patch index) install on core: files under the app's
   // sample-packs root, no database (PackDownloadService refuses a library pack in words).
   ...each(['startSamplePackDownload'], MACHINE),
-  ...each(['openSampleImportWizard'], no('samples', 'core-gap', IMPORT_ON_HOLD)),
+  ...each(['openSampleImportWizard'], UI),
   ...each(
     [
       'startTrackRecording',

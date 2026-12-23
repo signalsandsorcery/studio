@@ -39,11 +39,11 @@ jest.mock('../../../services/plugin-scan-cache', () => {
 });
 jest.mock('../../../services/core-first-scan', () => ({ coreFirstScanPhase: () => 'settled', coreFirstScanInFlight: () => null }));
 const mockSave = jest.fn<() => Promise<Record<string, unknown>>>();
-const mockSaveAs = jest.fn<(p: string) => Promise<Record<string, unknown>>>();
+const mockSaveAs = jest.fn<(p: string, opts?: { replace?: boolean }) => Promise<Record<string, unknown>>>();
 const mockExport = jest.fn<(p: string) => Promise<Record<string, unknown>>>();
 jest.mock('../../../services/core-project-session', () => ({
   saveCoreProject: () => mockSave(),
-  saveCoreProjectAs: (p: string) => mockSaveAs(p),
+  saveCoreProjectAs: (p: string, opts?: { replace?: boolean }) => (opts === undefined ? mockSaveAs(p) : mockSaveAs(p, opts)),
   exportCoreProject: (p: string) => mockExport(p),
 }));
 /** The plugin host's invoke chain, reduced to its core dispatch (the host's own as-is reads answered here). */
@@ -137,6 +137,65 @@ describe('the ledger', () => {
 });
 
 describe('project_save / project_save_as', () => {
+  it.each(['during write', 'before relay', 'after reopen', 'unchanged'])(
+    'registry Save preserves edits and still notifies subscribers: %s', async when => {
+      const dirty = await import('../../../services/document-dirty-service');
+      dirty.__resetDocumentDirtyForTesting();
+      dirty.initDocumentDirtyTracking();
+      try {
+        dirty.markDocumentDirty(PROJECT_REF_ID);
+        mockSave.mockImplementationOnce(async () => {
+          const mark = dirty.documentSaveMark();
+          if (when === 'during write') dirty.markDocumentDirty();
+          expect(dirty.markDocumentSaved(mark)).toBe(when !== 'during write');
+          if (when === 'before relay') dirty.markDocumentDirty();
+          return { success: true, projectId: PROJECT_REF_ID, filePath: '/m/A.sasproject' };
+        });
+        const result = await run('project_save');
+        expect(result.success).toBe(true);
+        expect(result.events).toMatchObject([{ type: 'project:saved', payload: { projectId: PROJECT_REF_ID } }]);
+        if (when === 'after reopen') {
+          dirty.markDocumentClean(PROJECT_REF_ID);
+          dirty.markDocumentDirty();
+          dirty.handleDomainEvent(result.events![0]);
+        }
+        expect(dirty.isDocumentDirty()).toBe(when !== 'unchanged');
+      } finally {
+        dirty.__resetDocumentDirtyForTesting();
+      }
+    }
+  );
+
+  it('registry Save As reports the copy without clearing an edit made after adoption', async () => {
+    const dirty = await import('../../../services/document-dirty-service');
+    dirty.__resetDocumentDirtyForTesting();
+    dirty.initDocumentDirtyTracking();
+    try {
+      mockSaveAs.mockImplementationOnce(async filePath => {
+        dirty.markDocumentClean('core:' + filePath);
+        dirty.markDocumentDirty();
+        return { success: true, projectId: 'core:' + filePath, filePath };
+      });
+      const result = await run('project_save_as', { outputPath: '/m/Copy' });
+      expect(result.events).toMatchObject([{ type: 'project:saved' }]);
+      expect(dirty.isDocumentDirty()).toBe(true);
+    } finally {
+      dirty.__resetDocumentDirtyForTesting();
+    }
+  });
+
+  it('keeps the clean transition for an ordinary save notification without a session mark', async () => {
+    const dirty = await import('../../../services/document-dirty-service');
+    dirty.__resetDocumentDirtyForTesting();
+    try {
+      dirty.markDocumentDirty('legacy');
+      dirty.handleDomainEvent({ type: 'project:saved', payload: { projectId: 'legacy' } });
+      expect(dirty.isDocumentDirty()).toBe(false);
+    } finally {
+      dirty.__resetDocumentDirtyForTesting();
+    }
+  });
+
   it('run the menu\'s Save and Save As (a path, .sasproject appended; ~ expanded); a refusal keeps its words', async () => {
     mockSave.mockResolvedValueOnce({ success: true, projectId: 'core:/m/A.sasproject', filePath: '/m/A.sasproject' });
     const s = await run('project_save');
@@ -155,6 +214,54 @@ describe('project_save / project_save_as', () => {
 
 describe('#233 item 10: save warnings reach API and MCP callers unchanged (D-499)', () => {
   const PENDING = { code: 'SAVE_EDITS_PENDING', retryable: true, slotId: 's1', message: 'The saved state of plugin slot s1 does not include its latest parameter edits; play the scene for a moment, or save again' };
+  it('project_save_as replace: only the boolean true reaches the session, and the answer says what was replaced', async () => {
+    const target = path.resolve('/m/Song.sasproject');
+    mockSaveAs.mockReset();
+    mockSaveAs.mockResolvedValue({ success: true, projectId: 'core:' + target, filePath: target, replaced: true });
+    const replaced = await run('project_save_as', { outputPath: '/m/Song', replace: true });
+    expect(mockSaveAs.mock.calls).toEqual([[target, { replace: true }]]);
+    expect(replaced).toMatchObject({ success: true, message: `Replaced the project at ${target}; it is the open project now.`, changes: { filePath: target, replaced: true } });
+    // Absent or false: the old call, argument for argument, and no `replaced` in the answer.
+    mockSaveAs.mockReset();
+    mockSaveAs.mockResolvedValue({ success: true, projectId: 'core:' + target, filePath: target });
+    for (const params of [{ outputPath: '/m/Song' }, { outputPath: '/m/Song', replace: false }]) {
+      const plain = await run('project_save_as', params);
+      expect(plain).toMatchObject({ success: true, message: `Saved a copy at ${target}; it is the open project now.` });
+      expect((plain.changes as Record<string, unknown>).replaced).toBeUndefined();
+    }
+    expect(mockSaveAs.mock.calls).toEqual([[target], [target]]);
+    // The extension in any ASCII case is the extension: nothing is appended, with or without replace.
+    for (const file of ['Song.SASPROJECT', 'Song.SasProject']) {
+      const cased = path.resolve('/m', file);
+      mockSaveAs.mockReset();
+      mockSaveAs.mockResolvedValue({ success: true, projectId: 'core:' + cased, filePath: cased, replaced: true });
+      expect(await run('project_save_as', { outputPath: cased })).toMatchObject({ success: true, changes: { filePath: cased } });
+      expect(await run('project_save_as', { outputPath: cased, replace: true })).toMatchObject({ success: true, changes: { filePath: cased, replaced: true } });
+      expect(mockSaveAs.mock.calls).toEqual([[cased], [cased, { replace: true }]]);
+    }
+    // The command line's spelling (`-p replace=true`): the registry reads the text "true" as the boolean.
+    mockSaveAs.mockReset();
+    mockSaveAs.mockResolvedValue({ success: true, projectId: 'core:' + target, filePath: target });
+    await run('project_save_as', { outputPath: '/m/Song', replace: 'true' });
+    expect(mockSaveAs.mock.calls).toEqual([[target, { replace: true }]]);
+    // Anything else is refused, never read as a yes: the session is not called.
+    mockSaveAs.mockReset();
+    for (const replace of ['yes', 'TRUE', 1, null, {}, ['true']]) {
+      expect(await run('project_save_as', { outputPath: '/m/Song', replace })).toMatchObject({ success: false, error: 'invalid_replace' });
+    }
+    expect(mockSaveAs).not.toHaveBeenCalled();
+  });
+
+  it('project_save_as onto an existing project without replace: the refusal says how to replace it', async () => {
+    mockSaveAs.mockReset();
+    mockSaveAs.mockResolvedValue({ success: false, errorCode: 'SAVE_AS_EXISTS', error: 'A project with that name already exists there.' });
+    const refused = await run('project_save_as', { outputPath: '/m/Song' });
+    expect(refused).toMatchObject({ success: false, error: 'SAVE_AS_EXISTS', message: 'A project with that name already exists there.' });
+    expect(JSON.stringify(refused)).toContain('pass replace=true to replace the project that is there');
+    const again = await run('project_save_as', { outputPath: '/m/Song', replace: true });
+    expect(JSON.stringify(again)).not.toContain('pass replace=true');
+  });
+
   it('project_save and project_save_as carry the warnings in changes and say them in the message', async () => {
     mockSave.mockResolvedValueOnce({ success: true, projectId: 'core:/m/A.sasproject', filePath: '/m/A.sasproject', warnings: [PENDING] });
     const s = await run('project_save');
@@ -212,6 +319,9 @@ describe('a track\'s effects through its panel', () => {
 
   it('refuses before anything is sent: a track no panel owns, a bad index, an instrument as an effect', async () => {
     const n = fake.hosting.length;
+    expect(await run('fx_add_plugin', { track: 'Bass', panel: 'bass', pluginId: VALHALLA_ID })).toMatchObject({ success: false, error: 'ambiguous_place' });
+    expect(await run('fx_add_plugin', { pluginId: VALHALLA_ID })).toMatchObject({ success: false, error: 'missing_track' });
+    expect((await run('fx_list_plugins', { panel: 'trombones' })).success).toBe(false);
     expect(await run('fx_add_plugin', { track: 'Pad', pluginId: VALHALLA_ID })).toMatchObject({ success: false, error: 'track_not_owned' });
     expect(await run('fx_remove_plugin', { track: 'Bass', pluginIndex: -1 })).toMatchObject({ success: false, error: 'bad_index' });
     expect(await run('fx_set_bypass', { track: 'Bass', pluginIndex: 0, bypass: 'yes' })).toMatchObject({ success: false, error: 'bad_bypass' });

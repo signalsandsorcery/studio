@@ -450,13 +450,32 @@ describe('Scene Operations', () => {
   // --- project_get_status ---
 
   describe('project_get_status', () => {
+    it('reports the same unbound close evidence without reading the engine', async () => {
+      mockProjectBindingService.getCurrentProject.mockReturnValue(null);
+      const { beginCloseAttempt, resetCloseStatus } = await import('../../services/core-close-status');
+      try {
+        const finish = beginCloseAttempt('example');
+        const pending = await project_get_status.handler({});
+        expect(pending.changes).toMatchObject({ bound: false, latestCloseAttempt: { state: 'pending' } });
+        const current = beginCloseAttempt('second');
+        finish('saved');
+        current('unknown');
+        current('saved');
+        const next = await project_get_status.handler({});
+        expect(next.changes).toMatchObject({ bound: false, latestCloseAttempt: { state: 'unknown', attempt: 2 } });
+        expect(pending.changes?.latestCloseAttempt).toMatchObject({ state: 'pending' });
+      } finally {
+        resetCloseStatus();
+      }
+    });
+
     it('returns bound: false when no project', async () => {
       mockProjectBindingService.getCurrentProject.mockReturnValue(null);
 
       const result = await project_get_status.handler({});
 
       expect(result.success).toBe(true);
-      expect(result.changes?.bound).toBe(false);
+      expect(result.changes).toEqual({ bound: false });
     });
 
   });
@@ -924,20 +943,6 @@ describe('Scene Operations', () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain('barLength must be one of');
       expect(mockSetSceneBars).not.toHaveBeenCalled();
-    });
-
-    it('returns suggestion when scene already has tracks', async () => {
-      mockSetSceneBars.mockReturnValue({
-        success: false,
-        error: 'Cannot change bars on a scene that already has tracks',
-        reason: 'has_tracks',
-      });
-
-      const result = await scene_set_bars.handler({ sceneId: 'scene-1', barLength: 2 });
-
-      expect(result.success).toBe(false);
-      expect(result.message).toContain('already has tracks');
-      expect(result.suggestion).toContain('Delete the existing tracks');
     });
 
     it('returns failure when sceneId cannot be resolved', async () => {

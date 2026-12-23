@@ -1,4 +1,6 @@
 import { coreContractViewFields } from '../../music-engine/services/core-scene-contract-view';
+import { writeContractWhole } from './loop-workstation/contract-write';
+import { newPageUndoStep } from '../../shared/utils/page-undo-step';
 import { recordDiagnostic } from '../services/browserDiagnostics';
 import type { CoreSceneContractView } from '../../shared/types/core-scene-contract';
 /**
@@ -23,11 +25,13 @@ import type { AnchorMixPlan, AnchorMixSceneTrack } from '../../shared/types/anch
 import { AccordionSection } from './AccordionSection';
 import { MasterStrip } from './MasterStrip';
 import { BrowserMetronomeToggle } from './BrowserMetronomeToggle';
+import { DesktopMetronomeToggle } from './DesktopMetronomeToggle';
 import { MasterFxDrawer } from './MasterFxDrawer';
 import { useMasterMonitor } from '../hooks/useMasterMonitor';
 import { useConnection } from '../contexts/ConnectionContext';
 import { useAppSelector } from '../store/hooks';
 import type { AudioTrack } from '../../shared/types/audio-track.types';
+import { isCoreProjectId } from '../../shared/types/project-ref';
 import { createKeyedSingleFlight } from '../../shared/utils/keyed-single-flight';
 import { chordSlotToString, collapseSlotRuns } from '../../shared/utils/chord-grid';
 import { tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -36,10 +40,19 @@ import { ALLOWED_SCENE_BARS } from '../../music-engine/services/transition-bars'
 import { SceneMeterSelect } from './SceneMeterSelect';
 import { runTimeSignatureChange } from './loop-workstation/time-signature-change';
 import { getSceneBarsButtonState, type SceneBarOption } from './loop-workstation/scene-bars-button';
+import {
+  CONTRACT_INPUT_UNSEEN, contractInputRestore, type ContractInputSeen,
+} from './loop-workstation/contract-input-restore';
+import { contractDraftOf, keepContractDraft } from './loop-workstation/contract-draft';
+import { getTransitionButtonState, hostSupportsTransitions } from './loop-workstation/transition-button';
 import { resolveEffectiveAuth } from '../services/browserModeAuth';
 import { useAccordionState, AccordionSectionId } from '../hooks/useAccordionState';
 import { consumeExpandSection } from '../orchestration/expand-section-buffer';
 import { useDeck, type SceneDeckId } from '../contexts/DeckContext';
+import { SceneSelectionSupersededError } from '../../music-engine/services/loop-project-mixins/scene-chord';
+import { useDesktopTempo } from '../hooks/useDesktopTempo';
+import { useBinding } from '../contexts/BindingContext';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 import { uiDeckIdToEngineId } from '../../shared/types/deck.types';
 import { useDeckBarIndex } from '../hooks/useDeckBarIndex';
 import { useSceneQueue } from '../hooks/useSceneQueue';
@@ -82,7 +95,7 @@ import { useTransitionRenderState } from '../hooks/useTransitionRenderState';
 import { useFreezeOperationState } from '../hooks/useFreezeOperationState';
 import { describeFreezeOperation } from '../../shared/types/freeze-operation.types';
 import { isAuthRelatedError } from '../../shared/utils/auth-error';
-import { applyLocalBarsChange, shouldFallbackToLocalBars } from './loop-workstation/bars-change-fallback';
+import { applyLocalBarsChange, shouldFallbackToLocalBars, type LocalBarsChangeDeps } from './loop-workstation/bars-change-fallback';
 import { showFreezeFailureToast } from '../utils/freeze-refusal-toast';
 import { readLatestSceneFreezeStates, subscribeFreezeTrackChanged } from '../utils/scene-freeze-states';
 import { ALL_SCENES, beginFreezeBatch, endFreezeBatch, offersUnfreezeAll, setScopeUnfreezer, type FreezeDirection } from '../utils/freeze-toggle';
@@ -94,8 +107,11 @@ import { confirmFreezeOverRecordedClips } from '../utils/store-recording-ui';
 import { composeReveal } from '../services/compose-reveal';
 import { useCommandTarget } from '../commands/registry';
 import { useSceneLevels, useSceneMeters } from './scene-level/useSceneLevels';
-import { contractFillMode } from './contract-fill-mode';
+import { contractFillMode } from '../../shared/utils/contract-fill-mode';
+import { CHORDS_CLEARED } from '../orchestration/handlers/scene-handlers';
 import { UnownedTracksSection } from './UnownedTracksSection';
+import { isUnsupportedOnWeb } from '../services/unsupportedOnWeb';
+import { degradedFor, needNotReady, PANEL_NEEDS, refusalFor, type ReadinessAction } from '../contexts/system-readiness';
 
 /**
  * Props for LoopWorkstation component
@@ -175,8 +191,39 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   DEBUG_LOOP_WORKSTATION_LIFECYCLE && console.log('[LoopWorkstation] Component mounting/rendering, deckId:', deckId);
   const {
     isAllSystemsConnected,
+    notReady,
+    readiness,
     triggerConnectionFlash,
   } = useConnection();
+
+  // Each guarded action asks for its own needs (system-readiness.ts): a scene edit needs the project document,
+  // not the synth. A provider without the rule's input answers with the one rule for every action.
+  const blockedFor = (action: ReadinessAction): string | null =>
+    refusalFor(action, { readiness, isAllSystemsConnected, notReady });
+  /** What `action` runs without, in words, or null when nothing it uses is missing. */
+  const missingFor = (action: ReadinessAction): string | null => {
+    if (!readiness) return null;
+    const words = degradedFor(action, readiness).map(need => needNotReady(need, readiness)?.reason).filter(Boolean);
+    return words.length > 0 ? words.join(' ') : null;
+  };
+  // The first engine load waits for the engine and for anything still being set up. It does not wait for a
+  // synth or presets that are missing for good: the project opens and their tracks are silent (D-1013).
+  const loadMissing = readiness ? degradedFor('project.openAndLoad', readiness) : [];
+  const canLoadProject = blockedFor('project.openAndLoad') === null
+    && !loadMissing.some(need => needNotReady(need, readiness)?.waiting);
+  const loadMissingKey = loadMissing.join(',');
+  const loadedWithout = useRef<string>('');
+
+  // One refusal for every guarded action: flash the status pill and say why.
+  // A repeated refusal replaces its toast instead of stacking another.
+  const notReadyToast = useRef<string | null>(null);
+  const refuseNotReady = (action: string, words: string): void => {
+    triggerConnectionFlash();
+    console.warn(`[LoopWorkstation] Cannot ${action}: ${words}`);
+    if (!window.toast) return;
+    if (notReadyToast.current) window.hideToast?.(notReadyToast.current);
+    notReadyToast.current = window.toast.warning(`Cannot ${action} yet`, words, 5000);
+  };
 
   // Deck context for dual-deck mode
   const deckContext = useDeck();
@@ -266,6 +313,27 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     message: string;
   } | null>(null);
   const serviceRef = useRef<LoopProjectService | null>(null);
+  const { boundProject: tempoBinding } = useBinding();
+  const coreOpening = tempoBinding?.kind === 'core' ? tempoBinding.bindingRevision ?? null : null;
+  React.useLayoutEffect(() => {
+    void serviceRef.current?.observeCoreOpening?.(coreOpening);
+  }, [coreOpening]);
+  const desktopTempo = useDesktopTempo(
+    project?.id ?? '',
+    tempoBinding?.kind === 'core' && tempoBinding.projectId === project?.id ? tempoBinding.bindingRevision ?? '' : '',
+    (bpm, id, revision, undoStep) => undoStep === undefined
+      ? window.electronAPI.projectBinding.saveTempo(bpm, id, revision)
+      : window.electronAPI.projectBinding.saveTempo(bpm, id, revision, undoStep),
+    (bpm, current) => {
+      setProject(prev => current() && prev && prev.id === project?.id ? { ...prev, tempo: bpm } : prev);
+      const service = serviceRef.current;
+      if (service && service.getProject()?.id === project?.id) service.updateTempo(bpm);
+      window.toast?.success('Tempo Updated', 'BPM set to ' + bpm);
+    },
+  );
+
+  const currentSelection = useRef<object | null>(null);
+  React.useLayoutEffect(() => () => { currentSelection.current = null; }, [deckId, project?.id, coreOpening]);
   const initialSceneFixAppliedRef = useRef<boolean>(false);
 
   // BPM conformance ref: tracks latest project tempo for concurrent contract generation
@@ -275,6 +343,58 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
   // Progress persistence Maps: store progress per scene so switching scenes doesn't reset bars
   const [contractProgressByScene, setContractProgressByScene] = useState<Map<string, number>>(new Map());
+  // Retain the last token per scene so queued React updaters can still check
+  // ownership after completion. A new opening invalidates even identical IDs.
+  const contractRequests = useRef(new Map<string, { running: boolean }>());
+  const invalidateContracts = useCallback((ids: string[]): void => {
+    const pending = ids.filter(id => contractRequests.current.get(id)?.running);
+    ids.forEach(id => contractRequests.current.delete(id));
+    if (!pending.length) return;
+    setPendingSceneBars(prev => {
+      const next = { ...prev };
+      pending.forEach(id => { delete next[id]; });
+      return next;
+    });
+    setGeneratingContractScenes(prev => {
+      const next = new Set(prev);
+      pending.forEach(id => next.delete(id));
+      return next;
+    });
+    setContractProgressByScene(prev => {
+      const next = new Map(prev);
+      pending.forEach(id => next.delete(id));
+      return next;
+    });
+  }, []);
+  // A new edit replaces only work for the same scene. Leave the last
+  // identity available for queued React state updates after completion.
+  const beginContractEdit = (id: string) => {
+    invalidateContracts([id]);
+    const request = { running: true };
+    contractRequests.current.set(id, request);
+    return { request, current: () => contractRequests.current.get(id) === request };
+  };
+  React.useLayoutEffect(() => {
+    if (!contractRequests.current.size) return;
+    const present = new Set(project?.scenes?.map(scene => scene.id));
+    if (!present.size && project?.currentLoop) present.add('legacy_scene');
+    invalidateContracts([...contractRequests.current.keys()].filter(id => !present.has(id)));
+  }, [project?.scenes, project?.currentLoop, invalidateContracts]);
+  React.useLayoutEffect(() => {
+    const invalidate = (): void => invalidateContracts([...contractRequests.current.keys()]);
+    window.addEventListener('edit:undo', invalidate);
+    window.addEventListener('edit:redo', invalidate);
+    const unsubscribe = window.electronAPI?.engineState?.onProjectLoadingState?.(({ loading }) => {
+      if (loading) invalidate();
+    });
+    return () => {
+      invalidate();
+      window.removeEventListener('edit:undo', invalidate);
+      window.removeEventListener('edit:redo', invalidate);
+      unsubscribe?.();
+    };
+  }, [deckId, project?.id, tempoBinding?.projectId, tempoBinding?.bindingRevision, invalidateContracts]);
+
   const [composeProgressByScene, setComposeProgressByScene] = useState<Map<string, number>>(new Map());
 
   // Audio tracks state (Phase 1 - UI only, mock data)
@@ -284,6 +404,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const [sampleTracks, setSampleTracks] = useState<Array<{ track: DbSampleTrack; sample: DbSample }>>([]);
   // Transition-as-scene (Migration 073): Create Transition modal visibility.
   const [isTransitionModalOpen, setIsTransitionModalOpen] = useState(false);
+  const sceneEditOwner = useRef<object>({});
+  /** The scene the Add Scene control is making active right now (its switch opens the Contract section). */
+  const addedSceneId = useRef<string | null>(null);
+  React.useLayoutEffect(() => {
+    setIsTransitionModalOpen(false);
+    return () => { sceneEditOwner.current = {}; };
+  }, [deckId, project?.id, coreOpening]);
   // Anchor Mix (⚓ beside ❄) — modal visibility + the last target the user
   // picked, so re-opening starts where they left off.
   const [isAnchorMixOpen, setIsAnchorMixOpen] = useState(false);
@@ -319,7 +446,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     ]],
     [externalPlugins]
   );
-  const { expandedSections, toggleSection, isExpanded, setExpanded } = useAccordionState({
+  const { expandedSections, toggleSection, openSection, isExpanded, setExpanded } = useAccordionState({
     mutuallyExclusiveGroups,
   });
 
@@ -576,7 +703,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         subtitle: sceneGated('loop-aware microphone recording'),
         supportedTimeSignatures: (recorderManifest as PluginManifest).supportedTimeSignatures,
         // S-866 A1+A2: the store-recording lab switch mounts the panel (main: store-recording-lab.ts).
-        recordingRefused: isRecordingPanelManifest(recorderManifest as PluginManifest) && !storeRecordingLabInRenderer(),
+        // Web records with the browser's own microphone, so the preview's refusal is not for it.
+        recordingRefused: isRecordingPanelManifest(recorderManifest as PluginManifest) && !storeRecordingLabInRenderer()
+          && !isBrowserShimActive(window.electronAPI),
         // S-866 A3: the recording store's takes under the panel (renders nothing with the switch off).
         footer: storeRecordingLabInRenderer() ? <PendingTakesPanel /> : undefined,
       },
@@ -758,7 +887,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     selectedSceneId: deckState?.selectedSceneId,
     activeSceneId: project?.activeSceneId,
     sceneIds: followSceneIds,
-    setDeckScene: deckContext.setDeckScene,
+    followDeckScene: deckContext.followDeckScene,
   });
 
   // Unified effective scene ID for dual-deck mode
@@ -804,8 +933,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   }, [effectiveSceneId, project?.scenes]);
 
   // Per-scene derived state for contract generation and bulk add
-  const isGeneratingContractForCurrentScene = effectiveSceneId
-    ? generatingContractScenes.has(effectiveSceneId) : false;
+  const contractProgressSceneId = deckId ? effectiveSceneId : getActiveScene()?.id;
+  const isGeneratingContractForCurrentScene = contractProgressSceneId
+    ? generatingContractScenes.has(contractProgressSceneId) : false;
   const isBulkGeneratingForCurrentScene = effectiveSceneId
     ? bulkGeneratingScenes.has(effectiveSceneId) : false;
   const currentSceneBulkTracks = effectiveSceneId
@@ -1100,20 +1230,22 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   const activeContractView = project?.scenes.find((s: Scene) => s.id === effectiveSceneId)?.coreContract;
   const contractUnavailable = !!activeContractView && !['ready', 'absent'].includes(activeContractView.status);
   const coreContractIdentity = activeContractView ? JSON.stringify([activeContractView.session, activeContractView.ref, activeContractView.status, activeContractView.prompt]) : null;
-  const prevCoreContractIdentity = useRef<string | null>(null);
-  const prevSceneIdForContractRef = useRef<string | null>(null);
+  // A scene without a Core contract view (Web) has only its stored description: when that changes, for example
+  // through the page API, the input shows it. Typing stores nothing, so typing survives every refresh.
+  const storedContractPrompt = project?.scenes.find((s: Scene) => s.id === effectiveSceneId)?.contractPrompt ?? '';
+  const contractInputSeenRef = useRef<ContractInputSeen>(CONTRACT_INPUT_UNSEEN);
   useEffect(() => {
-    if (effectiveSceneId !== prevSceneIdForContractRef.current || (coreContractIdentity !== null && coreContractIdentity !== prevCoreContractIdentity.current)) {
-      prevCoreContractIdentity.current = coreContractIdentity;
-      prevSceneIdForContractRef.current = effectiveSceneId ?? null;
-      if (effectiveSceneId && project?.scenes) {
-        const scene = project.scenes.find((s: Scene): boolean => s.id === effectiveSceneId);
-        setContractDescription(scene?.contractPrompt ?? '');
-      } else {
-        setContractDescription('');
-      }
-    }
-  }, [effectiveSceneId, project?.scenes, coreContractIdentity]);
+    const sceneChanged = contractInputSeenRef.current.sceneId !== (effectiveSceneId ?? null);
+    const step = contractInputRestore(
+      contractInputSeenRef.current, effectiveSceneId ?? null, coreContractIdentity, storedContractPrompt,
+    );
+    contractInputSeenRef.current = step.seen;
+    if (!step.restore) return;
+    const draft = sceneChanged ? contractDraftOf(openedProjectId, effectiveSceneId) : null;
+    // The scene has a new description (sent here, or by an agent): a draft for the old one is over.
+    if (!sceneChanged && effectiveSceneId) keepContractDraft(openedProjectId, effectiveSceneId, '');
+    setContractDescription(draft ?? (effectiveSceneId ? storedContractPrompt : ''));
+  }, [effectiveSceneId, openedProjectId, storedContractPrompt, coreContractIdentity]);
 
   // Check if sample library is empty on mount
   useEffect(() => {
@@ -1156,6 +1288,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           if (typeof window.electronAPI?.synthTrack?.loadToEngine === 'function') {
             const synthResult = await loadSynthTracksToEngine(sceneId);
             console.log('[LoopWorkstation] Deferred synth tracks loaded:', synthResult);
+            setMissingPlugins(synthResult?.missingPlugins ?? []);
           }
           if (window.electronAPI?.audioTrack?.loadToEngine) {
             const audioResult = await window.electronAPI.audioTrack.loadToEngine(sceneId);
@@ -1228,8 +1361,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           }
           const service = getLoopService();
           try {
-            await service?.reloadTracks();
-            await service?.reloadChordProgression();
+            await service?.reloadTracks({ withChords: true });
           } catch (e) {
             console.error('[LoopWorkstation] undo/redo reload failed:', e);
           }
@@ -1270,8 +1402,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const service = getLoopService();
         if (service) {
           try {
-            await service.reloadTracks();
-            await service.reloadChordProgression();
+            await service.reloadTracks({ withChords: true });
           } catch (error) {
             console.error(`[LoopWorkstation] Error reloading after ${reason}:`, error);
           }
@@ -1407,10 +1538,19 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       initialSceneFixApplied: initialSceneFixAppliedRef.current,
       hasScenes: !!(project?.scenes && project.scenes.length > 0),
       hasService: !!serviceRef.current,
-      isAllSystemsConnected,
+      canLoadProject,
+      loadMissing: loadMissingKey,
       activeSceneId: project?.activeSceneId
     });
 
+    // A load that ran without the synth or its presets runs again when one of them arrives: now, or when
+    // playback stops (the deferred load above).
+    const stillMissing = loadMissingKey.split(',');
+    const arrived = loadedWithout.current.split(',').some(need => need !== '' && !stillMissing.includes(need));
+    if (initialSceneFixAppliedRef.current && arrived && canLoadProject && project?.activeSceneId) {
+      loadedWithout.current = loadMissingKey;
+      setPendingTrackLoadSceneId(project.activeSceneId);
+    }
     // Only run this fix once per project load
     if (initialSceneFixAppliedRef.current) {
       console.log('[LoopWorkstation] Skipping engine load - already applied');
@@ -1424,10 +1564,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       console.log('[LoopWorkstation] Skipping engine load - no service');
       return;
     }
-    if (!isAllSystemsConnected) {
+    if (!canLoadProject) {
       console.log('[LoopWorkstation] Skipping engine load - systems not connected');
       return; // Wait for connection before switching
     }
+    loadedWithout.current = loadMissingKey;
 
     const activeSceneExists = project.activeSceneId && project.scenes.some(s => s.id === project.activeSceneId);
 
@@ -1518,7 +1659,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           });
       }
     }
-  }, [project?.scenes, project?.activeSceneId, isAllSystemsConnected]);
+  }, [project?.scenes, project?.activeSceneId, canLoadProject, loadMissingKey]);
 
   // Initialize deck scenes when project loads (for dual-deck mode)
   // Only runs once per project load, skips if decks already have scenes
@@ -1620,15 +1761,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
   }, [isDeviceDropdownOpen]);
 
-  // Temporarily always show Loop Workstation to test persistence
-  // TODO: Re-enable feature flag once persistence is working
-  // const isEnabled = process.env.VITE_ENABLE_LOOP_WORKSTATION === 'true' ||
-  //                   process.env.ENABLE_LOOP_WORKSTATION === 'true';
-  // if (!isEnabled) {
-  //   console.log('[LoopWorkstation] Feature flag not enabled, skipping render');
-  //   return null;
-  // }
-
   // Listen for scanner events to reload when project changes
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
@@ -1655,8 +1787,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             try {
               // Small delay to ensure database has been updated
               await new Promise(resolve => setTimeout(resolve, 100));
-              await service.reloadTracks();
-              await service.reloadChordProgression();
+              await service.reloadTracks({ withChords: true });
             } catch (error) {
               console.error('[LoopWorkstation] Error reloading tracks:', error);
             }
@@ -1736,7 +1867,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         console.error('[LoopWorkstation] Service returned null project!');
       }
 
-      setProject(initialProject);
+      setProject(initialProject ? { ...initialProject } : initialProject);
+      void service.observeCoreOpening?.(coreOpening);
 
       // Initialize audio tracks from project (Migration 009: Audio track persistence)
       if (initialProject?.audioTracks && initialProject.audioTracks.length > 0) {
@@ -1744,7 +1876,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       }
 
       // Subscribe to updates
-      const handleProjectUpdate = (updatedProject: LoopProject) => {
+      const handleProjectUpdate = (updatedProject: LoopProject, freshOpening = false) => {
         // CRITICAL: Create a deep copy to ensure React detects the change
         const projectCopy = {
           ...updatedProject,
@@ -1790,12 +1922,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         setProject(prev => {
           // Detect project switch: if project ID changed, use the new project's tempo
           // If same project, preserve tempo from React state (to avoid losing user edits)
-          const isProjectSwitch = prev?.id && projectCopy.id && prev.id !== projectCopy.id;
-          const preservedTempo = isProjectSwitch ? projectCopy.tempo : (prev?.tempo ?? projectCopy.tempo);
+          const isProjectSwitch = freshOpening || (prev?.id && projectCopy.id && prev.id !== projectCopy.id);
+          // A core project's document holds the tempo, and so does a Web project's, so an agent's change, a change
+          // through the page API, Undo and Redo reach the display.
+          const documentHoldsTempo = isCoreProjectId(projectCopy.id) || isBrowserShimActive(window.electronAPI);
+          const preservedTempo = isProjectSwitch || documentHoldsTempo ? projectCopy.tempo : (prev?.tempo ?? projectCopy.tempo);
 
           // Preserve genre and contractPrompt from scenes if set in React state
           const scenesWithPreservedGenre = projectCopy.scenes?.map(scene => {
-            const prevScene = prev?.scenes?.find(s => s.id === scene.id);
+            const prevScene = isProjectSwitch ? undefined : prev?.scenes?.find(s => s.id === scene.id);
             return {
               ...scene,
               // Use service genre if set, otherwise preserve React state's genre
@@ -1874,8 +2009,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       const service = getLoopService();
       if (service) {
         try {
-          await service.reloadTracks();
-          await service.reloadChordProgression();
+          await service.reloadTracks({ withChords: true });
         } catch (error) {
           console.error('[LoopWorkstation] Error reloading tracks after project switch:', error);
         }
@@ -2302,15 +2436,20 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
 
     const sceneId = deckId && deckState?.selectedSceneId ? deckState.selectedSceneId : undefined;
-    await serviceRef.current.updateChordProgression(updatedChords, undefined, sceneId);
+    try {
+      await serviceRef.current.updateChordProgression(updatedChords, undefined, sceneId);
+    } catch (error) {
+      if (error instanceof SceneSelectionSupersededError) return;
+      window.toast?.error('Chord Update Failed', 'The chord change could not be applied.');
+    }
   };
 
   // Scene Management Handlers (Migration 005)
   const handleSceneCreate = async () => {
     // Check if all systems are connected before creating scene
-    if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
-      console.warn('[LoopWorkstation] Cannot create scene - not all systems connected');
+    const blocked = blockedFor('scene.add');
+    if (blocked) {
+      refuseNotReady('add a scene', blocked);
       return;
     }
 
@@ -2322,22 +2461,26 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         // Pass empty string to trigger default naming
         const sceneName = '';
 
-        // Create the scene
+        const owner = sceneEditOwner.current;
         const createdScene = await service.createScene(sceneName);
-
-        // Reload project to reflect new scene
+        if (sceneEditOwner.current !== owner) return;
         await service.reloadTracks();
+        if (sceneEditOwner.current !== owner) return;
 
-        // Immediately select the newly created scene on this deck so it is active & editable
-        if (createdScene?.id && deckId) {
-          deckContext.setDeckScene(deckId, createdScene.id);
+        // While the deck plays, making the new scene active would switch what is heard: it is listed and nothing
+        // else changes. (The Contract section stays as it is too: its input belongs to the active scene.)
+        if (!createdScene?.id || (deckId ? deckContextRef.current.getDeck(deckId)?.isPlaying : isPlaying)) return;
+
+        // Stopped: the new scene becomes the active one the way a click on it does. Setting only the deck's scene
+        // did not last: the project's active scene stayed, the deck followed it back, and the Contract input
+        // then wrote to the previous scene. The switch opens the Contract section when it has finished (a
+        // scene without a contract), so the section never opens onto a scene the switch did not reach.
+        addedSceneId.current = createdScene.id;
+        try {
+          await handleSceneSwitch(createdScene.id);
+        } finally {
+          addedSceneId.current = null;
         }
-
-        // Auto-open the Contract accordion so the user knows to describe
-        // their scene before adding tracks — contract is required.
-        // Use setExpanded (not toggle) to ensure it opens, then focus after animation.
-        setExpanded('chords' as AccordionSectionId, true);
-        setTimeout(() => contractInputRef.current?.focus(), 400);
       } catch (error) {
         console.error('[LoopWorkstation] Failed to create scene:', error);
       }
@@ -2351,20 +2494,23 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     toSceneId: string,
     barLength: number
   ): Promise<void> => {
-    if (!isAllSystemsConnected) {
+    const blocked = blockedFor('transition.createScene');
+    if (blocked) {
       triggerConnectionFlash();
-      throw new Error('Not all systems are connected yet — try again in a moment.');
+      throw new Error(blocked);
     }
     if (!serviceRef.current) {
       throw new Error('Workstation service not ready');
     }
     const service = serviceRef.current as any;
+    const owner = sceneEditOwner.current;
     await service.createTransitionScene(fromSceneId, toSceneId, barLength);
-    // Reload so the new transition scene appears in the scenes panel.
+    if (sceneEditOwner.current !== owner) throw new SceneSelectionSupersededError('Transition creation superseded.');
     await service.reloadTracks();
+    if (sceneEditOwner.current !== owner) throw new SceneSelectionSupersededError('Transition refresh superseded.');
   };
 
-  const runSceneSwitch = async (sceneId: string | null): Promise<void> => {
+  const runSceneSwitch = async (sceneId: string | null, request: object): Promise<void> => {
     // Tagged log helper for debugging scene switches
     const logSceneSwitch = (message: string, data?: Record<string, unknown>) => {
       console.log(`[LoopWorkstation] ${message}`, data);
@@ -2393,14 +2539,21 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
 
     // Check if all systems are connected before switching scene
-    if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
+    const blocked = blockedFor('scene.switch');
+    if (blocked) {
+      refuseNotReady('switch scenes', blocked);
       logSceneSwitch('Cannot switch scene - not all systems connected');
       return;
     }
 
-    // In deck mode, update the deck's selected scene
+    const bound = deckId && serviceRef.current && !isBrowserShimActive(window.electronAPI)
+      && typeof window.electronAPI?.projectBinding?.switchActiveScene === 'function'
+      && typeof deckContext.selectBoundScene === 'function';
+    // A bound desktop selection is confirmed by the service below.
     if (deckId) {
+      deckFollow.beginUserSwitch(sceneId, request);
+    }
+    if (deckId && !bound) {
       // Capture the playing state BEFORE the scene switch
       // IMPORTANT: Use getDeck() for fresh state instead of deckState from closure (which may be stale)
       const freshDeckState = deckContext.getDeck(deckId);
@@ -2417,7 +2570,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
       // S-254: the deck must not follow the project's still-old activeSceneId back while this switch
       // runs (that flipped every panel A→B→A→B); it follows again when the switch settles (finally).
-      deckFollow.beginUserSwitch(sceneId);
       // Update the deck's selected scene (this calls deck.setActiveScene IPC)
       deckContext.setDeckScene(deckId, sceneId);
 
@@ -2489,7 +2641,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
         // Switch the active scene (mutes / unmutes the scene folders)
         // If playing, this will queue the switch; if stopped, it executes immediately
-        await service.switchActiveScene(sceneId);
+        if (deckId && bound) {
+          const accepted = await deckContext.selectBoundScene(
+            deckId, sceneId, owner => service.switchActiveScene(sceneId, owner),
+            () => currentSelection.current === request && serviceRef.current === service,
+          );
+          if (!accepted) return;
+        } else {
+          await service.switchActiveScene(sceneId);
+        }
 
         // Load synth and audio tracks from database to the legacy engine
         // This ensures the audio engine has the MIDI data, plugins, and audio clips for this scene
@@ -2553,10 +2713,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         }
         // Auto-open Contract panel if the newly selected scene has no contract yet.
         // This guides the user to describe a mood before adding tracks.
+        // (A scene Add Scene has just made is not in this render's project yet, and has no contract.)
         const switchedScene = project?.scenes?.find(s => s.id === sceneId);
-        if (switchedScene) {
-          const cp = switchedScene.chordProgression;
-          const sceneHasContract = !!(switchedScene.genre || switchedScene.contractPrompt) && !!(cp?.chords?.length);
+        if (switchedScene || addedSceneId.current === sceneId) {
+          const cp = switchedScene?.chordProgression;
+          const sceneHasContract = !!(switchedScene?.genre || switchedScene?.contractPrompt) && !!(cp?.chords?.length);
           if (!sceneHasContract) {
             setExpanded('chords' as AccordionSectionId, true);
             setTimeout(() => contractInputRef.current?.focus(), 400);
@@ -2569,30 +2730,35 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
   };
   const handleSceneSwitch = async (sceneId: string | null): Promise<void> => {
+    const request = {};
+    currentSelection.current = request;
     try {
-      await runSceneSwitch(sceneId);
+      await runSceneSwitch(sceneId, request);
     } finally {
       // S-254: the switch settled — done, failed, refused or thrown: the deck follows the project's
       // active scene again (the user's, the old one after a failure, or an external activation).
-      if (sceneId) deckFollow.endUserSwitch(sceneId);
+      if (sceneId) deckFollow.endUserSwitch(sceneId, request);
     }
   };
   revealSceneSwitchRef.current = handleSceneSwitch; // S-216: the reveal switches scenes the way a click does
 
   const handleSceneDelete = async (sceneId: string) => {
     // Check if all systems are connected before deleting scene
-    if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
-      console.warn('[LoopWorkstation] Cannot delete scene - not all systems connected');
+    const blocked = blockedFor('scene.delete');
+    if (blocked) {
+      refuseNotReady('delete the scene', blocked);
       return;
     }
 
     if (serviceRef.current && project?.scenes && project.scenes.length > 1) {
+      const owner = sceneEditOwner.current;
       try {
         const service = serviceRef.current as any;
 
         // Delete scene via IPC (handles chord progression, the scene folder, and tracks)
+        invalidateContracts([sceneId]);
         const result = await window.electronAPI.projectBinding.deleteScene(sceneId);
+        if (owner !== sceneEditOwner.current) return;
 
         if (result.success) {
           console.log('[LoopWorkstation] 🗑️ Scene deleted successfully');
@@ -2600,6 +2766,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
           // Reload project to reflect deletion
           await service.reloadTracks();
+          if (owner !== sceneEditOwner.current) return;
 
           // Programmatically switch to the new active scene (same as clicking the scene button)
           if (result.newActiveSceneId) {
@@ -2610,6 +2777,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           console.error('[LoopWorkstation] Failed to delete scene:', result.error);
         }
       } catch (error) {
+        if (owner !== sceneEditOwner.current) return;
         console.error('[LoopWorkstation] Failed to delete scene:', error);
       }
     }
@@ -2627,6 +2795,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           title: 'Sent to Ableton',
           message: `${clips} clip${clips === 1 ? '' : 's'} ready. In Ableton: right-click a scene → Import S&S scene.`,
         });
+      } else if (isUnsupportedOnWeb(result)) {
+        showToast({ type: 'info', title: 'Ableton export is in the desktop app', message: result.error });
       } else {
         showToast({ type: 'error', title: 'Ableton export failed', message: result.error || 'Unknown error' });
       }
@@ -2826,21 +2996,25 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
   };
 
   const handleSceneDuplicate = async (sceneId: string): Promise<void> => {
-    if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
-      console.warn('[LoopWorkstation] Cannot duplicate scene - not all systems connected');
+    const blocked = blockedFor('scene.duplicate');
+    if (blocked) {
+      refuseNotReady('duplicate the scene', blocked);
       return;
     }
 
     if (serviceRef.current) {
+      const owner = sceneEditOwner.current;
       try {
         const service = serviceRef.current as any;
         const result = await window.electronAPI.projectBinding.duplicateScene(sceneId);
+        if (owner !== sceneEditOwner.current) return;
 
         if (result.success && result.dbScene) {
           console.log('[LoopWorkstation] Scene duplicated successfully:', result.dbScene.id);
           await service.reloadTracks();
+          if (owner !== sceneEditOwner.current) return;
           await handleSceneSwitch(result.dbScene.id);
+          if (owner !== sceneEditOwner.current) return;
           window.toast?.success(
             'Scene Duplicated',
             result.dbScene.displayName ?? 'New scene created'
@@ -2851,6 +3025,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           window.toast?.error('Duplicate Failed', msg);
         }
       } catch (error) {
+        if (owner !== sceneEditOwner.current) return;
         console.error('[LoopWorkstation] Failed to duplicate scene:', error);
         window.toast?.error(
           'Duplicate Failed',
@@ -2864,28 +3039,40 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
    * Handle scene display name change (user-editable name)
    * Migration 017: Scene display names
    */
-  const handleSceneDisplayNameChange = async (sceneId: string, displayName: string | null) => {
+  const handleSceneDisplayNameChange = async (sceneId: string, displayName: string | null, valid: () => boolean = () => true, undoStep?: string): Promise<boolean> => {
+    const owner = sceneEditOwner.current;
+    const current = () => owner === sceneEditOwner.current && valid();
     try {
       console.log('[LoopWorkstation] Updating scene display name:', { sceneId, displayName });
-      const result = await window.electronAPI.loopProject.updateSceneDisplayName(sceneId, displayName);
+      const result = undoStep === undefined
+        ? await window.electronAPI.loopProject.updateSceneDisplayName(sceneId, displayName)
+        : await window.electronAPI.loopProject.updateSceneDisplayName(sceneId, displayName, undoStep);
+      if (!current()) return false;
       if (result.success) {
-        // Update local state with setProject to trigger React re-render
+        // Update local state with setProject to trigger React re-render. The name that was saved can differ from the
+        // one asked for: a cleared name becomes the scene's default one.
+        const savedName = (result as { displayName?: string }).displayName ?? displayName ?? undefined;
         setProject(prev => {
-          if (!prev) return prev;
+          if (!prev || !current()) return prev;
           return {
             ...prev,
             scenes: prev.scenes.map(s =>
-              s.id === sceneId ? { ...s, displayName: displayName ?? undefined } : s
+              s.id === sceneId ? { ...s, displayName: savedName } : s
             )
           };
         });
         console.log('[LoopWorkstation] Scene display name updated successfully');
+        return true;
       } else {
         console.error('[LoopWorkstation] Failed to update scene display name:', result.error);
+        window.toast?.error('Rename Failed', result.error || 'Could not save the scene name.');
       }
     } catch (error) {
+      if (!current()) return false;
       console.error('[LoopWorkstation] Error updating scene display name:', error);
+      window.toast?.error('Rename Failed', 'Could not save the scene name.');
     }
+    return false;
   };
 
 
@@ -2900,9 +3087,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     }
 
     // Check if all systems are connected before toggling playback
-    if (!isAllSystemsConnected) {
-      triggerConnectionFlash();
-      console.warn('[LoopWorkstation] Cannot toggle playback - not all systems connected');
+    const blocked = blockedFor('transport.play');
+    if (blocked) {
+      refuseNotReady('play', blocked);
       return;
     }
 
@@ -2910,6 +3097,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // Only warn when starting playback, not when stopping
     const currentlyPlaying = deckId ? (deckState?.isPlaying ?? false) : isPlaying;
     if (!currentlyPlaying) {
+      // Play runs without the synth or its presets: say how many tracks will be silent, and why.
+      const missing = missingFor('transport.play');
+      const silent = getActiveSceneTracks().length;
+      if (missing && silent > 0) {
+        window.toast?.warning(`${silent} synth track${silent === 1 ? '' : 's'} will be silent`, missing, 5000);
+      }
       const ungeneratedTracks = getActiveSceneTracks().filter(
         track => track.prompt?.trim() && !track.role
       );
@@ -2954,22 +3147,50 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       window.toast?.warning('Select SCENE');
       return;
     }
-    if (getActiveSceneTracks().length > 0 || getActiveSceneAudioTracks().length > 0) {
-      window.toast?.warning('Bars Locked', 'Delete all tracks in this scene to change bars');
-      return;
-    }
+    // A scene with tracks changes length too: its notes stay and its chords are cleared. New chords are never composed
+    // under tracks that were written for others: the musician describes the scene again, or undoes.
+    const hasTracks = getActiveSceneTracks().length > 0 || getActiveSceneAudioTracks().length > 0;
     // When the scene has a stored contractPrompt (Migration 043), re-run the
     // LLM with the prompt + appended bar count so the new chord progression
     // is sized for the new length. Without a stored prompt we fall back to
     // the original path: scene:setBars clears the chord progression and the
     // user re-prompts to fill it.
-    const storedPrompt = scene.contractPrompt?.trim();
+    const storedPrompt = hasTracks ? undefined : scene.contractPrompt?.trim();
 
     // Re-clicking the ALREADY-selected bar count is a no-op only when there's
     // nothing to regenerate from. With a stored prompt, re-clicking the current
     // length re-sends the prompt (length embedded) to compose a FRESH
     // progression at that length — the user-facing "regenerate at N bars".
     if (scene.bars === newBars && !storedPrompt) return;
+
+    const { request, current } = beginContractEdit(scene.id);
+    const applyBarsToState = (id: string, bars: number, chordsCleared = false): void =>
+      setProject(prev =>
+        current() && prev && prev.id === project?.id
+          ? {
+              ...prev,
+              scenes: prev.scenes.map(s => s.id !== id ? s : {
+                ...s,
+                bars,
+                ...(chordsCleared ? { chordProgression: { ...s.chordProgression, chords: [], seed: undefined } } : {}),
+              }),
+            }
+          : prev
+      );
+    const tellChordsCleared = (): void => {
+      if (current()) window.toast?.info('Bars Updated', CHORDS_CLEARED);
+    };
+    const localFallback: LocalBarsChangeDeps = {
+      sceneId: scene.id,
+      bars: newBars,
+      setBars: (id, bars) => window.electronAPI.scene.setBars(id, bars),
+      updateServiceBars: (id, bars, chordProgressionCleared) => {
+        if (current()) serviceRef.current?.updateSceneBars(id, bars, { chordProgressionCleared });
+      },
+      applyStateBars: applyBarsToState,
+      onChordsCleared: tellChordsCleared,
+      onErrorToast: (title, msg) => { if (current()) window.toast?.error(title, msg); },
+    };
 
     if (storedPrompt) {
       setPendingSceneBars(prev => ({ ...prev, [scene.id]: newBars }));
@@ -2989,6 +3210,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           barsAuthority: 'caller',
         });
 
+        if (!current()) return;
         if (
           (!genResult.success && !genResult.usedDefaults) ||
           !genResult.parameters ||
@@ -2996,19 +3218,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         ) {
           const errorCategory = (genResult as { errorCategory?: string }).errorCategory;
           if (shouldFallbackToLocalBars(window.electronAPI, genResult.error, errorCategory)) {
-            await applyLocalBarsChange({
-              sceneId: scene.id,
-              bars: newBars,
-              setBars: (id, bars) => window.electronAPI.scene.setBars(id, bars),
-              updateServiceBars: (id, bars) => serviceRef.current?.updateSceneBars(id, bars),
-              applyStateBars: (id, bars) =>
-                setProject(prev =>
-                  prev
-                    ? { ...prev, scenes: prev.scenes.map(s => (s.id === id ? { ...s, bars } : s)) }
-                    : prev
-                ),
-              onErrorToast: (title, msg) => window.toast?.error(title, msg),
-            });
+            await applyLocalBarsChange(localFallback);
             return;
           }
           console.error('[LoopWorkstation] Bar-change regen failed:', genResult.error);
@@ -3035,6 +3245,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         }
 
         const setBarsResult = await window.electronAPI.scene.setBars(scene.id, newBars);
+        if (!current()) return;
         if (!setBarsResult.success) {
           window.toast?.error('Set Bars Failed', setBarsResult.error || 'Could not update bars');
           return;
@@ -3051,12 +3262,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           );
         }
 
+        if (!current()) return;
         // Optimistically reflect both the new bar length AND the freshly
         // generated chord progression in renderer state. Without the chord
         // progression update here, the Compose gate (`hasContract`) reads a
         // stale/empty chordProgression and disables the button after regen.
         setProject(prev => {
-          if (!prev) return prev;
+          if (!current() || !prev || prev.id !== project?.id) return prev;
           return {
             ...prev,
             scenes: prev.scenes.map(s =>
@@ -3082,36 +3294,28 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
         window.toast?.success('Bars Updated', `Scene set to ${newBars} bars`);
       } catch (err) {
+        if (!current()) return;
         const errMsg = err instanceof Error ? err.message : String(err);
         if (shouldFallbackToLocalBars(window.electronAPI, errMsg, null)) {
-          await applyLocalBarsChange({
-            sceneId: scene.id,
-            bars: newBars,
-            setBars: (id, bars) => window.electronAPI.scene.setBars(id, bars),
-            updateServiceBars: (id, bars) => serviceRef.current?.updateSceneBars(id, bars),
-            applyStateBars: (id, bars) =>
-              setProject(prev =>
-                prev
-                  ? { ...prev, scenes: prev.scenes.map(s => (s.id === id ? { ...s, bars } : s)) }
-                  : prev
-              ),
-            onErrorToast: (title, msg) => window.toast?.error(title, msg),
-          });
+          await applyLocalBarsChange(localFallback);
           return;
         }
         console.error('[LoopWorkstation] handleBarsChange regen error:', err);
         window.toast?.error('Set Bars Failed', errMsg);
       } finally {
-        setPendingSceneBars(prev => {
-          const next = { ...prev };
-          delete next[scene.id];
-          return next;
-        });
-        setGeneratingContractScenes(prev => {
-          const next = new Set(prev);
-          next.delete(scene.id);
-          return next;
-        });
+        if (current()) {
+          request.running = false;
+          setPendingSceneBars(prev => {
+            const next = { ...prev };
+            delete next[scene.id];
+            return next;
+          });
+          setGeneratingContractScenes(prev => {
+            const next = new Set(prev);
+            next.delete(scene.id);
+            return next;
+          });
+        }
       }
       return;
     }
@@ -3125,29 +3329,31 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // (default 4) length. Applying the pick to state first makes the bar button
     // take effect immediately and the subsequent prompt order-independent; we
     // roll the optimistic value back if the persist fails.
-    const applyBarsToState = (b: number): void => {
-      setProject(prev =>
-        prev
-          ? { ...prev, scenes: prev.scenes.map(s => (s.id === scene.id ? { ...s, bars: b } : s)) }
-          : prev
-      );
-    };
     const prevBars = scene.bars;
-    applyBarsToState(newBars);
+    applyBarsToState(scene.id, newBars);
     try {
       const result = await window.electronAPI.scene.setBars(scene.id, newBars);
+      if (!current()) return;
       if (!result.success) {
-        applyBarsToState(prevBars);
+        applyBarsToState(scene.id, prevBars);
         window.toast?.error('Set Bars Failed', result.error || 'Could not update bars');
         return;
       }
       // Mirror the persisted length into the service so a later project-updated
       // emit doesn't clobber the optimistic value back (see updateSceneBars).
-      serviceRef.current?.updateSceneBars(scene.id, newBars);
+      const chordProgressionCleared = result.chordProgressionCleared === true;
+      serviceRef.current?.updateSceneBars(scene.id, newBars, { chordProgressionCleared });
+      if (chordProgressionCleared) {
+        applyBarsToState(scene.id, newBars, true);
+        tellChordsCleared();
+      }
     } catch (err) {
-      applyBarsToState(prevBars);
+      if (!current()) return;
+      applyBarsToState(scene.id, prevBars);
       console.error('[LoopWorkstation] handleBarsChange error:', err);
       window.toast?.error('Set Bars Failed', err instanceof Error ? err.message : String(err));
+    } finally {
+      request.running = false;
     }
   };
 
@@ -3163,99 +3369,116 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
    */
   const handleTimeSignatureChange = async (newMeter: string): Promise<void> => {
     const scene = getActiveScene();
-    await runTimeSignatureChange(newMeter, {
-      scene: scene
-        ? {
-            id: scene.id,
-            bars: scene.bars,
-            timeSignature: scene.timeSignature,
-            contractPrompt: scene.contractPrompt,
-          }
-        : null,
-      // The EXACT lock predicate the Bars picker uses (barsLocked).
-      locked:
-        getActiveSceneTracks().length > 0 || getActiveSceneAudioTracks().length > 0,
-      service: serviceRef.current,
-      applyMeterToState: (sceneId, timeSignature, chordProgressionCleared) => {
-        setProject(prev => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            scenes: prev.scenes.map(s =>
-              s.id === sceneId
-                ? {
-                    ...s,
-                    timeSignature,
-                    // setTimeSignature dropped the progression row — reflect
-                    // the cleared grid (empty chords, key retained) so the
-                    // panel doesn't keep showing a grid shaped for the old
-                    // meter (mirrors how the DB now reads).
-                    ...(chordProgressionCleared
-                      ? {
-                          chordProgression: {
-                            ...s.chordProgression,
-                            chords: [],
-                            seed: undefined,
-                          },
-                        }
-                      : {}),
-                  }
-                : s
-            ),
-          };
-        });
-      },
-      applyContractToState: (sceneId, timeSignature, key, chords) => {
-        // Mirrors handleBarsChange's stored-prompt setProject block: reflect
-        // meter + the freshly generated progression so the Compose gate
-        // (`hasContract`) sees the new chords immediately.
-        setProject(prev => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            scenes: prev.scenes.map(s =>
-              s.id === sceneId
-                ? {
-                    ...s,
-                    timeSignature,
-                    chordProgression: {
-                      key: { tonic: key.tonic, mode: key.mode },
-                      chords,
-                      barsPerChord: s.chordProgression?.barsPerChord ?? 1,
-                      locked: false,
-                      seed: s.chordProgression?.seed,
-                    },
-                  }
-                : s
-            ),
-          };
-        });
-      },
-      setGenerating: (sceneId, generating) => {
-        setGeneratingContractScenes(prev => {
-          const next = new Set(prev);
-          if (generating) next.add(sceneId);
-          else next.delete(sceneId);
-          return next;
-        });
-      },
-      isAuthRelatedError,
-    });
+    const locked = getActiveSceneTracks().length > 0 || getActiveSceneAudioTracks().length > 0;
+    const edit = scene && !locked && (scene.timeSignature ?? '4/4') !== newMeter
+      ? beginContractEdit(scene.id) : null;
+    const current = edit?.current ?? (() => true);
+    try {
+      await runTimeSignatureChange(newMeter, {
+        scene: scene
+          ? {
+              id: scene.id,
+              bars: scene.bars,
+              timeSignature: scene.timeSignature,
+              contractPrompt: scene.contractPrompt,
+            }
+          : null,
+        locked,
+        current,
+        service: serviceRef.current,
+        applyMeterToState: (sceneId, timeSignature, chordProgressionCleared) => {
+          setProject(prev => {
+            if (!current() || !prev || prev.id !== project?.id) return prev;
+            return {
+              ...prev,
+              scenes: prev.scenes.map(s =>
+                s.id === sceneId
+                  ? {
+                      ...s,
+                      timeSignature,
+                      // setTimeSignature dropped the progression row — reflect
+                      // the cleared grid (empty chords, key retained) so the
+                      // panel doesn't keep showing a grid shaped for the old
+                      // meter (mirrors how the DB now reads).
+                      ...(chordProgressionCleared
+                        ? {
+                            chordProgression: {
+                              ...s.chordProgression,
+                              chords: [],
+                              seed: undefined,
+                            },
+                          }
+                        : {}),
+                    }
+                  : s
+              ),
+            };
+          });
+        },
+        applyContractToState: (sceneId, timeSignature, key, chords) => {
+          // Mirrors handleBarsChange's stored-prompt setProject block: reflect
+          // meter + the freshly generated progression so the Compose gate
+          // (`hasContract`) sees the new chords immediately.
+          setProject(prev => {
+            if (!current() || !prev || prev.id !== project?.id) return prev;
+            return {
+              ...prev,
+              scenes: prev.scenes.map(s =>
+                s.id === sceneId
+                  ? {
+                      ...s,
+                      timeSignature,
+                      chordProgression: {
+                        key: { tonic: key.tonic, mode: key.mode },
+                        chords,
+                        barsPerChord: s.chordProgression?.barsPerChord ?? 1,
+                        locked: false,
+                        seed: s.chordProgression?.seed,
+                      },
+                    }
+                  : s
+              ),
+            };
+          });
+        },
+        setGenerating: (sceneId, generating) => {
+          setGeneratingContractScenes(prev => {
+            const next = new Set(prev);
+            if (generating) next.add(sceneId);
+            else next.delete(sceneId);
+            return next;
+          });
+        },
+        isAuthRelatedError,
+      });
+    } finally {
+      if (edit) edit.request.running = false;
+    }
   };
 
-  const handleTempoChange = async (newBpm: number): Promise<void> => {
+  const handleTempoChange = async (newBpm: number, undoStep?: string): Promise<boolean> => {
+    if (!isBrowserShimActive(window.electronAPI)) {
+      try {
+        return await desktopTempo(newBpm, undoStep);
+      } catch (error) {
+        window.toast?.error('Tempo Update Failed', 'Could not change the project tempo.');
+        throw error;
+      }
+    }
     console.log('[LoopWorkstation] Changing tempo to:', newBpm);
 
     let engineUpdateFailed = false;
     let bpmLocked = false;
 
     // Try to update the legacy engine if connected
-    if (isAllSystemsConnected) {
+    if (blockedFor('project.setTempo') === null) {
       try {
         // Update the legacy engine tempo via deck.setGlobalBPM
         // This also saves the project to persist the change to .sas file
         // The IPC handler will check BPM lock status and return an error if locked
-        const result = await window.electronAPI.deck.setGlobalBPM(newBpm);
+        const result = undoStep === undefined
+          ? await window.electronAPI.deck.setGlobalBPM(newBpm)
+          : await window.electronAPI.deck.setGlobalBPM(newBpm, undoStep);
 
         if (!result.success) {
           console.error('[LoopWorkstation] Failed to set tempo in engine:', result.error);
@@ -3265,7 +3488,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             if (window.toast) {
               window.toast.warning('BPM Locked', result.error || 'BPM cannot be changed with existing scenes/transitions');
             }
-            return; // Don't save to database either
+            return false; // Don't save to database either
           }
           engineUpdateFailed = true;
         } else {
@@ -3282,7 +3505,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
     // Don't update if BPM was locked
     if (bpmLocked) {
-      return;
+      return false;
     }
 
     // ALWAYS update local project state immediately for responsive UI
@@ -3293,7 +3516,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     // Pass project.id to prevent race condition when scanner switches projects
     // The IPC handler will also check BPM lock status
     try {
-      const saveResult = await window.electronAPI.projectBinding.saveTempo(newBpm, project?.id);
+      const saveResult = undoStep === undefined
+        ? await window.electronAPI.projectBinding.saveTempo(newBpm, project?.id)
+        : await window.electronAPI.projectBinding.saveTempo(newBpm, project?.id, undefined, undoStep);
       if (!saveResult.success) {
         // Check if BPM is locked
         if ((saveResult as { bpmLocked?: boolean }).bpmLocked) {
@@ -3303,7 +3528,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           }
           // Revert local state
           setProject(prev => prev ? { ...prev, tempo: project?.tempo ?? prev.tempo } : prev);
-          return;
+          return false;
         }
         throw new Error(saveResult.error);
       }
@@ -3329,6 +3554,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         window.toast.success('Tempo Updated', `BPM set to ${newBpm}`);
       }
     }
+    return true;
   };
 
   /**
@@ -3361,6 +3587,27 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
     console.log('[LoopWorkstation] Generating contract from prompt:', prompt);
     const contractSceneId = getActiveScene()!.id;
+    const { request, current } = beginContractEdit(contractSceneId);
+    // One action by the musician, one Undo (D-1013, #683 row 85): every save of this description carries one token,
+    // so the length, the meter, the tempo, the key with its chords and genre, the prompt, the scene's first name and
+    // the audit are ONE step of the history. `wrote` is true once a save of this description changed the project.
+    const undoStep = newPageUndoStep();
+    let wrote = false;
+    let settled = false;
+    // The contract is written whole or not at all: a save refused after others were taken takes them back, and
+    // because they are one step that is one Undo.
+    const takeBack = async (): Promise<boolean> => {
+      if (!wrote) return true;
+      wrote = false;
+      try {
+        const undone = await window.electronAPI.undo.undo();
+        await serviceRef.current?.reloadTracks({ withChords: true });
+        return undone?.ok === true;
+      } catch (undoError) {
+        console.warn('[LoopWorkstation] Could not take back the unfinished contract:', undoError);
+        return false;
+      }
+    };
     setContractFailure(null);
     setGeneratingContractScenes(prev => new Set(prev).add(contractSceneId));
     const showContractFailure = (message: string): void => {
@@ -3387,6 +3634,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         bars: sceneBars,
         sceneId: contractSceneId,
       });
+      if (!current()) return;
 
       if ((!result.success && !result.usedDefaults) || !result.parameters || !result.chords) {
         console.error('[LoopWorkstation] Contract generation failed:', result.error);
@@ -3428,7 +3676,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         console.log(
           `[LoopWorkstation] Prompt extracted bars=${effectiveBars}, scene was ${sceneBars} — updating length`
         );
-        const setBarsResult = await window.electronAPI.scene.setBars(contractSceneId, effectiveBars);
+        const setBarsResult = await window.electronAPI.scene.setBars(contractSceneId, effectiveBars, undoStep);
+        if (!current()) return;
+        if (setBarsResult.success) wrote = true;
         if (!setBarsResult.success) {
           console.error('[LoopWorkstation] Could not apply prompt bars:', setBarsResult.error);
           if (window.toast) {
@@ -3440,7 +3690,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         // later project-updated emit doesn't rebuild from the stale bar count.
         serviceRef.current?.updateSceneBars(contractSceneId, effectiveBars);
         setProject(prev => {
-          if (!prev) return prev;
+          if (!prev || !current() || prev.id !== project?.id) return prev;
           return {
             ...prev,
             scenes: prev.scenes.map(s =>
@@ -3468,9 +3718,13 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         );
         const setTsResult = await window.electronAPI.scene.setTimeSignature(
           contractSceneId,
-          effectiveMeter
+          effectiveMeter,
+          undoStep
         );
+        if (!current()) return;
+        if (setTsResult.success) wrote = true;
         if (!setTsResult.success) {
+          await takeBack();
           console.error('[LoopWorkstation] Could not apply prompt meter:', setTsResult.error);
           if (window.toast) {
             window.toast.error(
@@ -3486,7 +3740,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         // written immediately below).
         serviceRef.current?.updateSceneTimeSignature(contractSceneId, effectiveMeter);
         setProject(prev => {
-          if (!prev) return prev;
+          if (!prev || !current() || prev.id !== project?.id) return prev;
           return {
             ...prev,
             scenes: prev.scenes.map(s =>
@@ -3517,6 +3771,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       } else {
         // No concurrent change — check standard BPM lock (2+ scenes / transitions)
         const lockStatusResult = await window.electronAPI.deck.getBpmLockStatus();
+        if (!current()) return;
         // #585: filling in a contract under existing tracks never re-times them.
         bpmIsLocked = fillMode !== 'free' || !!(lockStatusResult.success && lockStatusResult.lockStatus?.isLocked);
 
@@ -3532,33 +3787,62 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         } else if (project && parameters.bpm !== project.tempo) {
           // BPM is not locked and differs from current - update it
           console.log('[LoopWorkstation] BPM not locked and differs, calling handleTempoChange with:', parameters.bpm);
-          await handleTempoChange(parameters.bpm);
+          const tempoSet = await handleTempoChange(parameters.bpm, undoStep);
+          if (!current()) return;
+          if (!tempoSet) {
+            await takeBack();
+            return;
+          }
+          wrote = true;
         } else {
           console.log('[LoopWorkstation] BPM unchanged, skipping tempo update. project:', !!project, 'match:', parameters.bpm === project?.tempo);
         }
       }
 
-      // Update chord progression with the new key and chords
-      // In deck mode, pass the deck's selected scene for scene-specific update
-      const deckSelectedSceneId = deckId && deckState?.selectedSceneId
-        ? deckState.selectedSceneId
-        : undefined;
-
+      // The contract is written whole or not at all (#683 row 76): the key and chords go with the genre in one
+      // undoable step, the prompt follows, and a refused prompt takes the first step back. A scene never keeps a
+      // description's key without its genre and prompt.
       // #585: under existing tracks, a chord progression the scene already has stays (only its genre is filled in).
       const keepChords = fillMode === 'genreOnly';
-      if (serviceRef.current && !keepChords) {
-        await serviceRef.current.updateChordProgression(
-          chords,
-          { tonic: parameters.key.tonic, mode: parameters.key.mode as Key['mode'] },
-          deckSelectedSceneId
-        );
-        console.log('[LoopWorkstation] Chord progression updated from AI prompt');
+      const targetSceneId = contractSceneId;
+      // null is valid: the extraction returned no genre, and the scene's genre stays as it is.
+      const contractGenre = parameters.genre ?? null;
+      console.log('[LoopWorkstation] Genre extraction result:', { genre: parameters.genre, targetSceneId, extracted: parameters.extracted?.genre });
+      const contractKey = { tonic: parameters.key.tonic, mode: parameters.key.mode as Key['mode'] };
+      const written = await writeContractWhole({
+        music: async () => {
+          const service = serviceRef.current;
+          if (service && !keepChords) {
+            await service.updateChordProgression(chords, contractKey, contractSceneId, current, { ...(contractGenre === null ? {} : { genre: contractGenre }), undoStep });
+            wrote = true;
+            return { changed: true };
+          }
+          if (contractGenre === null) return { changed: wrote };
+          const saved: { success: boolean; error?: string; unchanged?: boolean } =
+            await window.electronAPI.projectBinding.saveSceneGenre(targetSceneId, contractGenre, undoStep);
+          if (saved?.success !== true) throw new Error(saved?.error || 'The genre was not saved.');
+          if (saved.unchanged !== true) wrote = true;
+          return { changed: wrote };
+        },
+        prompt: () => window.electronAPI.projectBinding.saveSceneContractPrompt(targetSceneId, prompt, undoStep),
+        // Every save so far is in this description's step: one Undo takes all of them back.
+        undo: takeBack,
+        current,
+      });
+      settled = true;
+      if (written.outcome === 'superseded') return;
+      if (written.outcome === 'refused') {
+        console.warn('[LoopWorkstation] Contract not saved:', written.error, { undone: written.undone });
+        const message = written.undone
+          ? `The contract was not saved and the scene is as it was. ${written.error}`
+          : `The contract description was not saved, and its key and chords could not be taken back: press Undo. ${written.error}`;
+        if (window.toast && !isAuthRelatedError(written.error)) window.toast.error('Contract Not Saved', message);
+        showContractFailure(message);
+        return;
       }
+      console.log('[LoopWorkstation] Contract written:', { key: contractKey, genre: contractGenre, prompt });
 
-      // Save extracted genre if present (null is valid - means extraction returned no genre)
-      const targetSceneId = deckSelectedSceneId || project?.activeSceneId;
-
-      // Optimistically reflect the new chord progression in renderer state.
+      // Reflect the whole contract in renderer state, once.
       // updateChordProgression mutates the service's project object but does
       // not call setProject, so React doesn't re-render. The Compose gate
       // (`hasContract`) reads `scene.chordProgression.chords` and stays
@@ -3574,72 +3858,32 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       // emit, so it restores the correct values. Without it the panel renders
       // `scene.bars` rows (e.g. 4) for an N-bar progression (e.g. 8) — the
       // "prompt bar count ignored" display bug (and its meter twin).
-      if (targetSceneId && !keepChords) {
-        setProject(prev => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            scenes: prev.scenes.map(s =>
-              s.id === targetSceneId
-                ? {
-                    ...s,
+      setProject(prev => {
+        if (!prev || !current() || prev.id !== project?.id) return prev;
+        return {
+          ...prev,
+          scenes: prev.scenes.map(s =>
+            s.id === targetSceneId
+              ? {
+                  ...s,
+                  ...(keepChords ? {} : {
                     bars: effectiveBars,
                     timeSignature: effectiveMeter,
                     chordProgression: {
-                      key: {
-                        tonic: parameters.key.tonic,
-                        mode: parameters.key.mode as Key['mode'],
-                      },
+                      key: contractKey,
                       chords,
                       barsPerChord: s.chordProgression?.barsPerChord ?? 1,
                       locked: false,
                       seed: s.chordProgression?.seed,
                     },
-                  }
-                : s
-            ),
-          };
-        });
-      }
-      console.log('[LoopWorkstation] Genre extraction result:', { genre: parameters.genre, targetSceneId, extracted: parameters.extracted?.genre });
-      if (targetSceneId && parameters.genre !== undefined && parameters.genre !== null) {
-        try {
-          await window.electronAPI.projectBinding.saveSceneGenre(targetSceneId, parameters.genre);
-          console.log('[LoopWorkstation] Scene genre saved:', parameters.genre);
-          // Update local state directly (getCurrentProject returns stale cache)
-          setProject(prev => {
-            if (!prev) return prev;
-            return {
-              ...prev,
-              scenes: prev.scenes.map(s =>
-                s.id === targetSceneId ? { ...s, genre: parameters.genre ?? undefined } : s
-              )
-            };
-          });
-        } catch (genreError) {
-          console.error('[LoopWorkstation] Failed to save genre:', genreError);
-        }
-      }
-
-      // Save original contract prompt text (Migration 043)
-      if (targetSceneId) {
-        try {
-          const promptSaved = await window.electronAPI.projectBinding.saveSceneContractPrompt(targetSceneId, prompt);
-          if (project?.scenes.find(s => s.id === targetSceneId)?.coreContract && !promptSaved.success) throw new Error('Contract prompt was not saved.');
-          console.log('[LoopWorkstation] Contract prompt saved:', prompt);
-          setProject(prev => {
-            if (!prev) return prev;
-            return {
-              ...prev,
-              scenes: prev.scenes.map(s =>
-                s.id === targetSceneId ? { ...s, contractPrompt: prompt } : s
-              )
-            };
-          });
-        } catch (promptError) {
-          console.error('[LoopWorkstation] Failed to save contract prompt:', promptError);
-        }
-      }
+                  }),
+                  ...(contractGenre === null ? {} : { genre: contractGenre }),
+                  contractPrompt: prompt,
+                }
+              : s
+          ),
+        };
+      });
 
       // Auto-name scene from contract prompt if no display name set
       if (targetSceneId) {
@@ -3647,7 +3891,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         if (targetScene && !targetScene.displayName) {
           const autoName: string = prompt.trim().substring(0, 8).trimEnd();
           if (autoName.length > 0) {
-            await handleSceneDisplayNameChange(targetSceneId, autoName);
+            await handleSceneDisplayNameChange(targetSceneId, autoName, current, undoStep);
+            if (!current()) return;
           }
         }
       }
@@ -3655,9 +3900,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       // Save extraction audit values for debugging (Migration 038)
       if (targetSceneId && parameters.extracted) {
         try {
-          await window.electronAPI.projectBinding.saveSceneExtractionAudit(targetSceneId, parameters.extracted);
+          await window.electronAPI.projectBinding.saveSceneExtractionAudit(targetSceneId, parameters.extracted, undoStep);
+          if (!current()) return;
           console.log('[LoopWorkstation] Extraction audit saved:', parameters.extracted);
         } catch (auditError) {
+          if (!current()) return;
           console.error('[LoopWorkstation] Failed to save extraction audit:', auditError);
         }
       }
@@ -3672,6 +3919,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         );
       }
     } catch (error) {
+      if (!current()) return;
+      // A save was refused on the way (the chords, the tempo): what this description had already saved goes back.
+      if (!settled) await takeBack();
       console.error('[LoopWorkstation] Contract prompt error:', error);
       const errMsg = error instanceof Error ? error.message : 'Unknown error';
       if (window.toast && !isAuthRelatedError(errMsg)) {
@@ -3679,8 +3929,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       }
       showContractFailure(errMsg);
     } finally {
-      setGeneratingContractScenes(prev => { const next = new Set(prev); next.delete(contractSceneId); return next; });
-      setContractProgressByScene(prev => { const next = new Map(prev); next.delete(contractSceneId); return next; });
+      if (current()) {
+        request.running = false;
+        setGeneratingContractScenes(prev => { const next = new Set(prev); next.delete(contractSceneId); return next; });
+        setContractProgressByScene(prev => { const next = new Map(prev); next.delete(contractSceneId); return next; });
+      }
     }
   };
 
@@ -3750,6 +4003,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         >
           {project.scenes && project.scenes.length > 0 && (
               <VerticalSceneNavigator
+                key={JSON.stringify([deckId, project.id, coreOpening])}
                 scenes={project.scenes}
                 activeSceneId={effectiveSceneId}
                 onSceneSwitch={handleSceneSwitch}
@@ -3759,7 +4013,8 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 sceneFreezeStates={sceneFreezeStates}
                 onSceneFreeze={handleSceneFreeze}
                 freezingSceneId={freezingSceneId}
-                onExportSceneToAbleton={handleExportSceneToAbleton}
+                // The desktop app writes these; Web would only answer that it cannot.
+                onExportSceneToAbleton={isBrowserShimActive(window.electronAPI) ? undefined : handleExportSceneToAbleton}
                 onExportSceneAudio={handleExportSceneAudio}
                 exportingSceneId={exportingSceneId}
                 onSceneDisplayNameChange={handleSceneDisplayNameChange}
@@ -3788,6 +4043,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
         {/* Create Transition modal (transition-as-scene, Migration 073) */}
         <CreateTransitionModal
+          key={JSON.stringify([deckId, project.id, coreOpening])}
           open={isTransitionModalOpen}
           scenes={project.scenes ?? []}
           defaultBarLength={(getActiveScene()?.bars ?? 4)}
@@ -3862,10 +4118,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               <SorceryProgressBar
                 isLoading={true}
                 statusText="GENERATING CONTRACT..."
-                initialProgress={contractProgressByScene.get(effectiveSceneId!) ?? 0}
+                initialProgress={contractProgressByScene.get(contractProgressSceneId!) ?? 0}
                 onProgressChange={(p: number): void => {
-                  if (effectiveSceneId) {
-                    setContractProgressByScene(prev => new Map(prev).set(effectiveSceneId, p));
+                  if (contractProgressSceneId) {
+                    setContractProgressByScene(prev => new Map(prev).set(contractProgressSceneId, p));
                   }
                 }}
               />
@@ -3887,11 +4143,15 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                 type="text"
                 enterKeyHint="send"
                 value={contractDescription}
-                onChange={(e) => setContractDescription(e.target.value)}
+                onChange={(e) => {
+                  setContractDescription(e.target.value);
+                  keepContractDraft(openedProjectId, effectiveSceneId, e.target.value);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
                     e.stopPropagation();
                     setContractDescription('');
+                    keepContractDraft(openedProjectId, effectiveSceneId, '');
                     setContractFailure(null);
                   }
                   if (e.key === 'Enter' && !e.repeat && contractDescription.trim()) {
@@ -3938,13 +4198,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               </p>
             )}
 
-            {/* Bars selector + Meter select — both locked once the scene has
-                tracks (they share the contract lock; barsLocked below is the
-                single predicate for both controls). */}
+            {/* Bars selector + Meter select. Only the meter is locked once the scene has tracks. */}
             {(() => {
               const activeScene = getActiveScene();
               const activeBars = (activeScene?.bars ?? 4) as 2 | 4 | 8 | 16;
-              const barsLocked =
+              const meterLocked =
                 getActiveSceneTracks().length > 0 ||
                 getActiveSceneAudioTracks().length > 0;
               return (
@@ -3962,14 +4220,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                         option: b,
                         activeBars,
                         pendingBars: activeScene ? pendingSceneBars[activeScene.id] : undefined,
-                        barsLocked,
                       });
                       return (
                         <button
                           key={b}
                           type="button"
                           onClick={() => { void handleBarsChange(b); }}
-                          disabled={barsLocked}
                           data-testid={`scene-bars-option-${b}`}
                           aria-pressed={btnState.ariaPressed}
                           data-pending={btnState.isPending ? 'true' : undefined}
@@ -3980,25 +4236,21 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                       );
                     })}
                   </div>
-                  {barsLocked && (
-                    <span className="text-yellow-500 text-[10px]" title="Delete tracks to unlock">
-                      🔒
-                    </span>
-                  )}
-                  {/* Create Transition — enabled with 2+ scenes (Migration 073) */}
+                  {/* Create Transition — enabled with 2+ scenes (Migration 073), on a host that can make one */}
                   {(() => {
-                    const canCreateTransition = (project?.scenes?.length ?? 0) >= 2;
+                    const transitionButton = getTransitionButtonState({
+                      sceneCount: project?.scenes?.length ?? 0,
+                      hostSupports: hostSupportsTransitions(window.electronAPI),
+                    });
+                    const canCreateTransition = transitionButton.enabled;
                     return (
                       <button
                         type="button"
                         onClick={() => setIsTransitionModalOpen(true)}
                         disabled={!canCreateTransition}
                         data-testid="create-transition-btn"
-                        title={
-                          canCreateTransition
-                            ? 'Create a transition between two scenes'
-                            : 'Add at least 2 scenes to create a transition'
-                        }
+                        data-unsupported={transitionButton.unsupported ? 'true' : undefined}
+                        title={transitionButton.title}
                         className={`ml-auto px-2 py-1 text-xs font-medium rounded-sm border transition-colors ${
                           canCreateTransition
                             ? 'bg-sas-panel border-sas-border text-sas-text hover:border-sas-accent'
@@ -4010,10 +4262,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
                     );
                   })()}
                 </div>
-                {/* Meter (time signature, Migration 078) — same lock as Bars */}
+                {/* Meter (time signature, Migration 078) */}
                 <SceneMeterSelect
                   value={getActiveScene()?.timeSignature ?? '4/4'}
-                  locked={barsLocked}
+                  locked={meterLocked}
                   onChange={(newMeter: string) => { void handleTimeSignatureChange(newMeter); }}
                 />
                 </>
@@ -4032,8 +4284,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               onRefreshKey={handleKeyRefresh}
               onRefreshChords={handleChordRefresh}
               tempo={project.tempo}
+              tempoOwner={JSON.stringify([project.id, tempoBinding?.bindingRevision])}
               canEditTempo={getActiveSceneAudioTracks().length === 0}
-              onTempoChange={handleTempoChange}
+              onTempoChange={async bpm => { await handleTempoChange(bpm); }}
               genre={getActiveScene()?.genre}
               extractedBpm={getActiveScene()?.extractedBpm}
               isGenerating={getActiveSceneTracks().some(t => t.ui.generating)}
@@ -4059,9 +4312,11 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
               host={panel.host}
               isExpanded={isExpanded(panelId)}
               onToggle={(id: string) => toggleSection(id as AccordionSectionId)}
+              onExpand={openSection}
               activeSceneId={effectiveSceneId}
               isAuthenticated={effectiveIsAuthenticated}
-              isConnected={isAllSystemsConnected}
+              // Each panel asks for what it uses: only a panel that loads the synth waits for it (system-readiness.ts).
+              isConnected={PANEL_NEEDS[panelId] ? blockedFor(PANEL_NEEDS[panelId]) === null : isAllSystemsConnected}
               deckId={deckId === 'left' ? 'left' : undefined}
               testId={panel.testId}
               sceneContext={synthSceneContext}
@@ -4130,6 +4385,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             host={ep.host}
             isExpanded={isExpanded(ep.info.id)}
             onToggle={(id: string) => toggleSection(id as AccordionSectionId)}
+            onExpand={openSection}
             activeSceneId={effectiveSceneId}
             isAuthenticated={effectiveIsAuthenticated}
             isConnected={isAllSystemsConnected}
@@ -4182,8 +4438,9 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
       {/* Transport Bar - Play/Stop at bottom */}
       <div className="relative flex items-center h-12 px-4 border-t border-sas-border flex-shrink-0">
-        {/* Browser-only Metronome toggle (renders null on Electron) */}
+        {/* The metronome button: Web's own (null on Electron), and Desktop's through the tools (null on Web) */}
         <BrowserMetronomeToggle />
+        <DesktopMetronomeToggle />
         {/* S-134: the temporary "Arrange (preview)" pill (S-060 G1) is retired — the arrangement
             editor (S-061) owns arrange mode. The play button stays absolutely centred. */}
         {/* Center: Play button (absolutely positioned for true centering) */}

@@ -25,11 +25,21 @@ jest.mock('../../../../music-engine/services/project-binding-service', () => ({
 
 import { ToolRegistry } from '../../../services/tool-registry';
 import { IntentLog } from '../../../services/intent-log';
-import { activeCoreDocument } from '../../../services/core-document-runtime';
+import { activeCoreDocument, peekCoreDocumentStore } from '../../../services/core-document-runtime';
+import { stepCore, submitCoreIntents } from '../../../services/core-write-context';
 import { findCoreScene, findCoreTrack } from '../../../services/core-document';
 import { CORE_ROUTED_TOOLS, classifyToolForCore } from '../../tool-core-classification';
 import { CORE_TOOL_HANDLERS } from '../core-tool-handlers';
 import { _setSceneCopyEngineForTests } from '../core-scene-copy-handlers';
+import { _setCoreIntentClientForTests, makeCoreIntentClient } from '../../../services/core-intents';
+import { _setCoreAppDataClientForTests, makeCoreAppDataClient } from '../../../services/core-app-data';
+import { writeCoreSceneContract } from '../../../services/core-scene-contract-service';
+import { observeCoreMutations } from '../../../services/core-mutation-evidence';
+import { IntentInFlightStore, _setIntentInFlightStoreForTests } from '../../../services/core-intent-inflight';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { randomUUID } from 'crypto';
+import { runInCoreOperationGuard } from '../../../services/core-operation-guard';
 import { classifyHostMethodForCore } from '../../../services/plugin-host-core-classification';
 import { dispatchCoreHostMethod, PANEL_TRACK_ORDER_KEY } from '../../../services/core-host-methods';
 import { registerCorePanelDataPort, type CorePanelDataPort } from '../../../services/core-panel-data-port';
@@ -74,6 +84,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  _setIntentInFlightStoreForTests(null);
   _setSceneCopyEngineForTests(null);
   registerCorePanelDataPort(null);
   uninstallFakeCore();
@@ -125,6 +136,36 @@ describe('scene_duplicate', () => {
     const r = await run('scene_duplicate', { sceneId: IDS.chorus });
     expect(r.success).toBe(false);
     expect(loopA()).toHaveLength(before);
+  });
+});
+
+describe('S-1118 (B1): a refused duplicate leaves history and the document alone', () => {
+  const tempo = async (bpm: number): Promise<void> => {
+    expect((await submitCoreIntents([{ command: 'project.setTempo', params: { bpm } }])).ok).toBe(true);
+  };
+
+  it.each([
+    ['SEQ_CONFLICT', 'the document moved on'],
+    ['COPY_TIMEOUT', 'the copy did not finish in time'],
+  ])('%s: nothing is read or changed, and the next undo undoes the edit before it', async (errorCode, error) => {
+    await tempo(90);
+    const before = JSON.stringify(doc());
+    const resync = jest.spyOn(peekCoreDocumentStore()!, 'resync');
+    fake.failNextFacade = { method: 'scene.duplicate', errorCode, error };
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(false);
+    expect(JSON.stringify(doc())).toBe(before);
+    expect(resync).not.toHaveBeenCalled();
+    expect((await stepCore(true)).ok).toBe(true);
+    expect(doc().project.tempo).toBe(120);
+  });
+
+  it('a duplicate whose reply was lost (UNCERTAIN) re-reads the document once', async () => {
+    const resync = jest.spyOn(peekCoreDocumentStore()!, 'resync');
+    fake.failNextFacade = { method: 'scene.duplicate', error: "socket hang up ('scene.duplicate' may already have been applied)" };
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(false);
+    expect(resync).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -223,5 +264,169 @@ describe('reorderTracks (the panel host)', () => {
     const got = (await dispatchCoreHostMethod(call, 'getPluginTracks', [])) as PluginTrackHandle[];
     expect(got.map((h) => h.id)).toEqual([IDS.lead2, IDS.lead]);
     await expect(dispatchCoreHostMethod(call, 'reorderTracks', ['x'])).rejects.toThrow(/array of track ids/);
+  });
+});
+
+describe('mixed audio scene duplication', () => {
+  const epoch = '1122334455667788';
+  const source = 'audio/' + 'a'.repeat(64) + '.wav';
+  const audioId = '01234567-89ab-4cde-8123-456789abcdef';
+  const note = { pitch: 60, start: 0, dur: 12000, vel: 96 };
+  let snapshotReads = 0;
+  let race = false;
+  let incomplete = false;
+  let panelData = false;
+  let unknownNote = false;
+  let readback = '';
+
+  beforeEach(() => {
+    snapshotReads = 0;
+    race = incomplete = panelData = unknownNote = false;
+    const decks = fake.project.decks as Array<{ scenes: Array<{ tracks: Record<string, unknown>[] }> }>;
+    const pad = decks[0].scenes.flatMap(s => s.tracks).find(t => t.id === IDS.chorusPad)!;
+    pad.audioClips = [{ id: audioId, source, rate: 44100, startFrames: 120, offsetFrames: 35, lengthFrames: 900, gainDb: -3 }];
+    pad.meta = {};
+    pad.data = {};
+    const original = fake.initialSnapshot.bind(fake);
+    fake.initialSnapshot = () => ({ ...original(), openEpoch: epoch });
+    readback = '';
+    const projectClient = fake.projectClient.bind(fake);
+    fake.projectClient = () => {
+      const client = projectClient();
+      if (!client.snapshot) throw new Error('Missing snapshot fixture');
+      const snapshot = client.snapshot.bind(client);
+      client.snapshot = async () => {
+        const result = await snapshot();
+        if (!result.ok) return result;
+        const raw = result.data.raw as Record<string, unknown>;
+        raw.openEpoch = readback === 'epoch' ? '9988776655443322' : epoch;
+        if (readback === 'audio' || readback === 'offset') {
+          const project = raw.project as { decks: Array<{ scenes: Array<{ name: string; tracks: Array<{ audioClips: Array<{ offsetFrames: number }> }> }> }> };
+          const clips = project.decks[0].scenes.find(s => s.name.endsWith(' (copy)'))?.tracks[0].audioClips;
+          if (clips?.length && readback === 'audio') clips.splice(0);
+          if (clips?.length && readback === 'offset') clips[0].offsetFrames++;
+        }
+        return result;
+      };
+      return client;
+    };
+    _setIntentInFlightStoreForTests(new IntentInFlightStore(join(tmpdir(), randomUUID() + '.json')));
+    installFakeCore(fake, { openEpoch: epoch });
+    const reader = {
+      coreHostingCall: fake.coreHostingCall.bind(fake),
+      coreProjectSnapshot: async () => {
+        const data = fake.initialSnapshot();
+        if (++snapshotReads > 1 && race) data.openEpoch = '9988776655443322';
+        if (panelData) {
+          const decks = (data.project as { decks: Array<{ scenes: Array<{ id: string; data: object }> }> }).decks;
+          decks[0].scenes.find(s => s.id === IDS.chorus)!.data = { panel: { ref: 'opaque' } };
+        }
+        return { ok: true as const, data };
+      },
+      coreProjectClips: async (ids: string[]) => ({
+        ok: true as const, data: { clips: incomplete ? [] : ids.map(id => ({ id, notes: [unknownNote ? { ...note, extra: 1 } : note] })) },
+      }),
+    };
+    _setSceneCopyEngineForTests(async () => reader);
+  });
+
+  it('submits both kinds of clips in one revision-bound insert', async () => {
+    const seq = fake.seq;
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(true);
+    expect(fake.duplicates).toHaveLength(0);
+    expect(fake.submits()).toHaveLength(1);
+    const sent = fake.submits()[0];
+    expect(sent).toMatchObject({ command: 'scene.insert', baseSeq: seq });
+    const copy = findCoreScene(doc().project, String(r.changes?.newSceneId))!.scene;
+    expect(copy.tracks[0].audioClips[0]).toMatchObject({ source, offsetFrames: 35, startFrames: 120, lengthFrames: 900, gainDb: -3 });
+    expect(copy.tracks[0].audioClips[0].id).not.toBe(audioId);
+    expect(sent.params).toMatchObject({ clips: [{ id: copy.tracks[0].clipId, notes: [note] }] });
+    expect(fake.seq).toBe(seq + 1);
+    expect(r.events?.map(e => e.type)).toEqual(['scene:created']);
+  });
+
+  it.each([IDS.verse, IDS.chorus])('accounts for contract upload on %s independently from the panel queue', async sceneId => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let entered = false;
+    const client = makeCoreAppDataClient(async () => ({ coreAppDataCall: async () => {
+      entered = true;
+      await gate;
+      return { ok: false, errorCode: 'INVALID_PARAMS', error: 'mock refusal' };
+    } }));
+    _setCoreAppDataClientForTests(client);
+    const pending = writeCoreSceneContract(sceneId, 'A new prompt');
+    try {
+      const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+      expect(entered).toBe(true);
+      expect(r.success).toBe(sceneId !== IDS.chorus);
+      expect(fake.submits()).toHaveLength(sceneId === IDS.chorus ? 0 : 1);
+    } finally {
+      release();
+      await pending;
+      _setCoreAppDataClientForTests(null);
+    }
+  });
+
+  it.each([true, false])('checks final admission after engine acquisition and retains observation, edited=%s', async edited => {
+    let ready = true;
+    registerCorePanelDataPort({
+      get: async () => null, getAll: async () => ({}), set: async () => undefined, delete: async () => undefined,
+      captureSceneCopy: () => () => ready,
+    });
+    const submit = fake.coreIntentSubmit.bind(fake);
+    fake.coreIntentSubmit = async params => {
+      const result = await submit(params);
+      if (result.ok) result.data = { ...result.data as object, openEpoch: epoch };
+      return result;
+    };
+    _setCoreIntentClientForTests(makeCoreIntentClient(async () => {
+      ready = !edited;
+      return fake;
+    }));
+    const guard = (): void => undefined;
+    const outcomes: string[] = [];
+    observeCoreMutations(guard, event => outcomes.push(event.outcome));
+    const r = await runInCoreOperationGuard(guard, () => run('scene_duplicate', { sceneId: IDS.chorus }));
+    if (!edited && !r.success) throw new Error(JSON.stringify({ r, outcomes }));
+    expect(r.success).toBe(!edited);
+    expect(fake.submits()).toHaveLength(edited ? 0 : 1);
+    expect(outcomes).toEqual(edited ? [] : ['unknown', 'accepted']);
+    if (!edited) expect(fake.submits()[0]).not.toHaveProperty('beforeSingleSubmit');
+  });
+
+  it.each([0, 2])('rejects pending panel data after %s snapshot reads without writing', async limit => {
+    registerCorePanelDataPort({
+      get: async () => null, getAll: async () => ({}), set: async () => undefined, delete: async () => undefined,
+      captureSceneCopy: () => () => snapshotReads < limit,
+    });
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(false);
+    expect(fake.submits()).toHaveLength(0);
+    expect(r.events ?? []).toHaveLength(0);
+  });
+
+  it.each(['epoch', 'audio', 'offset', 'drop', 'timeout'])('does not announce a copy on %s ambiguity or replay the write', async mode => {
+    if (mode === 'drop') fake.dropAfterSend = true;
+    else if (mode === 'timeout') fake.failNext = { errorCode: 'RPC_TIMEOUT', error: 'No reply' };
+    else readback = mode;
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(fake.submits()).toHaveLength(1);
+    expect(fake.duplicates).toHaveLength(0);
+    expect(r.success).toBe(false);
+    expect(r.remediation?.retryable).toBe(false);
+    expect(r.events ?? []).toHaveLength(0);
+  });
+
+  it.each(['reopen', 'missing', 'panel', 'unknown'])('refuses %s before any scene is written', async mode => {
+    race = mode === 'reopen';
+    incomplete = mode === 'missing';
+    panelData = mode === 'panel';
+    unknownNote = mode === 'unknown';
+    const r = await run('scene_duplicate', { sceneId: IDS.chorus });
+    expect(r.success).toBe(false);
+    expect(fake.duplicates).toHaveLength(0);
+    expect(fake.submits()).toHaveLength(0);
   });
 });

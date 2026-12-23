@@ -22,7 +22,7 @@
  */
 
 import type { ArrangementOutline, ArrangementOutlineSection, LLMToolUseRequest, PluginHost, SongLyrics } from '@signalsandsorcery/plugin-sdk';
-import { formatSongOrder, hasArrangementOutline, LLM_MODEL, resolveSectionLines } from '@signalsandsorcery/plugin-sdk';
+import { changeSceneData, formatSongOrder, hasArrangementOutline, LLM_MODEL, resolveSectionLines } from '@signalsandsorcery/plugin-sdk';
 import { foldMelismaRuns } from './compose';
 import { melodyCapacity } from './distribute';
 import { leadPhrases } from './line-fit';
@@ -535,9 +535,9 @@ export async function writeSongWords(host: SongWriterHost, input: SongWordsInput
     const words = wordsFrom(v.lines, p.config, p.first.instanceId);
     if (!words) continue;
     await host.setSceneData(p.sceneId, keyFor(p.anchor, TEXT2VOICE_WORDS_KEY), words).catch(() => {});
-    await host
-      .setSceneData(p.sceneId, keyFor(p.anchor, TEXT2VOICE_CONFIG_KEY), { ...p.config, text: texts.join('\n'), view: 'song', sourceMode: 'quote' })
-      .catch(() => {});
+    await changeSceneData(host, p.sceneId, keyFor(p.anchor, TEXT2VOICE_CONFIG_KEY), (now) => (
+      { ...(asText2VoiceConfig(now) ?? p.config), text: texts.join('\n'), view: 'song', sourceMode: 'quote' }
+    )).catch(() => {});
     projected.push(p.sceneId);
   }
   return { sections, skipped, projected, keptBox, calls: 1, ...(parsed.note ? { note: parsed.note } : {}) };

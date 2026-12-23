@@ -21,6 +21,7 @@ import { mkRemediation, remediationToSuggestion } from '../../services/next-step
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { findCoreTrack } from '../../services/core-document';
 import { coreTrackRole, META_REGISTRY } from '../../services/core-meta';
+import { projectSampleCandidates } from '../../services/core-project-samples';
 import { isCoreAudioTrack } from '../../services/core-sample-tracks';
 import { findSampleBySelector, findTrackBySelector } from '../lib/prerequisites';
 import { coreOwnedTrack, hostErrorText, invokeOwnerHost } from './core-panel-route';
@@ -103,7 +104,7 @@ const sampleAdd: Handler = async (params) => {
   if (!selector) {
     return { success: false, action, message: '`selector` is required', error: 'Invalid input', remediation: mkRemediation('validation_failed', { reason: '`selector` is required (e.g. "disco kick").' }) };
   }
-  const sampleGate = await findSampleBySelector(selector, action, { targetBpm, targetKey });
+  const sampleGate = await findSampleBySelector(selector, action, { targetBpm, targetKey }, await projectSampleCandidates());
   if (!sampleGate.ok) return sampleGate.errorResult;
   const { CORE_TOOL_HANDLERS } = await import('./core-tool-handlers');
   const added = await CORE_TOOL_HANDLERS.add_sample_track({ sampleId: sampleGate.sampleId });

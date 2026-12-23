@@ -11,7 +11,7 @@
  * the same UI reactivity the IPC path does.
  */
 
-const DEFAULT_BASE_URL = 'http://localhost:7655';
+const DEFAULT_BASE_URL = `http://localhost:${process.env.SAS_API_PORT ?? '7655'}`;
 
 export interface ApiEnvelope<T = unknown> {
   success: boolean;
@@ -35,7 +35,20 @@ export interface ActionDescriptor {
   description?: string;
   inputSchema?: Record<string, unknown>;
   deferLoading?: boolean;
+  /** The app says this tool changes nothing. */
+  readOnly?: boolean;
 }
+
+/** What GET /api/v1/jobs/:id/wait answers. */
+export interface FinishedJob {
+  id: string;
+  status: string;
+  result?: ToolResult;
+  error?: string;
+}
+
+/** The answer of every AI tool in an app with no account signed in. */
+export const SIGNED_OUT = /Please log in to use AI features/;
 
 export class CliHttpHelper {
   constructor(private baseUrl: string = DEFAULT_BASE_URL) {}
@@ -86,6 +99,18 @@ export class CliHttpHelper {
     if (!envelope.data) {
       throw new Error(`Empty envelope.data for action "${action}"`);
     }
+    return envelope.data;
+  }
+
+  /** Wait for the job a tool started. Throws when the tool did not start one. */
+  async finish(started: ToolResult, timeoutMs = 60000): Promise<FinishedJob> {
+    const jobId = started.changes?.jobId;
+    if (!started.success || typeof jobId !== 'string') {
+      throw new Error(`No job was started: ${JSON.stringify(started).slice(0, 400)}`);
+    }
+    const res = await fetch(`${this.baseUrl}/api/v1/jobs/${jobId}/wait?timeout=${timeoutMs}`);
+    const envelope = (await res.json()) as ApiEnvelope<FinishedJob>;
+    if (!res.ok || !envelope.data) throw new Error(`Job ${jobId}: ${envelope.error ?? res.status}`);
     return envelope.data;
   }
 

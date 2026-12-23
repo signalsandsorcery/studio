@@ -105,6 +105,18 @@ describe('browserElectronApiShim misc namespace IPC parity', () => {
     expect(localStorage.getItem('unrelated-app-key')).toBe('keep-me');
   });
 
+  it('store.clear() leaves the songs, their tracks and their sounds', async () => {
+    const api = loadFreshShim();
+    const kept = ['sas-browser-projects', 'sas-browser-active-project', 'sas-web-plugin-state-v1', 'sas-stem-v1:["p","s"]',
+      'sas-samples-v1', 'sas-own-samples-v1', 'sas_browser_project_state::p'];
+    const held = Object.fromEntries(kept.map((key) => [key, localStorage.getItem(key) ?? '"song"']));
+    for (const key of kept) localStorage.setItem(key, held[key]);
+    await api.store.set('theme', 'dark');
+    await api.store.clear();
+    expect(await api.store.get('theme')).toBeNull();
+    expect(Object.fromEntries(kept.map((key) => [key, localStorage.getItem(key)]))).toEqual(held);
+  });
+
   it('appPaths.getPaths() returns an array matching AppPathGroup[]', async () => {
     const api = loadFreshShim();
     const groups = await api.appPaths.getPaths();

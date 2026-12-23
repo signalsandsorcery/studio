@@ -10,7 +10,8 @@
  *   - Import  (onImportPick / onImportSound)
  *                              — copy a sound from a matching track in another
  *                                scene; the chooser renders INLINE when the
- *                                panel wires onImportPick
+ *                                panel wires onImportPick. The sounds the user
+ *                                saved by name stand above it (mySounds)
  *
  * The active tab is CONTROLLED by the host (activeTab / onTabChange) so the
  * track row's FX button and ▾ button can open the SAME drawer to a chosen tab.
@@ -30,6 +31,7 @@ import {
   ImportTrackBrowser,
   type ImportTrackBrowserSelection,
 } from './ImportTrackBrowser';
+import { MySoundsList, SaveSoundAs, useMySounds, type MySoundsPort } from './MySounds';
 import {
   TrackAlternativesSection,
   type TrackAlternativesSectionProps,
@@ -138,6 +140,12 @@ export interface TrackDrawerProps {
    * only pass `onImportSound` keep the button.
    */
   onImportPick?: (sel: ImportTrackBrowserSelection) => void | Promise<void>;
+  /**
+   * The sounds the user saved by name (@since SDK 3.25.0): "Save sound as…" on
+   * the sound tabs and the list at the top of Import. Nothing shows on a host
+   * that keeps no presets, so panels can pass it unconditionally.
+   */
+  mySounds?: MySoundsPort;
 
   /**
    * Linked-group hint (@since SDK 2.48.0): shown in the drawer header on
@@ -195,6 +203,7 @@ export function TrackDrawer({
   onToggleFavorite,
   onImportSound,
   onImportPick,
+  mySounds,
   importSoundLabel,
   linkedSoundHint,
   editNotes,
@@ -207,6 +216,8 @@ export function TrackDrawer({
 }: TrackDrawerProps): React.ReactElement {
   // --- Hooks (MUST stay above every early return) ---
   const [search, setSearch] = useState('');
+  const [soundSearch, setSoundSearch] = useState('');
+  const my = useMySounds(externalFxHost, mySounds, activeTab === 'import');
 
   const fxEnabled =
     typeof externalFxHost?.getTrackExternalFx === 'function' || !!altTracks;
@@ -219,7 +230,7 @@ export function TrackDrawer({
   // dead control off screen — an `onImportPick` the host can't feed would
   // otherwise fall through to a button with no handler.
   const inlineImport = !!onImportPick && !!externalFxHost?.listImportableTracks;
-  const importEnabled = !!onImportSound || inlineImport;
+  const importEnabled = !!onImportSound || inlineImport || my !== null;
   const editEnabled = !!onNotesChange;
   // Freeze tab (@since SDK 2.46.0): rides the SAME host the FX tab already
   // receives from every panel, feature-detected — old hosts simply don't
@@ -248,10 +259,12 @@ export function TrackDrawer({
   /** Sentinel pluginId for the default Surge XT entry */
   const SURGE_XT_DEFAULT_ID = 'Surge XT';
 
+  const defaultName = instruments.find((i) => i.isDefault)?.name ?? 'Surge XT';
+
   // Filter instruments by search query, with selected instrument always first.
   // Computed unconditionally so the hook order is stable across tab switches.
   const filtered = useMemo((): InstrumentDescriptor[] => {
-    let all = instruments.filter((i: InstrumentDescriptor) => i.name !== 'Surge XT');
+    let all = instruments.filter((i: InstrumentDescriptor) => i.name !== 'Surge XT' && !i.isDefault);
     if (search.trim()) {
       const q = search.toLowerCase();
       all = all.filter(
@@ -294,6 +307,7 @@ export function TrackDrawer({
             type="button"
             data-testid={`sdk-drawer-tab-${tab}`}
             onClick={() => onTabChange?.(tab)}
+            aria-pressed={effectiveTab === tab}
             className={tabClass(effectiveTab === tab)}
           >
             {tab === 'history' && history.length > 0
@@ -310,8 +324,13 @@ export function TrackDrawer({
       ? history[soundHistoryCursor].label
       : null;
 
+  const saveSoundAs =
+    my && externalFxHost && ['pick', 'history', 'import'].includes(effectiveTab) ? (
+      <SaveSoundAs key={trackId} my={my} host={externalFxHost} currentName={currentSound} />
+    ) : null;
+
   const header =
-    strip || currentSound || linkedSoundHint ? (
+    strip || currentSound || linkedSoundHint || saveSoundAs ? (
       <div className="flex flex-col gap-1" data-testid="sdk-drawer-header">
         {strip}
         {currentSound && (
@@ -322,6 +341,7 @@ export function TrackDrawer({
             {currentSound}
           </span>
         )}
+        {saveSoundAs}
         {linkedSoundHint && (
           <span
             data-testid="sdk-drawer-linked-hint"
@@ -416,10 +436,26 @@ export function TrackDrawer({
     return (
       <div className="flex flex-col gap-2" data-testid="sdk-drawer-import">
         {header}
+        {my && externalFxHost && (
+          <>
+            <input
+              type="search"
+              value={soundSearch}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSoundSearch(e.target.value)}
+              placeholder={inlineImport ? 'Search my sounds, scenes and tracks…' : 'Search my sounds…'}
+              aria-label="Search sounds"
+              className="sas-input w-full min-w-0 px-2 py-1 text-base sm:text-xs"
+              data-testid="sdk-sound-search"
+            />
+            <MySoundsList my={my} host={externalFxHost} query={soundSearch} />
+          </>
+        )}
+        {(inlineImport || onImportSound) && (
         <p className="text-[11px] text-sas-muted/70 leading-snug">
           Copy the sound from a matching track in another scene — your MIDI stays, only the{' '}
           {soundNoun} changes.
         </p>
+        )}
         {inlineImport && externalFxHost ? (
           <ImportTrackBrowser
             host={externalFxHost}
@@ -427,8 +463,9 @@ export function TrackDrawer({
             onPick={onImportPick}
             variant="inline"
             testIdPrefix="sdk-drawer-import"
+            filter={my ? soundSearch : ''}
           />
-        ) : (
+        ) : onImportSound ? (
           <button
             type="button"
             data-testid="sdk-drawer-import-sound"
@@ -438,7 +475,7 @@ export function TrackDrawer({
           >
             ⇪ {importSoundLabel ?? 'Import Sound'}
           </button>
-        )}
+        ) : null}
       </div>
     );
   }
@@ -548,6 +585,7 @@ export function TrackDrawer({
           value={search}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
           placeholder="Search instruments..."
+          aria-label="Search instruments"
           className="sas-input flex-1 min-w-0 px-2 py-1 text-base sm:text-xs"
         />
         <button
@@ -565,7 +603,7 @@ export function TrackDrawer({
         <div className="text-xs text-sas-muted/60 text-center py-3">Scanning plugins...</div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-[140px] overflow-y-auto">
-          {/* Permanent "Surge XT (Default)" entry — always available */}
+          {/* Permanent entry of the default instrument — always available */}
           <button
             key="__surge-xt-default__"
             onClick={() => onSelect?.(SURGE_XT_DEFAULT_ID)}
@@ -574,10 +612,10 @@ export function TrackDrawer({
                 ? 'border-sas-accent bg-sas-accent/20 text-sas-accent'
                 : 'border-sas-border bg-sas-panel-alt text-sas-muted hover:border-sas-accent hover:text-sas-accent'
             }`}
-            title="Surge XT — Default instrument"
+            title={`${defaultName} — Default instrument`}
           >
             <span className="text-xs font-medium truncate w-full">
-              {isDefaultSelected && '✓ '}Surge XT
+              {isDefaultSelected && '✓ '}{defaultName}
             </span>
             <span className="text-[9px] text-sas-muted/50 truncate w-full">Default</span>
           </button>

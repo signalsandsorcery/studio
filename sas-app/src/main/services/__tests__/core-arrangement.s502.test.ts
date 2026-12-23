@@ -11,6 +11,8 @@
  *   - the lyrics tools, the host's outline / bus / lyrics methods, and the D28 reconcile at open;
  *   - the legacy pins: a client without a minter sends what S-477 sent; no core project → nothing here runs.
  */
+import { runInExecuteContext } from '../execute-context';
+import { LOCAL_OWNER_ACTOR } from '../../../shared/types/actor';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
 jest.mock('../../../audio-engine/engine-client', () => ({
@@ -52,7 +54,8 @@ import {
 import { activeCoreDocument } from '../core-document-runtime';
 import { coreAppDataOnClose, coreAppDataOnEvent } from '../core-app-data';
 import { readCoreSongLyrics, writeCoreSongLyrics } from '../core-song-lyrics';
-import { CORE_LYRICS_TOOL_HANDLERS, coreLyricsOwnershipFailure } from '../../tools/core/core-lyrics-handlers';
+import { CORE_LYRICS_TOOL_HANDLERS } from '../../tools/core/core-lyrics-handlers';
+import { lyricsOwnershipFailure } from '../arranger/song-lyrics-plan';
 import { CORE_ARRANGEMENT_TOOL_HANDLERS } from '../../tools/core/core-arrangement-handlers';
 import { CORE_HOST_HANDLERS, type CoreHostCall } from '../core-host-methods';
 import { PACKAGE_PATH, PROJECT_REF_ID } from './fixtures/core-s3-transcripts';
@@ -674,6 +677,17 @@ describe('the lyrics tools on core projects', () => {
     expect(same.error).toBe('no_change');
   });
 
+  it('the page has its answer at once, an agent when the words are saved', async () => {
+    fake.commit = () => undefined as never; // the project's next save is seconds away
+    const from = (surface: 'ui' | 'mcp', description: string): Promise<unknown> =>
+      runInExecuteContext({ provenance: 'user', actor: { ...LOCAL_OWNER_ACTOR, surface }, intentId: 'i' }, () => CORE_LYRICS_TOOL_HANDLERS.lyrics_set_description({ description }));
+    const soon = (answer: Promise<unknown>): Promise<unknown> => Promise.race([answer, new Promise((done) => setTimeout(() => done('waits'), 300))]);
+    expect(await soon(from('ui', 'about rain'))).toMatchObject({ success: true });
+    const back = await readCoreSongLyrics(ARRANGEMENT_ID);
+    expect(back.ok && back.data.doc?.description).toBe('about rain');
+    expect(await soon(from('mcp', 'about snow'))).toBe('waits');
+  });
+
   it('a concurrent writer (SIDE_CONFLICT) is re-read and re-planned, never overwritten', async () => {
     const doc = await readCoreArrangement();
     if (!doc.ok) throw new Error('no arrangement');
@@ -702,10 +716,10 @@ describe('the lyrics tools on core projects', () => {
   it('a plugin writer may claim only its own tracks (app.owner) and is refused not-owned otherwise', () => {
     const owners: Record<string, string | null> = { t1: 'sas-synthv', t2: 'sas-other' };
     const ownerOf = (id: string): string | null | undefined => owners[id];
-    expect(coreLyricsOwnershipFailure('sas-synthv', null, 'i1', { voiceTrackDbId: 't1' }, ownerOf)).toBeNull();
-    expect(coreLyricsOwnershipFailure('sas-synthv', null, 'i1', { voiceTrackDbId: 't2' }, ownerOf)?.reason).toBe('not-owned');
+    expect(lyricsOwnershipFailure('sas-synthv', null, 'i1', { voiceTrackDbId: 't1' }, ownerOf)).toBeNull();
+    expect(lyricsOwnershipFailure('sas-synthv', null, 'i1', { voiceTrackDbId: 't2' }, ownerOf)?.reason).toBe('not-owned');
     const doc = { sections: { i1: { voiceTrackDbId: 't2' } } } as unknown as SongLyrics;
-    expect(coreLyricsOwnershipFailure('sas-synthv', doc, 'i1', { lines: ['x'] }, ownerOf)?.reason).toBe('not-owned');
+    expect(lyricsOwnershipFailure('sas-synthv', doc, 'i1', { lines: ['x'] }, ownerOf)?.reason).toBe('not-owned');
   });
 
   it('r2 S6: a project switch between the read and the write writes nothing (PROJECT_CHANGED_WHILE_WAITING)', async () => {

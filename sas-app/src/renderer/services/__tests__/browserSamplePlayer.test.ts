@@ -58,10 +58,10 @@ function createMockCtx() {
         disconnect: jest.fn(() => {
           rec.disconnected = true;
         }),
-        start: jest.fn((when = 0) => {
+        start: jest.fn((when: number = 0) => {
           rec.startedAt = when;
         }),
-        stop: jest.fn((when = 0) => {
+        stop: jest.fn((when: number = 0) => {
           rec.stoppedAt = when;
         }),
         onended: null as (() => void) | null,

@@ -26,7 +26,7 @@
  */
 
 import type { NextStep, Remediation, RemediationCategory } from '../../shared/types/tool-result';
-import { REMEDIATION_STRINGS } from './remediation-strings';
+import { mkRemediation } from './remediation-strings';
 import { METHOD_NOT_FOUND, RPC_TIMEOUT } from '../../audio-engine/bridge-interface';
 import { DATABASE_FILE_REFUSED, DATABASE_FILE_REFUSED_FIX, DATABASE_FILE_REFUSED_MESSAGE } from './database-file-refused';
 import { PLAY_CANCELLED, PLAY_CANCELLED_MESSAGE, playCancelledRemediation } from './play-cancelled';
@@ -512,28 +512,6 @@ const REGISTRY: Partial<Record<string, SuggestFn>> = {
     ];
   },
 
-  create_transition: (f) => {
-    const destSceneId = (f.toSceneId ?? f.destinationSceneId) as string | undefined;
-    if (destSceneId) {
-      return [
-        {
-          description: 'Play the destination scene',
-          cli: `sas run play_scene -p sceneId=${destSceneId}`,
-          mcp: { tool: 'play_scene', args: { sceneId: destSceneId } },
-          priority: 'primary',
-        },
-      ];
-    }
-    return [
-      {
-        description: 'Start playback to hear the transition',
-        cli: 'sas run dsl_play',
-        mcp: { tool: 'dsl_play', args: {} },
-        priority: 'primary',
-      },
-    ];
-  },
-
   // ---------------------------------------------------------------------------
   // Phase 5: plan-as-artifact loop
   // ---------------------------------------------------------------------------
@@ -579,26 +557,20 @@ const REGISTRY: Partial<Record<string, SuggestFn>> = {
     ];
   },
 
-  sas_apply_plan: (f) => {
-    const apply = f.apply as { checkpoint?: string } | undefined;
-    const steps: NextStep[] = [
-      {
-        description: 'Preview the result',
-        cli: 'sas preview <sceneId>',
-        mcp: { tool: 'sas_render_preview', args: {} },
-        priority: 'primary',
-      },
-    ];
-    if (apply?.checkpoint) {
-      steps.push({
-        description: `Undo this apply (restore '${apply.checkpoint}')`,
-        cli: `sas history undo ${apply.checkpoint}`,
-        mcp: { tool: 'sas_history_undo', args: { name: apply.checkpoint } },
-        priority: 'secondary',
-      });
-    }
-    return steps;
-  },
+  sas_apply_plan: () => [
+    {
+      description: 'Preview the result',
+      cli: 'sas preview <sceneId>',
+      mcp: { tool: 'sas_render_preview', args: {} },
+      priority: 'primary',
+    },
+    {
+      description: 'Undo this apply (the whole plan is one undo step)',
+      cli: 'sas undo',
+      mcp: { tool: 'user_undo', args: {} },
+      priority: 'secondary',
+    },
+  ],
 
   sas_render_preview: (f) => {
     const sceneId = f.sceneId as string | undefined;
@@ -611,24 +583,6 @@ const REGISTRY: Partial<Record<string, SuggestFn>> = {
       },
     ];
   },
-
-  sas_history_checkpoint: () => [
-    {
-      description: 'Apply your next plan with this checkpoint as the rollback point',
-      cli: 'sas apply <plan-file>',
-      mcp: { tool: 'sas_apply_plan', args: {} },
-      priority: 'primary',
-    },
-  ],
-
-  sas_history_undo: () => [
-    {
-      description: 'Inspect the project to see the restored state',
-      cli: 'sas inspect project',
-      mcp: { tool: 'sas_inspect_project', args: {} },
-      priority: 'primary',
-    },
-  ],
 
   sas_inspect_project: () => [
     {
@@ -681,22 +635,7 @@ export function suggestNextStepsFor(
 // Remediation factory
 // ---------------------------------------------------------------------------
 
-/**
- * Build a structured `Remediation` from the canonical taxonomy. Any field
- * passed in `overrides` replaces the canonical version — used to inject
- * tool-specific context (e.g. "Scene 'Verse' has no tracks" instead of the
- * generic "No active scene").
- *
- * Strings live in `remediation-strings.ts` so future i18n / per-surface
- * adjustments swap one file without touching this factory.
- */
-export function mkRemediation(
-  category: RemediationCategory,
-  overrides?: Partial<Omit<Remediation, 'category'>>
-): Remediation {
-  const base = REMEDIATION_STRINGS[category];
-  return { category, ...base, ...overrides };
-}
+export { mkRemediation };
 
 /** The engine's "this build does not serve the method" codes (a -32601, or an early answer). */
 const ENGINE_FEATURE_UNAVAILABLE_CODES: ReadonlySet<string> = new Set([METHOD_NOT_FOUND, 'NOT_AVAILABLE']);

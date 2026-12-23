@@ -1,5 +1,5 @@
 import { describe, it, expect, jest } from '@jest/globals';
-jest.mock('@signalsandsorcery/plugin-sdk', () => ({ ConfirmDialog: () => null }), { virtual: true });
+jest.mock('@signalsandsorcery/plugin-sdk', () => ({ ConfirmDialog: () => null }));
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { VerticalSceneNavigator } from '../VerticalSceneNavigator';
@@ -8,6 +8,8 @@ import { MasterFxDrawer } from '../MasterFxDrawer';
 describe('VerticalSceneNavigator inline rename & MasterFxDrawer 390px bounds', () => {
   const baseScene = {
     id: 'scene-1',
+    engineFolderId: null,
+    collapsed: false,
     name: 'Scene 1',
     displayName: 'Verse',
     bars: 4,
@@ -23,7 +25,7 @@ describe('VerticalSceneNavigator inline rename & MasterFxDrawer 390px bounds', (
       seed: 1,
     },
     tracks: [],
-    createdAt: '2026-01-01T00:00:00.000Z',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
   };
 
   it('discards inline scene rename on Escape and commits on Enter / blur', () => {
@@ -32,7 +34,8 @@ describe('VerticalSceneNavigator inline rename & MasterFxDrawer 390px bounds', (
       <VerticalSceneNavigator
         scenes={[baseScene]}
         activeSceneId="scene-1"
-        onSceneSelect={jest.fn()}
+        onSceneSwitch={jest.fn()}
+        onSceneCreate={jest.fn()}
         onSceneDisplayNameChange={onSceneDisplayNameChange}
       />,
     );

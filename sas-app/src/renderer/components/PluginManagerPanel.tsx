@@ -14,6 +14,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import type { PluginInfo } from '../../main/ipc-plugin-management';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 
 const STATUS_COLORS: Record<string, string> = {
   active: 'text-green-400',
@@ -24,6 +25,8 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 export function PluginManagerPanel(): React.ReactElement {
+  // Web runs the panels it is built with: it installs none and has no plugins folder.
+  const builtInOnly = isBrowserShimActive(window.electronAPI);
   const [plugins, setPlugins] = useState<PluginInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -70,8 +73,14 @@ export function PluginManagerPanel(): React.ReactElement {
 
   const handleToggleEnabled = useCallback(async (pluginId: string, enabled: boolean): Promise<void> => {
     try {
-      await window.electronAPI.pluginManager.setEnabled(pluginId, enabled);
+      const saved = await window.electronAPI.pluginManager.setEnabled(pluginId, enabled) as { success?: boolean; error?: string } | undefined;
+      if (saved?.success === false) {
+        console.error('[PluginManager] The change was not saved:', saved.error);
+        return;
+      }
       await loadPlugins();
+      // Web shows the change at once.
+      if (builtInOnly) return;
       // First toggle this session → surface the modal. Subsequent toggles
       // quietly keep `pendingRestart` true without re-opening the modal
       // (the banner stays visible as a reminder).
@@ -82,7 +91,7 @@ export function PluginManagerPanel(): React.ReactElement {
     } catch (error: unknown) {
       console.error('[PluginManager] Failed to toggle plugin:', error);
     }
-  }, [loadPlugins, pendingRestart]);
+  }, [loadPlugins, pendingRestart, builtInOnly]);
 
   // Reorder (▲/▼) — moves a plugin one slot within its section (built-in or
   // external). The full ordered id list (built-ins first, then externals —
@@ -110,6 +119,7 @@ export function PluginManagerPanel(): React.ReactElement {
         return;
       }
       await loadPlugins();
+      if (builtInOnly) return;
       if (!pendingRestart) {
         setShowRestartModal(true);
       }
@@ -117,7 +127,7 @@ export function PluginManagerPanel(): React.ReactElement {
     } catch (error: unknown) {
       console.error('[PluginManager] Failed to reorder plugins:', error);
     }
-  }, [plugins, loadPlugins, pendingRestart]);
+  }, [plugins, loadPlugins, pendingRestart, builtInOnly]);
 
   const handleRestartNow = useCallback(async (): Promise<void> => {
     setRestartError(null);
@@ -301,7 +311,7 @@ export function PluginManagerPanel(): React.ReactElement {
       {/* Header with actions */}
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium text-sas-text">Plugins</h3>
-        <div className="flex items-center gap-2">
+        {!builtInOnly && <div className="flex items-center gap-2">
           <button
             onClick={() => {
               setShowInstallForm(!showInstallForm);
@@ -328,7 +338,7 @@ export function PluginManagerPanel(): React.ReactElement {
           >
             Open Folder
           </button>
-        </div>
+        </div>}
       </div>
 
       {/* Add Plugin form */}
@@ -394,7 +404,7 @@ export function PluginManagerPanel(): React.ReactElement {
       )}
 
       {/* External plugins */}
-      <div className="space-y-2">
+      <div className="space-y-2" hidden={builtInOnly}>
         <h4 className="text-[10px] uppercase tracking-wider text-sas-muted">External</h4>
         {externalPlugins.length === 0 ? (
           <div className="text-sas-muted text-xs py-2">

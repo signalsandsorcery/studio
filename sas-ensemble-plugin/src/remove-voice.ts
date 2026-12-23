@@ -15,7 +15,7 @@
  * either moved here already or belong to the last remaining voice.
  */
 
-import { ENSEMBLE_MAX_VOICES, ENSEMBLE_MIN_VOICES } from '@signalsandsorcery/plugin-sdk';
+import { inTurn, ENSEMBLE_MAX_VOICES, ENSEMBLE_MIN_VOICES } from '@signalsandsorcery/plugin-sdk';
 import {
   ENSEMBLE_CONFIG_KEY,
   ENSEMBLE_VOICE_META_KEY,
@@ -82,15 +82,11 @@ export async function prepareVoiceRemoval(opts: {
   if (plan.survivors.length === 0 || plan.anchorDbId === null) return; // last voice
 
   const configHolder = plan.newAnchorDbId ?? plan.anchorDbId;
-  const cfg = asEnsembleConfig(
-    await host.getSceneData(sceneId, keyFor(plan.anchorDbId, ENSEMBLE_CONFIG_KEY)),
-  );
-  if (cfg) {
-    await host.setSceneData(sceneId, keyFor(configHolder, ENSEMBLE_CONFIG_KEY), {
-      ...cfg,
-      voiceCount: clampVoiceCount(plan.survivors.length),
-    });
-  }
+  // A control changed a moment before is saved first, and goes with the settings.
+  await inTurn(host, `${sceneId}\n${keyFor(plan.anchorDbId, ENSEMBLE_CONFIG_KEY)}`, async () => {
+    const cfg = asEnsembleConfig(await host.getSceneData(sceneId, keyFor(plan.anchorDbId!, ENSEMBLE_CONFIG_KEY)));
+    if (cfg) await host.setSceneData(sceneId, keyFor(configHolder, ENSEMBLE_CONFIG_KEY), { ...cfg, voiceCount: clampVoiceCount(plan.survivors.length) });
+  });
 
   if (plan.newAnchorDbId) {
     const prompt = await host.getSceneData(sceneId, keyFor(plan.anchorDbId, 'prompt'));

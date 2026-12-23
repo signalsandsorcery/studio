@@ -20,6 +20,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import type { TransitionRenderLock } from '../../services/transition-render-lock';
 import type { OperationResult } from '../../../shared/types/tool-registry.types';
 import type { Remediation } from '../../../shared/types/tool-result';
 import { makeDomainEvent, type DomainEvent } from '../../../shared/types/domain-events';
@@ -42,6 +43,7 @@ import {
   writeStempack,
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
+import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
 import { arrangementBusFxBanner, noticeNamesOf, renderPluginWarnings, type CoreNoticeNames } from '../../services/core-playback-notices';
 import { defaultSlotName } from '../lib/resolver-source';
 import { activeCoreDocument } from '../../services/core-document-runtime';
@@ -177,6 +179,7 @@ function silentWarning(s: CoreArrangementState): string[] {
   // S-719 (D-499): the bus effects the arrangement does not play, in the words of the UI's notice.
   const fx = s.busFx.length > 0 ? arrangementBusFxBanner(s.busFx, heldNoticeNames()) : null;
   if (fx) out.push(fx.message);
+  out.push(...failedTreatmentWarnings(activeCoreDocument()?.doc ?? null, s.treatmentsFailed));
   return out;
 }
 
@@ -221,14 +224,21 @@ export async function ensureCoreStems(
   withLock: <T>(fn: () => Promise<T>) => Promise<T> = defaultLock,
   signal?: AbortSignal
 ): Promise<CoreTransportResult<CoreStemsReport>> {
-  const cued = await cueCoreArrangement(t.arrangementId);
+  let cued = await cueCoreArrangement(t.arrangementId);
   if (!cued.ok) return cued;
+  // The layers may be rendering already (starting an arrangement does it in the background): wait for that render and
+  // look again, so an export or a Play right after it neither fails nor renders them twice.
+  while (layersNeedingStems(cued.data).length > 0 && (await otherPrepEnded(signal))) {
+    cued = await cueCoreArrangement(t.arrangementId);
+    if (!cued.ok) return cued;
+  }
   const need = layersNeedingStems(cued.data);
   let failed: CoreStemsReport['failed'] = [];
   let rendered = 0;
   let aborted = false;
   let pluginNotices: CoreStemsReport['pluginNotices'] = [];
-  if (need.length > 0) {
+  if (need.length > 0 && signal?.aborted) aborted = true;
+  else if (need.length > 0) {
     const out = await withLock(() => renderCoreStems(need, { projectId: t.projectId, onProgress: report, ...(signal ? { signal } : {}) }));
     rendered = out.registered.length;
     failed = out.failed;
@@ -252,14 +262,26 @@ export async function ensureCoreStems(
   };
 }
 
-async function defaultLock<T>(fn: () => Promise<T>): Promise<T> {
+/** True once another run's layer render has ended; false when there is none to wait for (or this run was cancelled). */
+async function otherPrepEnded(signal?: AbortSignal): Promise<boolean> {
+  const lock = await appRenderLock();
+  if (lock?.getActiveKind() !== 'arrangement-prep' || signal?.aborted) return false;
+  const cancelled = new Promise<boolean>((resolve) => signal?.addEventListener('abort', () => resolve(false), { once: true }));
+  return Promise.race([lock.whenReleased(), cancelled]);
+}
+
+/** The app's render lock, or null when none is configured (a test, a headless start): renders then run without it. */
+async function appRenderLock(): Promise<TransitionRenderLock | null> {
   const { getTransitionRenderLock } = await import('../../services/transition-render-lock');
-  let lock: ReturnType<typeof getTransitionRenderLock> | null = null;
   try {
-    lock = getTransitionRenderLock();
+    return getTransitionRenderLock();
   } catch {
-    lock = null; // not configured (a test, a headless start): render without the app's lock
+    return null;
   }
+}
+
+async function defaultLock<T>(fn: () => Promise<T>): Promise<T> {
+  const lock = await appRenderLock();
   return lock ? lock.withLock(() => fn(), { kind: 'arrangement-prep', silent: true }) : fn();
 }
 
@@ -346,11 +368,12 @@ const stop: CoreTransportToolHandler = async (params) => {
   const leave = params.leaveArrangeMode === true;
   const r = await coreArrangementStop(params.returnToStart === true);
   if (!r.ok) return coreRefusal(action, r);
+  if (leave) (await import('../../services/core-arrangement-pane')).setArranging(null);
   const t = coreArrangementTarget();
   return {
     success: true,
     action,
-    message: leave ? 'Stopped. (The Rust core has no arrange mode to leave: the composition plays again on its next Play.)' : 'Stopped.',
+    message: leave ? 'Stopped. Back to composing.' : 'Stopped.',
     events: transportEvent(t.ok ? t.target.projectId : '', t.ok ? t.target.arrangementId : null, 'stop'),
     changes: { playing: false, leftArrangeMode: leave, positionSeconds: r.data.positionSeconds },
   };
@@ -923,7 +946,10 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             }
             discard();
             if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
-            return { ok: false, error: done.error, remediation: remediationFor(done.errorCode, done.error, done.retryable) };
+            // A treatment the engine should play and could not make: nothing is exported without it, in the project's names.
+            const unmade = done.errorCode === 'TREATMENTS_FAILED' ? failedTreatmentWarnings(t.doc, parseFailedTreatments(done.details).filter((f) => !f.notYet)) : [];
+            const error = unmade.length > 0 ? `Nothing was exported. ${unmade.join(' ')} Remove it to export.` : done.error;
+            return { ok: false, error, remediation: remediationFor(done.errorCode, error, done.retryable) };
           }
           // Results are the core's successful write receipts, not attempted outputs. Match exact planned paths.
           const planned = new Map(outputs.map((o) => [path.resolve(o.path), o]));
@@ -979,6 +1005,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             ...(notDone.length > 0 ? [`Not written on the Rust core yet: ${notDone.join(', ')}.`] : []),
             // S-533 (D-425): a layer stem this export rendered with a plugin bypassed is named.
             ...(stems && stems.ok ? bypassedWarnings(t.doc, stems.data.pluginNotices) : []),
+            ...failedTreatmentWarnings(t.doc, done.data.treatmentsFailed),
             ...renderPluginWarnings(done.data.pluginNotices, noticeNamesOf(t.doc.project, (slot) => defaultSlotName(slot))),
             ...cleanupWarnings,
           ];

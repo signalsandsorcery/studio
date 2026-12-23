@@ -6,6 +6,8 @@
 
 Signals & Sorcery Studio is a desktop digital audio workstation for arranging, recording, mixing and rendering music. Its desktop panels and command-line tools share the same project and audio services. [Studio download and system requirements](https://signalsandsorcery.com/downloads/)
 
+Studio is part of [Signals & Sorcery](https://signalsandsorcery.com/), a platform for creating and playing interactive music. It is the desktop authoring app: set a key, chords and tempo, generate MIDI and audio parts that fit, then arrange and export the song.
+
 [Compile from source](#compile-from-source) · [Run synthetic tests](#run-synthetic-tests) · [Grimoire](https://github.com/signalsandsorcery/grimoire-daw-engine)
 
 For music interchange formats, see the [Arrangement export contract](https://github.com/signalsandsorcery/sas-arrangement-export-contract) and [Interactive music contract](https://github.com/signalsandsorcery/runepact-contract).
@@ -20,10 +22,14 @@ The second phase will let a Lab project hold multiple songs, with transitions be
 
 Use Git, Node 22.14 or later on the Node 22 line, and npm 10 or later. A native dependency that builds from source also needs Python and a C++ toolchain. Start in a fresh checkout with no existing `sas-app/node_modules` or `sas-app/dist`.
 
-Run this from the repository root in Bash, zsh, or PowerShell 7. The helper builds the pinned workspace packages in dependency order.
+Run these from the repository root, one at a time, in any shell. The helper builds the pinned workspace packages in dependency order.
 
 ```sh
-node scripts/build-workspace-deps.js --in-tree && cd sas-app && npm ci && node scripts/ensure-electron.js && npm run build
+node scripts/build-workspace-deps.js --in-tree
+cd sas-app
+npm ci
+node scripts/ensure-electron.js
+npm run build
 ```
 
 Check the four outputs in `sas-app/dist`: `main/main-entry.js`, `preload/index.js`, `renderer/index.html` and `cli/sas.js`. The compile has been verified on Linux x64 and Windows x64. It uses the npm registry and the platform archive of the pinned Electron release. A native build may obtain headers for the running Node version and, separately, for the pinned Electron version. For a compile-only run on macOS, setting `SKIP_PLATFORM_DEV_DEPS=true` before `npm ci` skips the optional DMG development tool while retaining native dependency setup.
@@ -46,9 +52,11 @@ node ./node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/plugins/sd
 
 These suites use synthetic fixtures to exercise preset recall across freeze, thaw and reopen, and to check stem model setup in the app and CLI. Run the focused suites for any other changes. [App contributor guide](sas-app/CONTRIBUTING.md)
 
+To package an unsigned macOS app from this source on Apple silicon, build first, then run `npx electron-builder --mac --arm64 --dir -c.mac.identity=null` in `sas-app`. The audio engine, ffmpeg, the synth presets and the stem splitter are not in this source; the packager names each one that is missing. An app packaged without the engine cannot start: it says so and closes.
+
 Installer builds, release and docs version checks, site publication and sample pack regeneration use their producer workspaces and exact inputs. Use the focused command above for a source checkout. The broad `npm test` suite and native Core integration require their producer inputs and fixtures.
 
-On Windows, native add-on builds need Python and the **Desktop development with C++** workload in Visual Studio or Visual Studio Build Tools. In PowerShell 7, use `npm.cmd` for the npm commands if PowerShell blocks the `npm.ps1` script. On Windows, keep the dependency install scripts enabled so Electron can rebuild native add-ons as needed. Use `npm run build` and `npm run test:source` for the compile and focused tests. This contributor checkout omits `dist:win` and `verify-resources`. The Windows producer workspace supplies those commands and the staged native payload they require.
+On Windows, native add-on builds need Python and the **Desktop development with C++** workload in Visual Studio or Visual Studio Build Tools. In PowerShell, use `npm.cmd` for the npm commands if PowerShell blocks the `npm.ps1` script. On Windows, keep the dependency install scripts enabled so Electron can rebuild native add-ons as needed. Use `npm run build` and `npm run test:source` for the compile and focused tests. This contributor checkout omits `dist:win` and `verify-resources`. The Windows producer workspace supplies those commands and the staged native payload they require.
 
 ## Native development
 

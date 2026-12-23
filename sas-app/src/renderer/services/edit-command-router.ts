@@ -30,6 +30,8 @@ export const DEDUPE_MS = 250;
 
 const ARRANGEMENT_PANE = '[data-own-shortcuts="arrangement"]';
 const ARRANGEMENT_EDITOR = '[data-sas-part="arranger"]';
+/** A view of the pane without the editor, with an Undo of its own (the song's words). */
+const OWN_UNDO = '[data-own-undo]';
 
 interface KeySpec {
   key: string;
@@ -71,11 +73,12 @@ export function commandOfKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey
   return null;
 }
 
-function isTextField(el: Element | null): boolean {
+/** A field that takes typed text. A slider, a checkbox, a button and a menu are not: they keep focus after a click. */
+export function isTextField(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLTextAreaElement) return true;
   if (el instanceof HTMLInputElement) return !['button', 'checkbox', 'radio', 'range', 'color', 'file', 'submit', 'reset'].includes(el.type);
-  return el instanceof HTMLElement && el.isContentEditable;
+  return el instanceof HTMLElement && (el.isContentEditable || el.contentEditable === 'true');
 }
 
 const isMac = (): boolean => typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
@@ -116,7 +119,8 @@ export class EditCommandRouter {
   route(command: EditCommand, wasJustHandled?: () => boolean): EditRoute {
     const active = this.doc.activeElement;
     const pane = active instanceof Element ? active.closest(ARRANGEMENT_PANE) : null;
-    const editor = pane && !isTextField(active) ? pane.querySelector<HTMLElement>(ARRANGEMENT_EDITOR) : null;
+    const editor = pane && !isTextField(active) ? pane.querySelector<HTMLElement>(ARRANGEMENT_EDITOR)
+      ?? (command === 'undo' || command === 'redo' ? pane.querySelector<HTMLElement>(OWN_UNDO) : null) : null;
     if (editor) {
       const last = this.lastHandled;
       const handled = wasJustHandled ? wasJustHandled() : last !== null && last.command === command && this.now() - last.at < DEDUPE_MS;

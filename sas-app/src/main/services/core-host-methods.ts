@@ -84,12 +84,15 @@ import { CORE_TRACK_ONSET_HANDLERS } from './core-track-onsets';
 import { CORE_STEMS_HOST_HANDLERS } from './core-stems';
 import { CORE_AUDIO_CLIP_HANDLERS } from './core-audio-clip-edit';
 import { CORE_ANIMATE_HANDLERS } from './core-animate';
+import { CORE_BUS_DUCK_HANDLERS } from './core-bus-duck-refresh';
 import { CORE_EXPORT_HOST_HANDLERS } from './core-export-host';
 import { CORE_DECK_HOST_HANDLERS } from './core-deck-host';
 import { CORE_PARAM_HOST_HANDLERS } from './core-plugin-params';
 import { CORE_ALT_GROUP_HOST_HANDLERS } from './core-alt-group-host';
 import { coreAltMembership } from './core-alt-groups';
+import { coreWaiting, readCoreAltGroups } from './core-alt-rotation';
 import { CORE_TRACK_IMPORT_HOST_HANDLERS, coreTrackImportKind } from './core-track-import';
+import { trackSoundNotice } from './core-plugin-host';
 import { coreFirstScanEndedWithin, coreFirstScanPhase } from './core-first-scan';
 import { CORE_HOSTING_HANDLERS, FIRST_SCAN_NAME_WAIT_MS, coreCustomInstrument, corePluginRecords, coreSlotSoundIdentity, coreTrackRole } from './core-plugin-hosting';
 
@@ -300,9 +303,12 @@ export function corePanelActor(pluginId: string): Actor {
   return { participantId: `plugin:${pluginId}`, kind: 'human', surface: 'plugin', verified: true };
 }
 
-/** A fader drag's D26 gesture token: `ui:<kind>:<trackId>:<drag>`, one per drag (the coalescer counts drags). */
-export function coreGestureGroup(kind: 'vol' | 'pan', trackId: string, drag: number): string | undefined {
-  return coreGroupToken(`ui:${kind}:${trackId}:${drag.toString(36)}`) ?? undefined;
+/** The sliders whose drag is one Undo step: a track's volume and pan, a panel bus's volume, Duck and Motion amounts. */
+export type CoreFaderKind = 'vol' | 'pan' | 'bus' | 'duck' | 'motion';
+
+/** A fader drag's gesture token: `ui:<kind>:<track or scene id>:<drag>`, one per drag (the coalescer counts drags). */
+export function coreGestureGroup(kind: CoreFaderKind, id: string, drag: number): string | undefined {
+  return coreGroupToken(`ui:${kind}:${id}:${drag.toString(36)}`) ?? undefined;
 }
 
 /** The only door from a core host handler to the registry (the guard test reads every `runTool(call, '<tool>'`). */
@@ -406,17 +412,21 @@ const adoptSceneTracks: CoreHostHandler = async (call) => {
 };
 
 const getTrackInfo: CoreHostHandler = async (_call, [trackId]): Promise<PluginTrackInfo> => {
-  const { track } = readableTrack(trackId);
+  const { track, scene } = readableTrack(trackId);
   let hasMidi = false;
   const store = peekCoreDocumentStore();
   if (store) {
     const clips = await store.getClips([track.clipId]);
     hasMidi = clips.ok && (clips.data[0]?.notes.length ?? 0) > 0;
   }
+  const waiting = coreAltMembership(track) ? coreWaiting(await readCoreAltGroups(scene.id)).get(track.id) : undefined;
+  const soundNotice = trackSoundNotice(track);
   return {
     ...(await handle(track)),
     muted: track.muted,
     soloed: track.soloed,
+    ...(waiting === undefined ? {} : { waiting }),
+    ...(soundNotice ? { soundNotice } : {}),
     volume: dbToSlider(track.levelDb),
     pan: track.pan,
     plugins: chainInfo(track),
@@ -805,7 +815,7 @@ function dataCaller(call: CoreHostCall): CorePanelDataCaller {
   const inCall = currentCoreWrite();
   if (inCall) return { pluginId: call.pluginId, actor: inCall.actor, ...(inCall.group !== undefined ? { group: inCall.group } : {}), projectRef: call.projectRef };
   const exec = getCurrentExecuteContext();
-  const ctx = coreWriteContextFor(exec?.actor ?? corePanelActor(call.pluginId), exec?.intentId ?? randomUUID());
+  const ctx = coreWriteContextFor(exec?.actor ?? corePanelActor(call.pluginId), exec?.intentId ?? randomUUID(), call.gesture);
   return { pluginId: call.pluginId, actor: ctx.actor, ...(ctx.group !== undefined ? { group: ctx.group } : {}), projectRef: call.projectRef };
 }
 
@@ -1294,6 +1304,7 @@ export const CORE_HOST_HANDLERS: Readonly<Record<string, CoreHostHandler>> = {
   ...CORE_AUDIO_CLIP_HANDLERS,
   // S-592: the Animate panel (core-animate.ts: the core's Motion, Ducker and volume lane; the specs in the document)
   ...CORE_ANIMATE_HANDLERS,
+  ...CORE_BUS_DUCK_HANDLERS,
   // S-638 (D-499): a track's bounce, the panel's MIDI bundle and a track's volume lane (core-export-host.ts)
   ...CORE_EXPORT_HOST_HANDLERS,
   // S-642 (D-499): a panel's deck Play / Stop (the buttons' paths, deck B included) and the transport read (core-deck-host.ts)

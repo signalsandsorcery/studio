@@ -22,15 +22,18 @@
  *
  * Pure: no I/O. The session decides where a banner goes (toast + the binding state).
  *
- * Red team S2: the core refuses `project.saveAs` with READ_ONLY in every read-only state but one: a failed upgrade
- * commit (mode `readOnly`, why `upgradeCommitFailed`; ADR 0006 C-8a "the way out"). So only that banner offers Save
- * As. A write failure and recovery mode name the cause and the next step the user really has.
+ * Red team S2: the core refuses `project.saveAs` with READ_ONLY in every read-only state but two: a failed upgrade
+ * commit (mode `readOnly`, why `upgradeCommitFailed`; ADR 0006 C-8a "the way out") and a failed write (its D7
+ * amendment: the copy gets the changes the package did not take). So only those banners offer Save As. Recovery mode
+ * names the cause and the next step the user really has.
  */
 
 import type { CoreDocumentMode, CoreProjectNotice } from './core-project-state';
 import { IDENTITY_NOTICE_KINDS, identityNoticeBanner } from './core-identity';
 import { APP_DISPLAY_NAME } from '../../shared/constants/app-display-name';
+import { isDiskFullText } from '../../shared/disk-space-message';
 import type { CoreNoticeNames } from './core-playback-notices';
+import { lastPathPart } from '../../shared/path-name';
 
 export type CoreBannerSeverity = 'error' | 'warning' | 'info';
 
@@ -65,7 +68,7 @@ function setAsideWhere(saved: unknown): string {
 /** A missing file's name for the user: the last path part, unless it is only a content hash. */
 function fileLabel(ref: unknown): string {
   if (typeof ref !== 'string' || ref === '') return '';
-  const base = ref.split('/').pop() ?? ref;
+  const base = lastPathPart(ref);
   const stem = base.replace(/\.[A-Za-z0-9]{1,5}$/, '');
   return /^(sha256[:-])?[0-9a-f]{32,}$/i.test(stem) ? '' : ` (${base})`;
 }
@@ -78,7 +81,7 @@ function megabytes(bytes: unknown): string {
 /** S-563: the last part of a path, quoted for a sentence (`"take-3.wav"`), or null. */
 export function quotedFileName(ref: unknown): string | null {
   if (typeof ref !== 'string' || ref === '') return null;
-  const base = ref.split('/').pop() ?? '';
+  const base = lastPathPart(ref);
   return base === '' ? null : `"${base}"`;
 }
 
@@ -87,6 +90,8 @@ export function quotedFileName(ref: unknown): string | null {
  * either routine, already told by a more specific notice, or a moment the user has already heard and cannot act on.
  */
 export const INFORMATIONAL_NOTICE_REASONS: Readonly<Record<string, string>> = {
+  // ADR 0006 C-7 amendment 3 (writer.rs): after a Save As that replaced a project, the old one is deleted.
+  replacedRemoved: 'routine: the project a Save As replaced was deleted, as the user confirmed; only a failed delete is told (replaceLeftover)',
   deckClonesStripped:
     'routine: leftover performance-deck copies are removed at every open, as the legacy engine did silently (one kept for an arrangement is told by deckClonesConverted)',
   memoryPressureLevel:
@@ -253,6 +258,8 @@ export function refusalCause(code: string | null, refPath: unknown): string {
       return "the project's edit history is out of step with what was saved";
     case 'UNREPRESENTABLE':
       return 'part of the project could not be written in the project format';
+    case 'FILE_HELD':
+      return `another program is using the project's files${file ? ` (${file})` : ''}`;
     default:
       return code ? `the project refused the save (${code})` : 'the project refused the save';
   }
@@ -274,6 +281,8 @@ function refusalCure(code: string | null): string {
       return 'Put the file back where it was, or undo or remove what uses it';
     case 'BLOB_CORRUPT':
       return 'Import the original file again, or undo or remove what uses it';
+    case 'FILE_HELD':
+      return 'Close the program that uses them, or save again in a moment';
     default:
       return 'Undo the last change, or remove what the reason names';
   }
@@ -293,6 +302,37 @@ export function refusalDetails(n: Readonly<Record<string, unknown>>): string {
   return parts.join('\n');
 }
 
+const FILE_HELD_WORDS =
+  "Another program is using this project's files, for example a virus scanner. Your changes are kept, and the next save tries again. To save now, use Save As.";
+
+function fileHeldClosed(name: string, k: number): string {
+  return `${name} closed without a last save: another program was using its files, for example a virus scanner. ${k > 0 ? `${edits(k)} ${k === 1 ? 'is' : 'are'}` : 'Your last changes are'} kept and will be there when you open it again.`;
+}
+
+/**
+ * Windows: a file of the project is held open by another program (`FILE_HELD`), so the save changed nothing. Nothing in
+ * the project is wrong, the edits are kept, and the next save tries again. `ended`: the project closed that way.
+ */
+function fileHeldBanner(n: CoreProjectNotice, k: number): CoreProjectBanner {
+  if (n.ended === true) {
+    const name = typeof n.projectName === 'string' && n.projectName !== '' ? `"${n.projectName}"` : 'The project you closed';
+    return {
+      severity: 'warning',
+      title: 'Closed without a last save',
+      message: fileHeldClosed(name, k),
+      sticky: false,
+      details: refusalDetails(n),
+    };
+  }
+  return {
+    severity: 'warning',
+    title: 'Not saved yet',
+    message: FILE_HELD_WORDS,
+    sticky: true,
+    details: refusalDetails(n),
+  };
+}
+
 /**
  * S-614 (S-588 S3, S8): `commitRefused {op, code, path, why, generation, unsaved, unsavedCount, ended?}`. The project
  * stays WRITABLE (not a read-only banner): the edits are kept on disk and replay at the next open, but no save lands
@@ -303,6 +343,7 @@ function commitRefusedBanner(n: CoreProjectNotice): CoreProjectBanner {
   const code = refusalCode(n);
   const cause = refusalCause(code, n.path);
   const k = unsavedCountOf(n);
+  if (code === 'FILE_HELD') return fileHeldBanner(n, k);
   if (n.ended === true) {
     const name = typeof n.projectName === 'string' && n.projectName !== '' ? `"${n.projectName}"` : 'The project you closed';
     return {
@@ -377,10 +418,12 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
       return checkpointDeferredBanner(n);
     case 'writeFailed': {
       const edits = count(n.unsaved);
+      const cause = isDiskFullText(n.why) ? 'The disk is full' : "The project's folder can't be written";
+      const kept = edits === 0 ? '' : ` ${edits === 1 ? 'Your last change is' : `Your last ${edits} changes are`} still here, but not saved.`;
       return {
         severity: 'error',
         title: "Changes can't be saved",
-        message: `${edits === 1 ? '1 edit is' : `${edits} edits are`} only in memory and can't be written: closing the project loses ${edits === 1 ? 'it' : 'them'}. The project is read-only from now on. Fix the cause (for example free up disk space), then reopen the project.`,
+        message: `${cause}.${kept} Before you close this project, use Save As… and choose a place with free space: the copy gets every change and you can go on working in it. Until then nothing more can be changed here.`,
         sticky: true,
       };
     }
@@ -615,6 +658,17 @@ export function noticeBanner(n: CoreProjectNotice): CoreProjectBanner | null {
         sticky: false,
       };
     }
+    case 'replaceLeftover': {
+      // ADR 0006 C-7 amendment 3 (writer.rs): `{path, leftover, why}`. The Save As worked; the delete of the project
+      // it replaced did not finish. The engine tries again later; the folder is named so nothing is left in silence.
+      const left = typeof n.leftover === 'string' && n.leftover !== '' ? n.leftover : null;
+      return {
+        severity: 'warning',
+        title: "The replaced project wasn't fully deleted",
+        message: `Your project is saved and open. The project it replaced could not be fully deleted${left ? `, and what is left is in the hidden folder ${left}` : ''}. It is removed later on its own; nothing else is affected.`,
+        sticky: false,
+      };
+    }
     case 'sideFilesRolledBack':
       return {
         severity: 'warning',
@@ -730,6 +784,7 @@ export function stickyBanner(mode: CoreDocumentMode, why: string | null, notices
  * code}`: the refusal in words, never the write-failure ones (the project stays writable; nothing is lost).
  */
 export function saveRefusedMessage(code: string | null, why: string | null): string {
+  if (code === 'FILE_HELD') return `Not saved yet. ${FILE_HELD_WORDS}`;
   return `The project was not saved: ${refusalCause(code, null)}${why ? ` (${why})` : ''}. Nothing is lost and you can keep working: every edit is kept and replays the next time the project opens, ${replayCondition(code, 'they')}. ${refusalCure(code)}, then save again.`;
 }
 
@@ -757,5 +812,6 @@ export function closeUnsavedMessage(projectName: string, o: CoreCloseOutcome): s
   if (o.failed !== null || !o.refused) {
     return `${name} closed, but ${what} could not be written: a write failed${o.failed ? ` (${o.failed})` : ''}. Edits already on disk replay the next time you open it; check the drive (for example free up disk space), then reopen it to see what was kept.`;
   }
+  if (o.code === 'FILE_HELD') return fileHeldClosed(name, k);
   return `${name} closed with ${what} that could not be saved: ${refusalCause(o.code, o.path ?? null)}. Nothing is lost: ${k === 1 ? 'it is' : 'they are'} kept and replay${k === 1 ? 's' : ''} the next time you open it, ${replayCondition(o.code, k === 1 ? 'it' : 'they')}.`;
 }

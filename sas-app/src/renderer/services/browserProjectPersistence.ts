@@ -1,4 +1,7 @@
+import type { AnimationSpec } from '../../shared/types/plugin-sdk.types';
 import { browserStorageKey } from './browserClerkLoader';
+import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import type { BrowserSceneRecord } from '../../shared/sasplay/reader';
 // localStorage-backed persistence for browser-mode projectBinding & scene state.
 
 export interface StorageLike {
@@ -7,24 +10,11 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
-export interface BrowserSceneRecord {
-  id: string;
-  name?: string;
-  color?: string;
-  genre?: string;
-  contractPrompt?: string;
-  key?: { tonic: string; mode: string };
-  chords?: string[];
-  extractionAudit?: Record<string, unknown>;
-  bars?: number;
-  timeSignature?: string;
-  frozen?: boolean;
-  anchorMix?: Record<string, unknown>;
-  updatedAt: string;
-}
+export type { BrowserSceneRecord };
 
 export interface BrowserProjectState {
   projectId: string;
+  arrangement?: ArrangementDoc;
   bpm?: number;
   beatsPerBar?: number;
   activeSceneId: string | null;
@@ -37,16 +27,22 @@ export interface PersistResult {
   error?: string;
   sceneId?: string;
   state?: BrowserProjectState;
+  bars?: number;
+  chordProgressionCleared?: boolean;
 }
 
+import { toPanelBus, type BrowserPanelBus, toSceneLevelDb } from './browserMixer';
 import { clampEngineBpm } from '../../shared/utils/bpm-clamp';
 import { clampSceneBars } from '../../shared/utils/bars-clamp';
 import { formatMeter, tryParseTimeSignature } from '../../shared/utils/time-signature';
 import { expandChordsToBeats } from '../../music-engine/services/contract-prompt-pure';
 import { UNSAFE_OBJECT_KEYS } from '../../shared/utils/safe-object-keys';
 import { sanitizeDisplayName } from '../../shared/utils/sanitize-text';
+import { newBrowserEntityId } from './browserIds';
+import { isPlainObject, PROJECT_UNREADABLE, storageErrorWords } from './browserStoredRecords';
 
 const STATE_PREFIX = browserStorageKey('sas_browser_project_state::');
+export const projectStateKey = (id: string): string => STATE_PREFIX + id;
 const UNSAFE_SCENE_KEYS = UNSAFE_OBJECT_KEYS;
 const DEFAULT_SCENE_CHORDS = ['C:maj', 'A:min', 'F:maj', 'G:maj'] as const;
 
@@ -76,10 +72,6 @@ function isSafeProjectId(projectId: string): boolean {
   return isSafeKey(projectId);
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
 function sanitizeScenes(rawScenes: unknown): Record<string, BrowserSceneRecord> {
   const clean: Record<string, BrowserSceneRecord> = Object.create(null);
   if (!isPlainObject(rawScenes)) return clean;
@@ -102,72 +94,85 @@ function resolveStorage(storage?: StorageLike): StorageLike | null {
   return null;
 }
 
-function errorMessage(err: unknown): string {
-  if (err && typeof err === 'object') {
-    const { name, message } = err as { name?: unknown; message?: unknown };
-    if (typeof message === 'string' && message.trim().length > 0) return message;
-    if (typeof name === 'string' && name.trim().length > 0) return name;
+/** The last text that read well: an edit reads a record and then checks it before writing, and parses it once. */
+let lastRead = '';
+
+/** A project's record: null when nothing is stored, `unreadable` when something is and this Studio cannot read it. */
+function readRecord(projectId: string, store: StorageLike): Record<string, unknown> | 'unreadable' | null {
+  try {
+    const raw = store.getItem(projectStateKey(projectId));
+    if (!raw) return null;
+    const record: unknown = JSON.parse(raw);
+    if (!isPlainObject(record) || (record.scenes !== undefined && !isPlainObject(record.scenes))) return 'unreadable';
+    lastRead = raw;
+    return record;
+  } catch {
+    return 'unreadable';
   }
-  return String(err);
 }
 
+/** Whether the stored record, if any, must not be written over. */
+function isUnreadable(projectId: string, store: StorageLike): boolean {
+  try {
+    if (lastRead && store.getItem(projectStateKey(projectId)) === lastRead) return false;
+  } catch {
+    return true;
+  }
+  return readRecord(projectId, store) === 'unreadable';
+}
+
+/** The stored text of a project whose scenes cannot be read ('' when even the text cannot), or null. */
+export function unreadableProjectText(projectId: string, storage?: StorageLike): string | null {
+  const store = resolveStorage(storage);
+  if (!store || !isSafeProjectId(projectId) || !isUnreadable(projectId, store)) return null;
+  try {
+    return store.getItem(projectStateKey(projectId)) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+let activeSeen: { raw: string; id: string | null } = { raw: '', id: null };
+/** The stored project's active scene. Every panel call and every meter asks: the project is read again only when it changed. */
+export function activeSceneOf(projectId: string, storage?: StorageLike): string | null {
+  let raw: string | null = null;
+  try {
+    raw = resolveStorage(storage)?.getItem(projectStateKey(projectId)) ?? null;
+  } catch {
+    // Storage that cannot be read has no active scene, as below.
+  }
+  if (raw === null || raw !== activeSeen.raw) activeSeen = { raw: raw ?? '', id: loadProjectState(projectId, storage).activeSceneId };
+  return activeSeen.id;
+}
+
+/** The stored project. One with nothing stored, or nothing that can be read, has no scenes; only the first can be saved. */
 export function loadProjectState(
   projectId: string,
   storage?: StorageLike,
 ): BrowserProjectState {
   const store = resolveStorage(storage);
-  if (!store || !isSafeProjectId(projectId)) {
-    return {
-      projectId,
-      activeSceneId: null,
-      scenes: {},
-      updatedAt: new Date().toISOString(),
-    };
+  const record = store && isSafeProjectId(projectId) ? readRecord(projectId, store) : null;
+  if (!record || record === 'unreadable') {
+    return { projectId, activeSceneId: null, scenes: {}, updatedAt: new Date().toISOString() };
   }
-  try {
-    const raw = store.getItem(`${STATE_PREFIX}${projectId}`);
-    if (!raw) {
-      return {
-        projectId,
-        activeSceneId: null,
-        scenes: {},
-        updatedAt: new Date().toISOString(),
-      };
-    }
-    const rawParsed: unknown = JSON.parse(raw);
-    if (!isPlainObject(rawParsed)) {
-      return {
-        projectId,
-        activeSceneId: null,
-        scenes: {},
-        updatedAt: new Date().toISOString(),
-      };
-    }
-    const parsed = rawParsed as Partial<BrowserProjectState>;
-    const scenes = sanitizeScenes(parsed.scenes);
-    const activeSceneId =
-      typeof parsed.activeSceneId === 'string' && isSafeSceneId(parsed.activeSceneId)
-        ? parsed.activeSceneId
-        : null;
-    return {
-      projectId,
-      bpm: typeof parsed.bpm === 'number' && Number.isFinite(parsed.bpm) ? parsed.bpm : undefined,
-      beatsPerBar:
-        typeof parsed.beatsPerBar === 'number' && Number.isFinite(parsed.beatsPerBar)
-          ? parsed.beatsPerBar
-          : undefined,
-      activeSceneId,
-      scenes,
-      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
-    };
-  } catch {
-    return {
-      projectId,
-      activeSceneId: null,
-      scenes: {},
-      updatedAt: new Date().toISOString(),
-    };
-  }
+  const parsed = record as Partial<BrowserProjectState>;
+  const scenes = sanitizeScenes(parsed.scenes);
+  const activeSceneId =
+    typeof parsed.activeSceneId === 'string' && isSafeSceneId(parsed.activeSceneId)
+      ? parsed.activeSceneId
+      : null;
+  return {
+    projectId,
+    bpm: typeof parsed.bpm === 'number' && Number.isFinite(parsed.bpm) ? parsed.bpm : undefined,
+    beatsPerBar:
+      typeof parsed.beatsPerBar === 'number' && Number.isFinite(parsed.beatsPerBar)
+        ? parsed.beatsPerBar
+        : undefined,
+    activeSceneId,
+    scenes,
+    ...(parsed.arrangement?.projectId === projectId ? { arrangement: parsed.arrangement } : {}),
+    updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
+  };
 }
 
 export function deleteProjectState(projectId: string, storage?: StorageLike): { success: boolean } {
@@ -193,6 +198,7 @@ export function saveProjectState(
   if (!store) {
     return { success: false, error: 'localStorage unavailable' };
   }
+  if (isUnreadable(state.projectId, store)) return { success: false, error: PROJECT_UNREADABLE };
   const next: BrowserProjectState = {
     ...state,
     updatedAt: new Date().toISOString(),
@@ -201,16 +207,27 @@ export function saveProjectState(
     store.setItem(`${STATE_PREFIX}${next.projectId}`, JSON.stringify(next));
     return { success: true, state: next };
   } catch (err) {
-    return { success: false, error: errorMessage(err) };
+    return { success: false, error: storageErrorWords(err) };
   }
 }
 
+/** What every scene call answers for a scene the project does not have, as on Desktop. Nothing is written. */
+export const SCENE_NOT_FOUND = 'scene_not_found';
+
+/** The answer for a scene that is not in the project as read: the project may hold it and not be readable. */
+const sceneMissing = (projectId: string, storage?: StorageLike): PersistResult =>
+  ({ success: false, error: unreadableProjectText(projectId, storage) === null ? SCENE_NOT_FOUND : PROJECT_UNREADABLE });
+
+/**
+ * One edit of one scene that the project has. An edit never changes which scene is active: only
+ * `switchActiveScene` does, and the calls that add a scene to a project that has none. A scene the project
+ * does not have is refused and no record is made for it (#683 row 82).
+ */
 function updateScene(
   projectId: string,
   sceneId: string,
   mutate: (scene: BrowserSceneRecord, state: BrowserProjectState) => BrowserSceneRecord,
   storage?: StorageLike,
-  preserveActiveScene = false,
 ): PersistResult {
   if (!isSafeProjectId(projectId)) {
     return { success: false, error: 'invalid projectId' };
@@ -218,13 +235,13 @@ function updateScene(
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
+  if (!resolveStorage(storage)) return { success: false, error: 'localStorage unavailable' };
   const state = loadProjectState(projectId, storage);
-  const existing = state.scenes[sceneId] ?? { id: sceneId, updatedAt: new Date().toISOString() };
-  const updated = mutate(existing, state);
-  state.scenes[sceneId] = { ...updated, id: sceneId, updatedAt: new Date().toISOString() };
-  if (!preserveActiveScene || !state.activeSceneId || !state.scenes[state.activeSceneId]) {
-    state.activeSceneId = sceneId;
+  if (!Object.hasOwn(state.scenes, sceneId)) {
+    return sceneMissing(projectId, storage);
   }
+  const updated = mutate(state.scenes[sceneId], state);
+  state.scenes[sceneId] = { ...updated, id: sceneId, updatedAt: new Date().toISOString() };
   const res = saveProjectState(state, storage);
   return res.success ? { ...res, sceneId } : res;
 }
@@ -255,6 +272,8 @@ export function saveSceneChordProgression(
     chords?: unknown[];
   },
   storage?: StorageLike,
+  /** A contract description's genre, written with its key and chords in the same save (one undo step). */
+  genre?: string | null,
 ): PersistResult {
   const rawKey = chordProgression?.key;
   const key =
@@ -282,6 +301,7 @@ export function saveSceneChordProgression(
       ...s,
       ...(key ? { key } : {}),
       ...(chords.length > 0 ? { chords } : {}),
+      ...(genre !== undefined ? { genre: genre ?? '' } : {}),
     }),
     storage,
   );
@@ -298,7 +318,8 @@ export function createSceneInBrowser(
   }
   const state = loadProjectState(projectId, storage);
   const existingCount = Object.keys(state.scenes).length;
-  const sceneId = `scene-${Date.now()}-${existingCount + 1}`;
+  let sceneId = newBrowserEntityId();
+  while (Object.hasOwn(state.scenes, sceneId)) sceneId = newBrowserEntityId();
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
@@ -319,7 +340,9 @@ export function createSceneInBrowser(
     timeSignature: inheritedTs,
     updatedAt: new Date().toISOString(),
   };
-  state.activeSceneId = sceneId;
+  // One call, one effect, as on Desktop: the scene is added and the active scene stays; the caller activates
+  // (#683 3f). Only a project with no active scene takes the new one, so it is never left with none.
+  if (!activeScene) state.activeSceneId = sceneId;
   const res = saveProjectState(state, storage);
   return res.success ? { ...res, sceneId } : res;
 }
@@ -335,8 +358,12 @@ export function deleteScene(
   if (!isSafeSceneId(sceneId)) {
     return { success: false, error: 'invalid sceneId' };
   }
+  if (!resolveStorage(storage)) return { success: false, error: 'localStorage unavailable' };
   const state = loadProjectState(projectId, storage);
-  if (state.scenes[sceneId] && Object.keys(state.scenes).length <= 1) {
+  if (!Object.hasOwn(state.scenes, sceneId)) {
+    return sceneMissing(projectId, storage);
+  }
+  if (Object.keys(state.scenes).length <= 1) {
     return { success: false, error: 'Cannot delete the last remaining scene' };
   }
   delete state.scenes[sceneId];
@@ -361,22 +388,30 @@ export function duplicateScene(
   }
   const state = loadProjectState(projectId, storage);
   const src = state.scenes[sceneId];
-  const copyId = newSceneId && newSceneId.length > 0 ? newSceneId : `${sceneId}-copy-${Date.now()}`;
-  if (!isSafeSceneId(copyId)) {
+  if (!src || src.id !== sceneId) return sceneMissing(projectId, storage);
+  // A copy gets its own id from the one generator, never one made from its source's id. `newSceneId` is for
+  // stores that restore a known id (tests, a project file): the page API passes none.
+  const base = newSceneId && newSceneId.length > 0 ? newSceneId : newBrowserEntityId();
+  if (!isSafeSceneId(base)) {
     return { success: false, error: 'invalid sceneId' };
   }
+  if (newSceneId && Object.hasOwn(state.scenes, base)) return { success: false, error: 'Scene already exists' };
+  let copyId = base;
+  while (Object.hasOwn(state.scenes, copyId)) copyId = newBrowserEntityId();
   const dupName = src?.name ? `${src.name} (Copy)`.slice(0, 80) : undefined;
   const bars = src?.bars ?? 4;
   const timeSignature = src?.timeSignature ?? '4/4';
   state.scenes[copyId] = {
     ...(src ?? { id: sceneId }),
     key: src?.key ? { ...src.key } : { tonic: 'C', mode: 'major' },
-    chords: normalizeSceneChords(src?.chords, bars, timeSignature),
+    chords: src?.chords?.length === 0 ? [] : normalizeSceneChords(src?.chords, bars, timeSignature),
     id: copyId,
     name: dupName,
     updatedAt: new Date().toISOString(),
   };
-  state.activeSceneId = copyId;
+  // One call, one effect, as on Desktop: the copy is added and the active scene stays; the Duplicate control
+  // activates the copy with a second call (#683). Only a project with no active scene takes the copy.
+  if (!state.activeSceneId || !Object.hasOwn(state.scenes, state.activeSceneId)) state.activeSceneId = copyId;
   const res = saveProjectState(state, storage);
   return res.success ? { ...res, sceneId: copyId } : res;
 }
@@ -390,14 +425,6 @@ export function freezeScene(
   return updateScene(projectId, sceneId, (s) => ({ ...s, frozen }), storage);
 }
 
-export function anchorMixApply(
-  projectId: string,
-  sceneId: string,
-  anchorMix: Record<string, unknown>,
-  storage?: StorageLike,
-): PersistResult {
-  return updateScene(projectId, sceneId, (s) => ({ ...s, anchorMix }), storage);
-}
 
 export function setSceneBars(
   projectId: string,
@@ -406,18 +433,20 @@ export function setSceneBars(
   storage?: StorageLike,
 ): PersistResult {
   const clamped = clampSceneBars(bars);
-  return updateScene(
+  let chordProgressionCleared = false;
+  const res = updateScene(
     projectId,
     sceneId,
-    (s) => ({
-      ...s,
-      bars: clamped,
-      ...(Array.isArray(s.chords) && s.chords.length > 0
-        ? { chords: normalizeSceneChords(s.chords, clamped, s.timeSignature ?? '4/4') }
-        : {}),
-    }),
+    (s) => {
+      // A new length clears the chords, as on Desktop. A record without the field shows the default progression, so it
+      // has chords to clear; an empty list means the scene has none.
+      const changed = (s.bars ?? 4) !== clamped;
+      chordProgressionCleared = changed && s.chords?.length !== 0;
+      return { ...s, bars: clamped, ...(changed ? { chords: [] } : {}) };
+    },
     storage,
   );
+  return res.success ? { ...res, bars: clamped, chordProgressionCleared } : res;
 }
 
 export function setSceneTimeSignature(
@@ -446,19 +475,46 @@ export function setSceneTimeSignature(
   );
 }
 
+export function setSceneLevel(projectId: string, sceneId: string, levelDb: number, storage?: StorageLike): PersistResult {
+  return updateScene(projectId, sceneId, (s) => ({ ...s, levelDb: toSceneLevelDb(levelDb) }), storage);
+}
+
+/** What Animate does in one scene. A scene without any keeps no field. */
+export function setSceneAnimations(projectId: string, sceneId: string, animations: readonly AnimationSpec[], storage?: StorageLike): PersistResult {
+  return updateScene(projectId, sceneId, ({ animations: _held, ...s }) => ({ ...s, ...(animations.length > 0 ? { animations: [...animations] } : {}) }), storage);
+}
+
+/** One panel's bus in one scene: the values given change, the others stay. */
+export function setPanelBus(
+  projectId: string,
+  sceneId: string,
+  pluginId: string,
+  change: Partial<BrowserPanelBus>,
+  storage?: StorageLike,
+): PersistResult {
+  if (!pluginId || UNSAFE_OBJECT_KEYS.has(pluginId)) return { success: false, error: 'invalid pluginId' };
+  return updateScene(
+    projectId,
+    sceneId,
+    (s) => ({ ...s, panelBuses: { ...s.panelBuses, [pluginId]: toPanelBus({ ...s.panelBuses?.[pluginId], ...change }) } }),
+    storage,
+  );
+}
+
 export function setSceneName(
   projectId: string,
   sceneId: string,
   name: string,
   storage?: StorageLike,
 ): PersistResult {
-  const sanitized = sanitizeDisplayName(name, 80);
+  // A cleared name is the scene's default one, from its place in the list, as on Desktop.
+  const place = Object.keys(loadProjectState(projectId, storage).scenes).indexOf(sceneId) + 1;
+  const saved = sanitizeDisplayName(name, 80) || `Scene ${place}`;
   return updateScene(
     projectId,
     sceneId,
-    (s) => ({ ...s, name: sanitized || s.name || sceneId }),
+    (s) => ({ ...s, name: saved }),
     storage,
-    true,
   );
 }
 

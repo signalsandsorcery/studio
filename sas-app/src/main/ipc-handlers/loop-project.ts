@@ -18,13 +18,14 @@ const NO_PROJECT_BOUND = 'no_project_bound' as const;
  */
 export function registerLoopProjectHandlers(): void {
   // Update scene display name (user-editable name)
-  ipcMain.handle('loop-project:update-scene-display-name', userIntentHandler('loop-project:update-scene-display-name', async (_, sceneId: string, displayName: string | null) => {
+  ipcMain.handle('loop-project:update-scene-display-name', userIntentHandler('loop-project:update-scene-display-name', async (_, sceneId: string, displayName: string | null, undoStep?: string) => {
     try {
       console.log('[IPC] Updating scene display name:', { sceneId, displayName });
       // Trial 1 r4: a core project's scene name is the core's (`scene.rename`), never the music DB.
       if (isCoreProjectOpen()) {
         const { coreRenameScene } = await import('../services/core-scene-ipc');
-        return await coreRenameScene(sceneId, displayName);
+        const { runInPageUndoStep } = await import('../services/core-write-context');
+        return await runInPageUndoStep(undoStep, () => coreRenameScene(sceneId, displayName));
       }
       // S-591C: no legacy project is ever bound (the legacy binding store is retired, D-672): updateSceneDisplayName() found
       // no store, logged it and answered false.

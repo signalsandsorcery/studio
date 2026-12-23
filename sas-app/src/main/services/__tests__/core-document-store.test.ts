@@ -538,6 +538,63 @@ describe('CoreDocumentStore: refresh from events', () => {
     expect(h.warnings.some((w) => w.includes('now holds project'))).toBe(false);
   });
 
+  it('Save As lets a new refresh start before an old read returns and ignores its late error', async () => {
+    h.open(3);
+    const old = h.store.resync();
+    h.store.savingAs();
+    const project = { ...songProject(), id: '77777777-7777-4777-8777-777777777777' };
+    h.store.movedTo('core:/tmp/Copy.sasproject', snapshot({ seq: 3, project }));
+    const next = h.store.resync();
+    expect(h.requests).toHaveLength(2);
+    h.requests.shift()!.answer({ ok: false, errorCode: 'ENGINE_ERROR', error: 'old transport closed' });
+    await old;
+    expect(h.live()).toEqual([]);
+    expect(h.warnings).toEqual([]);
+    await h.reply('project.snapshot', snapshot({ seq: 4, project }));
+    await next;
+    expect(h.store.getDocument()?.project.id).toBe(project.id);
+    expect(h.store.getDocument()?.seq).toBe(4);
+  });
+
+  it('Save As preserves a queued forced refresh and edit waiter across the move', async () => {
+    h.open(3);
+    const old = h.store.resync();
+    void h.store.resync();
+    const waiting = h.store.whenAtLeast(4);
+    h.store.savingAs();
+    const project = { ...songProject(), id: '77777777-7777-4777-8777-777777777777' };
+    h.store.movedTo('core:/tmp/Copy.sasproject', snapshot({ seq: 3, project }));
+    expect(h.requests).toHaveLength(2);
+    await h.reply('project.snapshot', snapshot({ seq: 9 }));
+    await old;
+    expect(h.store.getDocument()?.seq).toBe(3);
+    await h.reply('project.snapshot', snapshot({ seq: 4, project }));
+    await expect(waiting).resolves.toMatchObject({ seq: 4, project: { id: project.id } });
+    expect(h.live()).toEqual([]);
+    expect(h.requests).toEqual([]);
+  });
+
+  it('S-1118: a refused Save As re-arms the foreign-document check (savingAs then saveAsRefused)', async () => {
+    h.open(3);
+    h.store.savingAs();
+    h.store.saveAsRefused();
+    await h.event('sceneActivated', { sceneId: IDS.chorus });
+    await h.reply('project.snapshot', snapshot({ seq: 3, project: { ...songProject(), id: '77777777-7777-4777-8777-777777777777' } }));
+    expect(h.warnings.some((w) => w.includes('now holds project'))).toBe(true);
+  });
+
+  it('S-1118: saveAsRefused leaves a uuid a read adopted meanwhile alone', async () => {
+    h.open(3);
+    await h.event('sceneActivated', { sceneId: IDS.chorus });
+    h.store.savingAs();
+    const copy = { ...songProject(), id: '77777777-7777-4777-8777-777777777777' };
+    await h.reply('project.snapshot', snapshot({ seq: 3, project: copy }));
+    h.store.saveAsRefused();
+    await h.event('sceneActivated', { sceneId: IDS.verse });
+    await h.reply('project.snapshot', snapshot({ seq: 3, project: copy }));
+    expect(h.warnings.some((w) => w.includes('now holds project'))).toBe(false);
+  });
+
   it('Save As without a snapshot re-reads', async () => {
     h.open(3);
     h.store.movedTo('core:/tmp/Copy.sasproject');

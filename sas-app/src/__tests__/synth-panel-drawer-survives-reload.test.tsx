@@ -106,14 +106,14 @@ describe('drawer + piano roll survive an agent-mutation reload', () => {
     await waitFor(() => expect(mock.host.adoptSceneTracks).toHaveBeenCalledTimes(1));
     await act(async () => {});
 
-    // The reload is a data refresh, not a UI reset: drawer still open on Edit,
-    // notes still there (no refetch needed — the buffer was carried forward).
+    // The reload is a data refresh, not a UI reset: drawer still open on Edit with its notes, which are read
+    // again because the change may have been to them.
     const after = lastRender('eng-1');
     expect(after.drawerOpen).toBe(true);
     expect(after.drawerTab).toBe('edit');
     expect(after.editNotes).toHaveLength(2);
     expect(after.editNotes[1].startBeat).toBe(60);
-    expect(mock.host.readMidiNotes).toHaveBeenCalledTimes(1);
+    expect(mock.host.readMidiNotes).toHaveBeenCalledTimes(2);
   });
 
   it('leaves a track that was closed before the reload closed', async () => {

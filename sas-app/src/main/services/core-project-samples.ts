@@ -226,7 +226,7 @@ export function _setProjectSampleAnalyzerForTests(fn: ProjectSampleAnalyzer | nu
  * an older record's filename), `audioPath` the file analysed.
  */
 export async function projectSampleTempo(labelPath: string, audioPath: string): Promise<{ folderBpm: number | null; bpm: number | null }> {
-  const { parseFolderBpm, parseLabeledBpm } = await import('./loop-bpm-label');
+  const { parseFolderBpm, parseLabeledBpm } = await import('../../shared/audio/loop-bpm-label');
   const folderBpm = parseFolderBpm(labelPath);
   const labeled = parseLabeledBpm(labelPath);
   if (labeled != null) return { folderBpm, bpm: labeled };
@@ -458,6 +458,24 @@ export async function importIntoCoreProject(call: CoreHostingCall, method: strin
 /** The project's own call for tools (no panel): the host's namespace, the open project. */
 export function projectSamplesToolCall(): CoreHostingCall {
   return { pluginId: PROJECT_SAMPLES_OWNER, activeSceneId: null, projectRef: getCurrentCoreProject()?.id ?? '' };
+}
+
+/** The open project's imported files as a tool's sample selector reads them. */
+export async function projectSampleCandidates(): Promise<Array<{ id: string; filename: string; category: null; bpm: number | null; keyTonic: null; keyMode: null; tags: null }>> {
+  const imported = await readCoreProjectSamples(projectSamplesToolCall());
+  return imported.map(({ id, filename, bpm }) => ({ id, filename, category: null, bpm: bpm ?? null, keyTonic: null, keyMode: null, tags: null }));
+}
+
+/** The open project's imported files whose name holds these words, the newest last. Without words: all of them. */
+export async function projectSamplesNamed(words: string): Promise<CoreProjectSample[]> {
+  const wanted = words.trim().toLowerCase();
+  if (!getCurrentCoreProject()) return [];
+  return (await readCoreProjectSamples(projectSamplesToolCall())).filter(({ filename }) => filename.toLowerCase().includes(wanted));
+}
+
+/** The id a sample tool works with: the one given, or that of the project's own file with this name. Undefined: ask the library. */
+export async function sampleIdFor(sampleId: string | undefined, sampleName: string | undefined): Promise<string | undefined> {
+  return sampleId ?? (sampleName ? (await projectSamplesNamed(sampleName)).at(-1)?.id : undefined);
 }
 
 /** Test seam: forget the index write chain. */

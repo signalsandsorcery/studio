@@ -5,9 +5,14 @@
  *
  * Renders nothing when the engine has no device list (the classic engine), so the panel keeps its read-only device
  * line there. A picked device that is not connected stays selected, marked, until another is picked.
+ *
+ * After the output was lost (unplugged) or refused, the engine plays on no device until the musician picks one. The
+ * dropdown cannot pick what it already shows, so a button plays on that output again.
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAudioRouting } from '../contexts/AudioRoutingContext';
+import { runTool } from '../utils/run-tool';
+import { isOpaqueDeviceId } from '../../shared/constants/audio-buffer';
 import { parseOutputDeviceListing, type OutputDeviceListing } from '../../shared/types/audio-routing.types';
 
 /** The select's value for following the system default. */
@@ -15,10 +20,8 @@ export const FOLLOW_DEFAULT_VALUE = 'default';
 
 async function fetchListing(): Promise<OutputDeviceListing | null> {
   try {
-    const reply: unknown = await window.electronAPI.tools.execute('audio_list_output_devices', {});
-    if (typeof reply !== 'object' || reply === null) return null;
-    const r = reply as Record<string, unknown>;
-    return r.success === true ? parseOutputDeviceListing(r.changes) : null;
+    const answer = await runTool('audio_list_output_devices');
+    return answer.success ? parseOutputDeviceListing(answer.changes) : null;
   } catch {
     return null;
   }
@@ -39,6 +42,14 @@ export function OutputDevicePicker(): JSX.Element | null {
     void reload();
   }, [reload, config.followSystemDefault]);
 
+  // Settings may stay open while a device is unplugged or comes back.
+  useEffect(() => {
+    const engine = window.electronAPI.engine;
+    const again = (): void => void reload();
+    const stops = [engine?.onAudioDevicesChanged?.(again), engine?.onSystemDefaultDeviceChanged?.(again)];
+    return () => stops.forEach((stop) => stop?.());
+  }, [reload]);
+
   const onChange = useCallback(
     async (id: string): Promise<void> => {
       setBusy(true);
@@ -56,6 +67,7 @@ export function OutputDevicePicker(): JSX.Element | null {
 
   if (!listing || listing.devices.length === 0) return null;
   const value = listing.saved ?? FOLLOW_DEFAULT_VALUE;
+  const silent = listing.current === null;
   return (
     <div className="output-device-picker" data-testid="audio-routing-output-device">
       <select
@@ -74,11 +86,24 @@ export function OutputDevicePicker(): JSX.Element | null {
         ))}
         {listing.savedMissing && listing.saved && (
           <option value={listing.saved} disabled>
-            {listing.saved} (not connected)
+            {listing.savedName ?? (isOpaqueDeviceId(listing.saved) ? 'The chosen output' : listing.saved)} (not connected)
           </option>
         )}
       </select>
-      {listing.savedMissing && (
+      {silent && (
+        <span className="output-pair-hint" data-testid="audio-routing-output-device-silent">
+          Nothing is heard: the engine plays on no output.{' '}
+          <button
+            type="button"
+            data-testid="audio-routing-output-device-again"
+            disabled={busy}
+            onClick={() => void onChange(value)}
+          >
+            Use this output again
+          </button>
+        </span>
+      )}
+      {listing.savedMissing && !silent && (
         <span className="output-pair-hint" data-testid="audio-routing-output-device-missing">
           The chosen output is not connected, so the default output plays. It is used again once it is back.
         </span>

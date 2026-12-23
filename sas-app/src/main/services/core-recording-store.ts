@@ -15,13 +15,17 @@
  * removes anything under `recordings/` (section 1 rule 6).
  */
 import path from 'path';
+import { captureCoreOperationGuard } from './core-operation-guard';
+import { getCurrentCoreProject, onCoreProjectMoved, onCoreProjectStateChanged } from './core-project-state';
 import { randomUUID } from 'crypto';
 import { DomainEventBus } from './domain-event-bus';
 import { makeDomainEvent } from '../../shared/types/domain-events';
 import { inputOpenFailure, noInputDeviceMessage, offeredInputDevices } from './input-device-requirements';
 import type { BridgeResult } from '../../audio-engine/bridge-interface';
-import { getSharedEngine, onSharedEngineEvent, type EngineEvent } from '../../audio-engine/engine-client';
+import { getSharedEngine, peekSharedEngine, onSharedEngineEvent, type EngineEvent } from '../../audio-engine/engine-client';
 import type { RecStoreMethod } from '../../audio-engine/engine-mixins/audio';
+import { recordingEnded } from './recording-cut-notice';
+import { currentCoreWrite } from './core-write-store';
 
 /** A chunk of a store take this process started, as its `recording.chunkFinalized` told it. */
 export interface StoreChunk {
@@ -30,6 +34,7 @@ export interface StoreChunk {
   filePath: string;
   sampleRate: number;
   channels: number;
+  durationMs: number;
 }
 
 interface StoreSession {
@@ -79,13 +84,29 @@ function noteChunk(event: EngineEvent): void {
     filePath,
     sampleRate: typeof p.sampleRate === 'number' ? p.sampleRate : 0,
     channels: typeof p.channels === 'number' ? p.channels : 1,
+    durationMs: typeof p.durationMs === 'number' ? p.durationMs : 0,
   };
   s.chunks.set(chunkIndex, chunk);
   byPath.set(path.resolve(filePath), chunk);
 }
 
+/**
+ * The engine ended the live take by itself. Whoever started it, also a tool with no Recorder open, it is over: Stop
+ * settles it here, and a panel's own Stop joins that one. Otherwise closing Studio asks about a take that no longer runs.
+ */
+function noteEnd(event: EngineEvent): void {
+  const ended = recordingEnded(event);
+  if (!ended) return;
+  // A moment later: a start that the engine has answered in the same breath is taken in first.
+  setImmediate(() => {
+    if (!live) return;
+    if (!ended.empty && path.basename(path.dirname(String(event.params?.filePath))) !== live) return; // an earlier take's file
+    void stopStoreTake().catch(() => undefined);
+  });
+}
+
 function listen(): void {
-  if (!unsubscribe) unsubscribe = onSharedEngineEvent(noteChunk);
+  if (!unsubscribe) unsubscribe = onSharedEngineEvent((event) => { noteChunk(event); noteEnd(event); });
 }
 
 /** The live store take's session id, or null. */
@@ -128,13 +149,113 @@ export async function noInputRefusal(
   return null;
 }
 
+type StorePeer = ReturnType<Awaited<ReturnType<typeof getSharedEngine>>['captureStoreRecordingPeer']>;
+interface StoreAdmission {
+  projectId: string;
+  current(): boolean;
+  release(): void;
+}
+let pendingAdmission: StoreAdmission | undefined;
+let quitReservation: object | undefined;
+let projectChange: object | undefined;
+
+/** Unlike Quit, a project switch must not cancel a recording lookup. */
+export function reserveRecordingProjectChange(): (() => void) | undefined {
+  if (projectChange || quitReservation || pendingAdmission || starting || startUncertain || live) return;
+  const owner = {};
+  projectChange = owner;
+  return () => {
+    if (projectChange === owner) projectChange = undefined;
+  };
+}
+
+/** Claim idle before any irreversible shutdown step. A delayed lookup never gets to start afterwards. */
+export function reserveRecordingQuit(): (() => void) | undefined {
+  if (quitReservation || starting || startUncertain || live) return;
+  const owner = {};
+  quitReservation = owner;
+  pendingAdmission?.release();
+  return () => {
+    if (quitReservation === owner) quitReservation = undefined;
+  };
+}
+
+/** Both entry points reserve before their first await. A move followed by a move back still cancels the old intent. */
+export function reserveStoreStart(projectId: string): StoreAdmission | undefined {
+  if (projectChange || quitReservation || pendingAdmission || starting || startUncertain || live || getCurrentCoreProject()?.id !== projectId) return;
+  const check = captureCoreOperationGuard('The recording project changed during preparation.');
+  try { check(); } catch { return; }
+  let valid = true;
+  const invalidate = () => { valid = false; };
+  const offState = onCoreProjectStateChanged(invalidate);
+  const offMove = onCoreProjectMoved(invalidate);
+  const admission: StoreAdmission = {
+    projectId,
+    current() {
+      if (!valid || pendingAdmission !== admission) return false;
+      try { check(); return true; } catch { return false; }
+    },
+    release() {
+      if (pendingAdmission !== admission) return;
+      pendingAdmission = undefined;
+      invalidate();
+      offState();
+      offMove();
+    },
+  };
+  pendingAdmission = admission;
+  return admission;
+}
+
+type StartRequest = {
+  /** The panel that records; none for a tool. */
+  panel?: string;
+  admission?: StoreAdmission;
+  peer?: StorePeer;
+  cancelled: boolean;
+  sent: boolean;
+  result?: Promise<BridgeResult<{ sessionId: string }>>;
+};
+let starting: StartRequest | undefined;
+let startUncertain: StartRequest | undefined;
+let activeStart: StartRequest | undefined;
+
 export async function startStoreTake(
+  projectId: string,
+  deviceId: string,
+  opts: { channels?: number; bitDepth?: 16 | 24 | 32; sampleRate?: number },
+  admission?: StoreAdmission,
+  panel?: string,
+): Promise<BridgeResult<{ sessionId: string }>> {
+  if (projectChange || quitReservation || admission !== pendingAdmission || (admission && (admission.projectId !== projectId || !admission.current()))) {
+    return { ok: false, errorCode: 'RECORDING_START_CANCELLED', error: 'Recording start is no longer current.' };
+  }
+  if (startUncertain) return { ok: false, errorCode: 'RECORDING_START_UNCERTAIN', error: 'Check the current recording before starting another take.' };
+  if (starting) return { ok: false, errorCode: 'RECORDING_START_PENDING', error: 'A recording is already starting.' };
+  const request: StartRequest = { panel, admission, sent: false, cancelled: false };
+  starting = request;
+  request.result = Promise.resolve().then(() => startOwnedTake(request, projectId, deviceId, opts)).finally(() => {
+    if (starting === request) {
+      startUncertain = request.sent ? request : undefined;
+      starting = undefined;
+      publishRecordingState();
+    }
+  });
+  publishRecordingState();
+  return request.result;
+}
+
+async function startOwnedTake(
+  request: StartRequest,
   projectId: string,
   deviceId: string,
   opts: { channels?: number; bitDepth?: 16 | 24 | 32; sampleRate?: number }
 ): Promise<BridgeResult<{ sessionId: string }>> {
+  const cancelled = { ok: false, errorCode: 'RECORDING_START_CANCELLED', error: 'Recording cancelled before start.' };
+  if (request.cancelled || request.admission?.current() === false) return cancelled;
   listen();
   const engine = await getSharedEngine();
+  if (request.cancelled || request.admission?.current() === false) return cancelled;
   if (!deviceId) {
     const none = await noInputRefusal(engine);
     if (none) return none;
@@ -142,12 +263,27 @@ export async function startStoreTake(
   // #575: the store opens a moment after the project (state `opening`): a take asked for in that moment (Record
   // pressed right away) waits for it, up to STORE_OPEN_WAIT_MS, instead of failing. A store blocked for any other
   // reason refuses at once, as before.
-  let r = await engine.startStoreRecording(deviceId, opts);
+  const peer = engine.captureStoreRecordingPeer(() => peekSharedEngine() === engine &&
+    (starting === request || activeStart === request || startUncertain === request),
+    () => !request.cancelled && request.admission?.current() !== false);
+  request.peer = peer;
+  const send = async () => {
+    request.sent = true;
+    const reply = await peer.startStoreRecording(deviceId, opts);
+    // A definite refusal allows another attempt. Never repeat an unanswered start.
+    if (!reply.ok && (whyOf(reply.details) === 'storeBlocked' || reply.errorCode === 'RECORDING_REFUSED' || reply.errorCode === 'RECORDING_UNSENT' ||
+      inputOpenFailure(reply.error, deviceId))) request.sent = false;
+    return reply;
+  };
+  if (request.cancelled || request.admission?.current() === false) return cancelled;
+  let r = await send();
   for (const until = Date.now() + STORE_OPEN_WAIT_MS; !r.ok && whyOf(r.details) === 'storeBlocked' && Date.now() < until; ) {
     const st = await engine.recStoreCall<{ state?: unknown }>('recStore.status', {});
     if (!st.ok || st.data?.state !== 'opening') break;
+    if (request.cancelled || request.admission?.current() === false) return cancelled;
     await storeWait(STORE_OPEN_POLL_MS);
-    r = await engine.startStoreRecording(deviceId, opts);
+    if (request.cancelled || request.admission?.current() === false) return cancelled;
+    r = await send();
   }
   if (!r.ok) {
     const unavailable = inputOpenFailure(r.error, deviceId);
@@ -160,27 +296,142 @@ export async function startStoreTake(
   }
   sessions.set(sid, { sessionId: sid, projectId, chunks: new Map(), attached: new Set(), stopped: false, settling: false, startedAt: Date.now(), durationMs: null });
   live = sid;
+  activeStart = request;
+  request.sent = false;
   return { ok: true, data: { sessionId: sid } };
 }
 
-/** Stop the live store take (every chunk is told before the reply, B10); marks its session stopped. */
-export async function stopStoreTake(): Promise<Awaited<ReturnType<Awaited<ReturnType<typeof getSharedEngine>>['stopRecording']>> & { sessionId?: string }> {
-  const engine = await getSharedEngine();
-  const sid = live;
-  const r = await engine.stopRecording();
-  if (sid) {
-    const s = sessions.get(sid);
-    // A refused stop (no take) also ends this process's take: the core says none is live.
-    if (s && (r.ok || r.errorCode === 'NOT_RECORDING')) {
-      s.stopped = true;
-      s.durationMs = r.ok && r.data ? r.data.durationMs : null;
-      live = null;
-      void settle(s);
-      // #575: the take is in the store (every chunk was told before the reply): the recorded-takes list reads again.
-      if (r.ok) emitStoreTakeStopped(s.durationMs);
+type StopResult = Awaited<ReturnType<Awaited<ReturnType<typeof getSharedEngine>>['stopRecording']>> & {
+  sessionId?: string;
+  confirmedChunk?: { projectId: string; index: number };
+};
+const pendingStops = new WeakMap<StoreSession, Promise<StopResult>>();
+
+// A trusted main-process control may only Stop the confirmed take it displayed.
+// Do not expose a renderer token, restart a missing peer, or resend after a lost reply.
+const recoveryStops = new WeakMap<StoreSession | StartRequest, Promise<StopResult>>();
+export function captureStoreStop(): (() => Promise<StopResult>) | undefined {
+  const owner = live ? sessions.get(live) : undefined;
+  const request = activeStart;
+  if (!owner || !request?.peer || starting || startUncertain || recoveryStops.has(owner)) return;
+  return () => {
+    if (starting || startUncertain || activeStart !== request ||
+        live !== owner.sessionId || sessions.get(owner.sessionId) !== owner) {
+      return Promise.resolve({ ok: false, errorCode: 'RECORDING_STOP_SUPERSEDED', error: 'The active take changed.' });
     }
+    return recoveryStops.get(owner) ?? stopStoreTake();
+  };
+}
+
+type RecordingState = { phase: 'starting' | 'stopping' | 'idle' | 'unknown' } |
+  { phase: 'live'; stop: () => Promise<{ ok: boolean }> };
+const recordingObservers = new Set<() => void>();
+function publishRecordingState(): void {
+  for (const notify of [...recordingObservers]) {
+    try { notify(); } catch { /* A stale menu must never prevent a recording operation. */ }
   }
-  return sid ? { ...r, sessionId: sid } : r;
+}
+
+export const recordingControl = {
+  read(): RecordingState {
+    if (starting) return { phase: 'starting' };
+    if (startUncertain) return { phase: 'unknown' };
+    if (!live) return { phase: 'idle' };
+    const owner = sessions.get(live);
+    if (owner && pendingStops.has(owner)) return { phase: 'stopping' };
+    const stop = captureStoreStop();
+    return stop ? { phase: 'live', stop } : { phase: 'unknown' };
+  },
+  watch(refresh: () => void): () => void {
+    recordingObservers.add(refresh);
+    return () => { recordingObservers.delete(refresh); };
+  },
+};
+
+/** A panel is about to be turned off: its recording ends while the panel can still be told of the last chunk. */
+export async function stopTakeOfPanel(panel: string): Promise<void> {
+  if ((starting ?? activeStart)?.panel === panel) await stopStoreTake();
+}
+
+/** Reserve the take before engine lookup so concurrent callers share one stop. */
+export function stopStoreTake(): Promise<StopResult> {
+  const request = starting;
+  if (!request && pendingAdmission && !live && !startUncertain) {
+    pendingAdmission.release();
+    return Promise.resolve({ ok: false, errorCode: 'RECORDING_START_CANCELLED', error: 'Recording cancelled before start.' });
+  }
+  if (request?.result) {
+    request.cancelled = true;
+    return request.result.then(result => {
+      if (!result.ok || !result.data) return { ok: false, error: result.error, errorCode: result.errorCode };
+      if (live !== result.data.sessionId) return { ok: false, errorCode: 'RECORDING_STOP_SUPERSEDED', error: 'The active take changed.' };
+      return stopStoreTake();
+    });
+  }
+  const owner = live ? sessions.get(live) : undefined;
+  const identity = owner ?? startUncertain;
+  if (!identity) return stopOwnedTake(undefined).finally(publishRecordingState);
+  // The tool, Recorder and native menu share a single write even after its promise
+  // settles. Without a session ID the original Start request still owns recovery.
+  const prior = recoveryStops.get(identity);
+  if (prior) return prior;
+  const job = Promise.resolve().then(() => {
+    if (!owner && startUncertain !== identity) {
+      return { ok: false as const, errorCode: 'RECORDING_STOP_SUPERSEDED', error: 'The recording request changed.' };
+    }
+    return stopOwnedTake(owner);
+  }).then(result => {
+    // Only a definite pre-write refusal permits another explicit attempt.
+    if (!result.ok && result.errorCode === 'RECORDING_UNSENT') recoveryStops.delete(identity);
+    return result;
+  }).finally(() => {
+    if (owner) pendingStops.delete(owner);
+    publishRecordingState();
+  });
+  if (owner) pendingStops.set(owner, job);
+  recoveryStops.set(identity, job);
+  publishRecordingState();
+  return job;
+}
+
+async function stopOwnedTake(owner: StoreSession | undefined): Promise<StopResult> {
+  // A replacement can reuse an ID. Only the original session object owns this reply.
+  const original = owner ? activeStart : startUncertain;
+  const current = () => owner ? live === owner.sessionId && sessions.get(owner.sessionId) === owner && activeStart === original
+    : live === null && startUncertain === original;
+  const superseded = (): StopResult => ({
+    ok: false, errorCode: 'RECORDING_STOP_SUPERSEDED',
+    error: 'The current take changed while stopping. Check the active recording before trying again.',
+  });
+  if (!current()) return superseded();
+  // Only an explicit recovery with no local take or unresolved start can acquire a link.
+  const engine = original ? original.peer : await getSharedEngine();
+  if (!engine || !current()) return superseded();
+  const r = await engine.stopRecording();
+  if (!current()) return superseded();
+  if (!owner && (r.ok || r.errorCode === 'NOT_RECORDING')) startUncertain = undefined;
+  if (!owner) return r;
+  if (r.ok || r.errorCode === 'NOT_RECORDING') {
+    owner.stopped = true;
+    owner.durationMs = ranFor(owner, r.ok ? r.data : undefined);
+    live = null;
+    activeStart = undefined;
+    void settle(owner);
+    if (r.ok) emitStoreTakeStopped(owner.durationMs);
+  }
+  // A count alone cannot establish an attachable file. Use the original session's
+  // observed event, never the global path map (which can outlive that session).
+  const final = r.ok && r.data ? owner.chunks.get(r.data.chunkIndex) : undefined;
+  const confirmed = final && final.filePath === r.data?.finalChunkPath && !owner.attached.has(final.chunkIndex);
+  return { ...r, sessionId: owner.sessionId,
+    ...(confirmed ? { confirmedChunk: { projectId: owner.projectId, index: final.chunkIndex } } : {}) };
+}
+
+/** How long the whole take ran: a stop answers with its last part only, the parts before it told theirs. */
+function ranFor(session: StoreSession, last: { chunkIndex?: number; durationMs: number } | undefined): number | null {
+  const before = [...session.chunks.values()].filter(chunk => chunk.chunkIndex !== last?.chunkIndex);
+  if (!last && before.length === 0) return null;
+  return before.reduce((sum, chunk) => sum + chunk.durationMs, last?.durationMs ?? 0);
 }
 
 function emitStoreTakeStopped(durationMs: number | null): void {
@@ -250,6 +501,7 @@ export async function attachStoreChunk(chunk: StoreChunk, trackId: string, start
   // every attach fail with storeRefused). `app-` keeps the app's own operations recognisable.
   const operationId = `app-${randomUUID()}`;
   const clipId = randomUUID();
+  const group = currentCoreWrite()?.group;
   const r = await call<Record<string, unknown>>(
     'recStore.attach',
     {
@@ -259,6 +511,8 @@ export async function attachStoreChunk(chunk: StoreChunk, trackId: string, start
       clipId,
       target: { trackId, startFrames: Math.max(0, Math.round(startFrames)) },
       ...(crossProject ? { crossProject: true } : {}),
+      // The clip belongs to the step that made its track. An engine that does not know the field ignores it.
+      ...(group !== undefined ? { group } : {}),
     },
     ATTACH_TIMEOUT_MS
   );
@@ -311,13 +565,19 @@ function forget(sid: string): void {
   if (!s) return;
   for (const c of s.chunks.values()) byPath.delete(path.resolve(c.filePath));
   sessions.delete(sid);
-  if (live === sid) live = null;
+  if (live === sid) { live = null; activeStart = undefined; publishRecordingState(); }
 }
 
 /** @internal tests only */
 export function _resetCoreRecordingStoreForTesting(): void {
   unsubscribe?.();
   unsubscribe = null;
+  starting = undefined;
+  startUncertain = undefined;
+  activeStart = undefined;
+  pendingAdmission?.release();
+  quitReservation = undefined;
+  projectChange = undefined;
   sessions.clear();
   byPath.clear();
   live = null;

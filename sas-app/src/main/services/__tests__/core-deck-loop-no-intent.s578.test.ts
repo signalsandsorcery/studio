@@ -4,11 +4,10 @@
  * S-578 (mgmt review of s578-18d7f5d1): on a core project Play wrote a `scene.setLength` intent (actor `app`) every
  * time: core-deck-play.ts sent `deck.setLoopBars` on each Play and deck:setActiveScene, and the core's
  * deck_set_loop_bars runs that intent (an undo step on top of the user's last edit), and `deck:setLoopBars` from the
- * renderer changed a populated scene's length past scene_set_bars' has_tracks refusal (clearing its chords).
+ * renderer changed a populated scene's length past scene_set_bars' own path.
  * Here the fake core answers `deck.setLoopBars` the way the core does (a scene.setLength intent), so:
  *   - Play twice writes no intent and leaves the undo history as it was;
- *   - deck:setLoopBars at the scene's own length sends nothing; another length on a scene with tracks is refused
- *     with words (has_tracks) and the chords survive; on an empty scene it is scene_set_bars' write.
+ *   - deck:setLoopBars at the scene's own length sends nothing; another length is scene_set_bars' one write.
  */
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
@@ -98,19 +97,19 @@ describe('deck:setLoopBars on a core project', () => {
     expect(submits()).toBe(before);
   });
 
-  it('another length on a scene with tracks is refused with words (has_tracks); its length and chords survive', async () => {
-    const chords = JSON.stringify(verse()?.chords);
+  it('another length on a scene with tracks is one scene.setLength, and the reply says the chords were cleared', async () => {
     const before = submits();
-    const r = await coreDeckSetLoopBars({ deckId: 'loop-a', bars: 8 }, deps());
-    expect(r).toMatchObject({ success: false, reason: 'has_tracks' });
-    expect(r.error).toMatch(/already has tracks/);
-    expect(submits()).toBe(before);
+    const tracks = JSON.stringify(verse()?.tracks);
+    expect(await coreDeckSetLoopBars({ deckId: 'loop-a', bars: 8 }, deps()))
+      .toEqual({ success: true, sceneId: IDS.verse, chordProgressionCleared: true });
+    expect(submits()).toBe(before + 1);
     expect(loopBarsSent).toEqual([]);
-    expect(verse()?.lengthBars).toBe(4);
-    expect(JSON.stringify(verse()?.chords)).toBe(chords);
+    expect(verse()?.lengthBars).toBe(8);
+    expect(verse()?.chords.segments).toEqual([]);
+    expect(JSON.stringify(verse()?.tracks)).toBe(tracks);
   });
 
-  it('another length on an empty scene is scene_set_bars\' own write (one scene.setLength)', async () => {
+  it('another length is scene_set_bars\' own write (one scene.setLength)', async () => {
     const calls: Array<[string, number]> = [];
     const r = await coreDeckSetLoopBars({ deckId: 'loop-a', bars: 8 }, deps(), async (sceneId, bars) => {
       calls.push([sceneId, bars]);

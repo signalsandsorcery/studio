@@ -22,9 +22,14 @@ import { PluginPresetService } from './plugin-preset-service';
 // already pulls this module into the graph eagerly.
 import { logMetricsEvent } from './metrics-logger';
 import { isCoreProjectOpen } from './core-project-state';
+import { DomainEventBus } from './domain-event-bus';
+import { activeCoreDocument } from './core-document-runtime';
+import { readCoreAltGroups } from './core-alt-rotation';
+import { trackSoundNotice } from './core-plugin-host';
+import { CoreTrackStateFeed } from './core-track-state-feed';
 import { coreSceneMeter } from './core-musical-context';
 import { DEFAULT_MAX_TRACKS_PER_PLUGIN } from './plugin-registry';
-import { dbToSlider, sliderToDb } from '../../shared/utils/volume-conversion';
+import { sliderToDb } from '../../shared/utils/volume-conversion';
 import { DEFAULT_TIME_SIGNATURE, manifestSupportsMeter } from '../../shared/utils/time-signature';
 import { LLM_PROMPT_ROLES } from '../../music-engine/constants/instrument-classification';
 import {
@@ -46,7 +51,6 @@ import {
   type MusicalContext,
   type SceneChangeListener,
   type TrackStateChangeListener,
-  type PluginTrackRuntimeState,
   type ShufflePresetOptions,
   type ShufflePresetResult,
   type UnsubscribeFn,
@@ -257,9 +261,6 @@ export class PluginHostImplCore {
    *  the safe back-compat default enforced by assertSceneMeterSupported(). */
   protected readonly supportedTimeSignatures: string[] | '*' | undefined;
 
-  /** Cached track runtime state for incremental event updates */
-  protected readonly trackStateCache: Map<string, PluginTrackRuntimeState> = new Map();
-
   /** Engine track ID → DB UUID mapping, maintained by adoptSceneTracks() and createTrack() */
   protected readonly engineIdToDbId: Map<string, string> = new Map();
 
@@ -352,7 +353,6 @@ export class PluginHostImplCore {
       for (const [engineId, dbId] of preservedMappings) {
         this.engineIdToDbId.set(engineId, dbId);
       }
-      this.trackStateCache.clear();
 
       // This invalidation used to leave no trace in output.log, so the NOT_OWNED
       // reports it produces took a DB diff to explain. Say it out loud: a panel that
@@ -477,7 +477,6 @@ export class PluginHostImplCore {
     this.ownedTrackIds.clear();
     this.createdTrackIds.clear();
     this.graceTrackIds.clear();
-    this.trackStateCache.clear();
     this.engineIdToDbId.clear();
     // The next scene id is a fresh start, not a move away from the old project's
     // scene — otherwise the first _setActiveSceneId after a switch would invalidate
@@ -1099,16 +1098,6 @@ export class PluginHostImplCore {
     } catch {
       // Non-fatal — use engine values
     }
-
-    // Seed the trackStateCache so onTrackStateChange events merge into real
-    // values instead of hardcoded defaults (fixes pan/volume reset on first event)
-    this.trackStateCache.set(trackId, {
-      id: trackId,
-      muted: track.muted,
-      solo: track.solo,
-      volume,
-      pan,
-    });
 
     return {
       id: trackId,
@@ -1871,51 +1860,30 @@ export class PluginHostImplCore {
   // Real-time Track State
   // -------------------------------------------------------------------------
 
+  /** Every change of this panel's tracks, whoever made it, and each turn among alternatives (core-track-state-feed.ts). */
   onTrackStateChange(listener: TrackStateChangeListener): UnsubscribeFn {
-    const unsub = onSharedEngineEvent((event: EngineEvent): void => {
-      if (event.eventName === 'trackStateChanged') {
-        const params = event.params;
-        const trackId = String(params.trackId ?? '');
-        // Only forward events for tracks this plugin owns
-        if (!this.ownedTrackIds.has(trackId)) {
-          return;
-        }
-
-        // Raw engine events use { property, value } format — only forward
-        // actual runtime state changes (muted, solo, volume, pan)
-        const property = params.property as string | undefined;
-        if (!property || !['muted', 'solo', 'volume', 'pan'].includes(property)) {
-          return;
-        }
-
-        // Get or initialize cached state for this track
-        let cached = this.trackStateCache.get(trackId);
-        if (!cached) {
-          cached = { id: trackId, muted: false, solo: false, volume: 0.75, pan: 0 };
-          this.trackStateCache.set(trackId, cached);
-        }
-
-        // Update the changed property (convert volume from dB to linear)
-        switch (property) {
-          case 'muted':
-            cached.muted = params.value === true;
-            break;
-          case 'solo':
-            cached.solo = params.value === true;
-            break;
-          case 'volume':
-            cached.volume = typeof params.value === 'number'
-              ? dbToSlider(params.value)
-              : 0.75;
-            break;
-          case 'pan':
-            cached.pan = typeof params.value === 'number' ? params.value : 0;
-            break;
-        }
-
-        listener(trackId, { ...cached });
-      }
+    const feed = new CoreTrackStateFeed({
+      pluginId: this.pluginId,
+      project: () => activeCoreDocument()?.doc.project ?? null,
+      sceneId: () => this.activeSceneId,
+      readAltGroups: readCoreAltGroups,
+      soundNotice: trackSoundNotice,
+      push: listener,
     });
+    const refresh = (): void => {
+      feed.refresh().catch((error: unknown) => console.warn(`[PluginHost:${this.pluginId}] track state push failed:`, error));
+    };
+    const offDocument = DomainEventBus.getInstance().subscribeAll((event) => {
+      if (event.type === 'core:document-changed' || event.type === 'plugin-host:changed') refresh();
+    });
+    const offEngine = onSharedEngineEvent((event: EngineEvent): void => {
+      if (event.eventName === 'deckBoundary' && event.params.deckId === 'loop-a') refresh();
+    });
+    const unsub = (): void => {
+      feed.stop();
+      offDocument();
+      offEngine();
+    };
     this.eventUnsubscribers.push(unsub);
     return unsub;
   }

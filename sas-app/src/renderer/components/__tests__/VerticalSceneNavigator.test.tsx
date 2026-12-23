@@ -11,7 +11,7 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { VerticalSceneNavigator } from '../VerticalSceneNavigator';
 import { Scene } from '../../../music-engine/models/LoopProject';
 
@@ -513,6 +513,20 @@ describe('VerticalSceneNavigator', () => {
       expect(onSceneDisplayNameChange).not.toHaveBeenCalled();
     });
 
+    it('shows the name that was saved, not the blank that was typed, and keeps a refused edit in the box', async () => {
+      const rename = async (accepted: boolean) => {
+        const input = () => screen.getAllByPlaceholderText('Scene Name')[0] as HTMLInputElement;
+        const view = render(<VerticalSceneNavigator {...defaultProps} onSceneDisplayNameChange={async () => accepted} />);
+        fireEvent.change(input(), { target: { value: '' } });
+        await act(async () => { fireEvent.blur(input()); });
+        const shown = input().value;
+        view.unmount();
+        return shown;
+      };
+      expect(await rename(true)).toBe('Intro');
+      expect(await rename(false)).toBe('');
+    });
+
     it('should call onSceneDisplayNameChange with null when input is cleared', () => {
       const onSceneDisplayNameChange = jest.fn();
       render(
@@ -663,6 +677,29 @@ describe('VerticalSceneNavigator', () => {
       fireEvent.click(screen.getByTestId('vertical-scene-nav-duplicate-btn'));
 
       expect(onSceneDuplicate).toHaveBeenCalledWith('scene-1');
+    });
+
+    it('ignores a second click while a copy is being made, then accepts the next gesture', async () => {
+      // The control owns "one gesture, one copy": a double click must not make two scenes.
+      const finish: Array<() => void> = [];
+      const onSceneDuplicate = jest.fn(() => new Promise<void>(resolve => { finish.push(resolve); }));
+      render(
+        <VerticalSceneNavigator
+          {...defaultProps}
+          onSceneDuplicate={onSceneDuplicate}
+          activeSceneId="scene-1"
+        />
+      );
+      const button = screen.getByTestId('vertical-scene-nav-duplicate-btn');
+
+      fireEvent.click(button);
+      fireEvent.click(button);
+      expect(onSceneDuplicate).toHaveBeenCalledTimes(1);
+
+      await act(async () => { finish.forEach(done => done()); });
+      fireEvent.click(button);
+      expect(onSceneDuplicate).toHaveBeenCalledTimes(2);
+      await act(async () => { finish.forEach(done => done()); });
     });
 
     it('should not show duplicate button on inactive scenes', () => {

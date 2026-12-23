@@ -14,6 +14,7 @@ interface TransportShimApi {
   };
   deck: {
     addTrack: (trackId: string, deckId: string) => Promise<{ success: boolean; trackId: string; deckId: string }>;
+    setBPM: (deckId: string, bpm: number) => Promise<unknown>;
     getBpmLockStatus: () => Promise<{
       success: boolean;
       lockStatus: {
@@ -37,13 +38,16 @@ interface TransportShimApi {
       };
     }>;
     onSceneQueueChanged: (cb: (data: unknown) => void) => () => void;
+    onPhaseUpdate: (cb: (data: unknown) => void) => () => void;
     setActiveScene: (deckId: string, contentId: string, contentType?: 'scene') => Promise<{
       success: boolean;
       sceneId: string;
     }>;
     setLoopBars: (deckIdOrBars: string | number, maybeBars?: number) => Promise<{ success: boolean; bars: number }>;
   };
+  scene: { setBars: (sceneId: string, bars: number) => Promise<{ success: boolean }> };
   engine: {
+    seek: (beats: number) => Promise<{ success: boolean }>;
     onPerformanceDeckStateChanged: (cb: (data: unknown) => void) => () => void;
     onTransportStateChanged: (cb: (data: unknown) => void) => () => void;
   };
@@ -120,6 +124,18 @@ describe('browserElectronApiShim transport / deck / engine IPC parity', () => {
     expect(typeof res.lockStatus?.sceneCount).toBe('number');
   });
 
+  it('the playhead loops over the active scene\'s length without any deck write from a view', async () => {
+    const api = loadFreshShim();
+    const active = (await api.deck.getState('loop-a')).deck.activeSceneId as string;
+    expect(active).toBeTruthy();
+    const seen: Array<{ currentBar: number; phase: number }> = [];
+    const off = api.deck.onPhaseUpdate((snap) => seen.push(snap as { currentBar: number; phase: number }));
+    expect(await api.scene.setBars(active, 8)).toMatchObject({ success: true });
+    await api.engine.seek(20);
+    off();
+    expect(seen[seen.length - 1]).toMatchObject({ currentBar: 6, phase: 20 / 32 });
+  });
+
   it('tracks activeSceneId and loopBars across deck.getState, getSceneQueue, and addTrack', async () => {
     const api = loadFreshShim();
     await api.deck.setActiveScene('loop-a', 'scene-1', 'scene');
@@ -142,6 +158,18 @@ describe('browserElectronApiShim transport / deck / engine IPC parity', () => {
 
     const addRes = await api.deck.addTrack('trk-1', 'loop-a');
     expect(addRes).toEqual({ success: true, trackId: 'trk-1', deckId: 'loop-a' });
+  });
+
+  it('tells a new tempo once, and nothing while only the position moves', async () => {
+    const api = loadFreshShim();
+    const told: unknown[] = [];
+    const off = api.engine.onTransportStateChanged((state) => told.push(state));
+    for (const beat of [1, 2, 3]) await api.engine.seek(beat);
+    expect(told).toEqual([]);
+    await api.deck.setBPM('loop-a', 97);
+    await api.engine.seek(4);
+    off();
+    expect(told).toEqual([expect.objectContaining({ bpm: 97, playing: false })]);
   });
 
   it('exposes engine.onPerformanceDeckStateChanged and deck.onSceneQueueChanged unsubscribers', () => {

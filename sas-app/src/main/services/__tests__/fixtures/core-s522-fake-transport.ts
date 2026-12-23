@@ -60,6 +60,10 @@ export class FakeCoreTransport implements CoreTransportEngine {
   lockHolders = 0;
   /** `capabilities.seekRollIn` (S-632: the core seeks with rollIn); false = an older core. */
   seekRollIn = false;
+  /** The placed treatments the engine could not play (`treatmentsFailed`); one without `notYet` refuses a render. */
+  treatmentsFailed: Json[] = [];
+  /** Layers with placed treatments: each has one more track, never fresh, as the engine reports it. */
+  readonly treated = new Set<string>();
   levelStreaming = false;
   /** S-593: the hear-without switch the last setHearWithout set. */
   hearWithout = false;
@@ -182,6 +186,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
       owner: this.cued?.running ? 'arrangement' : 'composition',
       renderLock: { held: this.lockHolders > 0, holders: this.lockHolders, kinds: this.lockHolders > 0 ? ['unspecified'] : [] },
       capabilities: { seekRollIn: this.seekRollIn },
+      ...(this.treatmentsFailed.length > 0 ? { treatmentsFailed: this.treatmentsFailed } : {}),
       deviceSampleRate: RATE,
       building: false,
     };
@@ -194,6 +199,7 @@ export class FakeCoreTransport implements CoreTransportEngine {
       const trackKey = `${l.sceneId}|${l.trackId}`;
       if (this.stems.has(trackKey)) {
         tracks.push({ trackKey, busKey: l.busId ? `${l.sceneId}|sas-panel-${l.busId.slice(0, 4)}` : null, sceneKey: l.sceneId, clips: 1, missingStem: false, stemFresh: this.fresh(trackKey, l.trackId), faderDb: 0, pan: 0, muted: false, clipGainDb: 0 });
+        if (this.treated.has(l.trackId)) tracks.push({ ...tracks[tracks.length - 1], trackKey: `${trackKey}#treatments`, stemFresh: false });
       } else {
         missing.push({ trackKey, stemPath: null, role: 'loop' });
       }
@@ -259,10 +265,13 @@ export class FakeCoreTransport implements CoreTransportEngine {
     this.calls.push({ method: 'arrangement.renderStart', params: params as unknown as Json });
     if (!this.cued) return fail('ARRANGEMENT_EMPTY', 'No arrangement is cued');
     if (this.cued.running) return fail('ARRANGEMENT_PLAYING', 'Stop the arrangement first');
+    if (this.treatmentsFailed.some((f) => f.notYet !== true)) {
+      return { ok: false, errorCode: 'TREATMENTS_FAILED', error: '1 placed treatment(s) cannot be played', details: this.treatmentsFailed } as unknown as BridgeResult<unknown>;
+    }
     const outputs = (params.outputs ?? []).map((o) => ({ path: o.path }));
     const jobId = `arr-render-${++this.jobs}`;
     this.jobPolls.set(jobId, { left: this.runningPolls, outputs, cancelled: false });
-    return ok({ jobId, outputs: outputs.length });
+    return ok({ jobId, outputs: outputs.length, ...(this.treatmentsFailed.length > 0 ? { treatmentsFailed: this.treatmentsFailed } : {}) });
   }
 
   async arrangementRenderStatus(jobId: string): Promise<BridgeResult<unknown>> {

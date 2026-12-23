@@ -10,6 +10,7 @@ import { AbletonExportProgressBanner } from '../components/AbletonExportProgress
 import { ProjectSaveProgressModal } from '../components/ProjectSaveProgressModal';
 import { UserSampleImportWizard } from '../components/UserSampleImportWizard';
 import { useBinding } from '../contexts/BindingContext';
+import { useUndoAvailability } from '../hooks/useUndoAvailability';
 import { trackFocus } from '../services/track-focus';
 import { DeckProvider } from '../contexts/DeckContext';
 import { UIOrchestratorProvider } from '../orchestration/UIOrchestrator';
@@ -40,8 +41,8 @@ const WorkstationPage: React.FC = () => {
   const projectMenuRef = useRef<HTMLDivElement>(null);
   // Undo/redo nav-button enabled state. Executed in LoopWorkstation; we just
   // reflect availability here and re-query whenever it changes.
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
+  // The nav buttons follow the history whichever door made the edit (#683 row 83).
+  const { canUndo, canRedo } = useUndoAvailability();
   const { getBackgroundStyle } = useArcaneBackgrounds();
   const { canOperate, state, boundProject, refreshState } = useBinding();
   const isDocumentDirty = useDocumentDirty();
@@ -158,32 +159,6 @@ const WorkstationPage: React.FC = () => {
     };
   }, []);
 
-  // Undo/redo availability for the nav buttons. Re-query on mount and whenever
-  // LoopWorkstation signals a change (after a capture, undo, or redo).
-  useEffect(() => {
-    let cancelled = false;
-    const refresh = async (): Promise<void> => {
-      const api = window.electronAPI?.undo;
-      if (!api) return;
-      try {
-        const [u, r] = await Promise.all([api.canUndo(), api.canRedo()]);
-        if (!cancelled) {
-          setCanUndo(!!u);
-          setCanRedo(!!r);
-        }
-      } catch {
-        /* non-fatal */
-      }
-    };
-    const onChanged = (): void => { void refresh(); };
-    window.addEventListener('edit:undo-changed', onChanged);
-    void refresh();
-    return () => {
-      cancelled = true;
-      window.removeEventListener('edit:undo-changed', onChanged);
-    };
-  }, []);
-
   // Funnel event: fire once per session the first time the signup gate becomes
   // visible. Without this, we can't measure "gate shown → login started"
   // conversion — only "login started → success". The variant separates true
@@ -212,16 +187,17 @@ const WorkstationPage: React.FC = () => {
   // "Copy login link" fallback for when the browser never opened. The URL is
   // copied by the main process; we only show feedback. Reset when the
   // authenticating state ends so the next attempt starts fresh.
-  const [loginLinkCopied, setLoginLinkCopied] = useState(false);
+  const [loginLinkCopied, setLoginLinkCopied] = useState<boolean | 'failed'>(false);
   useEffect(() => {
     if (!isAuthenticating) setLoginLinkCopied(false);
   }, [isAuthenticating]);
   const handleCopyLoginLink = async (): Promise<void> => {
     try {
       const result = await window.electronAPI.auth.copyPendingAuthUrl();
-      if (result?.success) setLoginLinkCopied(true);
+      setLoginLinkCopied(result?.success ? true : 'failed');
     } catch (error) {
       console.warn('[WorkstationPage] Copy login link failed:', error);
+      setLoginLinkCopied('failed');
     }
   };
 
@@ -279,6 +255,14 @@ const WorkstationPage: React.FC = () => {
   // Shared re-entry guard for Save / Save As: a second ⌘S (or menu click)
   // while a save is running must not queue a second multi-second export.
   const saveGestureInFlightRef = useRef(false);
+  // A reply belongs to the committed view that sent it, or the exact copy adopted by Save As.
+  const displayed = useRef(boundProject);
+  React.useLayoutEffect(() => {
+    displayed.current = boundProject;
+    return () => { displayed.current = null; };
+  }, [boundProject]);
+  const showsBinding = (id: string, revision?: string) =>
+    displayed.current?.projectId === id && displayed.current.bindingRevision === revision;
 
   // Handler for Save — writes the current project to its bound .sasproj with no
   // dialog (falls back to Save As if the project has never been saved to a file).
@@ -291,7 +275,11 @@ const WorkstationPage: React.FC = () => {
     }
     saveGestureInFlightRef.current = true;
     try {
-      const result = await window.electronAPI.binding.saveProject(boundProject.projectId);
+      const { projectId, bindingRevision } = boundProject;
+      const result = bindingRevision === undefined
+        ? await window.electronAPI.binding.saveProject(projectId)
+        : await window.electronAPI.binding.saveProject(projectId, bindingRevision);
+      if (!showsBinding(projectId, bindingRevision)) return;
       if (result.success) {
         (window as ToastApi).toast?.success('Project Saved', `Saved to ${result.filePath}`);
         // S-289: the document is saved, but S&S's own working copy wasn't — say so, and what it means.
@@ -315,12 +303,21 @@ const WorkstationPage: React.FC = () => {
     }
     saveGestureInFlightRef.current = true;
     try {
-      const result = await window.electronAPI.binding.saveProjectAs(boundProject.projectId);
+      const { projectId, bindingRevision } = boundProject;
+      const result = bindingRevision === undefined
+        ? await window.electronAPI.binding.saveProjectAs(projectId)
+        : await window.electronAPI.binding.saveProjectAs(projectId, bindingRevision);
+      const relevant = () => showsBinding(projectId, bindingRevision) ||
+        (result.success && result.projectId && result.bindingRevision && showsBinding(result.projectId, result.bindingRevision));
+      if (!relevant() || result.cancelled) return;
       if (result.success) {
         // Save As renames the project to match the file — pull the new name into
         // the "Current Project" header immediately rather than waiting for a poll.
         await refreshState();
-        (window as ToastApi).toast?.success('Project Saved', `Saved to ${result.filePath}`);
+        if (!relevant()) return;
+        (window as ToastApi).toast?.success('Project Saved', result.replaced
+          ? `Saved to ${result.filePath}, replacing the project that was there`
+          : `Saved to ${result.filePath}`);
         // S-289: the document is saved, but S&S's own working copy wasn't — say so, and what it means.
         if (result.engineSaveWarning) (window as ToastApi).toast?.warning('Working copy not updated', result.engineSaveWarning);
       } else if (result.error && result.error !== 'Save cancelled') {
@@ -355,7 +352,12 @@ const WorkstationPage: React.FC = () => {
   // already has (recognized by document id) or imports it fresh; no duplicates.
   const handleOpenProject = async (): Promise<void> => {
     setShowProjectMenu(false);
-    const result = await window.electronAPI.binding.openProjectFile();
+    let result;
+    try {
+      result = await window.electronAPI.binding.openProjectFile();
+    } catch (err) {
+      result = { success: false as const, error: err instanceof Error ? err.message : 'Failed to open project' };
+    }
     if (result.success && result.projectId) {
       const title = result.outcome === 'imported' ? 'Project Imported' : 'Project Opened';
       (window as ToastApi).toast?.success(title, result.projectName || 'Project ready');
@@ -368,8 +370,10 @@ const WorkstationPage: React.FC = () => {
       }
       // Trigger track reload for the now-active project (both outcomes).
       handleProjectSwitched(result.projectId);
-    } else if (result.error && result.error !== 'Open cancelled') {
-      (window as ToastApi).toast?.error('Open Failed', result.error);
+    } else if (!result.success && result.error !== 'Open cancelled') {
+      (window as ToastApi).toast?.error('Open Failed', result.error || 'Failed to open project');
+      // Only a successful binding read can tell us whether rollback restored the old project.
+      await refreshState({ quiet: true }).catch(err => console.warn('[Workstation] Binding refresh failed', err));
     }
   };
 
@@ -416,7 +420,7 @@ const WorkstationPage: React.FC = () => {
       window.removeEventListener('project:open-shortcut', onOpen);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boundProject?.projectId]);
+  }, [boundProject?.projectId, boundProject?.bindingRevision]);
 
   // Show binding modal when binding action is required. S-609: sign-in comes first — while the signup
   // gate is up the Project Selector waits behind it (it used to sit on top, so a first run went
@@ -654,7 +658,7 @@ const WorkstationPage: React.FC = () => {
         {/* Two rows (D10, S-061): the composition on top, the local
             arrangement editor at the bottom. Arrange mode gives the editor the
             larger share; the composition stays fully usable above it. */}
-        <DeckProvider>
+        <DeckProvider playbackOwner={boundProject?.playbackOwner} documentOwner={boundProject ? JSON.stringify([boundProject.projectId, boundProject.documentId]) : null}>
           <UIOrchestratorProvider>
           <DeckRows
             layout={rows}
@@ -775,7 +779,9 @@ const WorkstationPage: React.FC = () => {
                     onClick={handleCopyLoginLink}
                     className="text-sas-muted hover:text-sas-text text-xs underline transition-colors"
                   >
-                    {loginLinkCopied
+                    {loginLinkCopied === 'failed'
+                      ? 'The link could not be copied. Try again'
+                      : loginLinkCopied
                       ? 'Link copied — paste it into any browser'
                       : 'Trouble opening the browser? Copy login link'}
                   </button>

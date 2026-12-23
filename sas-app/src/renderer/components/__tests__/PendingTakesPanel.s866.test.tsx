@@ -8,6 +8,10 @@
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
+let mockOpening: string | null = 'one';
+jest.mock('../../contexts/BindingContext', () => ({
+  useBinding: () => ({ boundProject: mockOpening && { projectId: 'A', bindingRevision: mockOpening } }),
+}));
 const mockExecute = jest.fn();
 (window as unknown as { electronAPI: unknown }).electronAPI = { tools: { execute: mockExecute } };
 
@@ -28,6 +32,7 @@ function ok(changes: Record<string, unknown>): Answer {
 }
 
 beforeEach(() => {
+  mockOpening = 'one';
   (window as unknown as W).__SAS_STORE_RECORDING_LAB__ = true;
   answers = {
     recording_sessions: (p) =>
@@ -95,6 +100,42 @@ describe('PendingTakesPanel', () => {
     expect(calls()).toContainEqual(['recording_attach', { sessionId: SID, chunkIndex: 2, trackId: 't-pad' }]);
   });
 
+  it('ignores late inventory after a newer read has hidden the panel', async () => {
+    await mounted();
+    let release!: (v: unknown) => void;
+    const late = new Promise<unknown>((resolve) => { release = resolve; });
+    mockExecute.mockImplementationOnce(() => late);
+    act(() => { window.dispatchEvent(new Event('sas:freeze-changed')); });
+    answers.recording_sessions = () => ({ success: false, message: 'legacy', error: 'UNSUPPORTED_IN_LEGACY_PROJECT' });
+    await act(async () => { window.dispatchEvent(new Event('sas:freeze-changed')); });
+    expect(screen.queryByTestId('pending-takes')).toBeNull();
+    await act(async () => {
+      release({ success: true, result: { action: 'recording_sessions', ...ok({ sessions: [] }) } });
+      await late;
+    });
+    expect(screen.queryByTestId('pending-takes')).toBeNull();
+  });
+
+  it('drops the picker when its destination has disappeared', async () => {
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-add-${SID}-2`));
+    expect(screen.getByTestId('pending-take-add-confirm')).toBeTruthy();
+    answers.recording_tracks = () => ok({ tracks: [TRACKS[1]] });
+    await act(async () => { window.dispatchEvent(new Event('sas:freeze-changed')); });
+    expect(screen.queryByTestId('pending-take-add-confirm')).toBeNull();
+    expect(calls().map((c) => c[0])).not.toContain('recording_attach');
+  });
+
+  it('withdraws the discard confirmation when the inventory changes', async () => {
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    expect(screen.getByTestId('pending-take-discard-confirm-message')).toBeTruthy();
+    answers.recording_sessions = () => ok({ sessions: [] });
+    await act(async () => { window.dispatchEvent(new Event('sas:freeze-changed')); });
+    expect(screen.queryByTestId('pending-take-discard-confirm-message')).toBeNull();
+    expect(calls().map((c) => c[0])).not.toContain('recording_session_retire');
+  });
+
   it('Discard asks first; cancel runs nothing', async () => {
     await mounted();
     fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
@@ -109,11 +150,91 @@ describe('PendingTakesPanel', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm'));
     });
+    expect(screen.queryByTestId('pending-take-outcome')).toBeNull();
     const writes = calls().filter((c) => c[0] === 'recording_session_retire' || c[0] === 'recording_audio_delete');
     expect(writes).toEqual([
       ['recording_session_retire', { sessionId: SID, discard: [2, 3] }],
       ['recording_audio_delete', { sessionId: SID }],
     ]);
+  });
+
+  it.each([true, false])('keeps an uncertain deletion visible after Refresh regardless of retained audio (%s)', async (retained) => {
+    let present = true;
+    answers.recording_audio_delete = () => {
+      present = retained;
+      answers.recording_sessions = () => ok({ sessions: [] });
+      return { success: false, message: 'Request timeout', error: 'RPC_TIMEOUT' };
+    };
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    await act(async () => { fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm')); });
+    expect(present).toBe(retained);
+    expect(screen.getByTestId('pending-take-outcome').textContent).toContain('could not confirm');
+    await act(async () => { fireEvent.click(screen.getByTestId('pending-takes-refresh')); });
+    expect(screen.getByTestId('pending-take-outcome').textContent).toContain('could not confirm');
+    answers.recording_sessions = p => p.sessionId
+      ? { success: false, error: 'READ_FAILED', message: 'Read failed' }
+      : ok({ sessions: [{ sid: SID, state: 'stopped' }] });
+    await act(async () => { fireEvent.click(screen.getByTestId('pending-takes-refresh')); });
+    expect(screen.getByTestId('pending-take-outcome').textContent).toContain('could not confirm');
+    expect(calls().filter(([name]) => name === 'recording_session_retire')).toHaveLength(1);
+    expect(calls().filter(([name]) => name === 'recording_audio_delete')).toHaveLength(1);
+  });
+
+  it('distinguishes a refused deletion from a lost reply and clears the notice on reopen', async () => {
+    answers.recording_audio_delete = () => ({ success: false, error: 'APPROVAL_REQUIRED', message: 'Approval unavailable', remediation: { category: 'approval_required' } });
+    const view = render(<PendingTakesPanel />);
+    fireEvent.click(await screen.findByTestId(`pending-take-discard-${SID}`));
+    await act(async () => { fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm')); });
+    expect(screen.getByTestId('pending-take-outcome').textContent).toContain('did not start');
+    expect(screen.queryByTestId(`pending-take-discard-${SID}`)).toBeNull();
+    mockOpening = 'two';
+    view.rerender(<PendingTakesPanel />);
+    await screen.findByTestId(`pending-take-discard-${SID}`);
+    expect(screen.queryByTestId('pending-take-outcome')).toBeNull();
+  });
+
+  it.each([
+    ['approval_denied', 'User declined approval', 'recording_audio_delete', 'did not start'],
+    ['approval_required', 'APPROVAL_REQUIRED', 'recording_attach', 'could not confirm'],
+    ['approval_denied', 'RPC_TIMEOUT', 'recording_audio_delete', 'could not confirm'],
+    ['engine_unreachable', 'APPROVAL_REQUIRED', 'recording_audio_delete', 'could not confirm'],
+  ])('classifies %s with %s for %s', async (category, error, action, expected) => {
+    answers.recording_audio_delete = () => ({ success: false, action, error, message: 'Failed', remediation: { category } });
+    await mounted();
+    fireEvent.click(screen.getByTestId(`pending-take-discard-${SID}`));
+    await act(async () => { fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm')); });
+    expect(screen.getByTestId('pending-take-outcome').textContent).toContain(expected);
+  });
+
+  it('ignores a deletion reply arriving after reopening', async () => {
+    const view = render(<PendingTakesPanel />);
+    fireEvent.click(await screen.findByTestId(`pending-take-discard-${SID}`));
+    let finish!: (value: unknown) => void;
+    const delayed = new Promise<unknown>(resolve => { finish = resolve; });
+    mockExecute.mockResolvedValueOnce({ success: true, result: ok({ complete: true }) }).mockImplementationOnce(() => delayed);
+    await act(async () => { fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm')); });
+    expect(calls().at(-1)?.[0]).toBe('recording_audio_delete');
+    mockOpening = 'two';
+    view.rerender(<PendingTakesPanel />);
+    await act(async () => { finish({ success: false, error: 'lost' }); await delayed; });
+    expect(screen.queryByTestId('pending-take-outcome')).toBeNull();
+    expect(screen.queryByTestId('pending-takes-refusal')).toBeNull();
+  });
+
+  it('does not follow a late retirement with deletion after the same project reopens', async () => {
+    const view = render(<PendingTakesPanel />);
+    fireEvent.click(await screen.findByTestId(`pending-take-discard-${SID}`));
+    let finish!: (value: unknown) => void;
+    const delayed = new Promise<unknown>(resolve => { finish = resolve; });
+    mockExecute.mockImplementationOnce(() => delayed);
+    fireEvent.click(screen.getByTestId('pending-take-discard-confirm-confirm'));
+    expect(calls().at(-1)?.[0]).toBe('recording_session_retire');
+    mockOpening = 'two';
+    view.rerender(<PendingTakesPanel />);
+    await act(async () => { finish({ success: true, result: ok({ complete: true }) }); await delayed; });
+    expect(calls().map(c => c[0])).not.toContain('recording_audio_delete');
+    expect(screen.queryByTestId('pending-take-outcome')).toBeNull();
   });
 
   it('a retire that is not complete deletes nothing and says so', async () => {

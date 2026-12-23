@@ -64,6 +64,8 @@ export interface EntityDataWriterDeps {
 }
 
 interface Slot {
+  lastEdit?: number;
+  failed?: boolean;
   target: DataTarget;
   key: string;
   undo: boolean;
@@ -105,6 +107,25 @@ export interface PutOptions {
 export class CoreEntityDataWriter {
   private slots = new Map<string, Slot>();
   private generation = 0;
+  private edit = 0;
+
+  /** A drained but refused value is still unsaved. Capture edits that both start
+   * and finish between two reads, without flushing or disturbing other songs. */
+  captureSceneCopy(sceneId: string, tracks: readonly string[]): () => boolean {
+    const ids = new Set(tracks);
+    const generation = this.generation;
+    const edit = this.edit;
+    const clean = (): boolean => {
+      if (generation !== this.generation) return false;
+      for (const slot of this.slots.values()) {
+        const t = slot.target;
+        if (t.kind === 'scene' ? t.id !== sceneId : t.kind !== 'track' || !ids.has(t.id ?? '')) continue;
+        if (slot.failed || slot.hasWaiting || slot.inFlight || (slot.lastEdit ?? 0) > edit) return false;
+      }
+      return true;
+    };
+    return clean() ? clean : () => false;
+  }
   /** S7: the current gesture group per actor and when it last wrote. */
   private gestures = new Map<string, { token: string; lastAt: number }>();
   private gestureSeq = 0;
@@ -133,6 +154,7 @@ export class CoreEntityDataWriter {
     } else if (slot.undo !== undo) {
       this.deps.warn(`[CoreData] ${key}: its undo class is fixed (${slot.undo}); the write keeps it`);
     }
+    slot.lastEdit = ++this.edit;
     slot.waiting = value;
     slot.waitingGuard = currentCoreOperationGuard();
     slot.hasWaiting = true;
@@ -252,6 +274,7 @@ export class CoreEntityDataWriter {
     if (gen !== this.generation) return;
     slot.inFlight = false;
     slot.sending = undefined;
+    slot.failed = !outcome.ok;
     if (!outcome.ok) this.report(slot, outcome.failure);
     if (slot.hasWaiting) this.schedule(id, slot);
     else {

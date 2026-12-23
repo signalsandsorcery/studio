@@ -5,6 +5,8 @@ import { loadSceneToDeck } from '../services/deck-load-service';
 import { clearTrackIdMappings, clearAllTrackIdMappings } from '../ipc';
 import { legacyOpenRefusal } from '../services/convert/run-lock';
 import { userIntentHandler } from '../services/user-intent';
+import { captureCoreOperationGuard } from '../services/core-operation-guard';
+import { isCoreProjectOpen as hasExportProject } from '../services/core-project-state';
 
 /**
  * Engine-load IPC handlers (god-file split W8): deck-assignment:*, synth-track:* (load-to-engine, invalidate-engine-map,
@@ -235,9 +237,11 @@ export function registerEngineLoadHandlers(): void {
 
       // S-658 (D-499): on a core project the export is export_audio's core path (coreExportSceneToFile: the core's
       // render of the scene, the copy, the scene's level); the save dialog is the only UI step. No music-DB read.
-      const { isCoreProjectOpen } = await import('../services/core-project-state');
-      if (isCoreProjectOpen()) {
+      if (hasExportProject()) {
+        const owner = captureCoreOperationGuard('Project changed before scene export.');
+        owner();
         const { coreExportSceneIpc } = await import('../services/core-scene-export');
+        owner();
         return coreExportSceneIpc(params.sceneId, params.defaultFilename, async (defaultPath: string) => {
           const picked = await dialog.showSaveDialog({ title: 'Export Scene Audio', defaultPath, filters: [{ name: 'WAV Audio', extensions: ['wav'] }] });
           return picked.canceled || !picked.filePath ? null : picked.filePath;

@@ -9,20 +9,39 @@
  * - POST /v1/studio/projects/{id}/blobs/presign-put -> { sha256, ext, kind, byte_size, content_type }
  * - PUT  /v1/studio/projects/{id}/blobs/{sha256}/peaks -> { peaks }
  */
-import fs from 'fs';
-import path from 'path';
-import ts from 'typescript';
+import { randomUUID } from 'node:crypto';
 import { importAudioBytes } from '../browserWavImport';
+import { loadBrowserShim } from './loadBrowserShim';
+
+interface ProjectReply { success: boolean; projectId?: string; projectName?: string; error?: string }
+interface ShimApi {
+  binding: {
+    newProject: (args: { name: string }) => Promise<ProjectReply>;
+    listProjects: () => Promise<{ success: boolean; projects: Array<{ id: string; name: string; kind: string; updatedAt: string }> }>;
+  };
+  pluginHost: { invoke: (pid: string, method: string, args: unknown[]) => Promise<unknown> };
+  projectBinding: {
+    saveTempo: (tempo: number) => Promise<{ success: boolean; bpm?: number; generation?: number; localOnly?: boolean }>;
+  };
+}
+
+const signedIn = (): void => localStorage.setItem('sas-auth_token', JSON.stringify('test-jwt-token'));
+const reply = (status: number, body: unknown): Response =>
+  ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
 
 const FAKE_SHA256 = 'a'.repeat(64);
 
 describe('Web Studio <-> sas-gateway /v1/studio/* schema contract', () => {
   const originalFetch = global.fetch;
+  const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
 
   beforeEach(() => {
+    // Only the digest is fixed. The rest of `crypto` stays real: a project write draws its revision id from
+    // crypto.randomUUID, and without it the shim refuses the write.
     Object.defineProperty(globalThis, 'crypto', {
       configurable: true,
       value: {
+        randomUUID,
         subtle: {
           digest: jest.fn(async () => new Uint8Array(32).fill(0xaa).buffer),
         },
@@ -32,23 +51,54 @@ describe('Web Studio <-> sas-gateway /v1/studio/* schema contract', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+    if (originalCrypto) Object.defineProperty(globalThis, 'crypto', originalCrypto);
+    else delete (globalThis as { crypto?: unknown }).crypto;
   });
 
-  it('browserElectronApiShim aligns projects/newProject/openProject/commit with studio.py', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '../browserElectronApiShim.ts'), 'utf8');
-    // CreateProjectBody requires { title }
-    expect(src).toContain('body: JSON.stringify({ title: name })');
-    expect(src).not.toContain('body: JSON.stringify({ name, ...(payload ?? {}) })');
-    // CommitProjectBody requires { expected_generation, summary, project, scenes, mixer_graph }
-    expect(src).toContain('expected_generation: expectedGeneration,');
-    expect(src).toContain('mixer_graph: {');
-    expect(src).not.toContain('body: JSON.stringify({ patch: { bpm } })');
-    // Reads nested meta from _detail_dict
-    expect(src).toContain('const meta = created?.meta;');
-    expect(src).toContain('remote.projects.map(mapRemoteProjectMeta)');
-    // Skips remote fetch/commit for local-only IDs
-    expect(src).toContain('!isLocalOnlyProjectId(id)');
-    expect(src).toContain('isLocalOnlyProjectId(pid)');
+  it('the real shim creates and lists cloud projects in the gateway shapes, and keeps a local-only project off the gateway', async () => {
+    const meta = { id: 'remote-proj-2', title: 'Schema Audit', current_generation: 1, updated_at: '2026-12-21T00:00:00Z' };
+    const calls: Array<{ url: string; method: string; body: unknown; authorization: unknown }> = [];
+    let createFails = false;
+    global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (!url.startsWith('/v1/studio/projects')) return reply(404, {});
+      calls.push({
+        url,
+        method,
+        body: init?.body ? JSON.parse(String(init.body)) : undefined,
+        authorization: (init?.headers as Record<string, string> | undefined)?.Authorization,
+      });
+      if (url === '/v1/studio/projects' && method === 'POST') return createFails ? reply(500, {}) : reply(201, { meta });
+      if (url === '/v1/studio/projects' && method === 'GET') return reply(200, { projects: [meta] });
+      return reply(404, {});
+    }) as typeof fetch;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const api = loadBrowserShim<ShimApi>(signedIn);
+
+    // CreateProjectBody is { title } and nothing else, sent as the signed-in user. The reply's nested meta names
+    // the project.
+    const created = await api.binding.newProject({ name: 'Schema Audit' });
+    expect(calls).toEqual([
+      { url: '/v1/studio/projects', method: 'POST', body: { title: 'Schema Audit' }, authorization: 'Bearer test-jwt-token' },
+    ]);
+    expect(created).toEqual(expect.objectContaining({ success: true, projectId: 'remote-proj-2', projectName: 'Schema Audit' }));
+
+    // The list maps each remote meta to the app's project record.
+    expect(await api.binding.listProjects()).toEqual({
+      success: true,
+      projects: [{ id: 'remote-proj-2', name: 'Schema Audit', kind: 'core', updatedAt: '2026-12-21T00:00:00Z' }],
+    });
+
+    // When the gateway cannot create the project, it is made on this device, and its edits never go to the gateway.
+    createFails = true;
+    const local = await api.binding.newProject({ name: 'Offline Audit' });
+    expect(local.success).toBe(true);
+    expect(local.projectId).toMatch(/^browser-/);
+    calls.length = 0;
+    expect(await api.projectBinding.saveTempo(96)).toEqual({ success: true, localOnly: true, bpm: 96 });
+    expect(calls).toEqual([]);
+    warn.mockRestore();
   });
 
   it('importAudioBytes sends PresignBlobPutBody and uploads peaks by sha256', async () => {
@@ -133,9 +183,6 @@ describe('Web Studio <-> sas-gateway /v1/studio/* schema contract', () => {
   });
 
   it('saveTempo() sends CommitProjectBody with expected_generation, project, scenes, and mixer_graph', async () => {
-    localStorage.clear();
-    localStorage.setItem('sas-auth_token', JSON.stringify('test-jwt-token'));
-
     const commitPayloads: Array<Record<string, unknown>> = [];
     global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -166,32 +213,7 @@ describe('Web Studio <-> sas-gateway /v1/studio/* schema contract', () => {
       return { ok: true, status: 200, json: async () => ({}) } as Response;
     }) as typeof fetch;
 
-    const shimPath = path.resolve(__dirname, '../browserElectronApiShim.ts');
-    const rawSource = fs
-      .readFileSync(shimPath, 'utf8')
-      .replace(/\bimport\.meta\b/g, '({ env: {} })');
-    const { outputText } = ts.transpileModule(rawSource, {
-      fileName: shimPath,
-      compilerOptions: {
-        module: ts.ModuleKind.CommonJS,
-        target: ts.ScriptTarget.ES2020,
-        esModuleInterop: true,
-      },
-    });
-    const shimDir = path.dirname(shimPath);
-    const jestRequire = (id: string): unknown =>
-      id.startsWith('.') ? require(path.resolve(shimDir, id)) : require(id);
-    const cjsModule = { exports: {} as Record<string, unknown> };
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    new Function('require', 'module', 'exports', outputText)(jestRequire, cjsModule, cjsModule.exports);
-
-    const api = (window as unknown as {
-      electronAPI: {
-        binding: { newProject: (args: { name: string }) => Promise<{ success: boolean; projectId: string }> };
-        pluginHost: { invoke: (pid: string, method: string, args: unknown[]) => Promise<unknown> };
-        projectBinding: { saveTempo: (tempo: number) => Promise<{ success: boolean; generation?: number }> };
-      };
-    }).electronAPI;
+    const api = loadBrowserShim<ShimApi>(signedIn);
 
     const created = await api.binding.newProject({ name: 'Commit Audit' });
     expect(created.success).toBe(true);

@@ -1,10 +1,12 @@
-import type { PluginTrackSnapshot } from './browserAudioEngine';
+import type { NormalizedMidiNote, PluginTrackSnapshot } from './browserAudioEngine';
 
 interface Control {
   memory: WebAssembly.Memory;
   rpc_input(size: number): number;
   rpc_dispatch(): number;
   rpc_length(): number;
+  transport_position(rate: number, bpm: number, beat: number, elapsed: number): number;
+  transport_clip_beats?(startSeconds: number, endSeconds: number, recordedBpm: number, lastOnset: number): number;
 }
 
 let control: Control | undefined;
@@ -12,28 +14,88 @@ let enabled = false;
 let modulePromise: Promise<WebAssembly.Module> | undefined;
 let serial = 0;
 
+/** How long the engine module may take to download and compile before the load fails with words. */
+export const GRIMOIRE_LOAD_TIMEOUT_MS = 15_000;
+
+let lastLoadError: string | undefined;
+
+/** Why the last engine load failed, or undefined when it loaded (or has not been tried). */
+export function grimoireLoadError() { return lastLoadError; }
+
 export function grimoireModule() {
-  return modulePromise ??= WebAssembly.compileStreaming(
-    fetch('/studio/sampler/grimoire_web_sampler.wasm?v=2')
-  ).catch(error => { modulePromise = undefined; throw error; });
+  if (modulePromise) return modulePromise;
+  // A response that hangs must fail like one that errors: abort it and say so, never wait forever.
+  const abort = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      abort.abort();
+      reject(Error(`the audio engine took longer than ${GRIMOIRE_LOAD_TIMEOUT_MS / 1000} s to load`));
+    }, GRIMOIRE_LOAD_TIMEOUT_MS);
+  });
+  const response = fetch('/studio/sampler/grimoire_web_sampler.wasm?v=4', { signal: abort.signal }).then(reply => {
+    if (!reply.ok) throw Error(`the audio engine could not be downloaded (HTTP ${reply.status})`);
+    // The gateway answers a missing file under /studio/ with the app's page and status 200, never 404. Say that in
+    // the same words, before the compiler refuses the page for its type.
+    const type = reply.headers?.get?.('content-type');
+    if (type && !type.toLowerCase().startsWith('application/wasm')) {
+      throw Error(`the audio engine could not be downloaded (the server sent ${type.split(';')[0].trim()}, not the engine)`);
+    }
+    return reply;
+  });
+  return modulePromise = Promise.race([WebAssembly.compileStreaming(response), timedOut])
+    .finally(() => clearTimeout(timer))
+    .catch(error => { modulePromise = undefined; throw error; });
 }
 
 export function usesGrimoire() { return enabled; }
 export function grimoireReady() { return !!control; }
 
+// Live playback and stem rendering must submit the same loop to Grimoire.
+// Clip bounds are recorded in seconds, while note starts are clip-relative beats.
+export function clipLoopBeats(raw: unknown, notes: readonly NormalizedMidiNote[]): number {
+  const clip = raw as { startTime?: number; endTime?: number; tempo?: number } | null;
+  if (typeof clip?.endTime !== 'number' || typeof clip.tempo !== 'number') return 0;
+  const start = typeof clip.startTime === 'number' ? clip.startTime : 0;
+  const last = notes.reduce((beat, note) => Math.max(beat, note.startBeat), 0);
+  if (control?.transport_clip_beats) {
+    return control.transport_clip_beats(start, clip.endTime, clip.tempo, last);
+  }
+  // Keep the existing preview and cached v3 WASM behavior during rollout.
+  const span = (clip.endTime - start) * clip.tempo / 60;
+  return Number.isFinite(span) && last < span ? span : 0;
+}
+
 export async function initGrimoire() {
   enabled = true;
   if (control) return;
-  const module = await grimoireModule();
-  const api = new WebAssembly.Instance(module).exports as unknown as Control;
-  if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length) throw Error('Incompatible Grimoire module');
-  control = api;
+  try {
+    const module = await grimoireModule();
+    const api = new WebAssembly.Instance(module).exports as unknown as Control;
+    if (!api.rpc_dispatch || !api.rpc_input || !api.rpc_length || !api.transport_position) throw Error('Incompatible Grimoire module');
+    control = api;
+    lastLoadError = undefined;
+  } catch (error) {
+    lastLoadError = error instanceof Error && error.message ? error.message : String(error);
+    throw error;
+  }
+}
+
+export interface RenderAnchor {
+  frame: number;
+  beat: number;
+  bpm: number;
+}
+
+export function beatAt(anchor: RenderAnchor, rate: number, frame: number) {
+  if (!control) throw Error('Transport unavailable');
+  return control.transport_position(rate, anchor.bpm, anchor.beat, Math.max(0, frame - anchor.frame));
 }
 
 export interface SceneSnapshot {
   projectId: string;
   activeSceneId: string | null;
-  scenes: Record<string, unknown>;
+  scenes: Record<string, { timeSignature?: string; bars?: number; panelBuses?: Record<string, unknown>; levelDb?: number; animations?: unknown }>;
 }
 
 // Only send opaque IDs. No audio, project content or filesystem paths cross the RPC boundary.

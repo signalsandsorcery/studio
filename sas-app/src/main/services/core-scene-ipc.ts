@@ -12,11 +12,14 @@
  */
 
 import { shortId, traceSceneSwitchDecision } from '../../audio-engine/scene-switch-trace';
+import { assertCoreOperationCurrent } from './core-operation-guard';
 import { activeCoreDocument } from './core-document-runtime';
+import { playbackOwnerId } from './core-project-state';
 import { findCoreScene, coreScenes, type CoreDocument, type CoreScene } from './core-document';
 import { chordIntents, coreChordsFromLegacy, type LegacyProgression } from './core-chords';
 import { metaPatchIntent, metaPatchIsNoop } from './core-meta';
 import { submitCoreIntents } from './core-write-context';
+import type { CoreIntent } from './core-intents';
 import type { OperationResult } from '../../shared/types/tool-registry.types';
 import { bpmLockMessage, type BpmLockStatus } from '../../music-engine/services/bpm-locking-service';
 import { ALLOWED_TIME_SIGNATURES, isAllowedTimeSignature, tryParseTimeSignature } from '../../shared/utils/time-signature';
@@ -38,8 +41,12 @@ function sceneFor(doc: CoreDocument, sceneId: string | undefined): CoreScene | n
   return all.find((s) => s.scene.id === active)?.scene ?? all[0]?.scene ?? null;
 }
 
-/** `project-binding:save-scene-chord-progression` on a core project. */
-export async function coreSaveSceneChordProgression(params: { sceneId?: string; chordProgression: LegacyProgression }): Promise<CoreSceneIpcResult> {
+/**
+ * `project-binding:save-scene-chord-progression` on a core project. With `genre` (the contract description's write,
+ * #683 row 76) the genre goes in the SAME batch as the key and chords: one undo step, all or nothing, so a scene is
+ * never left with a description's key and without its genre.
+ */
+export async function coreSaveSceneChordProgression(params: { sceneId?: string; chordProgression: LegacyProgression; genre?: string | null }): Promise<CoreSceneIpcResult> {
   const held = activeCoreDocument();
   if (!held) return { success: false, errorCode: 'project_not_loaded', error: 'The project document is not loaded yet.' };
   const scene = sceneFor(held.doc, params.sceneId);
@@ -50,7 +57,12 @@ export async function coreSaveSceneChordProgression(params: { sceneId?: string; 
     scene
   );
   if (!conv.ok) return { success: false, errorCode: 'INVALID_PARAMS', error: `${conv.error} (${conv.pointer})`, sceneId: scene.id };
-  const intents = chordIntents(scene.id, scene, { chords: conv.chords, key: conv.key });
+  const intents: CoreIntent[] = [...chordIntents(scene.id, scene, { chords: conv.chords, key: conv.key })];
+  if (params.genre !== undefined) {
+    const m = metaPatchIntent({ kind: 'scene', id: scene.id }, { 'app.genre': params.genre === '' ? null : params.genre });
+    if (!m.ok) return { success: false, errorCode: 'INVALID_PARAMS', error: m.error, sceneId: scene.id };
+    if (!metaPatchIsNoop(scene.meta, m.patch)) intents.push(m.intent);
+  }
   if (intents.length === 0) return { success: true, sceneId: scene.id, unchanged: true, ...(conv.dropped.length ? { dropped: conv.dropped } : {}) };
   const r = await submitCoreIntents(intents);
   if (!r.ok) return { success: false, errorCode: r.errorCode, error: r.error, sceneId: scene.id };
@@ -89,6 +101,7 @@ export async function coreHandlerExecute(name: string, params: Record<string, un
   // Red team (AMEND 1): the core-routed mark, as ToolRegistry.execute sets it, so the handler's scene resolver may read
   // the core document (resolver-source.ts coreResolverRefusal refuses every unmarked caller).
   const { runCoreRouted } = await import('./core-routed-call');
+  assertCoreOperationCurrent();
   return runCoreRouted(name, () => handler(params));
 }
 
@@ -113,7 +126,7 @@ export async function coreSetSceneBars(
   if (![2, 4, 8, 16].includes(bars)) return { success: false, error: `Bars must be 2, 4, 8 or 16, got ${String(bars)}`, reason: 'invalid_bars' };
   const before = heldChordsOf(sceneId);
   const r = await execute('scene_set_bars', { sceneId, barLength: bars });
-  if (!r.success) return { ...failureOf(r), ...(r.error === 'has_tracks' ? { reason: 'has_tracks' } : {}) };
+  if (!r.success) return failureOf(r);
   const previous = typeof r.changes?.previous === 'number' ? r.changes.previous : before.bars;
   return { success: true, bars, chordProgressionCleared: before.had && previous !== undefined && previous !== bars };
 }
@@ -183,14 +196,14 @@ export async function coreRenameScene(
   sceneId: string,
   displayName: string | null,
   execute: ExecuteTool = coreHandlerExecute
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; displayName?: string; error?: string }> {
   const held = activeCoreDocument();
   const place = held ? coreScenes(held.doc.project).find((p) => p.scene.id === sceneId) : undefined;
   if (!place) return { success: false, error: `Scene not found: ${sceneId}` };
   const name = displayName && displayName.trim() !== '' ? displayName.trim() : `Scene ${place.position + 1}`;
-  if (name === place.scene.name) return { success: true };
+  if (name === place.scene.name) return { success: true, displayName: name };
   const r = await execute('scene_rename', { sceneId, newName: name });
-  return r.success ? { success: true } : failureOf(r);
+  return r.success ? { success: true, displayName: name } : failureOf(r);
 }
 
 /** `project-binding:save-scene-extraction-audit` on a core project: the scene's `meta['app.extracted']`. */
@@ -242,6 +255,7 @@ export async function coreCreateScene(
 /** Loop-a's active scene in the held document, after a re-read (scene changes move it without a seq of their own). */
 async function activeSceneAfterResync(): Promise<string | null> {
   const { peekCoreDocumentStore } = await import('./core-document-runtime');
+  assertCoreOperationCurrent();
   const store = peekCoreDocumentStore();
   if (store?.getDocument()) {
     try {
@@ -250,6 +264,7 @@ async function activeSceneAfterResync(): Promise<string | null> {
       console.warn(`[CoreProject] re-read after a scene change failed (the store catches up on its own): ${err instanceof Error ? err.message : String(err)}`);
     }
   }
+  assertCoreOperationCurrent();
   return activeCoreDocument()?.doc.session.decks['loop-a'].activeSceneId ?? null;
 }
 
@@ -301,9 +316,18 @@ export async function coreDuplicateScene(
 }
 
 /** `project-binding:switch-active-scene` on a core project (legacy reply: a boolean): loop-a's active scene. */
-export async function coreSwitchActiveScene(sceneId: string, execute: ExecuteTool = coreHandlerExecute): Promise<boolean> {
+export async function coreSwitchActiveScene(
+  sceneId: string, execute: ExecuteTool = coreHandlerExecute, playbackOwner?: number,
+): Promise<boolean> {
+  const ownsSession = (): boolean => {
+    if (playbackOwner === undefined) return true;
+    const session = activeCoreDocument()?.store.getPlaybackSession();
+    return !!session && playbackOwnerId(session) === playbackOwner;
+  };
+  if (!ownsSession()) return false;
   traceSceneSwitchDecision(`project-binding:switch-active-scene ${shortId(sceneId)}: via the scene_activate tool`);
-  const r = await execute('scene_activate', { sceneId });
+  const r = await execute('scene_activate', { sceneId, ...(playbackOwner === undefined ? {} : { playbackOwner }) });
+  if (!ownsSession()) return false;
   if (!r.success) console.warn(`[CoreProject] switch-active-scene ${sceneId} refused: ${r.message || r.error || 'unknown'}`);
   return r.success;
 }

@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
+import { nameCoreStep } from './core-step-labels';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import { coreScenes, findCoreScene, type CoreScene } from './core-document';
 import { getCurrentCoreProject, isCoreProjectOpening, isCoreProjectClosing, onCoreProjectStateChanged } from './core-project-state';
-import { captureCoreOperationGuard, composeCoreOperationGuards, coreOperationSessionKey, currentCoreOperationGuard, runInCoreOperationGuard } from './core-operation-guard';
+import { captureCoreOperationGuard, composeCoreOperationGuards, coreOperationBindingKey, coreOperationSessionKey, currentCoreOperationGuard, runInCoreOperationGuard } from './core-operation-guard';
 import { inheritCoreMutationObserver } from './core-mutation-evidence';
 import { coreAppDataClient, DATA_REF } from './core-app-data';
 import { coreIntentClient } from './core-intents';
@@ -106,8 +107,43 @@ export async function requireCoreSceneContract(sceneId: string): Promise<void> {
   const view = coreSceneContractSnapshot(found);
   if (view.status !== 'ready' && view.status !== 'absent') throw new Error(`CONTRACT_PROMPT_UNAVAILABLE: ${view.status}`);
 }
+// Contract writes bypass panel storage. Track the entire upload and conditional
+// attachment so a copy prepared before a completed edit is also invalidated.
+let editBinding: string | undefined;
+const edits = new Map<string, { pending: number; version: number }>();
+function bindingEdits(): typeof edits {
+  const binding = coreOperationBindingKey();
+  if (binding !== editBinding) {
+    edits.clear();
+    editBinding = binding;
+  }
+  return edits;
+}
+
+export function captureSceneContractForCopy(sceneId: string): () => boolean {
+  const edit = bindingEdits().get(sceneId);
+  const version = edit?.version;
+  const binding = editBinding;
+  if (edit?.pending) return () => false;
+  return () => coreOperationBindingKey() === binding && edits.get(sceneId)?.version === version;
+}
+
+/** `stepName`: what the Undo step holding this write is called when it is the musician describing the scene. */
+export interface SceneContractWriteOptions {
+  stepName?: string;
+}
+
+export async function writeCoreSceneContract(sceneId: string, prompt: string | null, options: SceneContractWriteOptions = {}): Promise<{ success: boolean; stored?: boolean; applied?: boolean; durable: false; error?: string; errorCode?: string }> {
+  const state = bindingEdits().get(sceneId) ?? { pending: 0, version: 0 };
+  edits.set(sceneId, state);
+  state.version++;
+  state.pending++;
+  try { return await attachCoreSceneContract(sceneId, prompt, options); }
+  finally { state.pending--; }
+}
+
 /** Conditional D27 attachment. Application acknowledgment is not a durable-save claim. */
-export async function writeCoreSceneContract(sceneId: string, prompt: string | null): Promise<{ success: boolean; stored?: boolean; applied?: boolean; durable: false; error?: string; errorCode?: string }> {
+async function attachCoreSceneContract(sceneId: string, prompt: string | null, options: SceneContractWriteOptions): ReturnType<typeof writeCoreSceneContract> {
   const inherited = currentCoreOperationGuard();
   const check = composeCoreOperationGuards(inherited, captureCoreOperationGuard('Project changed while storing its contract prompt.'));
   inheritCoreMutationObserver(inherited, check);
@@ -131,6 +167,7 @@ export async function writeCoreSceneContract(sceneId: string, prompt: string | n
     if (!reply.ok) return failure(reply.errorCode, reply.error);
     if (reply.data.openEpoch !== undefined && reply.data.openEpoch !== base.openEpoch) return failure('UNCERTAIN', 'Contract attachment replied from another open epoch.');
     peekCoreDocumentStore()?.noteReply(reply.data.seq, reply.data.openEpoch);
+    if (options.stepName !== undefined) nameCoreStep(reply.data.seq, options.stepName);
     noteCoreWrite();
     await awaitCoreSeq(reply.data.seq); check();
     reconcileCoreSceneContracts();

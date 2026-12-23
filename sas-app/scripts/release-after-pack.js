@@ -1,12 +1,13 @@
 const path = require('path');
+const { privateReleaseStep } = require('./private-release-step');
+const { assertStagePath, regular } = require('./stage-files');
 
 function assertPackagedNotices(resources) {
-  const contract = require('./rust-release-contract');
   for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
     const packaged = path.join(resources, 'notices', name);
-    contract.assertStagePath(resources, packaged);
+    assertStagePath(resources, packaged);
     const source = path.resolve(__dirname, '../..', name);
-    if (!contract.regular(packaged).equals(contract.regular(source))) throw new Error(`Packaged notice differs from release source: ${name}`);
+    if (!regular(packaged).equals(regular(source))) throw new Error(`Packaged notice differs from release source: ${name}`);
   }
 }
 
@@ -32,5 +33,9 @@ module.exports = async function (context) {
     return;
   }
   if (context.electronPlatformName !== 'darwin' || context.arch !== 3) throw new Error('Rust package requires macOS arm64');
+  if (!privateReleaseStep('rust-release-contract')) {
+    assertPackagedNotices(path.join(context.appOutDir, 'Signals & Sorcery.app/Contents/Resources'));
+    return; // public source: release-before-pack.js said that signing is skipped
+  }
   require('./release-native-signing').signNativeResources(path.resolve(__dirname, '..'), path.join(context.appOutDir, 'Signals & Sorcery.app/Contents/Resources'));
 };

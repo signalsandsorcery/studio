@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, it, expect, afterEach } from '@jest/globals';
 import { render, screen } from '@testing-library/react';
-jest.mock('@signalsandsorcery/plugin-sdk', () => ({ PluginError: class PluginError extends Error {} }), { virtual: true });
+jest.mock('@signalsandsorcery/plugin-sdk', () => ({ PluginError: class PluginError extends Error {} }));
 import { PluginAccordionSection } from '../PluginAccordionSection';
 import type { GeneratorPlugin, PluginHost } from '../../../shared/types/plugin-sdk.types';
 
@@ -39,6 +39,7 @@ describe('PluginAccordionSection Drums pack status badge', () => {
         host={mockHost}
         isExpanded={true}
         onToggle={() => {}}
+        onExpand={() => {}}
         activeSceneId="scene-1"
         isAuthenticated={false}
         isConnected={true}
@@ -55,6 +56,7 @@ describe('PluginAccordionSection Drums pack status badge', () => {
         host={mockHost}
         isExpanded={true}
         onToggle={() => {}}
+        onExpand={() => {}}
         activeSceneId="scene-1"
         isAuthenticated={false}
         isConnected={true}
@@ -73,6 +75,7 @@ describe('PluginAccordionSection Drums pack status badge', () => {
         host={mockHost}
         isExpanded={true}
         onToggle={() => {}}
+        onExpand={() => {}}
         activeSceneId="scene-1"
         isAuthenticated={false}
         isConnected={true}
@@ -88,6 +91,7 @@ describe('PluginAccordionSection Drums pack status badge', () => {
         host={mockHost}
         isExpanded={true}
         onToggle={() => {}}
+        onExpand={() => {}}
         activeSceneId="scene-1"
         isAuthenticated={false}
         isConnected={true}

@@ -31,8 +31,12 @@ const TRANSITION_COLOR = '#9333EA';
  */
 function sceneLabelById(scenes: Scene[], id: string | null | undefined): string {
   if (!id) return '?';
-  const s = scenes.find((x) => x.id === id);
-  return s?.displayName || s?.name || '?';
+  return sceneLabel(scenes.find((x) => x.id === id));
+}
+
+/** What a person calls the scene. On a core project `scene.name` is its id. */
+function sceneLabel(scene: Scene | undefined): string {
+  return scene?.displayName || scene?.name || '?';
 }
 
 /**
@@ -70,8 +74,8 @@ interface VerticalSceneNavigatorProps {
   onSceneFreeze?: (sceneId: string, unfreeze: boolean) => void;
   /** Scene id whose freeze batch is currently running (busy spinner state). */
   freezingSceneId?: string | null;
-  /** Callback when user updates a scene's display name (optional) */
-  onSceneDisplayNameChange?: (sceneId: string, displayName: string | null) => void;
+  /** Resolve false on a refused rename. Existing synchronous handlers may return void. */
+  onSceneDisplayNameChange?: (sceneId: string, displayName: string | null) => unknown;
   /** Scene queued for next bar boundary (optional) */
   pendingSceneId?: string | null;
   /**
@@ -185,7 +189,7 @@ function CurrentPlayingSceneBox({
             </span>
             {/* Key + Bars + BPM */}
             <span className="text-xs text-sas-muted truncate">
-              {/* S-485: a core scene may hold no key (null): show nothing rather than a blank key */}{scene.chordProgression.key ? `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode} • ` : ''}{scene.bars || 4} bars{projectTempo != null && (<>{' • '}{projectTempo} BPM</>)}{showExtractedBpm && (<span className="italic opacity-60">{' '}({extractedBpm} BPM)</span>)}
+              {/* S-485: a core scene may hold no key (null, or {} from the workstation's copy): show nothing rather than a blank key */}{scene.chordProgression.key?.tonic ? `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode} • ` : ''}{scene.bars || 4} bars{projectTempo != null && (<>{' • '}{projectTempo} BPM</>)}{showExtractedBpm && (<span className="italic opacity-60">{' '}({extractedBpm} BPM)</span>)}
             </span>
           </div>
         </div>
@@ -244,6 +248,70 @@ export function VerticalSceneNavigator({
   const [editingDisplayNames, setEditingDisplayNames] = useState<Record<string, string>>({});
   // Suppresses onBlur save when Escape cancels an inline rename
   const cancelledRenameIdRef = useRef<string | null>(null);
+  const renames = useRef(new Map<string, { value: string | null; done: Promise<boolean> }>());
+  const refusedNames = useRef(new Map<string, string | null>());
+  const copying = useRef<object | null>(null);
+  const lifetime = useRef<object>({});
+  React.useLayoutEffect(() => () => {
+    lifetime.current = {};
+    renames.current.clear();
+    refusedNames.current.clear();
+  }, []);
+  React.useLayoutEffect(() => () => { copying.current = null; }, [activeSceneId]);
+
+  // Blur and the subsequent click must join the same write. Serialize a newer
+  // edit behind an older one, even when the user restores the original value.
+  function saveName(id: string, value: string | null): Promise<boolean> {
+    const previous = renames.current.get(id);
+    if (previous?.value === value) return previous.done;
+    const owner = lifetime.current;
+    const done = (async () => {
+      if (previous) await previous.done;
+      if (owner !== lifetime.current || !onSceneDisplayNameChange) return false;
+      try { return (await onSceneDisplayNameChange(id, value)) !== false; }
+      catch { return false; }
+    })();
+    const entry = { value, done };
+    refusedNames.current.delete(id);
+    renames.current.set(id, entry);
+    void done.then(accepted => {
+      if (renames.current.get(id) !== entry) return;
+      renames.current.delete(id);
+      if (!accepted) {
+        refusedNames.current.set(id, value);
+        return;
+      }
+      // Saved: show the scene's own name again. It can differ from what was typed (a cleared name becomes the default
+      // one), so the effect below, which waits for the two to be equal, would keep the box blank.
+      setEditingDisplayNames(prev => {
+        if (prev[id] === undefined || (prev[id].trim() || null) !== value) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    });
+    return done;
+  }
+
+  async function duplicate(scene: Scene): Promise<void> {
+    if (copying.current || !onSceneDuplicate) return;
+    const request = {};
+    copying.current = request;
+    try {
+      const draft = editingDisplayNames[scene.id];
+      const name = draft?.trim() || null;
+      // A fast refusal can settle between blur and click. Only an explicit
+      // rename retry may resubmit that edit.
+      if (draft !== undefined && refusedNames.current.get(scene.id) === name) return;
+      const pending = renames.current.get(scene.id);
+      const saved = draft !== undefined && (pending || name !== (scene.displayName ?? null))
+        ? saveName(scene.id, name) : pending?.done;
+      if (saved && !(await saved)) return;
+      if (copying.current === request) await onSceneDuplicate(scene.id);
+    } finally {
+      if (copying.current === request) copying.current = null;
+    }
+  }
   // Scene queued for deletion — drives the confirm modal (null = closed).
   const [scenePendingDelete, setScenePendingDelete] = useState<{ id: string; name: string } | null>(null);
 
@@ -427,14 +495,14 @@ export function VerticalSceneNavigator({
               onKeyDown={(e) => handleKeyDown(e, scene.id)}
               title={
                 isLoadingTracks
-                  ? `${scene.name} (tracks loading after playback stops)`
+                  ? `${sceneLabel(scene)} (tracks loading after playback stops)`
                   : isQueued
-                    ? `${scene.name} (queued: starts at bar 1 when the playing scene finishes its loop)`
+                    ? `${sceneLabel(scene)} (queued: starts at bar 1 when the playing scene finishes its loop)`
                   : isActive
-                    ? `${scene.name} (active)`
+                    ? `${sceneLabel(scene)} (active)`
                     : isPending && isPlaying
-                      ? `${scene.name} (switching at next bar...)`
-                      : scene.name
+                      ? `${sceneLabel(scene)} (switching at next bar...)`
+                      : sceneLabel(scene)
               }
             >
               <div className="scene-picker-item-content">
@@ -461,6 +529,8 @@ export function VerticalSceneNavigator({
                     value={editingDisplayNames[scene.id] ?? scene.displayName ?? ''}
                     placeholder="Scene Name"
                     onChange={(e) => {
+                      refusedNames.current.delete(scene.id);
+                      if (scene.id === activeSceneId) copying.current = null;
                       setEditingDisplayNames(prev => ({
                         ...prev,
                         [scene.id]: e.target.value
@@ -473,8 +543,8 @@ export function VerticalSceneNavigator({
                       }
                       const newDisplayName = e.target.value.trim() || null;
                       // Only save if there's a change
-                      if (newDisplayName !== (scene.displayName ?? null)) {
-                        onSceneDisplayNameChange?.(scene.id, newDisplayName);
+                      if (newDisplayName !== (scene.displayName ?? null) || renames.current.has(scene.id)) {
+                        void saveName(scene.id, newDisplayName);
                         // Note: Don't clear local state here - let the useEffect handle it
                         // when the parent confirms the save by updating scene.displayName
                       } else {
@@ -538,7 +608,7 @@ export function VerticalSceneNavigator({
                     </span>
                   ) : (
                     <span className="text-xs text-sas-muted truncate">
-                      {/* S-485: a core scene may hold no key (null): show nothing rather than a blank key */}{scene.chordProgression.key ? `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode} • ` : ''}{scene.bars || 4} bars{projectTempo != null && (<>{' • '}{projectTempo} BPM</>)}{projectTempo != null && isExtractedBpmDifferent(scene.extractedBpm, projectTempo) && (<span className="italic opacity-60">{' '}({parseExtractedBpm(scene.extractedBpm)} BPM)</span>)}
+                      {/* S-485: a core scene may hold no key (null, or {} from the workstation's copy): show nothing rather than a blank key */}{scene.chordProgression.key?.tonic ? `${scene.chordProgression.key.tonic} ${scene.chordProgression.key.mode} • ` : ''}{scene.bars || 4} bars{projectTempo != null && (<>{' • '}{projectTempo} BPM</>)}{projectTempo != null && isExtractedBpmDifferent(scene.extractedBpm, projectTempo) && (<span className="italic opacity-60">{' '}({parseExtractedBpm(scene.extractedBpm)} BPM)</span>)}
                     </span>
                   )}
                 </div>
@@ -575,7 +645,7 @@ export function VerticalSceneNavigator({
                   // S-157: one rule (freeze-toggle.ts) — n<m freezes the rest, m/m unfreezes all, a
                   // stuck freeze pass offers the unfreeze; while a batch runs a click does nothing.
                   const busy = freezingSceneId === scene.id;
-                  const view = freezeToggleView(agg, scene.id, `"${scene.name}"`, { here: busy, elsewhere: freezingSceneId != null && !busy });
+                  const view = freezeToggleView(agg, scene.id, `"${sceneLabel(scene)}"`, { here: busy, elsewhere: freezingSceneId != null && !busy });
                   const allFrozen = view.intent === 'unfreeze';
                   return (
                     <button
@@ -639,7 +709,7 @@ export function VerticalSceneNavigator({
                         e.stopPropagation();
                         onExportSceneAudio(scene.id);
                       }}
-                      title={busy ? 'Exporting…' : `Export "${scene.name}" as WAV`}
+                      title={busy ? 'Exporting…' : `Export "${sceneLabel(scene)}" as WAV`}
                     >
                       {busy ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -662,7 +732,7 @@ export function VerticalSceneNavigator({
                       e.stopPropagation();
                       onExportSceneToAbleton(scene.id);
                     }}
-                    title={`Export "${scene.name}" to Ableton`}
+                    title={`Export "${sceneLabel(scene)}" to Ableton`}
                   >
                     <Boxes className="w-4 h-4" />
                   </button>
@@ -679,9 +749,9 @@ export function VerticalSceneNavigator({
                     "
                     onClick={(e) => {
                       e.stopPropagation();
-                      onSceneDuplicate(scene.id);
+                      void duplicate(scene);
                     }}
-                    title={`Duplicate ${scene.name}`}
+                    title={`Duplicate ${sceneLabel(scene)}`}
                   >
                     <svg
                       className="w-4 h-4"
@@ -710,9 +780,9 @@ export function VerticalSceneNavigator({
                     "
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleDeleteClick(scene.id, scene.name);
+                      handleDeleteClick(scene.id, sceneLabel(scene));
                     }}
-                    title={`Delete ${scene.name}`}
+                    title={`Delete ${sceneLabel(scene)}`}
                   >
                     <svg
                       className="w-4 h-4"

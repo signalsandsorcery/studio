@@ -5,6 +5,7 @@ import { requirePassedSmokeReview } from './packaged-smoke-review';
 import { app } from 'electron';
 import { appImageSandboxRefusal, refuseStart, sandboxSwitchedOff } from './appimage-sandbox-guard';
 import { linuxGlibcRefusal } from './linux-glibc-guard';
+import { missingEngineRefusal } from './missing-engine-guard';
 import { enterServerMode, serverModeProblem, serverModeRequested } from './server-mode';
 import { runStemModelCommand, stemModelCommand } from './stem-model-command';
 
@@ -32,7 +33,12 @@ async function enter(): Promise<void> {
   }
   if (!smokeRequested(process.env)) {
     const command = stemModelCommand(process.argv);
-    if (!command) { await import('./index'); return; }
+    if (!command) {
+      const noEngine = missingEngineRefusal(app.isPackaged, process.resourcesPath);
+      if (noEngine) { await refuseStart(noEngine); return; }
+      await import('./index');
+      return;
+    }
     if (command === 'invalid') {
       await refuseStart('Use --stem-model=status or --stem-model=install.');
       return;

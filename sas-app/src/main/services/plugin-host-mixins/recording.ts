@@ -3,12 +3,14 @@ import {
   type AudioInputDevice,
   type RecordingTargetInfo,
   type RecordingChunkFinalizedEvent,
+  type RecordingEndedEvent,
   type UnsubscribeFn,
 } from '../../../shared/types/plugin-sdk.types';
 import { onSharedEngineEvent } from '../../../audio-engine/engine-client';
 import type { EngineEvent } from '../../../audio-engine/engine-client';
 import type { PluginHostImplCore } from '../plugin-host-impl';
 import { offeredInputDevices } from '../input-device-requirements';
+import { recordingEnded } from '../recording-cut-notice';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type GConstructor<T = object> = new (...args: any[]) => T;
@@ -219,7 +221,7 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
       };
       // S-474: the sample-perfect fields reach the plugin as the engine sent them (they were
       // dropped). -1 = "no host-time anchor" (SDK 2.4.0 doc); the recorder handles it.
-      for (const k of ['recorderSampleStart', 'recorderSampleEnd', 'boundaryHostTimeNs'] as const) {
+      for (const k of ['recorderSampleStart', 'recorderSampleEnd', 'boundaryHostTimeNs', 'deckPositionFrames'] as const) {
         const v = p[k];
         if (typeof v === 'number' && Number.isFinite(v)) finalized[k] = v;
       }
@@ -230,6 +232,21 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
           `[PluginHost:${this.pluginId}] onRecordingChunkFinalized listener threw:`,
           err
         );
+      }
+    });
+    this.eventUnsubscribers.push(unsub);
+    return unsub;
+  }
+
+  /** The recording ended by itself: said by its last file, or by the engine's notice when there is no file. */
+  onRecordingEnded(listener: (event: RecordingEndedEvent) => void): UnsubscribeFn {
+    const unsub = onSharedEngineEvent((event: EngineEvent): void => {
+      const ended = recordingEnded(event);
+      if (!ended) return;
+      try {
+        listener(ended);
+      } catch (err) {
+        console.error(`[PluginHost:${this.pluginId}] onRecordingEnded listener threw:`, err);
       }
     });
     this.eventUnsubscribers.push(unsub);

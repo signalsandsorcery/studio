@@ -322,11 +322,15 @@ describe('D-674: Deck B is retired on core projects too', () => {
     expect(fake.deckCalls).not.toContain('deck.stopAll');
   });
 
-  it('deck_load_scene and deck_unload default to deck A', async () => {
+  it('deck_load_scene defaults to deck A; deck_unload changes nothing and says so', async () => {
     const r = await run('deck_load_scene', { scene: 'Chorus' });
     expect(r).toMatchObject({ success: true, changes: { deckId: 'loop-a', sceneId: IDS.chorus } });
     expect(fake.bounces).toEqual([]);
-    expect(await run('deck_unload')).toMatchObject({ success: true, changes: { deckId: 'loop-a', count: 0 } });
+    const calls = [...fake.deckCalls];
+    const unload = await run('deck_unload');
+    expect(unload).toMatchObject({ success: true, changes: {} });
+    expect(unload.message).toMatch(/^Nothing was changed: .*deck_stop/);
+    expect(fake.deckCalls).toEqual(calls);
   });
 });
 
@@ -345,6 +349,10 @@ describe('deck A and the transport tools', () => {
 
   it("play_scene plays on deck A; deck='main' (Deck B) is refused (D-674)", async () => {
     expect(await run('play_scene', { sceneName: 'Verse' })).toMatchObject({ success: true, action: 'play_scene', changes: { playing: true, sceneId: IDS.verse, deck: 'preview' } });
+    // sceneId names the scene too (`sas scene play --scene-id`), and an unknown one never falls back to the active scene.
+    expect(await run('play_scene', { sceneId: 'Chorus' })).toMatchObject({ success: true, changes: { playing: true, sceneId: IDS.chorus } });
+    expect(await run('play_scene', { sceneId: IDS.chorus, sceneName: 'Verse' })).toMatchObject({ success: true, changes: { sceneId: IDS.chorus } });
+    expect(await run('play_scene', { sceneId: 'Nowhere' })).toMatchObject({ success: false, action: 'play_scene' });
     const main = await run('play_scene', { sceneName: 'Chorus', deck: 'main' });
     expect(main).toMatchObject({ success: false, action: 'play_scene', error: 'DECK_B_RETIRED' });
     expect(fake.playingB).toBe(false);

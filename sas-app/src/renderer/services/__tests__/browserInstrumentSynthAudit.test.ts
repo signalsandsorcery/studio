@@ -11,7 +11,6 @@ jest.mock(
       }
     },
   }),
-  { virtual: true },
 );
 
 import { BrowserPluginStateStore } from '../browserPluginState';
@@ -62,18 +61,25 @@ describe('Browser mode instrument & synth pluginHost audit', () => {
     expect(scan.folders).toHaveLength(0);
     expect(await instHost.getPluginTracks()).toEqual([]);
     const track = store.addTrack('@signalsandsorcery/instrument-generator', {}, 'scene-1');
-    await instHost.invoke('setTrackInstrumentSampler', track.id, {
-      zones: [{ samplePath: scan.root + '/flute/' + scan.flat[0].filename }],
+    await instHost.setTrackInstrumentSampler(track.id, {
+      name: 'Flute',
+      zones: [{
+        samplePath: scan.root + '/flute/' + scan.flat[0].filename,
+        rootKey: 60,
+        minKey: 0,
+        maxKey: 127,
+        openEnded: true,
+      }],
     });
     expect(store.listAllTracks().find(t => t.id === track.id)?.meta?.presetId).toBe('lead-soft-sine');
 
     const synthHost = new RendererPluginHost('@signalsandsorcery/synth-generator');
     synthHost._setActiveSceneId('scene-1');
     expect(await synthHost.getPluginTracks()).toEqual([]);
-    expect(await synthHost.invoke('getPresetCategories')).toEqual([]);
-    expect(await synthHost.invoke('getPluginPresets')).toEqual([]);
-    expect(await synthHost.invoke('getAvailableInstruments')).toEqual([]);
-    expect(await synthHost.invoke('getTrackPlugins', 'trk-1')).toEqual([]);
+    expect(await synthHost.getPresetCategories('Surge XT')).toEqual([]);
+    expect(await synthHost.getPluginPresets()).toEqual([]);
+    expect(await synthHost.getAvailableInstruments()).toEqual([]);
+    expect(await synthHost.getTrackPlugins('trk-1')).toEqual([]);
     const synth = store.addTrack('@signalsandsorcery/synth-generator', {}, 'scene-1');
     const first = await synthHost.shufflePreset(synth.id);
     const second = await synthHost.shufflePreset(synth.id, [first.presetName]);

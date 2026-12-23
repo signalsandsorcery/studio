@@ -90,6 +90,7 @@ import { registerPluginHostHandlers, cleanupPluginHostSubscriptions, invokePlugi
 import { CORE_SKILL_SYNC_METHODS } from '../services/core-skill-host';
 import { ToolRegistry } from '../services/tool-registry';
 import { IntentLog } from '../services/intent-log';
+import * as recordingStore from '../services/core-recording-store';
 import { RunRecorder } from '../services/run-recorder';
 import { runInExecuteContext } from '../services/execute-context';
 import type { OperationResult, ToolDefinition } from '../../shared/types/tool-registry.types';
@@ -298,6 +299,19 @@ describe('reads come from the document', () => {
     ]);
     expect(midi.clips[0]?.endTime).toBe(8); // 4 bars of 4/4 at 120 bpm
     expect(legacyCalls()).toBe(0);
+  });
+
+  it('distinguishes two instances of the same effect by slot and enabled state', async () => {
+    fake = new FakeHostCore();
+    const decks = fake.project.decks as Array<{ scenes: Array<{ tracks: Array<{ id: string; chain: Array<{ enabled: boolean }> }> }> }>;
+    const lead = decks.flatMap(d => d.scenes).flatMap(scene => scene.tracks).find(t => t.id === IDS.lead);
+    if (!lead?.chain[3]) throw new Error('missing lead effect');
+    lead.chain[1].enabled = false;
+    lead.chain[3].enabled = true;
+    installFakeCore(fake);
+    const chain = await invoke('sas-synth', 'getTrackPlugins', [IDS.lead]) as Array<{ enabled: boolean }>;
+    expect(chain.map(slot => slot.enabled)).toEqual([true, false, true, true]);
+    expect(chain[3]).toMatchObject({ index: 3, name: 'reverb', type: 'Internal' });
   });
 
   it('M4: the agent entry point (invokePluginHostMethod) takes the core route too', async () => {
@@ -628,6 +642,39 @@ describe('panel data goes to the S6 port', () => {
 });
 
 describe('the project a call started on (S1)', () => {
+  it('rejects a queued Recorder Stop across a project switch but lets a fresh authorized Stop through', async () => {
+    const previous = process.env.SAS_STORE_RECORDING;
+    const hold = blocker();
+    const stop = jest.spyOn(recordingStore, 'stopStoreTake').mockResolvedValue({
+      ok: true, data: { finalChunkPath: 'synthetic.wav', chunkIndex: 0, durationMs: 120, sampleRate: 48000, channels: 1 },
+    });
+    process.env.SAS_STORE_RECORDING = '1';
+    const capability = jest.fn();
+    mockHost._assertCapability = capability;
+    try {
+      openCore();
+      (mockHost.getValidRoles as MockFn).mockImplementationOnce(() => hold.promise);
+      const first = invoke('sas-recorder', 'getValidRoles', []);
+      await waitFor(() => (mockHost.getValidRoles as MockFn).mock.calls.length === 1);
+      const queued = invoke('sas-recorder', 'stopTrackRecording', []);
+      await flush();
+      setCurrentCoreProject(coreState({ id: 'core:/synthetic/copy.sasproject' }));
+      hold.release();
+      await first;
+      expect(errorOf(await queued).details?.reason).toBe('PROJECT_CHANGED_WHILE_WAITING');
+      expect(stop).not.toHaveBeenCalled();
+      await expect(invoke('sas-recorder', 'stopTrackRecording', [])).resolves.toMatchObject({ durationMs: 120 });
+      expect(capability).toHaveBeenCalledWith('audioCapture');
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(fake.submits()).toEqual([]);
+    } finally {
+      hold.release();
+      delete mockHost._assertCapability;
+      if (previous === undefined) delete process.env.SAS_STORE_RECORDING;
+      else process.env.SAS_STORE_RECORDING = previous;
+    }
+  });
+
   it('a write that queued behind the plugin\'s earlier call while another project opened is refused, never run', async () => {
     openCore();
     const port = stubPort2();
@@ -689,11 +736,10 @@ describe('unsupported methods are refused before any body runs', () => {
 
   it('plugin-hosting methods the core does not serve are refused; reads of unserved families too; as-is methods run', async () => {
     openCore();
-    // Plugin hosting is routed now (core-plugin-hosting.ts; S-639 B3/B4 the FXP and managed presets); a library writer
-    // (the user-pack import wizard) is a core gap (S-871 P3a: importSamples imports into the project, routed; #608: a
-    // stock folder pack's install runs as-is)
-    const load = errorOf(await invoke('sas-synth', 'openSampleImportWizard', ['drums']));
-    expect(load.details).toEqual(expect.objectContaining({ reason: 'UNSUPPORTED_IN_CORE_PROJECT', family: 'samples', deferred: 'core-gap' }));
+    // Plugin hosting is routed now (core-plugin-hosting.ts; so are the FXP and managed presets); importSamples
+    // imports into the project, a pack's install and the import wizard run as-is)
+    const load = errorOf(await invoke('sas-synth', 'markRecordingChunkBoundary', []));
+    expect(load.details).toEqual(expect.objectContaining({ reason: 'UNSUPPORTED_IN_CORE_PROJECT', family: 'recording' }));
     // S-578: a track's freeze is routed now (core-track-freeze.ts); J7/J8 routed the rest of the freeze-render family;
     // the recording family is still refused
     expect(errorOf(await invoke('sas-synth', 'startTrackRecording', [IDS.lead])).details?.family).toBe('recording');
@@ -707,7 +753,7 @@ describe('unsupported methods are refused before any body runs', () => {
     const hold = blocker();
     (mockHost.getValidRoles as MockFn).mockImplementationOnce(() => hold.promise);
     const first = invoke('sas-synth', 'getValidRoles', []);
-    expect(errorOf(await invoke('sas-synth', 'openSampleImportWizard', ['drums'])).code).toBe('NOT_IMPLEMENTED');
+    expect(errorOf(await invoke('sas-synth', 'startTrackRecording', [IDS.lead])).code).toBe('NOT_IMPLEMENTED');
     hold.release();
     await first;
   });

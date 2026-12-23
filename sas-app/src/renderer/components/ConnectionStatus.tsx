@@ -20,7 +20,9 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
     refreshAudioEngineStatus,
     refreshSampleLibraryStatus,
     installProgress,
-    flashTrigger
+    flashTrigger,
+    isAllSystemsConnected,
+    notReady
   } = useConnection();
   const [showDetails, setShowDetails] = useState(false);
   const [isFlashing, setIsFlashing] = useState(false);
@@ -84,20 +86,27 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
   const bridgeConnected = status.bridge === 'connected';
   const hasRequiredError = status.bridge === 'error' ||
                            audioEngineStatus.status === 'error';
-  // All systems: Surge XT loadable, bridge connected, audio processor installed, audio engine running
-  const allConnected = bridgeConnected && surgeStatus.loadable && audioToolStatus.status === 'installed' && audioEngineStatus.status === 'running';
+  // The same rule the workstation's guards use (system-readiness.ts), plus the bridge: the pill never says
+  // "All Systems Connected" while an action would be refused.
+  const allConnected = bridgeConnected && isAllSystemsConnected;
   const hasError = hasRequiredError;
+  // Something is missing and waiting will not fix it (for example the synth presets are not installed).
+  const needsSetup = !hasError && notReady !== null && notReady !== undefined && !notReady.waiting;
 
   const fullStatusText = allConnected
     ? 'All Systems Connected'
     : hasError
       ? 'Connection Error'
-      : 'Connecting...';
+      : needsSetup
+        ? 'Setup Needed'
+        : 'Connecting...';
   const compactStatusText = allConnected
     ? 'Connected'
     : hasError
       ? 'Error'
-      : 'Connecting...';
+      : needsSetup
+        ? 'Setup'
+        : 'Connecting...';
 
   return (
     <div className="relative" ref={containerRef}>
@@ -105,6 +114,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
       <button
         onClick={() => setShowDetails(!showDetails)}
         aria-label={fullStatusText}
+        title={allConnected ? undefined : notReady?.reason}
+        data-testid="connection-status-pill"
         className={`flex items-center space-x-1.5 sm:space-x-2 px-2 sm:px-3 py-1 rounded-sm text-xs font-mono whitespace-nowrap ${
           isFlashing ? 'bg-sas-danger text-sas-bg animate-pulse' :
           allConnected ? 'bg-sas-panel-alt border border-sas-accent/50 text-sas-accent' :

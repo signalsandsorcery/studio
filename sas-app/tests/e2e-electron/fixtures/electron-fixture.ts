@@ -8,9 +8,12 @@
 import { test as base, _electron as electron, ElectronApplication, Page } from '@playwright/test';
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { isolated, isolatedWithPlugins } from '../isolated-profile';
+import { resetDisposableDir } from './disposable-dir';
 
 /** The isolated userData folder, when a test asks for one. */
-const TEST_DATA_DIR = '/tmp/sas-e2e-test-data';
+// Runs side by side each need their own folder (and SAS_API_PORT).
+const TEST_DATA_DIR = process.env.LAB_DATA_DIR ?? '/tmp/sas-e2e-test-data';
 
 // Re-export expect for convenience
 export { expect } from '@playwright/test';
@@ -40,10 +43,14 @@ export const test = base.extend<ElectronFixtures>({
    * Launch Electron app with test isolation
    */
   // eslint-disable-next-line no-empty-pattern
-  electronApp: async ({}, use) => {
-    // Clean test data directory for store isolation
-    await fs.rm(TEST_DATA_DIR, { recursive: true, force: true });
-    await fs.mkdir(TEST_DATA_DIR, { recursive: true });
+  electronApp: async ({}, use, testInfo) => {
+    // Only the disposable native runner may launch the real app: any other machine can be a workstation with real
+    // projects (isolated-profile.ts). Every spec that uses this fixture skips here, before anything is deleted or
+    // started, so a spec cannot forget the guard.
+    testInfo.skip(!isolated && !isolatedWithPlugins, 'Dedicated isolated native CI runner required');
+
+    // Clean test data directory for store isolation: only a folder this fixture made (disposable-dir.ts).
+    await resetDisposableDir(TEST_DATA_DIR);
 
     const mainPath = getMainProcessPath();
     const useIsolatedData = process.env.E2E_ISOLATED_DATA === 'true';
@@ -144,7 +151,7 @@ export const test = base.extend<ElectronFixtures>({
     }
 
     // Take a screenshot for debugging
-    const screenshotPath = '/tmp/e2e-electron-screenshot.png';
+    const screenshotPath = `${TEST_DATA_DIR}-screen.png`;
     await page.screenshot({ path: screenshotPath });
     console.log(`[ElectronFixture] Screenshot saved to: ${screenshotPath}`);
 
@@ -205,11 +212,12 @@ export async function restartApp(
   // Get the main process path
   const mainPath = path.resolve(__dirname, '../../../dist/main/index.js');
 
-  // Relaunch with same configuration
+  // Relaunch with same configuration, on the same userData folder (it is not emptied: what the app kept is the point)
   const newApp = await electron.launch({
     args: [mainPath],
     env: {
       ...process.env,
+      ...(process.env.E2E_ISOLATED_DATA === 'true' ? { ELECTRON_USER_DATA_PATH: TEST_DATA_DIR } : {}),
       NODE_ENV: 'production',
       ELECTRON_DISABLE_SINGLE_INSTANCE: 'true',
       E2E_TEST_MODE: 'true',

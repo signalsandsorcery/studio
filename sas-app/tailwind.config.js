@@ -43,9 +43,8 @@ module.exports = {
       fontFamily: {
         // Retro terminal monospace font stack
         'mono': ['JetBrains Mono', 'SF Mono', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
-        // Legacy fonts (kept for backward compatibility)
+        // The Settings heading
         'display': ['Rye', 'serif'],
-        'body': ['Baloo 2', 'system-ui', 'sans-serif'],
       },
       backgroundColor: {
         'dark': '#1a1a1a',

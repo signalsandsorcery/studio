@@ -1,6 +1,7 @@
 // Modular browser-mode fallback namespaces & event hooks for window.electronAPI.
 // Extracted from browserElectronApiShim.ts to avoid clashing with parallel feature
 // modules (e.g. browserPluginState.ts, browserProjectPersistence.ts).
+import { unsupportedOnWeb, unsupportedOnWebResult } from './unsupportedOnWeb';
 
 export type FallbackUnsub = () => void;
 const noopUnsub: FallbackUnsub = () => {};
@@ -60,10 +61,10 @@ export function createArrangementFallback(transport?: {
       const seconds = (st.positionBeats * 60) / Math.max(1, st.bpm);
       return { success: true, seconds, beats: st.positionBeats, playing: st.playing };
     },
-    applyOps: async () => ({ success: false, unsupported: true }),
-    undo: async () => ({ success: false, unsupported: true }),
-    undoRemote: async () => ({ success: false, unsupported: true }),
-    redo: async () => ({ success: false, unsupported: true }),
+    applyOps: unsupportedOnWeb('Arrangement edits'),
+    undo: unsupportedOnWeb('Arrangement undo'),
+    undoRemote: unsupportedOnWeb('Arrangement undo'),
+    redo: unsupportedOnWeb('Arrangement redo'),
     enterMode: async () => {
       activeMode = 'arrangement';
       emit('mode', { mode: activeMode });
@@ -107,8 +108,8 @@ export function createArrangementFallback(transport?: {
     },
     acknowledgeNewLayer: async () => ({ success: true }),
     renderStale: async () => ({ success: true, stale: false }),
-    normalizeKickLevels: async () => ({ success: false, unsupported: true }),
-    assignTakes: async () => ({ success: false, unsupported: true }),
+    normalizeKickLevels: unsupportedOnWeb('Kick level normalizing'),
+    assignTakes: unsupportedOnWeb('Assigning takes'),
     setSceneGain: async (sceneId = 'scene-1', gainDb = 0) => {
       if (sceneId && Number.isFinite(gainDb)) {
         sceneGains[sceneId] = gainDb;
@@ -153,8 +154,6 @@ export function createArrangementFallback(transport?: {
 }
 
 export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
-  let autoHeal = false;
-  let diagMode: 'off' | 'normal' | 'verbose' = 'normal';
   const analyticsBuffer: Array<{ event: string; payload?: unknown; ts: string }> = [];
   const recordAnalytics = (event: string, payload?: unknown) => {
     analyticsBuffer.push({ event, payload, ts: new Date().toISOString() });
@@ -173,8 +172,8 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
         syncBulkTracks: async () => ({ success: true }),
       },
       undo: {
-        undo: async () => ({ ok: false, success: false, unsupported: true }),
-        redo: async () => ({ ok: false, success: false, unsupported: true }),
+        undo: async () => ({ ok: false, ...unsupportedOnWebResult('Undo') }),
+        redo: async () => ({ ok: false, ...unsupportedOnWebResult('Redo') }),
         canUndo: async () => false,
         canRedo: async () => false,
       },
@@ -187,12 +186,9 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
       },
       reconcile: {
         scan: async () => ({ success: true, ghostTracks: [], missingTracks: [] }),
-        surface: async () => ({ success: false, unsupported: true }),
-        getAutoHeal: async () => autoHeal,
-        setAutoHeal: async (enabled: boolean) => {
-          autoHeal = Boolean(enabled);
-          return { success: true, enabled: autoHeal };
-        },
+        surface: unsupportedOnWeb('Surfacing reconcile results'),
+        getAutoHeal: async () => ({ enabled: false }),
+        setAutoHeal: unsupportedOnWeb('Repairing tracks by itself'),
         onAutoHealed: (): FallbackUnsub => noopUnsub,
       },
       uiCommands: {
@@ -205,11 +201,8 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
         native: async () => false,
       },
       diagnostics: {
-        getState: async () => ({ mode: diagMode, verboseUntil: null }),
-        setMode: async (mode: 'off' | 'normal' | 'verbose') => {
-          diagMode = mode;
-          return { success: true, mode: diagMode };
-        },
+        getState: async () => ({ mode: 'off', verboseUntil: null }),
+        setMode: unsupportedOnWeb('A log of the sound engine'),
         saveBundle: async () => ({
           success: false,
           unsupported: true,
@@ -272,7 +265,7 @@ export function createBrowserShimFallbacks(deps: BrowserFallbackDeps) {
     },
     setupExtensions: {
       platform: 'web' as const,
-      rescanSurgeXt: async () => ({ installed: true, loadable: true }),
+      rescanSurgeXt: async () => ({ ...unsupportedOnWebResult('Looking for Surge XT'), installed: false, loadable: false }),
       openSoundSettings: async () => ({
         opened: false,
         error: 'System sound settings are managed by your browser.',

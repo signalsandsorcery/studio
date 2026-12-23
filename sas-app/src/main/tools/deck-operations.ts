@@ -33,6 +33,7 @@ import { refuseDeckB } from './lib/deck-b-retired';
 import { mkRemediation, remediationToSuggestion } from '../services/next-steps-engine';
 import { syncDeckLoopBarsToScene } from '../ipc-handlers/loop-bars-sync';
 import { ALLOWED_SCENE_BARS } from '../services/scene-service';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM } from '../../shared/constants/tempo-range';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -618,8 +619,9 @@ OUTPUTS: { changes: { loopA: { state, error?, playingSceneId, queuedSceneId, pla
 // deck_set_bpm (Phase 3)
 // ---------------------------------------------------------------------------
 
-const DECK_BPM_MIN = 40;
-const DECK_BPM_MAX = 220;
+/** deck_set_bpm sets the project tempo, so its range is the project's (shared/constants/tempo-range.ts owns it). */
+const DECK_BPM_MIN = TEMPO_MIN_BPM;
+const DECK_BPM_MAX = TEMPO_MAX_BPM;
 
 export const deck_set_bpm: ToolDefinition = {
   name: 'deck_set_bpm',

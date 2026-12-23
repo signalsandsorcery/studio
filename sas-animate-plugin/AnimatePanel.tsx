@@ -71,6 +71,9 @@ export function AnimatePanel(props: PluginUIProps): React.ReactElement {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  /** The scene on the page now: an answer about another one is not shown. */
+  const shown = useRef(activeSceneId);
+  shown.current = activeSceneId;
 
   const reload = useCallback(async (): Promise<void> => {
     if (!activeSceneId || !supported) return;
@@ -81,6 +84,7 @@ export function AnimatePanel(props: PluginUIProps): React.ReactElement {
       host.getAnimateState!(activeSceneId),
       host.listSceneTracks ? host.listSceneTracks() : Promise.resolve([]),
     ]);
+    if (shown.current !== activeSceneId) return;
     if (stateResult.status === 'fulfilled') {
       setState(stateResult.value);
       setLoadError(null);
@@ -120,16 +124,19 @@ export function AnimatePanel(props: PluginUIProps): React.ReactElement {
   const pushSpec = useCallback(
     (spec: AnimationSpec): void => {
       if (!activeSceneId) return;
+      const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
       setPending((prev) => ({ ...prev, [spec.id]: spec }));
       if (timers.current[spec.id]) clearTimeout(timers.current[spec.id]);
       timers.current[spec.id] = setTimeout(() => {
         delete timers.current[spec.id];
         void (async () => {
           try {
-            const next = await host.setAnimation!(activeSceneId, spec);
+            const next = await edit.setAnimation!(activeSceneId, spec);
+            if (shown.current !== activeSceneId) return;
             setState(next);
             setDrafts((prev) => prev.filter((d) => d.id !== spec.id));
             setPending((prev) => {
+              if (prev[spec.id] !== spec) return prev; // changed again since: the next change starts from that one
               const { [spec.id]: _confirmed, ...rest } = prev;
               return rest;
             });
@@ -179,8 +186,13 @@ export function AnimatePanel(props: PluginUIProps): React.ReactElement {
       if (persisted && activeSceneId) {
         void host
           .removeAnimation!(activeSceneId, animationId)
-          .then(setState)
-          .catch((err) => console.warn('[AnimatePanel] remove failed:', err));
+          .then((next) => {
+            if (shown.current === activeSceneId) setState(next);
+          })
+          .catch((err: unknown) => {
+            if (shown.current !== activeSceneId) return;
+            setErrors((prev) => ({ ...prev, [animationId]: err instanceof Error ? err.message : String(err) }));
+          });
       }
     },
     [host, activeSceneId, state]

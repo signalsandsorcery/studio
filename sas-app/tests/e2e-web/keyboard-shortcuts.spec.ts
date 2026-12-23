@@ -1,0 +1,50 @@
+/** The shortcuts do their work on the real page, also right after a hand was on a slider or in a text field. */
+import { expect, test } from '../e2e-electron/fixtures/web-fixture';
+import { openPanel, rows } from '../flows/studio-page';
+import { openNewProject } from './helpers/page-host';
+
+type Keyed = { __taken?: boolean };
+
+test('undo, save, settings and help work with a slider or a text field in focus @web', async ({ page }) => {
+  const { plugin } = await openNewProject(page, 'Keys');
+  const made = await plugin<{ id: string }>('createTrack', [{ name: 'One', role: 'lead' }]);
+  await openPanel(page, 'synths');
+  const count = async () => (await rows(page)).filter((row) => row.id === made.id).length;
+  await expect.poll(count).toBe(1);
+  await page.evaluate(() => window.addEventListener('keydown', (e) => {
+    setTimeout(() => { (window as unknown as Keyed).__taken = e.defaultPrevented; }, 0);
+  }, true));
+  const taken = () => page.evaluate(() => (window as unknown as Keyed).__taken);
+  const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${made.id}"]`);
+  const slider = row.locator('input[type="range"]').first();
+
+  await slider.focus();
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.getByText('Project Saved').first()).toBeVisible();
+  expect(await taken(), 'the browser does not open its own window').toBe(true);
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(count, 'undo removes the row').toBe(0);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(count, 'redo brings it back').toBe(1);
+
+  // In a text field: Undo edits the text, Save still saves the song.
+  const prompt = row.getByTestId('sdk-prompt-input');
+  await prompt.click();
+  await prompt.pressSequentially('warm');
+  await page.keyboard.press('ControlOrMeta+z');
+  expect(await count()).toBe(1);
+  await page.keyboard.press('ControlOrMeta+s');
+  expect(await taken()).toBe(true);
+
+  await page.keyboard.press('ControlOrMeta+/');
+  const help = page.getByTestId('keyboard-shortcuts');
+  await expect(help).toContainText('Save project');
+  await expect(help, 'nothing to reconnect on the Web').not.toContainText('Reconnect');
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveCount(0);
+  await page.keyboard.press('ControlOrMeta+,');
+  await expect(page.getByTestId('settings-done')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('settings-done')).toHaveCount(0);
+});

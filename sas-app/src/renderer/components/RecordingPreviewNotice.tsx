@@ -4,7 +4,13 @@
  * no input is opened, and its Record button never exists. The disabled button below says the same thing in place.
  */
 import React from 'react';
-import { PREVIEW_SETTINGS_SECTION, RECORDING_PREVIEW_MESSAGE, RECORDING_WINDOWS_MESSAGE } from '../../shared/preview/preview-limitations';
+import {
+  PREVIEW_SETTINGS_SECTION,
+  RECORDING_PREVIEW_MESSAGE,
+  RECORDING_PREVIEW_SUBTITLE,
+  RECORDING_WINDOWS_MESSAGE,
+  RECORDING_WINDOWS_SUBTITLE,
+} from '../../shared/preview/preview-limitations';
 
 /**
  * Whether a panel records (its manifest declares `capabilities.audioCapture`): in the preview such a panel shows
@@ -24,10 +30,18 @@ export function openPreviewLimitations(): void {
   window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: PREVIEW_SETTINGS_SECTION } }));
 }
 
+function recordingOffOnWindows(): boolean {
+  return typeof window !== 'undefined' && (window as unknown as { __SAS_RECORDING_OFF_REASON__?: unknown }).__SAS_RECORDING_OFF_REASON__ === 'windows';
+}
+
+/** The recording panel's subtitle: the same reason as the message under it. */
+export function recordingOffSubtitle(): string {
+  return recordingOffOnWindows() ? RECORDING_WINDOWS_SUBTITLE : RECORDING_PREVIEW_SUBTITLE;
+}
+
 /** D-872: why recording is off, in the user's words: Windows (#556) or an opted-out run (the previews' words). */
 export function recordingOffMessage(): string {
-  const reason = typeof window !== 'undefined' ? (window as unknown as { __SAS_RECORDING_OFF_REASON__?: unknown }).__SAS_RECORDING_OFF_REASON__ : undefined;
-  return reason === 'windows' ? RECORDING_WINDOWS_MESSAGE : RECORDING_PREVIEW_MESSAGE;
+  return recordingOffOnWindows() ? RECORDING_WINDOWS_MESSAGE : RECORDING_PREVIEW_MESSAGE;
 }
 
 export function RecordingPreviewNotice(): React.ReactElement {

@@ -36,7 +36,7 @@ export interface DeckFollowAnnouncement {
   sceneId: string;
 }
 
-/** The orchestrator's follow, announced to the deck's follow hook (call it right before setDeckScene). */
+/** The orchestrator's follow, announced to the deck's follow hook (call it right before the deck follows). */
 export function announceDeckFollow(deck: UIDeckId, sceneId: string): void {
   if (typeof window === 'undefined' || !sceneId) return;
   window.dispatchEvent(new CustomEvent<DeckFollowAnnouncement>(DECK_FOLLOW_EVENT, { detail: { deck, sceneId } }));
@@ -50,20 +50,21 @@ export interface DeckFollowArgs {
   activeSceneId: string | null | undefined;
   /** The project's scene ids (a scene must exist to be followed). */
   sceneIds: readonly string[] | undefined;
-  setDeckScene(deckId: UIDeckId, sceneId: string | null): void;
+  /** Shows the scene on the deck and sends nothing (DeckContext.followDeckScene): the project already has it. */
+  followDeckScene(deckId: UIDeckId, sceneId: string | null): void;
 }
 
 export interface DeckFollowControls {
   /** A user switch to `sceneId` starts: the left deck stops following until it settles. */
-  beginUserSwitch(sceneId: string): void;
+  beginUserSwitch(sceneId: string, request?: object): void;
   /** That switch settled (always — call it in a `finally`): the deck follows activeSceneId again. */
-  endUserSwitch(sceneId: string): void;
+  endUserSwitch(sceneId: string, request?: object): void;
 }
 
 export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowControls {
-  const { deckId, selectedSceneId, activeSceneId, sceneIds, setDeckScene } = args;
+  const { deckId, selectedSceneId, activeSceneId, sceneIds, followDeckScene } = args;
   /** The scene a user switch is taking the deck to (null: none in flight). */
-  const userTarget = useRef<string | null>(null);
+  const userTarget = useRef<{ sceneId: string; request?: object } | null>(null);
   /** Bumped when a user switch settles, so the follow runs again on the project as it is then. */
   const [settled, setSettled] = useState(0);
 
@@ -72,22 +73,22 @@ export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowContr
     if (deckId === 'left') {
       // S-254: a user switch in flight — the project hasn't caught up yet; don't pull the deck back.
       if (userTarget.current !== null) {
-        if (activeSceneId !== userTarget.current) return;
+        if (activeSceneId !== userTarget.current.sceneId) return;
         userTarget.current = null; // caught up
       }
-      if (selectedSceneId !== activeSceneId) setDeckScene(deckId, activeSceneId);
+      if (selectedSceneId !== activeSceneId) followDeckScene(deckId, activeSceneId);
       return;
     }
     const currentSceneValid = !!selectedSceneId && sceneIds.includes(selectedSceneId);
-    if (!currentSceneValid) setDeckScene(deckId, activeSceneId);
-  }, [deckId, selectedSceneId, activeSceneId, sceneIds, setDeckScene, settled]);
+    if (!currentSceneValid) followDeckScene(deckId, activeSceneId);
+  }, [deckId, selectedSceneId, activeSceneId, sceneIds, followDeckScene, settled]);
 
-  const beginUserSwitch = useCallback((sceneId: string): void => {
-    userTarget.current = sceneId;
+  const beginUserSwitch = useCallback((sceneId: string, request?: object): void => {
+    userTarget.current = { sceneId, request };
   }, []);
-  const endUserSwitch = useCallback((sceneId: string): void => {
+  const endUserSwitch = useCallback((sceneId: string, request?: object): void => {
     // A newer user switch owns the guard now: leave it.
-    if (userTarget.current !== sceneId) return;
+    if (userTarget.current?.sceneId !== sceneId || userTarget.current.request !== request) return;
     userTarget.current = null;
     setSettled((n: number) => n + 1);
   }, []);
@@ -98,10 +99,11 @@ export function useDeckFollowsActiveScene(args: DeckFollowArgs): DeckFollowContr
     const onFollow = (e: Event): void => {
       const d = (e as CustomEvent<DeckFollowAnnouncement>).detail;
       if (!d || d.deck !== 'left' || !d.sceneId) return;
-      beginUserSwitch(d.sceneId);
+      const request = {};
+      beginUserSwitch(d.sceneId, request);
       const t = setTimeout(() => {
         timers.delete(t);
-        endUserSwitch(d.sceneId);
+        endUserSwitch(d.sceneId, request);
       }, EXTERNAL_FOLLOW_GUARD_MS);
       timers.add(t);
     };

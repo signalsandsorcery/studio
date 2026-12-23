@@ -1,3 +1,4 @@
+import { isUnsupportedOnWeb } from '../unsupportedOnWeb';
 import assert from 'node:assert/strict';
 import { test } from '@jest/globals';
 import { createBrowserShimFallbacks } from '../browserShimFallbacks';
@@ -53,7 +54,9 @@ test('all missing namespaces exist and resolve safely without throwing', async (
     success: true,
     clipboard: { clips: [] },
   });
-  assert.equal(typeof namespaces.arrangement.on('pos', () => {}), 'function');
+  const unsubscribe = namespaces.arrangement.on(() => {});
+  assert.equal(typeof unsubscribe, 'function');
+  unsubscribe();
 
   // synthTrack.*
   assert.deepEqual(await namespaces.synthTrack.loadToEngine(), {
@@ -75,30 +78,23 @@ test('all missing namespaces exist and resolve safely without throwing', async (
     projectId: 'proj-1',
     dirty: false,
   });
-  assert.equal(typeof namespaces.document.onDirtyChanged(() => {}), 'function');
+  assert.equal(typeof namespaces.document.onDirtyChanged(), 'function');
 
   // reconcile.*
-  assert.equal(await namespaces.reconcile.getAutoHeal(), false);
-  assert.deepEqual(await namespaces.reconcile.setAutoHeal(true), {
-    success: true,
-    enabled: true,
-  });
-  assert.equal(await namespaces.reconcile.getAutoHeal(), true);
-  assert.equal(typeof namespaces.reconcile.onAutoHealed(() => {}), 'function');
+  assert.equal(isUnsupportedOnWeb(await namespaces.reconcile.setAutoHeal(true)), true);
+  assert.deepEqual(await namespaces.reconcile.getAutoHeal(), { enabled: false });
+  assert.equal(typeof namespaces.reconcile.onAutoHealed(), 'function');
 
   // uiCommands.* & editMenu.*
   assert.deepEqual(await namespaces.uiCommands.postCatalogue(), { success: true });
   assert.deepEqual(await namespaces.uiCommands.reply(), { success: true });
-  assert.equal(typeof namespaces.uiCommands.onRequest(() => {}), 'function');
+  assert.equal(typeof namespaces.uiCommands.onRequest(), 'function');
   assert.equal(await namespaces.editMenu.native(), false);
-  assert.equal(typeof namespaces.editMenu.onCommand(() => {}), 'function');
+  assert.equal(typeof namespaces.editMenu.onCommand(), 'function');
 
   // diagnostics.*
-  assert.equal((await namespaces.diagnostics.getState()).mode, 'normal');
-  assert.deepEqual(await namespaces.diagnostics.setMode('verbose'), {
-    success: true,
-    mode: 'verbose',
-  });
+  assert.equal(isUnsupportedOnWeb(await namespaces.diagnostics.setMode('verbose')), true);
+  assert.equal((await namespaces.diagnostics.getState()).mode, 'off');
   assert.equal((await namespaces.diagnostics.saveBundle()).success, false);
 
   // system.getTransportState
@@ -132,24 +128,24 @@ test('auth, engine, projectBinding, and setup fallback extensions exist and are 
 
   // auth
   assert.equal(await fb.authExtensions.getToken(), 'tok-test-123');
-  assert.equal(typeof fb.authExtensions.onLateCallback(() => {}), 'function');
+  assert.equal(typeof fb.authExtensions.onLateCallback(), 'function');
 
   // engine
-  assert.equal(typeof fb.engineExtensions.onProjectReset(() => {}), 'function');
-  assert.equal(typeof fb.engineExtensions.onSceneActivated(() => {}), 'function');
+  assert.equal(typeof fb.engineExtensions.onProjectReset(), 'function');
+  assert.equal(typeof fb.engineExtensions.onSceneActivated(), 'function');
 
   // projectBinding
-  assert.equal(typeof fb.projectBindingExtensions.onFreezeAutoUnfrozen(() => {}), 'function');
-  assert.equal(typeof fb.projectBindingExtensions.onFreezePlaybackStopped(() => {}), 'function');
-  assert.equal(typeof fb.projectBindingExtensions.onFreezeTrackChanged(() => {}), 'function');
+  assert.equal(typeof fb.projectBindingExtensions.onFreezeAutoUnfrozen(), 'function');
+  assert.equal(typeof fb.projectBindingExtensions.onFreezePlaybackStopped(), 'function');
+  assert.equal(typeof fb.projectBindingExtensions.onFreezeTrackChanged(), 'function');
 
   // setup
   assert.equal(fb.setupExtensions.platform, 'web');
   assert.equal(typeof fb.setupExtensions.mcpDiscoveryFileHint, 'string');
-  assert.deepEqual(await fb.setupExtensions.rescanSurgeXt(), {
-    installed: true,
-    loadable: true,
-  });
+  // No installed plug-in runs in a browser, so a rescan finds nothing and says why.
+  const rescan = await fb.setupExtensions.rescanSurgeXt();
+  assert.deepEqual([rescan.success, rescan.installed, rescan.loadable], [false, false, false]);
+  assert.match(rescan.error, /not available in Web Studio/);
   assert.equal((await fb.setupExtensions.openSoundSettings()).opened, false);
 });
 

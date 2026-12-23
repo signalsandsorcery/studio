@@ -362,4 +362,175 @@ describe('DeckContext — waiting for a render is not a failure (S-115)', () => 
     });
     expect(toast.error).toHaveBeenCalledWith('Playback Failed', 'Engine not responding', 5000);
   });
+
+  function deferred() {
+    let resolve!: (reply: { success: boolean; error?: string; code?: string; warning?: string }) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<Parameters<typeof resolve>[0]>((yes, no) => { resolve = yes; reject = no; });
+    return { promise, resolve, reject };
+  }
+
+  it.each(['stop', 'stopAll', 'restart', 'reopen', 'stop-then-play', 'transport-refusal'])(
+    'links the provider to core playback across %s', async action => {
+      const { coreDeckPlay, coreDeckStop, defaultCoreDeckDeps } = await import('../../../main/services/core-deck-play');
+      const { installFakeCore, uninstallFakeCore } = await import('../../../main/services/__tests__/fixtures/core-s4-fake-core');
+      const { peekCoreDocumentStore } = await import('../../../main/services/core-document-runtime');
+      const { snapshot, PROJECT_REF_ID } = await import('../../../main/services/__tests__/fixtures/core-s3-transcripts');
+      const issued: string[] = [];
+      let block!: () => void;
+      let resume!: () => void;
+      const reached = new Promise<void>(resolve => { block = resolve; });
+      const release = new Promise<void>(resolve => { resume = resolve; });
+      const pause = async () => { block(); await release; };
+      const stopFirst = action === 'stop-then-play';
+      const ok = async () => ({ ok: true });
+      let first = true;
+      const engine = {
+        activateScene: ok,
+        deckSetLoopBars: ok,
+        deckPlay: async () => {
+          issued.push('play');
+          if (first && !stopFirst) { first = false; await pause(); }
+          return ok();
+        },
+        deckStop: async () => { issued.push('stop'); if (stopFirst) await pause(); return ok(); },
+        deckStopAll: async () => { issued.push('stopAll'); return ok(); },
+        transportPlay: async () => {
+          issued.push('startClock');
+          return action === 'transport-refusal' ? { ok: false, error: 'clock refused' } : ok();
+        },
+        transportStop: async () => { issued.push('stopClock'); return ok(); },
+      };
+      installFakeCore();
+      try {
+        const deps = {
+          ...defaultCoreDeckDeps(),
+          engine: async () => engine,
+          deckB: {
+            play: async () => ({ success: true as const, sceneId: null }),
+            stop: async () => { issued.push('reset'); return { success: true as const }; },
+          },
+        };
+        const play = (deckId: string) => coreDeckPlay({ deckId }, deps);
+        const stop = (deckId: string) => coreDeckStop(deckId, deps);
+        mockElectronAPI.deck.play.mockImplementationOnce(play);
+        if (action === 'restart') mockElectronAPI.deck.play.mockImplementationOnce(play);
+        // D-674: the IPC Stop All maps to the one active scene deck.
+        if (action === 'stopAll') mockElectronAPI.deck.stopAll.mockImplementationOnce(() => stop('loop-a'));
+        if (['stop', 'restart', 'stop-then-play'].includes(action)) mockElectronAPI.deck.stop.mockImplementationOnce(stop);
+        const { result } = renderHook(() => useDeck(), { wrapper });
+        let pending!: Promise<void>;
+        act(() => { pending = stopFirst ? result.current.stopDeck('left') : result.current.playDeck('left'); });
+        await reached;
+        await act(async () => {
+          if (action === 'stop' || action === 'restart') await result.current.stopDeck('left');
+          if (action === 'stopAll') await result.current.stopAllDecks();
+          if (stopFirst || action === 'restart') await result.current.playDeck('left');
+          if (action === 'reopen') {
+            const store = peekCoreDocumentStore()!;
+            store.beginOpen();
+            expect(store.reset(snapshot({ seq: 3 }), PROJECT_REF_ID).ok).toBe(true);
+          }
+          resume();
+          await pending;
+        });
+        const sequences: Record<string, string[]> = {
+          stop: ['play', 'stop', 'stopClock'],
+          stopAll: ['play', 'stop', 'stopClock'],
+          restart: ['play', 'stop', 'stopClock', 'play', 'startClock'],
+          reopen: ['play'],
+          'stop-then-play': ['stop', 'play', 'startClock'],
+          'transport-refusal': ['play', 'startClock', 'stop'],
+        };
+        expect(issued).toEqual(sequences[action]);
+        expect(result.current.leftDeck).toMatchObject({ isPlaying: stopFirst || action === 'restart', isPlayLoading: false });
+        if (action === 'transport-refusal') expect(toast.error).toHaveBeenCalledWith('Playback Failed', 'clock refused', 5000);
+        else expect(toast.error).not.toHaveBeenCalled();
+      } finally {
+        resume();
+        uninstallFakeCore();
+      }
+    }
+  );
+
+  it.each(['stop', 'stopAll'])('late Play cannot undo %s', async action => {
+    const play = deferred();
+    mockElectronAPI.deck.play.mockReturnValueOnce(play.promise);
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.playDeck('left'); });
+    expect(result.current.leftDeck.isPlayLoading).toBe(true);
+    await act(async () => { await (action === 'stop' ? result.current.stopDeck('left') : result.current.stopAllDecks()); });
+    const loadingAtStop = result.current.leftDeck.isPlayLoading;
+    await act(async () => { play.resolve({ success: true }); await pending; });
+    expect(result.current.leftDeck.isPlaying).toBe(false);
+    expect(loadingAtStop).toBe(false);
+  });
+
+  it.each(['busy', 'throw', 'refusal'])('old %s cannot clear a newer spinner or notify', async kind => {
+    const old = deferred();
+    const next = deferred();
+    mockElectronAPI.deck.play.mockReturnValueOnce(old.promise).mockReturnValueOnce(next.promise);
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => { first = result.current.playDeck('left'); });
+    await act(async () => { await result.current.stopDeck('left'); });
+    act(() => { second = result.current.playDeck('left'); });
+    await act(async () => {
+      if (kind === 'throw') old.reject(new Error('old failure'));
+      else old.resolve({ success: false, error: 'old refusal', code: kind === 'busy' ? 'ENGINE_BUSY_HANDOFF' : undefined });
+      await first;
+    });
+    const stillLoading = result.current.leftDeck.isPlayLoading;
+    await act(async () => { next.resolve({ success: true }); await second; });
+    expect([stillLoading, toast.error.mock.calls.length, toast.info.mock.calls.length]).toEqual([true, 0, 0]);
+    expect(result.current.leftDeck).toMatchObject({ isPlaying: true, isPlayLoading: false });
+  });
+
+  it('late Stop warning cannot affect the next Play', async () => {
+    const stop = deferred();
+    mockElectronAPI.deck.stop.mockReturnValueOnce(stop.promise);
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.stopDeck('left'); });
+    await act(async () => { await result.current.playDeck('left'); });
+    await act(async () => { stop.resolve({ success: true, warning: 'stale' }); await pending; });
+    expect(result.current.leftDeck.isPlaying).toBe(true);
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it.each(['stop', 'stopAll'])('a current partial %s surfaces the transport warning', async method => {
+    mockElectronAPI.deck[method as 'stop' | 'stopAll'].mockResolvedValueOnce({ success: true, warning: 'transport busy' });
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    await act(async () => { await (method === 'stop' ? result.current.stopDeck('left') : result.current.stopAllDecks()); });
+    expect(toast.warning).toHaveBeenCalledWith(expect.any(String), 'transport busy', expect.any(Number));
+  });
+
+  it.each(['refusal', 'rejection'])('reconciles a Stop %s with current engine state', async failure => {
+    const state = { isPlaying: true, loopBars: 4, bpm: 120, isMuted: false };
+    const { result } = renderHook(() => useDeck(), { wrapper });
+    await act(async () => { await result.current.playDeck('left'); });
+    const host = mockElectronAPI as typeof mockElectronAPI & { system?: { getTransportState: jest.Mock } };
+    host.system = { getTransportState: jest.fn().mockResolvedValue({ success: true, isPlaying: true }) };
+    try {
+      mockElectronAPI.deck.list.mockResolvedValueOnce({ success: true, data: { decks: [{ id: 'loop-a', state }] } });
+      if (failure === 'refusal') mockElectronAPI.deck.stop.mockResolvedValueOnce({ success: false, error: 'cannot stop' });
+      else mockElectronAPI.deck.stop.mockRejectedValueOnce(new Error('cannot stop'));
+      await act(async () => { await result.current.stopDeck('left'); });
+      expect(result.current.leftDeck.isPlaying).toBe(true);
+      expect(toast.error).toHaveBeenCalledWith('Stop failed', 'cannot stop', 5000);
+    } finally { delete host.system; }
+  });
+
+  it('does not notify for a failed request from an unmounted provider', async () => {
+    const reply = deferred();
+    mockElectronAPI.deck.play.mockReturnValueOnce(reply.promise);
+    const { result, unmount } = renderHook(() => useDeck(), { wrapper });
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.playDeck('left'); });
+    unmount();
+    await act(async () => { reply.reject(new Error('no longer current')); await pending; });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 });

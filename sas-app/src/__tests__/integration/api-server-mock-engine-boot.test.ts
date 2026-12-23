@@ -294,7 +294,7 @@ describe('Phase 5G — SASApiServer + mock engine boot', () => {
 
   it.each([
     ['compose a full scene', 'compose_scene'],
-    ['add a transition', 'create_transition'],
+    ['add a transition', 'create_transition_scene'],
     ['summarize the project', 'summarize_project'],
     ['revise the bass', 'revise_track'],
     ['revise the scene', 'revise_scene'],

@@ -4,7 +4,7 @@
  * Every surface reads it from here:
  * - in the app: Settings > "What this preview does not do yet" and the Recorder's refusal card;
  * - headless: the `app_preview_limitations` tool (HTTP /api/v1/execute, MCP sas_run, the CLIs);
- * - the release notes: `RELEASE-NOTES-<PREVIEW_VERSION>.md` is `renderPreviewReleaseNotes()` byte for byte
+ * - the release notes: `RELEASE-NOTES-<PREVIEW_NOTES_VERSION>.md` is `renderPreviewReleaseNotes()` byte for byte
  *   (guard: src/main/__tests__/preview-limitations.test.ts);
  * - the agent refusals: the recording tools, IPC channels and host methods answer with RECORDING_PREVIEW_MESSAGE.
  *
@@ -18,24 +18,39 @@
  */
 
 /**
- * The preview's version (D-718). package.json is bumped at the code freeze, not here. The release contract checks the
- * two at release time: the provenance receipt binds this version (`releaseVersion`) and the notes' heading must name
- * it (scripts/rust-release-contract.js assertDisclosedProvenance).
+ * What the package says about itself: package.json's `version` and `license`, read where the app runs (main: the
+ * packaged package.json; the page: the same file through the bundler). Everything the app SHOWS about its own
+ * version and licence comes from there and nowhere else; this file holds neither.
  */
-export const PREVIEW_VERSION = '6.0.1';
+export interface PackageAbout {
+  version: string;
+  licence: string;
+}
+
+/**
+ * The version the release notes below were written for. It names the notes file and its heading and nothing the app
+ * shows about itself: the running version is package.json's. The release contract checks the two at release time:
+ * the provenance receipt binds this version (`releaseVersion`) and the notes' heading must name it
+ * (scripts/rust-release-contract.js assertDisclosedProvenance).
+ */
+export const PREVIEW_NOTES_VERSION = '6.0.1';
 
 /**
  * The release notes file, relative to sas-app/. The release publishes it on the docs site (release.js deployDocs:
  * signalsandsorcery.com/release-notes/<version>.html and the raw bytes at /release-notes/RELEASE-NOTES-<version>.md)
  * and checks the published bytes against the sha256 the provenance receipt binds.
  */
-export const PREVIEW_RELEASE_NOTES_FILE = `RELEASE-NOTES-${PREVIEW_VERSION}.md`;
+export const PREVIEW_RELEASE_NOTES_FILE = `RELEASE-NOTES-${PREVIEW_NOTES_VERSION}.md`;
 
 /** The platform line. */
 export const PREVIEW_PLATFORM = 'macOS 13 or later, Apple silicon';
 
-/** The licence the preview ships under (D-717): package.json's `license`, the same string (a guard pins the two). */
-export const PREVIEW_LICENCE = 'GPL-3.0-or-later';
+/** What this build needs, by the system it runs on (as the System requirements page says). The notes name macOS only. */
+export function previewRequirement(platform: string): string {
+  if (platform === 'win32') return 'Windows 10 or 11, 64-bit';
+  if (platform === 'linux') return 'Ubuntu 22.04 or newer, or another Linux with glibc 2.34 or newer, 64-bit x86';
+  return PREVIEW_PLATFORM;
+}
 
 /**
  * D-717 / D-719 (Steve: "Plain + honest (Recommended)"): the provenance disclosure, word for word. The release
@@ -52,6 +67,10 @@ export const RECORDING_PREVIEW_MESSAGE =
 /** D-878, D-872: what the recording surfaces say on Windows until its input backend lands (#556). */
 export const RECORDING_WINDOWS_MESSAGE =
   'Recording on Windows is coming in a later build. Recording works on macOS and Linux.';
+
+/** The same two answers, as the recording panel's one-line subtitle. */
+export const RECORDING_PREVIEW_SUBTITLE = 'coming in the next update';
+export const RECORDING_WINDOWS_SUBTITLE = 'coming in a later build';
 
 /** D-878: what the recording controls that are still off say while recording itself is on. */
 export const RECORDING_EXTRAS_MESSAGE =
@@ -98,6 +117,12 @@ export interface PreviewLimitation {
   title: string;
   /** What is off, and what works instead. Plain words, no developer codes. */
   text: string;
+  /**
+   * What the app says now, where it has moved on since the notes of PREVIEW_NOTES_VERSION were published. `title` and
+   * `text` stay as those notes print them; every surface of the running app shows these words instead. When the next
+   * version's notes are written, move them into `title` and `text`.
+   */
+  now?: { title: string; text: string };
   /** The decision that set it. */
   decision: string;
   /** false: release notes only (a dependency advisory says nothing to someone making music). */
@@ -122,6 +147,12 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
       'Recording is coming in the next update. This preview cannot record audio or use the microphone: the Recorder ' +
       'panel, auto-set input gain, latency calibration, choosing an input device, input gain, input monitoring and ' +
       'the input level meter are off.',
+    now: {
+      title: 'Some recording features',
+      text:
+        'Recording works on macOS and Linux, and is coming to Windows in a later build. Input gain, auto-set input ' +
+        'gain and latency calibration are not available yet.',
+    },
     decision: 'D-714',
     inApp: true,
     tools: [
@@ -150,18 +181,19 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     text:
       'Importing your own sample packs into the library is not available yet (the Drum, Instrument and Loop & Sample ' +
       'libraries install as usual). Add a sample file straight onto a track instead.',
+    now: {
+      title: 'Loop library import',
+      text:
+        'Importing a folder of loops into the Loop & Sample library is not available yet. Your own drum and instrument ' +
+        'folders can be imported; add a loop straight onto a track instead.',
+    },
     decision: 'D-488',
     inApp: true,
     tools: [],
     routedRefusals: [
-      'user_sample_import',
-      'user_sample_remove',
-      'user_sample_restore',
-      'user_sample_disable_factory',
       'library_import_directory',
       'library_sync',
     ],
-    hostMethods: ['openSampleImportWizard'],
   },
   {
     id: 'arranger-cloud',
@@ -181,11 +213,11 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
   {
     id: 'arrangement-extras',
     kind: 'not-yet',
-    title: 'Arrangement treatments, takes and Match',
-    text: 'Placing treatments, choosing takes and Match scene levels in the arrangement are not available yet.',
+    title: 'Arrangement washes and Match',
+    text: 'The crash wash and impact treatments and Match scene levels in the arrangement are not available yet.',
     decision: 'D-671',
     inApp: true,
-    tools: ['arrangement_place_treatment', 'arrangement_assign_takes', 'arrangement_normalize_kick_levels'],
+    tools: ['arrangement_normalize_kick_levels'],
   },
   {
     id: 'ableton',
@@ -212,6 +244,12 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     text:
       'Everything plays on outputs 1-2 of one output device. Other output pairs, more than one device at once, ' +
       'following the system default device and changing the buffer size are not available yet.',
+    now: {
+      title: 'Output routing',
+      text:
+        'Everything plays on outputs 1-2 of one output device. Other output pairs, more than one device at once and ' +
+        'changing the buffer size are not available yet.',
+    },
     decision: 'D-673',
     inApp: true,
     tools: ['audio_get_routing_config', 'audio_set_buffer_size', 'audio_apply_routing_config', 'audio_use_system_default_device'],
@@ -223,7 +261,7 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
     text: 'Named restore points (checkpoints) are not available yet. Undo and Redo keep one history that survives reopening a project.',
     decision: 'D-679',
     inApp: true,
-    tools: ['sas_history_checkpoint', 'sas_history_undo', 'sas_history_prune', 'sas_history_delete'],
+    tools: [],
   },
   {
     id: 'project-file-export',
@@ -279,6 +317,21 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
   },
 ];
 
+/** An item's words as the running app says them: `now` where it has them, else the notes' own. */
+export function previewLimitationWords(item: Pick<PreviewLimitation, 'title' | 'text' | 'now'>): { title: string; text: string } {
+  return item.now ?? { title: item.title, text: item.text };
+}
+
+/** Added to the list only when this copy of the app has no stem splitter: a build from the public source has none. */
+export const STEM_SEPARATION_NOT_INCLUDED: Omit<PreviewLimitation, 'decision'> = {
+  id: 'stem-separation-not-included',
+  kind: 'not-yet',
+  title: 'Stem separation',
+  text: 'This copy of the app was built without the stem splitter, so it cannot split audio into stems. The downloads on signalsandsorcery.com include it.',
+  inApp: true,
+  tools: [],
+};
+
 /** The items the app shows (the release notes show all of them). */
 export function inAppPreviewLimitations(): PreviewLimitation[] {
   return PREVIEW_LIMITATIONS.filter((item: PreviewLimitation): boolean => item.inApp);
@@ -296,9 +349,9 @@ export const PREVIEW_ROUTED_REFUSALS: readonly string[] = PREVIEW_LIMITATIONS.fl
 
 /**
  * S-903 AMEND 2 (the welcome-screen question): the sample-library writers refuse in EVERY state, a project open or
- * not, as recording does. With no project open their legacy bodies would still write the v1 user-samples library
- * (UserSampleImportService copies files into <userData>/user-samples and indexes them; the pack download installs a
- * pack). The tools are the item's routed refusals; the host methods its `hostMethods`.
+ * not, as recording does: their legacy bodies write the retired music database. A user's own drum and instrument packs
+ * do not: they are files under <userData>/user-samples, so their import, restore and removal run. The tools are the
+ * item's routed refusals; the host methods its `hostMethods`.
  */
 const SAMPLE_LIBRARY_ITEM = PREVIEW_LIMITATIONS.find((item: PreviewLimitation): boolean => item.id === 'sample-library');
 export const PREVIEW_SAMPLE_LIBRARY_TOOLS: ReadonlySet<string> = new Set(SAMPLE_LIBRARY_ITEM?.routedRefusals ?? []);
@@ -319,16 +372,16 @@ const KIND_HEADINGS: ReadonlyArray<[PreviewLimitationKind, string]> = [
   ['known-issue', 'Known issues'],
 ];
 
-/** The release notes, generated from the lists above. RELEASE-NOTES-<PREVIEW_VERSION>.md must equal this output. */
+/** The release notes, generated from the lists above. RELEASE-NOTES-<PREVIEW_NOTES_VERSION>.md must equal this output. */
 export function renderPreviewReleaseNotes(): string {
   const lines: string[] = [
-    `# Signals & Sorcery Studio ${PREVIEW_VERSION} (preview)`,
+    `# Signals & Sorcery Studio ${PREVIEW_NOTES_VERSION} (preview)`,
     '',
     'Signals & Sorcery Studio runs on its own new audio engine. It is a preview: the list below names what it does ' +
       'not do yet. Porting continues after this release.',
   ];
   if (PREVIEW_WHATS_NEW.length > 0) {
-    lines.push('', `## What's new in ${PREVIEW_VERSION}`, '');
+    lines.push('', `## What's new in ${PREVIEW_NOTES_VERSION}`, '');
     for (const change of PREVIEW_WHATS_NEW) lines.push(`- **${change.title}.** ${change.text}`);
   }
   lines.push(
@@ -351,8 +404,11 @@ export function renderPreviewReleaseNotes(): string {
   return lines.join('\n');
 }
 
-/** An item as the headless answer gives it: no decision id (agents may repeat the answer to a person). */
-export type PreviewLimitationReportItem = Omit<PreviewLimitation, 'decision'>;
+/**
+ * An item as the headless answer gives it: the words the app shows (previewLimitationWords), and no decision id
+ * (agents may repeat the answer to a person).
+ */
+export type PreviewLimitationReportItem = Omit<PreviewLimitation, 'decision' | 'now'>;
 
 /** The headless answer (`app_preview_limitations`). */
 export interface PreviewLimitationsReport {
@@ -364,13 +420,24 @@ export interface PreviewLimitationsReport {
   items: PreviewLimitationReportItem[];
 }
 
-export function previewLimitationsReport(): PreviewLimitationsReport {
+/**
+ * The headless answer. `about` is the package's own word on its version and licence (main: packageAbout()), and
+ * `platform` the system it runs on (main: process.platform).
+ */
+export function previewLimitationsReport(
+  about: PackageAbout,
+  has: { stemSplitter: boolean },
+  platform: string,
+): PreviewLimitationsReport {
   return {
-    version: PREVIEW_VERSION,
-    platform: PREVIEW_PLATFORM,
-    licence: PREVIEW_LICENCE,
+    version: about.version,
+    platform: previewRequirement(platform),
+    licence: about.licence,
     provenance: PROVENANCE_DISCLOSURE,
     releaseNotesFile: PREVIEW_RELEASE_NOTES_FILE,
-    items: PREVIEW_LIMITATIONS.map(({ decision: _decision, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item })),
+    items: [
+      ...PREVIEW_LIMITATIONS.map(({ decision: _decision, now, ...item }: PreviewLimitation): PreviewLimitationReportItem => ({ ...item, ...now })),
+      ...(has.stemSplitter ? [] : [{ ...STEM_SEPARATION_NOT_INCLUDED }]),
+    ],
   };
 }

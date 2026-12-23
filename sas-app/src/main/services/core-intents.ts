@@ -116,13 +116,15 @@ export interface CoreIntent {
 }
 
 export interface CoreWriteOptions {
+  /** Local admission only. Never serialize, replay, or run after the write. */
+  beforeSingleSubmit?: () => void;
   /** The C-9 actor string (already normalised). */
   actor: string;
   /** The D26 group token (already normalised). */
   group?: string;
   /** Refuse unless the document is still at this seq (a read-then-write agent step). */
   baseSeq?: number;
-  /** S-504 r3 (N3): the `openEpoch` `baseSeq` was read under; checked by the app, never sent. */
+  /** The `openEpoch` `baseSeq` was read under: checked by the app on a submit, by the engine on an undo or redo. */
   baseEpoch?: string;
 }
 
@@ -237,6 +239,8 @@ export interface CoreHistoryStep {
 /** P4a: `intent.history`'s reply: each side top first (`undo[0]` is what the next undo pops). */
 export interface CoreHistoryView {
   seq: number;
+  /** The open `seq` belongs to; absent from an engine that sends none. */
+  openEpoch?: string;
   undoDepth: number;
   redoDepth: number;
   undo: CoreHistoryStep[];
@@ -528,9 +532,10 @@ export function parseHistoryReply(r: BridgeResult<unknown>): CoreWriteResult<Cor
   if (!Array.isArray(undo)) return undo;
   const redo = side(d.redo, 'redo');
   if (!Array.isArray(redo)) return redo;
+  const epoch = readOpenEpoch(d);
   return {
     ok: true,
-    data: { seq: d.seq, undoDepth: d.undoDepth, redoDepth: d.redoDepth, undo, undoMore: d.undoMore === true, redo, redoMore: d.redoMore === true, readOnly: d.readOnly === true },
+    data: { seq: d.seq, ...(epoch !== undefined ? { openEpoch: epoch } : {}), undoDepth: d.undoDepth, redoDepth: d.redoDepth, undo, undoMore: d.undoMore === true, redo, redoMore: d.redoMore === true, readOnly: d.readOnly === true },
   };
 }
 
@@ -574,6 +579,14 @@ function envelope(opts: CoreWriteOptions): Record<string, unknown> {
     actor: opts.actor,
     ...(opts.group !== undefined ? { group: opts.group } : {}),
     ...(opts.baseSeq !== undefined ? { baseSeq: opts.baseSeq } : {}),
+  };
+}
+
+/** An undo or redo carries no group; its base goes with the open it was read in, which the engine checks. */
+function stepEnvelope(opts: CoreWriteOptions): Record<string, unknown> {
+  return {
+    ...envelope({ actor: opts.actor, baseSeq: opts.baseSeq }),
+    ...(opts.baseSeq !== undefined && opts.baseEpoch !== undefined ? { baseEpoch: opts.baseEpoch } : {}),
   };
 }
 
@@ -635,11 +648,13 @@ export function makeCoreIntentClient(getEngine: () => Promise<CoreIntentEngine>)
   const call = async <T>(
     run: (e: CoreIntentEngine) => Promise<BridgeResult<unknown>>,
     parse: (r: BridgeResult<unknown>) => CoreWriteResult<T>,
-    mutation?: { method: string; params: Record<string, unknown> }
+    mutation?: { method: string; params: Record<string, unknown> },
+    beforeSingleSubmit?: () => void
   ): Promise<CoreWriteResult<T>> => {
     try {
       const engine = await getEngine();
       assertCoreOperationCurrent();
+      beforeSingleSubmit?.();
       const received = mutation && beginCoreMutation(mutation.method, mutation.params);
       const reply = parse(await run(engine));
       received?.(reply);
@@ -658,7 +673,8 @@ export function makeCoreIntentClient(getEngine: () => Promise<CoreIntentEngine>)
       return call(
         (e) => e.coreIntentSubmit({ command: intent.command, params: intent.params, ...envelope(opts) }),
         (r) => parseSubmitReply('intent.submit', r),
-        { method: intent.command, params: { ...intent.params, ...envelope(opts) } }
+        { method: intent.command, params: { ...intent.params, ...envelope(opts) } },
+        opts.beforeSingleSubmit
       );
     },
     async batch(intents: readonly CoreIntent[], opts: CoreWriteOptions): Promise<CoreWriteResult<CoreSubmitReply>> {
@@ -705,12 +721,12 @@ export function makeCoreIntentClient(getEngine: () => Promise<CoreIntentEngine>)
     async undo(opts: CoreWriteOptions): Promise<CoreWriteResult<CoreStepReply>> {
       const ro = readOnlyRefusal<CoreStepReply>();
       if (ro) return ro;
-      return call((e) => e.coreIntentStep(true, envelope({ actor: opts.actor, baseSeq: opts.baseSeq })), (r) => parseStepReply(true, r));
+      return call((e) => e.coreIntentStep(true, stepEnvelope(opts)), (r) => parseStepReply(true, r));
     },
     async redo(opts: CoreWriteOptions): Promise<CoreWriteResult<CoreStepReply>> {
       const ro = readOnlyRefusal<CoreStepReply>();
       if (ro) return ro;
-      return call((e) => e.coreIntentStep(false, envelope({ actor: opts.actor, baseSeq: opts.baseSeq })), (r) => parseStepReply(false, r));
+      return call((e) => e.coreIntentStep(false, stepEnvelope(opts)), (r) => parseStepReply(false, r));
     },
     async log(fromSeq: number, limit: number): Promise<CoreWriteResult<CoreLogPage>> {
       return call((e) => e.coreIntentLog({ fromSeq, limit }), parseLogReply);

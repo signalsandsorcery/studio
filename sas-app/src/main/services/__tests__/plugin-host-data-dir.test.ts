@@ -16,6 +16,12 @@ jest.mock('../../../audio-engine/engine-client', () => ({
   onSharedEngineEvent: jest.fn().mockReturnValue(() => {}),
 }));
 jest.mock('../debounced-project-save', () => ({ scheduleProjectSave: jest.fn() }));
+// Off Linux the plugins folder is under the app's own profile: point that at this test's temporary folder.
+let mockUserData = '';
+jest.mock('../../../shared/paths', () => ({
+  ...jest.requireActual('../../../shared/paths'),
+  getConsistentUserDataPath: () => mockUserData,
+}));
 jest.mock('electron', () => ({ safeStorage: { isEncryptionAvailable: jest.fn().mockReturnValue(false) } }));
 
 import { PluginHostImpl } from '../plugin-host-impl';
@@ -31,6 +37,7 @@ describe('PluginHostImpl.getDataDirectory', () => {
     testDb = await createTestDatabase();
     dataHome = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-data-home-'));
     process.env.XDG_DATA_HOME = dataHome;
+    mockUserData = path.join(dataHome, 'profile');
   });
   afterEach(() => {
     delete process.env.XDG_DATA_HOME;
@@ -43,6 +50,7 @@ describe('PluginHostImpl.getDataDirectory', () => {
     const dir = host.getDataDirectory();
     expect(dir).toBe(path.join(getPluginsDirectory(), '@sas_my-plugin', 'data'));
     expect(fs.statSync(dir).isDirectory()).toBe(true);
+    expect(dir.startsWith(dataHome + path.sep)).toBe(true);
     if (process.platform === 'linux') {
       expect(dir).toBe(path.join(dataHome, 'signals-and-sorcery', 'plugins', '@sas_my-plugin', 'data'));
       expect(dir).not.toContain(`${path.sep}.config${path.sep}`);

@@ -1,4 +1,15 @@
+const fs = require('node:fs');
 const path = require('node:path');
+const { privateReleaseStep } = require('./private-release-step');
+
+/** What a package is missing when its folder was never staged. Without the first, the app says so and does not start. */
+const STAGED_PARTS = {
+  'sas-core': 'the audio engine',
+  ffmpeg: 'ffmpeg',
+  'synth-presets': 'the synth presets',
+  'audio-tool': 'the audio tool',
+  'stem-splitter': 'the stem splitter',
+};
 
 module.exports = async function (context) {
   const projectDir = path.resolve(__dirname, '..');
@@ -27,8 +38,17 @@ module.exports = async function (context) {
     win.assertWindowsStage({ appRoot: projectDir });
     return;
   }
-  require('./rust-release-contract').assertReleaseResources(projectDir);
+  const contract = privateReleaseStep('rust-release-contract');
+  const stems = privateReleaseStep('stage-stem-splitter-models');
+  if (!contract) {
+    console.log('  • packaging from the public source: skipped the release checks, the stem models and signing');
+    const absent = Object.entries(STAGED_PARTS).filter(([folder]) => !fs.existsSync(path.join(projectDir, 'resources', folder)));
+    if (absent.length > 0) console.log(`  • not staged, so not in this package: ${absent.map(([folder, what]) => `${what} (resources/${folder})`).join(', ')}`);
+    return;
+  }
+  contract.assertReleaseResources(projectDir);
   if (context?.electronPlatformName === 'darwin') {
-    require('./stage-stem-splitter-models').assertDarwinStemModelStage(projectDir);
+    if (!stems) throw new Error('A release build needs stage-stem-splitter-models.js');
+    stems.assertDarwinStemModelStage(projectDir);
   }
 };

@@ -202,7 +202,9 @@ export async function coreIpcPlay(fromSeconds?: number): Promise<ArrangementIpcR
       words = silentLayersWords(silent);
     }
   }
-  const r = await coreArrangementPlay(t.target.arrangementId, fromSeconds);
+  let r = await coreArrangementPlay(t.target.arrangementId, fromSeconds);
+  // The song has ended: Play starts it again.
+  if (!r.ok && r.errorCode === 'ARRANGEMENT_AT_END' && fromSeconds === undefined) r = await coreArrangementPlay(t.target.arrangementId, 0);
   if (!r.ok) return failReply(r);
   return words ? { ok: true, data: true, userMessage: words } : { ok: true, data: true };
 }

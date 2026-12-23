@@ -19,7 +19,7 @@ import { findCoreTrack } from '../../services/core-document';
 import { coreTrackRole } from '../../services/core-meta';
 
 export type ResolvedSampleTrack =
-  | { ok: true; trackId: string; trackName: string; role: string | null }
+  | { ok: true; trackId: string; trackName: string; role: string | null; sceneId: string | null }
   | { ok: false; errorResult: OperationResult };
 
 /**
@@ -38,23 +38,16 @@ export async function resolveSampleTrack(
     ok: true,
     trackId: gate.trackId,
     trackName: gate.trackName,
-    role: readTrackRole(gate.trackId),
+    ...readTrackPlace(gate.trackId),
   };
 }
 
 /**
- * Read `tracks.role` for an engine track id, scoped to the current project.
- *
- * On a core project, the document's role; otherwise none (the retired music DB held it).
+ * The role and scene of a track in the open core project's document; none without one. The document id of a track is
+ * also the id the panels save its data under.
  */
-function readTrackRole(engineTrackId: string): string | null {
-  // S-639 B6: on a core project the role is the document's (the panel's `app.role`, else the insert's), never the DB.
-  if (isCoreProjectOpen()) {
-    const doc = activeCoreDocument()?.doc;
-    const place = doc ? findCoreTrack(doc.project, engineTrackId) : null;
-    const role = place ? coreTrackRole(place.track) : null;
-    return role && role.length > 0 ? role : null;
-  }
-  // Off a core project the role was the retired music DB's (D-672), whose read threw and answered null.
-  return null;
+function readTrackPlace(trackId: string): { role: string | null; sceneId: string | null } {
+  const doc = isCoreProjectOpen() ? activeCoreDocument()?.doc : undefined;
+  const place = doc ? findCoreTrack(doc.project, trackId) : null;
+  return { role: (place && coreTrackRole(place.track)) || null, sceneId: place?.scene.id ?? null };
 }

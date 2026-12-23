@@ -46,6 +46,12 @@ for (const trailingSlash of [false, true]) {
         await expect(page.getByTestId(`chord-beat-${bar}-${beat}`)).toHaveText(expected[bar]);
       }
     }
+    // The picker offers the chords of E minor, with its major V, not those of E major.
+    await page.getByTestId('chord-beat-0-0').click();
+    await expect(page.locator('[data-testid^="chord-option-"]')).toHaveText(['E:min', 'F#:dim', 'G:maj', 'A:min', 'B:min', 'B:maj', 'C:maj', 'D:maj']);
+    await page.keyboard.press('Escape');
+    await page.mouse.click(2, 2);
+    await expect(page.getByTestId('chord-picker-0')).toHaveCount(0);
     const preview = page.getByTestId('chord-preview-button');
     const peak = () => page.evaluate(() => (window as unknown as { previewPeak: () => number }).previewPeak());
     await expect.poll(peak).toBeLessThan(0.0001);
@@ -65,3 +71,21 @@ for (const trailingSlash of [false, true]) {
     await page.close();
   });
 }
+
+test('chord-preview: the chord grid follows the bar that plays, and no bar is lit after Stop @web', async ({ page }) => {
+  await launchStudio(page, { e2eTestMode: true });
+  await page.getByTestId('contract-description-input').fill('4 bars minor funk in E minor 120 bpm');
+  await page.getByTestId('contract-description-submit').click();
+  await expect(page.locator('[data-testid^="chord-bar-"]')).toHaveCount(4);
+  const lit = page.locator('[data-bar-playing="true"]');
+  await expect(lit).toHaveCount(0);
+  const deck = (action: 'play' | 'stop') => page.evaluate(action => (window as unknown as { electronAPI: { deck: Record<string, (id: string) => Promise<unknown>> } })
+    .electronAPI.deck[action]('loop-a'), action);
+  await deck('play');
+  for (const bar of [1, 2, 3, 0]) {
+    await expect(page.getByTestId(`chord-bar-${bar}`), `bar ${bar + 1} is lit when it plays`).toHaveAttribute('data-bar-playing', 'true', { timeout: 12_000 });
+    await expect(lit).toHaveCount(1);
+  }
+  await deck('stop');
+  await expect(lit).toHaveCount(0);
+});

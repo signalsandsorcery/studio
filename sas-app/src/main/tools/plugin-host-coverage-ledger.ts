@@ -504,6 +504,10 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
     reason: 'panel-ui',
     note: 'opens the native plugin editor window — ear/eye-driven; agents set state via dsl_bus_set_fx / plugin state tools',
   },
+  refreshPanelBusSidechain: {
+    reason: 'plugin-runtime',
+    note: 'system-facing re-derive (the refresh service); agents set the duck with dsl_bus_sidechain and it follows the kicks by itself',
+  },
   refreshAnimations: {
     reason: 'plugin-runtime',
     note: 'system-facing re-push (bus-DSP refresh service rows); agents mutate via dsl_animate_* which push inline',
@@ -606,9 +610,10 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   getRawPluginState: { reason: 'plugin-runtime' },
   setRawPluginState: { reason: 'plugin-runtime' },
   persistTrackPresetState: { reason: 'plugin-runtime' },
-  getPluginPresets: { reason: 'plugin-runtime', note: 'plugin-private preset KV (plugin_presets table)' },
+  getPluginPresets: { reason: 'plugin-runtime', note: 'the panel own presets, one file each (plugin-preset-service.ts); agent-level = the dsl_saved_sound_* tools' },
   savePluginPreset: { reason: 'plugin-runtime' },
   deletePluginPreset: { reason: 'plugin-runtime' },
+  renamePluginPreset: { reason: 'plugin-runtime' },
   classifyPresetCategory: { reason: 'plugin-runtime' },
   prewarmPresetDescriptions: { reason: 'plugin-runtime', note: 'embed-cache warmup for multi-voice shuffle; no observable state change' },
   loadSynthPlugin: { reason: 'plugin-runtime', note: 'low-level load; the capability is rack_set_instrument' },
@@ -630,7 +635,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   // ── panel-ui: interactive, ear/eye-driven affordances ────────────────────
   auditionNote: {
     reason: 'panel-ui',
-    note: 'keyboard-preview while sound-designing; the host method is currently a LOG-ONLY STUB — nothing to wrap until the engine grows a note-audition RPC',
+    note: 'a drawn note is heard with its track\'s sound (the engine\'s track.auditionNote): feedback for the hand that drew it',
   },
   showToast: { reason: 'panel-ui' },
   setProgress: { reason: 'panel-ui' },
@@ -643,6 +648,8 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   setCuePoints: { reason: 'panel-ui', note: 'visual beat editing; agent path = track_audio_trim from detected cues' },
   setRawCuePoints: { reason: 'panel-ui', note: 'visual beat editing (raw domain)' },
   setTrimWindow: { reason: 'panel-ui', note: 'staged drag rectangle; the agent commits directly via track_audio_trim' },
+
+  asOneUndoStep: { reason: 'panel-ui', note: 'names the Undo step of a slider press; every agent call is already one step' },
 
   // ── dialog-shell: OS dialogs / wizards ───────────────────────────────────
   confirmAction: { reason: 'dialog-shell' },
@@ -662,6 +669,7 @@ export const EXCLUDED_HOST_METHODS: Record<string, HostMethodExclusion> = {
   onInputDeviceChange: { reason: 'event-subscription' },
   onPanelBusLevels: { reason: 'event-subscription' },
   onRecordingChunkFinalized: { reason: 'event-subscription' },
+  onRecordingEnded: { reason: 'event-subscription' },
   onSamplePackProgress: { reason: 'event-subscription' },
   onSceneChange: { reason: 'event-subscription' },
   onTrackStateChange: { reason: 'event-subscription' },

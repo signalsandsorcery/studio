@@ -57,7 +57,9 @@ describe('browserPluginState setOnTrackRemoved & PluginTrackInfo edge cases', ()
     });
 
     const keys = store.getTrackInfo('synth', 'trk-keys', 'scene-1');
-    expect(keys).toMatchObject({ hasMidi: true, hasAudio: false });
+    expect(keys).toMatchObject({ hasMidi: false, hasAudio: false });
+    store.invoke('synth', 'save', ['track:trk-keys:midi', { notes: [{ pitch: 60, startBeat: 0, durationBeats: 1 }] }], 'scene-1');
+    expect(store.getTrackInfo('synth', 'trk-keys', 'scene-1')).toMatchObject({ hasMidi: true, hasAudio: false });
 
     const vox = store.getTrackInfo('audio', 'trk-vox', 'scene-2');
     expect(vox).toMatchObject({ hasMidi: false, hasAudio: true });

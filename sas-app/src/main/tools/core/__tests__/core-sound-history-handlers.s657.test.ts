@@ -72,7 +72,9 @@ import { activeCoreDocument } from '../../../services/core-document-runtime';
 import { makeCorePanelDataStorage } from '../../../services/core-panel-data-storage';
 import { CoreEntityDataWriter } from '../../../services/core-entity-data';
 import { _clearBlobCacheForTests } from '../../../services/core-data-blobs';
+import { PluginPresetService } from '../../../services/plugin-preset-service';
 import { withAppended, withCursor, withFavorite, type TrackSoundHistory } from '../../../services/sound-history-store';
+import { soundHistoryTools } from '../../sound-history-tools';
 import { CORE_ROUTED_TOOLS, classifyToolForCore } from '../../tool-core-classification';
 
 const SYNTH = '@signalsandsorcery/synth-generator';
@@ -80,7 +82,7 @@ const DRUM = '@signalsandsorcery/drum-generator';
 const PAD = '@signalsandsorcery/pad-generator';
 const INSTRUMENT_ID = 'vst3:000000000000000000000000190e4fbd';
 const INSTRUMENT = { index: 0, name: 'Lab Synth', type: 'VST3', enabled: true, role: 'instrument', instrumentId: INSTRUMENT_ID };
-const TOOLS = ['dsl_sound_history', 'dsl_sound_restore', 'dsl_sound_favorite', 'dsl_import_sound'];
+const TOOLS = ['dsl_sound_history', 'dsl_sound_restore', 'dsl_sound_favorite', 'dsl_import_sound', 'dsl_saved_sound_list', 'dsl_saved_sound_save', 'dsl_saved_sound_apply', 'dsl_saved_sound_delete'];
 
 class OwnedFake extends FakeCoreS6 {
   own(trackId: string, pluginId: string): void {
@@ -182,7 +184,7 @@ afterEach(() => {
 });
 
 describe('the ledger', () => {
-  it('routes the four sound-history tools on core', () => {
+  it('routes the sound tools on core', () => {
     for (const t of TOOLS) expect([t, classifyToolForCore(t)]).toEqual([t, { core: 'native', route: 'core' }]);
   });
 });
@@ -426,5 +428,99 @@ describe('dsl_import_sound', () => {
     });
     expect(await run('dsl_import_sound', { sourceSceneId: IDS.chorus, sourceTrack: 'no such track', targetTrack: IDS.lead })).toMatchObject({ success: false });
     expect(hostCalls().filter((c) => c[1] !== 'getTrackSound')).toEqual([]);
+  });
+});
+
+describe('dsl_saved_sound_*', () => {
+  const KICK = '/samples/kick.wav';
+  let sounds: Record<string, unknown>;
+  /** The panels' real preset files, in this test's folder; `failing` makes one method refuse. */
+  let failing: string | null;
+  const service = (panel: string) => new PluginPresetService(panel, () => path.join(mockUserData.dir, 'plugin-presets'), () => undefined);
+
+  beforeEach(() => {
+    failing = null;
+    sounds = { [IDS.lead]: { kind: 'preset', state: 'QUJD', label: 'Init', stateType: 'raw', instrumentId: INSTRUMENT_ID, instrument: { pluginId: 'lab', name: 'Lab Synth' } }, [IDS.drums]: { kind: 'sample', samplePath: KICK, label: 'kick' } };
+    mockHost.answer = (method, args) => {
+      if (method === failing) return new Error('The disk is full.');
+      const panel = mockHost.calls[mockHost.calls.length - 1]!.pluginId;
+      switch (method) {
+        case 'getTrackPlugins': return [INSTRUMENT];
+        case 'getTrackSound': return sounds[String(args[0])] ?? null;
+        case 'getPluginPresets': return service(panel).getPresets(args[0] as string | undefined);
+        case 'savePluginPreset': return service(panel).save(args[0] as never);
+        case 'deletePluginPreset': return void service(panel).delete(String(args[0]));
+        default: return undefined;
+      }
+    };
+  });
+
+  const names = async (track: string) => ((await run('dsl_saved_sound_list', { track })).changes as { sounds: unknown[] }).sounds;
+
+  it('saves a synth sound and puts it back on the track, with an entry in its history and an event', async () => {
+    expect(await run('dsl_saved_sound_save', { track: IDS.lead, name: ' Warm sub ' })).toMatchObject({ success: true, message: 'Saved the sound "Warm sub" from "Synth Lead"', changes: { name: 'Warm sub', replaced: false, family: 'synth' } });
+    expect(await names(IDS.lead)).toEqual([{ name: 'Warm sub', instrument: 'Lab Synth' }]);
+    mockHost.calls = [];
+    const r = await run('dsl_saved_sound_apply', { track: IDS.lead, name: 'Warm sub' });
+    expect(r).toMatchObject({ success: true, changes: { track: 'Synth Lead', trackId: IDS.lead, family: 'synth', name: 'Warm sub' }, events: [{ type: 'preset:loaded' }] });
+    expect(hostCalls()).toContainEqual([SYNTH, 'setRawPluginState', IDS.lead, 0, 'QUJD']);
+    expect(await panelRead(SYNTH, IDS.verse, IDS.lead)).toMatchObject({ cursor: 0, entries: [{ label: 'Warm sub', descriptor: { state: 'QUJD', stateType: 'raw', instrumentId: INSTRUMENT_ID } }] });
+  });
+
+  it('a drum sound is its sample; each panel lists its own sounds only', async () => {
+    await run('dsl_saved_sound_save', { track: IDS.drums, name: 'Thud' });
+    expect(await names(IDS.drums)).toEqual([{ name: 'Thud' }]);
+    expect(await names(IDS.lead)).toEqual([]);
+    mockHost.calls = [];
+    expect(await run('dsl_saved_sound_apply', { track: IDS.drums, name: 'Thud' })).toMatchObject({ success: true, events: [{ type: 'track:instrument-changed' }] });
+    expect(hostCalls()).toContainEqual([DRUM, 'setTrackDrumKit', IDS.drums, { samplePath: KICK }]);
+  });
+
+  it('a name that is taken is replaced only when the call says so', async () => {
+    await run('dsl_saved_sound_save', { track: IDS.drums, name: 'Thud' });
+    sounds[IDS.drums] = { kind: 'sample', samplePath: '/samples/other.wav', label: 'other' };
+    expect(await run('dsl_saved_sound_save', { track: IDS.drums, name: 'Thud' })).toMatchObject({ success: false, error: 'A sound named "Thud" is already saved; nothing was changed.' });
+    expect(service(DRUM).getPresets()[0]!.data).toEqual({ descriptor: KICK });
+    registry.clear();
+    const def = soundHistoryTools.find((x) => x.name === 'dsl_saved_sound_save')!;
+    expect([def.irreversible, def.irreversibleWhen?.({ replace: true }), def.irreversibleWhen?.({})]).toEqual([true, true, false]);
+    registerTools();
+    expect(await run('dsl_saved_sound_save', { track: IDS.drums, name: 'Thud', replace: true })).toMatchObject({ success: true, changes: { replaced: true } });
+    expect(service(DRUM).getPresets().map((p) => p.data)).toEqual([{ descriptor: '/samples/other.wav' }]);
+  });
+
+  it('deletes by name; an unknown name lists what there is', async () => {
+    await run('dsl_saved_sound_save', { track: IDS.drums, name: 'Thud' });
+    for (const tool of ['dsl_saved_sound_apply', 'dsl_saved_sound_delete']) {
+      expect(await run(tool, { track: IDS.drums, name: 'thud' })).toMatchObject({ success: false, suggestion: expect.stringContaining('Saved: Thud.') });
+    }
+    expect(await run('dsl_saved_sound_delete', { track: IDS.drums, name: 'Thud' })).toMatchObject({ success: true, changes: { name: 'Thud', family: 'drum' } });
+    expect(await names(IDS.drums)).toEqual([]);
+  });
+
+  it("a panel's other presets are not sounds, and one without a sound in it is not listed", async () => {
+    service(DRUM).save({ name: 'Layout', category: 'Views', data: { descriptor: 'x' } });
+    service(DRUM).save({ name: 'Empty', category: 'Sounds', data: {} });
+    expect(await names(IDS.drums)).toEqual([]);
+  });
+
+  it('says why when the track has no sound, plays another instrument, or a write fails', async () => {
+    await run('dsl_saved_sound_save', { track: IDS.lead, name: 'Mine' });
+    sounds = {};
+    expect(await run('dsl_saved_sound_save', { track: IDS.lead, name: 'None' })).toMatchObject({ success: false, error: '"Synth Lead" has no sound to save.' });
+    for (const [tool, params] of [['dsl_saved_sound_save', {}], ['dsl_saved_sound_apply', { name: '  ' }], ['dsl_saved_sound_delete', {}]] as const) {
+      expect(await run(tool, { track: IDS.lead, ...params })).toMatchObject({ success: false, error: '`name` is required.' });
+    }
+    const answer = mockHost.answer;
+    mockHost.calls = [];
+    mockHost.answer = (m, a) => (m === 'getTrackPlugins' ? [{ ...INSTRUMENT, instrumentId: 'vst3:00000000000000000000000000000001' }] : answer(m, a));
+    expect(await run('dsl_saved_sound_apply', { track: IDS.lead, name: 'Mine' })).toMatchObject({ success: false, suggestion: expect.stringContaining('Lab Synth') });
+    expect(hostCalls().map((c) => c[1])).not.toContain('setRawPluginState');
+    expect(await panelRead(SYNTH, IDS.verse, IDS.lead)).toBeNull();
+    mockHost.answer = answer;
+    for (const [method, tool] of [['getPluginPresets', 'dsl_saved_sound_list'], ['getTrackSound', 'dsl_saved_sound_save'], ['deletePluginPreset', 'dsl_saved_sound_delete']] as const) {
+      failing = method;
+      expect(await run(tool, { track: IDS.lead, name: 'Mine', replace: true })).toMatchObject({ success: false, error: expect.stringContaining('The disk is full.') });
+    }
   });
 });

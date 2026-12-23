@@ -129,7 +129,7 @@ describe('tool core classification (doc 12 §4)', () => {
     expect(classifyToolForCore('a_tool_added_at_runtime').core).toBe('unsupported');
   });
 
-  it('D-674 / D-686 / S-591C: no retired tool (performance stack, Deck B, MatterGraph, the legacy cloud sync) is defined, classified or core-handled', async () => {
+  it('no retired tool (performance stack, Deck B, MatterGraph, the legacy cloud sync, named checkpoints) is defined, classified or core-handled', async () => {
     const retired = Object.keys(RETIRED_TOOLS);
     expect(retired.sort()).toEqual([
       'arrangement_import_proposal',
@@ -148,8 +148,12 @@ describe('tool core classification (doc 12 §4)', () => {
       'performance_stack_remove_node',
       'performance_stack_update_node',
       'render_to_performance',
+      'sas_history_checkpoint',
+      'sas_history_delete',
+      'sas_history_prune',
+      'sas_history_undo',
     ]);
-    for (const n of retired) expect(RETIRED_TOOLS[n]).toMatch(n.startsWith('mattergraph_') ? /^D-686: / : n.startsWith('arrangement_') ? /^S-591C: / : /^D-674: /);
+    for (const n of retired) expect(RETIRED_TOOLS[n].length).toBeGreaterThan(20);
     expect(retired.filter((n) => defined.has(n))).toEqual([]);
     expect(retired.filter((n) => TOOL_CORE_CLASSIFICATION.has(n))).toEqual([]);
     expect(retired.filter((n) => CORE_ROUTED_TOOLS.includes(n))).toEqual([]);
@@ -157,8 +161,8 @@ describe('tool core classification (doc 12 §4)', () => {
     expect(retired.filter((n) => Object.prototype.hasOwnProperty.call(CORE_TOOL_HANDLERS, n))).toEqual([]);
   });
 
-  it('db_query and the history checkpoints are off on core projects; user_undo is the core undo', () => {
-    for (const n of ['db_query', 'db_describe_schema', 'sas_history_checkpoint', 'sas_history_undo']) expect(classifyToolForCore(n).core).toBe('unsupported');
+  it('db_query is off on core projects; user_undo is the core undo', () => {
+    for (const n of ['db_query', 'db_describe_schema']) expect(classifyToolForCore(n).core).toBe('unsupported');
     expect(classifyToolForCore('user_undo')).toEqual({ core: 'native', route: 'core' });
     expect(classifyToolForCore('user_redo')).toEqual({ core: 'native', route: 'core' });
   });

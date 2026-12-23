@@ -1,4 +1,5 @@
 import { CORE_RECORDING_LATENCY_TOOL_HANDLERS } from './core-recording-latency-handlers';
+import { coreStepLabel } from '../../services/core-step-labels';
 import { CORE_RECORDING_CLIP_TOOL_HANDLERS } from './core-recording-clip-handlers';
 import { CORE_RECORDING_READ_HANDLERS } from './core-recording-read-handlers';
 import { CORE_PLANNING_READ_HANDLERS, type CorePlanningMetadata } from './core-planning-read-handlers';
@@ -38,11 +39,13 @@ import { randomUUID } from 'crypto';
 import { META_REGISTRY, checkMetaValue } from '../../services/core-meta';
 import { CORE_HISTORY_LIMIT_MAX, coreIntentClient, INTENT_SKIPPED, type CoreHistoryStep, type CoreIntent, type CoreWriteFailure } from '../../services/core-intents';
 import { VIEW_MAY_LAG, currentCoreWrite, stepCore, submitCoreIntents } from '../../services/core-write-context';
+import { takeBackNewTrack } from '../../services/core-step-take-back';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { coreFailureResult, type CoreTargetKind } from '../lib/core-tool-result';
 import { findSceneBySelector, findTrackBySelector } from '../lib/prerequisites';
 import { dbToSlider, sliderToDb } from '../../../shared/utils/volume-conversion';
 import { TRACK_LIST_UNOWNED, coreListUnownedTracks } from '../unowned-track-tools';
+import { coreFreezeMarks } from '../../services/core-track-freeze';
 import { CORE_APP_DATA_TOOL_HANDLERS } from './core-app-data-handlers';
 import { CORE_LYRICS_TOOL_HANDLERS } from './core-lyrics-handlers';
 import { CORE_ARRANGEMENT_TOOL_HANDLERS } from './core-arrangement-handlers';
@@ -81,6 +84,7 @@ import { CORE_MIDI_TRANSFORM_TOOL_HANDLERS } from './core-midi-transform';
 import { CORE_RENDER_TOOL_HANDLERS } from './core-render-handlers';
 import { CORE_GOAL_TOOL_HANDLERS } from './core-goal-handlers';
 import { coreTrackRole } from '../../services/core-meta';
+import { TEMPO_MAX_BPM, TEMPO_MIN_BPM, isTempoInRange, tempoRangeDetails, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 
 export type CoreToolHandler = (params: Record<string, unknown>, metadata?: CorePlanningMetadata) => Promise<OperationResult>;
 
@@ -94,10 +98,6 @@ const DEFAULT_SCENE_BARS = 4;
 const DEFAULT_VELOCITY = 96;
 const WRITE_NOTE_CAP = 4000;
 const READ_NOTE_PAYLOAD_CAP = 2000;
-/** The legacy tempo range (tools/transport-controls.ts) and the core's (`crates/model/src/types.rs` TEMPO_MIN/MAX). */
-const LEGACY_TEMPO_MIN = 20;
-const LEGACY_TEMPO_MAX = 960;
-const CORE_TEMPO_MAX = 300;
 
 function notLoaded(action: string): OperationResult {
   return {
@@ -252,6 +252,20 @@ function trackSummary(doc: CoreDocument, trackId: string): Record<string, unknow
   };
 }
 
+/**
+ * Track summaries with each track's freeze mark (`frozen`, `stale`, `staleReasons`): what every track list answers,
+ * for every track whoever made it. A list with nothing frozen costs no read.
+ */
+async function trackSummaries(doc: CoreDocument, trackIds: readonly string[]): Promise<Array<Record<string, unknown>>> {
+  const marks = await coreFreezeMarks(doc);
+  const out: Array<Record<string, unknown>> = [];
+  for (const id of trackIds) {
+    const summary = trackSummary(doc, id);
+    if (summary) out.push({ ...summary, ...(marks.get(id) ?? { frozen: false, stale: false, staleReasons: [] }) });
+  }
+  return out;
+}
+
 function parseMeter(ts: string): { num: number; den: number } | null {
   const m = /^(\d+)\/(\d+)$/.exec(ts.trim());
   if (!m) return null;
@@ -394,33 +408,29 @@ const sceneSetBars: CoreToolHandler = async (params) => {
   const sceneId = s.scene.id;
   const name = s.scene.name;
   let previous = s.scene.lengthBars;
-  // Trial 1 r2 (red team AMEND 3): the legacy rule (scene-service.ts setSceneBars `has_tracks`): a scene with tracks
-  // keeps its length (its chord grid and clips would mismatch). The check reads the document and the write carries
-  // its baseSeq, so a track that lands meanwhile refuses the write (as sceneSetTimeSignature does).
+  // A scene may change length at any time. Its tracks and notes are kept (the engine cuts what is past the end when it
+  // plays), and its chords are cleared in the same step, so one undo brings back the length and the chords.
+  let cleared = false;
   const w = await writeFromDocument<null>(action, 'scene', async (doc) => {
     const scene = findCoreScene(doc.project, sceneId)?.scene;
     if (!scene) return { fail: { success: false, action, message: `Scene not found: ${name}`, error: 'scene_not_found', remediation: mkRemediation('scene_not_found') } };
     previous = scene.lengthBars;
-    if (scene.tracks.length > 0 && scene.lengthBars !== bars) {
-      return {
-        fail: {
-          success: false,
-          action,
-          message: 'Cannot change bars on a scene that already has tracks',
-          error: 'has_tracks',
-          remediation: mkRemediation('validation_failed', { reason: `Scene '${name}' has tracks: its length is locked`, fix: 'Delete the scene\'s tracks first, or use an empty scene.', retryable: false }),
-        },
-      };
-    }
+    cleared = scene.lengthBars !== bars && scene.chords.segments.length > 0;
     return {
       intents: [{ command: 'scene.setLength', params: { sceneId, bars } }],
       meta: null,
-      fingerprint: `${scene.tracks.length}:${scene.lengthBars}`,
-      describe: (was: string, now: string): string => `scene '${name}' went from ${was.split(':')[0]} to ${now.split(':')[0]} track(s), ${now.split(':')[1]} bars`,
+      fingerprint: `${scene.lengthBars}:${scene.chords.segments.length}`,
+      describe: (was: string, now: string): string => `scene '${name}' went from ${was.split(':')[0]} to ${now.split(':')[0]} bars, ${now.split(':')[1]} chord(s)`,
     };
   });
   if (!w.ok) return w.fail;
-  return ok(action, `Scene '${name}' is ${bars} bars`, { sceneId, barLength: bars, previous }, [makeDomainEvent('scene:bars-changed', { sceneId, bars })], 'noop' in w ? undefined : w);
+  return ok(
+    action,
+    `Scene '${name}' is ${bars} bars${cleared ? '. Its chords were cleared for the new length; undo brings them back' : ''}`,
+    { sceneId, barLength: bars, previous, chordProgressionCleared: cleared },
+    [makeDomainEvent('scene:bars-changed', { sceneId, bars, ...(cleared ? { chordsCleared: true } : {}) })],
+    'noop' in w ? undefined : w
+  );
 };
 
 const sceneSetTimeSignature: CoreToolHandler = async (params) => {
@@ -472,7 +482,7 @@ const sceneGetTracks: CoreToolHandler = async (params) => {
   const action = 'scene_get_tracks';
   const s = await resolveScene(action, params.sceneId);
   if (!s.ok) return s.fail;
-  const tracks = s.scene.tracks.map((t) => trackSummary(s.doc, t.id)).filter((t): t is Record<string, unknown> => t !== null);
+  const tracks = await trackSummaries(s.doc, s.scene.tracks.map((t) => t.id));
   return ok(action, `${tracks.length} track(s) in '${s.scene.name}'`, { sceneId: s.scene.id, sceneName: s.scene.name, tracks });
 };
 
@@ -518,7 +528,7 @@ const listTracks: CoreToolHandler = async () => {
   const action = 'dsl_list_tracks';
   const d = docOf(action);
   if ('fail' in d) return d.fail;
-  const tracks = coreTracks(d.doc.project).map((p) => trackSummary(d.doc, p.track.id));
+  const tracks = await trackSummaries(d.doc, coreTracks(d.doc.project).map((p) => p.track.id));
   return ok(action, `${tracks.length} track(s)`, { tracks, count: tracks.length });
 };
 
@@ -527,7 +537,8 @@ const trackDelete: CoreToolHandler = async (params) => {
   const t = await resolveTrack(action, params.trackId);
   if (!t.ok) return t.fail;
   const sceneId = findCoreTrack(t.doc.project, t.trackId)?.scene.id;
-  const w = await write(action, [{ command: 'track.remove', params: { trackId: t.trackId } }], 'track');
+  const back = await takeBackNewTrack(t.trackId);
+  const w = back ? { ok: true as const, ...back, changed: true, result: {} } : await write(action, [{ command: 'track.remove', params: { trackId: t.trackId } }], 'track');
   if (!w.ok) return w.fail;
   return ok(action, `Deleted track '${t.trackName}'`, { trackId: t.trackId, trackName: t.trackName }, [makeDomainEvent('track:deleted', { trackId: t.trackId, ...(sceneId ? { sceneId } : {}) })], w);
 };
@@ -654,25 +665,17 @@ const trackReorder: CoreToolHandler = async (params) => {
 const setTempo: CoreToolHandler = async (params) => {
   const action = 'transport_set_tempo'; // the legacy tool's action name, kept
   const bpm = Number(params.bpm);
-  // The legacy range and message first (tools/transport-controls.ts), then the core's narrower one (red team S8).
-  if (!Number.isFinite(bpm) || bpm < LEGACY_TEMPO_MIN || bpm > LEGACY_TEMPO_MAX) {
+  // One range, one message (shared/constants/tempo-range.ts; the core refuses the same as TEMPO_OUT_OF_RANGE).
+  if (!isTempoInRange(bpm)) {
     return {
       success: false,
       action,
-      message: `BPM must be between ${LEGACY_TEMPO_MIN} and ${LEGACY_TEMPO_MAX} (got ${String(params.bpm)})`,
+      message: tempoRangeMessage(params.bpm),
       error: 'BPM out of range',
-      suggestion: `Choose a BPM between ${LEGACY_TEMPO_MIN} and ${LEGACY_TEMPO_MAX}. Typical music sits in 60–180 BPM.`,
-    };
-  }
-  if (bpm > CORE_TEMPO_MAX) {
-    return {
-      success: false,
-      action,
-      message: `Projects made with the new engine play at ${LEGACY_TEMPO_MIN}–${CORE_TEMPO_MAX} BPM (got ${bpm})`,
-      error: 'BPM out of range',
+      errorDetails: tempoRangeDetails(params.bpm),
       remediation: mkRemediation('unsupported_value', {
-        reason: `The new engine's tempo range is ${LEGACY_TEMPO_MIN}–${CORE_TEMPO_MAX} BPM.`,
-        fix: `Choose a BPM up to ${CORE_TEMPO_MAX} (for a faster feel, halve it and write double-time parts).`,
+        reason: `A project's tempo is ${TEMPO_MIN_BPM}–${TEMPO_MAX_BPM} BPM.`,
+        fix: `Choose a BPM from ${TEMPO_MIN_BPM} to ${TEMPO_MAX_BPM} (for a faster feel, halve it and write double-time parts).`,
         retryable: false,
       }),
     };
@@ -808,8 +811,8 @@ const midiWriteNotes: CoreToolHandler = async (params) => {
       barViolations.push({ index: -1, problems: [`bars must be a positive integer when provided (got ${JSON.stringify(params.bars)})`] });
     } else if (params.bars > sceneBars) {
       // Re-read N1: legacy extended the clip; a core clip always spans its scene, so a note past it would never play.
-      // S-560 (trial2 re-read): scene_set_bars refuses a populated scene (has_tracks), so the hint never points there.
-      barViolations.push({ index: -1, problems: [`bars ${params.bars} exceeds the scene's ${sceneBars} bars: on this project the clip spans its scene; write within the scene's ${sceneBars} bars, or lengthen an empty scene`] });
+      // S-560 (trial2 re-read): a new length clears the scene's chords, so the hint never sends the agent to scene_set_bars.
+      barViolations.push({ index: -1, problems: [`bars ${params.bars} exceeds the scene's ${sceneBars} bars: on this project the clip spans its scene; write within the scene's ${sceneBars} bars`] });
     } else bars = params.bars;
   }
   // Re-read N1: the bound is the scene's own meter (legacy assumed 4/4); the message names both.
@@ -957,7 +960,7 @@ function stepHandler(undo: boolean): CoreToolHandler {
     }
     const r = await stepCore(undo);
     if (!r.ok) return coreFailureResult(action, r as CoreWriteFailure);
-    const label = r.data.steps.length > 1 ? `${r.data.steps.length} changes` : `change ${r.data.target}`;
+    const label = coreStepLabel(r.data);
     // N10: the depths are the store's only once it shows the step; otherwise they are left out.
     const after = r.data.caughtUp ? activeCoreDocument()?.doc : undefined;
     return ok(
@@ -1119,7 +1122,7 @@ const inspectScene: CoreToolHandler = async (params) => {
   const s = await resolveScene(action, params.current === true ? undefined : params.sceneId);
   if (!s.ok) return s.fail;
   const place = findCoreScene(s.doc.project, s.scene.id);
-  const tracks = s.scene.tracks.map((t) => trackSummary(s.doc, t.id)).filter((t): t is Record<string, unknown> => t !== null);
+  const tracks = await trackSummaries(s.doc, s.scene.tracks.map((t) => t.id));
   const transition = s.scene.kind.type === 'transition' ? await coreTransitionInspection(s.doc, s.scene) : undefined;
   return ok(action, `Scene '${s.scene.name}': ${tracks.length} track(s)`, {
     scene: { ...sceneSummary(s.scene, place?.deckId ?? 'loop-a'), levelDb: s.scene.levelDb, active: s.doc.session.decks['loop-a'].activeSceneId === s.scene.id },
@@ -1143,7 +1146,7 @@ const inspectTrack: CoreToolHandler = async (params) => {
   if (!place) return notLoaded(action);
   const plugins = place.track.chain.map((slot, index) => ({ index, id: slot.id, type: slot.type, enabled: slot.enabled }));
   const clips = [{ id: place.track.clipId, kind: 'midi' }, ...place.track.audioClips.map((c) => ({ id: c.id, kind: 'audio', source: c.source, startFrames: c.startFrames, lengthFrames: c.lengthFrames }))];
-  return ok(action, `Track '${t.trackName}'`, { track: trackSummary(t.doc, t.trackId), plugins, clips });
+  return ok(action, `Track '${t.trackName}'`, { track: (await trackSummaries(t.doc, [t.trackId]))[0] ?? null, plugins, clips });
 };
 
 const inspectProjectSummary: CoreToolHandler = async () => {

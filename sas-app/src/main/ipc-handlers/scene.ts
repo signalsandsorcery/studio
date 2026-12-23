@@ -10,6 +10,7 @@ import { getSceneLoopRangeService } from '../services/scene-loop-range-service';
 import { toolBackedIpcHandler, userEventOptions, userExecuteOptions, userIntentHandler } from '../services/user-intent';
 import { coreSceneBarsResponse, coreSceneTimeSignatureResponse } from '../services/core-document-runtime';
 import { isCoreProjectOpen } from '../services/core-project-state';
+import { sceneEditOwner } from '../services/core-scene-edit-owner';
 // S-729: static, so a tick's project is read when it arrives (no await before the coalescer).
 import { coreSceneCardLevels, coreSceneCardSetLevel } from '../services/core-scene-level-ipc';
 
@@ -37,13 +38,15 @@ export function registerSceneHandlers(): void {
     }
   });
 
-  ipcMain.handle('scene:setBars', userIntentHandler('scene:setBars', async (_, sceneId: string, bars: number) => {
+  ipcMain.handle('scene:setBars', userIntentHandler('scene:setBars', async (_, sceneId: string, bars: number, undoStep?: string) => {
     try {
       // Trial 1 round 2: a core project's scene length is the core's (core-scene-ipc.ts), never the music DB.
       if (isCoreProjectOpen()) {
+        const owner = sceneEditOwner();
         const { coreSetSceneBars } = await import('../services/core-scene-ipc');
-        const core = await coreSetSceneBars(sceneId, bars);
-        if (core.success) DomainEventBus.getInstance().emit(makeDomainEvent('scene:bars-changed', { sceneId, bars }, userEventOptions()));
+        const { runInPageUndoStep } = await import('../services/core-write-context');
+        const core = await runInPageUndoStep(undoStep, () => owner.run(() => coreSetSceneBars(sceneId, bars)));
+        if (core.success && owner.canPublish()) DomainEventBus.getInstance().emit(makeDomainEvent('scene:bars-changed', { sceneId, bars }, userEventOptions()));
         return core;
       }
       const { setSceneBars } = await import('../services/scene-service');
@@ -132,13 +135,15 @@ export function registerSceneHandlers(): void {
     }
   });
 
-  ipcMain.handle('scene:setTimeSignature', userIntentHandler('scene:setTimeSignature', async (_, sceneId: string, timeSignature: string) => {
+  ipcMain.handle('scene:setTimeSignature', userIntentHandler('scene:setTimeSignature', async (_, sceneId: string, timeSignature: string, undoStep?: string) => {
     try {
       // Trial 1 round 2: a core project's scene meter is the core's (core-scene-ipc.ts), never the music DB.
       if (isCoreProjectOpen()) {
+        const owner = sceneEditOwner();
         const { coreSetSceneTimeSignature } = await import('../services/core-scene-ipc');
-        const core = await coreSetSceneTimeSignature(sceneId, timeSignature);
-        if (core.success) {
+        const { runInPageUndoStep } = await import('../services/core-write-context');
+        const core = await runInPageUndoStep(undoStep, () => owner.run(() => coreSetSceneTimeSignature(sceneId, timeSignature)));
+        if (core.success && owner.canPublish()) {
           DomainEventBus.getInstance().emit(
             makeDomainEvent('scene:time-signature-changed', { sceneId, timeSignature: core.timeSignature ?? timeSignature }, userEventOptions())
           );
@@ -198,12 +203,12 @@ export function registerSceneHandlers(): void {
     }
   });
 
-  ipcMain.handle('scene:setLevel', toolBackedIpcHandler('scene:setLevel', async (_, sceneId: string, levelDb: number) => {
+  ipcMain.handle('scene:setLevel', toolBackedIpcHandler('scene:setLevel', async (_, sceneId: string, levelDb: number, undoStep?: string) => {
     try {
       // S-729: on a core project a drag tick is coalesced (core-fader-coalescer.ts, one D26 gesture per drag) and each
       // send is the same scene_set_level (one mix.setLevel) as below; the legacy path is unchanged.
       if (isCoreProjectOpen()) {
-        return await coreSceneCardSetLevel(sceneId, levelDb, userExecuteOptions());
+        return await coreSceneCardSetLevel(sceneId, levelDb, userExecuteOptions(), undoStep);
       }
       const { ToolRegistry } = await import('../services/tool-registry');
       const result = await ToolRegistry.getInstance().execute(

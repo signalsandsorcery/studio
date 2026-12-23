@@ -28,6 +28,8 @@ import type {
   LLMFunctionDeclaration,
 } from '@signalsandsorcery/plugin-sdk';
 import {
+  changeSceneData,
+  keepChangedSince,
   LLM_MODEL,
   formatConcurrentTracks,
   panelClipEndSeconds,
@@ -416,14 +418,9 @@ export async function generateArp(
       };
       await host.setSceneData(scene, services.trackDataKey(member.dbId, ARP_VOICE_META_KEY), meta);
     }
-    await host.setSceneData(scene, services.trackDataKey(anchorDbId, ARP_CONFIG_KEY), {
-      voiceCount,
-      rate,
-      split,
-      // Carry 🔗 Apply All through the rewrite — the validator strips unknown
-      // fields, so dropping it here would silently turn the toggle off.
-      ...(stored?.linkSounds === undefined ? {} : { linkSounds: stored.linkSounds }),
-    });
+    const before = stored ?? { voiceCount: DEFAULT_VOICE_COUNT, rate: DEFAULT_RATE, split: DEFAULT_SPLIT, linkSounds: false };
+    await changeSceneData(host, scene, services.trackDataKey(anchorDbId, ARP_CONFIG_KEY), (now) =>
+      keepChangedSince(asArpConfig(now), before, { ...stored, voiceCount, rate, split }));
 
     // Surplus voices: delete track + its group/soundHistory keys.
     for (const surplus of plan.remove) {

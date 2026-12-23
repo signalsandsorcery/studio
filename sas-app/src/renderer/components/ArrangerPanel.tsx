@@ -57,6 +57,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
 import { ArrangerCover, type ArrangerCoverVariant } from './ArrangerCover';
+import { runTool } from '../utils/run-tool';
+import type { ToolAnswer } from '../../shared/types/tool-run';
 
 // The apex domain is Clerk's registered production domain (prod publishable
 // keys are domain-locked to it) AND an issued cert on the gateway app — so
@@ -87,26 +89,12 @@ export function arrangerUrl(): string {
   return DEFAULT_ARRANGER_URL;
 }
 
-interface ToolEnvelope {
-  success: boolean;
-  result?: {
-    success: boolean;
-    message?: string;
-    error?: string;
-    changes?: Record<string, unknown>;
-  };
-  error?: string;
-}
-
 async function executeTool(
   name: string,
   params: Record<string, unknown>
-): Promise<ToolEnvelope['result'] | null> {
-  const bridge = window.electronAPI?.tools;
-  if (!bridge) return null;
-  const envelope = (await bridge.execute(name, params)) as ToolEnvelope;
-  if (!envelope.success) return { success: false, error: envelope.error };
-  return envelope.result ?? null;
+): Promise<ToolAnswer | null> {
+  if (!window.electronAPI?.tools) return null;
+  return runTool(name, params);
 }
 
 type SyncState =

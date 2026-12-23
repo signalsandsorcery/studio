@@ -20,19 +20,23 @@ export function useDocumentDirty(): boolean {
 
     let mounted = true;
 
-    // Seed from current state (covers a mount that happens after edits).
+    // Subscribe before requesting the snapshot. Even a notification that repeats
+    // the displayed value supersedes a potentially older response still in flight.
+    let notified = false;
+    const unsubscribe = api.onDirtyChanged?.((state) => {
+      if (!mounted) return;
+      notified = true;
+      setDirty(state.dirty);
+    });
+
     api
       .getDirtyState?.()
       .then((state) => {
-        if (mounted) setDirty(state.dirty);
+        if (mounted && !notified) setDirty(state.dirty);
       })
       .catch(() => {
-        /* main not ready yet — the subscription below will catch up */
+        /* The subscription remains active if the initial read fails. */
       });
-
-    const unsubscribe = api.onDirtyChanged?.((state) => {
-      setDirty(state.dirty);
-    });
 
     return () => {
       mounted = false;

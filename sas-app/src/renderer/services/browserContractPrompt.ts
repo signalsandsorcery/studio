@@ -2,6 +2,7 @@ import {
   normalizeAccidentals,
   normalizeMode,
 } from '../../shared/utils/key-compare';
+import { GEMINI_MODELS } from '../../shared/config/llm-models';
 import { tryNotePc } from '../../music-engine/music-theory-constants';
 import {
   DEFAULT_TIME_SIGNATURE,
@@ -216,7 +217,7 @@ export async function generateContractPromptViaGateway(
   const res = await callGatewayJson(
     '/v1/gemini/chat/completions',
     {
-      model: 'gemini-2.5-flash',
+      model: GEMINI_MODELS.LIGHTWEIGHT,
       temperature: 0.3,
       messages: [
         {

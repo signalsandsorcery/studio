@@ -26,6 +26,8 @@ export interface TimeSignatureSceneSnapshot {
 }
 
 export interface TimeSignatureChangeDeps {
+  /** The originating opening and edit still own this scene. */
+  current(): boolean;
   /** The active scene at gesture time (null → "Select SCENE" warning). */
   scene: TimeSignatureSceneSnapshot | null;
   /**
@@ -89,7 +91,8 @@ export async function runTimeSignatureChange(
   newMeter: string,
   deps: TimeSignatureChangeDeps
 ): Promise<void> {
-  const { scene, locked } = deps;
+  const { scene, locked, current } = deps;
+  if (!current()) return;
   if (!scene) {
     window.toast?.warning('Select SCENE');
     return;
@@ -114,6 +117,7 @@ export async function runTimeSignatureChange(
   let chordsCleared = false;
   try {
     const result = await window.electronAPI.scene.setTimeSignature(scene.id, newMeter);
+    if (!current()) return;
     if (!result.success) {
       window.toast?.error('Set Meter Failed', result.error || 'Could not update time signature');
       return;
@@ -121,6 +125,7 @@ export async function runTimeSignatureChange(
     appliedMeter = result.timeSignature ?? newMeter;
     chordsCleared = !!result.chordProgressionCleared;
   } catch (err) {
+    if (!current()) return;
     console.error('[LoopWorkstation] handleTimeSignatureChange error:', err);
     window.toast?.error('Set Meter Failed', err instanceof Error ? err.message : String(err));
     return;
@@ -175,6 +180,7 @@ export async function runTimeSignatureChange(
       timeSignature: appliedMeter,
     });
 
+    if (!current()) return;
     if (
       (!genResult.success && !genResult.usedDefaults) ||
       !genResult.parameters ||
@@ -222,6 +228,7 @@ export async function runTimeSignatureChange(
     };
     if (deps.service) {
       await deps.service.updateChordProgression(genResult.chords, key, scene.id);
+      if (!current()) return;
     }
     if (effectiveMeter !== appliedMeter) {
       // Unreachable under 'caller' authority, but keep the in-memory model
@@ -237,12 +244,13 @@ export async function runTimeSignatureChange(
 
     window.toast?.success('Meter Updated', `Scene set to ${effectiveMeter} — chords recomposed`);
   } catch (err) {
+    if (!current()) return;
     console.error('[LoopWorkstation] handleTimeSignatureChange regen error:', err);
     window.toast?.error(
       'Chord Regen Failed',
       err instanceof Error ? err.message : String(err)
     );
   } finally {
-    deps.setGenerating(scene.id, false);
+    if (current()) deps.setGenerating(scene.id, false);
   }
 }

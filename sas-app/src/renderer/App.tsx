@@ -15,6 +15,10 @@ import { RenderLockToastListener } from './components/RenderLockToastListener';
 import { PluginBusyToastListener } from './components/PluginBusyToastListener';
 import { CorePluginScanToastListener } from './components/CorePluginScanToastListener';
 import { BrowserToastHost } from './components/BrowserToastHost';
+import { OtherTabNotice, UnsavedRecordingNotice } from './components/OtherTabNotice';
+import { StorageRoomNotice } from './components/StorageRoomNotice';
+import { UnreadableProjectNotice } from './components/UnreadableProjectNotice';
+import { WebFxEditor } from './components/WebFxEditor';
 import { BindingProvider } from './contexts/BindingContext';
 import { AuthExpiryGuard } from './components/AuthExpiryGuard';
 import { AudioRoutingProvider } from './contexts/AudioRoutingContext';
@@ -242,7 +246,7 @@ function App() {
             <PluginBusyToastListener />
             <CorePluginScanToastListener />
             {(window as unknown as { electronAPI?: { __isBrowserShim?: boolean } }).electronAPI?.__isBrowserShim && (
-              <BrowserToastHost />
+              <><BrowserToastHost autoDismissMs={6000} /><UnreadableProjectNotice /><OtherTabNotice /><UnsavedRecordingNotice /><StorageRoomNotice /><WebFxEditor /></>
             )}
             </EngineProvider>
           </AudioRoutingProvider>

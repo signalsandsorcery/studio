@@ -17,6 +17,8 @@ interface PanSliderProps {
   disabled?: boolean;
   /** Additional CSS classes */
   className?: string;
+  /** What a screen reader calls it, for example "Pan of Lead" (default "Pan"). */
+  label?: string;
 }
 
 /**
@@ -72,6 +74,7 @@ export const PanSlider: React.FC<PanSliderProps> = ({
   onChange,
   disabled = false,
   className = '',
+  label = 'Pan',
 }) => {
   // Local state for immediate visual feedback
   const [localValue, setLocalValue] = useState(value);
@@ -123,6 +126,8 @@ export const PanSlider: React.FC<PanSliderProps> = ({
         max="1"
         step="0.01"
         value={localValue}
+        aria-label={label}
+        aria-valuetext={toPanDisplay(localValue)}
         onChange={handleChange}
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}

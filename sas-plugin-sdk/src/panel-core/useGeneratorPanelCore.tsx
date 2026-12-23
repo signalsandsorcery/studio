@@ -32,7 +32,9 @@ import { useTrackLevels, type TrackLevelsHandle } from '../hooks/useTrackLevels'
 import { parseCrossfadePairs, type CrossfadePairMeta } from '../crossfade-meta';
 import { parseFades, splitFadeEntries, type FadeEntry } from '../fade-meta';
 import type { DrawerTab } from '../components/TrackDrawer';
-import { type GeneratorTrackState, newTrackState, carryTrackViewState } from './track-state';
+import { type GeneratorTrackState, newTrackState, carryTrackViewState, keepNewerEdits } from './track-state';
+import { usePromptDrafts } from './prompt-drafts';
+import { useSoundEdits } from './sound-edits';
 import { generationBlockedBy, trackDataKey } from './panel-helpers';
 import { runLinkedBroadcast, LINKED_APPLY_VERDICT_TIMEOUT_MS, type GroupBroadcastProgress } from './linked-broadcast';
 import { runGenerationTurn } from './generation-progress';
@@ -47,6 +49,7 @@ import {
 } from './group-meta';
 import { altGroupsFromTracks, type AltTrackMeta } from './alt-tracks';
 import { createTracksChangedChannel } from './tracks-changed';
+import { EditBufferClock, editBuffersToRefresh, sameEditBuffer } from './edit-buffer';
 import { findRevealTrackId } from './reveal';
 import type {
   GeneratorPanelAdapter,
@@ -192,6 +195,8 @@ export interface GeneratorPanelCore {
    * soundHistory.restoreTo for panels without broadcastTargets.
    */
   handleRestoreSound(trackId: string, index: number): Promise<void>;
+  /** Put a sound the user saved on a track, into its history and on its linked siblings. Throws why it can't. */
+  applySavedSound(trackId: string, descriptor: unknown, label: string): Promise<void>;
   /**
    * One-shot linked sync (@since SDK 2.48.0): capture the track's CURRENT
    * sound and broadcast it to its linked siblings — for edits made inside a
@@ -283,11 +288,18 @@ export function useGeneratorPanelCore({
     activeSceneId,
     EMPTY_PLACEHOLDERS,
   );
-  const saveTimeoutRefs = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  /** Notes that were drawn but not saved yet, by track: each is saved a moment after the last change. */
+  const unsavedNotes = useRef<Record<string, { timer: ReturnType<typeof setTimeout>; save: () => void }>>({});
+  const promptDrafts = usePromptDrafts(host, activeSceneId);
+  const soundEdits = useSoundEdits();
+  const mixEdits = useSoundEdits();
+  const orderEdits = useSoundEdits();
   // Tracks whose piano-roll notes have already been loaded (or seeded from a
   // fresh generation). Guards the Edit tab against re-fetching on every open
   // and against clobbering unsaved edits.
   const editLoadStartedRef = useRef<Set<string>>(new Set());
+  // Which of those buffers hold an edit the document does not have yet (edit-buffer.ts).
+  const editClockRef = useRef(new EditBufferClock());
   const [availableInstruments, setAvailableInstruments] = useState<InstrumentDescriptor[]>([]);
   const [instrumentsLoading, setInstrumentsLoading] = useState(false);
   /** Maps engine track ID → stable DB UUID for plugin_data key construction */
@@ -308,9 +320,9 @@ export function useGeneratorPanelCore({
     (trackId: string, state: TrackSoundHistory): void => {
       if (!activeSceneId) return;
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      host.setSceneData(activeSceneId, trackDataKey(dbId, 'soundHistory'), state).catch(() => {});
+      soundEdits.run(dbId, () => host.setSceneData(activeSceneId, trackDataKey(dbId, 'soundHistory'), state)).catch(() => {});
     },
-    [host, activeSceneId],
+    [host, activeSceneId, soundEdits],
   );
   const restoreHistorySound = adapter.sound.restoreHistorySound ?? adapter.sound.applySound;
   const soundHistory = useSoundHistory(restoreHistorySound, {
@@ -322,8 +334,12 @@ export function useGeneratorPanelCore({
 
   // Drag-to-reorder rows: optimistic local reorder + persist via
   // host.reorderTracks by the stable dbId so order survives project reopen.
+  const orderHost = useMemo(
+    () => ({ reorderTracks: (ids: string[]) => orderEdits.run('rows', () => host.reorderTracks(ids)) }),
+    [host, orderEdits],
+  );
   const reorder = useTrackReorder<GeneratorTrackState>({
-    host,
+    host: orderHost,
     items: tracks,
     setItems: setTracks,
     getId: (t) => t.handle.dbId,
@@ -352,15 +368,20 @@ export function useGeneratorPanelCore({
       // sees the new (empty) state, not the prior scene's tracks.
       if (!incremental && tracksLoadedForSceneRef.current !== sceneAtStart) {
         setTracks([]);
+        // A reload of this scene keeps the histories: a sound picked while it runs would else save a history that
+        // holds only the new sound.
+        soundHistory.reset();
       }
       tracksLoadedForSceneRef.current = sceneAtStart;
-      // Reset sound-history on a full (re)load so history resets per scene/reopen.
-      if (!incremental) soundHistory.reset();
 
       const isStale = (): boolean => tracksLoadedForSceneRef.current !== sceneAtStart;
 
       // Only show "Loading tracks..." when there are no tracks yet.
       if (!incremental) setIsLoadingTracks(true);
+      const promptShown = promptDrafts.beginLoad();
+      const soundChanged = soundEdits.beginLoad();
+      const mixChanged = mixEdits.beginLoad();
+      const orderChanged = orderEdits.beginLoad();
       try {
         await host.adoptSceneTracks();
         if (isStale()) return;
@@ -395,6 +416,8 @@ export function useGeneratorPanelCore({
               solo: info.soloed,
               volume: info.volume,
               pan: info.pan,
+              ...(typeof info.waiting === 'boolean' ? { waiting: info.waiting } : {}),
+              ...(info.soundNotice ? { soundNotice: info.soundNotice } : {}),
             };
             hasMidi = info.hasMidi;
           } catch {
@@ -410,11 +433,6 @@ export function useGeneratorPanelCore({
             prompt = handle.prompt;
             // Backfill into plugin_data so future loads find it directly.
             host.setSceneData(sceneAtStart, promptKey, prompt).catch(() => {});
-          }
-
-          // Detect hasMidi from role presence as a fallback
-          if (!hasMidi && handle.role) {
-            hasMidi = true;
           }
 
           // Detect missing instrument plugins (only for custom instruments)
@@ -444,11 +462,12 @@ export function useGeneratorPanelCore({
         // Carry forward the in-memory piano-roll edit buffer AND the drawer's
         // view state for tracks that still exist (see carryTrackViewState):
         // a reload is a data refresh, not a UI reset.
-        setTracks((prev) => carryTrackViewState(prev, trackStates));
+        for (const ts of trackStates) ts.prompt = promptShown(ts.handle.dbId, ts.prompt);
+        setTracks((prev) => keepNewerEdits(prev, carryTrackViewState(prev, trackStates), mixChanged, orderChanged('rows')));
         // Restore persisted history so it survives reopen.
         for (const ts of trackStates) {
           const persisted = sceneData[trackDataKey(ts.handle.dbId, 'soundHistory')];
-          if (persisted && typeof persisted === 'object') {
+          if (persisted && typeof persisted === 'object' && !soundChanged(ts.handle.dbId)) {
             soundHistory.restore(ts.handle.id, persisted as TrackSoundHistory);
           }
         }
@@ -479,7 +498,12 @@ export function useGeneratorPanelCore({
         }
       }
     },
-    [host, activeSceneId, soundHistory, adapter, logTag, tracksChanged],
+    [host, activeSceneId, soundHistory, adapter, logTag, tracksChanged, promptDrafts, soundEdits, mixEdits, orderEdits],
+  );
+  /** Saves a change of a track's mix, so that a load that is reading meanwhile leaves it alone. */
+  const saveMix = useCallback(
+    (trackId: string, save: () => Promise<void>): Promise<void> => mixEdits.run(engineToDbIdRef.current.get(trackId) ?? trackId, save),
+    [mixEdits],
   );
 
   useEffect(() => {
@@ -593,12 +617,13 @@ export function useGeneratorPanelCore({
     return unsub;
   }, [host, setIsComposingForScene, setPlaceholdersForScene, features.bulkComposePlaceholders, logTag]);
 
-  // --- Cleanup save timeouts on unmount ---------------------------------
+  // Notes drawn just before the panel closes are saved, not dropped.
   useEffect(() => {
-    const refs = saveTimeoutRefs;
+    const unsaved = unsavedNotes;
     return () => {
-      for (const timeout of Object.values(refs.current)) {
-        clearTimeout(timeout);
+      for (const { timer, save } of Object.values(unsaved.current)) {
+        clearTimeout(timer);
+        save();
       }
     };
   }, []);
@@ -967,6 +992,7 @@ export function useGeneratorPanelCore({
         await host.deleteTrack(trackId);
         // Clean up prompt from scene data (stable DB UUID key)
         const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
+        promptDrafts.forget(dbId);
         if (activeSceneId) {
           await host.deleteSceneData(activeSceneId, trackDataKey(dbId, 'prompt'));
         }
@@ -976,7 +1002,7 @@ export function useGeneratorPanelCore({
         host.showToast('error', 'Failed to delete track', msg);
       }
     },
-    [host, activeSceneId],
+    [host, activeSceneId, promptDrafts],
   );
 
   // --- Update prompt (debounced save) -----------------------------------
@@ -984,18 +1010,9 @@ export function useGeneratorPanelCore({
     (trackId: string, prompt: string): void => {
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, prompt } : t)));
 
-      // Debounced save to scene data (stable DB UUID key)
-      const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-      if (saveTimeoutRefs.current[trackId]) {
-        clearTimeout(saveTimeoutRefs.current[trackId]);
-      }
-      saveTimeoutRefs.current[trackId] = setTimeout(() => {
-        if (activeSceneId) {
-          host.setSceneData(activeSceneId, trackDataKey(dbId, 'prompt'), prompt).catch(() => {});
-        }
-      }, 500);
+      if (activeSceneId) promptDrafts.type(activeSceneId, engineToDbIdRef.current.get(trackId) ?? trackId, prompt);
     },
-    [host, activeSceneId],
+    [activeSceneId, promptDrafts],
   );
 
   // --- Generic group resolution ------------------------------------------
@@ -1067,7 +1084,12 @@ export function useGeneratorPanelCore({
   const groupAlternatives = useCallback(
     async (trackIds: readonly string[]): Promise<void> => {
       if (typeof host.groupTrackAlternatives !== 'function') return;
-      await host.groupTrackAlternatives(trackIds);
+      try {
+        await host.groupTrackAlternatives(trackIds);
+      } catch (err) {
+        host.showToast('error', 'Could not group the tracks', err instanceof Error ? err.message : String(err));
+        return;
+      }
       await loadTracks();
     },
     [host, loadTracks],
@@ -1355,6 +1377,15 @@ export function useGeneratorPanelCore({
     [adapter.sound, soundHistory, broadcastSoundFromTrack, host, restoreHistorySound],
   );
 
+  const applySavedSound = useCallback(
+    async (trackId: string, descriptor: unknown, label: string): Promise<void> => {
+      await restoreHistorySound(trackId, descriptor);
+      soundHistory.record(trackId, descriptor, label);
+      await broadcastSoundFromTrack(trackId, descriptor, label, restoreHistorySound);
+    },
+    [soundHistory, broadcastSoundFromTrack, restoreHistorySound],
+  );
+
   // --- Sound import (drawer Import tab) -----------------------------------
   // The destination arrives as an argument: the tab's inline browser lives on
   // the row that owns it, so there is no "which track did they click?" state
@@ -1459,7 +1490,7 @@ export function useGeneratorPanelCore({
           t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, muted: newMuted } } : t,
         ),
       );
-      host.setTrackMute(trackId, newMuted).catch(() => {
+      saveMix(trackId, () => host.setTrackMute(trackId, newMuted)).catch(() => {
         setTracks((prev) =>
           prev.map((t) =>
             t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, muted: !newMuted } } : t,
@@ -1467,7 +1498,7 @@ export function useGeneratorPanelCore({
         );
       });
     },
-    [host, tracks],
+    [host, tracks, saveMix],
   );
 
   const handleSoloToggle = useCallback(
@@ -1480,7 +1511,7 @@ export function useGeneratorPanelCore({
           t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, solo: newSolo } } : t,
         ),
       );
-      host.setTrackSolo(trackId, newSolo).catch(() => {
+      saveMix(trackId, () => host.setTrackSolo(trackId, newSolo)).catch(() => {
         setTracks((prev) =>
           prev.map((t) =>
             t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, solo: !newSolo } } : t,
@@ -1488,7 +1519,7 @@ export function useGeneratorPanelCore({
         );
       });
     },
-    [host, tracks],
+    [host, tracks, saveMix],
   );
 
   const handleVolumeChange = useCallback(
@@ -1496,9 +1527,9 @@ export function useGeneratorPanelCore({
       setTracks((prev) =>
         prev.map((t) => (t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, volume } } : t)),
       );
-      host.setTrackVolume(trackId, volume).catch(() => {});
+      saveMix(trackId, () => host.setTrackVolume(trackId, volume)).catch(() => {});
     },
-    [host],
+    [host, saveMix],
   );
 
   const handlePanChange = useCallback(
@@ -1506,9 +1537,9 @@ export function useGeneratorPanelCore({
       setTracks((prev) =>
         prev.map((t) => (t.handle.id === trackId ? { ...t, runtimeState: { ...t.runtimeState, pan } } : t)),
       );
-      host.setTrackPan(trackId, pan).catch(() => {});
+      saveMix(trackId, () => host.setTrackPan(trackId, pan)).catch(() => {});
     },
-    [host],
+    [host, saveMix],
   );
 
   // --- Shuffle sound (keep MIDI, new sound) -------------------------------
@@ -1597,6 +1628,10 @@ export function useGeneratorPanelCore({
   // --- Piano-roll edit: load + save ---------------------------------------
   const loadEditNotes = useCallback(
     async (trackId: string): Promise<void> => {
+      const clock = editClockRef.current;
+      // The buffer holds an edit the document does not have yet: the document is behind it, not ahead.
+      if (clock.ahead(trackId)) return;
+      const began = clock.at(trackId);
       try {
         const mc = await host.getMusicalContext();
         let notes: PluginMidiNote[] = [];
@@ -1604,24 +1639,40 @@ export function useGeneratorPanelCore({
           const result = await host.readMidiNotes(trackId);
           notes = result.clips[0]?.notes ?? [];
         }
+        // The musician edited while this read was on its way: their notes are the newer ones.
+        if (clock.at(trackId) !== began) return;
+        const beatsPerBar = panelQuarterNotesPerBar(mc);
         setTracks((prev) =>
-          prev.map((t) =>
-            t.handle.id === trackId
-              ? {
-                  ...t,
-                  editNotes: notes,
-                  editBars: mc.bars,
-                  editBpm: mc.bpm,
-                  editBeatsPerBar: panelQuarterNotesPerBar(mc),
-                }
-              : t,
-          ),
+          prev.map((t) => {
+            if (t.handle.id !== trackId) return t;
+            // An unchanged read leaves the row as it is (no new array under an open editor).
+            if (t.editBars === mc.bars && t.editBpm === mc.bpm && t.editBeatsPerBar === beatsPerBar && sameEditBuffer(t.editNotes, notes)) return t;
+            return { ...t, editNotes: notes, editBars: mc.bars, editBpm: mc.bpm, editBeatsPerBar: beatsPerBar };
+          }),
         );
       } catch (err: unknown) {
+        // A track that is gone has no buffer to keep.
+        if (!tracksRef.current.some((t) => t.handle.id === trackId)) {
+          editLoadStartedRef.current.delete(trackId);
+          return;
+        }
         console.warn(`[${logTag}] Failed to load MIDI for editing:`, err);
       }
     },
     [host, logTag],
+  );
+
+  // A reload of the tracks is a data refresh: an agent's tool, an undo, another window. The notes of every track
+  // whose piano roll was loaded are read again, so the editor never shows, and the musician never saves over the
+  // track, notes that are no longer the track's (edit-buffer.ts has the rule and its one exception).
+  useEffect(
+    () =>
+      tracksChanged.subscribe(() => {
+        for (const trackId of editBuffersToRefresh(editLoadStartedRef.current, editClockRef.current)) {
+          void loadEditNotes(trackId);
+        }
+      }),
+    [tracksChanged, loadEditNotes],
   );
 
   // SAVE: optimistic local update, then debounced (300 ms) persist. Empty
@@ -1630,11 +1681,11 @@ export function useGeneratorPanelCore({
   const handleNotesChange = useCallback(
     (trackId: string, notes: PluginMidiNote[]): void => {
       setTracks((prev) => prev.map((t) => (t.handle.id === trackId ? { ...t, editNotes: notes } : t)));
+      const edit = editClockRef.current.edited(trackId);
       const key = `edit:${trackId}`;
-      if (saveTimeoutRefs.current[key]) {
-        clearTimeout(saveTimeoutRefs.current[key]);
-      }
-      saveTimeoutRefs.current[key] = setTimeout(() => {
+      clearTimeout(unsavedNotes.current[key]?.timer);
+      const save = (): void => {
+        delete unsavedNotes.current[key];
         void (async (): Promise<void> => {
           try {
             if (notes.length === 0) {
@@ -1651,9 +1702,13 @@ export function useGeneratorPanelCore({
           } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : String(err);
             host.showToast('error', 'Failed to save edit', msg);
+          } finally {
+            // Stored or refused, the buffer is no longer ahead of the document (unless a newer edit began).
+            editClockRef.current.saved(trackId, edit);
           }
         })();
-      }, 300);
+      };
+      unsavedNotes.current[key] = { timer: setTimeout(save, 300), save };
     },
     [host],
   );
@@ -1886,10 +1941,10 @@ export function useGeneratorPanelCore({
         setTracks((prev) =>
           prev.map((t) => (t.handle.id === id ? { ...t, runtimeState: { ...t.runtimeState, muted } } : t)),
         );
-        host.setTrackMute(id, muted).catch(() => {});
+        saveMix(id, () => host.setTrackMute(id, muted)).catch(() => {});
       }
     },
-    [host],
+    [host, saveMix],
   );
   const setGroupSolo = useCallback(
     (trackIds: string[], solo: boolean): void => {
@@ -1897,10 +1952,10 @@ export function useGeneratorPanelCore({
         setTracks((prev) =>
           prev.map((t) => (t.handle.id === id ? { ...t, runtimeState: { ...t.runtimeState, solo } } : t)),
         );
-        host.setTrackSolo(id, solo).catch(() => {});
+        saveMix(id, () => host.setTrackSolo(id, solo)).catch(() => {});
       }
     },
-    [host],
+    [host, saveMix],
   );
   const deleteGroup = useCallback(
     async (
@@ -2027,6 +2082,7 @@ export function useGeneratorPanelCore({
     handleGenerate,
     handleShuffle,
     handleRestoreSound,
+    applySavedSound,
     handleSyncSoundToGroup,
     handleAddTrack,
     handleDeleteTrack,

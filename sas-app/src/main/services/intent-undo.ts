@@ -754,18 +754,6 @@ export const UNDO_SPECS: UndoSpecs = {
     },
   },
 
-  sas_history_checkpoint: {
-    strategy: 'inverse',
-    inverseTools: ['sas_history_delete'],
-    async begin(): Promise<UndoFinisher<'inverse'>> {
-      return (result: OperationResult): OutcomeFor<'inverse'> => {
-        const name = str(record(changesOf(result).checkpoint).name);
-        if (!name) return { scope: [], inverse: unavailable('no checkpoint name in the result') };
-        return { scope: [{ kind: 'history', id: name }], inverse: calls({ tool: 'sas_history_delete', params: { name } }) };
-      };
-    },
-  },
-
   scene_set_level: {
     strategy: 'inverse',
     inverseTools: ['scene_set_level'],
@@ -857,22 +845,6 @@ export const UNDO_SPECS: UndoSpecs = {
   dsl_shuffle_preset: trackCheckpoint(['track', 'trackId', 'trackGuid']),
   dsl_load_fx_chain: trackCheckpoint(['track', 'trackId', 'trackGuid']),
   rack_apply_random_fx: trackCheckpoint(['trackGuid', 'trackId', 'track']),
-
-  sas_history_undo: {
-    strategy: 'checkpoint',
-    inverseTools: [],
-    async begin(ctx: CaptureContext): Promise<UndoFinisher<'checkpoint'>> {
-      // Restoring a checkpoint replaces the whole project, so its reversal is a whole-project checkpoint taken first
-      // (the existing checkpoint-service primitive; restorable with sas_history_undo by this name).
-      const { createCheckpoint } = await import('./checkpoint-service');
-      const name = `intent-${ctx.intentId}`;
-      const made = await createCheckpoint({ name, createdBy: 'workflow', notes: 'S-391: state before sas_history_undo' });
-      return (): OutcomeFor<'checkpoint'> => ({
-        scope: projectRef(ctx.projectId),
-        checkpoint: made.ok ? { projectCheckpoint: made.checkpoint.name } : unavailable(`checkpoint failed: ${made.error}`),
-      });
-    },
-  },
 
   lyrics_set_section: lyricsSectionUndo,
   lyrics_set_description: lyricsDescriptionUndo,

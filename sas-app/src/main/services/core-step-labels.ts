@@ -1,0 +1,134 @@
+/**
+ * What an Undo or Redo step is called when it is answered: in the Undo button's toast, in the undo tools' answers.
+ *
+ * The engine answers a step with the sequence numbers it moved and nothing about what they were, so a step of
+ * several writes reads "<n> changes" and a single one "change <seq>". A writer that knows what its write means to
+ * the musician names it here when the engine acknowledges it, and the step that holds that write is called by the
+ * name. An ordinary edit is named by what it does ({@link nameOfIntents}), in the words Web uses; such a name is the
+ * step's only when every write of the step has the same one, as the values of one slider press have. Names live as long as this process and are kept per open of a project (the open epoch the document store
+ * holds, read the same way when naming and when labelling), so a number from another project never borrows one; a
+ * step made before a restart reads as it did before.
+ */
+import type { CoreIntent, CoreStepReply } from './core-intents';
+import type { CoreProjectModel } from './core-document';
+import { findCoreTrack } from './core-document';
+import { coreSceneById } from './core-alt-groups';
+import { peekCoreDocumentStore } from './core-document-runtime';
+
+/** The name of the step that stores a scene's description, the same words on every host. */
+export const DESCRIBE_SCENE_STEP = 'Describe scene';
+
+/** The name of the step that puts the takes of one recording on their tracks. */
+export const RECORD_TAKES_STEP = 'Record takes';
+
+/** What one edit of a strip is called: a track's or a scene's, by the id it names. */
+const STRIP_EDITS: Readonly<Record<string, { track: string; scene?: string }>> = {
+  'mix.setLevel': { track: 'Change track volume', scene: 'Change scene level' },
+  'mix.setPan': { track: 'Change track pan' },
+  'mix.setMute': { track: 'Mute track' },
+  'mix.setSolo': { track: 'Solo track' },
+};
+const EDITS: Readonly<Record<string, string>> = {
+  'track.insert': 'Add track',
+  'track.remove': 'Delete track',
+  'track.rename': 'Rename track',
+  'clip.editNotes': 'Write notes',
+  'scene.rename': 'Rename scene',
+  'scene.setLength': 'Change scene bars',
+  'scene.setMeter': 'Change time signature',
+  'scene.setChords': 'Change chords',
+  'project.setTempo': 'Change tempo',
+};
+/** The bookkeeping that travels with an edit and does not change what the musician did. */
+const BESIDE = new Set(['meta.patch', 'entity.setData']);
+
+/** What these writes are called when all of them are the same kind of edit, else null. */
+export function nameOfIntents(intents: readonly CoreIntent[], project: CoreProjectModel | null): string | null {
+  const found = new Set(intents.filter(({ command }) => !BESIDE.has(command)).map(({ command, params }) => {
+    const strip = STRIP_EDITS[command];
+    if (!strip) return EDITS[command] ?? null;
+    if (!project || typeof params.strip !== 'string') return null;
+    if (findCoreTrack(project, params.strip)) return strip.track;
+    return (coreSceneById(project, params.strip) && strip.scene) || null;
+  }));
+  return found.size === 1 ? [...found][0]! : null;
+}
+
+/** The panel strip's calls, which the engine answers without a sequence number, and the calls that make the strip. */
+const PANEL_EDITS: Readonly<Record<string, string | null>> = {
+  'panelBus.setVolume': 'Change panel volume',
+  'panelBus.setMute': 'Mute panel',
+  'panelBus.setSolo': 'Solo panel',
+  'panelBus.create': null,
+  'panelBus.routeTrack': null,
+};
+
+const KEPT = 512;
+/** `name` null: bookkeeping, which never changes what the rest of its step is called. */
+const names = new Map<string, { name: string | null; given: boolean }>();
+const keyOf = (seq: number): string => `${peekCoreDocumentStore()?.basePoint()?.openEpoch ?? ''}#${seq}`;
+
+function keep(seq: number, entry: { name: string | null; given: boolean }): void {
+  names.delete(keyOf(seq));
+  names.set(keyOf(seq), entry);
+  while (names.size > KEPT) {
+    const oldest = names.keys().next();
+    if (oldest.done) break;
+    names.delete(oldest.value);
+  }
+}
+
+/** Name the step that holds the write the engine acknowledged as `seq`. */
+export function nameCoreStep(seq: number, name: string): void {
+  keep(seq, { name, given: true });
+}
+
+/** The newest write of each step a page or a call named by its group, for a name that is known only later. */
+const newestOf = new Map<string, number>();
+
+export function noteCoreGroupWrite(group: string, seq: number): void {
+  newestOf.delete(group);
+  newestOf.set(group, seq);
+  if (newestOf.size > 64) newestOf.delete(newestOf.keys().next().value!);
+}
+
+/** Name the step of this group, once one of its writes was acknowledged. */
+export function nameCoreGroup(group: string, name: string): void {
+  const seq = newestOf.get(group);
+  if (seq !== undefined) nameCoreStep(seq, name);
+}
+
+/** Name an ordinary edit the engine acknowledged as `seq` by what it does. */
+export function nameCoreEdit(seq: number, intents: readonly CoreIntent[]): void {
+  if (names.get(keyOf(seq))?.given) return;
+  const name = nameOfIntents(intents, peekCoreDocumentStore()?.getDocument()?.project ?? null);
+  if (name !== null) keep(seq, { name, given: false });
+  else if (intents.every(({ command }) => BESIDE.has(command))) keep(seq, { name: null, given: false });
+  else names.delete(keyOf(seq));
+}
+
+/** The same for a call of the panel strip, once the document holds it as `seq`. */
+export function nameCorePanelEdit(seq: number, method: string): void {
+  const name = PANEL_EDITS[method];
+  if (name !== undefined && !names.get(keyOf(seq))?.given) keep(seq, { name, given: false });
+}
+
+/**
+ * The label of an answered step: the name one of its writes was given (the newest wins), else what all its writes are,
+ * else the count.
+ */
+export function coreStepLabel(step: Pick<CoreStepReply, 'steps' | 'target'>): string {
+  const known = [...step.steps].sort((a, b) => b - a).map((seq) => names.get(keyOf(seq)));
+  const given = known.find((entry) => entry?.given);
+  if (given?.name) return given.name;
+  const edits = known.filter((entry) => entry?.name !== null);
+  const first = edits[0]?.name;
+  if (first && edits.every((entry) => entry?.name === first)) return first;
+  return step.steps.length > 1 ? `${step.steps.length} changes` : `change ${step.target}`;
+}
+
+/** Tests only. */
+export function forgetCoreStepNames(): void {
+  names.clear();
+  newestOf.clear();
+}

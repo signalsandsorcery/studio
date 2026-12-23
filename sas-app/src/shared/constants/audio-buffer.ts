@@ -41,6 +41,13 @@ export const BUFFER_SIZE_STORE_KEY = 'audioDevice.bufferSizeSamples';
  * falls back to the default and says so) and the choice is kept, never overwritten.
  */
 export const OUTPUT_DEVICE_STORE_KEY = 'audioDevice.outputDeviceId';
+/** The picked output's name as the engine last listed it: an unplugged device has only its id left, and on Windows that is no name. */
+export const OUTPUT_DEVICE_NAME_STORE_KEY = 'audioDevice.outputDeviceName';
+
+/** An id a musician cannot read (Windows: `wasapi:{0.0.0.00000000}.{…}`), never shown as a device's name. */
+export function isOpaqueDeviceId(id: string): boolean {
+  return id.startsWith('wasapi:');
+}
 
 /** True for a stored output device id the launch may pass: a non-empty string that is not a flag or a reserved word. */
 export function isUsableOutputDeviceId(v: unknown): v is string {

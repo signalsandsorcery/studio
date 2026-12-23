@@ -27,11 +27,11 @@ describe('FX picker null/undefined field guards', () => {
         fxLoading={false}
         onAddFx={jest.fn()}
         onRemoveFx={jest.fn()}
-        onToggleEnabled={jest.fn()}
-        onShowEditor={jest.fn()}
+        onSetFxEnabled={jest.fn()}
+        onShowFxEditor={jest.fn()}
         onMoveFx={jest.fn()}
-        onRefresh={jest.fn()}
-        onClose={jest.fn()}
+        onRefreshFx={jest.fn()}
+        lastError={null}
       />,
     );
 

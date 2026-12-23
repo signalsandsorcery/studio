@@ -14,7 +14,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { DbSample, SampleCategory } from '../../shared/types/sample-library.types';
-import { parseFolderBpm } from './loop-bpm-label';
+import { parseFolderBpm } from '../../shared/audio/loop-bpm-label';
 import { guessCategoryFromPath } from './sample-category';
 import { parseWavHeader } from './wav-loop-trim';
 

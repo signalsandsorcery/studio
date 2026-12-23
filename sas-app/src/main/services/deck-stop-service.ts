@@ -23,7 +23,7 @@ export interface DeckStopResult {
   error?: string;
   /** S-468 (R10): the stop worked but something the user can hear may not have (a refused MIDI panic). */
   warning?: string;
-  /** D-674: `DECK_B_RETIRED` when the stop named Deck B (loop-b). */
+  /** DECK_B_RETIRED for loop-b or DECK_REQUEST_SUPERSEDED for a stale request. */
   code?: string;
 }
 
@@ -61,7 +61,12 @@ export async function stopDeck(deckId: string, provenance: Provenance): Promise<
     const { coreDeckStop } = await import('./core-deck-play');
     const r = await coreDeckStop(deckId);
     if (r.success) DomainEventBus.getInstance().emit(makeDomainEvent('deck:stop', { deckId }, { provenance }));
-    return { success: r.success, ...(r.error !== undefined ? { error: r.error } : {}), ...(r.warning !== undefined ? { warning: r.warning } : {}) };
+    return {
+      success: r.success,
+      ...(r.code !== undefined ? { code: r.code } : {}),
+      ...(r.error !== undefined ? { error: r.error } : {}),
+      ...(r.warning !== undefined ? { warning: r.warning } : {}),
+    };
   }
   try {
     console.log('[DeckStop] stop called - deckId:', deckId);

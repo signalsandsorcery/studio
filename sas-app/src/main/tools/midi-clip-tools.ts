@@ -214,7 +214,7 @@ export const midi_write_notes: ToolDefinition = {
       `sas run midi_write_notes -p track=Bass -p notes='[]'`,
     ],
   },
-  description: `Replace a track's MIDI with an explicit note list — the agent equivalent of hand-editing in the piano-roll. FULL REPLACE: call midi_read_notes first, transform, then send back the COMPLETE new note list — this REPLACES all existing MIDI on the track (notes=[] clears it). Reversible via history undo (an auto-checkpoint covers agent mutations).
+  description: `Replace a track's MIDI with an explicit note list — the agent equivalent of hand-editing in the piano-roll. FULL REPLACE: call midi_read_notes first, transform, then send back the COMPLETE new note list — this REPLACES all existing MIDI on the track (notes=[] clears it). Reversible with user_undo (one undo step).
 
 WHEN TO USE: Precise note-level edits the generator can't express — "raise every note an octave", "delete the off-beat hits", "quantize starts to the beat", programmatic patterns. Also to clear a track (notes=[]).
 WHEN NOT TO USE: For "make me a bassline"-style creative generation (use dsl_generate_midi / dsl_generate_drums — they inherit the scene's key/chords). For stutter/reverse gestures (dsl_midi_stutter / dsl_midi_reverse). For audio/sample tracks — no MIDI.

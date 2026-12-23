@@ -14,7 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { regular, sha256 } = require('./rust-release-contract');
+const { regular, sha256 } = require('./stage-files');
 const { planLinuxCoreStage } = require('./plan-linux-core-stage');
 
 const APP_ROOT = path.resolve(__dirname, '..');

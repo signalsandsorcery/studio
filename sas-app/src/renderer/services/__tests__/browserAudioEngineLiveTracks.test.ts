@@ -15,7 +15,10 @@ function createMockCtx() {
     resume: jest.fn(async () => {}),
     close: jest.fn(async () => {}),
     createGain: () => ({
-      gain: { value: 1, setValueAtTime: jest.fn(), exponentialRampToValueAtTime: jest.fn() },
+      gain: {
+        value: 1, setValueAtTime: jest.fn(), exponentialRampToValueAtTime: jest.fn(),
+        cancelAndHoldAtTime: jest.fn(), linearRampToValueAtTime: jest.fn(),
+      },
       connect: jest.fn(),
       disconnect: jest.fn(),
     }),
@@ -140,7 +143,7 @@ describe('BrowserAudioEngine live pluginHost track sync', () => {
     store.invoke(pluginId, 'createTrack', [{ name: 'Kick', role: 'kicks' }], sceneId);
     const engine = new BrowserAudioEngine(() => null);
     engine.attachPluginStateStore(store);
-    expect(await engine.play()).toEqual({ success: false, state: 'unsupported' });
+    expect(await engine.play()).toEqual({ success: false, state: 'unsupported', error: 'This browser cannot play audio (no Web Audio support).' });
   });
 
   it('wires attachPluginStateStore and syncTracks into browserElectronApiShim.ts', () => {

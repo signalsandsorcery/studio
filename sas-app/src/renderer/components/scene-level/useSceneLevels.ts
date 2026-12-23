@@ -7,6 +7,7 @@
  * from an older "Match scene levels" until the level is next set (`legacy`); `gains` is each level
  * as the contract's SceneGain, for the arrangement's section badges.
  */
+import { sliderStep } from '../../services/slider-press';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SceneGain } from '@signalsandsorcery/arranger-contract';
 
@@ -99,8 +100,8 @@ export function useSceneLevels(projectId: string | null | undefined): SceneLevel
       if (!api?.setLevel) return;
       setLevels((cur) => withLevel(cur, sceneId, levelDb));
       setLegacy((cur) => withLevel(cur, sceneId, 0)); // setting the level absorbs an older scene gain
-      void api
-        .setLevel(sceneId, levelDb)
+      const step = sliderStep(`scene-level\u0000${sceneId}`);
+      void (step === undefined ? api.setLevel(sceneId, levelDb) : api.setLevel(sceneId, levelDb, step))
         .then((reply) => {
           if (!reply.success) load(); // refused (e.g. an older engine): show the truth again
         })

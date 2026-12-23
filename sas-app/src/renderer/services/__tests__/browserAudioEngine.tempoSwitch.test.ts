@@ -61,7 +61,7 @@ function createSchedulerMockCtx() {
         },
         connect: jest.fn(),
         disconnect: rec.disconnect,
-        start: jest.fn((t = 0) => {
+        start: jest.fn((t: number = 0) => {
           rec.start = t;
           scheduledTimes.push(t);
         }),
@@ -82,7 +82,7 @@ function createSchedulerMockCtx() {
       buffer: null as unknown,
       connect: jest.fn(),
       disconnect: jest.fn(),
-      start: jest.fn((t = 0) => {
+      start: jest.fn((t: number = 0) => {
         scheduledTimes.push(t);
       }),
       stop: jest.fn(),

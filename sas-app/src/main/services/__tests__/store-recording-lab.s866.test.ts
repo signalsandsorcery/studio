@@ -17,6 +17,7 @@ jest.mock('../../../audio-engine/engine-client', () => ({
   onSharedEngineEvent: () => () => undefined,
 }));
 jest.mock('../core-recording-store', () => ({
+  reserveStoreStart: (projectId: string) => ({ projectId, current: () => true, release: () => undefined }),
   startStoreTake: async (...a: unknown[]) => {
     mockStore.starts.push(a);
     return { ok: true, data: { sessionId: 'a'.repeat(32) } };
@@ -102,7 +103,7 @@ describe('on (SAS_STORE_RECORDING=1, a lab run)', () => {
     const p = dispatchCoreHostMethod(call(), 'startTrackRecording', []);
     expect(p).not.toBeNull();
     await p;
-    expect(mockStore.starts).toEqual([[PROJECT_REF_ID, '', { channels: 1, bitDepth: 16, sampleRate: 44_100 }]]);
+    expect(mockStore.starts).toEqual([[PROJECT_REF_ID, '', { channels: 1, bitDepth: 16, sampleRate: 44_100 }, expect.objectContaining({ projectId: PROJECT_REF_ID }), '@signalsandsorcery/recorder']]);
   });
 
   it('keeps the audioCapture check: a host without it is refused', async () => {

@@ -16,6 +16,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Check, X, AlertTriangle, FolderOpen } from 'lucide-react';
 import { CustomSelect } from './CustomSelect';
+import { isBrowserShimActive } from '../services/browserModeAuth';
 import {
   OPEN_SAMPLE_IMPORT_WIZARD_EVENT,
   UNMAPPED_ROLE,
@@ -51,6 +52,8 @@ export const UserSampleImportWizard: React.FC = () => {
   const [result, setResult] = useState<UserSampleImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busyRef = useRef(false);
+  // The page has no pitch analysis, and no factory folder to move aside.
+  const isWeb = isBrowserShimActive(window.electronAPI);
 
   // Post-import "use only my imported samples" choice (drums only). Selecting it
   // disables the factory pack by renaming its on-disk folder aside.
@@ -269,7 +272,7 @@ export const UserSampleImportWizard: React.FC = () => {
                   />
                   Skip duplicates
                 </label>
-                {scan.kind === 'instruments' && (
+                {scan.kind === 'instruments' && !isWeb && (
                   <label
                     className="flex items-center gap-2 text-xs text-sas-muted pb-1.5 cursor-pointer"
                     title="When a sample's root note isn't embedded or in its filename, estimate it from the audio (slower)."
@@ -388,7 +391,7 @@ export const UserSampleImportWizard: React.FC = () => {
               ) : null}
 
               {/* Optional: make the imported drums the ONLY library (disable factory pack). */}
-              {kind === 'drums' && !disableResult?.success && (
+              {kind === 'drums' && !isWeb && !disableResult?.success && (
                 <div className="w-full max-w-sm mt-2 border-t border-sas-border pt-4 text-left">
                   <div className="text-[10px] uppercase tracking-wide text-sas-muted mb-2">
                     How should these be used?

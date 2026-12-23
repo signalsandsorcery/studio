@@ -1,6 +1,6 @@
 import { signIn } from './helpers/live-studio-login';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
-import { launchStudio } from './helpers/studio-harness';
+import { createTrackPart, launchStudio, still } from './helpers/studio-harness';
 import { getWebSynthPresetById } from '../../src/shared/audio/webSynthPresets';
 import type { BrowserPluginTrack } from '../../src/renderer/services/browserPluginState';
 
@@ -80,18 +80,12 @@ test('new Web project plays every generated MIDI track alone and in all combinat
       if ((await header.getAttribute('aria-expanded')) === 'false') await header.click();
       await section.getByRole('button', {name:/^add\b/i}).first().click();
       const input = section.locator('textarea:visible,input[placeholder*="Describe"]:visible').first();
-      await input.fill(description);
       // Keep the minimum supported voice count. Bass may split automatically.
       if (['ensemble','arp','pad'].includes(plugin)) {
         await section.getByTestId(plugin + '-voice-count').selectOption({index: 0});
       }
       const generate = section.getByRole('button', {name:/^(create|generate)$/i}).first();
-      await expect(generate).toBeEnabled();
-      await generate.click();
-      const confirm = page.locator('[data-testid*=regenerate-confirm][data-testid$=overlay]').first();
-      if (await confirm.waitFor({timeout: 700}).then(() => true).catch(() => false)) {
-        await confirm.getByRole('button', {name:/confirm|replace|continue|yes|ok|create|regenerate/i}).first().click();
-      }
+      await createTrackPart(input, generate, description);
       await expect.poll(async () => {
         const rows = (await readTracks()).filter(t => t.plugin === '@signalsandsorcery/' + plugin + '-generator');
         const status = calls.slice(before).find(n => n >= 400);
@@ -102,10 +96,12 @@ test('new Web project plays every generated MIDI track alone and in all combinat
       if (signedIn) expect(calls.slice(before)).toContain(200);
       // Shuffle the sound with the actual shared TrackRow control. A split
       // generator can have multiple voices, so verify the complete MIDI set.
-      const generated = await readTracks();
-      const rows = generated.filter(t => t.plugin === '@signalsandsorcery/' + plugin + '-generator');
+      // Create gives drums a first kit and the chosen one a moment later, so read the sounds after it is done.
       const buttons = section.getByTestId('sdk-shuffle-button');
       await expect(buttons.first()).toBeEnabled({ timeout: 5000 });
+      await still(buttons.first());
+      const generated = await readTracks();
+      const rows = generated.filter(t => t.plugin === '@signalsandsorcery/' + plugin + '-generator');
       await buttons.first().click();
       await expect.poll(async () => (await readTracks()).some(t =>
         rows.some(old => t.id === old.id && t.voice && t.voice !== old.voice)
@@ -167,7 +163,7 @@ test('new Web project plays every generated MIDI track alone and in all combinat
       const win = window as unknown as {
         trackMeters: Map<string, AnalyserNode>;
         __SAS_BROWSER_AUDIO__: {
-          stop(): void; play(): Promise<{success:boolean}>; setMuted(v:boolean):void;
+          stop(): void; play(): Promise<{success:boolean; state:string}>; setMuted(v:boolean):void;
           setMetronomeEnabled(v:boolean): void; getLevels(): {left:number;right:number};
         };
       };
@@ -183,7 +179,8 @@ test('new Web project plays every generated MIDI track alone and in all combinat
           const muted = !(mask & (1 << i));
           if (!(await api.trackControl.setMute(id, muted)).success) throw Error('Mute rejected');
         }
-        if (!(await player.play()).success) throw Error('Playback rejected');
+        const playback = await player.play();
+        if (!playback.success) throw Error(`Playback rejected for mask ${mask} (${playback.state})`);
         let heard = 0;
         let rms = 0;
         const start = performance.now();

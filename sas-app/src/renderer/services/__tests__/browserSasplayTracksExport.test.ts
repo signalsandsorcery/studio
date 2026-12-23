@@ -1,6 +1,7 @@
 import { BrowserPluginStateStore } from '../browserPluginState';
 import {
   performBrowserSaveProjectAs,
+  saveProjectState,
   saveSceneGenre,
   setSceneBars,
   setSceneTimeSignature,
@@ -45,6 +46,11 @@ describe('browser .sasplay export round-trip with scenes + tracks + BPM + meter'
       'scene-1',
     );
 
+    // The project has the scene before it is edited: an edit never makes one.
+    const updatedAt = new Date(0).toISOString();
+    saveProjectState({
+      projectId: 'src-proj', activeSceneId: 'scene-1', updatedAt, scenes: { 'scene-1': { id: 'scene-1', updatedAt } },
+    }, localStorage);
     saveSceneGenre('src-proj', 'scene-1', 'house', localStorage);
     setSceneBars('src-proj', 'scene-1', 8, localStorage);
     setSceneTimeSignature('src-proj', 'scene-1', '3/4', localStorage);

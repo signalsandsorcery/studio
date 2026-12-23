@@ -29,10 +29,10 @@ export function sandboxSwitchedOff(argv: readonly string[], hasSwitch: (name: st
   return hasSwitch('no-sandbox') || argv.some(a => a === '--no-sandbox' || a.startsWith('--no-sandbox='));
 }
 
-/** Say why on stderr (headless) and, with a display, in a dialog; then exit non-zero. */
-export async function refuseStart(message: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+/** Say why on stderr and, with a display (macOS and Windows always have one), in a dialog; then exit non-zero. */
+export async function refuseStart(message: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): Promise<void> {
   console.error(message);
-  if (env.DISPLAY || env.WAYLAND_DISPLAY) {
+  if (platform !== 'linux' || env.DISPLAY || env.WAYLAND_DISPLAY) {
     await app.whenReady();
     dialog.showErrorBox('Signals & Sorcery', message);
   }

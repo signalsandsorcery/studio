@@ -13,13 +13,16 @@ import {
   coreDeckSetActiveScene,
   coreDeckStop,
   coreDeckStopAll,
+  defaultCoreDeckDeps,
   type CoreDeckDeps,
   type CoreDeckEngine,
 } from '../core-deck-play';
 import { coreIpcRefusal, shouldGateIpcChannel } from '../project-write-gate';
 import { setCurrentCoreProject } from '../core-project-state';
-import { coreState } from './fixtures/core-s4-fake-core';
-import { snapshot, IDS } from './fixtures/core-s3-transcripts';
+import { playbackOwnerId } from '../core-project-state';
+import { peekCoreDocumentStore } from '../core-document-runtime';
+import { coreState, installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
+import { snapshot, IDS, PROJECT_REF_ID } from './fixtures/core-s3-transcripts';
 
 function doc(): CoreDocument {
   const r = parseCoreSnapshot(snapshot({ seq: 3 }), 0);
@@ -56,6 +59,66 @@ function deps(engine: CoreDeckEngine, d: CoreDocument | null = doc(), calls: str
 }
 
 afterEach(() => setCurrentCoreProject(null));
+
+describe('Pending scene selection is scoped to an open document', () => {
+  const req = { deckId: 'loop-a', contentId: IDS.chorus };
+  const stale = { success: false, code: 'DECK_REQUEST_SUPERSEDED' };
+  it('refuses an IPC command queued before same-ID reopen, accepts a fresh selection', async () => {
+    const f = fake();
+    const d = deps(f.engine);
+    let open = {};
+    d.session = () => open;
+    const old = playbackOwnerId(open);
+    expect(playbackOwnerId(open)).toBe(old);
+    open = {};
+    expect(await coreDeckSetActiveScene({ ...req, playbackOwner: old }, d)).toMatchObject(stale);
+    expect(f.calls).toEqual([]);
+    const result = await coreDeckSetActiveScene({ ...req, playbackOwner: playbackOwnerId(open) }, d);
+    expect(result.success).toBe(true);
+    expect(f.calls).toEqual([`scene.activate ${IDS.chorus}`]);
+  });
+  it.each(['reopen', 'clear', 'newer selection'])('does not activate after %s during engine acquisition', async change => {
+    const f = fake();
+    const d = deps(f.engine);
+    let session: object | null = {};
+    d.session = () => session;
+    let resolve!: (engine: CoreDeckEngine) => void;
+    d.engine = () => new Promise<CoreDeckEngine>(r => { resolve = r; });
+    const pending = coreDeckSetActiveScene(req, d);
+    if (change === 'newer selection') {
+      const next = await coreDeckSetActiveScene({ ...req, contentId: IDS.verse }, { ...d, engine: async () => f.engine });
+      expect(next.success).toBe(true);
+    } else session = change === 'clear' ? null : {};
+    resolve(f.engine);
+    expect(await pending).toMatchObject(stale);
+    expect(f.calls).toEqual([]);
+  });
+
+  it.each(['ok', 'refused', 'throw'])('discards %s from an old activation after reopening', async reply => {
+    let session = {};
+    const f = fake({ activateScene: async () => {
+      session = {};
+      if (reply === 'throw') throw new Error('old project');
+      return { ok: reply === 'ok' };
+    } });
+    const d = deps(f.engine);
+    d.session = () => session;
+    expect(await coreDeckSetActiveScene(req, d)).toMatchObject(stale);
+  });
+
+  it('does not issue a selection while a swap is pending', async () => {
+    const f = fake();
+    const d = deps(f.engine);
+    d.session = () => null;
+    expect(await coreDeckSetActiveScene(req, d)).toMatchObject(stale);
+    expect(f.calls).toEqual([]);
+  });
+
+  it('preserves a current engine error', async () => {
+    const f = fake({ activateScene: async () => { throw new Error('current failure'); } });
+    await expect(coreDeckSetActiveScene(req, deps(f.engine))).rejects.toThrow('current failure');
+  });
+});
 
 describe('coreDeckPlay', () => {
   it('loop-a, the active scene: loop length, deck.play, transport.play (no scene.activate when it is already active)', async () => {
@@ -145,5 +208,259 @@ describe('the IPC write gate lets the deck channels through on a core project', 
     expect(coreIpcRefusal('scene:setBars')).toMatchObject({ errorCode: 'read_only_project' });
     // S-578: a loop length other than the scene's is a scene-length write: not read-only safe
     expect(coreIpcRefusal('deck:setLoopBars')).toMatchObject({ errorCode: 'read_only_project' });
+  });
+});
+
+describe('Deck A transport rollback ownership', () => {
+  const play = (engine: CoreDeckEngine) => coreDeckPlay({ deckId: 'loop-a', contentId: IDS.verse }, deps(engine));
+  const busy = { ok: false, error: 'transport busy', errorCode: 'ENGINE_BUSY' };
+  it('a failed older start cannot stop a newer successful start', async () => {
+    let started!: () => void;
+    let release!: () => void;
+    const running = new Promise<void>(resolve => { started = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let calls = 0;
+    const f = fake({ transportPlay: async () => {
+      if (++calls === 1) { started(); await gate; return busy; }
+      return { ok: true };
+    } });
+    const old = play(f.engine);
+    await running;
+    try {
+      expect((await play(f.engine)).success).toBe(true);
+    } finally { release(); }
+    expect((await old).success).toBe(false);
+    expect(f.calls).toEqual(['deck.play loop-a', 'deck.play loop-a']);
+  });
+
+  it('stops the started deck when transport rejects', async () => {
+    const f = fake({ transportPlay: async () => { throw new Error('transport unavailable'); } });
+    await expect(play(f.engine)).rejects.toThrow('transport unavailable');
+    expect(f.calls).toEqual(['deck.play loop-a', 'deck.stop loop-a']);
+  });
+
+  it('reports a refused rollback while preserving the transport error', async () => {
+    const f = fake({ transportPlay: async () => busy, deckStop: async () => ({ok:false,error:'stop refused'}) });
+    const warnings: string[] = [];
+    const d = deps(f.engine);
+    d.warn = message => { warnings.push(message); };
+    const result = await coreDeckPlay({deckId:'loop-a', contentId:IDS.verse}, d);
+    expect(result).toMatchObject({success:false, error:busy.error, code:busy.errorCode});
+    expect(warnings.join(' ')).toContain('stop refused');
+  });
+});
+
+describe('Deck A pending engine replies', () => {
+  function gate() {
+    let arrive!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(r => { arrive = r; });
+    const blocked = new Promise<void>(r => { release = r; });
+    return { started, release, hold: async () => { arrive(); await blocked; return { ok: true }; } };
+  }
+  const req = { deckId: 'loop-a', contentId: IDS.verse };
+
+  it.each(['stop', 'stop-all'])('preserves %s when the opened project has no snapshot yet', async action => {
+    const f = fake();
+    const d = deps(f.engine, null, f.calls);
+    d.session = () => null;
+    const result = action === 'stop' ? await coreDeckStop('loop-a', d) : await coreDeckStopAll(d);
+    expect(f.calls).toEqual(action === 'stop' ? ['deck.stop loop-a', 'transport.stop'] : ['deck.stopAll', 'deckB.stop', 'transport.stop']);
+    expect(result.success).toBe(true);
+  });
+
+  it('does not carry a pending Stop from the snapshot gap into the next open', async () => {
+    const first = gate();
+    const f = fake();
+    const d = deps(f.engine);
+    let token: object | null = null;
+    d.session = () => token;
+    d.engine = async () => { await first.hold(); return f.engine; };
+    const stop = coreDeckStop('loop-a', d);
+    await first.started;
+    token = {};
+    first.release();
+    expect((await stop).success).toBe(false);
+    expect(f.calls).toEqual([]);
+  });
+
+  it('refuses Play while the store is waiting for a project replacement', async () => {
+    const f = fake();
+    const d = deps(f.engine);
+    d.session = () => null;
+    expect((await coreDeckPlay(req, d)).success).toBe(false);
+    expect(f.calls).toEqual([]);
+  });
+
+  const changes = ['reopen', 'same epoch', 'other epoch', 'projectLoaded', 'move', 'refresh', 'commit'];
+  it.each(changes.flatMap(change => ['play', 'select'].map(action => ({ change, action }))))(
+    'default $action session guard during $change on a reused store', async ({change, action}) => {
+      const first = gate();
+      const f = fake(action === 'play' ? { deckPlay: first.hold } : {});
+      installFakeCore();
+      try {
+        const store = peekCoreDocumentStore()!;
+        const initial = { ...snapshot({ seq: 3 }), openEpoch: '0000000000000001' };
+        if (change.includes('epoch')) expect(store.reset(initial, PROJECT_REF_ID).ok).toBe(true);
+        const d = { ...defaultCoreDeckDeps(), engine: async () => {
+          if (action === 'select') await first.hold();
+          return f.engine;
+        } };
+        const old = action === 'play' ? coreDeckPlay(req, d)
+          : coreDeckSetActiveScene({ ...req, contentId: IDS.chorus }, d);
+        await first.started;
+        try {
+          if (change === 'reopen') {
+            store.beginOpen();
+            expect(store.reset(snapshot({ seq: 3 }), PROJECT_REF_ID).ok).toBe(true);
+          }
+          if (change === 'same epoch') expect(store.reset(initial, PROJECT_REF_ID).ok).toBe(true);
+          if (change === 'other epoch') {
+            expect(store.reset({ ...initial, openEpoch: '0000000000000002' }, PROJECT_REF_ID).ok).toBe(true);
+          }
+          if (change === 'projectLoaded') {
+            store.handleEvent('projectLoaded', {});
+            await store.whenIdle();
+          }
+          if (change === 'move') {
+            store.savingAs();
+            store.movedTo('copy', snapshot({ seq: 3 }));
+            setCurrentCoreProject(coreState({ id: 'copy' }));
+          }
+          if (change === 'refresh') await store.resync();
+          if (change === 'commit') store.handleEvent('projectCommitted', { generation: 2, lastSeq: 3 });
+          expect(peekCoreDocumentStore()).toBe(store);
+          expect(d.document()).not.toBeNull();
+        } finally { first.release(); }
+        const reply = await old;
+        const same = change === 'refresh' || change === 'commit';
+        const expected = action === 'play' ? 'transport.play' : `scene.activate ${IDS.chorus}`;
+        expect(f.calls).toEqual(same ? [expected] : []);
+        expect(reply.success).toBe(same);
+      } finally { uninstallFakeCore(); }
+    }
+  );
+
+  it.each(['stop', 'stop-all', 'reset', 'transport'])('a delayed %s cannot cancel a newer start or report a stale success', async stage => {
+    const first = gate();
+    const f = fake({
+      ...(stage === 'stop' ? { deckStop: first.hold } : {}),
+      ...(stage === 'stop-all' ? { deckStopAll: first.hold } : {}),
+      ...(stage === 'transport' ? { transportStop: first.hold } : {}),
+    });
+    const d = deps(f.engine, doc(), f.calls);
+    if (stage === 'reset') d.deckB.stop = async () => { await first.hold(); return { success: true }; };
+    const old = stage === 'stop' ? coreDeckStop('loop-a', d) : coreDeckStopAll(d);
+    await first.started;
+    const before = f.calls.slice();
+    try { expect((await coreDeckPlay(req, d)).success).toBe(true); } finally { first.release(); }
+    const reply = await old;
+    expect(f.calls).toEqual([...before, 'deck.play loop-a', 'transport.play']);
+    expect(reply.success).toBe(false);
+  });
+
+  it.each(['stop', 'stop-all', 'start'])('a late %s acquisition cannot touch a replacement session even with the same document', async action => {
+    const first = gate();
+    const f = fake();
+    const d = deps(f.engine, doc(), f.calls);
+    let session = {};
+    d.session = () => session;
+    d.engine = async () => { await first.hold(); return f.engine; };
+    const old = action === 'stop' ? coreDeckStop('loop-a', d) : action === 'stop-all' ? coreDeckStopAll(d) : coreDeckPlay(req, d);
+    await first.started;
+    session = {};
+    first.release();
+    const reply = await old;
+    expect(f.calls).toEqual([]);
+    expect(reply.success).toBe(false);
+  });
+
+  it('a pending stop does not stop transport after a session change', async () => {
+    const first = gate();
+    const f = fake({ deckStop: first.hold });
+    const d = deps(f.engine);
+    let session = {};
+    d.session = () => session;
+    const old = coreDeckStop('loop-a', d);
+    await first.started;
+    session = {};
+    first.release();
+    const reply = await old;
+    expect(f.calls).toEqual([]);
+    expect(reply.success).toBe(false);
+  });
+
+  it('a same-session document refresh leaves Stop effective', async () => {
+    const first = gate();
+    const f = fake({ deckStop: first.hold });
+    const d = deps(f.engine);
+    const store = {};
+    d.session = () => store;
+    const old = coreDeckStop('loop-a', d);
+    await first.started;
+    d.document = () => doc();
+    first.release();
+    expect(await old).toEqual({ success: true });
+    expect(f.calls).toEqual(['transport.stop']);
+  });
+
+  it('a transport refusal remains visible when rollback throws', async () => {
+    const f = fake({
+      transportPlay: async () => ({ ok: false, error: 'transport refused' }),
+      deckStop: async () => { throw new Error('lost reply'); },
+    });
+    const d = deps(f.engine);
+    const warnings: string[] = [];
+    d.warn = message => { warnings.push(message); };
+    expect(await coreDeckPlay(req, d)).toMatchObject({ success: false, error: 'transport refused' });
+    expect(warnings).toEqual([expect.stringContaining('lost reply')]);
+  });
+
+  it.each(['stop', 'stop-all', 'newer start', 'unload'])('stale deck reply after %s cannot resume transport', async action => {
+    const first = gate();
+    let calls = 0;
+    const f = fake({ deckPlay: async () => ++calls === 1 ? first.hold() : {ok:true} });
+    const d = deps(f.engine);
+    const old = coreDeckPlay(req, d);
+    await first.started;
+    try {
+      if (action === 'stop') await coreDeckStop('loop-a', d);
+      if (action === 'stop-all') await coreDeckStopAll(d);
+      if (action === 'newer start') expect((await coreDeckPlay(req, deps(f.engine))).success).toBe(true);
+      if (action === 'unload') d.document = () => null;
+    } finally { first.release(); }
+    expect((await old).success).toBe(false);
+    expect(f.calls.filter(c => c === 'transport.play')).toHaveLength(action === 'newer start' ? 1 : 0);
+  });
+
+  it('ignores an obsolete confirmation after transport Stop', async () => {
+    const first = gate();
+    const f = fake({transportPlay:first.hold});
+    const old = coreDeckPlay(req, deps(f.engine));
+    await first.started;
+    try { await coreDeckStop('loop-a', deps(f.engine)); } finally { first.release(); }
+    expect((await old).success).toBe(false);
+    expect(f.calls.filter(c => c === 'deck.stop loop-a')).toHaveLength(1);
+  });
+
+  it('ignores a late engine acquisition after a newer stop', async () => {
+    const first = gate();
+    const f = fake();
+    const d = deps(f.engine);
+    const old = coreDeckPlay(req, {...d,engine:async()=>{await first.hold(); return f.engine;}});
+    await first.started;
+    try { await coreDeckStop('loop-a', d); } finally { first.release(); }
+    expect((await old).success).toBe(false);
+    expect(f.calls).not.toContain('deck.play loop-a');
+  });
+
+  it('keeps simultaneous engines independent', async () => {
+    const first = gate();
+    const f = fake({deckPlay:first.hold});
+    const old = coreDeckPlay(req, deps(f.engine));
+    await first.started;
+    try { await coreDeckStopAll(deps(fake().engine)); } finally { first.release(); }
+    expect((await old).success).toBe(true);
+    expect(f.calls).toEqual(['transport.play']);
   });
 });

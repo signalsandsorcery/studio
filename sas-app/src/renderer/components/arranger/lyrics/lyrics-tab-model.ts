@@ -98,7 +98,8 @@ export type LyricsTabAction =
   | { type: 'draft'; instanceId: string; text: string }
   | { type: 'hintDraft'; instanceId: string; text: string }
   | { type: 'descriptionDraft'; text: string }
-  | { type: 'saved'; instanceId?: string; hint?: boolean; description?: boolean }
+  /** Written: the draft goes, unless something else was typed meanwhile (`text`: what was written). */
+  | { type: 'saved'; instanceId?: string; hint?: boolean; description?: boolean; text?: string }
   | { type: 'busy'; what: string | null }
   | { type: 'failed'; error: string }
   | { type: 'clearError' };
@@ -115,7 +116,13 @@ export function lyricsTabReducer(state: LyricsTabState, action: LyricsTabAction)
       // A draft of a section that left the song is dropped; one still placed survives a re-read (another writer).
       const placed = new Set(action.view.sections.map((s) => s.instanceId));
       const keep = (m: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(m).filter(([id]) => placed.has(id)));
-      return { ...state, view: action.view, loading: false, drafts: keep(state.drafts), hintDrafts: keep(state.hintDrafts) };
+      // A field whose words are all saved shows another writer's new ones; unsaved words stay.
+      const lines = (v: SongLyricsView | null, id: string): string => (v?.sections.find((s) => s.instanceId === id)?.lines ?? []).join('\n');
+      const drafts = Object.fromEntries(Object.entries(keep(state.drafts)).filter(([id, text]) => {
+        const typed = linesOfText(text).join('\n');
+        return typed !== lines(state.view, id) || typed === lines(action.view, id);
+      }));
+      return { ...state, view: action.view, loading: false, drafts, hintDrafts: keep(state.hintDrafts) };
     }
     case 'unavailable':
       return { ...state, view: null, loading: false, error: action.error };
@@ -127,9 +134,11 @@ export function lyricsTabReducer(state: LyricsTabState, action: LyricsTabAction)
       return { ...state, descriptionDraft: action.text };
     case 'saved': {
       let next = state;
-      if (action.instanceId && !action.hint) next = { ...next, drafts: without(next.drafts, action.instanceId) };
-      if (action.instanceId && action.hint) next = { ...next, hintDrafts: without(next.hintDrafts, action.instanceId) };
-      if (action.description) next = { ...next, descriptionDraft: null };
+      const written = (typed: string | null | undefined): boolean => action.text === undefined || typed === action.text;
+      const id = action.instanceId;
+      if (id && !action.hint && written(state.drafts[id])) next = { ...next, drafts: without(next.drafts, id) };
+      if (id && action.hint && written(state.hintDrafts[id])) next = { ...next, hintDrafts: without(next.hintDrafts, id) };
+      if (action.description && written(state.descriptionDraft)) next = { ...next, descriptionDraft: null };
       return { ...next, error: null };
     }
     case 'busy':
@@ -195,8 +204,8 @@ function docOfView(view: SongLyricsView): SongLyrics {
   return { version: 1, arrangementId: view.arrangementId, description: view.description, sections, spare: [], updatedAt: view.updatedAt ?? 0 };
 }
 
-/** The cards in song order. */
-export function lyricsCards(state: LyricsTabState): LyricsCard[] {
+/** The cards in song order. Where no voice can sing (`voices` false), every section takes words. */
+export function lyricsCards(state: LyricsTabState, voices = true): LyricsCard[] {
   const view = state.view;
   if (!view) return [];
   const label = new Map(view.sections.map((s) => [s.instanceId, s.label]));
@@ -212,7 +221,7 @@ export function lyricsCards(state: LyricsTabState): LyricsCard[] {
       sceneName: s.sceneName,
       role: s.role ?? '',
       text: draft ?? s.lines.join('\n'),
-      dirty: draft !== undefined && draft !== s.lines.join('\n'),
+      dirty: draft !== undefined && linesOfText(draft).join('\n') !== s.lines.join('\n'),
       lines: s.lines.map((text: string, index: number) => ({ index, text, locked: s.locks.includes(index) })),
       hintText: state.hintDrafts[s.instanceId] ?? '',
       hints: s.hints,
@@ -220,7 +229,7 @@ export function lyricsCards(state: LyricsTabState): LyricsCard[] {
       repeatTarget: target ? { instanceId: target, label: label.get(target) ?? target } : null,
       status: s.status,
       statusText: STATUS_TEXT[s.status],
-      instrumental: s.voiceTrackDbId === null && !written,
+      instrumental: voices && s.voiceTrackDbId === null && !written,
     };
   });
 }

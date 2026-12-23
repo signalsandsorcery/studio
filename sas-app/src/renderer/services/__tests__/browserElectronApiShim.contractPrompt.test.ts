@@ -2,6 +2,7 @@
  * Focused unit tests for browserContractPrompt (gateway-backed contractPrompt.generate)
  * and browserElectronApiShim's binding.saveProjectAs / newProject / listProjects contract.
  */
+import { GEMINI_MODELS } from '../../../shared/config/llm-models';
 import { describe, it, expect, jest } from '@jest/globals';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -24,6 +25,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
     }));
     const res = await generateContractPromptViaGateway({ prompt: 'dark dubstep 140 bpm' }, caller);
     expect(res.success).toBe(false);
+    if (!('error' in res)) throw new Error('Expected a gateway error');
     expect(res.error).toMatch(/sign in/i);
   });
 
@@ -48,7 +50,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
     );
     expect(caller).toHaveBeenCalledWith(
       '/v1/gemini/chat/completions',
-      expect.objectContaining({ model: 'gemini-2.5-flash' }),
+      expect.objectContaining({ model: GEMINI_MODELS.LIGHTWEIGHT }),
       'POST',
     );
     const expectedChords = [
@@ -159,6 +161,7 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
       quotaCaller,
     );
     expect(quotaRes.success).toBe(false);
+    if (!('error' in quotaRes)) throw new Error('Expected a gateway error');
     expect(quotaRes.error).toMatch(/usage limit/i);
   });
 });

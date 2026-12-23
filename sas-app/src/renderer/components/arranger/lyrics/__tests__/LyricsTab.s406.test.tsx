@@ -3,9 +3,10 @@
  * blur, role, lock, Repeat, the description), re-reads on `lyrics:changed`, and shows the song-writer button
  * disabled with its reason when no write_song_lyrics skill is registered (enabled and calling it when one is).
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { LyricsTab } from '../LyricsTab';
+import { useSongHasWords } from '../useSongHasWords';
 import type { SongLyricsSectionView, SongLyricsView } from '../../../../../shared/types/song-lyrics.types';
 
 const section = (instanceId: string, sceneId: string, extra: Partial<SongLyricsSectionView> = {}): SongLyricsSectionView => ({
@@ -33,6 +34,9 @@ const section = (instanceId: string, sceneId: string, extra: Partial<SongLyricsS
 let view: SongLyricsView;
 let calls: Array<{ tool: string; params: Record<string, unknown> }>;
 let domainListener: ((e: unknown) => void) | null;
+/** The desktop app wraps a tool's answer; the Web app does not. */
+let wrapped = true;
+let answers: Record<string, unknown> = {};
 
 function install(): void {
   calls = [];
@@ -43,8 +47,8 @@ function install(): void {
       tools: {
         execute: async (tool: string, params: Record<string, unknown> = {}): Promise<unknown> => {
           calls.push({ tool, params });
-          if (tool === 'lyrics_get') return { success: true, message: '', changes: view };
-          return { success: true, message: 'ok', changes: {} };
+          const answer = answers[tool] ?? (tool === 'lyrics_get' ? { success: true, message: '', changes: view } : { success: true, message: 'ok', changes: {} });
+          return wrapped ? { success: true, result: answer } : answer;
         },
       },
       events: {
@@ -60,6 +64,8 @@ function install(): void {
 const writes = (): Array<{ tool: string; params: Record<string, unknown> }> => calls.filter((c) => c.tool !== 'lyrics_get');
 
 beforeEach(() => {
+  wrapped = true;
+  answers = {};
   view = {
     projectId: 'p',
     arrangementId: 'a',
@@ -89,6 +95,26 @@ describe('LyricsTab (S-406)', () => {
     expect(write.disabled).toBe(true);
     expect(write.title).toMatch(/not registered/);
     expect(screen.getByTestId('lyrics-add-vocals-i1')).toBeTruthy(); // instrumental: greyed, + add vocals
+  });
+
+  it.each([['the desktop app', true], ['the Web app', false]])('in %s it shows the lines, and a refused edit says why', async (_where, wraps) => {
+    wrapped = wraps;
+    answers.lyrics_set_section = { success: false, message: 'This section is being sung.', error: 'busy', changes: {} };
+    renderTab();
+    const lines = within(await screen.findByTestId('lyrics-card-c1')).getAllByRole('textbox').find((box) => (box as HTMLTextAreaElement).value.includes('la la'))!;
+    fireEvent.change(lines, { target: { value: 'oh oh' } });
+    await act(async () => { fireEvent.blur(lines); });
+    expect(await screen.findByText(/This section is being sung/)).toBeTruthy();
+  });
+
+  it.each([['the desktop app', true], ['the Web app', false]])('in %s the arranger knows whether the song has words', async (_where, wraps) => {
+    wrapped = wraps;
+    const doc = {};
+    const words = renderHook(() => useSongHasWords('p', doc));
+    await waitFor(() => expect(words.result.current).toBe(true));
+    view = { ...view, sections: view.sections.map((s) => ({ ...s, lines: [] })) };
+    act(() => domainListener?.({ type: 'lyrics:changed' }));
+    await waitFor(() => expect(words.result.current).toBe(false));
   });
 
   it('every edit is a tools:execute call: lines on blur, role, a lock, Repeat <section>, the description', async () => {

@@ -213,7 +213,7 @@ export interface PianoRollEditorProps {
   maxPitch?: number;
   /** Expand the visible window to include notes outside [minPitch,maxPitch]. Default true. */
   autoFit?: boolean;
-  /** Optional single-note preview, fired when a note is added. */
+  /** Optional single-note preview, fired when a note is added or dragged to another pitch. */
   onAuditionNote?: (pitch: number, velocity: number, durationMs: number) => void;
   /** Velocity for newly-added notes. Default 100. */
   defaultVelocity?: number;
@@ -236,6 +236,8 @@ interface DragState {
   mode: 'pending-note' | 'pending-resize' | 'pending-add' | 'drag' | 'resize';
   /** Index into `notes` for a note press; -1 for an empty-grid press. */
   index: number;
+  /** The pitch heard last in this drag: each new pitch sounds once, sideways moves are silent. */
+  heardPitch?: number;
   startX: number;
   startY: number;
 }
@@ -364,8 +366,13 @@ export function PianoRollEditor({
 
     if (drag.mode !== 'drag') return;
     const { pitch, startBeat } = pxToCell(x, y, s.hi, s.snapState, s.bars, s.beatsPerBar, s.pxPerBeat);
+    const moved = s.notes[drag.index];
     const next = s.notes.map((n, i) => (i === drag.index ? { ...n, pitch, startBeat } : n));
     s.onChange(next);
+    if (moved && pitch !== (drag.heardPitch ?? moved.pitch)) {
+      s.onAuditionNote?.(pitch, moved.velocity, Math.max(1, moved.durationBeats * (60 / s.bpm) * 1000));
+    }
+    drag.heardPitch = pitch;
   }, [localCoords]);
 
   const handlePointerUp = useCallback((e: React.PointerEvent<HTMLDivElement>): void => {

@@ -254,7 +254,7 @@ afterAll(() => {
 
 it('keeps a generated source with unknown flags away from the open/copy boundary', async () => {
   const unknown = path.join(scratch, 'unknown-flags.wav');
-  fs.writeFileSync(unknown, makeWav(64));
+  fs.writeFileSync(unknown, makeWav(64, 0));
   const run = path.join(scratch, 'run-unknown-flags');
   const copy = jest.spyOn(fs.promises, 'copyFile');
   try {

@@ -4,6 +4,37 @@ Versions below are SDK **contract** versions (`PLUGIN_SDK_VERSION`), which the
 npm package version now tracks 1:1 (they historically diverged; converged at
 2.49.0). This file starts at 2.46.0 — earlier history lives in git log.
 
+## Next — My sounds, and alternatives say when they wait
+
+- **`InstrumentDescriptor.isDefault?`**: what a track plays when no instrument is
+  chosen. The picker's first entry has its name; when none says so, that is
+  Surge XT, as before. `onInstrumentSelect` still gets the default's id.
+- **`RecordingChunkFinalizedEvent.deckPositionFrames?`**: where the deck was when
+  the chunk's first frame was captured, in engine frames from the scene's start.
+  A take starts there, less the latency. Absent on a host that does not say it.
+- **`PluginHost.onRecordingEnded?(listener)`** (`RecordingEndedEvent`: `reason`,
+  `empty`): the recording ended and nobody pressed Stop. A panel ends its session
+  as with Stop. Absent on a host that cannot tell.
+- **`PluginHost.renamePluginPreset?(id, name)`**: another name for a saved
+  preset, which keeps its id. Absent on a host that keeps no presets.
+- **`TrackRow` / `TrackDrawer` `mySounds?`** (build it with `mySoundsPort`): the
+  drawer grows "Save sound as…", and the Import tab lists the saved sounds of
+  the panel above the scenes, with one search field for both. Every
+  `GeneratorPanelShell` panel has it already.
+
+- **`PluginTrackRuntimeState.soundNotice?`** and
+  **`PluginTrackInfo.soundNotice?`** (`TrackSoundNotice`: `title`, `message`): why
+  a track is silent when its plugin stopped. `TrackRow` shows it under the row; a
+  panel that builds `runtimeState` itself passes it on.
+
+- **`PluginTrackRuntimeState.waiting?`** and **`PluginTrackInfo.waiting?`**: the
+  track is in a group of alternatives and another one plays this loop. `muted`
+  is then only the musician's own Mute, so a click on it always does what it
+  shows. The ● reads `waiting`; with a host that leaves it out, it marks the
+  first unmuted alternative, as before.
+- **Piano roll**: a note dragged to another pitch calls `auditionNote` once for
+  each new pitch, as a drawn note does. Sideways moves and resizing do not.
+
 ## 3.24.0 — Song lyrics: the words belong to the arrangement
 
 For song-level lyrics (S-406 design, S-407, D-206): one host-owned lyric

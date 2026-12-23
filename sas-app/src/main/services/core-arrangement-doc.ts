@@ -43,6 +43,7 @@ import type { ArrangementDocClient, ArrangementDocTransport } from '../../audio-
 import { arrangementDocClientOf, noteArrangementSessionChanged } from '../../audio-engine/arrangement-doc-client';
 import { launchBatchIdMinter } from '../../audio-engine/arrangement-batch-ids';
 import type { ArrangementUndoTop } from '../../audio-engine/arrangement-doc-rpc';
+import { coreAssetKinds, type CoreAssetKinds } from './core-mix-assets';
 import { coreScenes, type CoreArrangementListing, type CoreDocument, type CoreProjectModel, type CoreTrack } from './core-document';
 import { activeCoreDocument } from './core-document-runtime';
 import { getCurrentCoreProject, type CoreProjectState } from './core-project-state';
@@ -142,7 +143,7 @@ function ownerOf(t: CoreTrack): string | null {
  * `generatorType` (`midi` / `audio` / ..., shared by many panels). S-522: the core's own `catalog_of` does the same
  * since `parity-2` a4533fe (S-503 (6), KI-14 closed): no app-side workaround remains. Pure.
  */
-export function coreSceneCatalog(p: CoreProjectModel): SceneCatalog {
+export function coreSceneCatalog(p: CoreProjectModel, assets?: CoreAssetKinds): SceneCatalog {
   const scenes: CatalogScene[] = [];
   const tracks: CatalogTrack[] = [];
   for (const { scene: s, position } of coreScenes(p)) {
@@ -155,7 +156,9 @@ export function coreSceneCatalog(p: CoreProjectModel): SceneCatalog {
         panelId: ownerOf(t),
         role: coreTrackRole(t),
         name: t.name,
-        // S-674 part A: `catalog_of` carries the typed alt-group pair (ADR 0008 Q4 built), absent when none
+        // Hits, risers and shots, which the arrangement places as assets ({@link coreAssetKinds}).
+        ...(assets?.has(t.id) ? { assetKind: assets.get(t.id)! } : {}),
+        // `catalog_of` carries the typed alt-group pair (ADR 0008 Q4 built), absent when none
         ...(t.altGroupId !== undefined && t.altOrder !== undefined ? { altGroupId: t.altGroupId, altOrder: t.altOrder } : {}),
       });
     }
@@ -206,10 +209,11 @@ export async function readCoreArrangement(): Promise<CoreArrangementReadResult> 
     return { ok: false, absence: 'unreadable', error: r.error ?? 'arrangement.getDoc failed', errorCode: r.errorCode ?? 'ENGINE_ERROR' };
   }
   if (!r.data.doc) return absent('none');
-  // The project may have changed while the read ran: never answer with another project's catalog.
+  const assets = await coreAssetKinds((activeCoreDocument() ?? active).doc.project);
+  // The project may have changed while the reads ran: never answer with another project's catalog.
   const now = activeCoreDocument();
   if (!now || now.state.id !== active.state.id) return absent('no-project');
-  const catalog = coreSceneCatalog(now.doc.project);
+  const catalog = coreSceneCatalog(now.doc.project, assets);
   const summary = summarizeArrangement(r.data.doc, catalog);
   return {
     ok: true,

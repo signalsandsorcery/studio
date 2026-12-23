@@ -1,0 +1,148 @@
+import { browserStorageKey } from './browserClerkLoader';
+import { storageErrorWords, tellRefusedWrite } from './browserStoredRecords';
+
+export const activeProjectKey = browserStorageKey('sas-browser-active-project');
+const revisionKey = browserStorageKey('sas-browser-writer-revision');
+/** The project the browser opens next: a page that is still current shows this one. */
+export const activeProjectId = (): string => localStorage.getItem(activeProjectKey) || 'browser-default';
+const stale = 'This project changed in another tab. Reload Studio before editing.';
+
+// Use the same IndexedDB fence even when only one tab exposes Web Locks.
+// No project data is mirrored into this database. A write that cannot
+// acquire its fence must never fall through to an uncoordinated mutation.
+function exclusive<T>(apply: () => T): Promise<T> {
+  if (typeof indexedDB === 'undefined') {
+    if (navigator.locks?.request) return navigator.locks.request(revisionKey, apply);
+    throw Error('Cannot safely coordinate project storage in this browser.');
+  }
+  return new Promise<T>((resolve, reject) => {
+    let blocked = false;
+    const request = indexedDB.open('sas-studio-writers', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('writers');
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => {
+      blocked = true;
+      reject(Error('Project storage is busy. Close other Studio tabs.'));
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        if (blocked) return;
+        const tx = db.transaction('writers', 'readwrite');
+        tx.onabort = () => reject(tx.error ?? Error('Project storage was interrupted'));
+        const ready = tx.objectStore('writers').get(revisionKey);
+        ready.onsuccess = () => {
+          try { resolve(apply()); } catch (error) { reject(error); }
+        };
+      } catch (error) {
+        reject(error);
+      } finally {
+        db.close();
+      }
+    };
+  });
+}
+
+function rejected(result: unknown): boolean {
+  return result === false || (!!result && typeof result === 'object' &&
+    (('success' in result && result.success === false) || ('ok' in result && result.ok === false)));
+}
+
+let opened: BrowserProjectSession | null = null;
+/** Another tab saved or switched the project since this one read it: every edit here is refused until a reload. */
+export const changedInAnotherTab = (): boolean => !!opened && !opened.isCurrent();
+
+/** A tab owns the revision it opened, never the last pointer another tab wrote. */
+export class BrowserProjectSession {
+  private revision = localStorage.getItem(revisionKey);
+  private bound = activeProjectId();
+  private generation = 0;
+
+  /** Runs under the fence before every edit but a drag's own steps: stores what such steps left waiting. */
+  beforeEdit?: () => void;
+
+  id = (): string => this.bound;
+
+  constructor() { opened = this; }
+
+  isCurrent(): boolean {
+    return this.revision === localStorage.getItem(revisionKey) && this.bound === activeProjectId();
+  }
+
+  assertCurrent(): void {
+    if (!this.isCurrent()) throw Error(stale);
+  }
+
+  // Protect a delayed edit even across A → B → A in the same tab. The
+  // caller checks its own inputs under the lock so unrelated local changes
+  // (e.g. a fader during a dry render) can proceed.
+  prepareWrite() {
+    this.assertCurrent();
+    const generation = this.generation;
+    return <T>(apply: () => T) => this.write(apply, generation);
+  }
+
+  // Call only after a successful binding transaction, before notifying listeners.
+  adopt(id: string): void {
+    ++this.generation;
+    this.bound = id;
+  }
+
+  /** Every edit comes through here, so here a full or unreadable storage is told to the user. */
+  async write<T>(apply: () => T, generation = this.generation, step = false): Promise<T> {
+    try {
+      const result = await this.apply(apply, generation, step);
+      if (rejected(result)) tellRefusedWrite((result as { error?: unknown }).error);
+      return result;
+    } catch (error) {
+      const words = storageErrorWords(error);
+      tellRefusedWrite(words);
+      throw error instanceof Error && error.message === words ? error : new Error(words);
+    }
+  }
+
+  /** Resolves once every edit made before this call is saved or refused. Storage that cannot be reached holds nobody up. */
+  settled = async (): Promise<void> => {
+    try { await exclusive(() => undefined); } catch { /* The edit itself has told the musician. */ }
+  };
+
+  /** One step of a drag: it leaves the steps before it waiting. */
+  writeStep = <T>(apply: () => T): Promise<T> => this.write(apply, this.generation, true);
+
+  /** For a page that is going and cannot wait for the fence. A tab that is behind stores nothing. */
+  writeBeforeLeaving(apply: () => void): void {
+    if (this.isCurrent()) this.reserve(apply);
+  }
+
+  private apply<T>(apply: () => T, generation: number, step: boolean): Promise<T> {
+    return exclusive(() => {
+      if (generation !== this.generation) throw Error('Project changed during edit');
+      this.assertCurrent();
+      return this.reserve(() => {
+        if (!step) this.beforeEdit?.();
+        return apply();
+      });
+    });
+  }
+
+  private reserve<T>(apply: () => T): T {
+    // Reserve the next revision before changing any project bytes. A page
+    // returning to A after A → B → A must still detect that it is stale.
+    const previous = this.revision;
+    const next = crypto.randomUUID();
+    localStorage.setItem(revisionKey, next);
+    this.revision = next;
+    let accepted = false;
+    try {
+      const result = apply();
+      accepted = !rejected(result);
+      return result;
+    } finally {
+      if (!accepted) {
+        if (previous === null) localStorage.removeItem(revisionKey);
+        else localStorage.setItem(revisionKey, previous);
+        this.revision = previous;
+      }
+    }
+  }
+}

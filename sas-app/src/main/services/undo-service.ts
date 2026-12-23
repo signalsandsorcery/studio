@@ -1,4 +1,5 @@
 
+import { coreStepLabel } from './core-step-labels';
 import { projectBindingService } from '../../music-engine/services/project-binding-service';
 // S-487 (L5 S4, doc 12 §2.4): on a core project this stack is OFF; undo/redo are the core's intent.undo / intent.redo.
 import { isCoreProjectOpen } from './core-project-state';
@@ -206,7 +207,7 @@ async function coreStep(undoing: boolean): Promise<UndoResult> {
       r.errorCode === 'NOTHING_TO_UNDO' ? 'nothing_to_undo' : r.errorCode === 'NOTHING_TO_REDO' ? 'nothing_to_redo' : `${r.errorCode}: ${r.error}`;
     return { ok: false, canUndo: canUndoNow, canRedo: canRedoNow, error };
   }
-  const label = r.data.steps.length > 1 ? `${r.data.steps.length} changes` : `change ${r.data.target}`;
+  const label = coreStepLabel(r.data);
   return { ok: true, label, canUndo: canUndoNow, canRedo: canRedoNow };
 }
 

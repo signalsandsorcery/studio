@@ -1,6 +1,6 @@
 /** Optional original-session constraints for asynchronous core work. Unscoped/legacy engine calls stay unchanged. */
 import { AsyncLocalStorage } from 'async_hooks';
-import { getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, type CoreProjectState } from './core-project-state';
+import { currentBindingRevision, getCurrentCoreProject, isCoreProjectClosing, isCoreProjectOpening, type CoreProjectState } from './core-project-state';
 
 export type CoreOperationGuard = () => void;
 const storage = new AsyncLocalStorage<CoreOperationGuard | undefined>();
@@ -16,6 +16,11 @@ export function composeCoreOperationGuards(...guards: Array<CoreOperationGuard |
 export class CoreOperationCancelledError extends Error {}
 export function coreOperationSessionKey(project: Pick<CoreProjectState, 'id' | 'openedAt' | 'openEpoch'> | null): string | null {
   return project ? JSON.stringify([project.id, project.openedAt, project.openEpoch === undefined ? ['absent'] : [project.openEpoch]]) : null;
+}
+// A fresh binding can reuse an epoch. A refreshed engine can instead
+// change its epoch without changing the displayed project.
+export function coreOperationBindingKey(): string {
+  return JSON.stringify([currentBindingRevision(), coreOperationSessionKey(getCurrentCoreProject())]);
 }
 export function captureCoreOperationGuard(message: string): CoreOperationGuard {
   const project = getCurrentCoreProject();

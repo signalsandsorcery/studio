@@ -86,6 +86,8 @@ export function activeOrderOf(
  * Ensure every group with an eligible pool points at a LIVE eligible member
  * (stale dbIds — deletions, group edits, freshly DB-muted actives — reset to
  * the first in order), and groups without eligible members carry no entry.
+ * An active member that was just muted hands over to an eligible sibling of its
+ * unit, if there is one: the rest of the unit keeps playing.
  * A pointer at any live member of a unit is kept as-is (the unit is derived
  * from its order) — no forced canonicalization, no spurious `changed` flips.
  */
@@ -109,7 +111,8 @@ export function normalizeActive(
     if (current && eligible.some((m) => m.dbId === current)) {
       active[group.groupId] = current;
     } else {
-      active[group.groupId] = eligible[0].dbId;
+      const order = group.members.find((m) => m.dbId === current)?.order;
+      active[group.groupId] = (eligible.find((m) => m.order === order) ?? eligible[0]).dbId;
       changed = true;
     }
   }
@@ -118,7 +121,8 @@ export function normalizeActive(
 
 /**
  * Advance every group one step around its eligible pool of UNITS (distinct
- * order values). Groups with a single eligible unit stay put;
+ * order values). A group whose active unit was muted steps on from that
+ * unit's place. Groups with a single eligible unit stay put;
  * `pinnedGroupIds` hold their current member (and thereby its unit). The
  * returned pointer is the next unit's representative (lowest-dbId eligible
  * member).
@@ -139,12 +143,9 @@ export function advanceActive(
       continue;
     }
     const orders = distinctOrders(group);
-    const currentOrder =
-      currentDbId !== undefined
-        ? eligible.find((m) => m.dbId === currentDbId)?.order
-        : undefined;
-    const idx = currentOrder !== undefined ? orders.indexOf(currentOrder) : -1;
-    const nextOrder = orders[(idx + 1) % orders.length];
+    const currentOrder = group.members.find((m) => m.dbId === currentDbId)?.order;
+    const nextOrder =
+      currentOrder === undefined ? orders[0] : (orders.find((o) => o > currentOrder) ?? orders[0]);
     // Representative of the next unit: first pool member with that order.
     next[group.groupId] = eligible.find((m) => m.order === nextOrder)!.dbId;
   }

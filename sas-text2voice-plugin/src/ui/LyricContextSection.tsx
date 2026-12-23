@@ -17,8 +17,9 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import type { PluginHost } from '@signalsandsorcery/plugin-sdk';
+import { inTurn } from '@signalsandsorcery/plugin-sdk';
 import { asTextFileHost, chooseLyricFiles, FILE_HOST_MISSING_MESSAGE, readLyricFile, titleFromPath } from '../lyric-files';
-import { addDocument, emptyPack, loadPack, packSummary, removeDocument, replaceDocument, savePack, type LyricPack } from '../lyric-pack';
+import { addDocument, emptyPack, loadPack, packSummary, removeDocument, replaceDocument, savePack, TEXT2VOICE_LYRIC_PACK_KEY, type LyricPack } from '../lyric-pack';
 
 /** Plain-words status lines (exported for the tests). */
 export const ADD_EMPTY_MESSAGE = 'Paste some text first, or choose a file.';
@@ -48,7 +49,7 @@ export function LyricContextSection({ host, defaultOpen = false }: LyricContextS
 
   useEffect(() => {
     let cancelled = false;
-    void loadPack(host).then((p) => {
+    void inTurn(host, TEXT2VOICE_LYRIC_PACK_KEY, () => loadPack(host)).then((p) => {
       if (!cancelled) setPack(p);
     });
     return () => {
@@ -56,11 +57,16 @@ export function LyricContextSection({ host, defaultOpen = false }: LyricContextS
     };
   }, [host]);
 
-  const commit = useCallback(
-    async (next: LyricPack): Promise<void> => {
-      setPack(next);
-      await savePack(host, next).catch(() => {});
-    },
+  /** Changes the documents as they are when its turn comes: the page may not have them yet, or not the last change. */
+  const change = useCallback(
+    <E extends { pack: LyricPack }>(edit: (stored: LyricPack) => E): Promise<E> =>
+      inTurn(host, TEXT2VOICE_LYRIC_PACK_KEY, async () => {
+        const stored = await loadPack(host);
+        const made = edit(stored);
+        if (made.pack !== stored) await savePack(host, made.pack).catch(() => {});
+        setPack(made.pack);
+        return made;
+      }),
     [host],
   );
 
@@ -80,7 +86,6 @@ export function LyricContextSection({ host, defaultOpen = false }: LyricContextS
     if (!paths) return;
     setBusy(true);
     setFileStatus(READING_MESSAGE);
-    let next = pack;
     const notes: string[] = [];
     let added = 0;
     for (const path of paths) {
@@ -89,29 +94,27 @@ export function LyricContextSection({ host, defaultOpen = false }: LyricContextS
         notes.push(r.message);
         continue;
       }
-      const edit = addDocument(next, { title: titleFromPath(path), text: r.text, source: 'file', path });
+      const { text } = r;
+      const edit = await change((stored) => addDocument(stored, { title: titleFromPath(path), text, source: 'file', path }));
       if (edit.note) notes.push(edit.note);
       if (edit.docId) added += 1;
-      next = edit.pack;
     }
-    await commit(next);
     setBusy(false);
     setFileStatus([added > 0 ? `Added ${added} document${added === 1 ? '' : 's'}.` : '', ...notes].filter(Boolean).join(' '));
-  }, [host, pack, commit]);
+  }, [host, change]);
 
   const addPasted = useCallback(async (): Promise<void> => {
     if (!paste.trim()) {
       setAddStatus(ADD_EMPTY_MESSAGE);
       return;
     }
-    const edit = addDocument(pack, { title: name.trim() || undefined, text: paste, source: 'paste' });
+    const edit = await change((stored) => addDocument(stored, { title: name.trim() || undefined, text: paste, source: 'paste' }));
     if (edit.docId) {
-      await commit(edit.pack);
       setPaste('');
       setName('');
     }
     setAddStatus(edit.note ?? (edit.docId ? 'Added.' : ''));
-  }, [paste, name, pack, commit]);
+  }, [paste, name, change]);
 
   const reload = useCallback(
     async (id: string, path: string): Promise<void> => {
@@ -128,12 +131,12 @@ export function LyricContextSection({ host, defaultOpen = false }: LyricContextS
         setFileStatus(r.message);
         return;
       }
-      const edit = replaceDocument(pack, id, r.text);
-      await commit(edit.pack);
+      const { text } = r;
+      const edit = await change((stored) => replaceDocument(stored, id, text));
       setBusy(false);
       setFileStatus(edit.note ?? 'Read again.');
     },
-    [host, pack, commit],
+    [host, change],
   );
 
   return (
@@ -168,7 +171,7 @@ export function LyricContextSection({ host, defaultOpen = false }: LyricContextS
                   Reload from file
                 </button>
               )}
-              <button type="button" className={BTN} onClick={() => void commit(removeDocument(pack, d.id).pack)} data-testid={`text2voice-lyric-remove-${d.id}`}>
+              <button type="button" className={BTN} onClick={() => void change((stored) => removeDocument(stored, d.id))} data-testid={`text2voice-lyric-remove-${d.id}`}>
                 Remove
               </button>
             </div>

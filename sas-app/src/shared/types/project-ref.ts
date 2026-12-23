@@ -25,13 +25,33 @@ export const SASPROJECT_EXTENSION = 'sasproject';
 /** The prefix of a core project's id string. */
 export const CORE_PROJECT_ID_PREFIX = 'core:';
 
+/** ASCII letters only, as the core's `eq_ignore_ascii_case`: no other letter folds onto one of these. */
+function asciiLower(s: string): string {
+  return s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+}
+
+/** The last name of a path, without a trailing separator. */
+function lastName(p: string): string {
+  return p.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? '';
+}
+
 /**
- * True when the path names a `.sasproject` package (by name only; nothing is read). The extension is case-exact, as
- * the core's `is_package` compares it (red team N1): `Song.SASPROJECT` would be refused as NOT_A_PACKAGE.
+ * True when the path names a `.sasproject` package (by name only; nothing is read). The one comparison of the
+ * extension in the app, ASCII case-blind as the core's `sas_package::has_extension` (ruled 2026-12-22):
+ * `Song.SASPROJECT` and `Song.SasProject` are projects. What the app names itself is lower case
+ * ([`SASPROJECT_EXTENSION`]), a name that already ends in the extension in any case never gets it appended, and a
+ * folder that exists is never renamed.
  */
 export function isSasprojectPath(p: string): boolean {
-  const base = p.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? '';
-  return base.endsWith(`.${SASPROJECT_EXTENSION}`) && base.length > SASPROJECT_EXTENSION.length + 1;
+  const base = lastName(p);
+  const dotted = SASPROJECT_EXTENSION.length + 1;
+  return base.length > dotted && asciiLower(base.slice(-dotted)) === `.${SASPROJECT_EXTENSION}`;
+}
+
+/** A package's folder name without its extension, in whatever case the extension is written; other names whole. */
+export function sasprojectFolderName(p: string): string {
+  const base = lastName(p);
+  return isSasprojectPath(base) ? base.slice(0, -(SASPROJECT_EXTENSION.length + 1)) : base;
 }
 
 /**
@@ -41,6 +61,16 @@ export function isSasprojectPath(p: string): boolean {
 export function isLegacyProjectPath(p: string): boolean {
   const base = (p.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? '').toLowerCase();
   return (base.endsWith('.sas') && base.length > 4) || (base.endsWith('.sasproj') && base.length > 8);
+}
+
+/** The song file Studio on the Web saves. The desktop app opens it as a new project (web-song-open.ts). */
+export const WEB_SONG_EXTENSION = 'sasplay';
+
+/** True when the path names a Web song file (by name only; nothing is read). */
+export function isWebSongPath(p: string): boolean {
+  const base = lastName(p);
+  const dotted = WEB_SONG_EXTENSION.length + 1;
+  return base.length > dotted && asciiLower(base.slice(-dotted)) === `.${WEB_SONG_EXTENSION}`;
 }
 
 /** The id string for a core project at `packagePath`. */

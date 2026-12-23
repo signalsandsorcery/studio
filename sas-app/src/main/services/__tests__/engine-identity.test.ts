@@ -359,6 +359,25 @@ describe('AudioEngineManager start: identity + capabilities (S-481)', () => {
     }
   });
 
+  it.each([0xc0000409, 0xc0000409 | 0])(
+    'an engine that aborted itself on Windows (%d) is restarted; the message says so and names no crash log',
+    async (code) => {
+      jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
+      try {
+        const m = exitingCore([code, code, code, code, code]);
+        void m.start();
+        await jest.advanceTimersByTimeAsync(30_000);
+        expect(spawned).toHaveLength(4);
+        const st = (m as unknown as { lastStatus: { status: string; error?: string } }).lastStatus;
+        expect(st.status).toBe('error');
+        expect(st.error).toMatch(/stopped by itself after an internal error \(code 0xC0000409; Windows keeps no crash log for this\); gave up after 3 restarts/);
+        expect(st.error).not.toContain('sas-core-crash-');
+      } finally {
+        jest.useRealTimers();
+      }
+    }
+  );
+
   it('B2: a 69 keeps the legacy recovery: the restart rescans and moves to the next free port', async () => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
     try {

@@ -134,14 +134,15 @@ export function useTransitionOps({
       bpm: number,
       sliderPos: number,
       timeSignature?: string,
+      writer: PluginHost = host,
     ): Promise<void> => {
-      if (host.setTrackVolumeAutomation) {
+      if (writer.setTrackVolumeAutomation) {
         const curves = buildCrossfadeVolumeCurves(bars, bpm, sliderPos, undefined, timeSignature);
-        await host.setTrackVolumeAutomation(originTrackId, curves.origin).catch(() => {});
-        await host.setTrackVolumeAutomation(targetTrackId, curves.target).catch(() => {});
+        await writer.setTrackVolumeAutomation(originTrackId, curves.origin);
+        await writer.setTrackVolumeAutomation(targetTrackId, curves.target);
       } else {
-        await host.setTrackVolume(originTrackId, EQUAL_POWER_GAIN).catch(() => {});
-        await host.setTrackVolume(targetTrackId, EQUAL_POWER_GAIN).catch(() => {});
+        await writer.setTrackVolume(originTrackId, EQUAL_POWER_GAIN).catch(() => {});
+        await writer.setTrackVolume(targetTrackId, EQUAL_POWER_GAIN).catch(() => {});
       }
     },
     [host],
@@ -158,10 +159,11 @@ export function useTransitionOps({
       sliderPos: number,
       gesture: FadeGesture,
       timeSignature?: string,
+      writer: PluginHost = host,
     ): Promise<void> => {
-      if (!host.setTrackVolumeAutomation) return;
+      if (!writer.setTrackVolumeAutomation) return;
       const points = buildFadeVolumeCurve(bars, bpm, direction, sliderPos, gesture, undefined, timeSignature);
-      await host.setTrackVolumeAutomation(trackId, points).catch(() => {});
+      await writer.setTrackVolumeAutomation(trackId, points);
     },
     [host],
   );
@@ -491,37 +493,29 @@ export function useTransitionOps({
   // Mute/solo act on BOTH layers together (group); per-layer volume/pan reuse
   // the normal handlers (members are normal tracks). Delete removes the whole
   // pair + its scene-data keys.
-  const handleCrossfadeMute = useCallback(
-    (pair: ResolvedCrossfadePair): void => {
-      const newMuted = !pair.origin.runtimeState.muted;
-      for (const id of [pair.origin.handle.id, pair.target.handle.id]) {
-        setTracks((prev) =>
-          prev.map((t) =>
-            t.handle.id === id
-              ? { ...t, runtimeState: { ...t.runtimeState, muted: newMuted } }
-              : t,
-          ),
-        );
-        host.setTrackMute(id, newMuted).catch(() => {});
-      }
-    },
-    [host, setTracks],
-  );
+  const handleCrossfadeMute = useCallback((pair: ResolvedCrossfadePair): void => {
+    const ids = [pair.origin.handle.id, pair.target.handle.id];
+    const next = !pair.origin.runtimeState.muted;
+    const show = (on: boolean): void => setTracks(prev => prev.map(t => (ids.includes(t.handle.id) ? { ...t, runtimeState: { ...t.runtimeState, muted: on } } : t)));
+    show(next);
+    // Refused for one of them: both are as they were, and so is the button.
+    void Promise.all(ids.map((id) => host.setTrackMute(id, next))).catch(() => {
+      show(!next);
+      for (const id of ids) host.setTrackMute(id, !next).catch(() => {});
+    });
+  }, [host, setTracks]);
 
-  const handleCrossfadeSolo = useCallback(
-    (pair: ResolvedCrossfadePair): void => {
-      const newSolo = !pair.origin.runtimeState.solo;
-      for (const id of [pair.origin.handle.id, pair.target.handle.id]) {
-        setTracks((prev) =>
-          prev.map((t) =>
-            t.handle.id === id ? { ...t, runtimeState: { ...t.runtimeState, solo: newSolo } } : t,
-          ),
-        );
-        host.setTrackSolo(id, newSolo).catch(() => {});
-      }
-    },
-    [host, setTracks],
-  );
+  const handleCrossfadeSolo = useCallback((pair: ResolvedCrossfadePair): void => {
+    const ids = [pair.origin.handle.id, pair.target.handle.id];
+    const next = !pair.origin.runtimeState.solo;
+    const show = (on: boolean): void => setTracks(prev => prev.map(t => (ids.includes(t.handle.id) ? { ...t, runtimeState: { ...t.runtimeState, solo: on } } : t)));
+    show(next);
+    // Refused for one of them: both are as they were, and so is the button.
+    void Promise.all(ids.map((id) => host.setTrackSolo(id, next))).catch(() => {
+      show(!next);
+      for (const id of ids) host.setTrackSolo(id, !next).catch(() => {});
+    });
+  }, [host, setTracks]);
 
   const handleCrossfadeDelete = useCallback(
     async (pair: ResolvedCrossfadePair): Promise<void> => {
@@ -556,6 +550,7 @@ export function useTransitionOps({
   const crossfadeSliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const handleCrossfadeSlider = useCallback(
     (pair: ResolvedCrossfadePair, pos: number): void => {
+      const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
       setCrossfadePairsMeta((prev) =>
         prev.map((p) => (p.groupId === pair.groupId ? { ...p, sliderPos: pos } : p)),
       );
@@ -572,7 +567,8 @@ export function useTransitionOps({
             mc.bpm,
             pos,
             mc.timeSignature,
-          );
+            edit,
+          ).catch(() => {});
           if (activeSceneId) {
             const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<
               string,
@@ -581,7 +577,7 @@ export function useTransitionOps({
             for (const dbId of [pair.originDbId, pair.targetDbId]) {
               const meta = asCrossfadeMeta(sceneData[`track:${dbId}:crossfade`]);
               if (meta) {
-                host
+                edit
                   .setSceneData(activeSceneId, `track:${dbId}:crossfade`, { ...meta, sliderPos: pos })
                   .catch(() => {});
               }
@@ -620,6 +616,7 @@ export function useTransitionOps({
   const fadeSliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const handleFadeSlider = useCallback(
     (fade: ResolvedFade, pos: number): void => {
+      const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
       setFadesMeta((prev) =>
         prev.map((f) => (f.dbId === fade.dbId ? { ...f, meta: { ...f.meta, sliderPos: pos } } : f)),
       );
@@ -635,7 +632,8 @@ export function useTransitionOps({
             pos,
             fade.meta.gesture,
             mc.timeSignature,
-          );
+            edit,
+          ).catch(() => {});
           if (activeSceneId) {
             const sceneData = (await host.getAllSceneData(activeSceneId)) as Record<
               string,
@@ -643,7 +641,7 @@ export function useTransitionOps({
             >;
             const meta = asFadeMeta(sceneData[`track:${fade.dbId}:fade`]);
             if (meta) {
-              host
+              edit
                 .setSceneData(activeSceneId, `track:${fade.dbId}:fade`, { ...meta, sliderPos: pos })
                 .catch(() => {});
             }
@@ -807,6 +805,7 @@ export function useTransitionOps({
   const groupFadeSliderTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const handleGroupFadeSlider = useCallback(
     (group: ResolvedGroupFade, pos: number): void => {
+      const edit = host.asOneUndoStep?.() ?? host; // one press is one Undo step
       setFadesMeta((prev) =>
         prev.map((f) =>
           f.meta.groupId === group.groupId ? { ...f, meta: { ...f.meta, sliderPos: pos } } : f,
@@ -830,11 +829,12 @@ export function useTransitionOps({
               pos,
               group.gesture,
               mc.timeSignature,
-            );
+              edit,
+            ).catch(() => {});
             if (activeSceneId && sceneData) {
               const meta = asFadeMeta(sceneData[`track:${member.dbId}:fade`]);
               if (meta) {
-                host
+                edit
                   .setSceneData(activeSceneId, `track:${member.dbId}:fade`, {
                     ...meta,
                     sliderPos: pos,
@@ -956,7 +956,7 @@ export function useTransitionOps({
           fade.meta.sliderPos,
           fade.meta.gesture,
           mc.timeSignature,
-        );
+        ).catch(() => {});
       }
     })();
   }, [resolvedFades, host, applyFadeAutomation]);

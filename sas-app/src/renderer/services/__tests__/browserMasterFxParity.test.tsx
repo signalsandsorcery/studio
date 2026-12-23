@@ -111,7 +111,9 @@ describe('BrowserMasterFxStore <-> Electron masterMonitor IPC parity', () => {
     render(
       <MasterFxDrawer
         fx={store.listFx().fx}
-        availableFx={store.listAvailableFx().fx}
+        availableFx={store.listAvailableFx().fx.map(({ pluginId, name, manufacturer, category }) => ({
+          pluginId, name, manufacturer, category, type: 'internal' as const,
+        }))}
         fxLoading={false}
         lastError={null}
         onRefreshFx={jest.fn()}

@@ -82,7 +82,8 @@ export function StemsPanel({
   const [isLoadingTracks, setIsLoadingTracks] = useState(false);
   const [stemSplitterAvailable, setStemSplitterAvailable] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const saveTimeoutRefs = useRef<Record<string, NodeJS.Timeout>>({});
+  /** Descriptions that are typed but not saved yet, by track: each is saved half a second after the last key. */
+  const unsavedWords = useRef<Record<string, { timer: NodeJS.Timeout; save: () => void }>>({});
   /** Maps engine track ID → stable DB UUID for plugin_data key construction */
   const engineToDbIdRef = useRef<Map<string, string>>(new Map());
 
@@ -279,12 +280,13 @@ export function StemsPanel({
     host.isStemSplitterAvailable().then(setStemSplitterAvailable).catch(() => {});
   }, [host]);
 
-  // ─── Cleanup save timeouts on unmount ────────────────────────────
+  // ─── Typed words are saved when the panel closes ────────────────────────────
   useEffect(() => {
-    const refs = saveTimeoutRefs;
+    const unsaved = unsavedWords;
     return () => {
-      for (const timeout of Object.values(refs.current)) {
-        clearTimeout(timeout);
+      for (const { timer, save } of Object.values(unsaved.current)) {
+        clearTimeout(timer);
+        save();
       }
     };
   }, []);
@@ -340,6 +342,8 @@ export function StemsPanel({
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
     try {
       await host.deleteTrack(trackId);
+      clearTimeout(unsavedWords.current[trackId]?.timer);
+      delete unsavedWords.current[trackId];
       // Clean up description from scene data (use stable DB UUID for key)
       const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       if (activeSceneId) {
@@ -360,14 +364,14 @@ export function StemsPanel({
 
     // Debounced save to scene data (use stable DB UUID for key)
     const dbId = engineToDbIdRef.current.get(trackId) ?? trackId;
-    if (saveTimeoutRefs.current[trackId]) {
-      clearTimeout(saveTimeoutRefs.current[trackId]);
-    }
-    saveTimeoutRefs.current[trackId] = setTimeout(() => {
+    clearTimeout(unsavedWords.current[trackId]?.timer);
+    const save = (): void => {
+      delete unsavedWords.current[trackId];
       if (activeSceneId) {
         host.setSceneData(activeSceneId, `track:${dbId}:description`, description).catch(() => {});
       }
-    }, 500);
+    };
+    unsavedWords.current[trackId] = { timer: setTimeout(save, 500), save };
   }, [host, activeSceneId]);
 
   // ─── Generate audio ──────────────────────────────────────────────
@@ -581,6 +585,17 @@ export function StemsPanel({
 
     try {
       const result = await host.splitStems(trackId);
+      // Like any other track's words, so that a stem says what it is after the project is opened again.
+      const wordsOf = (stemType: string): string => `${stemType} stem`;
+      if (activeSceneId) {
+        await Promise.all(result.stems.map((stem) =>
+          host.setSceneData(activeSceneId, `track:${stem.track.dbId}:description`, wordsOf(stem.stemType)).catch(() => undefined)));
+      }
+      // Splitting takes minutes. When another scene was opened meanwhile, the stems are in the one they came from.
+      if (tracksLoadedForSceneRef.current !== activeSceneId) {
+        host.showToast('success', 'Stems separated', `Created ${result.stems.length} stem tracks (all muted) in the scene of the split track`);
+        return;
+      }
 
       // Stem tracks inherit cue points from the parent — the host's
       // splitStems() already wrote them via setCuePoints. We pull them
@@ -591,7 +606,7 @@ export function StemsPanel({
       const inheritedCues = parentTrack?.cuePoints ?? null;
       const newStemTracks: AudioTrackState[] = result.stems.map(stem => ({
         handle: stem.track,
-        description: `${stem.stemType} stem`,
+        description: wordsOf(stem.stemType),
         runtimeState: { id: stem.track.id, muted: true, solo: false, volume: 0.75, pan: 0 },
         fxDrawerOpen: false,
         isGenerating: false,
@@ -626,7 +641,7 @@ export function StemsPanel({
       const msg = error instanceof Error ? error.message : 'Stem splitting failed';
       host.showToast('error', 'Stem split failed', msg);
     }
-  }, [host]);
+  }, [host, tracks, activeSceneId]);
 
   // ─── Push header content (+ Add button) to accordion header ─────
   const needsContract = !sceneContext?.hasContract;

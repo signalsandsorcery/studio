@@ -19,6 +19,7 @@ import { coreCreateTrackInScene } from './core-instrument-tool-handlers';
 import { generateCoreMidiNow } from './core-generation-handlers';
 import { coreOwnedTrack, invokeOwnerHost } from './core-panel-route';
 import { mkRemediation } from '../../services/next-steps-engine';
+import { isTempoInRange, tempoRangeMessage } from '../../../shared/constants/tempo-range';
 type Params = Record<string, unknown>;
 type Track = { name: string; role: string; prompt: string; bars?: number; key?: string; mode?: string };
 interface CoreCompositionInput { action: string; name: string; description: string; bars: number; meter: string; tracks: Track[]; bpm?: number; plan?: Plan }
@@ -59,7 +60,7 @@ function admit(action: string, params: Params): CoreCompositionInput | Operation
   const focus = coreSceneFor(doc, undefined);
   const meter = String(p.timeSignature ?? (focus ? `${focus.meter.num}/${focus.meter.den}` : '4/4'));
   if (!(ALLOWED_TIME_SIGNATURES as readonly string[]).includes(meter)) return failure(action, 'Unsupported scene time signature.');
-  if (p.bpm !== undefined && (typeof p.bpm !== 'number' || !Number.isFinite(p.bpm) || p.bpm < 20 || p.bpm > 300)) return failure(action, 'BPM must be between 20 and 300.');
+  if (p.bpm !== undefined && !isTempoInRange(p.bpm)) return failure(action, tempoRangeMessage(p.bpm));
   const tracks: Track[] = [];
   if (action !== 'compose_contract') {
     if (!Array.isArray(p.tracks) || p.tracks.length === 0) return failure(action, 'Composition requires a non-empty tracks array.');

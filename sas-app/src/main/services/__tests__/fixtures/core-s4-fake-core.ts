@@ -63,6 +63,8 @@ export class FakeCore implements CoreIntentEngine {
   failNext: { errorCode: string; error: string; details?: unknown } | null = null;
   /** The arrangement uses these scenes (`scene.remove` → SCENE_IN_USE). */
   readonly scenesInUse = new Set<string>();
+  /** The open the fake's seqs belong to, as `intent.history` names it. */
+  openEpoch = '00000000000000fa';
   /** When false, the fake publishes no intentApplied (the store then needs a forced re-read). */
   publishEvents = true;
   /** The fake's clock (ms) for the D26 gesture window. */
@@ -74,7 +76,7 @@ export class FakeCore implements CoreIntentEngine {
   /** When true, project.snapshot fails (the store cannot catch up). */
   snapshotFails = false;
   private log: LogEntry[] = [];
-  private redo: LogEntry[] = [];
+  private redo: Array<LogEntry & { steps?: number[] }> = [];
   private listener: ((name: string, params: Json) => void) | null = null;
   private minted = 0;
 
@@ -220,7 +222,11 @@ export class FakeCore implements CoreIntentEngine {
         const s = this.scene(String(p.sceneId));
         if (!s) return fail('NOT_FOUND', 'no scene', { kind: 'scene', value: p.sceneId });
         if (command === 'scene.rename') s.name = p.name;
-        if (command === 'scene.setLength') s.lengthBars = p.bars;
+        // As the engine: another length clears the scene's chords in the same step; the same length keeps them.
+        if (command === 'scene.setLength' && s.lengthBars !== p.bars) {
+          s.lengthBars = p.bars;
+          s.chords = { ...(s.chords as Record<string, unknown>), segments: [] };
+        }
         if (command === 'scene.setMeter') s.meter = { num: p.num, den: p.den };
         return { scope: [`scene:${String(p.sceneId)}`], result: {} };
       }
@@ -325,6 +331,8 @@ export class FakeCore implements CoreIntentEngine {
   async coreIntentStep(undo: boolean, params: Json): Promise<BridgeResult<unknown>> {
     this.calls.push({ method: undo ? 'intent.undo' : 'intent.redo', params: clone(params) });
     if (this.readOnly) return fail('READ_ONLY', 'read-only', { why: this.readOnly });
+    if (params.baseEpoch !== undefined && params.baseEpoch !== this.openEpoch) return fail('SEQ_CONFLICT', 'the base was read in another open', { seq: this.seq, openEpoch: this.openEpoch, reason: 'reopened' });
+    if (typeof params.baseSeq === 'number' && params.baseSeq !== this.seq) return fail('SEQ_CONFLICT', `baseSeq ${params.baseSeq} is not the document's seq ${this.seq}`, { seq: this.seq });
     const actor = typeof params.actor === 'string' ? params.actor : 'app';
     if (undo) {
       const step = this.lastStep();
@@ -336,9 +344,9 @@ export class FakeCore implements CoreIntentEngine {
       this.clips.clear();
       for (const [k, v] of restored.clips) this.clips.set(k, v);
       for (const e of step) e.undone = true;
-      this.redo.push({ ...first, before: after });
-      this.seq++;
       const seqs = step.map((e) => e.seq);
+      this.redo.push({ ...first, before: after, steps: seqs });
+      this.seq++;
       const scope = step.flatMap((e) => e.scope);
       this.publish('intentApplied', { seq: this.seq, actor, command: 'intent.undo', scope });
       return { ok: true, data: { seq: this.seq, scope, undoes: Math.max(...seqs), ...(seqs.length > 1 ? { steps: seqs } : {}) } };
@@ -351,7 +359,8 @@ export class FakeCore implements CoreIntentEngine {
     for (const [k, v] of restored.clips) this.clips.set(k, v);
     this.seq++;
     this.publish('intentApplied', { seq: this.seq, actor, command: 'intent.redo', scope: r.scope });
-    return { ok: true, data: { seq: this.seq, scope: r.scope, redoes: r.seq } };
+    // As the core answers: a step of several entries names every seq it redid.
+    return { ok: true, data: { seq: this.seq, scope: r.scope, redoes: r.seq, ...(r.steps && r.steps.length > 1 ? { steps: r.steps } : {}) } };
   }
 
   async coreIntentLog(params: Json): Promise<BridgeResult<unknown>> {
@@ -398,7 +407,7 @@ export class FakeCore implements CoreIntentEngine {
         seq: this.seq,
         stackSeq: this.seq,
         firstSeq: 1,
-        openEpoch: 'epoch-fake',
+        openEpoch: this.openEpoch,
         readOnly: this.readOnly !== null,
         held: false,
         undoDepth: done.length,

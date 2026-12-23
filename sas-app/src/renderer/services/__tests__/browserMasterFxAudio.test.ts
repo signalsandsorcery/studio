@@ -59,6 +59,8 @@ describe('BrowserMasterFxAudioChain', () => {
     expect(chain.available).toBe(false);
     const res = chain.applyChain([
       {
+        index: 0,
+        pluginId: 'web-eq-3band',
         id: 'web-eq-3band',
         name: 'Web Audio 3-Band EQ',
         category: 'eq',
@@ -79,6 +81,8 @@ describe('BrowserMasterFxAudioChain', () => {
 
     const fx: LoadedMasterFx[] = [
       {
+        index: 0,
+        pluginId: 'web-eq-3band',
         id: 'web-eq-3band',
         name: 'Web Audio 3-Band EQ',
         category: 'eq',
@@ -87,6 +91,8 @@ describe('BrowserMasterFxAudioChain', () => {
         params: { lowGainDb: 4, midGainDb: -3, highGainDb: 2 },
       },
       {
+        index: 1,
+        pluginId: 'web-compressor',
         id: 'web-compressor',
         name: 'Web Audio Dynamics Compressor',
         category: 'dynamics',
@@ -95,6 +101,8 @@ describe('BrowserMasterFxAudioChain', () => {
         params: { thresholdDb: -20, ratio: 6, attackMs: 15, releaseMs: 200 },
       },
       {
+        index: 2,
+        pluginId: 'web-limiter',
         id: 'web-limiter',
         name: 'Web Audio Brickwall Limiter',
         category: 'dynamics',
@@ -132,6 +140,8 @@ describe('BrowserMasterFxAudioChain', () => {
     const chain = new BrowserMasterFxAudioChain(ctx);
     const res = chain.applyChain([
       {
+        index: 0,
+        pluginId: 'web-limiter',
         id: 'web-limiter',
         name: 'Web Audio Brickwall Limiter',
         category: 'dynamics',
@@ -171,6 +181,8 @@ describe('BrowserMasterFxAudioChain', () => {
     chain.applyChain(
       [
         {
+          index: 0,
+          pluginId: 'web-eq-3band',
           id: 'web-eq-3band',
           name: 'Web Audio 3-Band EQ',
           category: 'eq',
@@ -190,6 +202,8 @@ describe('BrowserMasterFxAudioChain', () => {
     chain.applyChain(
       [
         {
+          index: 0,
+          pluginId: 'web-limiter',
           id: 'web-limiter',
           name: 'Web Audio Brickwall Limiter',
           category: 'dynamics',

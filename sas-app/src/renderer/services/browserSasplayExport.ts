@@ -2,6 +2,10 @@
 // Emits a valid uncompressed (STORE, method 0) ZIP containing manifest.json + project.json.
 
 import { crc32 } from '../../shared/utils/crc32';
+import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
+import type { BrowserPluginStateStore, BrowserPluginTrack } from './browserPluginState';
+import { readSasplayMidi } from './browserSasplayMidi';
+import { rowFieldsOf } from './browserSasplayRows';
 
 export interface SasplayExportInput {
   projectId: string;
@@ -14,6 +18,19 @@ export interface SasplayExportInput {
   activeSceneId?: string | null;
   scenes?: readonly Record<string, unknown>[];
   tracks?: readonly Record<string, unknown>[];
+  arrangement?: ArrangementDoc | null;
+}
+
+export function exportSasplayTrack(
+  track: BrowserPluginTrack,
+  store: BrowserPluginStateStore,
+): Record<string, unknown> {
+  const saved = store.get(track.pluginId, `track:${track.id}:midi`, track.sceneId);
+  const written = { ...track, ...rowFieldsOf(track, store) };
+  if (saved == null) return written;
+  const midiClip = readSasplayMidi(saved);
+  if (!midiClip) throw new Error(`Invalid MIDI in track ${track.name}`);
+  return { ...written, midiClip };
 }
 
 function writeU16(view: DataView, offset: number, val: number): void {
@@ -24,7 +41,7 @@ function writeU32(view: DataView, offset: number, val: number): void {
   view.setUint32(offset, val >>> 0, true);
 }
 
-function buildStoreZip(entries: Array<{ name: string; data: Uint8Array }>): Uint8Array {
+export function buildStoreZip(entries: Array<{ name: string; data: Uint8Array }>): Uint8Array {
   const enc = new TextEncoder();
   const localParts: Uint8Array[] = [];
   const centralParts: Uint8Array[] = [];
@@ -140,8 +157,10 @@ export function buildSasplayZip(input: SasplayExportInput): {
     ...(input.key ? { key: { tonic: input.key.tonic, mode: input.key.mode } } : {}),
     ...(Array.isArray(input.chords) ? { chords: [...input.chords] } : {}),
     activeSceneId: input.activeSceneId ?? null,
-    scenes: input.scenes ?? [],
+    // The format has no field for Animate, and Save As says so.
+    scenes: (input.scenes ?? []).map(({ animations: _animations, ...scene }) => scene),
     tracks: input.tracks ?? [],
+    ...(input.arrangement ? { arrangement: { ...input.arrangement, projectId: input.projectId } } : {}),
     drumPattern: [...(input.drumPattern ?? [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])],
   };
   const bytes = buildStoreZip([

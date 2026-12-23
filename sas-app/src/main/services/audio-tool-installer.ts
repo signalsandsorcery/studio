@@ -70,16 +70,10 @@ export class AudioToolInstallerService {
         : '.config/signals-and-sorcery/bin/audio-tool';
 
   /**
-   * Legacy install directory left behind by older builds. We sweep it
-   * best-effort on first launch — frees ~250 MB on macOS. Failures are
-   * log-only; the user can `rm -rf` manually if needed.
+   * Install directory left behind by older builds, beside today's. We sweep it best-effort on first launch — frees
+   * ~250 MB on macOS. Failures are log-only; the user can `rm -rf` manually if needed.
    */
-  private static readonly LEGACY_PROCESSOR_SUBPATH =
-    process.platform === 'darwin'
-      ? 'Library/Application Support/signals-and-sorcery/bin/audio-processor'
-      : process.platform === 'win32'
-        ? 'AppData/Roaming/signals-and-sorcery/bin/audio-processor'
-        : '.config/signals-and-sorcery/bin/audio-processor';
+  private static readonly LEGACY_DIR_NAME = 'audio-processor';
 
   /** Exposed as a method so it can be mocked in tests. */
   public static getModuleDir(): string {
@@ -180,8 +174,8 @@ export class AudioToolInstallerService {
    * install attempt; failure is log-only.
    */
   private static cleanupLegacyInstall(): void {
-    const homeDir = app.getPath('home');
-    const legacyPath = path.join(homeDir, this.LEGACY_PROCESSOR_SUBPATH);
+    // Never from `home` on Windows: Electron answers the real profile there, even in a run with its own app data folder.
+    const legacyPath = path.join(path.dirname(this.getInstallPath()), this.LEGACY_DIR_NAME);
     if (!fs.existsSync(legacyPath)) {
       return;
     }

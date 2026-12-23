@@ -1,76 +1,84 @@
+/**
+ * The presets a panel saves for its user, on this computer: one JSON file per preset,
+ * `<userData>/plugin-presets/<panel>/<id>.json`. They belong to the panel, not to a project, and need none open.
+ *
+ * - The file is named by the preset's id, which is made here. The name is the user's own text: it is kept inside the
+ *   file and never becomes a path, whatever it holds.
+ * - A name is one preset per panel: saving it again replaces that preset, which keeps its id.
+ * - A save is whole or not at all: written beside the file, flushed, then renamed over it. When it fails (a full disk),
+ *   the preset that was there is untouched.
+ * - A file that cannot be read is skipped, never changed, and reported once; the others are still listed.
+ */
+import { randomUUID } from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
+import { DISK_SPACE_CODE, diskSpaceMessage } from '../../shared/disk-space-message';
+import { PluginPresets, type PresetFiles } from '../../shared/plugin-presets';
+import { PluginError } from '../../shared/types/plugin-sdk.types';
 
-import type { PluginPresetRow } from '../../shared/types/plugin-data';
-import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
+const PRESET_FILE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$/;
 
-export interface PluginPresetData {
-  id: string;
-  name: string;
-  category: string | null;
-  isBuiltIn: boolean;
-  data: Record<string, unknown>;
+const codeOf = (err: unknown): string => (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string' ? err.code : '');
+
+function defaultRoot(): string {
+  // Required late: tests and headless starts have no Electron.
+  const { app } = require('electron') as typeof import('electron');
+  return path.join(app.getPath('userData'), 'plugin-presets');
 }
 
-export class PluginPresetService {
-  private readonly pluginId: string;
+function tellUser(file: string): void {
+  const { toast } = require('../toast-helper') as typeof import('../toast-helper');
+  toast.warning('A saved preset could not be read', `It was skipped and left as it is: ${file}`, 8000);
+}
 
-  constructor(pluginId: string) {
-    this.pluginId = pluginId;
-  }
+function presetFolder(dir: () => string): PresetFiles {
+  const fileOf = (id: string): string => path.join(dir(), `${id}.json`);
+  return {
+    where: fileOf,
+    read: (id) => fs.readFileSync(fileOf(id), 'utf8'),
+    ids: () => {
+      try {
+        return fs.readdirSync(dir()).filter((n) => PRESET_FILE.test(n)).map((n) => n.slice(0, -'.json'.length));
+      } catch (err: unknown) {
+        if (codeOf(err) === 'ENOENT') return [];
+        // Never an empty list: that would look as if the presets were gone.
+        throw new PluginError('ENGINE_ERROR', `The saved presets could not be read: ${err instanceof Error ? err.message : String(err)}`, { reason: 'PRESETS_UNREADABLE' });
+      }
+    },
+    remove: (id) => {
+      try {
+        fs.unlinkSync(fileOf(id));
+        return true;
+      } catch (err: unknown) {
+        if (codeOf(err) === 'ENOENT') return false;
+        throw err;
+      }
+    },
+    write: (id, text) => {
+      const tmp = path.join(dir(), `${id}.tmp`);
+      try {
+        fs.mkdirSync(dir(), { recursive: true });
+        const fd = fs.openSync(tmp, 'w');
+        try {
+          fs.writeFileSync(fd, text);
+          fs.fsyncSync(fd);
+        } finally {
+          fs.closeSync(fd);
+        }
+        fs.renameSync(tmp, fileOf(id));
+      } catch (err: unknown) {
+        fs.rmSync(tmp, { force: true });
+        if (['ENOSPC', 'EDQUOT'].includes(codeOf(err))) {
+          throw new PluginError('ENGINE_ERROR', diskSpaceMessage('save this preset'), { reason: DISK_SPACE_CODE });
+        }
+        throw new PluginError('ENGINE_ERROR', `The preset could not be saved: ${err instanceof Error ? err.message : String(err)}`, { reason: 'PRESET_NOT_SAVED' });
+      }
+    },
+  };
+}
 
-  /**
-   * Get all presets for this plugin, optionally filtered by category.
-   */
-  getPresets(_category?: string): PluginPresetData[] {
-    // The rows were the retired music DB's (D-672): its read refused here, and nothing after it ran.
-    throw new LegacyDatabaseRetiredError('plugin-preset-service: the music DB rows');
-  }
-
-  /**
-   * Get a single preset by ID.
-   */
-  getById(_id: string): PluginPresetData | null {
-    // The rows were the retired music DB's (D-672): its read refused here, and nothing after it ran.
-    throw new LegacyDatabaseRetiredError('plugin-preset-service: the music DB rows');
-  }
-
-  /**
-   * Save a new user preset.
-   */
-  save(_options: { name: string; category?: string; data: Record<string, unknown> }): PluginPresetData {
-    // The rows were the retired music DB's (D-672): its read refused here, and nothing after it ran.
-    throw new LegacyDatabaseRetiredError('plugin-preset-service: the music DB rows');
-  }
-
-  /**
-   * Delete a preset by ID. Cannot delete built-in presets.
-   */
-  delete(_id: string): boolean {
-    // The rows were the retired music DB's (D-672): its read refused here, and nothing after it ran.
-    throw new LegacyDatabaseRetiredError('plugin-preset-service: the music DB rows');
-  }
-
-  /**
-   * Get unique categories for this plugin's presets.
-   */
-  getCategories(): string[] {
-    // The rows were the retired music DB's (D-672): its read refused here, and nothing after it ran.
-    throw new LegacyDatabaseRetiredError('plugin-preset-service: the music DB rows');
-  }
-
-  private rowToPreset(row: PluginPresetRow): PluginPresetData {
-    let data: Record<string, unknown> = {};
-    try {
-      data = JSON.parse(row.data) as Record<string, unknown>;
-    } catch {
-      data = {};
-    }
-
-    return {
-      id: row.id,
-      name: row.name,
-      category: row.category,
-      isBuiltIn: row.is_built_in === 1,
-      data,
-    };
+export class PluginPresetService extends PluginPresets {
+  constructor(pluginId: string, root: () => string = defaultRoot, notice: (file: string) => void = tellUser) {
+    super(pluginId, presetFolder(() => path.join(root(), pluginId.replace(/[^a-zA-Z0-9@_-]/g, '_'))), notice, randomUUID);
   }
 }

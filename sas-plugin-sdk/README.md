@@ -441,8 +441,8 @@ The two playback decks: `'loop-a'` (composition / cue, headphones) and `'loop-b'
 | Method | Description |
 |--------|-------------|
 | `getPresetCategories(pluginName)` | Available Surge XT categories |
-| `getRandomPreset(category)` | Random preset from category |
-| `getPresetByName(category, name)` | Specific preset lookup |
+| `getRandomPreset(category)` | Random preset from a category, or null if it has none. Refuses if the library is not installed |
+| `getPresetByName(category, name)` | The preset with that exact name, or null |
 | `classifyPresetCategory(description)` | LLM-based text-to-category |
 
 ### Scene Composition
@@ -465,6 +465,7 @@ The two playback decks: `'loop-a'` (composition / cue, headphones) and `'loop-b'
 | `getPluginPresets(category?)` | Get saved presets for this plugin |
 | `savePluginPreset(options)` | Save a preset (name, category, data) |
 | `deletePluginPreset(id)` | Delete a preset |
+| `renamePluginPreset?(id, name)` | Give a saved preset another name |
 
 ### File System & Network
 | Method | Description |
@@ -517,7 +518,7 @@ Helpers: `URL_TEXT_LIMITS`, `clampUrlTextChars`, `googleDocsExportUrl`, `isUrlTe
 | `importSamples(filePaths)` | Import audio files |
 | `createSampleTrack/deleteSampleTrack` | Manage sample tracks |
 | `getPluginSampleTracks()` | List owned sample tracks |
-| `timeStretchSample(sampleId, targetBpm)` | Time-stretch to target BPM |
+| `timeStretchSample(sampleId, targetBpm)` | Retired: always refuses. Use `fitSampleToScene` |
 
 ### Notifications & Progress
 | Method | Description |

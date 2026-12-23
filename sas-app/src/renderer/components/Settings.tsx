@@ -4,6 +4,7 @@ import { logoutFromClerk } from '../store/slices/authSlice';
 import CollapsibleSection from './CollapsibleSection';
 import { TokenUsageDisplay } from './TokenUsageDisplay';
 import { AudioRoutingPanel } from './AudioRoutingPanel';
+import { WebMicrophoneSettings } from './WebMicrophoneSettings';
 import { PluginManagerPanel } from './PluginManagerPanel';
 import { CliIntegrationSection } from './Settings/CliIntegrationSection';
 import { TrackSyncPanel } from './Settings/TrackSyncPanel';
@@ -297,6 +298,12 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
             </>
           )}
 
+          {isBrowserMode && (
+            <CollapsibleSection title="Audio In / Out" defaultOpen={false} forceOpen={initialSection === 'Audio In / Out'}>
+              <WebMicrophoneSettings />
+            </CollapsibleSection>
+          )}
+
           {/* General Settings */}
           <CollapsibleSection title="General Settings" defaultOpen={false}>
             {/* Conversation Tracking */}
@@ -401,7 +408,7 @@ const Settings: React.FC<SettingsProps> = ({ isOpen, onClose, initialSection }) 
             </CollapsibleSection>
           )}
 
-          {/* Sample Library — import / manage / back up user-owned sample packs */}
+          {/* Sample Library — import and manage the musician's own sample packs; on Desktop back them up too */}
           <CollapsibleSection title="Sample Library" defaultOpen={false} forceOpen={initialSection === 'Sample Library'}>
             <SampleLibrarySection />
           </CollapsibleSection>

@@ -1,0 +1,13 @@
+[package]
+name = "sas-loop-web"
+version = "0.1.0"
+description = "The audio tool's tempo detection and time stretch for the browser"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sas-native-audio-tool = { path = "../audio-tool" }

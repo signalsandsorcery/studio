@@ -17,6 +17,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ArrangementExportSummary } from '../../../shared/types/arrangement-editor.types';
+import { runTool } from '../../utils/run-tool';
 import {
   DEFAULT_FORM,
   FIXED_TAIL_MAX,
@@ -32,6 +33,7 @@ import {
   validFormFields,
   type ExportForm,
 } from './arrangement-export-form';
+import { SYSTEM_WORDS } from '../../../shared/system-words';
 
 interface ToolResult {
   success: boolean;
@@ -41,11 +43,7 @@ interface ToolResult {
 }
 
 async function executeTool(name: string, params: Record<string, unknown> = {}): Promise<ToolResult> {
-  const bridge = window.electronAPI?.tools;
-  if (!bridge) return { success: false, error: 'The app bridge is unavailable.' };
-  const envelope = (await bridge.execute(name, params)) as { success: boolean; result?: ToolResult; error?: string };
-  if (!envelope.success) return { success: false, error: envelope.error };
-  return envelope.result ?? { success: false, error: 'No result.' };
+  return runTool(name, params);
 }
 
 /**
@@ -498,7 +496,7 @@ const ExportReport: React.FC<{ summary: ArrangementExportSummary; onReveal(path:
           Close
         </button>
         <button className="min-h-[36px] sm:min-h-0 px-3 py-1 rounded text-xs bg-sas-accent text-sas-bg hover:bg-sas-accent-hover" data-testid="export-reveal" onClick={(): void => onReveal(summary.folder)}>
-          Reveal in Finder
+          {SYSTEM_WORDS.reveal}
         </button>
       </div>
     </div>

@@ -64,6 +64,9 @@ const mockLegacy = {
 jest.mock('../../music-engine/services/project-binding-service', () => ({ projectBindingService: mockLegacy }));
 
 import { describe, it, expect, beforeAll, beforeEach, afterEach } from '@jest/globals';
+import { runExclusiveProjectTransition } from '../services/project-transition-guard';
+import { makeCoreIntentClient } from '../services/core-intents';
+import { FakeCore } from '../services/__tests__/fixtures/core-s4-fake-core';
 import { registerSceneHandlers } from '../ipc-handlers/scene';
 import { CORE_IPC_REFUSAL_LOG_INTERVAL_MS, coreIpcRefusal, installIpcProjectWriteGate, logCoreIpcRefusal, shouldGateIpcChannel, type IpcHandleRegistrar } from '../services/project-write-gate';
 import { registerProjectBindingHandlers } from '../handlers/project-binding';
@@ -73,7 +76,7 @@ import { sas_inspect_project, sas_inspect_scene, sas_inspect_track } from '../to
 import { ToolRegistry } from '../services/tool-registry';
 import { CORE_TOOL_HANDLERS } from '../tools/core/core-tool-handlers';
 import { DomainEventBus } from '../services/domain-event-bus';
-import { setCurrentCoreProject, type CoreProjectState } from '../services/core-project-state';
+import { setCurrentCoreProject, updateCurrentCoreProject, type CoreProjectState } from '../services/core-project-state';
 import { coreDocumentStoreFor, _resetCoreDocumentRuntimeForTests } from '../services/core-document-runtime';
 import type { CoreProjectClient } from '../services/core-project-client';
 import { IDS, PACKAGE_PATH, PROJECT_REF_ID, snapshot } from '../services/__tests__/fixtures/core-s3-transcripts';
@@ -232,12 +235,12 @@ describe('Trial 1 r4: the contract apply on a core project (through the IPC gate
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
       // S-600: deck:setBPM (the example here before) is core-aware now; a DB-writing channel is still refused
-      const refusal = coreIpcRefusal('arrangement:assignTakes');
+      const refusal = coreIpcRefusal('arrangement:normalizeKickLevels');
       expect(refusal).not.toBeNull();
-      expect(logCoreIpcRefusal('arrangement:assignTakes', refusal!, 1_000)).toBe(true);
-      expect(logCoreIpcRefusal('arrangement:assignTakes', refusal!, 2_000)).toBe(false);
-      expect(logCoreIpcRefusal('arrangement:assignTakes', refusal!, 1_000 + CORE_IPC_REFUSAL_LOG_INTERVAL_MS)).toBe(true);
-      expect(warn.mock.calls[0]?.[0]).toMatch(/arrangement:assignTakes refused on a core project: unsupported_in_core_project/);
+      expect(logCoreIpcRefusal('arrangement:normalizeKickLevels', refusal!, 1_000)).toBe(true);
+      expect(logCoreIpcRefusal('arrangement:normalizeKickLevels', refusal!, 2_000)).toBe(false);
+      expect(logCoreIpcRefusal('arrangement:normalizeKickLevels', refusal!, 1_000 + CORE_IPC_REFUSAL_LOG_INTERVAL_MS)).toBe(true);
+      expect(warn.mock.calls[0]?.[0]).toMatch(/arrangement:normalizeKickLevels refused on a core project: unsupported_in_core_project/);
     } finally {
       warn.mockRestore();
     }
@@ -245,6 +248,53 @@ describe('Trial 1 r4: the contract apply on a core project (through the IPC gate
 });
 
 describe('Trial 1 r2: scene:setBars / scene:setTimeSignature on a core project run the core handlers', () => {
+  describe.each<[string, string, string | number, string]>([
+    ['scene:setBars', 'scene_set_bars', 16, 'scene:bars-changed'],
+    ['scene:setTimeSignature', 'scene_set_time_signature', '3/4', 'scene:time-signature-changed'],
+  ])('%s opening ownership', (channel, action, value, eventType) => {
+    it.each(['wait', 'rebind', 'epoch', 'import', 'tool', 'accepted', 'late-epoch', 'stable'])('checks ownership at %s', async stage => {
+      openCore();
+      const reopen = () => setCurrentCoreProject(stage === 'rebind' ? { ...STATE } : { ...STATE, openedAt: 5, openEpoch: 'next' });
+      const handlers = CORE_TOOL_HANDLERS as Record<string, (p: Record<string, unknown>) => Promise<unknown>>;
+      const fake = new FakeCore();
+      fake.publishEvents = false;
+      const client = makeCoreIntentClient(async () => {
+        if (stage === 'tool') reopen();
+        return fake;
+      });
+      const tool = jest.spyOn(handlers, action).mockImplementation(async () => {
+        const result = await client.submit(channel === 'scene:setBars'
+          ? { command: 'scene.setLength', params: { sceneId: IDS.verse, bars: value } }
+          : { command: 'scene.setMeter', params: { sceneId: IDS.verse, num: 3, den: 4 } }, { actor: 'app' });
+        if (!result.ok) return { success: false, action, message: result.error };
+        if (stage === 'accepted') reopen();
+        if (stage === 'late-epoch') updateCurrentCoreProject({ openEpoch: 'next' });
+        return { success: true, action, message: 'ok', changes: { sceneId: IDS.verse } };
+      });
+      const emitted: string[] = [];
+      const off = DomainEventBus.getInstance().subscribeAll(e => { if (e.type === eventType) emitted.push(e.type); });
+      try {
+        let release!: () => void;
+        const hold = stage === 'epoch' || stage === 'wait' || stage === 'rebind' || stage === 'stable';
+        const opening = hold ? runExclusiveProjectTransition('open-file', 'synthetic', () =>
+          new Promise<void>(resolve => { release = resolve; })) : undefined;
+        const reply = invoke(channel, IDS.verse, value);
+        if (stage === 'import' || stage === 'wait' || stage === 'rebind') reopen();
+        if (stage === 'epoch') updateCurrentCoreProject({ openEpoch: 'next' });
+        if (hold) release();
+        await opening;
+        const accepted = stage === 'late-epoch' || stage === 'stable' || stage === 'accepted';
+        expect(await reply).toMatchObject({ success: accepted });
+        expect(fake.submits()).toHaveLength(accepted ? 1 : 0);
+        expect(tool).toHaveBeenCalledTimes(accepted || stage === 'tool' ? 1 : 0);
+        expect(emitted).toEqual(stage === 'stable' ? [eventType] : []);
+      } finally {
+        off();
+        tool.mockRestore();
+      }
+    });
+  });
+
   it('r3: both channels are GATED, and the gate lets them through on a core project (they were refused before)', () => {
     openCore();
     expect(shouldGateIpcChannel('scene:setBars')).toBe(true);

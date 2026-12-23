@@ -32,13 +32,18 @@ import {
   type CoreDeckBQueue,
   type CoreDeckBQueueState,
 } from '../core-perf-deck';
-import { snapshot, IDS } from './fixtures/core-s3-transcripts';
+import { snapshot, songProject, IDS } from './fixtures/core-s3-transcripts';
 import type { TransitionEvent } from '../../../audio-engine/engine-client';
 
 type Json = Record<string, unknown>;
 
+/** The chorus has a level of its own, so a deck that ignored it would be heard. */
+const CHORUS_DB = -1.5;
+
 function doc(): CoreDocument {
-  const r = parseCoreSnapshot(snapshot({ seq: 3 }), 0);
+  const project = songProject() as { decks: Array<{ scenes: Array<{ id: string; levelDb: number }> }> };
+  for (const scene of project.decks.flatMap((deck) => deck.scenes)) if (scene.id === IDS.chorus) scene.levelDb = CHORUS_DB;
+  const r = parseCoreSnapshot(snapshot({ seq: 3, project }), 0);
   if (!r.ok) throw new Error(r.why);
   return r.value;
 }
@@ -146,7 +151,7 @@ beforeEach(() => {
 });
 afterEach(() => _setCoreDeckBDepsForTests(null));
 
-const LEVEL_CHORUS = Math.pow(10, -1.5 / 20); // the fixture's chorus is at -1.5 dB
+const LEVEL_CHORUS = Math.pow(10, CHORUS_DB / 20);
 
 describe('D-674: Deck B load is retired', () => {
   it('the module exports no deck B load', () => {

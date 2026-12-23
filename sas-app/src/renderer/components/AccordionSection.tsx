@@ -133,44 +133,43 @@ export function AccordionSection({
       `}
       style={backgroundStyle}
     >
-      {/* Header - always visible */}
-      <div
-        data-testid={`accordion-header-${id}`}
-        role="button"
-        tabIndex={0}
-        aria-expanded={isExpanded}
-        aria-controls={`accordion-content-${id}`}
-        onClick={handleHeaderClick}
-        onKeyDown={handleKeyDown}
-        className={`
-          flex items-center justify-between gap-2 px-2 min-w-0
-          bg-sas-panel-alt border-b border-sas-border
-          cursor-pointer select-none
-          hover:bg-sas-border/30 transition-colors
-          flex-shrink-0
-          ${isExpanded ? 'h-[30px] py-1' : 'h-[22px] py-0'}
-        `}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <ChevronIcon isExpanded={isExpanded} />
-          {isLoading && (
-            <div
-              data-testid={`accordion-loading-${id}`}
-              className="w-2.5 h-2.5 rounded-full border-2 border-sas-accent border-t-transparent animate-spin shrink-0"
-            />
-          )}
-          <span className="text-sas-muted text-xs uppercase tracking-wide font-semibold shrink-0">
-            {title}
-          </span>
-          {subtitle && !isExpanded && (
-            <span data-testid={`accordion-subtitle-${id}`} className="text-sas-muted/50 text-[10px] normal-case tracking-normal font-normal ml-1.5 truncate min-w-0">
-              — {subtitle}
+      {/* Header - always visible. Its buttons stand beside the toggle: a screen reader finds none inside another button. */}
+      <div className="flex items-center min-w-0 flex-shrink-0 bg-sas-panel-alt border-b border-sas-border hover:bg-sas-border/30 transition-colors">
+        <div
+          data-testid={`accordion-header-${id}`}
+          role="button"
+          tabIndex={0}
+          aria-expanded={isExpanded}
+          aria-controls={`accordion-content-${id}`}
+          onClick={handleHeaderClick}
+          onKeyDown={handleKeyDown}
+          className={`
+            flex flex-1 items-center justify-between gap-2 px-2 min-w-0
+            cursor-pointer select-none
+            ${isExpanded ? 'h-[30px] py-1' : 'h-[22px] py-0'}
+          `}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <ChevronIcon isExpanded={isExpanded} />
+            {isLoading && (
+              <div
+                data-testid={`accordion-loading-${id}`}
+                className="w-2.5 h-2.5 rounded-full border-2 border-sas-accent border-t-transparent animate-spin shrink-0"
+              />
+            )}
+            <span className="text-sas-muted text-xs uppercase tracking-wide font-semibold shrink-0">
+              {title}
             </span>
-          )}
+            {subtitle && !isExpanded && (
+              <span data-testid={`accordion-subtitle-${id}`} className="text-sas-muted/50 text-[10px] normal-case tracking-normal font-normal ml-1.5 truncate min-w-0">
+                — {subtitle}
+              </span>
+            )}
+          </div>
         </div>
         {headerContent && (
           <div
-            className="shrink-0"
+            className="shrink-0 pr-2"
             onClick={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
           >
@@ -179,13 +178,13 @@ export function AccordionSection({
         )}
       </div>
 
-      {/* Content - always mounted to preserve child state (e.g., progress bars) */}
+      {/* Content - always mounted to preserve child state (e.g., progress bars); folded, Tab passes it by */}
       <div
         id={`accordion-content-${id}`}
         data-testid={`accordion-content-${id}`}
         className={`
           overflow-hidden transition-all duration-300
-          ${isExpanded ? 'flex-1 min-h-0' : 'h-0 flex-shrink-0'}
+          ${isExpanded ? 'flex-1 min-h-0' : 'invisible h-0 flex-shrink-0'}
         `}
       >
         <div className="h-full overflow-y-auto overflow-x-hidden">

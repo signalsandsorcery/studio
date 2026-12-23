@@ -19,8 +19,9 @@ import type { OperationResult } from '../../../shared/types/tool-registry.types'
 import { mkRemediation } from '../../services/next-steps-engine';
 import { getSharedEngine } from '../../../audio-engine/engine-client';
 import type { RecStoreMethod } from '../../../audio-engine/engine-mixins/audio';
+import { assertCoreOperationCurrent } from '../../services/core-operation-guard';
 import { getCurrentCoreProject } from '../../services/core-project-state';
-import { attachStoreChunk, liveStoreSession, noInputRefusal, startStoreTake, stopStoreTake, storeTakeTiming, type StoreChunk } from '../../services/core-recording-store';
+import { attachStoreChunk, liveStoreSession, noInputRefusal, reserveStoreStart, startStoreTake, stopStoreTake, storeTakeTiming, type StoreChunk } from '../../services/core-recording-store';
 import { coreTracks, type CoreDocument, type CoreTrackPlace } from '../../services/core-document';
 import { NOT_AN_INPUT, inputOpenFailure, rememberInputDevice } from '../../services/input-device-requirements';
 import { recordingMonitoringResult } from './core-recording-monitoring-handlers';
@@ -61,6 +62,13 @@ function engineFailure(action: string, r: { error?: string; errorCode?: string; 
 
 async function store(action: string, method: RecStoreMethod, params: Record<string, unknown>, message: (d: Record<string, unknown>) => string): Promise<OperationResult> {
   const engine = await getSharedEngine();
+  if (action === 'recording_audio_delete' || action === 'recording_session_retire') {
+    try {
+      assertCoreOperationCurrent();
+    } catch {
+      return { success: false, action, error: 'RECORDING_PROJECT_CHANGED', message: 'The recording project changed. Nothing was sent.' };
+    }
+  }
   const r = await engine.recStoreCall<Record<string, unknown>>(method, params);
   if (!r.ok) return engineFailure(action, r);
   const data = r.data ?? {};
@@ -82,23 +90,33 @@ const recording_start: Handler = async (params) => {
   const project = getCurrentCoreProject();
   if (!project) return { success: false, action, message: 'No core project is open.', error: 'NO_PROJECT', remediation: mkRemediation('no_project_bound') };
   if (params.deviceId !== undefined && typeof params.deviceId !== 'string') return invalid(action, 'deviceId must be a string.');
-  const { isTransitionRenderInProgress, describeActiveRender, getActiveRenderKind } = await import('../../services/transition-render-lock');
-  if (isTransitionRenderInProgress()) {
-    return { success: false, action, message: `${describeActiveRender(getActiveRenderKind())}: recording can start once it finishes`, error: 'TRANSITION_RENDER_IN_PROGRESS', remediation: mkRemediation('engine_unreachable', { retryable: true }) };
+  const admission = reserveStoreStart(project.id);
+  const denied = () => engineFailure(action, { errorCode: 'RECORDING_START_UNAVAILABLE', error: 'Recording start unavailable or superseded.', retryable: false });
+  if (!admission) return denied();
+  try {
+    const { isTransitionRenderInProgress, describeActiveRender, getActiveRenderKind } = await import('../../services/transition-render-lock');
+    if (isTransitionRenderInProgress()) {
+      return { success: false, action, message: `${describeActiveRender(getActiveRenderKind())}: recording can start once it finishes`, error: 'TRANSITION_RENDER_IN_PROGRESS', remediation: mkRemediation('engine_unreachable', { retryable: true }) };
+    }
+    if (!admission.current()) return denied();
+    const engine = await getSharedEngine();
+    let sampleRate = 48000;
+    if (!admission.current()) return denied();
+    const sr = await engine.getEngineSampleRate();
+    if (sr.ok && sr.data && sr.data.sampleRate > 0) sampleRate = sr.data.sampleRate;
+    const deviceId = typeof params.deviceId === 'string' ? params.deviceId : '';
+    if (!admission.current()) return denied();
+    const r = await startStoreTake(project.id, deviceId, { channels: 1, bitDepth: 16, sampleRate }, admission);
+    if (!r.ok || !r.data) return engineFailure(action, r);
+    return {
+      success: true,
+      action,
+      message: `Recording started (${sampleRate} Hz) into the recording store, session ${r.data.sessionId}`,
+      changes: { sessionId: r.data.sessionId, sampleRate, deviceId: deviceId || 'platform-default' },
+    };
+  } finally {
+    admission.release();
   }
-  const engine = await getSharedEngine();
-  let sampleRate = 48000;
-  const sr = await engine.getEngineSampleRate();
-  if (sr.ok && sr.data && sr.data.sampleRate > 0) sampleRate = sr.data.sampleRate;
-  const deviceId = typeof params.deviceId === 'string' ? params.deviceId : '';
-  const r = await startStoreTake(project.id, deviceId, { channels: 1, bitDepth: 16, sampleRate });
-  if (!r.ok || !r.data) return engineFailure(action, r);
-  return {
-    success: true,
-    action,
-    message: `Recording started (${sampleRate} Hz) into the recording store, session ${r.data.sessionId}`,
-    changes: { sessionId: r.data.sessionId, sampleRate, deviceId: deviceId || 'platform-default' },
-  };
 };
 
 const recording_stop: Handler = async () => {
@@ -106,26 +124,34 @@ const recording_stop: Handler = async () => {
   const sid = liveStoreSession();
   const r = await stopStoreTake();
   if (!r.ok || !r.data) return engineFailure(action, r);
-  const sessionId = r.sessionId ?? sid;
+  const raw = r.sessionId ?? sid;
+  const sessionId = typeof raw === 'string' && SID.test(raw) ? raw : null;
   const { chunkIndex, durationMs } = r.data;
-  return {
+  const chunks = Number.isSafeInteger(chunkIndex) && chunkIndex >= 0 ? chunkIndex : null;
+  const ms = Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null;
+  const count = chunks === null ? 'Chunk count unknown' : chunks === 0 ? 'No chunks reported' : `Reported chunks: ${chunks}`;
+  const result: OperationResult = {
     success: true,
     action,
-    message: `Recording stopped (${Math.round(durationMs / 100) / 10}s), session ${sessionId ?? 'unknown'}, ${chunkIndex} chunk(s)`,
-    changes: { sessionId, chunks: chunkIndex, durationMs },
-    ...(sessionId
-      ? {
-          nextSteps: [
-            {
-              description: 'Attach each chunk to a track (the take stays in the recording store until every chunk is attached or retired)',
-              cli: `sas run recording_attach -p sessionId=${sessionId} -p chunkIndex=1 -p trackId=<track id>`,
-              mcp: { tool: 'recording_attach', args: { sessionId, chunkIndex: 1 } },
-              priority: 'primary' as const,
-            },
-          ],
-        }
-      : {}),
+    message: `Recording stopped${ms === null ? '' : ' (' + ms + ' ms)'}. ${count}. Review the recording store for available audio.`,
+    changes: { sessionId, chunks, durationMs: ms },
+    nextSteps: [{
+      description: 'Review recording sessions and available chunks',
+      cli: sessionId ? `sas run recording_sessions -p sessionId=${sessionId}` : 'sas run recording_sessions',
+      mcp: { tool: 'recording_sessions', args: sessionId ? { sessionId } : {} },
+      priority: 'primary',
+    }],
   };
+  if (sessionId && (!sid || sid === sessionId) && chunks !== null && chunks > 0 &&
+      r.confirmedChunk?.index === chunks && r.confirmedChunk.projectId === getCurrentCoreProject()?.id) {
+    result.nextSteps?.push({
+      description: 'Choose a track for the confirmed final chunk after reviewing the take',
+      cli: `sas run recording_attach -p sessionId=${sessionId} -p chunkIndex=${chunks} -p trackId=<track id>`,
+      mcp: { tool: 'recording_attach', args: { sessionId, chunkIndex: chunks } },
+      priority: 'secondary',
+    });
+  }
+  return result;
 };
 
 const recording_attach: Handler = async (params) => {
@@ -138,7 +164,7 @@ const recording_attach: Handler = async (params) => {
   const startFrames = params.startFrames ?? 0;
   if (typeof startFrames !== 'number' || !Number.isSafeInteger(startFrames) || startFrames < 0) return invalid(action, 'startFrames must be a non-negative integer.');
   if (params.crossProject !== undefined && typeof params.crossProject !== 'boolean') return invalid(action, 'crossProject must be a boolean.');
-  const chunk: StoreChunk = { sessionId, chunkIndex, filePath: '', sampleRate: 0, channels: 1 };
+  const chunk: StoreChunk = { sessionId, chunkIndex, filePath: '', sampleRate: 0, channels: 1, durationMs: 0 };
   const r = await attachStoreChunk(chunk, params.trackId, startFrames, params.crossProject === true);
   if (!r.ok && !r.uncertain) return engineFailure(action, { error: r.error, errorCode: r.errorCode ?? 'ATTACH_FAILED', retryable: r.retryable, details: r.why ? { why: r.why } : undefined });
   if (!r.ok) {

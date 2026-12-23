@@ -8,6 +8,8 @@ import { describe, it, expect, jest } from '@jest/globals';
 
 const start = jest.fn<(projectId: string, deviceId: string) => Promise<Record<string, unknown>>>();
 jest.mock('../../../services/core-recording-store', () => ({
+  // A start is admitted first (one start at a time); these cases are about what happens after admission.
+  reserveStoreStart: (projectId: string) => ({ projectId, current: (): boolean => true, release: (): void => undefined }),
   startStoreTake: (projectId: string, deviceId: string) => start(projectId, deviceId),
   stopStoreTake: jest.fn(), attachStoreChunk: jest.fn(), liveStoreSession: () => null, storeTakeTiming: jest.fn(),
 }));

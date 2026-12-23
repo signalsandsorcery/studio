@@ -368,6 +368,11 @@ export class StemSplitterInstallerService {
     return fs.existsSync(binaryPath);
   }
 
+  /** Whether this copy of the app has the splitter at all: installed already, or in the app and installed at start. */
+  public static isIncluded(): boolean {
+    return this.isAvailable() || fs.existsSync(path.join(this.getSourcePath(), this.BINARY_FILENAME));
+  }
+
   /**
    * Ping the stem splitter to verify it's working
    */

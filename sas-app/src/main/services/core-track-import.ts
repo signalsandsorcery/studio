@@ -29,13 +29,16 @@
  */
 
 import { randomUUID } from 'crypto';
+import { copyAudioIntents } from './core-copy-audio';
 import {
   type ImportCandidateScene,
   type ImportCandidateTrack,
   type ListImportableTracksOptions,
   type SceneFamilyTrack,
 } from '../../shared/types/plugin-sdk.types';
-import { evaluateTrackImport, type ImportGateResult } from '../../music-engine/services/track-import-gate';
+import {
+  DRUM_NEEDS_PERCUSSION, evaluateTrackImport, importFamilyOfPanel, importedTrackName, sameScenePartBlocked, type ImportGateResult,
+} from '../../music-engine/services/track-import-gate';
 import { familyFromProvenanceAndRole, type LayerFamilyTag } from '../../music-engine/services/layer-family-resolver';
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import { TICKS_PER_QUARTER, coreScenes, findCoreScene, findCoreTrack, type CoreDocument, type CoreNote, type CoreScene, type CoreTrack } from './core-document';
@@ -63,11 +66,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 }
 
 /** v1's family of a panel (`familyForPlugin`): loops import sample tracks, stems audio tracks, the rest MIDI tracks. */
-export function coreImportFamilyForPlugin(pluginId: string): CoreImportFamily {
-  if (pluginId === LOOPS_PANEL) return 'sample';
-  if (pluginId === STEMS_PANEL) return 'audio';
-  return 'midi';
-}
+export const coreImportFamilyForPlugin: (pluginId: string) => CoreImportFamily = importFamilyOfPanel;
 
 /** A core track's import kind: a library sample recorded is a sample track, an audio clip of its own an audio track. */
 export function coreTrackImportKind(track: CoreTrack): CoreImportFamily {
@@ -125,12 +124,7 @@ export function coreImportGate(doc: CoreDocument, track: CoreTrack, source: Core
  * harmonic source by its owner, else its stored family or role); every other pairing is allowed.
  */
 function sameSceneBlocked(destPluginId: string, track: CoreTrack): boolean {
-  if (destPluginId !== DRUM_PANEL) return false;
-  const owner = kit.ownerOf(track);
-  if (owner === DRUM_PANEL) return false;
-  if (owner === SYNTH_PANEL || owner === '@signalsandsorcery/instrument-generator') return true;
-  const fam = storedLayerFamily(track) ?? familyFromProvenanceAndRole(null, coreTrackRole(track), null) ?? 'harmonic';
-  return fam !== 'neutral';
+  return sameScenePartBlocked(destPluginId, { owner: kit.ownerOf(track), layerFamily: storedLayerFamily(track), role: coreTrackRole(track) });
 }
 
 /** The user's scenes, in document order (a performance deck's clones are not scenes a panel imports from). */
@@ -199,7 +193,7 @@ const listImportableTracks: CoreHostingHandler = async (call, [rawOpts]): Promis
             name: t.name,
             ...(role ? { role } : {}),
             importable: !blocked,
-            ...(blocked ? { disabledReason: 'The Drum panel needs a percussive role — a melodic part has no drum kit.' } : {}),
+            ...(blocked ? { disabledReason: DRUM_NEEDS_PERCUSSION } : {}),
           };
         }),
       });
@@ -247,13 +241,7 @@ export const CORE_TRACK_IMPORT_HOST_HANDLERS: Readonly<Record<string, CoreHostin
 
 /** v1's import name (track-row-copy.ts `uniqueDisplayName`): the name, else "<name> (imported)", "(imported 3)", ... */
 export function coreImportName(scene: CoreScene, base: string, exceptId?: string): string {
-  const taken = new Set(scene.tracks.filter((t) => t.id !== exceptId).map((t) => t.name));
-  if (!taken.has(base)) return base;
-  for (let i = 2; i < 1000; i++) {
-    const candidate = `${base} (imported${i === 2 ? '' : ` ${i}`})`;
-    if (!taken.has(candidate)) return candidate;
-  }
-  return `${base} (${randomUUID().slice(0, 8)})`;
+  return importedTrackName(base, new Set(scene.tracks.filter((t) => t.id !== exceptId).map((t) => t.name)));
 }
 
 /** The owner's panel bus in a scene (only one it already uses: an import never engages a bus). */
@@ -336,16 +324,7 @@ export async function coreCopyTrackIntoScene(input: CoreTrackCopyInput): Promise
   if (!meta.ok) return { ok: false, stage: 'place', failure: { error: meta.error, errorCode: 'INVALID_PARAMS' } };
   intents.push(meta.intent);
   // the source's audio, again on the same package blobs (the core's copy carries none, M8)
-  source.audioClips.forEach((c, index) => {
-    intents.push({
-      command: 'audioClip.insert',
-      params: {
-        trackId: newId,
-        index,
-        clip: { id: randomUUID(), source: c.source, rate: c.rate, startFrames: c.startFrames, offsetFrames: c.offsetFrames, lengthFrames: c.lengthFrames, gainDb: c.gainDb, ...(c.meta && Object.keys(c.meta).length > 0 ? { meta: c.meta } : {}) },
-      },
-    });
-  });
+  intents.push(...copyAudioIntents(source, newId));
   const factor = tiled ? Math.floor(gate.tileFactor ?? 1) : 1;
   if (tiled && notes.length > 0 && copy) {
     const span = sceneTicks(sourceScene);

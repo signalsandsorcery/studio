@@ -79,6 +79,19 @@ export function TransportMethods<TBase extends GConstructor<EngineClientCore>>(B
   }
 
   /**
+   * The engine's click: on or off, as the engine has it. An engine without the click answers
+   * `METHOD_NOT_FOUND`; the caller says so (services/metronome.ts), nothing clicks anywhere else.
+   */
+  async transportGetMetronome(): Promise<BridgeResult<{ enabled: boolean }>> {
+    return this.callMethod<{ enabled: boolean }>('transport.getMetronome');
+  }
+
+  /** Switch the engine's click; the reply is the engine's own state after the switch. */
+  async transportSetMetronome(enabled: boolean): Promise<BridgeResult<{ enabled: boolean }>> {
+    return this.callMethod<{ enabled: boolean }>('transport.setMetronome', { enabled });
+  }
+
+  /**
    * Coalesced transport-state read for the renderer's continuous status poll
    * (progress bar / playhead). Identical data to transportGetState() but, when
    * a probe is already in flight, returns the last value immediately instead of

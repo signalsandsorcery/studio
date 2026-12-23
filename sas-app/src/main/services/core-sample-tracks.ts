@@ -43,7 +43,9 @@ import { dbToSlider, sliderToDb } from '../../shared/utils/volume-conversion';
 import { activeCoreDocument } from './core-document-runtime';
 import { findCoreScene, findCoreTrack, type CoreScene, type CoreTrack } from './core-document';
 import { META_REGISTRY } from './core-meta';
-import { submitCoreIntents } from './core-write-context';
+import { currentCoreWrite, submitCoreIntents } from './core-write-context';
+import { nameCoreGroup, RECORD_TAKES_STEP } from './core-step-labels';
+import { isPageUndoStep } from '../../shared/utils/page-undo-step';
 import { coreHostingKit as kit, liftingFreeze, type CoreHostingCall, type CoreHostingHandler } from './core-plugin-hosting';
 import { FILE_TOO_LONG_FOR_PREVIEW, PREVIEW_TOO_LONG_MESSAGE, previewTooLong } from './preview-file-too-long';
 import { DATABASE_FILE_REFUSED, databaseFileRefused, databaseFileRefusedMessage } from './database-file-refused';
@@ -159,10 +161,11 @@ async function sampleInfoOf(lib: CoreSampleLibrary, track: CoreTrack): Promise<P
   }
   // The library does not hold it (another machine's sample, a deleted row, audio that came from no library): the
   // track stays listed by what the document knows; the audio itself is the clip's, in the package.
+  const { corePackageBlobPath } = await import('./core-audio-clip-edit');
   return {
     id: rec?.sampleId ?? `core-clip:${track.audioClips[0]?.id ?? track.id}`,
     filename: rec?.filename || track.name,
-    filePath: '',
+    filePath: (track.audioClips[0] && corePackageBlobPath(track.audioClips[0].source)) ?? '',
     category: null,
     bpm: rec?.fit?.bpm ?? null,
     keyTonic: null,
@@ -301,6 +304,9 @@ async function attachChunk(trackId: string, chunk: import('./core-recording-stor
   const r = await attachStoreChunk(chunk, trackId, position * (chunk.sampleRate > 0 ? chunk.sampleRate : 48000));
   // The core inserted the clip itself (not this app's submit): the document store reads it back.
   if (r.ok || r.uncertain) await kit.resyncStore();
+  const group = currentCoreWrite()?.group;
+  // Only a panel's own step: an agent's run is more than this take.
+  if (r.ok && isPageUndoStep(group)) nameCoreGroup(group, RECORD_TAKES_STEP);
   return r.ok ? { ok: true, clipId: r.clipId } : r;
 }
 

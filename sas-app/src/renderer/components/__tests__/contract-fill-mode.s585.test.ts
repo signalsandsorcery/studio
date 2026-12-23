@@ -1,5 +1,5 @@
 /** #585: the composer's contract description follows set_musical_context's fill rule. */
-import { contractFillMode } from '../contract-fill-mode';
+import { contractFillMode } from '../../../shared/utils/contract-fill-mode';
 
 const chords = { chords: ['C', 'G'] };
 

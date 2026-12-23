@@ -149,6 +149,34 @@ describe('the host entity-data writer (D27 host rules)', () => {
     expect(mapLegacyPanelKey('@sas/drum', 'arrangement', 'a', 'x')).toBeNull();
   });
 
+  it('blocks a copy while mapping or after a failed buffered value, but only for that source', async () => {
+    const { w } = writer();
+    const storage = makeCorePanelDataStorage(w);
+    const source = { kind: 'scene' as const, sceneId: IDS.verse };
+    const caller = { actor: 'app', pluginId: '@sas/pad' };
+    const capture = () => storage.captureSceneCopy!(IDS.verse, [IDS.drums]);
+    const before = capture();
+    expect(before()).toBe(true);
+    jest.spyOn(fake, 'coreEntityPutData').mockResolvedValueOnce({ ok: false, errorCode: 'INVALID_PARAMS', error: 'refused' });
+    const pending = storage.set(caller, source, 'fx', 1);
+    expect(before()).toBe(false);
+    expect(capture()()).toBe(false);
+    await pending;
+    await w.drain();
+    expect(capture()()).toBe(false);
+    expect(storage.captureSceneCopy!(IDS.chorus, [])()).toBe(true);
+    await storage.set(caller, source, 'fx', 2);
+    await w.flush();
+    expect(capture()()).toBe(true);
+    expect(before()).toBe(false);
+    const next = capture();
+    w.put({ kind: 'track', id: IDS.drums }, '@sas/pad/fx', 3);
+    expect(next()).toBe(false);
+    await w.drain();
+    expect(next()).toBe(false);
+    expect(capture()()).toBe(true);
+  });
+
   it('latest wins per key and at most one write per key per interval (the final value always goes); no ifRef, no baseSeq', async () => {
     jest.useFakeTimers();
     const { w, clock } = writer();

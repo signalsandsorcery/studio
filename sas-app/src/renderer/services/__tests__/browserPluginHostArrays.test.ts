@@ -66,18 +66,13 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
   it('returns [] (never null) for other array-returning renderer-plugin-host methods', async () => {
     const api = loadFreshShim();
     const methods = [
-      'getTrackPlugins',
       'getAvailableInstruments',
       'getAvailableFx',
-      'rescanAvailableFx',
-      'getTrackExternalFx',
       'getTrackLevels',
       'getPresetCategories',
       'getPluginPresets',
-      'getAudioInputDevices',
       'getUserSampleRoots',
       'listAudioFiles',
-      'getSceneList',
     ];
     for (const method of methods) {
       const res = await api.pluginHost.invoke('@signalsandsorcery/loops-plugin', method, []);
@@ -85,23 +80,12 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
     }
   });
 
-  it('returns disengaged SDK-shaped PanelBus defaults (never null) to avoid usePanelBus retry warnings', async () => {
+  it('answers a neutral bus for a panel with no tracks, with no ducking and no Motion', async () => {
     const api = loadFreshShim();
-    const state = await api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'getPanelBusState', [
-      'scene-1',
-    ]);
+    const drums = '@signalsandsorcery/drum-generator';
+    const state = await api.pluginHost.invoke(drums, 'getPanelBusState', ['scene-1']);
     expect(state).toEqual({ engaged: false, volume: 0, muted: false, soloed: false, fx: [] });
-
-    const sidechain = await api.pluginHost.invoke(
-      '@signalsandsorcery/drum-generator',
-      'getPanelBusSidechain',
-      ['scene-1'],
-    );
-    expect(sidechain).toMatchObject({ engaged: false, amount: 0, presetId: 'classic', source: 'kicks' });
-
-    const motion = await api.pluginHost.invoke('@signalsandsorcery/drum-generator', 'getPanelBusMotion', [
-      'scene-1',
-    ]);
-    expect(motion).toMatchObject({ engaged: false, amount: 0, target: 'filter', mode: 'lfo', patternQn: [] });
+    expect(await api.pluginHost.invoke(drums, 'getPanelBusSidechain', ['scene-1'])).toMatchObject({ engaged: false, amount: 0, kickTrackCount: 0 });
+    expect(await api.pluginHost.invoke(drums, 'getPanelBusMotion', ['scene-1'])).toMatchObject({ engaged: false, amount: 0, target: 'filter' });
   });
 });

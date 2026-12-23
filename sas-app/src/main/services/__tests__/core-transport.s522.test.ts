@@ -182,6 +182,24 @@ describe('getState as the app reads it', () => {
     expect(coreStemCounts(s)).toEqual({ total: 3, fresh: 1, stale: 1, missing: 1, upToDate: false });
     expect(s.loopRange).toEqual({ startFrame: 0, endFrame: 10 });
   });
+
+  it("reads the track a layer's placed treatments play on as that layer, never as one more stem to render", () => {
+    const track = (trackKey: string, stemFresh: boolean) => ({ trackKey, busKey: null, missingStem: false, stemFresh });
+    const s = parseCoreArrangementState({
+      tracks: [track('s|kick', true), track('s|kick#treatments', false), track('s|hit#treatments', false), track('s|riser#treatments', false)],
+      missingStems: [{ trackKey: 's|riser', stemPath: null }],
+    });
+    expect(s.tracks.map((t) => t.trackKey)).toEqual(['s|kick', 's|hit', 's|riser']);
+    expect(layersNeedingStems(s)).toEqual([{ sceneId: 's', trackId: 'riser', why: 'missing' }]);
+    expect(coreStemCounts(s)).toEqual({ total: 3, fresh: 2, stale: 0, missing: 1, upToDate: false });
+
+    // A hit whose sound was changed: named with its old stem, with or without a track of its own.
+    const changed = (tracks: unknown[]) => parseCoreArrangementState({ tracks, missingStems: [{ trackKey: 's|hit', stemPath: 'stems/old.wav', role: 'loop' }] });
+    for (const tracks of [[], [track('s|hit', false)], [track('s|hit#treatments', false)]]) {
+      expect(layersNeedingStems(changed(tracks))).toEqual([{ sceneId: 's', trackId: 'hit', why: 'missing' }]);
+      expect(coreStemCounts(changed(tracks))).toMatchObject({ total: 1, fresh: 0, upToDate: false });
+    }
+  });
 });
 
 describe('arrangement_start: the stems (D9 register), KI-8 closed', () => {
@@ -299,7 +317,7 @@ describe('the transport tools', () => {
     await H.arrangement_play({ fromSeconds: 2 });
     const r = await H.arrangement_stop({ returnToStart: true, leaveArrangeMode: true });
     expect(r).toMatchObject({ success: true, changes: { playing: false, leftArrangeMode: true, positionSeconds: 0 } });
-    expect(r.message).toMatch(/no arrange mode/);
+    expect(r.message).toBe('Stopped. Back to composing.');
     expect(fake.calls.find((c) => c.method === 'arrangement.stop')?.params).toEqual({ returnToStart: true });
   });
 
@@ -439,6 +457,27 @@ describe('the export on the core: the mix, the panel stems, the editable stems a
     expect((ch.files as Array<{ kind: string }>).filter((f) => f.kind === 'editable').length).toBe(editable.length);
   });
 
+  it('a treatment the engine does not play yet: the export goes on and names it with its layer, section and bar', async () => {
+    fake.treatmentsFailed = [
+      { trackKey: `${IDS.verse}|${IDS.bass}`, type: 'crash_wash', bar: 2, reason: 'x', notYet: true },
+      { trackKey: `${IDS.verse}|${IDS.bass}`, type: 'crash_wash', bar: 2, reason: 'x', notYet: true },
+    ];
+    const r = await H.arrangement_export({ path: dir, name: 'Wash', outputs: ['mix'] });
+    const j = await job((r.changes as { jobId?: string }).jobId);
+    expect(j.status).toBe('completed');
+    const said = ((j.result as { changes: { warnings: string[] } }).changes.warnings).filter((w) => w.includes('not in the sound'));
+    expect(said).toEqual([expect.stringMatching(/^Crash wash at bar 2 of "Bass" in ".+" is not in the sound: this version does not play it yet\.$/)]);
+  });
+
+  it('a treatment the engine should play and cannot make refuses the export, in names, and leaves no folder', async () => {
+    fake.treatmentsFailed = [{ trackKey: `${IDS.verse}|${IDS.bass}`, type: 'reverse_bar', bar: 1, reason: "the arrangement's treatments need too much memory", notYet: false }];
+    const r = await H.arrangement_export({ path: dir, name: 'Rev', outputs: ['mix'] });
+    const j = await job((r.changes as { jobId?: string }).jobId);
+    expect(j.status).toBe('failed');
+    expect(j.error).toMatch(/^Nothing was exported\. .+ at bar 1 of "Bass" in ".+" is not in the sound: the arrangement's treatments need too much memory\. Remove it to export\.$/);
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
   it('a failed master fails the export and leaves no folder', async () => {
     masterFails = 'limiter refused';
     const r = await H.arrangement_export({ path: dir, name: 'Bad' });
@@ -513,6 +552,15 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     expect(fake.levelStreaming).toBe(true);
   });
 
+  it('Play starts the song again when it has ended', async () => {
+    const d = docNow();
+    if (!d) throw new Error('no doc');
+    expect((await ensureCoreStems({ projectId: d.state.id, arrangementId: ARR, doc: d.doc }, undefined, passLock)).ok).toBe(true);
+    expect(await coreIpcSeek(1e6)).toEqual({ ok: true, data: true });
+    expect(await coreIpcPlay()).toEqual({ ok: true, data: true });
+    expect(await coreIpcPosition()).toEqual({ ok: true, data: { positionSeconds: 0, playing: true } });
+  });
+
   it('a refusal carries the core\'s words as userMessage', async () => {
     fake.lockHolders = 1;
     expect(await coreIpcPlay()).toEqual({ ok: false, error: 'A render lock is held; arrangement play is refused', errorCode: 'ARRANGEMENT_RENDER_LOCKED', userMessage: 'A render lock is held; arrangement play is refused' });
@@ -535,11 +583,11 @@ describe('the pane and Space-key doors (IPC) on the core', () => {
     expect(coreIpcRefusal('deck:play')).toBeNull();
     // (J17: project-binding:delete-track, the example here before, forks to dsl_track_delete now; a refusal names its
     // twin's family words)
-    const r = coreIpcRefusal('arrangement:assignTakes');
+    const r = coreIpcRefusal('arrangement:normalizeKickLevels');
     expect(r).toMatchObject({
       ok: false,
       errorCode: 'unsupported_in_core_project',
-      userMessage: 'arrangement:assignTakes is not available on projects made with the new engine yet: the arrangement is not served by the new engine yet',
+      userMessage: 'arrangement:normalizeKickLevels is not available on projects made with the new engine yet: the arrangement is not served by the new engine yet',
     });
     setCurrentCoreProject(st);
   });
@@ -666,6 +714,29 @@ describe('r2 S-1 (BLOCKING) + S-2 + S-6: the export\'s destination and honesty',
     expect(j.error).toContain(IDS.bass);
     expect(fake.methods()).not.toContain('arrangement.renderStart');
     expect(fs.readdirSync(outDir)).toEqual([]);
+  });
+
+  it('a layer with a treatment is exported once, and still fails the export when its own stem cannot be rendered', async () => {
+    fake.treated.add(IDS.bass);
+    const exported = async (): ReturnType<typeof job> => {
+      const r = await H.arrangement_export({ path: outDir, stems: true, editableStems: true });
+      return job((r as { jobId?: string }).jobId ?? (r.changes as { jobId?: string }).jobId);
+    };
+    fake.failRenderOf = IDS.bass;
+    const refused = await exported();
+    expect(refused.status).toBe('failed');
+    expect(refused.error).toMatch(/^STEMS_FAILED: 1 layer stem/);
+    expect(refused.error).toContain(IDS.bass);
+    expect(fake.methods()).not.toContain('arrangement.renderStart');
+
+    fake.failRenderOf = null;
+    fake.onOutputWritten = (file) => fs.writeFileSync(file, 'audio');
+    const done = await exported();
+    expect(done.error).toBeUndefined();
+    const outputs = fake.calls.filter((c) => c.method === 'arrangement.renderStart').flatMap((c) => c.params.outputs as { trackKeys?: string[] }[]);
+    const layers = outputs.flatMap((o) => o.trackKeys ?? []);
+    expect(layers.filter((k) => k.includes(IDS.bass))).toHaveLength(1);
+    expect(layers.join()).not.toContain('#treatments');
   });
 
   it('S-6: a render that fails leaves no partial folder', async () => {

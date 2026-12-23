@@ -9,11 +9,17 @@
  */
 
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { render, waitFor, act, fireEvent, screen } from '@testing-library/react';
 import { LoopWorkstation } from '../LoopWorkstation';
 import { useConnection } from '../../contexts/ConnectionContext';
+import { useDeck } from '../../contexts/DeckContext';
+import { LoopProjectService } from '../../../music-engine/services/loop-project-service';
 import { generateChordProgression } from '../../../music-engine/services/chord-progression-generator';
 
+let mockOpening = 'binding-1';
+jest.mock('../../contexts/BindingContext', () => ({
+  useBinding: () => ({ boundProject: { kind: 'core', projectId: 'test-project', bindingRevision: mockOpening } }),
+}));
 jest.mock('../../contexts/ConnectionContext');
 jest.mock('../../contexts/EngineContext', () => ({
   useEngine: jest.fn(() => ({
@@ -187,6 +193,167 @@ describe('LoopWorkstation built-in panel order', () => {
       key: { tonic: 'C', mode: 'major' },
       chords: ['C', 'F', 'G', 'C'],
     });
+  });
+
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('S-1115: a quiet opening change requests a fresh snapshot once', async () => {
+    setupElectronAPI([]);
+    mockOpening = 'binding-1';
+    const view = render(<LoopWorkstation />);
+    const reload = jest.spyOn(LoopProjectService.prototype, 'reloadTracks').mockResolvedValue(undefined);
+    mockOpening = 'binding-2';
+    await act(async () => { view.rerender(<LoopWorkstation />); });
+    await act(async () => { view.rerender(<LoopWorkstation />); });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['reopen', 'undo', 'unmount', 'meter', 'replacement', 'stable'])('guards bar replies on %s', async mode => {
+    setupElectronAPI([]);
+    mockOpening = 'binding-1';
+    const mirror = jest.spyOn(LoopProjectService.prototype, 'updateSceneBars');
+    const replies: Array<(value: unknown) => void> = [];
+    const setBars = jest.fn(() => new Promise(r => { replies.push(r); }));
+    const setTimeSignature = jest.fn().mockResolvedValue({ success: true, timeSignature: '3/4' });
+    Object.assign(window.electronAPI, { scene: { setBars, setTimeSignature } });
+    const view = render(<LoopWorkstation />);
+    fireEvent.click(await screen.findByTestId('scene-bars-option-16'));
+    expect(setBars).toHaveBeenCalledTimes(1);
+    if (mode === 'reopen') {
+      mockOpening = 'binding-2';
+      view.rerender(<LoopWorkstation />);
+    } else if (mode === 'replacement') {
+      fireEvent.click(screen.getByTestId('scene-bars-option-8'));
+      await act(async () => { replies[1]({ success: true }); });
+    } else if (mode === 'meter') {
+      fireEvent.change(screen.getByTestId('scene-timesig-select'), { target: { value: '3/4' } });
+    } else if (mode === 'unmount') view.unmount();
+    else if (mode === 'undo') fireEvent(window, new Event('edit:undo'));
+    await act(async () => { replies[0]({ success: true }); });
+    expect(mirror.mock.calls.map(([, value]) => value))
+      .toEqual(mode === 'stable' ? [16] : mode === 'replacement' ? [8] : []);
+  });
+
+  it.each([true, false])('a new length of a described scene with tracks composes no chords; it tells of cleared ones: %s', async cleared => {
+    setupElectronAPI([]);
+    const project = { id: 'test-project', name: 'Song', activeSceneId: 'scene1', tempo: 120, scenes: [{
+      id: 'scene1', name: 'Scene 1', bars: 4, contractPrompt: 'dark minor groove',
+      chordProgression: { key: { tonic: 'A', mode: 'minor' }, chords: ['A:min'], barsPerChord: 1, locked: true },
+    }], currentLoop: { bars: 4, tracks: [{ id: 't1', name: 'Kick', sceneId: 'scene1', ui: {} }] } };
+    const setBars = jest.fn().mockResolvedValue({ success: true, bars: 8, chordProgressionCleared: cleared });
+    const generate = jest.fn().mockResolvedValue({ success: false, error: 'not expected' });
+    const info = jest.fn();
+    Object.assign(window, { toast: { info, warning: jest.fn(), error: jest.fn(), success: jest.fn() } });
+    Object.assign(window.electronAPI, { scene: { setBars }, contractPrompt: { generate } });
+    jest.spyOn(LoopProjectService.prototype, 'getProject').mockReturnValue(project as unknown as ReturnType<LoopProjectService['getProject']>);
+    const deck = { deckId: 'left', selectedSceneId: 'scene1', selectedOutputDeviceId: null, isPlaying: false };
+    const decks = (useDeck as jest.Mock).getMockImplementation() as () => object;
+    (useDeck as jest.Mock).mockImplementation(() => ({ ...decks(), leftDeck: deck, getDeck: () => deck }));
+    render(<LoopWorkstation deckId="left" />);
+    const eight = await screen.findByTestId('scene-bars-option-8');
+    expect(eight).toHaveProperty('disabled', false);
+    await act(async () => { fireEvent.click(eight); });
+    expect(setBars).toHaveBeenCalledWith('scene1', 8);
+    expect(generate).not.toHaveBeenCalled();
+    expect(info.mock.calls).toEqual(cleared ? [['Bars Updated', 'Chords cleared for the new length. Undo brings them back.']] : []);
+    (useDeck as jest.Mock).mockImplementation(decks);
+  });
+
+  it.each(['reopen', 'undo', 'redo', 'unmount', 'replacement', 'stable'])('guards direct meter replies on %s', async mode => {
+    setupElectronAPI([]);
+    mockOpening = 'binding-1';
+    const replies: Array<(value: unknown) => void> = [];
+    const mirror = jest.spyOn(LoopProjectService.prototype, 'updateSceneTimeSignature');
+    const setTimeSignature = jest.fn(() => new Promise(r => { replies.push(r); }));
+    Object.assign(window.electronAPI, { scene: { setTimeSignature } });
+    const view = render(<LoopWorkstation />);
+    const picker = await screen.findByTestId('scene-timesig-select');
+    fireEvent.change(picker, { target: { value: '3/4' } });
+    expect(setTimeSignature).toHaveBeenCalledTimes(1);
+    if (mode === 'reopen') {
+      mockOpening = 'binding-2';
+      view.rerender(<LoopWorkstation />);
+    } else if (mode === 'replacement') {
+      fireEvent.change(picker, { target: { value: '6/8' } });
+      await act(async () => { replies[1]({ success: true, timeSignature: '6/8' }); });
+    } else if (mode === 'unmount') view.unmount();
+    else if (mode !== 'stable') {
+      fireEvent(window, new Event('edit:' + mode));
+    }
+    await act(async () => { replies[0]({ success: true, timeSignature: '3/4', chordProgressionCleared: true }); });
+    const expected = mode === 'stable' ? ['3/4'] : mode === 'replacement' ? ['6/8'] : [];
+    expect(mirror.mock.calls.map(([, value]) => value)).toEqual(expected);
+  });
+
+  it.each(['reopen', 'undo', 'unmount', 'stable'])('checks late contract result on %s', async mode => {
+    setupElectronAPI([]);
+    mockOpening = 'binding-1';
+    let resolve!: (value: unknown) => void;
+    const generate = jest.fn(() => new Promise(r => { resolve = r; }));
+    const setBars = jest.fn().mockResolvedValue({ success: false });
+    Object.assign(window.electronAPI, { contractPrompt: { generate }, scene: { setBars } });
+    const view = render(<LoopWorkstation />);
+    const input = await screen.findByTestId('contract-description-input');
+    fireEvent.change(input, { target: { value: 'eight bars' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(generate).toHaveBeenCalledTimes(1);
+    if (mode === 'reopen') {
+      mockOpening = 'binding-2';
+      view.rerender(<LoopWorkstation />);
+    } else if (mode === 'undo') {
+      fireEvent(window, new Event('edit:undo'));
+    } else if (mode === 'unmount') view.unmount();
+    await act(async () => { resolve({ success: true, parameters: { bpm: 120 }, chords: ['C:maj'], effectiveBars: 8 }); });
+    expect(setBars).toHaveBeenCalledTimes(mode === 'stable' ? 1 : 0);
+  });
+
+  it('does not clear progress from a replacement request for the same scene', async () => {
+    setupElectronAPI([]);
+    mockOpening = 'binding-1';
+    const replies: Array<(value: unknown) => void> = [];
+    const generate = jest.fn(() => new Promise(r => { replies.push(r); }));
+    const setBars = jest.fn().mockResolvedValue({ success: false });
+    Object.assign(window.electronAPI, { contractPrompt: { generate }, scene: { setBars } });
+    const view = render(<LoopWorkstation />);
+    const submit = async (): Promise<void> => {
+      const input = await screen.findByTestId('contract-description-input');
+      fireEvent.change(input, { target: { value: 'eight bars' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+    };
+    await submit();
+    mockOpening = 'binding-2';
+    view.rerender(<LoopWorkstation />);
+    await submit();
+    const result = { success: true, parameters: { bpm: 120 }, chords: ['C:maj'], effectiveBars: 8 };
+    expect(replies).toHaveLength(2);
+    await act(async () => replies[0](result));
+    expect(screen.getByTestId('contract-regenerating')).toBeTruthy();
+    expect(setBars).not.toHaveBeenCalled();
+    await act(async () => replies[1](result));
+    expect(setBars).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('contract-regenerating')).toBeNull();
+  });
+
+  it('does not continue to a meter write after ownership changes during a bar write', async () => {
+    setupElectronAPI([]);
+    mockOpening = 'binding-1';
+    const generate = jest.fn().mockResolvedValue({
+      success: true, parameters: { bpm: 120 }, chords: ['C:maj'], effectiveBars: 8, effectiveTimeSignature: '3/4',
+    });
+    let answer!: (value: unknown) => void;
+    const setBars = jest.fn(() => new Promise(r => { answer = r; }));
+    const mirror = jest.spyOn(LoopProjectService.prototype, 'updateSceneTimeSignature');
+    const setTimeSignature = jest.fn();
+    Object.assign(window.electronAPI, { contractPrompt: { generate }, scene: { setBars, setTimeSignature } });
+    const view = render(<LoopWorkstation />);
+    const input = await screen.findByTestId('contract-description-input');
+    fireEvent.change(input, { target: { value: 'eight bars in 3/4' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(setBars).toHaveBeenCalledTimes(1));
+    mockOpening = 'binding-2';
+    view.rerender(<LoopWorkstation />);
+    await act(async () => answer({ success: true }));
+    expect(setTimeSignature).not.toHaveBeenCalled();
   });
 
   it('renders panels in the order reported by pluginManager.list()', async () => {

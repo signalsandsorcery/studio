@@ -16,6 +16,7 @@ import {
   getBrowserConnectionStatus,
   getBrowserAudioEngineStatus,
   getBrowserSurgeStatus,
+  setBrowserEngineProbe,
   subscribeBrowserConnectionStatus,
   subscribeBrowserSurgeStatus,
 } from '../../services/browserConnectionStatus';
@@ -23,6 +24,8 @@ import {
 describe('ConnectionStatus in browser shim mode', () => {
   beforeEach(() => {
     const noopUnsub = () => {};
+    // jsdom has no Web Audio; a browser does. The status is read from the engine, so give it a working one.
+    setBrowserEngineProbe(() => ({ webAudio: true, contextState: null, wasmEngine: false, wasmReady: false }));
     (window as unknown as { electronAPI: unknown }).electronAPI = {
       __isBrowserShim: true,
       connection: {
@@ -83,5 +86,25 @@ describe('ConnectionStatus in browser shim mode', () => {
     const desktopLabel = screen.getByText('All Systems Connected');
     expect(desktopLabel.className).toContain('hidden');
     expect(desktopLabel.className).toContain('sm:inline');
+  });
+
+  it('does not say All Systems Connected when the synth presets are missing: it says what is missing', async () => {
+    // The pill and the workstation's guards share one rule. Before, the pill ignored presets, so it read
+    // "All Systems Connected" while Play, scene switch and Duplicate were refused.
+    const api = (window as unknown as { electronAPI: { setup: { checkPresets: () => Promise<unknown> } } }).electronAPI;
+    api.setup.checkPresets = async () => ({ installed: false, error: 'PRESET_VERSION was not found.' });
+
+    render(
+      <ConnectionProvider>
+        <ConnectionStatus />
+      </ConnectionProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Setup Needed')).toBeTruthy();
+    });
+    expect(screen.queryByText('All Systems Connected')).toBeNull();
+    expect(screen.getByTestId('connection-status-pill').getAttribute('title'))
+      .toBe('The synth presets are not installed. PRESET_VERSION was not found.');
   });
 });

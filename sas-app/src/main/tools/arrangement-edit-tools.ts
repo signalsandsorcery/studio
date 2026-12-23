@@ -38,8 +38,8 @@
  * Core projects (S-636, D-499): the tools named in lib/core-shared-route.ts run this same code as their core handler.
  * `target()` then opens the core's arrangement (core-arrangement-store.ts: `arrangement.getDoc`, one
  * `arrangement.applyOps` per edit, pinned to the head the plan was made on), so the replies are the same on both
- * kinds; the music DB and the legacy runtime are never touched there. Undo / redo (core-arrangement-handlers.ts),
- * placing a treatment (the core plays none yet) and assigning takes (no takes groups on core projects) are not shared.
+ * kinds; the music DB and the legacy runtime are never touched there. Undo / redo
+ * (core-arrangement-handlers.ts) are not shared.
  */
 
 import {
@@ -417,7 +417,7 @@ async function withDoc(
     catalog: SceneCatalog;
     editing: ArrangementEditing;
     newId: () => string;
-  }) => EditOutcome | { refused: OperationResult }
+  }) => EditOutcome | { refused: OperationResult } | Promise<EditOutcome | { refused: OperationResult }>
 ): Promise<OperationResult> {
   const got = await target(action, projectId, params);
   if (!got.ok) return got.result;
@@ -426,7 +426,7 @@ async function withDoc(
   if (!doc) return noArrangement(action);
   const editing = await import('../services/arranger/arrangement-editing');
   const { v4: uuidv4 } = await import('uuid');
-  const planned = plan({ t, doc, catalog: t.ws.catalog(), editing, newId: (): string => uuidv4() });
+  const planned = await plan({ t, doc, catalog: t.ws.catalog(), editing, newId: (): string => uuidv4() });
   // A name selector that didn't resolve: its clarification / not-found envelope.
   if ('refused' in planned) return planned.refused;
   return applyEdit(action, t, planned);
@@ -839,6 +839,19 @@ function assetOptions(catalog: SceneCatalog): CatalogLayerOption[] {
   return layerOptions(catalog).filter((l) => catalog.tracks.some((t) => String(t.id) === l.id && t.assetKind));
 }
 
+/** The engine did not say what it plays: asked again later. */
+function engineSilent(action: string): OperationResult {
+  const reason = 'The engine did not answer which treatments it plays. Try again.';
+  return { success: false, action, message: reason, error: 'engine_error', remediation: mkRemediation('engine_unreachable', { reason, retryable: true }) };
+}
+
+function notPlayed(action: string, type: string, plays: readonly string[]): OperationResult {
+  const label = TREATMENT_SPECS[type as keyof typeof TREATMENT_SPECS].label;
+  const reason = `${label} is not available yet: this engine does not play it.`;
+  const remediation = mkRemediation('unsupported_value', { reason, fix: plays.length > 0 ? `Use one it plays: ${plays.join(', ')}.` : 'Update Studio.' });
+  return { success: false, action, message: reason, error: 'treatment_not_played', remediation };
+}
+
 function noAssets(action: string): OperationResult {
   const remediation = mkRemediation('track_not_found', { reason: 'This project has no mix-assets layers (hits, shots, risers) to place.' });
   return { success: false, action, message: remediation.reason, error: 'no_assets', remediation };
@@ -901,7 +914,7 @@ OUTPUTS: { changes: { treatmentId, timeline, alsoAffects?, dropped } }. arrangem
     const gate = await requireProjectAsync(action);
     if (!gate.ok) return gate.errorResult;
     let treatmentId = '';
-    return withDoc(action, gate.project.id, params, ({ doc, catalog, editing, newId }) => {
+    return withDoc(action, gate.project.id, params, async ({ t, doc, catalog, editing, newId }) => {
       // The instance: variantId, a name, instanceId or index.
       const variantId = typeof params.variantId === 'string' && params.variantId ? params.variantId : null;
       const namedInstance = variantId ? null : selectorOf(params.instance);
@@ -935,6 +948,10 @@ OUTPUTS: { changes: { treatmentId, timeline, alsoAffects?, dropped } }. arrangem
         const remediation = mkRemediation('unsupported_value', { reason: `Name the treatment type: one of ${Object.keys(TREATMENT_SPECS).join(', ')}.` });
         return { refused: { success: false, action, message: remediation.reason, error: 'missing_type', remediation } };
       }
+      // Never one that would stay silent: the running engine names what it plays.
+      const plays = t.ws.playableTreatments ? await t.ws.playableTreatments() : undefined;
+      if (plays === null) return { refused: engineSilent(action) };
+      if (plays && type in TREATMENT_SPECS && !plays.includes(type)) return { refused: notPlayed(action, type, plays) };
       treatmentId = newId();
       return editing.placeTreatment(doc, catalog, variantId ? { variantId } : { instance: ref }, {
         trackId,
@@ -2200,11 +2217,26 @@ OUTPUTS: { changes: { status: applied | already-assigned | planned | nothing-to-
       }
     }
 
-    // S-591C: assigning takes ran on the legacy runtime only (takes groups have no home on core projects).
-    void sceneId;
-    void groupId;
-    void instanceId;
-    return legacyOnly(action);
+    if (!doc) return noArrangement(action);
+    const { planAssignTakes, plannedStatus } = await import('../../shared/arrangement/assign-takes');
+    const plan = planAssignTakes(doc, catalog, { sceneId, groupId, instanceId, take });
+    if (!plan.ok) {
+      const remediation = mkRemediation('unsupported_value', { reason: plan.message, cli: GET_STEP.cli, mcp: GET_STEP.mcp });
+      return { success: false, action, message: remediation.reason, error: plan.error, remediation };
+    }
+    const planned = { summary: plan.summary, pruned: plan.pruned, assignments: plan.groups };
+    if (params.apply === false || plan.ops.length === 0) {
+      return {
+        success: true,
+        action,
+        message: plan.summary,
+        // Nothing was edited: the label says so.
+        events: edited(t, null),
+        changes: { arrangementId: t.arrangementId, status: plannedStatus(plan), applied: 0, dropped: [], ...planned },
+      };
+    }
+    const result = await commit(action, t, plan.ops, plan.label, { status: 'applied', ...planned });
+    return result.success ? { ...result, message: `${result.message} ${plan.summary}` } : result;
   },
 };
 

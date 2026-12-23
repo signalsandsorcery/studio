@@ -54,9 +54,6 @@ export type EventDirtyClass = 'clean' | 'reset' | 'transient' | 'dirty' | 'uncla
 export const CLEAN_EVENTS: ReadonlySet<string> = new Set<string>([
   'project:saved',
   'project:exported',
-  // Panel accordion order is an app-level UI preference (plugin_panel_order
-  // table), not document state — never dirties the ● indicator.
-  'panel:order-changed',
 ]);
 
 /** A fresh document became the active one → new clean baseline. */
@@ -64,8 +61,6 @@ export const RESET_EVENTS: ReadonlySet<string> = new Set<string>([
   'project:created',
   'project:switched',
   'project:imported',
-  // S-704: a closed core project leaves no document open (a clean baseline)
-  'project:closed',
 ]);
 
 /**
@@ -76,6 +71,11 @@ export const RESET_EVENTS: ReadonlySet<string> = new Set<string>([
  * silently swept in.
  */
 export const TRANSIENT_EVENTS: ReadonlySet<string> = new Set<string>([
+  // Explicit close unbinds synchronously in the session. The registry may
+  // deliver its outgoing id after a newer project (even the same path) opens.
+  'project:closed',
+  // Rearranging panels neither edits the document nor saves pending changes.
+  'panel:order-changed',
   // Ableton export side-artifacts (don't alter the S&S document)
   'ableton:export-completed',
   'ableton:exports-cleared',
@@ -112,7 +112,6 @@ export const TRANSIENT_EVENTS: ReadonlySet<string> = new Set<string>([
   'plugin-host:changed',
   // Clip launcher / performance session
   'clip-launcher:enabled-changed',
-  'clip-launcher:quantisation-changed',
   // Decks = live performance + playback surface
   'deck:loop-bars-changed',
   'deck:play',
@@ -248,6 +247,11 @@ function applyDirty(next: boolean, projectId?: string | null): void {
 
 /** Feed one domain event through the classifier. Exported for tests. */
 export function handleDomainEvent(event: Pick<DomainEvent, 'type' | 'payload'>): void {
+  // Core Save and Save As have already accounted for in-flight edits. Their notices
+  // can arrive after a new edit or a switch, so must not reset the active document.
+  if ((event.type === 'project:saved' || event.type === 'project:switched') &&
+      event.payload && typeof event.payload === 'object' &&
+      'dirtyStateHandled' in event.payload && event.payload.dirtyStateHandled === true) return;
   const kind = classifyEvent(event.type);
   switch (kind) {
     case 'reset': {
@@ -329,6 +333,16 @@ export function markDocumentSaved(mark: number): boolean {
   if (mark !== dirtyGeneration) return false;
   applyDirty(false);
   return true;
+}
+
+/** Move the dot to the new binding synchronously. Only the pre-copy edits are known to be saved. */
+export function adoptSavedCopy(projectId: string, mark: number): void {
+  applyDirty(dirtyGeneration !== mark && dirty, projectId);
+}
+
+/** Closing ends ownership even if the close reported an unsaved tail. */
+export function releaseClosedDocument(projectId: string): void {
+  if (currentProjectId === null || currentProjectId === projectId) applyDirty(false, null);
 }
 
 /** Force the flag dirty (escape hatch for mutations that bypass the bus). */

@@ -1,7 +1,7 @@
 /**
  * Shared Playwright harness for unified Web & Electron Studio E2E specs.
  */
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export const DEFAULT_WEB_LAB_URL = process.env.WEB_LAB_URL || 'http://127.0.0.1:12865/studio/';
 export const WEB_LAB_URL = DEFAULT_WEB_LAB_URL;
@@ -39,6 +39,19 @@ export interface MockGeminiContractOptions {
   chords?: string[];
 }
 
+/**
+ * The page has started the app: its interface exists. The Web build installs it after its own asynchronous start
+ * (sign-in state, then the app's code), which is later than `domcontentloaded`. Until 2026-12-22 tests that used the
+ * interface straight after a load passed only because the page was still waiting for an outside font server.
+ */
+export async function studioStarted(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () => Boolean((window as unknown as { electronAPI?: { binding?: unknown } }).electronAPI?.binding),
+    undefined,
+    { timeout: 30000 },
+  );
+}
+
 export async function dismissProjectModal(page: Page): Promise<void> {
   const modal = page.getByTestId('project-binding-modal');
   const appeared = await modal
@@ -49,7 +62,12 @@ export async function dismissProjectModal(page: Page): Promise<void> {
 
   const newBtn = modal.getByRole('button', { name: /\+?\s*new project/i }).first();
   if (await newBtn.isVisible().catch(() => false)) {
-    await newBtn.click();
+    // The window closes by itself when the last project has opened meanwhile.
+    const pressed = await newBtn.click({ timeout: 5000 }).then(() => true, () => false);
+    if (!pressed) {
+      await modal.waitFor({ state: 'hidden', timeout: 8000 });
+      return;
+    }
     const nameInput = modal.locator('input[type="text"]').first();
     if (
       await nameInput
@@ -96,6 +114,7 @@ export async function launchStudio(
 
   await page.goto(opts.url || DEFAULT_WEB_LAB_URL, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('body', { state: 'visible' });
+  await studioStarted(page);
 
   if (opts.dismissModal !== false) {
     await dismissProjectModal(page);
@@ -176,6 +195,31 @@ export async function addTrackAndCreate(
       }
     }
   }
+}
+
+/**
+ * The control has stopped moving. For about 0.7 s after a load, and after a track is added, the page still lays itself
+ * out: a press can go down on a button and come up beside it, and then no click happens (seen on Firefox).
+ */
+export async function still(control: Locator): Promise<void> {
+  let last = '';
+  await expect.poll(async () => {
+    const box = JSON.stringify(await control.boundingBox());
+    const same = box === last;
+    last = box;
+    return same;
+  }, { intervals: [700], message: 'The control keeps moving' }).toBe(true);
+}
+
+/**
+ * Type a new track's prompt and press Create. The panel loads itself again about half a second after a track is added:
+ * the words must stay. Create asks no question on a new track; if it did, no part would be made and the caller fails.
+ */
+export async function createTrackPart(field: Locator, create: Locator, prompt: string): Promise<void> {
+  await field.fill(prompt);
+  await still(create);
+  await expect(field, 'the typed words stay').toHaveValue(prompt);
+  await create.click();
 }
 
 export async function assertNoErrorBoundary(page: Page): Promise<void> {

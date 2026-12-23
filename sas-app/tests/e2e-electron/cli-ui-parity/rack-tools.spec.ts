@@ -15,40 +15,26 @@
 import { test, expect } from './_harness';
 
 test.describe('CLI ↔ UI parity · rack-operations', () => {
-  test.describe.configure({ mode: 'serial' });
+  test.describe.configure({ mode: 'default' });
 
   const uniq = (): string => `sas-parity-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const createdSceneIds: string[] = [];
 
-  test.beforeAll(async ({ cli, app }) => {
-    const ready = await app.hasBoundProject();
-    test.skip(!ready, 'No bound project — rack tools require one.');
-
+  test.beforeAll(async ({ cli }) => {
     const probe = await cli.execute('CheckSurgeXTLoadable');
     const loadable = probe.changes?.loadable === true;
     test.skip(!loadable, 'Surge XT not loadable in this environment — rack tools require it.');
   });
 
-  test.afterAll(async ({ cli }) => {
-    for (const id of createdSceneIds) {
-      try {
-        await cli.execute('scene_delete', { sceneId: id });
-      } catch {
-        /* ignore */
-      }
-    }
-  });
-
   test('rack_set_instrument → API reports the plugin loaded', async ({ cli, app }) => {
     const sceneName = uniq();
     const scene = await cli.execute('scene_create', { name: sceneName });
+    expect(scene).toMatchObject({ success: true });
     const sceneId = scene.changes?.sceneId as string;
-    createdSceneIds.push(sceneId);
-    await cli.execute('scene_activate', { sceneId });
+    expect(await cli.execute('scene_activate', { sceneId })).toMatchObject({ success: true });
 
     const track = await cli.execute('dsl_track_create', {
       name: uniq(),
-      role: 'synth',
+      role: 'lead',
       sceneId,
     });
     const trackGuid = (track.guid as string) ?? (track.changes?.trackId as string);
@@ -68,13 +54,13 @@ test.describe('CLI ↔ UI parity · rack-operations', () => {
   test('rack_apply_random_fx → API returns a loaded-count summary', async ({ cli, app }) => {
     const sceneName = uniq();
     const scene = await cli.execute('scene_create', { name: sceneName });
+    expect(scene).toMatchObject({ success: true });
     const sceneId = scene.changes?.sceneId as string;
-    createdSceneIds.push(sceneId);
-    await cli.execute('scene_activate', { sceneId });
+    expect(await cli.execute('scene_activate', { sceneId })).toMatchObject({ success: true });
 
     const track = await cli.execute('dsl_track_create', {
       name: uniq(),
-      role: 'synth',
+      role: 'lead',
       sceneId,
     });
     const trackGuid = (track.guid as string) ?? (track.changes?.trackId as string);

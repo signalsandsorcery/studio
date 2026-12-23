@@ -1,186 +1,148 @@
 /**
- * Tests for IPCDuplicatePrevention
- *
- * Verifies the IPC-level request deduplication:
- * - First call returns null (no duplicate)
- * - Subsequent identical calls within window return cached promise
- * - Different params return null
- * - Expired entries return null
- * - Special key generation for track/scene/folder create
- * - Non-deterministic ops bypass dedup
- * - cleanup() removes stale entries
- * - getStats() returns correct data
+ * The guard on the renderer's tool calls: an identical call joins one that is still running, and nothing that has
+ * finished is ever answered again (ipc-duplicate-prevention.ts).
  */
-
-import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
+import { describe, it, expect, beforeEach } from '@jest/globals';
 import { IPCDuplicatePrevention } from '../ipc-duplicate-prevention';
 
+/** A call that runs until the test settles it. */
+function call<T>(): { promise: Promise<T>; finish(value: T): Promise<void>; fail(error: Error): Promise<void> } {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  const settled = async (): Promise<void> => { await promise.then(() => undefined, () => undefined); };
+  return {
+    promise,
+    finish: (value) => { resolve(value); return settled(); },
+    fail: (error) => { reject(error); return settled(); },
+  };
+}
+
+const READ = { readOnly: true };
+
 describe('IPCDuplicatePrevention', () => {
-  let dedup: IPCDuplicatePrevention;
+  let guard: IPCDuplicatePrevention;
 
   beforeEach(() => {
-    jest.useFakeTimers();
-    dedup = new IPCDuplicatePrevention();
+    guard = new IPCDuplicatePrevention();
   });
 
-  afterEach(() => {
-    jest.useRealTimers();
+  it('a first call joins nothing', () => {
+    expect(guard.getDuplicatePromise('dsl_set_tempo', { bpm: 127 })).toBeNull();
+    expect(guard.getStats()).toEqual({ pending: 0 });
   });
 
-  // --- Basic dedup behavior ---
-
-  it('getDuplicatePromise() returns null on first call (no duplicate)', () => {
-    const result = dedup.getDuplicatePromise('dsl_play', {});
-    expect(result).toBeNull();
+  it('an identical call joins the one still running, and only that one', () => {
+    const first = call<{ seq: number }>();
+    guard.trackRequest('dsl_set_tempo', { bpm: 127 }, first.promise);
+    expect(guard.getDuplicatePromise('dsl_set_tempo', { bpm: 127 })).toBe(first.promise);
+    expect(guard.getDuplicatePromise('dsl_set_tempo', { bpm: 120 })).toBeNull();
+    expect(guard.getDuplicatePromise('dsl_set_tempo', { bpm: 127, extra: true })).toBeNull();
+    expect(guard.getDuplicatePromise('dsl_get_tempo_info', { bpm: 127 })).toBeNull();
+    expect(guard.getStats()).toEqual({ pending: 1 });
   });
 
-  it('after trackRequest(), getDuplicatePromise() returns the same promise within 5s', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_play', {}, promise);
-
-    const dup = dedup.getDuplicatePromise('dsl_play', {});
-    expect(dup).toBe(promise);
+  it.each<[string, boolean]>([['succeeded', false], ['failed', true]])('a call that has %s is never answered again: the next identical call runs', async (_label, fails) => {
+    const first = call<{ seq: number }>();
+    guard.trackRequest('dsl_set_tempo', { bpm: 127 }, first.promise);
+    await (fails ? first.fail(new Error('refused')) : first.finish({ seq: 1 }));
+    expect(guard.getDuplicatePromise('dsl_set_tempo', { bpm: 127 })).toBeNull();
+    expect(guard.getStats()).toEqual({ pending: 0 });
   });
 
-  it('getDuplicatePromise() returns null for different params', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_set_tempo', { bpm: 120 }, promise);
-
-    const dup = dedup.getDuplicatePromise('dsl_set_tempo', { bpm: 140 });
-    expect(dup).toBeNull();
+  it('tempo 127, 120, 127: the third call is a new request, also while the first 127 is still running', async () => {
+    const a = call<{ seq: number }>();
+    guard.trackRequest('dsl_set_tempo', { bpm: 127 }, a.promise);
+    const b = call<{ seq: number }>();
+    expect(guard.getDuplicatePromise('dsl_set_tempo', { bpm: 120 })).toBeNull();
+    guard.trackRequest('dsl_set_tempo', { bpm: 120 }, b.promise);
+    // Another write has started since the first 127: joining it would leave the document at 120.
+    expect(guard.getDuplicatePromise('dsl_set_tempo', { bpm: 127 })).toBeNull();
+    const c = call<{ seq: number }>();
+    guard.trackRequest('dsl_set_tempo', { bpm: 127 }, c.promise);
+    // The newest 127 holds the name now: the old one settling does not remove it.
+    await a.finish({ seq: 1 });
+    expect(guard.getDuplicatePromise('dsl_set_tempo', { bpm: 127 })).toBe(c.promise);
+    await b.finish({ seq: 2 });
+    await c.finish({ seq: 3 });
+    expect(guard.getStats()).toEqual({ pending: 0 });
   });
 
-  it('getDuplicatePromise() returns null after dedup window expires', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_play', {}, promise);
-
-    // Advance past the 5s dedup window
-    jest.advanceTimersByTime(6000);
-
-    const dup = dedup.getDuplicatePromise('dsl_play', {});
-    expect(dup).toBeNull();
+  it('a read after a write runs, though an identical read from before the write is still running', () => {
+    const before = call<{ bpm: number }>();
+    guard.trackRequest('dsl_get_tempo_info', {}, before.promise, READ);
+    // Reads between change nothing: the same read still joins.
+    guard.trackRequest('track_list_unowned', {}, call<unknown>().promise, READ);
+    expect(guard.getDuplicatePromise('dsl_get_tempo_info', {})).toBe(before.promise);
+    guard.trackRequest('dsl_set_tempo', { bpm: 127 }, call<unknown>().promise);
+    expect(guard.getDuplicatePromise('dsl_get_tempo_info', {})).toBeNull();
   });
 
-  // --- Key generation: special tools use only name param ---
-
-  it('dsl_track_create uses only name param for dedup key', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_track_create', { name: 'Bass', role: 'bass' }, promise);
-
-    // Same name, different role should be considered duplicate
-    const dup = dedup.getDuplicatePromise('dsl_track_create', { name: 'Bass', role: 'melody' });
-    expect(dup).toBe(promise);
+  it('a read between two identical writes does not make the second write a new request', () => {
+    const first = call<unknown>();
+    guard.trackRequest('scene_duplicate', { sceneId: 's1' }, first.promise);
+    guard.trackRequest('dsl_get_tempo_info', {}, call<unknown>().promise, READ);
+    expect(guard.getDuplicatePromise('scene_duplicate', { sceneId: 's1' })).toBe(first.promise);
   });
 
-  it('scene_create uses only name param for dedup key', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('scene_create', { name: 'Intro', extra: 'foo' }, promise);
-
-    const dup = dedup.getDuplicatePromise('scene_create', { name: 'Intro', extra: 'bar' });
-    expect(dup).toBe(promise);
+  it('a tool the registry does not call read-only counts as a write', () => {
+    const before = call<unknown>();
+    guard.trackRequest('dsl_get_tempo_info', {}, before.promise, READ);
+    guard.trackRequest('some_unknown_tool', {}, call<unknown>().promise);
+    expect(guard.getDuplicatePromise('dsl_get_tempo_info', {})).toBeNull();
   });
 
-  it('dsl_folder_create uses only name param for dedup key', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_folder_create', { name: 'Drums', color: 'red' }, promise);
-
-    const dup = dedup.getDuplicatePromise('dsl_folder_create', { name: 'Drums', color: 'blue' });
-    expect(dup).toBe(promise);
+  it.each(['dsl_track_create', 'scene_create', 'dsl_folder_create'])('%s: concurrent creates of one name are one request, whatever else they carry or has started', async (method) => {
+    const first = call<{ id: string }>();
+    guard.trackRequest(method, { name: 'Drums', role: 'drums' }, first.promise);
+    guard.trackRequest('dsl_set_tempo', { bpm: 90 }, call<unknown>().promise);
+    expect(guard.getDuplicatePromise(method, { name: 'Drums', role: 'bass' })).toBe(first.promise);
+    expect(guard.getDuplicatePromise(method, { name: 'Bass', role: 'drums' })).toBeNull();
+    // Finished: a second create of that name is a second request and runs.
+    await first.finish({ id: 'a' });
+    expect(guard.getDuplicatePromise(method, { name: 'Drums', role: 'drums' })).toBeNull();
   });
 
-  it('other tools use full JSON-stringified params for key', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_set_tempo', { bpm: 120 }, promise);
-
-    // Different params → different key → no dup
-    const dup = dedup.getDuplicatePromise('dsl_set_tempo', { bpm: 120, extra: true });
-    expect(dup).toBeNull();
+  it('a create without a name is keyed by all it carries, like any other call', () => {
+    const first = call<unknown>();
+    guard.trackRequest('scene_create', { bars: 4 }, first.promise);
+    expect(guard.getDuplicatePromise('scene_create', { bars: 8 })).toBeNull();
+    expect(guard.getDuplicatePromise('scene_create', { bars: 4 })).toBe(first.promise);
   });
 
-  // --- Non-deterministic ops always bypass dedup ---
-
-  it('rack_apply_random_fx always bypasses dedup', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('rack_apply_random_fx', { trackGuid: 'abc' }, promise);
-
-    const dup = dedup.getDuplicatePromise('rack_apply_random_fx', { trackGuid: 'abc' });
-    expect(dup).toBeNull();
+  it.each([
+    ['recording_sessions', {}],
+    ['recording_sessions', { sessionId: 'take' }],
+    ['sas_history_list', {}],
+    ['sas_inspect_history', {}],
+    ['midi_read_notes', { trackId: 't1' }],
+    ['recording_tracks', {}],
+  ] as Array<[string, Record<string, string>]>)('a read of the open document is never joined, not even while it runs: %s', async (method, params) => {
+    const running = call<{ project: string }>();
+    guard.trackRequest(method, params, running.promise, READ);
+    expect(guard.getDuplicatePromise(method, params)).toBeNull();
+    expect(guard.getStats()).toEqual({ pending: 0 });
+    await running.finish({ project: 'A' });
+    expect(guard.getDuplicatePromise(method, params)).toBeNull();
   });
 
-  it('dsl_shuffle_preset always bypasses dedup', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_shuffle_preset', {}, promise);
-
-    const dup = dedup.getDuplicatePromise('dsl_shuffle_preset', {});
-    expect(dup).toBeNull();
+  it.each(['rack_apply_random_fx', 'dsl_shuffle_preset', 'dsl_generate_drums', 'dsl_track_mute', 'dsl_track_solo', 'dsl_track_volume'])('%s needs no exemption: a press after the first has finished runs, a second press while it runs joins it', async (method) => {
+    const first = call<unknown>();
+    guard.trackRequest(method, { track: 't1' }, first.promise);
+    expect(guard.getDuplicatePromise(method, { track: 't1' })).toBe(first.promise);
+    await first.finish({ success: true });
+    expect(guard.getDuplicatePromise(method, { track: 't1' })).toBeNull();
   });
 
-  it('dsl_generate_drums always bypasses dedup', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_generate_drums', { track: 'drums' }, promise);
-
-    const dup = dedup.getDuplicatePromise('dsl_generate_drums', { track: 'drums' });
-    expect(dup).toBeNull();
+  it('mute on, off, on in quick succession: each is its own request', () => {
+    guard.trackRequest('dsl_track_mute', { track: 't1', muted: true }, call<unknown>().promise);
+    guard.trackRequest('dsl_track_mute', { track: 't1', muted: false }, call<unknown>().promise);
+    expect(guard.getDuplicatePromise('dsl_track_mute', { track: 't1', muted: true })).toBeNull();
   });
 
-  // --- cleanup ---
-
-  it('cleanup() removes entries older than 2x window', () => {
-    const promise = Promise.resolve({ success: true });
-    dedup.trackRequest('dsl_play', {}, promise);
-
-    expect(dedup.getStats().pending).toBe(1);
-
-    // Advance past 2x window (10s)
-    jest.advanceTimersByTime(11000);
-
-    // trackRequest triggers cleanup internally; trigger another request to invoke cleanup
-    dedup.trackRequest('dsl_stop', {}, Promise.resolve({ success: true }));
-
-    // The old 'dsl_play' entry should have been cleaned up
-    // We have 1 entry: the new 'dsl_stop' one
-    expect(dedup.getStats().pending).toBe(1);
-  });
-
-  // --- getStats ---
-
-  it('getStats() returns correct pending count and oldest timestamp', () => {
-    const stats0 = dedup.getStats();
-    expect(stats0.pending).toBe(0);
-    expect(stats0.oldestTimestamp).toBeNull();
-
-    const now = Date.now();
-    dedup.trackRequest('dsl_play', {}, Promise.resolve({ success: true }));
-
-    jest.advanceTimersByTime(100);
-    dedup.trackRequest('dsl_stop', {}, Promise.resolve({ success: true }));
-
-    const stats = dedup.getStats();
-    expect(stats.pending).toBe(2);
-    expect(stats.oldestTimestamp).toBe(now);
-  });
-
-  // --- Promise cleanup after resolve + dedup window ---
-
-  it('after promise resolves, entry is removed after dedup window', async () => {
-    let resolvePromise: (value: { success: boolean }) => void;
-    const promise = new Promise<{ success: boolean }>((resolve) => {
-      resolvePromise = resolve;
-    });
-
-    dedup.trackRequest('dsl_play', {}, promise);
-    expect(dedup.getStats().pending).toBe(1);
-
-    // Resolve the promise
-    resolvePromise!({ success: true });
-    await promise;
-
-    // Still present (within dedup window)
-    jest.advanceTimersByTime(1000);
-    expect(dedup.getDuplicatePromise('dsl_play', {})).toBe(promise);
-
-    // After dedup window, entry is cleaned up
-    jest.advanceTimersByTime(5000);
-    expect(dedup.getDuplicatePromise('dsl_play', {})).toBeNull();
+  it('a destructive take operation still joins its running twin', () => {
+    const first = call<unknown>();
+    guard.trackRequest('recording_store_resolve', { kind: 'retry' }, first.promise);
+    expect(guard.getDuplicatePromise('recording_store_resolve', { kind: 'retry' })).toBe(first.promise);
   });
 });

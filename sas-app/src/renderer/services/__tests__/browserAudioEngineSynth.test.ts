@@ -98,7 +98,7 @@ describe('BrowserAudioEngine Web Audio drum synth', () => {
   it('stays lazy/optional when AudioContext is unavailable', async () => {
     const engine = new BrowserAudioEngine(() => null);
     expect(engine.ensureContext()).toBeNull();
-    expect(await engine.play()).toEqual({ success: false, state: 'unsupported' });
+    expect(await engine.play()).toEqual({ success: false, state: 'unsupported', error: 'This browser cannot play audio (no Web Audio support).' });
     expect(engine.stop()).toEqual({ success: true });
   });
 
