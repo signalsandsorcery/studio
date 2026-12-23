@@ -83,6 +83,7 @@ export class UserSampleLibraryService {
     const empty = (): Record<UserSampleKind, Record<string, string>> => ({
       drums: {},
       instruments: {},
+      loops: {},
     });
     try {
       const raw = await fs.promises.readFile(this.getAliasOverridesPath(), 'utf-8');
@@ -221,6 +222,7 @@ export class UserSampleLibraryService {
       return { success: false, error: `No imported pack with id ${packId}` };
     }
     try {
+      if (pack.kind === 'loops') (await import('./loop-library')).cancelLibraryKeyAnalysis(packId);
       // Retried: Windows refuses to delete samples the engine still holds
       // open (EBUSY/EPERM) — transient once playback lets go.
       await retryOnBusy(() => fs.promises.rm(pack.rootPath, { recursive: true, force: true }));
@@ -416,6 +418,7 @@ export class UserSampleLibraryService {
       }
 
       for (const kind of USER_SAMPLE_KINDS) this.broadcastChanged(kind, 'Restored sample library');
+      void import('./loop-library').then((m) => m.resumeLibraryKeyAnalysis()).catch(() => undefined);
       return { success: true, imported, skipped, importedPackIds };
     } catch (err) {
       return { success: false, error: err instanceof Error ? err.message : String(err) };

@@ -182,10 +182,10 @@ export const PREVIEW_LIMITATIONS: readonly PreviewLimitation[] = [
       'Importing your own sample packs into the library is not available yet (the Drum, Instrument and Loop & Sample ' +
       'libraries install as usual). Add a sample file straight onto a track instead.',
     now: {
-      title: 'Loop library import',
+      title: 'Loop library sync',
       text:
-        'Importing a folder of loops into the Loop & Sample library is not available yet. Your own drum and instrument ' +
-        'folders can be imported; add a loop straight onto a track instead.',
+        'The library of an older version is not brought over by itself. Import its folder instead: Settings, Sample ' +
+        'Library takes your own drums, instruments and loops.',
     },
     decision: 'D-488',
     inApp: true,
@@ -349,7 +349,7 @@ export const PREVIEW_ROUTED_REFUSALS: readonly string[] = PREVIEW_LIMITATIONS.fl
 
 /**
  * S-903 AMEND 2 (the welcome-screen question): the sample-library writers refuse in EVERY state, a project open or
- * not, as recording does: their legacy bodies write the retired music database. A user's own drum and instrument packs
+ * not, as recording does: their legacy bodies write the retired music database. A user's own drum, instrument and loop packs
  * do not: they are files under <userData>/user-samples, so their import, restore and removal run. The tools are the
  * item's routed refusals; the host methods its `hostMethods`.
  */

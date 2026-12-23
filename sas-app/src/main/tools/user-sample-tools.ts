@@ -28,6 +28,7 @@ import { makeDomainEvent } from '../../shared/types/domain-events';
 import { requireConsent } from '../services/agent-consent';
 import { mkRemediation, remediationToSuggestion } from '../services/next-steps-engine';
 import {
+  FACTORY_PACK_OF,
   USER_SAMPLE_KINDS,
   type UserSampleKind,
 } from '../../shared/constants/user-sample-import';
@@ -57,10 +58,10 @@ function isUserSampleKind(v: unknown): v is UserSampleKind {
   return typeof v === 'string' && (USER_SAMPLE_KINDS as readonly string[]).includes(v);
 }
 
-function invalidKind(action: string, got: unknown): OperationResult {
+function invalidKind(action: string, got: unknown, kinds: readonly string[] = USER_SAMPLE_KINDS): OperationResult {
   const remediation = mkRemediation('unsupported_value', {
-    reason: `kind must be one of: ${USER_SAMPLE_KINDS.join(', ')} (got ${JSON.stringify(got)}).`,
-    fix: `Pass kind="drums" or kind="instruments".`,
+    reason: `kind must be one of: ${kinds.join(', ')} (got ${JSON.stringify(got)}).`,
+    fix: `Pass ${kinds.map((kind) => `kind="${kind}"`).join(' or ')}.`,
   });
   return {
     success: false,
@@ -69,7 +70,7 @@ function invalidKind(action: string, got: unknown): OperationResult {
     error: 'unsupported_value',
     remediation,
     suggestion: remediationToSuggestion(remediation),
-    changes: { validKinds: [...USER_SAMPLE_KINDS] },
+    changes: { validKinds: [...kinds] },
   };
 }
 
@@ -93,8 +94,8 @@ export const user_sample_scan: ToolDefinition = {
   description: `Scan a folder of the user's OWN samples for import into the drum or instrument library. Asks the user for consent (modal dialog) before reading anything — the folder is arbitrary user disk, outside the app sandbox. Read-only: nothing is copied until user_sample_import.
 
 WHEN TO USE: First step of "import my sample pack" — the scan groups WAV files by folder, suggests a role/category per folder, flags duplicates, and returns a scanId the import step references.
-WHEN NOT TO USE: To list ALREADY-imported packs, use user_sample_list. For the shared loop/sample library (not the drum/instrument plugins), use library_import_directory.
-INPUTS: sourcePath="~/Music/My Pack" (required — supports tilde). kind="drums"|"instruments" (required).
+WHEN NOT TO USE: To list ALREADY-imported packs, use user_sample_list. 
+INPUTS: sourcePath="~/Music/My Pack" (required — supports tilde). kind="drums"|"instruments"|"loops" (required; loops join the Loop & Sample library, with the tempo from a folder such as 124 or 110bpm, or from the file name).
 OUTPUTS: success → { changes: { scanId, groups: [{sourceFolder, folderName, suggestedRole, fileCount, duplicateCount}], validTargets, totalImportableFiles, skipped, suggestedPackName } }. Only WAV files are importable (v1); skipped counts non-WAV audio. Failure → { error: 'consent_denied' } when the user cancels.
 NEXT: build folderRoles from groups (sourceFolder → a role from validTargets; leave a folder out to skip it) and call user_sample_import with the scanId.`,
   inputSchema: {
@@ -107,7 +108,7 @@ NEXT: build folderRoles from groups (sourceFolder → a role from validTargets; 
       kind: {
         type: 'string',
         enum: [...USER_SAMPLE_KINDS],
-        description: 'Which library the pack targets: "drums" or "instruments".',
+        description: 'Which library the pack targets: "drums", "instruments" or "loops".',
       },
     },
     required: ['sourcePath', 'kind'],
@@ -337,11 +338,11 @@ export const user_sample_list: ToolDefinition = {
     command: 'user-samples list',
     examples: ['sas run user_sample_list', 'sas run user_sample_list -p kind=drums'],
   },
-  description: `List the user's imported sample packs (drums and/or instruments) with their pack ids, on-disk roots, and file counts.
+  description: `List the user's imported sample packs (drums, instruments, loops) with their pack ids, on-disk roots, and file counts.
 
 WHEN TO USE: "what packs have I imported?", before user_sample_usage / user_sample_remove, or to confirm an import landed.
 WHEN NOT TO USE: For the shared loop/sample library, use search_samples. For stock/factory pack status, use pack_get_status.
-INPUTS: kind="drums"|"instruments" (optional — omit for both).
+INPUTS: kind="drums"|"instruments"|"loops" (optional — omit for all).
 OUTPUTS: success → { changes: { packs: [{packId, kind, displayName, rootPath, fileCount, totalBytes}], count } }.`,
   inputSchema: {
     type: 'object',
@@ -349,7 +350,7 @@ OUTPUTS: success → { changes: { packs: [{packId, kind, displayName, rootPath, 
       kind: {
         type: 'string',
         enum: [...USER_SAMPLE_KINDS],
-        description: 'Optional filter: "drums" or "instruments".',
+        description: 'Optional filter: "drums", "instruments" or "loops".',
       },
     },
     required: [],
@@ -764,7 +765,7 @@ OUTPUTS: success → { changes: { packId, movedTo?, alreadyDisabled? } } and a p
     properties: {
       kind: {
         type: 'string',
-        enum: [...USER_SAMPLE_KINDS],
+        enum: Object.keys(FACTORY_PACK_OF),
         description: 'Which factory pack to disable: "drums" or "instruments".',
       },
     },
@@ -774,8 +775,8 @@ OUTPUTS: success → { changes: { packId, movedTo?, alreadyDisabled? } } and a p
     const action = 'user_sample_disable_factory';
     if (!isUserSampleKind(params.kind)) return invalidKind(action, params.kind);
     const kind = params.kind;
-    // Same kind → stock-packId mapping as the 'user-samples:disable-factory-pack' handler.
-    const packId = kind === 'instruments' ? 'sas-instrument-pack' : 'sas-drum-pack';
+    const packId = FACTORY_PACK_OF[kind];
+    if (!packId) return invalidKind(action, kind, Object.keys(FACTORY_PACK_OF));
     try {
       const { PackDownloadService } = await import('../services/pack-download-service');
       const result = await PackDownloadService.disableStockPack(packId);

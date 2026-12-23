@@ -137,6 +137,11 @@ describe('registration metadata', () => {
   });
 });
 
+it('user_sample_disable_factory sets no loop library aside', async () => {
+  const result = await user_sample_disable_factory.handler({ kind: 'loops' });
+  expect(result).toMatchObject({ success: false, error: 'unsupported_value', changes: { validKinds: ['drums', 'instruments'] } });
+});
+
 describe('user_sample_scan', () => {
   it('asks for consent BEFORE scanning and passes the resolved path + kind', async () => {
     const result = await user_sample_scan.handler({ sourcePath: '~/Packs/909', kind: 'drums' });
@@ -171,7 +176,7 @@ describe('user_sample_scan', () => {
   });
 
   it('rejects an invalid kind with unsupported_value before consent', async () => {
-    const result = await user_sample_scan.handler({ sourcePath: '/some/dir', kind: 'loops' });
+    const result = await user_sample_scan.handler({ sourcePath: '/some/dir', kind: 'pads' });
     expect(result.success).toBe(false);
     expect(result.error).toBe('unsupported_value');
     expect(result.remediation?.category).toBe('unsupported_value');

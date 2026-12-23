@@ -60,7 +60,7 @@ const HOST_FAMILY_REASON: Readonly<Record<CoreHostFamily, string>> = {
  * the import_samples tool, through the core's `audio.import`: core-project-samples.ts).
  */
 export const IMPORT_ON_HOLD =
-  "importing a folder into the Loop & Sample library isn't available yet; add the file to a track directly (drag it onto a track, or use the import button)";
+  'a folder of loops joins the Loop & Sample library through Import Loops (Settings, Sample Library) or user_sample_scan with kind=loops; a single file goes straight onto a track (drag it there, or use the import button)';
 
 const ROUTE: CoreHostClass = { core: 'route' };
 const HOST_STATE: CoreHostClass = { core: 'as-is', why: 'host-state' };

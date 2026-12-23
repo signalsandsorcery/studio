@@ -18,6 +18,9 @@ npm package version now tracks 1:1 (they historically diverged; converged at
   is then only the musician's own Mute, so a click on it always does what it
   shows. The ● reads `waiting`; with a host that leaves it out, it marks the
   first unmuted alternative, as before.
+- **`PluginHost.openSampleImportWizard?(kind)`** also takes `loops`: a folder of
+  the musician's own loops joins the loop library. `getSamples` then lists them,
+  and `onSamplePackProgress('user:loops', …)` says when the list changed.
 - **Piano roll**: a note dragged to another pitch calls `auditionNote` once for
   each new pitch, as a drawn note does. Sideways moves and resizing do not.
 

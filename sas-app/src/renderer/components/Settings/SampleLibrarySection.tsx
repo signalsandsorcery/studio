@@ -2,7 +2,7 @@
  * Settings → "Sample Library" section.
  *
  * The management surface for user-imported sample packs: import drums /
- * instruments, see every imported pack, remove one (with a "what will fall
+ * instruments / loops, see every imported pack, remove one (with a "what will fall
  * silent?" usage check first), and back up / restore the whole library.
  *
  * Import opens the same app-level wizard the plugin panels' "Import Samples"
@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   OPEN_SAMPLE_IMPORT_WIZARD_EVENT,
+  USER_SAMPLE_KINDS,
   type UserSampleKind,
 } from '../../../shared/constants/user-sample-import';
 import type {
@@ -49,7 +50,7 @@ export const SampleLibrarySection: React.FC = () => {
 
   useEffect(() => {
     void reload();
-    const unsubs = (['drums', 'instruments'] as UserSampleKind[]).map((kind) =>
+    const unsubs = USER_SAMPLE_KINDS.map((kind) =>
       window.electronAPI.pack.onProgress(`user:${kind}`, (p) => {
         if (p.status === 'complete') void reload();
       }),
@@ -142,7 +143,7 @@ export const SampleLibrarySection: React.FC = () => {
       <StockLibrariesSection />
 
       <p className="text-xs text-gray-400">
-        Import your own sample packs into the drum and instrument plugins. Imported samples are kept
+        Import your own sample packs into the drum and instrument plugins, or a folder of loops into the loop library. Imported samples are kept
         completely separate from the packs we ship and are safe to back up.
       </p>
 
@@ -159,6 +160,12 @@ export const SampleLibrarySection: React.FC = () => {
           className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors"
         >
           Import Instruments…
+        </button>
+        <button
+          onClick={() => openWizard('loops')}
+          className="px-3 py-1.5 text-xs rounded border border-gray-600 text-gray-200 hover:border-teal-400 hover:text-teal-300 transition-colors"
+        >
+          Import Loops…
         </button>
       </div>
 

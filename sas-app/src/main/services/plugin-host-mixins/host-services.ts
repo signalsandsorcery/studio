@@ -449,7 +449,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     }
   }
 
-  openSampleImportWizard(_kind: 'drums' | 'instruments'): void {
+  openSampleImportWizard(_kind: 'drums' | 'instruments' | 'loops'): void {
     // The wizard is an app-level modal owned by the workstation renderer; the
     // renderer host dispatches the open event. Main-hosted callers have no UI
     // — no-op (mirrors onSamplePackProgress).

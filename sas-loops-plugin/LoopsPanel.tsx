@@ -466,6 +466,15 @@ export function LoopsPanel({
     }
   }, [host]);
 
+  // A folder of loops was imported, restored or removed: read the library again.
+  useEffect(() => host.onSamplePackProgress('user:loops', (update: { status: string }) => {
+    if (update.status !== 'complete') return;
+    void host.getSamples().then((found: PluginSampleInfo[]) => {
+      setSamples(found);
+      setHasAnySamples(found.length > 0);
+    }).catch(() => undefined);
+  }), [host]);
+
   // ─── Factory sample library download (mirrors ConnectionStatus) ──
   // Subscribe to download progress events so the text button can
   // reflect status while a download is in flight.
@@ -1423,14 +1432,27 @@ export function LoopsPanel({
       data-testid="sample-picker"
       className="border border-sas-border bg-sas-bg rounded-sm p-2 space-y-1"
     >
-      <input
-        type="text"
-        data-testid="sample-search-input"
-        value={searchQuery}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
-        placeholder="Search samples..."
-        className="sas-input w-full px-2 py-1 text-xs"
-      />
+      <div className="flex gap-1">
+        <input
+          type="text"
+          data-testid="sample-search-input"
+          value={searchQuery}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchQuery(e.target.value)}
+          placeholder="Search samples..."
+          className="sas-input flex-1 min-w-0 px-2 py-1 text-xs"
+        />
+        {host.openSampleImportWizard && (
+          <button
+            type="button"
+            data-testid="import-loops-folder-button"
+            onClick={() => host.openSampleImportWizard?.('loops')}
+            title="Copy a folder of your own loops into this library"
+            className="px-2 py-0.5 text-[10px] font-medium rounded-sm border bg-sas-panel-alt border-sas-border text-sas-muted hover:border-sas-accent hover:text-sas-accent transition-colors whitespace-nowrap"
+          >
+            Import folder…
+          </button>
+        )}
+      </div>
       <div className="max-h-[240px] overflow-y-auto space-y-0.5">
         {isLoadingSamples ? (
           <div className="text-sas-muted text-xs text-center py-4">Loading samples...</div>

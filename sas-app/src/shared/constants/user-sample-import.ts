@@ -11,12 +11,19 @@
  * resolvers already read:
  *   drums:       <slug>/<role>/<file>.wav  (+ generated `.txt` prompt sidecar)
  *   instruments: <slug>/<category>/<instrument-id>/manifest.json + sample
+ *   loops:       <slug>/<folders as they were>/<file>.wav + `_library-index.json`, as the factory loop library
  * so the kit-resolver / instrument-resolver consume them as additional roots
  * with no per-pack special-casing.
  */
 
-export const USER_SAMPLE_KINDS = ['drums', 'instruments'] as const;
+export const USER_SAMPLE_KINDS = ['drums', 'instruments', 'loops'] as const;
 export type UserSampleKind = (typeof USER_SAMPLE_KINDS)[number];
+
+/** The kinds whose factory pack can be set aside, each with its pack. */
+export const FACTORY_PACK_OF: Partial<Record<UserSampleKind, 'sas-drum-pack' | 'sas-instrument-pack'>> = {
+  drums: 'sas-drum-pack',
+  instruments: 'sas-instrument-pack',
+};
 
 /**
  * Synthetic packId broadcast on the existing `pack:progress` IPC channel when

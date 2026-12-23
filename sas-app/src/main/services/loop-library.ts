@@ -6,10 +6,11 @@
  */
 import * as fs from 'fs';
 import type { DbSample } from '../../shared/types/sample-library.types';
-import { ALL_PACKS, type PackConfig } from '../../shared/constants/sample-packs';
+import { ALL_PACKS } from '../../shared/constants/sample-packs';
 import {
   analyzeKeys,
   buildInitialIndex,
+  libraryEntryId,
   libraryEntryToDbSample,
   LIBRARY_INDEX_FILE,
   readLibraryIndex,
@@ -18,17 +19,28 @@ import {
 
 const VERSION_MARKER = '_pack-version.json';
 
-function libraryPacks(): PackConfig[] {
-  return ALL_PACKS.filter((p) => p.libraryIndex === true);
+/** A library on disk: the factory one, or a folder of loops the musician imported. */
+interface Library {
+  packId: string;
+  version: string;
+  root: string;
 }
 
-/** The installed root of a library pack (its version marker present), or null. */
-function installedRoot(pack: PackConfig): string | null {
+/** Every installed library (its version marker present). */
+function libraries(): Library[] {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { PackDownloadService } = require('./pack-download-service') as typeof import('./pack-download-service');
-  const root = PackDownloadService.getSampleRoot(pack.packId);
-  return root && fs.existsSync(`${root}/${VERSION_MARKER}`) ? root : null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { UserSampleLibraryService } = require('./user-sample-library-service') as typeof import('./user-sample-library-service');
+  const out = ALL_PACKS.filter((p) => p.libraryIndex === true)
+    .map((p) => ({ packId: p.packId as string, version: p.expectedVersion, root: PackDownloadService.getSampleRoot(p.packId) }));
+  const own = UserSampleLibraryService.getKindRoot('loops');
+  const names = fs.existsSync(own) ? fs.readdirSync(own).filter((name) => !/^[._]/.test(name)).sort() : [];
+  out.push(...names.map((name) => ({ packId: `user-loops-${name}`, version: '1', root: `${own}/${name}` })));
+  return out.filter((l): l is Library => !!l.root && fs.existsSync(`${l.root}/${VERSION_MARKER}`));
 }
+
+const libraryOf = (packId: string): Library | undefined => libraries().find((l) => l.packId === packId);
 
 interface CachedPack {
   mtimeMs: number;
@@ -39,30 +51,30 @@ const cache = new Map<string, CachedPack>();
 /** Every installed library pack's rows. A missing or unreadable index is rebuilt (metadata only) and the key pass started. */
 export function librarySamples(): DbSample[] {
   const out: DbSample[] = [];
-  for (const pack of libraryPacks()) {
-    const root = installedRoot(pack);
-    if (!root) {
-      cache.delete(pack.packId);
-      continue;
-    }
+  for (const { packId, version, root } of libraries()) {
     const file = `${root}/${LIBRARY_INDEX_FILE}`;
     let mtimeMs = fs.existsSync(file) ? fs.statSync(file).mtimeMs : -1;
-    const hit = cache.get(pack.packId);
+    const hit = cache.get(packId);
     if (hit && hit.mtimeMs === mtimeMs) {
       out.push(...hit.samples);
       continue;
     }
     let index = readLibraryIndex(root);
     if (!index) {
-      console.warn(`[LoopLibrary] ${pack.packId}: the library index is missing or unreadable; rebuilding it`);
-      index = buildInitialIndex(root, pack.packId, pack.expectedVersion);
+      console.warn(`[LoopLibrary] ${packId}: the library index is missing or unreadable; rebuilding it`);
+      index = buildInitialIndex(root, packId, version);
       writeLibraryIndex(root, index);
       mtimeMs = fs.statSync(file).mtimeMs;
-      void startLibraryKeyAnalysis(pack.packId);
+      void startLibraryKeyAnalysis(packId);
+    } else if (index.packId !== packId) {
+      // A restored library got another name: the ids are made from it, what was read from the files stays.
+      index = { ...index, packId, entries: index.entries.map((e) => ({ ...e, id: libraryEntryId(packId, e.relPath) })) };
+      writeLibraryIndex(root, index);
+      mtimeMs = fs.statSync(file).mtimeMs;
     }
     const built = index.builtAt;
     const samples = index.entries.map((e) => libraryEntryToDbSample(root, e, built));
-    cache.set(pack.packId, { mtimeMs, samples });
+    cache.set(packId, { mtimeMs, samples });
     out.push(...samples);
   }
   return out;
@@ -84,9 +96,8 @@ function broadcast(packId: string, done: number, total: number): void {
 
 /** Analyse the keys a library pack's index lacks, in the background. One pass per pack; a second call joins none. */
 export async function startLibraryKeyAnalysis(packId: string): Promise<number> {
-  const pack = libraryPacks().find((p) => p.packId === packId);
-  const root = pack ? installedRoot(pack) : null;
-  if (!pack || !root || running.has(packId)) return 0;
+  const root = libraryOf(packId)?.root;
+  if (!root || running.has(packId)) return 0;
   const controller = new AbortController();
   const state = { controller, done: 0, total: 0 };
   running.set(packId, state);
@@ -119,10 +130,8 @@ export function cancelLibraryKeyAnalysis(packId: string): boolean {
 
 /** At launch: resume the key pass of every installed library pack with rows not analysed yet. */
 export async function resumeLibraryKeyAnalysis(): Promise<void> {
-  for (const pack of libraryPacks()) {
-    const root = installedRoot(pack);
-    const index = root ? readLibraryIndex(root) : null;
-    if (index?.entries.some((e) => !e.keyAnalyzed)) await startLibraryKeyAnalysis(pack.packId);
+  for (const { packId, root } of libraries()) {
+    if (readLibraryIndex(root)?.entries.some((e) => !e.keyAnalyzed)) await startLibraryKeyAnalysis(packId);
   }
 }
 
@@ -134,8 +143,7 @@ export interface LibraryIndexStatus {
 
 /** A library pack's key-pass status (pack_get_status), or null when it is no library pack or not installed. */
 export function libraryIndexStatus(packId: string): LibraryIndexStatus | null {
-  const pack = libraryPacks().find((p) => p.packId === packId);
-  const root = pack ? installedRoot(pack) : null;
+  const root = libraryOf(packId)?.root;
   const index = root ? readLibraryIndex(root) : null;
   if (!index) return null;
   return {

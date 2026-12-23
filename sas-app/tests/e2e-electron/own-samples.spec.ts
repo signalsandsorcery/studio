@@ -83,4 +83,40 @@ test.describe('Own samples in a disposable desktop profile', () => {
     expect((await packs(page)).map((one) => one.packId)).not.toContain(pack.packId);
     expect(Math.abs(await pitch(page, id) - 2 * before), 'the song has its own copy').toBeLessThanOrEqual(2);
   });
+
+  test('a folder of loops is imported by hand, and one of them plays in the scene without the folder or the library', async ({ page, electronApp }, info) => {
+    const name = `My loops ${Date.now()}`, folder = info.outputPath(name);
+    mkdirSync(join(folder, '120'), { recursive: true });
+    writeFileSync(join(folder, '120', 'Hum.wav'), tone(480, 0.1).subarray(0, 44 + 8 * 48_000 * 2)); // four bars
+    expect((await page.evaluate(() => (window as unknown as App).electronAPI.binding.newProject())).success).toBe(true);
+    const sceneId = String((await tool(page, 'scene_create', { name: 'Verse' })).sceneId);
+    await tool(page, 'scene_activate', { sceneId });
+    await expect.poll(async () => (await page.evaluate(() => (window as unknown as App).electronAPI.projectBinding.getCurrentProject())).project.active_scene_id).toBe(sceneId);
+    await tool(page, 'set_musical_context', { bpm: 120, key: 'C major', chords: 'C - F - G - C', genre: 'house' });
+    await page.reload();
+    await apiReady(page);
+    await openPanel(page, 'samples');
+    await electronApp.evaluate(({ dialog }, picked) => {
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as typeof dialog.showOpenDialog;
+    }, folder);
+    await page.getByTestId('add-sample-button').click();
+    await page.getByTestId('import-loops-folder-button').click();
+    await expect(page.getByLabel('Import folder 120 as')).toBeVisible();
+    await page.getByRole('button', { name: 'Import 1', exact: true }).click();
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    const pack = (await packs(page)).find((one) => one.displayName === name)!;
+    expect(pack).toMatchObject({ fileCount: 1 });
+    const remove = () => page.evaluate((packId) => (window as unknown as App).electronAPI.invoke('user-samples:remove-pack', packId), pack.packId);
+    let id = '';
+    try {
+      rmSync(folder, { recursive: true });
+      const row = page.getByTestId('sample-picker-item').filter({ hasText: 'Hum.wav' });
+      await expect(row).toContainText('120 BPM');
+      await row.getByRole('button').last().click();
+      await expect.poll(async () => { id = ((await panel(page, '@signalsandsorcery/loops', sceneId, 'getPluginSampleTracks')) as Array<{ track: { id: string } }>)[0]?.track.id ?? ''; return id; }, { timeout: 20_000 }).not.toBe('');
+    } finally {
+      expect(await remove()).toMatchObject({ success: true });
+    }
+    expect(Math.abs(await pitch(page, id) - 480), 'the scene has its own copy of the loop').toBeLessThanOrEqual(2);
+  });
 });

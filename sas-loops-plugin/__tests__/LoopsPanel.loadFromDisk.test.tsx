@@ -189,6 +189,31 @@ describe('LoopsPanel "From disk": labels and tooltips', () => {
   });
 });
 
+describe('LoopsPanel library: a folder of the musician\'s own loops', () => {
+  it('Import folder asks the app for the loops import, and an open library shows them when they are in', async () => {
+    const openSampleImportWizard = fn();
+    const host = makeHost({ openSampleImportWizard });
+    render(<Harness host={host} />);
+    fireEvent.click(await screen.findByTestId('add-sample-button'));
+    fireEvent.click(await screen.findByTestId('import-loops-folder-button'));
+    expect(openSampleImportWizard).toHaveBeenCalledWith('loops');
+
+    (host.getSamples as unknown as jest.Mock<any>).mockResolvedValue([makeSample('mine', 'mine.wav')]);
+    const [, changed] = (host.onSamplePackProgress as unknown as jest.Mock<any>).mock.calls.find(([id]: any[]) => id === 'user:loops') as any[];
+    await act(async () => changed({ status: 'installing', progress: 50 }));
+    expect(screen.queryByText('mine.wav')).toBeNull();
+    await act(async () => changed({ status: 'complete', progress: 100 }));
+    expect(await screen.findByText('mine.wav')).toBeTruthy();
+  });
+
+  it('offers no folder import where the app has none', async () => {
+    render(<Harness host={makeHost()} />);
+    fireEvent.click(await screen.findByTestId('add-sample-button'));
+    await screen.findByTestId('sample-search-input');
+    expect(screen.queryByTestId('import-loops-folder-button')).toBeNull();
+  });
+});
+
 describe('LoopsPanel "From disk": placing loops', () => {
   beforeEach(() => { jest.clearAllMocks(); });
 
