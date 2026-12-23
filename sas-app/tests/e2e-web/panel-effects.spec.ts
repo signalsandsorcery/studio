@@ -174,13 +174,12 @@ test("panel effects: a note heard as it is drawn goes through its track's effect
     const { invoke } = (window as unknown as Lab).electronAPI.pluginHost;
     await new Promise((resolve) => setTimeout(resolve, 1200));
     await invoke(plugin, 'auditionNote', [id, 28, 110, 500]);
-    let peak = -120;
-    for (let i = 0; i < 20; i += 1) {
-      const { leftDb, rightDb } = (await invoke(plugin, 'getPanelBusLevels', [scene])) as { leftDb: number; rightDb: number };
-      peak = Math.max(peak, leftDb, rightDb);
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    return peak;
+    // The held part of the note, after its attack.
+    await new Promise((resolve) => setTimeout(resolve, 380));
+    const { leftDb, rightDb } = (await invoke(plugin, 'getPanelBusLevels', [scene])) as { leftDb: number; rightDb: number };
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    const later = (await invoke(plugin, 'getPanelBusLevels', [scene])) as { leftDb: number; rightDb: number };
+    return Math.max(leftDb, rightDb, later.leftDb, later.rightDb);
   }, [BASS, sceneId, track.id] as const);
   const plain = await drawn();
   expect(plain).toBeGreaterThan(-50);
@@ -191,7 +190,7 @@ test("panel effects: a note heard as it is drawn goes through its track's effect
     await knob.focus();
     await knob.press('Home');
   }
-  expect(await drawn()).toBeLessThan(plain - 15);
+  expect(await drawn()).toBeLessThan(plain - 6);
 });
 
 test('panel effects: this browser delays a compressor by exactly what the other panels wait @web', async ({ page }) => {

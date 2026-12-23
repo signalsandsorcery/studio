@@ -82,7 +82,7 @@ import { BrowserRecordingCalls } from './browserRecordingCalls';
 import { BrowserSongCalls, type ProjectDataStep } from './browserSongCalls';
 import { BrowserFreeze, type FreezeRenderEvent } from './browserFreeze';
 import { BrowserTrackSound, type SoundStep } from './browserTrackSound';
-import { BUS_FX_CALLS, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
+import { BUS_FX_CALLS, type FxChainPlace, fxCall, refusedFxCall, TRACK_FX_CALLS } from './browserFxCalls';
 import { availableWebFx, MAX_PANEL_FX, panelFxEntries, toPanelFxChain, type PanelFx } from './browserPanelFx';
 import { NEUTRAL_BUS, toPanelBus, toSceneLevelDb, type BrowserPanelBus, type StereoDb } from './browserMixer';
 import { createBrowserShimFallbacks } from './browserShimFallbacks';
@@ -1183,9 +1183,11 @@ function createBrowserElectronAPI() {
     /** The panel's effects in this scene as they are saved now. */
     const chainNow = (): PanelFx[] =>
       toPanelBus(loadBrowserProjectState(currentId()).scenes[sceneId]?.panelBuses?.[pluginId]).fx ?? [];
-    const change = (values: Partial<BrowserPanelBus>, label: string, dragKey?: string, press: unknown = step) => edit('scenes', () => {
+    const change = (to: Partial<BrowserPanelBus> | (() => Partial<BrowserPanelBus> | null), label: string, dragKey?: string, press: unknown = step) => edit('scenes', () => {
       const pid = currentId();
       const before = cloneSnap(loadBrowserProjectState(pid));
+      const values = typeof to === 'function' ? to() : to;
+      if (!values) return { success: true };
       const res = persistPanelBus(pid, sceneId, pluginId, values);
       if (!res.success || !res.state) return { success: false, error: res.error };
       recordMix(label, before, res.state, dragKey, press);
@@ -1206,9 +1208,13 @@ function createBrowserElectronAPI() {
     const pid = currentId();
     return edits ? fxCall(edits, method, args.slice(1), {
       read: () => (currentId() === pid && loadBrowserProjectState(pid).scenes[sceneId] ? chainNow() : null),
-      save: async (fx, words, dragged, press) => {
-        const saved = await change({ fx }, words, dragged && JSON.stringify([pid, sceneId, pluginId, dragged]), press ?? step);
-        return { ...(saved as object), success: succeeded(saved) };
+      save: async (edited, words, dragged, press) => {
+        let chain: PanelFx[] | null = null;
+        const saved = await change(() => {
+          chain = currentId() === pid ? edited(chainNow()) : null;
+          return chain && { fx: chain };
+        }, words, dragged && JSON.stringify([pid, sceneId, pluginId, dragged]), press ?? step);
+        return { success: succeeded(saved), chain, error: 'The project could not be saved' };
       },
     }) : { success: false, error: 'Unknown panel bus call' };
   };
@@ -1221,9 +1227,11 @@ function createBrowserElectronAPI() {
       const held = find();
       return held && toPanelFxChain(held.track.meta?.fx);
     };
-    const save = (fx: PanelFx[], label: string, dragged?: string, press?: string): Promise<{ success: boolean }> => edit('tracks', () => {
+    const save: FxChainPlace['save'] = (edited, label, dragged, press) => edit('tracks', () => {
       const before = find();
       if (!before) return { success: false, error: `Track not found: ${trackId}` };
+      const fx = edited(toPanelFxChain(before.track.meta?.fx));
+      if (!fx) return { success: true, chain: null };
       const sceneId = before.track.sceneId;
       const after = { ...before, track: { ...before.track, meta: { ...before.track.meta, fx } } };
       if (!plugins.setTrackState(pluginId, trackId, sceneId, after)) return { success: false, error: 'The project could not be saved' };
@@ -1241,7 +1249,7 @@ function createBrowserElectronAPI() {
       drag = key !== undefined && entry ? { key, at: Date.now(), entry } : null;
       notifyTracks(pluginId, sceneId);
       audioEngine.syncTracks(plugins.listAllTracks());
-      return { success: true };
+      return { success: true, chain: fx };
     });
     if (method === 'getTrackExternalFx') {
       const own = read();
@@ -1252,9 +1260,12 @@ function createBrowserElectronAPI() {
       if (!own) return refusedFxCall(method, 'TRACK_NOT_FOUND', `Track not found: ${trackId}`);
       const source = plugins.listAllTracks().find((t) => (t.dbId ?? t.id) === args[1]);
       if (source?.id === trackId) return refusedFxCall(method, 'SAME_TRACK', 'A track cannot copy its own effects');
-      const copied = toPanelFxChain(source?.meta?.fx).slice(0, MAX_PANEL_FX - own.length);
+      let copied = toPanelFxChain(source?.meta?.fx);
       if (copied.length > 0) {
-        const saved = await save([...own, ...copied], 'Copy effects');
+        const saved = await save((now) => {
+          copied = copied.slice(0, MAX_PANEL_FX - now.length);
+          return [...now, ...copied];
+        }, 'Copy effects');
         if (!saved.success) return saved;
       }
       return { builtIn: [], externalCopied: copied.length, externalMissing: [] };

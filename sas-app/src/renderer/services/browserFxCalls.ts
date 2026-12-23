@@ -21,11 +21,18 @@ const LABELS: Readonly<Record<Exclude<FxEdit, 'edit'>, string>> = {
   load: 'Add effect', remove: 'Remove effect', enable: 'Switch effect on or off', move: 'Move effect',
 };
 
+/** What an edit makes of the chain it finds, or null when what it edits is not there. */
+export type FxChange = (chain: PanelFx[]) => PanelFx[] | null;
+
 export interface FxChainPlace {
   /** The chain as it is saved now, or null when its scene or track is gone or another project is open. */
   read: () => PanelFx[] | null;
-  /** Save a chain as one Undo step. Values with one `drag` that follow each other quickly, or in one press, join. */
-  save: (chain: PanelFx[], label: string, drag?: string, press?: string) => Promise<{ success: boolean }>;
+  /**
+   * Change the chain as one Undo step. `change` gets the chain when its turn to save comes, so two edits made at once are
+   * both kept. Values with one `drag` that follow each other quickly, or in one press, join. Answers the saved chain, or
+   * null when `change` made none.
+   */
+  save: (change: FxChange, label: string, drag?: string, press?: string) => Promise<{ success: boolean; chain?: PanelFx[] | null; error?: string }>;
 }
 
 export const refusedFxCall = (method: string, code: string, message: string): PluginErrorIpcEnvelope =>
@@ -37,13 +44,11 @@ export async function fxCall(edit: FxEdit, method: string, args: readonly unknow
   if (!chain) return refusedFxCall(method, 'NOT_FOUND', 'This scene or track is not in the project');
   const index = args[0];
   if (edit === 'load') {
-    const next = addPanelFx(chain, index);
-    if (!next) {
-      return webFxSpec(index) ? refusedFxCall(method, 'FX_LIMIT', `There is room for ${MAX_PANEL_FX} effects here`)
-        : refusedFxCall(method, 'PLUGIN_NOT_FOUND', `Not an effect Web Studio has: ${String(index)}`);
-    }
-    const saved = await place.save(next, LABELS.load);
-    return saved.success ? panelFxEntries(next)[next.length - 1] : saved;
+    if (!webFxSpec(index)) return refusedFxCall(method, 'PLUGIN_NOT_FOUND', `Not an effect Web Studio has: ${String(index)}`);
+    const saved = await place.save((now) => addPanelFx(now, index), LABELS.load);
+    if (!saved.success) return saved;
+    return saved.chain ? panelFxEntries(saved.chain)[saved.chain.length - 1]
+      : refusedFxCall(method, 'FX_LIMIT', `There is room for ${MAX_PANEL_FX} effects here`);
   }
   const noFx = refusedFxCall(method, 'NO_FX', 'There is no such effect here');
   if (edit === 'edit') {
@@ -56,15 +61,20 @@ export async function fxCall(edit: FxEdit, method: string, args: readonly unknow
     showFxEditor({
       read,
       set: async (key, value, press) => {
-        const next = read() && setPanelFxParam(place.read() ?? [], index, key, value);
-        return next ? (await place.save(next, 'Change effect', `${index}\u0000${key}`, press)).success : false;
+        const saved = await place.save(
+          (now) => (now[index]?.pluginId === shown.pluginId ? setPanelFxParam(now, index, key, value) : null),
+          'Change effect', `${index}\u0000${key}`, press);
+        return saved.success && Boolean(saved.chain);
       },
     });
     return { success: true };
   }
-  let next: PanelFx[] | null = null;
-  if (edit === 'remove') next = removePanelFx(chain, index);
-  else if (edit === 'move') next = movePanelFx(chain, index, args[1]);
-  else if (typeof args[1] === 'boolean') next = enablePanelFx(chain, index, args[1]);
-  return next ? place.save(next, LABELS[edit]) : noFx;
+  const changes: Record<'remove' | 'move' | 'enable', FxChange> = {
+    remove: (now) => removePanelFx(now, index),
+    move: (now) => movePanelFx(now, index, args[1]),
+    enable: (now) => (typeof args[1] === 'boolean' ? enablePanelFx(now, index, args[1]) : null),
+  };
+  const saved = await place.save(changes[edit], LABELS[edit]);
+  if (!saved.success) return { success: false, error: saved.error };
+  return saved.chain ? { success: true } : noFx;
 }

@@ -68,7 +68,6 @@ describe('browserElectronApiShim pluginHost array-returning methods', () => {
     const methods = [
       'getAvailableInstruments',
       'getAvailableFx',
-      'getTrackExternalFx',
       'getTrackLevels',
       'getPresetCategories',
       'getPluginPresets',
