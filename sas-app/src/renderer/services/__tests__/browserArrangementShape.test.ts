@@ -1,6 +1,6 @@
 /** Ducking and Motion while the song plays: the kicks each panel hears, and where Motion starts over. */
 import type { ArrangementGeometry, GeometryRun, LoweredArrangement } from '@signalsandsorcery/arranger-contract';
-import { motionAnchors, songKicks, songShapes, type SongLayer } from '../browserArrangementShape';
+import { motionAnchors, songKicks, songLanes, songShapes, type SongLayer } from '../browserArrangementShape';
 import { toPanelBus } from '../../../shared/sasplay/panel-bus';
 
 const run = (blockId: string, startBeat: number, lengthBeats: number, over: Partial<GeometryRun> = {}): GeometryRun => ({
@@ -10,7 +10,7 @@ const run = (blockId: string, startBeat: number, lengthBeats: number, over: Part
   ...over,
 });
 const layer = (trackId: string, pluginId: string, role: string, runs: GeometryRun[], velocity = 1, sceneId = 'verse'): SongLayer => ({
-  trackId, sceneId, runs, barQn: 4, sceneQn: 4,
+  trackId, sceneId, runs, barQn: 4, sceneQn: 4, lane: [],
   kick: { pluginId, role, loopQn: 4, notes: [0, 2].map((startBeat) => ({ pitch: 36, startBeat, velocity })) },
 });
 const NONE: ReadonlySet<string> = new Set();
@@ -60,5 +60,22 @@ it('a panel gets its own ducking and Motion over the whole song, and a plain pan
   expect([...shapes.keys()]).toEqual(['pads']);
   expect(shapes.get('pads')).toMatchObject({
     duck: { amount: 0.5, lengthQn: 4, onsets: Array.from({ length: 12 }, (_, i) => i) }, motion: { target: 'amp', barQn: 4, anchors: [0, 8] }, loopQn: 0,
+  });
+});
+
+describe('a volume curve in a song', () => {
+  // At 120 a scene of four quarter notes lasts two seconds.
+  const lane = [{ time: 0, place: 1 }, { time: 1, place: 0.5 }, { time: 2, place: 0 }];
+  const along = (runs: GeometryRun[]): Array<[number, number]> | undefined =>
+    songLanes([{ ...layer('p', 'pads', 'pad', runs), lane }], 120).get('p')?.lane?.map(({ time, place }) => [time, place]);
+
+  it('starts again with each pass of its scene, wherever the section is', () => {
+    expect(along([run('b1', 4, 8)])).toEqual([[2, 1], [3, 0.5], [4, 0], [4, 1], [5, 0.5], [6, 0]]);
+  });
+  it('is taken up in the middle where the run is', () => {
+    expect(along([run('b0', 0, 1, { passes: [{ startBeat: 0, lengthBeats: 1, sourceOffsetBeats: 1 }] })])).toEqual([[0, 0.75], [0.5, 0.5]]);
+  });
+  it('is absent for a track without one', () => {
+    expect(songLanes([layer('p', 'pads', 'pad', [run('b0', 0, 4)])], 120).size).toBe(0);
   });
 });

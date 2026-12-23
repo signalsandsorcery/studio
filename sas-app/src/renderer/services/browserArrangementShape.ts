@@ -5,8 +5,10 @@ import { deriveGhostOnsets, finalizeOnsets, type KickOnsetResult, type RawOnset 
 import type { BrowserPanelBus } from '../../shared/sasplay/panel-bus';
 import { duckLengthQn, sceneKicks, type BusShape, type KickTrack } from './browserBusShape';
 
-/** A track as the song plays it. `barQn` and `sceneQn` are its home scene's. */
-export interface SongLayer { trackId: string; sceneId: string; kick: KickTrack; barQn: number; sceneQn: number; runs: readonly GeometryRun[] }
+type Lane = NonNullable<BusShape['lane']>;
+
+/** A track as the song plays it. `barQn`, `sceneQn` and `lane`, its volume curve if it has one, are its home scene's. */
+export interface SongLayer { trackId: string; sceneId: string; kick: KickTrack; barQn: number; sceneQn: number; runs: readonly GeometryRun[]; lane: Lane }
 
 /** At or below this gain a fade has made a kick inaudible. */
 const FADED = 0.01;
@@ -80,4 +82,34 @@ export function songShapes(
     });
   }
   return shapes;
+}
+
+/** The fader's place at `seconds` into the scene. */
+function placeAt(lane: Lane, seconds: number): number {
+  const next = lane.findIndex((point) => point.time > seconds);
+  if (next <= 0) return lane[next < 0 ? lane.length - 1 : 0].place;
+  const [from, to] = [lane[next - 1], lane[next]];
+  return from.place + ((to.place - from.place) * (seconds - from.time)) / (to.time - from.time);
+}
+
+/** The tracks' volume curves laid along the song: each pass plays the part of the curve that belongs to its bars. */
+export function songLanes(layers: readonly SongLayer[], bpm: number): Map<string, BusShape> {
+  const seconds = (beats: number): number => (beats * 60) / bpm;
+  const lanes = new Map<string, BusShape>();
+  for (const { trackId, lane, runs } of layers) {
+    if (lane.length === 0) continue;
+    const passes = runs.flatMap((run) => run.passes).sort((a, b) => a.startBeat - b.startBeat);
+    const along = passes.flatMap(({ startBeat, lengthBeats, sourceOffsetBeats }): Lane => {
+      const from = seconds(sourceOffsetBeats);
+      const to = seconds(sourceOffsetBeats + lengthBeats);
+      const shift = seconds(startBeat) - from;
+      return [
+        { time: from + shift, place: placeAt(lane, from) },
+        ...lane.filter(({ time }) => time > from && time < to).map(({ time, place }) => ({ time: time + shift, place })),
+        { time: to + shift, place: placeAt(lane, to) },
+      ];
+    });
+    if (along.length > 0) lanes.set(trackId, { duck: null, motion: null, lane: along, loopQn: 0 });
+  }
+  return lanes;
 }

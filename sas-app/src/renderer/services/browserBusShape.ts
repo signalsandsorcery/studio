@@ -10,7 +10,7 @@ export interface BusShape {
   duck: { amount: number; presetId: string; onsets: number[]; velocities: number[]; lengthQn: number } | null;
   /** `anchors` are the places where Motion starts over; without them it runs on from the start. */
   motion: (MotionSettings & { barQn: number; anchors?: number[] }) | null;
-  /** A track's volume curve, in seconds from the scene's start. A bus has none. */
+  /** A track's volume curve, in seconds from the start of the scene, or of the song where a song plays. A bus has none. */
   lane?: Array<{ time: number; place: number }>;
   loopQn: number;
 }

@@ -5,7 +5,8 @@ import type { ArrangementLevelsEvent } from '../../shared/types/arrangement-edit
 import { dbToLinear, linearToDbFloored } from '../../shared/utils/db-linear';
 import { barsToQn } from '../../shared/utils/time-signature';
 import { sliderToGain } from '../../shared/utils/volume-conversion';
-import { songShapes, type SongLayer } from './browserArrangementShape';
+import { lanePlaces, toVolumeLane } from '../../shared/sasplay/volume-lane';
+import { songLanes, songShapes, type SongLayer } from './browserArrangementShape';
 import type { BrowserAudioEngine } from './browserAudioEngine';
 import { renderTrackStem, stemInputs } from './browserFreezeRender';
 import { clipLength } from './browserLoopWindow';
@@ -115,8 +116,8 @@ export async function playArrangement(
   splitter.connect(left, 0);
   splitter.connect(right, 1);
   const rows = new Map<string, ActiveLayer>();
-  // Each layer goes through its own scene's mix, as in Compose: its effects, its panel's effects, ducking, Motion and
-  // level, and the scene's level. As on Desktop, a panel's Mute and Solo are Compose's alone; the arrangement has its own on its rows.
+  // Each layer goes through its own scene's mix, as in Compose: its effects, its volume curve, its panel's effects,
+  // ducking, Motion and level, and the scene's level. As on Desktop, a panel's Mute and Solo are Compose's alone; the arrangement has its own on its rows.
   const mixers = new Map<string, BrowserMixer>();
   for (const sceneId of new Set(layers.map(({ track }) => track.sceneId))) {
     const scene = project.scenes[sceneId];
@@ -134,6 +135,7 @@ export async function playArrangement(
     const { midiNotes: notes = [], loopBeats } = stemInputs(track);
     return {
       trackId: track.id, sceneId: track.sceneId, runs, barQn, sceneQn: barsToQn(bars ?? 4, timeSignature),
+      lane: lanePlaces(toVolumeLane(track.meta?.volumeLane)),
       kick: { pluginId: track.pluginId, role: track.role, notes, loopQn: clipLength(notes, loopBeats, barQn) },
     };
   });
@@ -178,6 +180,9 @@ export async function playArrangement(
     const slowest = Math.max(...Array.from(mixers.values(), (mixer) => mixer.latency()));
     for (const mixer of mixers.values()) mixer.waitAtLeast(slowest);
     mix(new Set(lowered.silentStems));
+    // As on Desktop, the fader is heard on top of the curve.
+    const lanes = songLanes(parts, bpm);
+    for (const mixer of mixers.values()) mixer.setLanes(lanes);
     await Promise.all(Array.from(mixers.values(), (mixer) => mixer.shapesReady()));
     signal.throwIfAborted();
     origin = Math.ceil((ctx.currentTime + 0.05) * sampleRate) - from;

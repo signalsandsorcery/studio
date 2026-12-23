@@ -1,5 +1,5 @@
 /**
- * The Arranger plays each layer through its own scene's mix, as Desktop does: the track's effects, its panel's effects,
+ * The Arranger plays each layer through its own scene's mix, as Desktop does: the track's effects and volume curve, its panel's effects,
  * ducking, Motion and level, and the scene's level. A panel muted in Compose stays heard: the Arranger's rows have their own Mute.
  */
 import type { Page } from '@playwright/test';
@@ -81,6 +81,11 @@ test("the Arranger plays the track's effects, the panel's effects and level, and
   expect(await heard(page), "the panel's Motion").toBeLessThan(plain - 20);
   await call(page, 'setPanelBusMotion', sceneId, { amount: 0 });
   await near(0, 'without ducking or Motion');
+
+  await call(page, 'setTrackVolumeAutomation', id, [{ time: 0, db: -12 }]);
+  await near(-12, "the track's volume curve");
+  await call(page, 'setTrackVolumeAutomation', id, []);
+  await near(0, 'without the curve');
 
   // Play is pressed at once after each change: it waits until the song has the change.
   // The bass is almost all low, so one closed band is heard whichever chain holds it.
