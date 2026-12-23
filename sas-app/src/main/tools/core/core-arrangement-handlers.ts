@@ -22,6 +22,7 @@ import { mkRemediation } from '../../services/next-steps-engine';
 import type { ArrangementStepResult } from '../../../audio-engine/arrangement-doc-client';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreArrangementClient, coreProjectArrangementId, createCoreArrangement } from '../../services/core-arrangement-doc';
 import { activeCoreDocument } from '../../services/core-document-runtime';
+import { arrangementEditInTurn } from '../../services/core-arrangement-store';
 
 export type CoreArrangementToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
 
@@ -133,6 +134,6 @@ async function startTool(params: Record<string, unknown>): Promise<OperationResu
 
 export const CORE_ARRANGEMENT_TOOL_HANDLERS: Readonly<Record<string, CoreArrangementToolHandler>> = {
   arrangement_start: (params) => startTool(params),
-  arrangement_undo: (params) => stepTool('arrangement_undo', params),
-  arrangement_redo: (params) => stepTool('arrangement_redo', params),
+  arrangement_undo: (params) => arrangementEditInTurn(() => stepTool('arrangement_undo', params)),
+  arrangement_redo: (params) => arrangementEditInTurn(() => stepTool('arrangement_redo', params)),
 };

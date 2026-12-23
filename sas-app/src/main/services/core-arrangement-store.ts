@@ -22,6 +22,7 @@
  *     redoLabel are `null` (unknown) here: a core follow-up (`redoTop` on getDoc and the mutation replies).
  */
 
+import { AsyncLocalStorage } from 'async_hooks';
 import { applyOps as applyContractOps, type ArrangementDoc, type Op, type SceneCatalog } from '@signalsandsorcery/arranger-contract';
 
 import type { OperationResult } from '../../shared/types/tool-registry.types';
@@ -210,6 +211,20 @@ class CoreArrangementStore implements ArrangementEditStore {
     if (applied.length > 0) await followCoreArrangementEdit(id);
     return { ok: true, result: { arrangementId: id, doc: this.doc, applied, dropped: reply.dropped ?? [], seq: reply.seq } };
   }
+}
+
+let lastEdit: Promise<unknown> = Promise.resolve();
+const editing = new AsyncLocalStorage<true>();
+/**
+ * Edits of the arrangement, by hand and by tool, one after the other: each is planned on the arrangement the one before
+ * it left. Without this an edit made while an earlier one still waits for a busy disk is planned on the old
+ * arrangement, and refused. An edit made as a part of another one runs at once.
+ */
+export function arrangementEditInTurn<T>(edit: () => Promise<T>): Promise<T> {
+  if (editing.getStore()) return edit();
+  const next = lastEdit.then(() => editing.run(true, edit));
+  lastEdit = next.catch(() => undefined);
+  return next;
 }
 
 /** The open core project's arrangement as an edit store, or why there is none (in the edit tools' words). */

@@ -267,6 +267,23 @@ describe('S-661: the pane\'s edits on a core project', () => {
     expect((orderedInstances(docNow())[0] as unknown as { label?: string }).label).toBe('first');
   });
 
+  it('an agent\'s edit and the musician\'s own, made at once while the disk is busy, are both made', async () => {
+    const { CORE_TOOL_HANDLERS } = await import('../../tools/core/core-tool-handlers');
+    const { runCoreRouted } = await import('../../services/core-routed-call');
+    fake.busyTimes = 3;
+    const agent = (name: string, params: Record<string, unknown>) => runCoreRouted(name, () => CORE_TOOL_HANDLERS[name](params)) as Promise<OperationResult>;
+    const [mine, theirs] = await Promise.all([
+      invoke<ArrangementEditResult>('arrangement:applyOps', ARRANGEMENT_ID, [labelOp(fake, 0, 'mine')], 'mine'),
+      agent('arrangement_set_layer', { index: 0, track: 'Bass', play: 'off' }),
+    ]);
+    expect(dataOf(mine).ok).toBe(true);
+    expect(theirs).toMatchObject({ success: true, message: 'Edit Bass.' });
+    const both = JSON.stringify(docNow());
+    expect((orderedInstances(docNow())[0] as unknown as { label?: string }).label).toBe('mine');
+    expect((await agent('arrangement_undo', {})).success).toBe(true);
+    expect(JSON.stringify(docNow())).not.toBe(both);
+  });
+
   it('an edit the busy disk never took is said to be not made, and the next one works', async () => {
     let clock = 0;
     client = new ArrangementDocClient(() => fake, { batchIds: new BatchIdMinter('abcdefghijklmnopqrst'), sleep: async (ms) => void (clock += ms), now: () => clock, log: () => undefined });

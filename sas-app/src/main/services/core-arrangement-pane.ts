@@ -33,7 +33,7 @@ import { activeCoreDocument } from './core-document-runtime';
 import { findCoreTrack } from './core-document';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, coreSceneCatalog, readCoreArrangement } from './core-arrangement-doc';
 import { coreArrangementState, coreStemCounts, cueCoreArrangement, layersNeedingStems, type CoreArrangementState } from './core-arrangement-transport';
-import { openCoreArrangementStore } from './core-arrangement-store';
+import { arrangementEditInTurn, openCoreArrangementStore } from './core-arrangement-store';
 
 type Reply<T> = ArrangementIpcReply<T>;
 
@@ -309,20 +309,9 @@ async function editResult(arrangementId: string, ok: boolean, label: string | un
   return { ok: true, data: { ok, doc, dropped: [], undo: undoView(arrangementId, top), ...(label ? { label } : {}), ...extra } };
 }
 
-/**
- * The pane's edits, one after the other: each is planned on the arrangement the one before it left. Without this an
- * edit made while an earlier one still waits for a busy disk is planned on the old arrangement, and refused.
- */
-let lastEdit: Promise<unknown> = Promise.resolve();
-function inTurn<T>(edit: () => Promise<T>): Promise<T> {
-  const next = lastEdit.then(edit);
-  lastEdit = next.catch(() => undefined);
-  return next;
-}
-
 /** `arrangement:applyOps` on a core project: ONE batch through the edit store (one undo step), based on the head read now. */
 export function coreIpcApplyOps(arrangementId: string, ops: readonly Op[], label: string): Promise<Reply<ArrangementEditResult>> {
-  return inTurn(() => applyOpsNow(arrangementId, ops, label));
+  return arrangementEditInTurn(() => applyOpsNow(arrangementId, ops, label));
 }
 
 async function applyOpsNow(arrangementId: string, ops: readonly Op[], label: string): Promise<Reply<ArrangementEditResult>> {
@@ -349,7 +338,7 @@ async function applyOpsNow(arrangementId: string, ops: readonly Op[], label: str
 }
 
 function step(kind: 'undo' | 'redo' | 'undoRemote', arrangementId: string): Promise<Reply<ArrangementEditResult>> {
-  return inTurn(() => stepNow(kind, arrangementId));
+  return arrangementEditInTurn(() => stepNow(kind, arrangementId));
 }
 
 async function stepNow(kind: 'undo' | 'redo' | 'undoRemote', arrangementId: string): Promise<Reply<ArrangementEditResult>> {

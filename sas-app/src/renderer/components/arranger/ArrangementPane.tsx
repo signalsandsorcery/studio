@@ -415,6 +415,11 @@ export const ArrangementPane: React.FC<ArrangementPaneProps> = ({ boundProjectId
         {(tab === 'cloud' || tab === 'lyrics') && <div className="ml-auto flex-shrink-0">{expandButton}</div>}
       </div>
 
+      {editor.saving && (
+        <div className="px-3 py-1 text-[11px] text-sas-muted bg-sas-panel border-b border-sas-border" role="status" data-testid="arrangement-saving">
+          Saving your last change…
+        </div>
+      )}
       {editor.error && (
         <div className="flex items-start gap-2 px-3 py-1 text-[11px] text-red-300 bg-red-950/40 border-b border-sas-border" data-testid="arrangement-error">
           {/* S-168: wraps — the notice names the silent layers and what it means; never cut off. */}
