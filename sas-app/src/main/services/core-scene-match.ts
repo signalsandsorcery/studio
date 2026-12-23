@@ -208,6 +208,9 @@ function rowOf(s: KickMatchScene, p: KickProfileScene | undefined, scene: CoreSc
 
 /** Faders hold tenths of a dB here: nearer than this is the same level. */
 const SAME_LEVEL_DB = 0.05;
+/** A plug-in can play its notes a little differently every time (measured: up to 0.5 dB), so with one in the arrangement scenes nearer than this are matched. */
+const MATCHED_WITH_PLUGIN_DB = 0.95;
+const hasPlugin = (s: CoreScene | undefined): boolean => !!s && [...s.tracks, ...s.buses].some(({ chain }) => chain.some((slot) => slot.type === 'external'));
 
 /**
  * Measure, solve and (unless `apply` is false) set the levels. `who` is whose edit the level changes are announced as.
@@ -264,8 +267,10 @@ export async function matchCoreScenes(
       const levelDb = clampSceneLevelDb(s.gainDb);
       return Math.abs(levelDb - scene.levelDb) < SAME_LEVEL_DB ? [] : [{ sceneId: scene.id, levelDb }];
     });
-    status = writes.length === 0 ? 'already-matched' : 'applied';
-    if (writes.length > 0) {
+    const near = arranged.some((id) => hasPlugin(scenes.get(id))) ? MATCHED_WITH_PLUGIN_DB : SAME_LEVEL_DB;
+    const matched = writes.every((w) => Math.abs(w.levelDb - (scenes.get(w.sceneId)?.levelDb ?? 0)) < near);
+    status = matched ? 'already-matched' : 'applied';
+    if (!matched) {
       for (const w of writes) endSceneCardDragUnlessCard(w.sceneId);
       const w = await submitCoreIntents(writes.map((x) => ({ command: 'mix.setLevel', params: { strip: x.sceneId, levelDb: x.levelDb } })));
       if (!w.ok) return refuse(w.errorCode ?? 'SCENE_LEVEL_FAILED', `The scene levels could not be set. Nothing was changed. (${w.error ?? w.errorCode ?? 'refused'})`, w.error);
@@ -275,7 +280,10 @@ export async function matchCoreScenes(
       if (which.ok) await followCoreArrangementEdit(which.arrangementId);
     }
   }
-  const sentence = kickMatchSummary(result, (id) => scenes.get(String(id))?.name ?? String(id));
+  // Matched already: the levels told are the ones the scenes have.
+  const told = status !== 'already-matched' ? result
+    : { ...result, scenes: result.scenes.map((s) => (s.gainDb === null ? s : { ...s, gainDb: scenes.get(String(s.sceneId))?.levelDb ?? s.gainDb })) };
+  const sentence = kickMatchSummary(told, (id) => scenes.get(String(id))?.name ?? String(id));
   const byId = new Map(profiles.map((p): [string, KickProfileScene] => [p.scene_id, p]));
   return {
     ok: true,
@@ -286,7 +294,7 @@ export async function matchCoreScenes(
       kickTargetLufs: result.kickTargetLufs,
       overallTargetLufs: result.overallTargetLufs,
       ceilingDbtp: result.ceilingDbtp,
-      rows: result.scenes.map((s) => rowOf(s, byId.get(String(s.sceneId)), scenes.get(String(s.sceneId)), status === 'applied' || status === 'already-matched')),
+      rows: told.scenes.map((s) => rowOf(s, byId.get(String(s.sceneId)), scenes.get(String(s.sceneId)), status === 'applied' || status === 'already-matched')),
       options,
       analysis: result.analysis,
       pass: result.pass,
