@@ -123,7 +123,7 @@ test('recorder panel: a crash in the middle of a recording leaves its finished t
   const next = await webContext.newPage();
   await simulateMicrophone(next);
   await launchStudio(next, { url: webLabUrl, e2eTestMode: true });
-  await expect(next.getByText('A recording was cut short')).toBeVisible();
+  await expect(next.getByText('Recorded takes are back')).toBeVisible();
   await expect(next.getByTestId('contract-description-input')).toHaveValue('slow and blue');
   section = await openRecorder(next);
   await expect(section.getByTestId('recorder-take-row')).toHaveCount(2);
@@ -142,4 +142,55 @@ test('recorder panel: a crash in the middle of a recording leaves its finished t
   await openRecorder(next);
   expect(await back()).toHaveLength(2);
   expect(await next.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sas-recording:')))).toEqual([]);
+});
+
+test('recorder panel: takes whose scene was left while recording come back in that scene after the page is closed @web', async ({ webContext, webLabUrl }) => {
+  test.setTimeout(100000);
+  const page = await webContext.newPage();
+  await simulateMicrophone(page);
+  await launchStudio(page, { url: webLabUrl, e2eTestMode: true });
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openSettings', { detail: { section: 'Manage Plugins' } })));
+  await page.locator('label').filter({ has: page.getByTestId(`plugin-toggle-${RECORDER}`) }).click();
+  await page.getByTestId('settings-done').click();
+  let section = await openRecorder(page);
+  await section.getByTestId('recorder-open-audio-settings').click();
+  await page.getByTestId('web-microphone-select').selectOption('desk');
+  await page.getByTestId('settings-done').click();
+  type Scenes = { electronAPI: {
+    scene: { setBars(id: string, bars: number): Promise<unknown> };
+    projectBinding: { getCurrentProject(): Promise<{ project: { active_scene_id: string; scenes: { id: string }[] } }>; createScene(name: string): Promise<unknown>; switchActiveScene(id: string): Promise<unknown> };
+  } };
+  const sceneNow = (of: Page) => of.evaluate(async () => (await (window as unknown as Scenes).electronAPI.projectBinding.getCurrentProject()).project.active_scene_id);
+  const first = await sceneNow(page);
+  await page.evaluate((id) => (window as unknown as Scenes).electronAPI.scene.setBars(id, 2), first);
+  section = await openRecorder(page);
+  await section.getByTestId('recorder-record-button').click();
+  const noted = (of: Page) => of.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('sas-recording:'))
+    .map((key) => JSON.parse(localStorage.getItem(key)!) as { sceneId: string; takes: unknown[] }).map((note) => [note.sceneId, note.takes.length]));
+  await expect.poll(() => noted(page), { timeout: 60_000 }).toEqual([[first, 2]]);
+  await page.evaluate(async (id) => {
+    const { projectBinding } = (window as unknown as Scenes).electronAPI;
+    await projectBinding.createScene('Elsewhere');
+    const { scenes } = (await projectBinding.getCurrentProject()).project;
+    await projectBinding.switchActiveScene(scenes.find((scene) => scene.id !== id)!.id);
+  }, first);
+  await expect.poll(() => sceneNow(page)).not.toBe(first);
+  // Stopped, with no panel to put the takes on tracks; then the page goes the normal way.
+  await page.evaluate((plugin) => (window as unknown as Lab).electronAPI.pluginHost.invoke(plugin, 'stopTrackRecording'), RECORDER);
+  const [[, left]] = await noted(page);
+  await page.goto('about:blank');
+  await page.close();
+
+  const next = await webContext.newPage();
+  await launchStudio(next, { url: webLabUrl, e2eTestMode: true });
+  const takes = (scene: string) => next.evaluate(async ([plugin, id]) =>
+    ((await (window as unknown as { electronAPI: { pluginHost: { invoke(p: string, m: string, a: unknown[], s: string): Promise<unknown[]> } } }).electronAPI.pluginHost
+      .invoke(plugin, 'getPluginTracks', [], id)).length), [RECORDER, scene] as const);
+  await expect.poll(() => takes(first)).toBe(left);
+  expect(await takes(await sceneNow(next)), 'none in the other scene').toBe((await sceneNow(next)) === first ? left : 0);
+  await expect.poll(() => noted(next)).toEqual([]);
+  await next.reload();
+  await next.waitForFunction(() => !!(window as unknown as Lab).electronAPI?.pluginHost);
+  await next.waitForTimeout(1000);
+  expect(await takes(first)).toBe(left);
 });
