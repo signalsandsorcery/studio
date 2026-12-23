@@ -124,6 +124,8 @@ export async function listenToBars(page: Page, song: Song, { bars, seconds }: { 
     off();
     return { output, passed: passed.map(({ bar, heard, level, output, quiet }) => ({ bar, level, output, quiet, heard: (level > -50 && heard.sort().join('')) || '-' })) };
   }, { names, bars, seconds });
+  // A press within 250 ms of the song's own end counts as a Stop that came late.
+  await page.waitForTimeout(300);
   await play.click();
   const { passed, output } = await listening;
   if (seconds !== undefined) expect(await play.textContent(), 'a loop goes on').toBe('Stop');
