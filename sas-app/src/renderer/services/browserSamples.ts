@@ -16,7 +16,7 @@ import type {
 import { createByteStore } from './browserByteStore';
 import { browserStorageKey } from './browserClerkLoader';
 import { CLIP_READS, editClip, readClip, type ClipEdit, type ClipFiles } from './browserClipEdits';
-import type { LoopEngine } from './browserLoopEngine';
+import { browserLoopEngine, type LoopEngine } from './browserLoopEngine';
 import type { BrowserPluginTrack } from './browserPluginState';
 import { sha256Hex } from './browserWavImport';
 
@@ -157,13 +157,26 @@ async function keep(wav: Uint8Array): Promise<KeptAudio> {
   }
 }
 
-/** A WAV stays as it is; any other file the browser can decode becomes a 32-bit float WAV. */
-export async function asWav(bytes: Uint8Array): Promise<Uint8Array> {
+/** WAV, RF64 or AIFF by its first bytes. */
+function isForEngine(bytes: Uint8Array): boolean {
+  const [kind, form] = [0, 8].map(at => String.fromCharCode(...bytes.subarray(at, at + 4)));
+  return ((kind === 'RIFF' || kind === 'RF64') && form === 'WAVE') || (kind === 'FORM' && (form === 'AIFF' || form === 'AIFC'));
+}
+
+/**
+ * A WAV stays as it is. Another kind of WAV and an AIFF are read as on the desktop, at their own rate (a browser converts
+ * the one to 48 kHz and may refuse the other); any other file the browser can decode. Both become a 32-bit float WAV.
+ */
+export async function asWav(bytes: Uint8Array, engine: Pick<LoopEngine, 'read'> = browserLoopEngine): Promise<Uint8Array> {
   let fmt: WavFmt | undefined;
   try { fmt = parseWavHeader(bytes); } catch { /* not a WAV */ }
   if (fmt && fmt.channels > 0 && fmt.sampleRate > 0 &&
       ((fmt.audioFormat === 1 && [8, 16, 24].includes(fmt.bitsPerSample)) || (fmt.audioFormat === 3 && fmt.bitsPerSample === 32)) &&
       fmt.dataStart + fmt.dataSize <= bytes.length && fmt.dataSize > 0) return bytes;
+  if (isForEngine(bytes)) {
+    const read = await engine.read(bytes);
+    if (read) return read;
+  }
   const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   let audio: AudioBuffer;
   try {
@@ -286,7 +299,7 @@ export class BrowserSamples {
   /** A file the user picked is kept first; any other path is one this browser gave. */
   private async keptPath(path: string): Promise<string> {
     const file = this.files.get(path);
-    return file ? keepAudio(await asWav(new Uint8Array(await file.arrayBuffer()))) : path;
+    return file ? keepAudio(await asWav(new Uint8Array(await file.arrayBuffer()), this.host.engine)) : path;
   }
 
   /** The change of a track that plays the file at `path` from `position` seconds into the scene, in place of what it played. */
@@ -377,7 +390,7 @@ export class BrowserSamples {
       await this.restoreTracks(known);
       return { id, duplicate: true };
     }
-    const wav = await asWav(bytes);
+    const wav = await asWav(bytes, this.host.engine);
     // As on the desktop: a tempo in the file's name wins, else the analysis, rounded.
     let bpm = parseFilenameBpm(file.name);
     if (bpm == null) {

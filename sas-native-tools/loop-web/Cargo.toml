@@ -1,7 +1,7 @@
 [package]
 name = "sas-loop-web"
 version = "0.1.0"
-description = "The audio tool's tempo detection and time stretch for the browser"
+description = "The audio tool's tempo detection and time stretch, and the engine's WAV and AIFF reader, for the browser"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
@@ -11,3 +11,5 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 sas-native-audio-tool = { path = "../audio-tool" }
+# The reader the desktop's engine uses, at the revision it uses.
+scriptorium-codec = { git = "https://github.com/signalsandsorcery/scriptorium-audio-media.git", rev = "d481c74aa896916121f74245df64a1509c664710" }
