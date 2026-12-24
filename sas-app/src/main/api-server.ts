@@ -1,4 +1,5 @@
 import { smokeRequested } from './packaged-smoke-guard';
+import { onlyByOwnNames } from './local-hosts';
 import { smokeApiBoundary, type SmokeApiIntegration } from './packaged-smoke-api';
 import { guardToolExecutionResult, type ToolExecutionPolicy } from './services/tool-execution-policy';
 /**
@@ -119,6 +120,8 @@ interface ExecuteRequest {
 
 const DEFAULT_PORT = 7655;
 const MAX_PORT_RETRIES = 5;
+/** This computer only, unless opened to the network on purpose. */
+const bindHost = (): string => process.env.SAS_API_BIND_HOST || '127.0.0.1';
 
 export class SASApiServer {
   private app = express();
@@ -221,14 +224,13 @@ export class SASApiServer {
     // clients (CLI, push-bridge, curl) use localhost and are unaffected.
     // Set SAS_API_BIND_HOST to expose deliberately (e.g. a hardware bridge on
     // another device).
-    const bindHost = process.env.SAS_API_BIND_HOST || '127.0.0.1';
     // Express calls this back for a failed listen too, with the error (the 'error' handler below tries the next port).
-    this.server = this.app.listen(this.port, bindHost, (failed?: Error) => {
+    this.server = this.app.listen(this.port, bindHost(), (failed?: Error) => {
       if (failed) return;
-      console.log(`[SASApiServer] Listening on ${bindHost}:${this.port} (auth ${apiAuthMode()})`);
+      console.log(`[SASApiServer] Listening on ${bindHost()}:${this.port} (auth ${apiAuthMode()})`);
       if (this.discoveryFileEnabled) {
         try {
-          const written = ApiDoor.getInstance().writeDiscoveryFile({ host: bindHost, port: this.port });
+          const written = ApiDoor.getInstance().writeDiscoveryFile({ host: bindHost(), port: this.port });
           console.log(`[SASApiServer] Door published at ${written}`);
         } catch (err: unknown) {
           console.error('[SASApiServer] Could not write the discovery file:', this.errMsg(err));
@@ -286,6 +288,7 @@ export class SASApiServer {
   // -----------------------------------------------------------------------
 
   private setupMiddleware(): void {
+    this.app.use(onlyByOwnNames(bindHost));
     if (this.smoke) {
       const boundary = smokeApiBoundary(this.smoke);
       this.app.use(express.json({ limit: '1mb', verify: boundary.verify }));
