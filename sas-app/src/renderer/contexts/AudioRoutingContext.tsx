@@ -325,63 +325,6 @@ export function AudioRoutingProvider({ children }: AudioRoutingProviderProps): J
     loadConfig();
   }, []);
 
-  // Subscribe to audio device changes from engine
-  useEffect(() => {
-    if (!window.electronAPI?.engine?.onAudioDevicesChanged) {
-      return;
-    }
-
-    console.log('[AudioRoutingContext] Subscribing to audio device changes');
-
-    const cleanup = window.electronAPI.engine.onAudioDevicesChanged((data: { devices: Array<{ id: string; name: string; isDefault: boolean; isEnabled: boolean }> }) => {
-      // Without a list nothing is said about this output: an input was lost, or no output plays now (told as its own notice).
-      if (!Array.isArray(data.devices)) return;
-      console.log('[AudioRoutingContext] Audio devices changed:', data.devices.length, 'devices');
-
-      // Check if current device still exists
-      const currentDeviceExists = data.devices.some((d: { id: string }) => d.id === config.outputDeviceId);
-
-      if (!currentDeviceExists && config.outputDeviceId) {
-        console.log('[AudioRoutingContext] Current device no longer available:', config.outputDeviceId);
-
-        // Find new device to use
-        const defaultDevice = data.devices.find((d: { isDefault: boolean }) => d.isDefault) || data.devices[0];
-
-        if (defaultDevice) {
-          // Show toast notification
-          window.electronAPI.toast.show({
-            type: 'warning',
-            title: 'Audio Device Disconnected',
-            message: `Switched to: ${defaultDevice.name}`,
-            duration: 5000
-          });
-
-          // Switch to new device - use the API directly to avoid stale closure.
-          // outputPair is kept (the engine falls back when the device lacks it).
-          window.electronAPI.audioRouting.applyConfig({
-            ...config,
-            outputDeviceId: defaultDevice.id
-          }).then(() => {
-            console.log('[AudioRoutingContext] Auto-switched to device:', defaultDevice.name);
-            setConfig(prev => ({ ...prev, outputDeviceId: defaultDevice.id }));
-          }).catch((err: Error) => {
-            console.error('[AudioRoutingContext] Failed to switch device:', err);
-          });
-        } else {
-          // No devices available
-          window.electronAPI.toast.show({
-            type: 'error',
-            title: 'No Audio Devices',
-            message: 'No audio output devices available',
-            duration: 5000
-          });
-        }
-      }
-    });
-
-    return cleanup;
-  }, [config.outputDeviceId, config]);
-
   /**
    * Apply config changes to engine and persist
    */
