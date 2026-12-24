@@ -226,23 +226,30 @@ export function pushCoreStemsChanged(projectId: string, s: CoreArrangementState)
   broadcaster('arrangement:stems-status', coreStemsStatusEvent(projectId, s));
 }
 
-let waitingForFiles = false;
+/** The session ({@link sessionGen}) that waits for its files: a song opened meanwhile waits for its own. */
+let waitingSession: number | null = null;
 
-/** The page says "Preparing…" while the engine reads the layers' files. The engine does not tell when it is done, so this does. */
+/**
+ * The page says "Preparing…" while the engine reads the layers' files. The engine does not tell when it is done, so this
+ * does. Files that do not come (a missing drive) are asked for ever more slowly, at last every five seconds.
+ */
 export async function tellWhenLoaded(projectId: string): Promise<void> {
-  if (waitingForFiles) return;
-  waitingForFiles = true;
+  const session = sessionGen;
+  if (waitingSession === session) return;
+  waitingSession = session;
+  const from = Date.now();
   try {
-    for (const gen = sessionGen; gen === sessionGen; ) {
-      await new Promise((next) => setTimeout(next, 200));
+    while (session === sessionGen) {
+      await new Promise((next) => setTimeout(next, Math.min(5_000, Math.max(200, (Date.now() - from) / 10))));
+      if (session !== sessionGen) return;
       const s = await coreArrangementState();
       if (!s.ok) return;
       if (s.data.stemsLoading) continue;
-      if (gen === sessionGen) pushCoreStemsChanged(projectId, s.data);
+      if (session === sessionGen) pushCoreStemsChanged(projectId, s.data);
       return;
     }
   } finally {
-    waitingForFiles = false;
+    if (waitingSession === session) waitingSession = null;
   }
 }
 
