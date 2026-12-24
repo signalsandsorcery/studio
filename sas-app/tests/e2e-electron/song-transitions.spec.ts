@@ -46,17 +46,18 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
       const { sasplay } = await settled(page, 'arrangement_export', { path: info.outputDir, name, outputs: ['sasplay'] }) as { sasplay: { path: string; transitions: number } };
       const song = readSong(readFileSync(sasplay.path));
       expect(spoiled(song)).toEqual([]);
-      return { ...sasplay, kinds: Object.keys(song.manifest.assets).length };
+      // Between any two scenes lies a bridge, a hundredth of a second if nothing was made for it.
+      const long = Object.entries(song.manifest.assets).filter(([key, { frames }]) => /^scene-\d+-to-scene-\d+$/.test(key) && frames >= BAR).length;
+      expect(long, 'as many in the file as the answer says').toBe(sasplay.transitions);
+      return sasplay;
     };
     expect((await listed()).map(({ from, to, proposals, chosen }) => [from, to, proposals.length > 0, chosen])).toEqual([['A', 'B', true, null], ['B', 'A', true, null]]);
-    const plain = await exported('Plain');
-    expect(plain.transitions).toBe(0);
+    expect((await exported('Plain')).transitions).toBe(0);
 
     await settled(page, 'generate_transition_options', { missing: true, count: 2 });
     const asked = await electronApp.evaluate(() => (globalThis as unknown as { asked: number[] }).asked);
     expect(asked.map(frames => frames % BAR), 'whole bars, one request for each').toEqual([0, 0]);
-    const made = await exported('Made');
-    expect([made.transitions, made.kinds - plain.kinds], 'both are in the file').toEqual([2, 2]);
+    expect((await exported('Made')).transitions, 'both are in the file').toBe(2);
 
     await page.reload();
     expect((await listed()).map(({ made: options, chosen }) => options.length === 1 && options[0]!.id === chosen && !options[0]!.changed)).toEqual([true, true]);

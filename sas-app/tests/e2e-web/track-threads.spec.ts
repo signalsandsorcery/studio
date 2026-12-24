@@ -1,6 +1,7 @@
 /** Tracks are made on threads of their own: each sound in a song is the same, bit for bit, with them and without. */
 import type { Page } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
+import { apiReady } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 import { startArrangement } from './helpers/studio-harness';
 
@@ -83,6 +84,7 @@ test('track-threads: a song made on threads is the same as one made without, whe
 
   await page.evaluate(() => sessionStorage.setItem('refuse workers', 'yes'));
   await page.reload();
+  await apiReady(page);
   await song(page, 'Without');
   const without = await exported(page);
   expect(without.workers).toBe(0);
