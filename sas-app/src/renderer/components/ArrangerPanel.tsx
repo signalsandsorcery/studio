@@ -59,6 +59,7 @@ import { Loader2 } from 'lucide-react';
 import { ArrangerCover, type ArrangerCoverVariant } from './ArrangerCover';
 import { runTool } from '../utils/run-tool';
 import type { ChangesOf, ToolAnswer } from '../../shared/types/tool-run';
+import { plainError } from '../../shared/plain-error';
 
 // The apex domain is Clerk's registered production domain (prod publishable
 // keys are domain-locked to it) AND an issued cert on the gateway app — so
@@ -268,7 +269,7 @@ export function ArrangerPanel({
     } else if (result.error === 'never_pushed') {
       applySync({ kind: 'never_pushed' });
     } else {
-      applySync({ kind: 'unavailable', detail: result.message ?? result.error ?? 'unknown' });
+      applySync({ kind: 'unavailable', detail: plainError(result.message ?? result.error) });
     }
   }, [applySync]);
 
@@ -516,7 +517,7 @@ export function ArrangerPanel({
         } else if (status === 'failed' || status === 'cancelled' || (result && !result.success)) {
           setPush({
             kind: 'failed',
-            detail: changes?.error ?? result?.message ?? 'push failed',
+            detail: plainError(changes?.error ?? result?.message, 'It was not sent. Try again.'),
           });
         } else if (status === 'running' || status === 'queued') {
           setPush({
@@ -539,7 +540,7 @@ export function ArrangerPanel({
     } else if (result?.error === 'playback_active') {
       setPush({ kind: 'blocked', detail: 'Stop playback first — pushing locks the decks.' });
     } else {
-      setPush({ kind: 'failed', detail: result?.message ?? result?.error ?? 'push failed' });
+      setPush({ kind: 'failed', detail: plainError(result?.message ?? result?.error, 'It was not sent. Try again.') });
     }
   }, []);
 
@@ -556,7 +557,7 @@ export function ArrangerPanel({
     } else {
       setExportState({
         kind: 'failed',
-        detail: result?.message ?? result?.error ?? 'export failed',
+        detail: plainError(result?.message ?? result?.error, 'The export failed. Try again.'),
       });
     }
   }, [selectedDraftId]);
@@ -573,7 +574,7 @@ export function ArrangerPanel({
         } else if (status === 'failed' || status === 'cancelled' || (result && !result.success)) {
           setExportState({
             kind: 'failed',
-            detail: changes?.error ?? result?.message ?? 'export failed',
+            detail: plainError(changes?.error ?? result?.message, 'The export failed. Try again.'),
           });
         } else {
           setExportState({

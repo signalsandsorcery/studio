@@ -6,6 +6,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { isBrowserAudioActive } from '../services/browserConnectionStatus';
+import { plainError } from '../../shared/plain-error';
 
 /** The `settings:changed` key a switch announces (main: services/metronome.ts METRONOME_SETTING_KEY). */
 export const METRONOME_SETTING_KEY = 'transport.metronomeEnabled';
@@ -67,7 +68,7 @@ export function DesktopMetronomeToggle({ className = '' }: DesktopMetronomeToggl
       const reply = await d.execute('metronome_get', {});
       setShown(shownOf(reply) ?? { enabled: false, supported: false, note: refusalOf(reply) });
     } catch (err) {
-      setShown({ enabled: false, supported: false, note: err instanceof Error ? err.message : String(err) });
+      setShown({ enabled: false, supported: false, note: plainError(err) });
     }
   }, []);
 
@@ -94,7 +95,7 @@ export function DesktopMetronomeToggle({ className = '' }: DesktopMetronomeToggl
       if (next) setShown(next);
       else setShown((prev) => ({ ...prev, note: refusalOf(reply) }));
     } catch (err) {
-      setShown((prev) => ({ ...prev, note: err instanceof Error ? err.message : String(err) }));
+      setShown((prev) => ({ ...prev, note: plainError(err) }));
     } finally {
       setBusy(false);
     }

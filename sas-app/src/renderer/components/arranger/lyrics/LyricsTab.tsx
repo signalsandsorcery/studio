@@ -24,6 +24,7 @@ import {
 } from './lyrics-tab-model';
 import { isComposingKey } from '../../../services/edit-command-router';
 import type { SongLyricsView } from '../../../../shared/types/song-lyrics.types';
+import { plainError } from '../../../../shared/plain-error';
 
 export interface LyricsTabProps {
   boundProjectId: string;
@@ -107,7 +108,7 @@ export function LyricsTab({ boundProjectId, arrangementDoc, onSelectSection, onO
         if (sent) {
           const reply = await run(tool, sent);
           if (!reply.success && reply.error !== 'no_change') {
-            dispatch({ type: 'failed', error: reply.message || reply.error || 'The write was refused.' });
+            dispatch({ type: 'failed', error: plainError(reply.message || reply.error, 'The lyrics were not saved. Try again.') });
             return false;
           }
           const after = await reload();
@@ -179,7 +180,7 @@ export function LyricsTab({ boundProjectId, arrangementDoc, onSelectSection, onO
       for (const { tool, params } of writesBetween(from, to, wordsOf(now))) {
         const reply = await run(tool, params);
         if (!reply.success && reply.error !== 'no_change') {
-          dispatch({ type: 'failed', error: reply.message || reply.error || 'The write was refused.' });
+          dispatch({ type: 'failed', error: plainError(reply.message || reply.error, 'The lyrics were not saved. Try again.') });
           break;
         }
       }

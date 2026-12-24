@@ -22,6 +22,30 @@ describe('an error as a musician reads it', () => {
     expect(plainError(error)).toBe(DID_NOT_WORK);
   });
 
+  it.each([
+    ["'scene_duplicate' refused by the project: A project operation is in flight; retry", /^The project is busy with something else just now\. Try again/],
+    ["'track_delete' refused by the project: Track not found: 6f0c", /^That track is not in the song any more\.$/],
+    ['Failed to duplicate track: Too many effect copies are waiting for their plugin states; retry', /^The project is busy/],
+    ['The project is closing; retry the data write after the switch', /^The project was just being closed/],
+    ['The project is read-only: a write failed: os error 30', /^This project can only be read just now/],
+    ['The import of /x/a.wav failed: short read; retry', /^That file could not be brought into the project\./],
+    ['PATH_REFUSED: /x/../y has \'..\' or \'.\' in it', /^That file or folder cannot be used\. Choose another/],
+    ['The engine is rendering; arrangement play is refused', /^The engine is making an audio file just now\./],
+    ['the link dropped after the write was sent', /did not say whether the change was made\. Look whether/],
+    ['MODEL_LIMIT_EXCEEDED: at most 64 lanes in an arrangement (65)', /^That is more than a song can hold/],
+  ])('what the engine refuses: %s', (error, words) => {
+    expect(plainError(error)).toMatch(words);
+    expect(plainError(error)).not.toMatch(/refused by|; retry|_|\/x/);
+  });
+
+  it('an assistant\'s tool is not named, and a sentence behind its name stays', () => {
+    const plain = 'A plug-in is still handing over its latest settings, so nothing was copied. Try again in a moment.';
+    expect(plainError(`'scene_duplicate' refused by the project: ${plain}`)).toBe(plain);
+    expect(plainError("'scene_set_bars' refused by the project: sceneId is required", 'The length was not changed.')).toBe('The length was not changed.');
+    expect(plainError("'x_y' refused by the project: volumeDb (a number, dB) is required", 'No.')).toBe('No.');
+    expect(plainError('Velocity must be 1 to 127.')).toBe('Velocity must be 1 to 127.');
+  });
+
   it('a sentence stays as it is, also around a raw cause', () => {
     const plain = 'Not enough free disk space to render this scene. It needs about 1.2 GB, and only 3 MB is free. Free up space on the disk, then try again.';
     expect(plainError(plain)).toBe(plain);
