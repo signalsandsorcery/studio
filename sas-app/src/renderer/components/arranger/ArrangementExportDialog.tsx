@@ -36,6 +36,7 @@ import {
   type ExportForm,
 } from './arrangement-export-form';
 import { SYSTEM_WORDS } from '../../../shared/system-words';
+import { plainError } from '../../../shared/plain-error';
 
 /**
  * S-133: Export / Cancel go through the dialog's own IPC — arrangement_export is
@@ -135,7 +136,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
     if (result.success && typeof jobId === 'string') {
       setPhase({ kind: 'running', jobId, percent: 0, message: 'Exporting…', cancelling: false });
     } else {
-      setPhase({ kind: 'failed', error: result.message ?? result.error ?? 'The export could not start.', cancelled: false });
+      setPhase({ kind: 'failed', error: plainError(result.message ?? result.error, 'The export could not start. Try again.'), cancelled: false });
     }
   }, [form, arrangementId, mixDownload]);
 
@@ -157,7 +158,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
       } else if (state === 'failed' || state === 'cancelled' || !status.success) {
         stopped = true;
         const error = c?.error ?? status.error ?? status.message ?? 'The export failed.';
-        const why = closed.current ? `The export of “${arrangementName}” ended because another project was opened. Open it again to export it.` : error.replace(/^CANCELLED:\s*/, '');
+        const why = closed.current ? `The export of “${arrangementName}” ended because another project was opened. Open it again to export it.` : plainError(error.replace(/^CANCELLED:\s*/, ''), 'The export failed. Try again.');
         setPhase({ kind: 'failed', error: why, cancelled: state === 'cancelled' || error.startsWith('CANCELLED') });
       } else {
         setPhase((p) =>
@@ -185,7 +186,7 @@ export const ArrangementExportDialog: React.FC<ArrangementExportDialogProps> = (
   const [notShown, setNotShown] = useState<{ path: string; why: string } | null>(null);
   const reveal = async (path: string): Promise<void> => {
     const result = await window.electronAPI?.appPaths?.reveal?.(path);
-    setNotShown(result?.success === false ? { path, why: result.error ?? 'The folder could not be shown.' } : null);
+    setNotShown(result?.success === false ? { path, why: plainError(result.error, 'The folder could not be shown.') } : null);
   };
 
   const running = phase.kind === 'running';

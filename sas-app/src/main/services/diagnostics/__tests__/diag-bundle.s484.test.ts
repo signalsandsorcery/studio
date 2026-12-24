@@ -219,4 +219,26 @@ describe('buildDiagBundle', () => {
     const out = JSON.parse(redactLine(line, home, SALT)) as { fields: Record<string, unknown> };
     expect(out.fields).toEqual({ a: hashName(SALT, '/Volumes/Disk/Song.wav'), b: hashName(SALT, 'cwd=/private/tmp/x'), c: 'plain', n: 3 });
   });
+
+  it('hashes what a plug-in printed however deep it lies, and a file name that has no folder before it', () => {
+    const song = 'My Secret Song';
+    const print = JSON.parse(redactLine(JSON.stringify({ msg: 'plugin.stderr', fields: { line: song, more: [{ line: song, n: 3 }] } }), home, SALT));
+    expect(print.fields).toEqual({ line: hashName(SALT, song), more: [{ line: hashName(SALT, song), n: 3 }] });
+    const known = hashName(SALT, 'x');
+    const fields = { path: `songs/${song}.wav`, paths: [[`${song}.wav`]], sourceFile: `${song}.wav`, file: known, profile: 'fast', method: 'track.add', docPath: 'https://example.invalid/docs' };
+    const load = JSON.parse(redactLine(JSON.stringify({ msg: 'load', fields }), home, SALT));
+    expect(load.fields).toEqual({ ...fields, path: hashName(SALT, fields.path), paths: [[hashName(SALT, fields.sourceFile)]], sourceFile: hashName(SALT, fields.sourceFile) });
+  });
+
+  it('a save that fails leaves nothing half written, and the file that was there', async () => {
+    seed();
+    const out = path.join(root, 'b5.zip');
+    fs.writeFileSync(out, 'the earlier one');
+    const rename = jest.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw new Error('no'); });
+    try {
+      await expect(buildDiagBundle({ folders: folders(), outPath: out, includeNames: false, salt: SALT, homeDir: home, manifest: {} })).rejects.toThrow('no');
+    } finally { rename.mockRestore(); }
+    expect(fs.readFileSync(out, 'utf8')).toBe('the earlier one');
+    expect(fs.readdirSync(root).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+  });
 });

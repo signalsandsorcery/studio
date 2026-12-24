@@ -54,6 +54,8 @@ interface VerticalSceneNavigatorProps {
   onSceneCreate: () => void;
   /** Callback when user deletes a scene (optional) */
   onSceneDelete?: (sceneId: string) => void;
+  /** Undo brings a deleted scene back on this host. The question before the deletion says which it is. */
+  undoRestoresScene?: boolean;
   /** Callback when user duplicates a scene (optional) */
   onSceneDuplicate?: (sceneId: string) => void;
   /** Callback to export a single scene to Ableton (optional) */
@@ -214,6 +216,7 @@ export function VerticalSceneNavigator({
   onSceneSwitch,
   onSceneCreate,
   onSceneDelete,
+  undoRestoresScene = false,
   onSceneDuplicate,
   onExportSceneToAbleton,
   onExportSceneAudio,
@@ -928,8 +931,8 @@ export function VerticalSceneNavigator({
         message={
           <>
             <span className="text-sas-text">{scenePendingDelete?.name?.trim() || 'This scene'}</span>{' '}
-            and its chord progression will be permanently removed, and its tracks will be orphaned.
-            This cannot be undone.
+            will be deleted, with its chords and its tracks.{' '}
+            {undoRestoresScene ? 'Undo brings it back.' : 'This cannot be undone.'}
           </>
         }
         confirmLabel="Delete"
