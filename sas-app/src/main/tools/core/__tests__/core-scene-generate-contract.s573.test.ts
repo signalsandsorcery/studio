@@ -11,6 +11,7 @@
  *     under the one-transition guard. D-451: create_project is unchanged.
  * The music DB and the legacy engine are never touched.
  */
+import type { AiRefusal } from '../../../../shared/types/ai-refusal.types';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 
 jest.mock('../../../../audio-engine/engine-client', () => ({
@@ -256,6 +257,14 @@ describe('scene_generate_contract', () => {
     fake = installFakeCoreS6(emptyVerse());
     mockGenerate.mockResolvedValueOnce({ success: false, error: 'no model' });
     expect(await run('scene_generate_contract', { prompt: 'funky breaks' })).toMatchObject({ success: false, error: 'generation_failed' });
+    expect(mockStorePrompt).not.toHaveBeenCalled();
+  });
+
+  it.each([['SIGNED_OUT', /sign in/], ['DAILY_LIMIT', /quota starts again/]] satisfies [AiRefusal, RegExp][])('a refusal of the AI service says what helps, and it is not to retry at once (%s)', async (refused, fix) => {
+    fake = installFakeCoreS6(emptyVerse());
+    mockGenerate.mockResolvedValueOnce({ success: false, error: 'Not today.', refused });
+    const answer = await run('scene_generate_contract', { prompt: 'funky breaks' });
+    expect(answer).toMatchObject({ success: false, error: 'generation_failed', message: 'Contract generation failed: Not today.', remediation: { fix: expect.stringMatching(fix) } });
     expect(mockStorePrompt).not.toHaveBeenCalled();
   });
 

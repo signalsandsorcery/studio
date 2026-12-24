@@ -92,7 +92,6 @@ import { useArcaneBackgrounds } from '../hooks/useArcaneBackgrounds';
 import { useTransitionRenderState } from '../hooks/useTransitionRenderState';
 import { useFreezeOperationState } from '../hooks/useFreezeOperationState';
 import { describeFreezeOperation } from '../../shared/types/freeze-operation.types';
-import { isAuthRelatedError } from '../../shared/utils/auth-error';
 import { applyLocalBarsChange, shouldFallbackToLocalBars, type LocalBarsChangeDeps } from './loop-workstation/bars-change-fallback';
 import { showFreezeFailureToast } from '../utils/freeze-refusal-toast';
 import { readLatestSceneFreezeStates, subscribeFreezeTrackChanged } from '../utils/scene-freeze-states';
@@ -3212,13 +3211,12 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           !genResult.parameters ||
           !genResult.chords
         ) {
-          const errorCategory = (genResult as { errorCategory?: string }).errorCategory;
-          if (shouldFallbackToLocalBars(window.electronAPI, genResult.error, errorCategory)) {
+          if (shouldFallbackToLocalBars(window.electronAPI, genResult.refused)) {
             await applyLocalBarsChange(localFallback);
             return;
           }
           console.error('[LoopWorkstation] Bar-change regen failed:', genResult.error);
-          if (window.toast && !isAuthRelatedError(genResult.error || '')) {
+          if (window.toast && genResult.refused !== 'SIGNED_OUT') {
             window.toast.error('Set Bars Failed', genResult.error || 'The chords for the new length were not made. Try again.');
           }
           return; // bars unchanged
@@ -3292,10 +3290,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       } catch (err) {
         if (!current()) return;
         const errMsg = err instanceof Error ? err.message : String(err);
-        if (shouldFallbackToLocalBars(window.electronAPI, errMsg, null)) {
-          await applyLocalBarsChange(localFallback);
-          return;
-        }
         console.error('[LoopWorkstation] handleBarsChange regen error:', err);
         window.toast?.error('Set Bars Failed', errMsg);
       } finally {
@@ -3445,7 +3439,6 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
             return next;
           });
         },
-        isAuthRelatedError,
       });
     } finally {
       if (edit) edit.request.running = false;
@@ -3606,10 +3599,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
     };
     setContractFailure(null);
     setGeneratingContractScenes(prev => new Set(prev).add(contractSceneId));
-    const showContractFailure = (message: string): void => {
+    const showContractFailure = (message: string, signedOut = false): void => {
       setContractFailure({
         sceneId: contractSceneId,
-        message: isAuthRelatedError(message) ? 'Sign in again and press Enter.' : message,
+        message: signedOut ? 'Sign in again and press Enter.' : message,
       });
     };
 
@@ -3634,10 +3627,10 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
 
       if ((!result.success && !result.usedDefaults) || !result.parameters || !result.chords) {
         console.error('[LoopWorkstation] Contract generation failed:', result.error);
-        if (window.toast && !isAuthRelatedError(result.error || '')) {
+        if (window.toast && result.refused !== 'SIGNED_OUT') {
           window.toast.error('Generation Failed', result.error || 'Nothing was made from the description. Try again.');
         }
-        showContractFailure(plainError(result.error, 'Nothing was made from the description. Press Enter to try again.'));
+        showContractFailure(plainError(result.error, 'Nothing was made from the description. Press Enter to try again.'), result.refused === 'SIGNED_OUT');
         return;
       }
 
@@ -3832,7 +3825,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
         const message = written.undone
           ? `The contract was not saved and the scene is as it was. ${written.error}`
           : `The contract description was not saved, and its key and chords could not be taken back: press Undo. ${written.error}`;
-        if (window.toast && !isAuthRelatedError(written.error)) window.toast.error('Contract Not Saved', message);
+        window.toast?.error('Contract Not Saved', message);
         showContractFailure(plainError(message));
         return;
       }
@@ -3920,9 +3913,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
       if (!settled) await takeBack();
       console.error('[LoopWorkstation] Contract prompt error:', error);
       const errMsg = error instanceof Error ? error.message : 'Unknown error';
-      if (window.toast && !isAuthRelatedError(errMsg)) {
-        window.toast.error('Generation Failed', errMsg);
-      }
+      window.toast?.error('Generation Failed', errMsg);
       showContractFailure(plainError(errMsg));
     } finally {
       if (current()) {

@@ -6,6 +6,8 @@
  * BPM, key, and chord progression settings.
  */
 
+import type { AiRefusal } from './ai-refusal.types';
+
 /**
  * Valid musical styles that the chord generator supports
  */
@@ -96,6 +98,8 @@ export interface ContractPromptResult {
   success: boolean;
   /** Error message if success is false */
   error?: string;
+  /** Why the AI service refused, when it did; `error` holds the words. */
+  refused?: AiRefusal;
   /** True when the LLM extraction failed and random defaults were used */
   usedDefaults?: boolean;
   /** The extracted/generated parameters */

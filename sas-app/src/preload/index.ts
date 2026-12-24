@@ -1087,6 +1087,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('contract-prompt:generate', params) as Promise<{
         success: boolean;
         error?: string;
+        /** Why the AI service refused, when it did; `error` holds the words. */
+        refused?: import('../shared/types/ai-refusal.types').AiRefusal;
         usedDefaults?: boolean;
         parameters?: {
           bpm: number;
@@ -2710,6 +2712,8 @@ export interface ElectronAPI {
     }) => Promise<{
       success: boolean;
       error?: string;
+      /** Why the AI service refused, when it did; `error` holds the words. */
+      refused?: import('../shared/types/ai-refusal.types').AiRefusal;
       usedDefaults?: boolean;
       parameters?: {
         bpm: number;

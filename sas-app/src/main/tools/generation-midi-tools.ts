@@ -17,6 +17,7 @@ import {
   DEFAULT_TIME_SIGNATURE,
   tryParseTimeSignature,
 } from '../../shared/utils/time-signature';
+import { refusalOf } from '../services/ai-refusal';
 import { startAsyncJob } from '../services/async-job-helper';
 import { projectBindingService } from '../../music-engine/services/project-binding-service';
 import type {
@@ -630,7 +631,8 @@ export async function generateClipWithLLM(
       success: false,
       spec: undefined,
       plan: 'Failed: LLM service not available',
-      errors: ['MIDI generation requires login. Please log in to use AI features.']
+      errors: ['MIDI generation requires login. Please log in to use AI features.'],
+      refused: 'SIGNED_OUT',
     };
   }
 
@@ -772,6 +774,12 @@ export async function generateClipWithLLM(
       lastError = String(error);
       console.error(`[MIDI Generation] Attempt ${attempt} failed:`, error);
       midiGenerationTracker.trackLLMResponse('', undefined, lastError);
+      // Asking again does not sign anybody in, and does not bring a used-up quota back.
+      const refused = refusalOf(error);
+      if (refused) {
+        const words = (error as Error).message;
+        return { success: false, spec: undefined, plan: `Failed: ${words}`, errors: [words], repairAttempts: attempt - 1, refused };
+      }
     }
   }
 
@@ -1183,7 +1191,8 @@ async function generateMidiImpl(params: {
         success: false,
         action: 'generate_midi',
         message: 'MIDI generation failed',
-        error: result.errors?.join(' ')
+        error: result.errors?.join(' '),
+        ...(result.refused && { errorDetails: { refused: result.refused } }),
       };
     }
 

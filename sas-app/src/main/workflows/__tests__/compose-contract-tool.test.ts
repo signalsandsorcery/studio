@@ -337,6 +337,12 @@ describe('compose_contract — partial path (LLM unavailable)', () => {
     const inner = workflowResult?.changes as Record<string, unknown>;
     expect(inner.partial).toBe(true);
   });
+
+  it('says why the AI service refused', async () => {
+    mockGenerateContractFromPrompt.mockResolvedValue({ success: false, error: 'Enough for now.', refused: 'DAILY_LIMIT' });
+    const { workflowResult } = await driveContract({ name: 'Disco', description: 'disco' });
+    expect(workflowResult).toMatchObject({ success: true, message: expect.stringContaining('(Enough for now.)'), changes: { partial: true } });
+  });
 });
 
 // ---------------------------------------------------------------------------

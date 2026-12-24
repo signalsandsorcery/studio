@@ -23,6 +23,8 @@ jest.mock('../contract-description-extractor', () => ({
   getRandomProgression: jest.fn(() => ['I', 'V', 'vi', 'IV']),
 }));
 
+import { AiServiceError } from '../../../main/services/ai-refusal';
+import { ContractTimeout } from '../contract-timeout';
 import { extractFromDescription } from '../contract-description-extractor';
 import type { ExtractionResult } from '../contract-description-extractor';
 
@@ -930,30 +932,14 @@ describe('ContractPromptService', () => {
       jest.clearAllMocks();
     });
 
-    it('should return failure when no auth token is available', async () => {
-      mockExtractFromDescription.mockRejectedValueOnce(
-        new Error('No authentication token available. Please log in.')
-      );
-
-      const result = await generateContractFromPrompt('techno in Eminor');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('Please log in');
-      expect(result.parameters).toBeUndefined();
-      expect(result.chords).toBeUndefined();
+    it.each(['SIGNED_OUT', 'DAILY_LIMIT', 'MONTHLY_LIMIT', 'LIMIT'] as const)('says why the AI service refused, with no made-up chords (%s)', async (code) => {
+      mockExtractFromDescription.mockRejectedValueOnce(new AiServiceError(code, 'Not today.'));
+      expect(await generateContractFromPrompt('slow blues')).toEqual({ success: false, error: 'Not today.', refused: code });
     });
 
-    it('should return failure when auth token has expired', async () => {
-      mockExtractFromDescription.mockRejectedValueOnce(
-        new Error('Authentication expired. Please log in again.')
-      );
-
-      const result = await generateContractFromPrompt('slow blues');
-
-      expect(result.success).toBe(false);
-      expect(result.error).toContain('Please log in');
-      expect(result.parameters).toBeUndefined();
-      expect(result.chords).toBeUndefined();
+    it('says that the AI service took too long', async () => {
+      mockExtractFromDescription.mockRejectedValueOnce(new ContractTimeout('Too slow.'));
+      expect(await generateContractFromPrompt('slow blues')).toEqual({ success: false, error: 'Too slow.' });
     });
 
     it('should still return fallback result for non-auth errors', async () => {

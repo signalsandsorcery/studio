@@ -236,7 +236,11 @@ export async function generateContractPromptViaGateway(
     if (res.errorCategory === 'no_token' && params.allowOfflineFallback === true) {
       return parseContractPromptOffline(prompt, params);
     }
-    return { success: false, error: res.error ?? 'The AI service had a problem, so nothing was made. Wait a moment, then try again.' };
+    const refused = { no_token: 'SIGNED_OUT', auth: 'SIGNED_OUT', quota: 'LIMIT' } as const;
+    return {
+      success: false, error: res.error ?? 'The AI service had a problem, so nothing was made. Wait a moment, then try again.',
+      refused: refused[res.errorCategory as keyof typeof refused],
+    };
   }
 
   const rawData = res.data as {

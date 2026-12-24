@@ -18,7 +18,6 @@ import { generateChordProgression } from './chord-progression-generator';
 import { presetExtractionService } from './preset-extraction-service';
 import { GenerationContextBuilder } from './generation-context-builder';
 import { getInstrumentTypeFromPresetCategory } from '../constants/instrument-classification';
-import { isAuthRelatedError } from '../../shared/utils/auth-error';
 import { getIPCMCPClient } from '../../renderer/services/ipcMCPClient';
 import { SimpleEventEmitter } from './simple-event-emitter';
 import { AudioTrackMethods } from './loop-project-mixins/audio-track';
@@ -1756,7 +1755,7 @@ export class LoopProjectServiceCore extends SimpleEventEmitter {
             console.error(`[LoopProjectService] ❌ MIDI generation failed: ${errorMessage}`);
 
             // Show toast notification for the error (skip for auth errors — centralized toast handles those)
-            if (typeof window !== 'undefined' && (window as any).toast && !isAuthRelatedError(errorMessage)) {
+            if (typeof window !== 'undefined' && (window as any).toast && parsedResult.errorDetails?.refused !== 'SIGNED_OUT') {
               (window as any).toast.error('Generation Failed', errorMessage, 8000);
             }
 

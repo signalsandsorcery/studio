@@ -7,32 +7,11 @@ describe('bars-change-fallback (signed-out browser mode local bars resize)', () 
   const browserShim = { __isBrowserShim: true };
   const desktopApi = {};
 
-  it('triggers fallback only in browser mode on auth / no_token errors', () => {
-    expect(
-      shouldFallbackToLocalBars(
-        browserShim,
-        'Please sign in to use Signals & Sorcery AI features.',
-        'no_token',
-      ),
-    ).toBe(true);
-    expect(shouldFallbackToLocalBars(browserShim, 'unauthenticated', 'no_token')).toBe(true);
-    expect(shouldFallbackToLocalBars(browserShim, 'Session expired', 'auth')).toBe(true);
-    expect(
-      shouldFallbackToLocalBars(browserShim, 'Please sign in to use Signals & Sorcery AI features.', undefined),
-    ).toBe(true);
-
-    // Non-auth errors in browser mode should NOT silently fall back
-    expect(shouldFallbackToLocalBars(browserShim, 'Daily usage limit reached', 'quota')).toBe(false);
-    expect(shouldFallbackToLocalBars(browserShim, 'Network timeout', 'network')).toBe(false);
-
-    // Desktop mode should NOT fall back
-    expect(
-      shouldFallbackToLocalBars(
-        desktopApi,
-        'Please sign in to use Signals & Sorcery AI features.',
-        'no_token',
-      ),
-    ).toBe(false);
+  it('is taken only on Web, and only when somebody has to sign in', () => {
+    expect(shouldFallbackToLocalBars(browserShim, 'SIGNED_OUT')).toBe(true);
+    expect(shouldFallbackToLocalBars(browserShim, 'LIMIT')).toBe(false);
+    expect(shouldFallbackToLocalBars(browserShim, undefined)).toBe(false);
+    expect(shouldFallbackToLocalBars(desktopApi, 'SIGNED_OUT')).toBe(false);
   });
 
   it('updates local scene bars, service, and state when setBars succeeds', async () => {

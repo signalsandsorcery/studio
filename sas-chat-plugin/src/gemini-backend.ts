@@ -27,6 +27,11 @@ export function classifyGeminiError(err: unknown): BackendError {
   const message = err instanceof Error ? err.message : String(err);
   const lower = message.toLowerCase();
 
+  // The host says so with a code of its own (PluginError); its words may change.
+  const code = (err as { code?: unknown } | null | undefined)?.code;
+  if (code === 'NOT_AUTHENTICATED') return new BackendError('auth', message, err);
+  if (code === 'LLM_BUDGET_EXCEEDED') return new BackendError('rate_limit', message, err);
+
   // Gemini rejects malformed turn alternation with a 400 mentioning
   // "function response"/"function call" ordering. Also bucket the
   // thought-signature replay rejection here — both are history-shape

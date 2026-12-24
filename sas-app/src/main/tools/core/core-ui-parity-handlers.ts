@@ -167,6 +167,10 @@ export async function generateAndApplyCoreContract(sceneId: string, prompt: stri
     return fail(action, `Contract generation failed: ${errText(err)}`, 'generation_failed', 'Retry; check the network and sign-in.', true);
   }
   options.check?.();
+  if (gen.refused) {
+    return fail(action, `Contract generation failed: ${gen.error ?? 'the AI service refused'}`, 'generation_failed', gen.refused === 'SIGNED_OUT'
+      ? 'Ask the user to sign in (Settings → Account), then retry.' : 'Retry when the quota starts again, or set the key and chords yourself (set_musical_context).', false);
+  }
   if ((!gen.success && !gen.usedDefaults) || !gen.parameters || !gen.chords) {
     return fail(action, `Contract generation failed: ${gen.error ?? 'no contract came back'}`, 'generation_failed', 'Retry, or set the key and chords yourself (set_musical_context).', true);
   }

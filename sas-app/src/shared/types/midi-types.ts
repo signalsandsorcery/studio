@@ -118,4 +118,6 @@ export interface GenerationResult {
   plan?: string;
   errors?: string[];
   repairAttempts?: number;
+  /** Why the AI service refused, when it did; `errors` holds the words. */
+  refused?: import('./ai-refusal.types').AiRefusal;
 }

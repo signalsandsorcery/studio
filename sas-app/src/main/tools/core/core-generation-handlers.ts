@@ -71,7 +71,7 @@ function job(name: string, params: Params, work: (check: Check) => Promise<Opera
   }, async () => runInCoreGenerationGuard(alive, () => runInExecuteContext(executeCtx, () => runInCoreWrite(ctx, () => runCoreRouted(name, async () => {
     alive();
     const result = await work(alive);
-    return result.success ? { ok: true, data: result } : { ok: false, error: result.error ?? result.message, remediation: result.remediation };
+    return result.success ? { ok: true, data: result } : { ok: false, error: result.error ?? result.message, remediation: result.remediation, ...(result.errorDetails && { data: result }) };
   })))));
 }
 
@@ -186,7 +186,7 @@ export async function generateCoreMidiNow(params: Params, trackId: string, check
   if (typeof params.chordProgression === 'string') request.context += ` Chord progression: ${params.chordProgression}.`;
   const result = await generateClipWithLLM(request, 3, context);
   check();
-  if (!result.success || !result.spec) return failure('generate_midi', result.errors?.join(' ') || 'No MIDI clip was generated');
+  if (!result.success || !result.spec) return { ...failure('generate_midi', result.errors?.join(' ') || 'No MIDI clip was generated'), ...(result.refused && { errorDetails: { refused: result.refused } }) };
   const finalSpec = postProcessGeneratedMidi(result.spec, request);
   if (finalSpec.notes.length === 0) return noNotes('generate_midi', NO_NOTES_LEFT, DESCRIBE_AGAIN);
   let preset: { loaded: boolean; state: string | null; name: string; category: string } = { loaded: false, state: null, name: 'preset-preserved', category: 'skipped' };

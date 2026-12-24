@@ -2,6 +2,7 @@ import { ipcMain } from 'electron';
 import { gatherSiblingScenes } from '../services/sibling-scene-context';
 // Used by the bulk-add handler's catch block (its try block re-imports lazily).
 import { projectBindingService } from '../../music-engine/services/project-binding-service';
+import { refusalOf } from '../services/ai-refusal';
 import { userIntentHandler } from '../services/user-intent';
 import type { SiblingSceneContext } from '../../music-engine/services/contract-description-extractor';
 
@@ -112,6 +113,7 @@ export function registerContractAndBulkHandlers(): void {
       return {
         success: false,
         error: error instanceof Error ? error.message : String(error),
+        refused: refusalOf(error) ?? undefined,
       };
     }
   });

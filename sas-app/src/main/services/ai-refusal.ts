@@ -2,9 +2,8 @@
  * Why the account's AI service refused. Whoever refuses throws this with a code, and whoever reacts looks at the code:
  * the words are for people and may change.
  */
+import type { AiRefusal } from '../../shared/types/ai-refusal.types';
 import { PluginError } from '../../shared/types/plugin-sdk.types';
-
-export type AiRefusal = 'SIGNED_OUT' | 'DAILY_LIMIT' | 'MONTHLY_LIMIT' | 'LIMIT';
 
 export class AiServiceError extends Error {
   constructor(readonly code: AiRefusal, message: string) {

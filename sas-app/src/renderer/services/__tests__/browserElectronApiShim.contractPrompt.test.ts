@@ -162,6 +162,9 @@ describe('browserContractPrompt.generateContractPromptViaGateway', () => {
     );
     expect(quotaRes.success).toBe(false);
     if (!('error' in quotaRes)) throw new Error('Expected a gateway error');
-    expect(quotaRes.error).toMatch(/usage limit/i);
+    expect(quotaRes).toMatchObject({ error: 'Daily usage limit reached.', refused: 'LIMIT' });
+    for (const errorCategory of ['no_token', 'auth']) {
+      expect(await generateContractPromptViaGateway({ prompt: 'slow' }, async () => ({ success: false, error: 'No.', errorCategory }))).toMatchObject({ refused: 'SIGNED_OUT' });
+    }
   });
 });

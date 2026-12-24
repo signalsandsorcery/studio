@@ -9,6 +9,7 @@ jest.mock('../../../main/services/gateway-client', () => ({
   geminiChatCompletion: jest.fn(),
 }));
 
+import { AiServiceError } from '../../../main/services/ai-refusal';
 import { geminiChatCompletion } from '../../../main/services/gateway-client';
 import type { ChatCompletionResponse } from '../../../shared/types/gateway-client.types';
 import {
@@ -122,8 +123,8 @@ describe('extractTransitionProgression', () => {
   });
 
   it('re-throws auth errors', async () => {
-    mockGemini.mockRejectedValueOnce(new Error('Please log in to continue'));
-    await expect(extractTransitionProgression(from, to, 4, 'distant')).rejects.toThrow(/log in/i);
+    mockGemini.mockRejectedValueOnce(new AiServiceError('SIGNED_OUT', 'Not today.'));
+    await expect(extractTransitionProgression(from, to, 4, 'distant')).rejects.toMatchObject({ code: 'SIGNED_OUT' });
   });
 });
 
@@ -155,11 +156,11 @@ describe('generateTransitionContract', () => {
   });
 
   it('falls back to an in-target-key progression (partial) on auth failure', async () => {
-    mockGemini.mockRejectedValueOnce(new Error('Please log in to continue'));
+    mockGemini.mockRejectedValueOnce(new AiServiceError('SIGNED_OUT', 'Not today.'));
     const result = await generateTransitionContract('G major', 'C minor', 4);
 
     // success=false signals the LLM was unavailable (caller marks the scene partial)...
-    expect(result.success).toBe(false);
+    expect(result).toMatchObject({ success: false, refused: 'SIGNED_OUT', error: 'Not today.' });
     // ...but the contract still lands in the target key with a valid progression.
     expect(result.chords).toHaveLength(16);
     expect(result.parameters?.key).toEqual({ tonic: 'C', mode: 'minor' });

@@ -24,6 +24,8 @@ import {
   type SiblingSceneContext,
   type TransitionKey,
 } from './contract-description-extractor';
+import { ContractTimeout } from './contract-timeout';
+import { refusalOf } from '../../main/services/ai-refusal';
 import { areRelativeKeys, getCircleDistance, normalizeKeyTonic } from './circle-of-fifths';
 import { notePc, CHROMATIC_SHARP, CHROMATIC_FLAT } from '../music-theory-constants';
 import {
@@ -589,23 +591,9 @@ export async function generateContractFromPrompt(
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
     console.error('[ContractPromptService] Error generating contract:', errorMessage);
 
-    // Timeout errors should surface to the user rather than silently using random values
-    const isTimeout = errorMessage.includes('timed out');
-    if (isTimeout) {
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
-
-    // Auth errors should surface to the user — never generate fallback chords when not logged in
-    const isAuthError = errorMessage.toLowerCase().includes('please log in');
-    if (isAuthError) {
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
+    // Too slow, signed out or used up: said to the user. Made-up chords would hide it.
+    const refused = refusalOf(error);
+    if (refused || error instanceof ContractTimeout) return { success: false, error: errorMessage, ...(refused && { refused }) };
 
     // For other errors, return fallback values so the user still gets a contract
     return createFallbackResult(errorMessage, bars, callerMeter);
@@ -802,7 +790,7 @@ export async function generateTransitionContract(
   const buildResult = (
     perBar: string[],
     success: boolean,
-    extra: { usedDefaults?: boolean; error?: string } = {}
+    extra: Pick<ContractPromptResult, 'usedDefaults' | 'error' | 'refused'> = {}
   ): ContractPromptResult => {
     const toTonicChord = `${toKey.tonic}:${toKey.mode === 'minor' ? 'min' : 'maj'}`;
     const chords = expandPerBarToBeats(perBar, effectiveBars, toTonicChord, meter);
@@ -823,6 +811,7 @@ export async function generateTransitionContract(
       effectiveBars,
       effectiveTimeSignature: meter,
       error: extra.error,
+      ...(extra.refused && { refused: extra.refused }),
     };
   };
 
@@ -831,18 +820,17 @@ export async function generateTransitionContract(
     return buildResult(extraction.chordsPerBar, true);
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
-    const isTimeout = msg.toLowerCase().includes('timed out');
-    const isAuth = msg.toLowerCase().includes('please log in');
+    const refused = refusalOf(error);
     const fallback = buildFallbackTransitionPerBar(fromKey, toKey, effectiveBars);
 
-    if (isTimeout || isAuth) {
+    if (refused || error instanceof ContractTimeout) {
       // Surface the failure (caller flags the scene partial), but still hand back
       // a deterministic in-target-key progression so the transition lands in the
       // right key rather than the random one createScene seeded.
       console.warn(
         `[ContractPromptService] Transition contract LLM unavailable (${msg}); using fallback in target key`
       );
-      return buildResult(fallback, false, { usedDefaults: true, error: msg });
+      return buildResult(fallback, false, { usedDefaults: true, error: msg, ...(refused && { refused }) });
     }
 
     console.warn(

@@ -14,10 +14,12 @@
  */
 
 import { z } from 'zod';
+import { refusalOf } from '../../main/services/ai-refusal';
 import { geminiChatCompletion } from '../../main/services/gateway-client';
 import { GEMINI_MODELS } from '../../config/llm-models';
 import type { MusicalKey, NoteTonic, KeyMode } from '../../shared/types/contract-prompt.types';
 import { MAJOR_CHORD_QUALITIES, MINOR_CHORD_QUALITIES } from './chord-progression-generator';
+import { ContractTimeout } from './contract-timeout';
 import {
   countProgressionCells,
   formatCells,
@@ -1145,14 +1147,11 @@ export async function extractFromDescription(
 
     // Re-throw timeout/abort errors so the caller can show a user-facing error
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('Contract generation timed out. The AI service may be slow — please try again.');
+      throw new ContractTimeout('Contract generation timed out. The AI service may be slow — please try again.');
     }
 
-    // Re-throw auth errors so the caller can surface them (not mask with random fallbacks)
-    const errMsg = error instanceof Error ? error.message : String(error);
-    if (errMsg.toLowerCase().includes('please log in')) {
-      throw error;
-    }
+    // Somebody has to sign in, or the quota is used up: said to the user, not hidden behind made-up chords.
+    if (refusalOf(error)) throw error;
 
     fallbacks.key = true;
     fallbacks.progression = true;
@@ -1575,9 +1574,9 @@ export async function extractTransitionProgression(
     );
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('Transition contract generation timed out. The AI service may be slow — please try again.');
+      throw new ContractTimeout('Transition contract generation timed out. The AI service may be slow — please try again.');
     }
-    throw error; // re-throw auth ("please log in") and other errors for the caller
+    throw error; // a refusal keeps its code
   }
 
   const content = response.choices[0]?.message?.content?.trim() ?? null;
