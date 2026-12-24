@@ -83,6 +83,22 @@ it('says its version without Studio running', async () => {
     expect(text()).toBe('none');
   }, 60_000);
 
+  it('moves with Studio to another folder, at the same place on the PATH, unless the old folder still has one', () => {
+    const old = path.join(top, 'Söhne (old)', 'bin');
+    const moved = (before: string): string => {
+      write('ExpandString', before);
+      execFileSync(shell, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(bin, 'user-path.ps1'), 'replace', bin, key, old]);
+      return text().replace('ExpandString ', '');
+    };
+    expect(moved(`%X%\\a;${old};;C:\\b`)).toBe(`%X%\\a;${bin};;C:\\b`);
+    expect(moved(`"${old.toUpperCase()}\\";C:\\b;${old}`)).toBe(`${bin};C:\\b`);
+    expect(moved(`${old};C:\\b;${bin}`)).toBe(`C:\\b;${bin}`);
+    expect(moved('C:\\b')).toBe('C:\\b'); // nobody asked for the command
+    fs.mkdirSync(old, { recursive: true });
+    fs.writeFileSync(path.join(old, 'sas.cmd'), '');
+    expect(moved(`${old};C:\\b`)).toBe(`${old};C:\\b`);
+  }, 60_000);
+
   it('says why when it cannot, and changes nothing', async () => {
     await expect(windowsCommand(['add'], studio, `${key}\\nowhere`)).rejects.toThrow("The PATH was not changed: the user's environment cannot be opened");
     await expect(windowsCommand(['add'], process.execPath, key)).rejects.toThrow('does not belong to an installed Studio');
