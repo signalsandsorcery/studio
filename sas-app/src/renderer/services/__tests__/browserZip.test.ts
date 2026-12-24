@@ -31,7 +31,7 @@ function zip(entries: Entry[]): Blob & { name: string } {
   end.writeUInt16LE(entries.length, 10);
   end.writeUInt32LE(rows.length, 12);
   end.writeUInt32LE(at, 16);
-  return Object.assign(new Blob([...bodies, rows, end, Buffer.from('a comment')]), { name: 'Pack.zip' });
+  return Object.assign(new Blob([Buffer.concat([...bodies, rows, end, Buffer.from('a comment')])]), { name: 'Pack.zip' });
 }
 const long = Buffer.alloc(300_000, 'abcdefg');
 

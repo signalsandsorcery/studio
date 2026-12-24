@@ -226,7 +226,6 @@ test('own samples on a phone: files and a ZIP instead of a folder, and one of th
 test('a ZIP of loops is taken by Loops, and they play @web', async ({ page }) => {
   test.setTimeout(90_000);
   await openNewProject(page, 'Loops in a ZIP');
-  await openPanel(page, 'loops');
   const { tempo } = await project(page);
   const chooser = page.waitForEvent('filechooser');
   await page.getByTestId('import-sample-button').click();
