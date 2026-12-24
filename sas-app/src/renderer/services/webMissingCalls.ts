@@ -39,15 +39,13 @@ export const WEB_MISSING_CALLS: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * Left out on purpose. The page asks whether the first six are there before it shows their controls. The others would
- * only tell of work that never happens on Web. The last one is still to be built: the history of Web forgets its oldest
- * steps too, but its grey Undo button only says that there is nothing to undo.
+ * only tell of work that never happens on Web.
  */
 export const WEB_ABSENT_CALLS: readonly string[] = [
   'getLogPath', 'openLogFolder', 'pluginScan.cancel', 'mcp.getToolMismatches', 'mcp.getToolValidationReport', 'mcp.exportToolMappings',
   'pluginScan.onProgress', 'bulkAdd.onProgress', 'bulkAdd.onTracksPlanned', 'bulkAdd.onTrackUpdate', 'chatPlugin.onEvent',
   'synthTrack.onSynthTracksLoaded', 'engine.onTrackAssignedToDeck', 'engine.removeAllListeners', 'scanner.removeListeners',
   'surge.removeListeners', 'connection.removeListeners', 'setup.toolPortStatus',
-  'undo.olderStepsGone',
 ];
 
 /** Gives `api` a refusal for each missing call. One that it has is never replaced. */
