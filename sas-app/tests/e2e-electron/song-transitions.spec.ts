@@ -35,7 +35,7 @@ const service = (app: ElectronApplication): Promise<void> => app.evaluate((_, ba
 test.describe('Transitions between the scenes, by command, in a disposable desktop profile', () => {
   test.skip(!isolated, 'Dedicated isolated native runner required');
 
-  test('those that are missing are made, are in the song file with the scenes cut clean, and stay after a reload', async ({ page, electronApp }, info) => {
+  test('those that are missing are made, are in the song file with the scenes cut clean, and stay after a reload; one not chosen or removed is not in it', async ({ page, electronApp }, info) => {
     test.setTimeout(180_000);
     await allow(electronApp);
     await arrangeSong(page, name => info.outputPath(name), ['A', 'B'], 'tool');
@@ -60,5 +60,12 @@ test.describe('Transitions between the scenes, by command, in a disposable deskt
 
     await page.reload();
     expect((await listed()).map(({ made: options, chosen }) => options.length === 1 && options[0]!.id === chosen && !options[0]!.changed)).toEqual([true, true]);
+
+    const second = (await listed())[1]!.made[0]!.id;
+    await tool(page, 'select_transition', { from: 'A', to: 'B', option: 'none' });
+    expect((await exported('One')).transitions, 'none chosen for the first pair: only the second is in the file').toBe(1);
+    await tool(page, 'remove_transition_option', { option: second });
+    expect((await exported('None')).transitions, 'the second is taken away').toBe(0);
+    expect((await listed()).map(({ made: options, chosen }) => [options.length, chosen]), 'the first is kept, not chosen').toEqual([[1, null], [0, null]]);
   });
 });
