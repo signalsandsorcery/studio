@@ -89,6 +89,20 @@ test.describe('The Recorder in a disposable desktop profile', () => {
     await expect(section).toContainText('No recorded takes are waiting.');
   });
 
+  test('the second song of a session is recorded like the first', async ({ page, electronApp }, info) => {
+    const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
+    await reopen(page, sceneId); // in the same window: the panel stays as it was
+    await openPanel(page, 'recorder');
+    await threePasses(page, electronApp);
+    await expect.poll(() => takes(page)).toEqual(THREE);
+    // And one that the engine ends by itself turns the button off.
+    await recorder(page).getByTestId('recorder-record-button').click();
+    await expect(recorder(page).getByTestId('recorder-stop-button')).toBeEnabled();
+    await expect.poll(() => calls(electronApp, 'boundary'), { timeout: 20_000 }).toBe(3);
+    await endTake(electronApp, 'deviceLost');
+    await expect(recorder(page).getByTestId('recorder-status')).toHaveText('Ready to record', { timeout: 20_000 });
+  });
+
   test('one Undo takes a recording with all its takes out of the panel and the project, Redo brings it back, and an agent\'s delete is followed', async ({ page, electronApp }, info) => {
     const { sceneId } = await studio(page, electronApp, info.outputPath('store'));
     await threePasses(page, electronApp);

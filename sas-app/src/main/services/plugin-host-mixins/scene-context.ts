@@ -301,7 +301,6 @@ export function SceneContextMethods<TBase extends GConstructor<PluginHostImplCor
         listener(transportEvent);
       }
     });
-    this.eventUnsubscribers.push(unsub);
     return unsub;
   }
 
@@ -331,13 +330,11 @@ export function SceneContextMethods<TBase extends GConstructor<PluginHostImplCor
         listener(boundaryEvent);
       }
     });
-    this.eventUnsubscribers.push(unsub);
     return unsub;
   }
 
   onSceneChange(listener: SceneChangeListener): UnsubscribeFn {
     this.sceneChangeListeners.add(listener);
-    // NOT pushed to eventUnsubscribers — IPC-bridge listener survives project switch
     return () => {
       this.sceneChangeListeners.delete(listener);
     };
@@ -476,7 +473,6 @@ export function SceneContextMethods<TBase extends GConstructor<PluginHostImplCor
 
   onComposeProgress(listener: ComposeProgressListener): UnsubscribeFn {
     this.composeProgressListeners.add(listener);
-    // NOT pushed to eventUnsubscribers — IPC-bridge listener survives project switch
     return () => {
       this.composeProgressListeners.delete(listener);
     };
@@ -492,7 +488,7 @@ export function SceneContextMethods<TBase extends GConstructor<PluginHostImplCor
         }
       }
     });
-    // Intentionally NOT pushed to eventUnsubscribers — this is an IPC-bridge
+    // _cleanup() (project switch) does not end this: it is an IPC-bridge
     // listener tied to the renderer panel's lifecycle, not the project's. The
     // ONLY caller is ipc-plugin-host.ts, which registers it when a renderer
     // panel subscribes and tears it down when the panel unsubscribes/unmounts.
@@ -502,7 +498,7 @@ export function SceneContextMethods<TBase extends GConstructor<PluginHostImplCor
     // — never hears it, so it keeps sending PRE-reload engine ids to owned-track
     // ops and they fail NOT_OWNED (shuffle, kit change). Survives like the other
     // renderer-lifecycle IPC-bridge listeners (composeProgress, sceneChange);
-    // see the NOTE in PluginHostImpl._cleanup().
+    // see PluginHostImpl._cleanup().
     return unsub;
   }
 

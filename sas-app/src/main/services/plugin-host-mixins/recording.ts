@@ -20,7 +20,7 @@ type GConstructor<T = object> = new (...args: any[]) => T;
  * Audio-recording methods (SDK 2.1.0) for PluginHostImpl, extracted as a mixin
  * from plugin-host-impl.ts (god-file split W8). Routes through the engine's
  * audio.* RPCs and relays recording.chunkFinalized events. Reaches shared state
- * + helpers (getEngine, assertCapability, eventUnsubscribers) via the
+ * + helpers (getEngine, assertCapability) via the
  * protected members on PluginHostImplCore.
  */
 export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>(Base: TBase) {
@@ -235,7 +235,6 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
         );
       }
     });
-    this.eventUnsubscribers.push(unsub);
     return unsub;
   }
 
@@ -260,7 +259,6 @@ export function RecordingMethods<TBase extends GConstructor<PluginHostImplCore>>
       if (panel === this.pluginId) tell({ reason: 'stopped', empty: false });
     });
     const unsub = (): void => { offEngine(); offStopped(); };
-    this.eventUnsubscribers.push(unsub);
     return unsub;
   }
 

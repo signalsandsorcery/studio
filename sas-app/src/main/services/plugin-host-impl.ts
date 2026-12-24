@@ -218,8 +218,6 @@ export class PluginHostImplCore {
   private lastRealSceneId: string | null = null;
   /** Max tracks this plugin can create per scene */
   protected readonly maxTracks: number;
-  /** Event listener unsubscribe functions for cleanup */
-  protected readonly eventUnsubscribers: Array<() => void> = [];
   /** Status message for accordion header */
   protected statusMessage: string | null = null;
   /** Project ID for scoped data (updated when project changes) */
@@ -465,15 +463,10 @@ export class PluginHostImplCore {
   }
 
   /** Clean up engine-tied state for project switch.
-   *  IPC-bridge listeners (composeProgressListeners, sceneChangeListeners, and
-   *  the onEngineReady subscription) are intentionally preserved — they're tied
-   *  to the renderer's lifecycle, not the project's, and the renderer never
-   *  re-subscribes after a project switch. */
+   *  Every listener a panel has set stays: it belongs to the panel, which lives on in the next project and never
+   *  subscribes again. Ended here, the next song's takes, row notices and transport would not reach the panel.
+   *  ipc-plugin-host.ts ends a subscription when the panel does, or when the page subscribes anew. */
   _cleanup(): void {
-    for (const unsub of this.eventUnsubscribers) {
-      unsub();
-    }
-    this.eventUnsubscribers.length = 0;
     this.ownedTrackIds.clear();
     this.createdTrackIds.clear();
     this.graceTrackIds.clear();
@@ -482,12 +475,6 @@ export class PluginHostImplCore {
     // scene — otherwise the first _setActiveSceneId after a switch would invalidate
     // ownership that readoptTracksForActivePlugins just rebuilt.
     this.lastRealSceneId = null;
-    // NOTE: sceneChangeListeners and composeProgressListeners are NOT cleared
-    // here, and onEngineReady deliberately does NOT push its unsub to
-    // eventUnsubscribers (see scene-context.ts). They are IPC-bridge
-    // subscriptions managed by ipc-plugin-host.ts and must survive project
-    // switches — otherwise renderer plugin panels stop reloading after a reopen
-    // and send stale engine ids to owned-track ops (NOT_OWNED on shuffle).
   }
 
   // -------------------------------------------------------------------------
@@ -1884,7 +1871,6 @@ export class PluginHostImplCore {
       offDocument();
       offEngine();
     };
-    this.eventUnsubscribers.push(unsub);
     return unsub;
   }
 
