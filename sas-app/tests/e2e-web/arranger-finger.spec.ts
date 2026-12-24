@@ -46,6 +46,7 @@ test("a tap on a track's name opens its menu and presses nothing in it @web @mob
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true });
   const touch = async (what: ReturnType<Page['getByText']>): Promise<void> => {
+    await what.click({ trial: true }); // in its place: the page still scrolls to the Arranger as it opens
     const { x, y, width, height } = (await what.boundingBox())!;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
