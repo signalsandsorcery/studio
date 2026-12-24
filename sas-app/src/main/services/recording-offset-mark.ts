@@ -5,6 +5,9 @@
  * now on the engine's version and build are kept beside every offset that is set, and one without them is named as
  * old. The offset itself is never changed.
  */
+import { getEngineCapabilitiesSession } from './engine-capabilities';
+import type { EngineIdentity } from './engine-identity';
+
 export const OFFSET_MARK_KEY = 'audioDevice.recordingLatencyMeasuredWith';
 
 interface MarkStore { get(key: string): unknown; set(key: string, value: unknown): void }
@@ -14,15 +17,15 @@ async function settings(): Promise<MarkStore | undefined> {
 }
 
 /** The running engine as it names itself: its version, and its build (commit and time) where it says one. */
-async function runningEngine(): Promise<string> {
-  const identity = (await import('./audio-engine-manager')).getAudioEngineManager().getIdentity();
+function runningEngine(): string {
+  const identity = getEngineCapabilitiesSession() as EngineIdentity | null;
   return identity ? [identity.version, identity.buildId].filter(Boolean).join(' ') : 'unknown';
 }
 
 /** Keep with which engine the offset was set. */
 export async function markRecordingOffset(): Promise<void> {
   try {
-    (await settings())?.set(OFFSET_MARK_KEY, await runningEngine());
+    (await settings())?.set(OFFSET_MARK_KEY, runningEngine());
   } catch (err) {
     // The offset is saved; without the note it is only named as old once more.
     console.warn('[RecordingOffset] the engine could not be noted beside the offset:', err);

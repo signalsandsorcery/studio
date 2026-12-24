@@ -2,7 +2,7 @@
 const kept = new Map<string, unknown>();
 const mockStore = { get: (k: string) => kept.get(k), set: (k: string, v: unknown) => { kept.set(k, v); } };
 jest.mock('../../config-store', () => ({ get store() { return mockStore; } }));
-let mockProject: object | null = { id: 'core:test', openedAt: 1, openEpoch: 1 };
+const mockProject: object | null = { id: 'core:test', openedAt: 1, openEpoch: 1 };
 let mockOffset = 0;
 let mockAnswer: object = { ok: true, data: { success: true } };
 jest.mock('../core-project-state', () => ({ getCurrentCoreProject: () => mockProject, isCoreProjectOpening: () => false, isCoreProjectClosing: () => false }));
@@ -24,15 +24,19 @@ jest.mock('electron', () => ({
 jest.mock('../../ipc-handlers/engine-access', () => ({
   getEngineForTransport: async () => ({ getRecordingLatencyOffsetSamples: async () => ({ ok: true, data: { samples: mockOffset } }) }),
 }));
-jest.mock('../audio-engine-manager', () => ({
-  getAudioEngineManager: () => ({ getIdentity: () => ({ kind: 'core', version: 'sas-core 1.2.0-L2', buildId: '0123456789ab-20261224T060000Z' }) }),
-}));
 import type { BrowserWindow } from 'electron';
 import { registerAudioDeviceHandlers } from '../../ipc-handlers/audio-device';
 import { recordingLatencyResult } from '../../tools/core/core-recording-latency-handlers';
+import { capabilitiesFromMethods, resetEngineCapabilities, setEngineCapabilities } from '../engine-capabilities';
 import { OFFSET_MARK_KEY, recordingOffsetIsOld } from '../recording-offset-mark';
 
-beforeEach(() => { kept.clear(); mockOffset = 2000; mockAnswer = { ok: true, data: { success: true } }; });
+beforeEach(() => {
+  kept.clear(); mockOffset = 2000; mockAnswer = { ok: true, data: { success: true } };
+  jest.spyOn(console, 'log').mockImplementation(() => undefined);
+  // As the start of an engine leaves it.
+  setEngineCapabilities(capabilitiesFromMethods({ methods: [] })!, { kind: 'core', version: 'sas-core 1.2.0-L2', buildId: '0123456789ab-20261224T060000Z' });
+});
+afterEach(() => { resetEngineCapabilities(); jest.restoreAllMocks(); });
 
 it.each(['win32', 'linux'] as const)('on %s a saved offset is old until a new one is set', async (platform) => {
   expect(await recordingOffsetIsOld(mockOffset, platform)).toBe(true);
