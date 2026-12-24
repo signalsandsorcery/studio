@@ -66,6 +66,8 @@ export class FakeCoreTransport implements CoreTransportEngine {
   seekRollIn = false;
   /** The placed treatments the engine could not play (`treatmentsFailed`); one without `notYet` refuses a render. */
   treatmentsFailed: Json[] = [];
+  /** Rendered layers that the engine has no sound for, and the cause it names; it refuses a render with them. */
+  readonly causeOf = new Map<string, string>();
   /** Layers with placed treatments: each has one more track, never fresh, as the engine reports it. */
   readonly treated = new Set<string>();
   levelStreaming = false;
@@ -213,7 +215,8 @@ export class FakeCoreTransport implements CoreTransportEngine {
     for (const l of this.layers()) {
       const trackKey = `${l.sceneId}|${l.trackId}`;
       if (this.stems.has(trackKey)) {
-        tracks.push({ trackKey, busKey: l.busId ? `${l.sceneId}|sas-panel-${l.busId.slice(0, 4)}` : null, sceneKey: l.sceneId, clips: 1, missingStem: false, stemFresh: this.fresh(trackKey, l.trackId), faderDb: 0, pan: 0, muted: false, clipGainDb: 0 });
+        tracks.push({ trackKey, busKey: l.busId ? `${l.sceneId}|sas-panel-${l.busId.slice(0, 4)}` : null, sceneKey: l.sceneId, clips: 1, missingStem: this.causeOf.has(l.trackId), stemFresh: this.fresh(trackKey, l.trackId), faderDb: 0, pan: 0, muted: false, clipGainDb: 0 });
+        if (this.causeOf.has(l.trackId)) missing.push({ trackKey, stemPath: 'stems/x.wav', role: 'loop', cause: this.causeOf.get(l.trackId) });
         if (this.treated.has(l.trackId)) tracks.push({ ...tracks[tracks.length - 1], trackKey: `${trackKey}#treatments`, stemFresh: false });
       } else {
         missing.push({ trackKey, stemPath: null, role: 'loop' });
@@ -283,6 +286,10 @@ export class FakeCoreTransport implements CoreTransportEngine {
     if (this.cued.running) return fail('ARRANGEMENT_PLAYING', 'Stop the arrangement first');
     if (this.treatmentsFailed.some((f) => f.notYet !== true)) {
       return { ok: false, errorCode: 'TREATMENTS_FAILED', error: '1 placed treatment(s) cannot be played', details: this.treatmentsFailed } as unknown as BridgeResult<unknown>;
+    }
+    if (this.causeOf.size > 0) {
+      const details = this.layers().filter((l) => this.causeOf.has(l.trackId)).map((l) => ({ trackKey: `${l.sceneId}|${l.trackId}`, stemPath: 'stems/x.wav', cause: this.causeOf.get(l.trackId) }));
+      return { ok: false, errorCode: 'STEMS_MISSING', error: 'In the words of the engine', details } as unknown as BridgeResult<unknown>;
     }
     const outputs = (params.outputs ?? []).map((o) => ({ path: o.path }));
     const jobId = `arr-render-${++this.jobs}`;

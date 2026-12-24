@@ -23,12 +23,14 @@ import {
   cueCoreArrangement,
   framesPerBeat,
   layersNeedingStems,
+  layersNotPlayed,
   type CoreArrangementState,
   type CoreLayer,
   type CoreTransportResult,
 } from './core-arrangement-transport';
 import { whilePlayWaits } from './core-arrangement-ahead';
 import { findCoreTrack } from './core-document';
+import { notPlayedWords } from './layers-not-played';
 import { readCoreArrangement, sectionEndQn } from './core-arrangement-doc';
 import { ENGINE_BUSY_HANDOFF, HANDOFF_BUSY_REFUSED_MESSAGE, isHandoffBusy } from '../../audio-engine/engine-busy';
 import { isPlayCancelled, PLAY_CANCELLED, PLAY_CANCELLED_MESSAGE } from './play-cancelled';
@@ -220,8 +222,10 @@ export async function coreIpcPlay(fromSeconds?: number): Promise<ArrangementIpcR
     }
     if (cued.ok) {
       const { total, silent } = silentLayersOf(without(cued.data, left), nameOf);
+      const never = notPlayedWords(layersNotPlayed(cued.data).map(({ trackId, cause }) => ({ cause, name: nameOf(trackId) ?? trackId })));
+      if (never && silent.length + layersNotPlayed(cued.data).length >= total) return refused('LAYERS_NOT_PLAYED', never);
       if (total > 0 && silent.length >= total) return refused('STEMS_PENDING', `STEMS_PENDING: ${total} layer stem(s) are missing`, STEMS_PENDING_WORDS);
-      words = silentLayersWords(silent);
+      words = [silentLayersWords(silent), never].filter((w) => w !== null).join(' ') || null;
     }
   }
   let r = await coreArrangementPlay(t.target.arrangementId, fromSeconds);

@@ -390,6 +390,9 @@ describe('S-563: every core notice kind has words or a reason', () => {
       { what: 'streamed', sample: 'audio/x.wav', slotId: 'y', trackId: owner, reason: 'streamed' },
       { what: 'streamed', sample: 'audio/z.wav', slotId: 'z', trackId: 'aaaaaaaa-aaaa-4aaa-8aaa-0000000000b2', reason: 'streamed' },
     ];
+    const layer = { what: 'arrangementLayer', trackKey: `s|${owner}`, stemPath: 'stems/x.wav', cause: 'tooLong', reason: 'is too long' };
+    const silent = applyPlaybackNotice([], { kind: 'notCompiled', items: [layer] }, names())?.toast;
+    expect(silent?.message).toMatch(/^"Bass" is silent: it is too long .*should last\.$/);
     const step = applyPlaybackNotice([], { kind: 'notCompiled', items }, names());
     expect(step?.issues).toEqual([]);
     expect(step?.toast?.message).toBe(
