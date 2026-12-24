@@ -14,6 +14,7 @@ import React from 'react';
 import { AlertCircle, ChevronDown, GripVertical } from 'lucide-react';
 import { TrackDrawer, type DrawerTab, type TrackDrawerProps } from './TrackDrawer';
 import { ConfirmDialog } from './ConfirmDialog';
+import { StopGeneratingButton } from './StopGeneratingButton';
 import { TrackMeterStrip } from './TrackMeterStrip';
 import type { TrackLevelsHandle } from '../hooks/useTrackLevels';
 import type { InstrumentDescriptor, PluginHost, SoundHistoryEntry, PluginMidiNote, TrackSoundNotice } from '../types/plugin-sdk.types';
@@ -69,6 +70,8 @@ export interface SDKTrackRowProps {
   onPromptChange?: (prompt: string) => void;
   /** "Create" button / Enter key (optional — omit to hide Create button) */
   onGenerate?: () => void;
+  /** While the track generates, "Stop" stands where "Create" does (optional). @since SDK 3.25.0 */
+  onStopGenerating?: () => void;
   /** Shuffle preset (optional — omit to hide Shuffle button) */
   onShuffle?: () => void;
   /** Duplicate track (optional — omit to hide Copy button) */
@@ -215,6 +218,7 @@ export function TrackRow({
   estimatedGenerationMs = 15000,
   onPromptChange,
   onGenerate,
+  onStopGenerating,
   onShuffle,
   onCopy,
   onDelete,
@@ -486,7 +490,9 @@ export function TrackRow({
         <div ref={controlsRef} className="flex flex-col gap-0.5 flex-shrink-0 relative z-30 justify-center ml-auto sm:ml-0">
           {/* Top row: [Create] [Copy] M x — Create/Copy only shown when handlers provided */}
           <div className="flex gap-1 items-center">
-            {onGenerate && (
+            {onGenerate && isGenerating && onStopGenerating ? (
+              <StopGeneratingButton onStop={onStopGenerating} className="w-14 py-0.5 text-xs" />
+            ) : onGenerate && (
               <button
                 data-testid="sdk-generate-button"
                 onClick={regenerate.request}

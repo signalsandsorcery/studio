@@ -103,7 +103,7 @@ export const arrangement_set_scene_gain: ToolDefinition = {
     command: 'arrangement scene-gain',
     examples: ['sas run arrangement_set_scene_gain -p scene=Chorus -p gainDb=-1.5', 'sas run arrangement_set_scene_gain -p scene=Chorus -p gainDb=null'],
   },
-  description: `Set one scene's LEVEL by hand — the same value as the scene card's fader and scene_set_level (D-167: a scene has ONE level, heard wherever it plays: the scene editor, either deck, the arrangement, exports) — or reset it to 0 dB with gainDb=null. Not undoable (like a fader). A later arrangement_normalize_kick_levels overwrites it for any scene it matches — pass that scene in its exclude list to keep a hand-set level. Kept under its S-270 name; scene_set_level is the same action.
+  description: `Set one scene's LEVEL by hand — the same value as the scene card's fader and scene_set_level (a scene has ONE level, heard wherever it plays: the scene editor, either deck, the arrangement, exports) — or reset it to 0 dB with gainDb=null. Not undoable (like a fader). A later arrangement_normalize_kick_levels overwrites it for any scene it matches — pass that scene in its exclude list to keep a hand-set level. Kept under its first name; scene_set_level is the same action.
 
 WHEN TO USE: "turn the whole chorus down 2 dB in the arrangement", "reset the verse's level".
 INPUTS: scene (name or id); gainDb (${SCENE_LEVEL_MIN_DB} … +${SCENE_LEVEL_MAX_DB}; null resets to 0 dB).

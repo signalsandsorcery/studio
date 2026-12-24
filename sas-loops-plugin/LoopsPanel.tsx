@@ -42,7 +42,7 @@ import type {
   PluginTrackHandle,
   PluginTrackRuntimeState,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, type DrawerTab, useAnySolo, PanelMasterStrip, usePanelBus, ImportTrackModal, useTrackLevels, TransitionDesigner, CrossfadeTrackRow, FadeTrackRow, parseCrossfadePairs, parseFades, buildCrossfadeVolumeCurves, buildFadeVolumeCurve, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection } from '@signalsandsorcery/plugin-sdk';
+import { TrackRow, type DrawerTab, useAnySolo, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, ImportTrackModal, useTrackLevels, TransitionDesigner, CrossfadeTrackRow, FadeTrackRow, parseCrossfadePairs, parseFades, buildCrossfadeVolumeCurves, buildFadeVolumeCurve, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection } from '@signalsandsorcery/plugin-sdk';
 import {
   LIBRARY_BUTTON_LABEL,
   describeSourceLoop,
@@ -1736,6 +1736,7 @@ export function LoopsPanel({
           {/* Scene panel bus strip (S-027): the drum panel / shell placement.
               Hidden while loading, in the designer view and under the
               placeholders; absent on hosts without the bus surface. */}
+          {panelBus.supported && activeSceneId && !panelBus.bus && <PanelMasterStripPlace />}
           {panelBus.supported && panelBus.bus && (
             // The ref gates the bus meter stream to on-screen strips (a
             // collapsed or scrolled-away panel holds no engine refcount).

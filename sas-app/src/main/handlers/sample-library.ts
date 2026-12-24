@@ -1,4 +1,3 @@
-import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 import { ipcMain } from 'electron';
 import { projectBindingService } from '../../music-engine/services/project-binding-service';
 import { DomainEventBus } from '../services/domain-event-bus';
@@ -27,8 +26,7 @@ export function registerSampleLibraryHandlers(): void {
       const samples = service.getAllSamples();
       return { success: true, samples };
     } catch (error) {
-      // The library was the retired music DB's (D-672): the same answer, without the error line at boot.
-      if (!(error instanceof LegacyDatabaseRetiredError)) console.error('[IPC] Failed to get all samples:', error);
+      console.error('[IPC] Failed to get all samples:', error);
       return { success: false, error: error instanceof Error ? error.message : String(error), samples: [] };
     }
   });

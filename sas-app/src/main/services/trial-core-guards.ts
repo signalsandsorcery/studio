@@ -292,7 +292,7 @@ export const EXPLICIT_ALLOW: ReadonlyMap<string, string> = new Map<string, strin
   ['system.ping', 'liveness'],
   ['system.version', 'liveness'],
   ['system.methods', 'read-only (the served set)'],
-  ['system.logInfo', 'read-only (the log folder and levels; S-701: Diagnostics bundle)'],
+  ['system.logInfo', 'read-only (the log folder and levels; Diagnostics bundle)'],
   ['project.open', 'the open itself'],
   ['project.snapshot', 'the open reads the document'],
   ['project.clips', 'read-only (notes; core SERVED_DURING_SAVE_AS, control.rs:372-394)'],
@@ -592,12 +592,12 @@ export const EDIT_MODE_RULES: ReadonlyMap<string, string> = new Map<string, stri
   ['panelBus.setVolume', 'allow narrowly: panelBusId names an existing bus of the open document, volumeDb finite -60..+6, keys panelBusId, volumeDb (+ actor, group)'],
   ['panelBus.setMute', 'allow narrowly: panelBusId names an existing bus of the open document, muted boolean, keys panelBusId, muted (+ actor, group)'],
   ['panelBus.setSolo', 'allow narrowly: panelBusId names an existing bus of the open document, solo boolean, keys panelBusId, solo (+ actor, group)'],
-  ['scene.setLevelStreaming', 'allow: the session\'s meter stream flag only (S-703)'],
-  ['panelBus.setLevelStreaming', 'allow: the session\'s meter stream flag only (S-703)'],
-  ['project.open', `allow narrowly: only path = ${TRIAL_CORE_EDIT_PACKAGE_ENV} (absolute, no . or .. segment), whose real path at send equals the package's; never under the real home's live S&S data or album folders (D-452)`],
+  ['scene.setLevelStreaming', 'allow: the session\'s meter stream flag only'],
+  ['panelBus.setLevelStreaming', 'allow: the session\'s meter stream flag only'],
+  ['project.open', `allow narrowly: only path = ${TRIAL_CORE_EDIT_PACKAGE_ENV} (absolute, no . or .. segment), whose real path at send equals the package's; never under the real home's live S&S data or album folders`],
   ['project.save', `allow narrowly: only while the package of ${TRIAL_CORE_EDIT_PACKAGE_ENV} is the one this guard let open; params {}`],
   ['project.close', `allow narrowly: only while the package of ${TRIAL_CORE_EDIT_PACKAGE_ENV} is the one this guard let open; params {}`],
-  ['actions.append', `allow narrowly (S-731): only while the package of ${TRIAL_CORE_EDIT_PACKAGE_ENV} is the one this guard let open; keys entries (1-256 objects, each with a string kind), actor (a string); actions.compact stays denied`],
+  ['actions.append', `allow narrowly: only while the package of ${TRIAL_CORE_EDIT_PACKAGE_ENV} is the one this guard let open; keys entries (1-256 objects, each with a string kind), actor (a string); actions.compact stays denied`],
 ]);
 
 /** S-731: the most entries one `actions.append` carries (the core's). */
@@ -731,19 +731,19 @@ export function packageVerdict(method: string, params: Record<string, unknown>, 
     const roots = edit.protectedRoots ?? [];
     const given = normalizeTrialPackagePath(params.path);
     if (!edit.packagePaths.has(given)) return refuse(`only the package ${TRIAL_CORE_EDIT_PACKAGE_ENV} names`);
-    if (underTrialProtectedRoot(given, roots)) return refuse('a path under the live S&S data or the album is refused (D-452)');
+    if (underTrialProtectedRoot(given, roots)) return refuse('a path under the live S&S data or the album is refused');
     // At SEND time: the request's real path must be the package's real path (a symlink swapped since boot is refused).
     const resolve = ctx.realpath ?? ((): null => null);
     const real = resolve(params.path);
     if (real === null) return refuse('the path does not resolve');
     const realN = normalizeTrialPackagePath(real);
-    if (underTrialProtectedRoot(realN, roots)) return refuse('the path resolves under the live S&S data or the album (D-452)');
+    if (underTrialProtectedRoot(realN, roots)) return refuse('the path resolves under the live S&S data or the album');
     if (edit.protectedIds && edit.protectedIds.size > 0) {
-      if (!ctx.statId) return refuse('no stat at send, so the D-452 folders cannot be checked');
+      if (!ctx.statId) return refuse('no stat at send, so the protected folders cannot be checked');
       try {
-        if (trialUnderProtectedId(real, edit.protectedIds, ctx.statId, false)) return refuse('the path is inside the live S&S data or the album by its file identity (D-452)');
+        if (trialUnderProtectedId(real, edit.protectedIds, ctx.statId, false)) return refuse('the path is inside the live S&S data or the album by its file identity');
       } catch {
-        return refuse('a stat of the path or an ancestor failed, so the D-452 folders cannot be ruled out');
+        return refuse('a stat of the path or an ancestor failed, so the protected folders cannot be ruled out');
       }
     }
     const pkgReal = resolve(edit.packagePath ?? [...edit.packagePaths][0] ?? '');
@@ -804,7 +804,7 @@ export const RENDER_MODE_RULES: ReadonlyMap<string, string> = new Map<string, st
   ['arrangement.setLoopRange', 'allow narrowly: {clear: true} or {startFrame, endFrame} (whole frames, start < end), + arrangementId; only while the edit package is open (the loop is kept in its session file)'],
   ['arrangement.setRenderLock', 'allow: keys held (boolean), kind (a string) only; the session render lock (it stops playback)'],
   ['arrangement.setLevelStreaming', 'allow: keys enabled (boolean), intervalMs (a number) only; session meters'],
-  ['arrangement.renderStart', `allow narrowly: path or outputs[] (at most ${TRIAL_RENDER_MAX_OUTPUTS}; keys as the core parses them), every output path absolute, no . or .. segment, its folder ${TRIAL_RENDER_OUT_ENV} itself or a folder this guard made under it (real path and dev:ino, rechecked at send), not in the edit package, not under the D-452 folders by string or file identity, and not an existing link or folder; tailSeconds 0..${TRIAL_RENDER_MAX_TAIL_SECONDS}, startSeconds / endSeconds finite and >= 0; 20 GiB free on the scratch root's volume; only while the edit package is open`],
+  ['arrangement.renderStart', `allow narrowly: path or outputs[] (at most ${TRIAL_RENDER_MAX_OUTPUTS}; keys as the core parses them), every output path absolute, no . or .. segment, its folder ${TRIAL_RENDER_OUT_ENV} itself or a folder this guard made under it (real path and dev:ino, rechecked at send), not in the edit package, not under the protected folders by string or file identity, and not an existing link or folder; tailSeconds 0..${TRIAL_RENDER_MAX_TAIL_SECONDS}, startSeconds / endSeconds finite and >= 0; 20 GiB free on the scratch root's volume; only while the edit package is open`],
   ['arrangement.renderStatus', 'allow: keys jobId (a string) only (read-only)'],
   ['arrangement.renderCancel', 'allow narrowly: keys jobId only, and only a job this guard let start'],
 ]);
@@ -836,7 +836,7 @@ function renderFolderRefusal(folder: string, edit: TrialEditConfig, render: Tria
   const resolve = ctx.realpath ?? ((): null => null);
   const roots = edit.protectedRoots ?? [];
   if (!path.isAbsolute(folder) || hasDotSegment(folder)) return 'it must be absolute, with no . or .. segment';
-  if (underTrialProtectedRoot(normalizeTrialPackagePath(folder), roots)) return 'it is under the live S&S data or the album (D-452)';
+  if (underTrialProtectedRoot(normalizeTrialPackagePath(folder), roots)) return 'it is under the live S&S data or the album';
   const outNow = resolve(render.outPath);
   if (outNow === null || normalizeTrialPackagePath(outNow) !== render.outReal) return `${TRIAL_RENDER_OUT_ENV} no longer resolves to the folder it named at boot`;
   if (!ctx.statId || !render.outId) return 'no stat at send, so the scratch root cannot be identified';
@@ -850,7 +850,7 @@ function renderFolderRefusal(folder: string, edit: TrialEditConfig, render: Tria
   const real = resolve(folder);
   if (real === null) return 'its folder does not resolve';
   const realN = normalizeTrialPackagePath(real);
-  if (underTrialProtectedRoot(realN, roots)) return 'it resolves under the live S&S data or the album (D-452)';
+  if (underTrialProtectedRoot(realN, roots)) return 'it resolves under the live S&S data or the album';
   const pkgReal = resolve(edit.packagePath ?? '');
   const pkgN = pkgReal !== null ? normalizeTrialPackagePath(pkgReal) : null;
   if (pkgN !== null && (realN.toLowerCase() === pkgN.toLowerCase() || strictlyInside(realN, pkgN))) return 'it is inside the edit package';
@@ -869,9 +869,9 @@ function renderFolderRefusal(folder: string, edit: TrialEditConfig, render: Tria
   }
   if (edit.protectedIds && edit.protectedIds.size > 0) {
     try {
-      if (trialUnderProtectedId(real, edit.protectedIds, ctx.statId, false)) return 'it is inside the live S&S data or the album by its file identity (D-452)';
+      if (trialUnderProtectedId(real, edit.protectedIds, ctx.statId, false)) return 'it is inside the live S&S data or the album by its file identity';
     } catch {
-      return 'a stat of it or an ancestor failed, so the D-452 folders cannot be ruled out';
+      return 'a stat of it or an ancestor failed, so the protected folders cannot be ruled out';
     }
   }
   return null;
@@ -1057,17 +1057,17 @@ export function parseTrialRender(
   if (a !== 'arrangement') return off(`${a} is not arrangement`);
   if (out === '' || !path.isAbsolute(out)) return off(`it needs ${TRIAL_RENDER_OUT_ENV}=<an absolute scratch folder>`);
   if (hasDotSegment(out)) return off(`${TRIAL_RENDER_OUT_ENV} has a . or .. segment`);
-  if (realHome === null || realHome === undefined) return off('the real home cannot be read, so the D-452 folders are unknown');
+  if (realHome === null || realHome === undefined) return off('the real home cannot be read, so the protected folders are unknown');
   const roots = edit.protectedRoots ?? trialProtectedRoots(realHome);
   const given = normalizeTrialPackagePath(out);
   const real = realpath(out);
   if (real === null) return off(`${TRIAL_RENDER_OUT_ENV} does not exist`);
   const realN = normalizeTrialPackagePath(real);
-  const d452 = `${TRIAL_RENDER_OUT_ENV} is under the live S&S data or the album (D-452)`;
+  const d452 = `${TRIAL_RENDER_OUT_ENV} is under the live S&S data or the album`;
   if (underTrialProtectedRoot(given, roots) || underTrialProtectedRoot(realN, roots)) return off(d452);
   const homeN = normalizeTrialPackagePath(realpath(realHome) ?? realHome);
   const holds = (outer: string, p: string): boolean => p.toLowerCase() === outer.toLowerCase() || strictlyInside(p, outer);
-  if ([given, realN].some((o) => holds(o, homeN) || roots.some((r) => holds(o, r)))) return off(`${TRIAL_RENDER_OUT_ENV} holds the real home or a D-452 folder`);
+  if ([given, realN].some((o) => holds(o, homeN) || roots.some((r) => holds(o, r)))) return off(`${TRIAL_RENDER_OUT_ENV} holds the real home or a protected folder`);
   let outId: string | undefined;
   if (statId) {
     try {
@@ -1075,9 +1075,9 @@ export function parseTrialRender(
       const ids = edit.protectedIds ?? trialProtectedRootIds(roots, statId);
       if (trialUnderProtectedId(real, ids, statId, false)) return off(d452);
       const outIds = new Set([statId(real)]);
-      for (const inner of [realHome, ...roots]) if (trialUnderProtectedId(inner, outIds, statId, true)) return off(`${TRIAL_RENDER_OUT_ENV} holds the real home or a D-452 folder (by file identity)`);
+      for (const inner of [realHome, ...roots]) if (trialUnderProtectedId(inner, outIds, statId, true)) return off(`${TRIAL_RENDER_OUT_ENV} holds the real home or a protected folder (by file identity)`);
     } catch (err: unknown) {
-      return off(`a D-452 stat failed (${errCode(err) ?? 'error'})`);
+      return off(`a protected folder's stat failed (${errCode(err) ?? 'error'})`);
     }
   }
   const ext = externals?.trim() ?? '';
@@ -1164,10 +1164,10 @@ export function parseTrialEdit(
   if (a !== 'mix') return { edit: null, ignored: [`${TRIAL_CORE_EDIT_ALLOW_ENV}=${a} is not mix`] };
   if (pkg === '' || !path.isAbsolute(pkg)) return { edit: null, ignored: [`${TRIAL_CORE_EDIT_ALLOW_ENV}=mix needs ${TRIAL_CORE_EDIT_PACKAGE_ENV}=<an absolute package path>`] };
   // The process always passes the real home; null (unreadable) keeps edit mode off (fail closed, D-452).
-  if (realHome === null) return { edit: null, ignored: [`${TRIAL_CORE_EDIT_ALLOW_ENV}: the real home cannot be read, so the D-452 folders are unknown: edit mode stays off`] };
+  if (realHome === null) return { edit: null, ignored: [`${TRIAL_CORE_EDIT_ALLOW_ENV}: the real home cannot be read, so the protected folders are unknown: edit mode stays off`] };
   const roots = realHome ? trialProtectedRoots(realHome) : [];
   const given = normalizeTrialPackagePath(pkg);
-  const forbidden = `${TRIAL_CORE_EDIT_PACKAGE_ENV} is under the live S&S data or the album (D-452): edit mode stays off`;
+  const forbidden = `${TRIAL_CORE_EDIT_PACKAGE_ENV} is under the live S&S data or the album: edit mode stays off`;
   if (hasDotSegment(pkg) || underTrialProtectedRoot(given, roots)) {
     return { edit: null, ignored: [hasDotSegment(pkg) ? `${TRIAL_CORE_EDIT_PACKAGE_ENV} has a . or .. segment: edit mode stays off` : forbidden] };
   }
@@ -1185,7 +1185,7 @@ export function parseTrialEdit(
       if (trialUnderProtectedId(real ?? given, ids, statId, true)) return { edit: null, ignored: [forbidden] };
       edit.protectedIds = ids;
     } catch (err: unknown) {
-      return { edit: null, ignored: [`${TRIAL_CORE_EDIT_ALLOW_ENV}: a D-452 stat failed (${errCode(err) ?? 'error'}): edit mode stays off`] };
+      return { edit: null, ignored: [`${TRIAL_CORE_EDIT_ALLOW_ENV}: a protected folder's stat failed (${errCode(err) ?? 'error'}): edit mode stays off`] };
     }
   }
   return { edit, ignored: [] };

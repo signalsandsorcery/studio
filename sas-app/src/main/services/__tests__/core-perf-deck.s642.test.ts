@@ -285,7 +285,7 @@ describe('declared differences', () => {
       'deck-b-stop-resets',
       'deck-b-tempo-from-document',
     ]);
-    expect(CORE_DECK_B_DECLARED_DIFFERENCES['deck-b-stop-resets']).toMatch(/KI-41/);
-    expect(CORE_DECK_B_DECLARED_DIFFERENCES['deck-b-no-meter']).toMatch(/S-650/);
+    expect(CORE_DECK_B_DECLARED_DIFFERENCES['deck-b-stop-resets']).toMatch(/resets the player to 0/);
+    expect(CORE_DECK_B_DECLARED_DIFFERENCES['deck-b-no-meter']).toMatch(/for now/);
   });
 });

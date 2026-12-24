@@ -73,7 +73,7 @@ import {
 } from './core-project-notices';
 import {
   applyPlaybackNotice,
-  playbackNoticeForCapabilities,
+  busPhrase,
   ENGINE_NOTICE_COOLDOWN_MS,
   engineNoticeBanner,
   engineNoticeKey,
@@ -116,13 +116,13 @@ import { adoptSavedCopy, documentSaveMark, markDocumentSaved, releaseClosedDocum
 
 /** doc 12 §1.1: a legacy project (DB row or `.sas`) under `core-only`. */
 /** D-672: the app ships no converter; a legacy project is refused, its file untouched. */
-export const REFUSE_LEGACY_IN_CORE_ONLY = 'This project uses the retired engine format; open the converted copy (its .sasproject package). Nothing was opened or changed.';
+export const REFUSE_LEGACY_IN_CORE_ONLY = 'This project was made with version 5.1 or earlier. This version cannot open or convert it yet. Nothing was opened or changed.';
 /** D-672: the error code every legacy-project refusal carries (tools, HTTP, IPC). */
 export const LEGACY_PROJECT_REFUSED_CODE = 'LEGACY_REFUSED' as const;
 /** doc 12 §1.1: the chip and tooltip of a legacy project in `core` mode. */
 export const LEGACY_ENGINE_LABEL = 'Legacy engine';
 export const LEGACY_ENGINE_TOOLTIP =
-  'This project was made before the new engine. It keeps working on the old engine. There is no converter.';
+  'This project was made with version 5.1 or earlier. This version cannot open or convert it yet.';
 
 /** doc 12 §2.2 Quit and §8.1: the close is bounded (10 s) so a wedged core can never hold the quit. */
 export const CORE_QUIT_CLOSE_BOUND_MS = 10_000;
@@ -142,6 +142,8 @@ export const COMMIT_REFRESH_MIN_INTERVAL_MS = 30_000;
 export const MAX_KEPT_NOTICES = 50;
 /** S-761 (red team F1): one-off playback events arriving within this window are one burst: one toast per kind. */
 export const PLAYBACK_EVENT_BURST_MS = 150;
+/** A plug-in that moves by itself makes one burst after another: they are counted, and told again only after this time. */
+export const PLAYBACK_EVENT_QUIET_MS = 5000;
 /** S-761: the notices of one burst kept per kind for its words (the rest are only counted). */
 export const MAX_BURST_EVENTS = 64;
 
@@ -375,7 +377,7 @@ function slotLabelIn(slotId: string): string | null {
       }
       for (const b of scene.buses) {
         const i = b.chain.findIndex((x) => x.id === slotId);
-        if (i >= 0) return `plugin ${i + 1} on the ${b.generatorType} bus of scene "${scene.name}"`;
+        if (i >= 0) return `plugin ${i + 1} on ${busPhrase(scene, b)} of scene "${scene.name}"`;
       }
     }
   }
@@ -404,8 +406,6 @@ let lastClosedProject: { path: string; name: string } | null = null;
 let lastCommittedGeneration: number | null = null;
 /** S-614: the engine link came back: the next snapshot head the read model reads is checked for `refused`. */
 let refusalCheckDue = false;
-/** S-823: capability of the adopted peer, including an explicitly empty unheard set. */
-let clipsUnheardSupported = false;
 /** S-614: the `commitRefused {ended: true}` already told (code|path|project path), so the close reply does not repeat it. */
 let endedRefusalTold: string | null = null;
 /** An open, new or save-as in flight (red team S7, N6). */
@@ -509,7 +509,6 @@ export function _resetCoreProjectSessionForTests(): void {
   lastClosedProject = null;
   endedRefusalTold = null;
   refusalCheckDue = false;
-  clipsUnheardSupported = false;
   lastCommittedGeneration = null;
 }
 
@@ -706,7 +705,7 @@ export function preflightCreateTarget(packagePath: string, home: string): Prefli
 // ---------------------------------------------------------------------------------------------------------------
 
 function keepNotices(prev: readonly CoreProjectNotice[], add: readonly CoreProjectNotice[]): CoreProjectNotice[] {
-  const all = [...prev, ...add];
+  const all = [...prev, ...add].filter((n, i, list) => n.kind !== 'audioOverBudget' || !list.slice(i + 1).some((later) => later.kind === n.kind)); // a state, not an event: its last word
   return all.length > MAX_KEPT_NOTICES ? all.slice(all.length - MAX_KEPT_NOTICES) : all;
 }
 
@@ -814,7 +813,6 @@ function applySnapshotPlayback(d: CoreProjectSessionDeps, head: CoreSnapshotHead
   if (!cur || cur.uuid !== head.project.id || snapshotIsStale(head)) return;
   if (cur.openEpoch !== undefined && head.openEpoch !== undefined && cur.openEpoch !== head.openEpoch) return;
   if (head.clipsUnheard === undefined) return;
-  clipsUnheardSupported = true;
   onProjectNotice(d, { kind: 'clipsUnheard', items: head.clipsUnheard });
 }
 
@@ -944,15 +942,10 @@ function onProjectNotice(d: CoreProjectSessionDeps, params: Record<string, unkno
   // project adopted yet are dropped here.
   if (!cur || typeof params.kind !== 'string') return;
   if (params.kind === 'savedAs') return; // the Save As reply is handled by saveCoreProjectAs
-  if (params.kind === 'clipsUnheard') clipsUnheardSupported = true;
   const sceneNameOf = (id: string): string | null => d.sceneName?.(id) ?? null;
   // S-860c: `stemPluginUnavailable` names its track (or scene) and plugins from the held document.
   const named = withConvertedSceneNames({ ...params, kind: params.kind }, sceneNameOf);
-  const notice = playbackNoticeForCapabilities(
-    named.kind === 'stemPluginUnavailable' ? withStemPluginNames(named, heldNoticeNames(d), sceneNameOf) : named,
-    clipsUnheardSupported
-  );
-  if (!notice) return;
+  const notice = named.kind === 'stemPluginUnavailable' ? withStemPluginNames(named, heldNoticeNames(d), sceneNameOf) : named;
   // S-761 (red team F1): a one-off playback event is gathered into its burst, never kept among the notices.
   if (PLAYBACK_EVENT_KINDS.has(notice.kind)) {
     queuePlaybackEvent(d, cur.id, notice);
@@ -1014,6 +1007,9 @@ function queuePlaybackEvent(d: CoreProjectSessionDeps, projectId: string, n: Cor
   }
 }
 
+/** When each kind was last told, and for which project. */
+const playbackEventsTold = new Map<string, { projectId: string; at: number }>();
+
 function dropPendingPlaybackEvents(): void {
   if (pendingPlaybackTimer) clearTimeout(pendingPlaybackTimer);
   pendingPlaybackTimer = null;
@@ -1022,7 +1018,7 @@ function dropPendingPlaybackEvents(): void {
 
 /**
  * S-761: tell the gathered burst: one toast per kind, kept as the kind's last event (project_get_status
- * `playbackEvents`). Dropped when the project it arrived on is no longer the open one. Exported for tests.
+ * `playbackEvents`), unless the kind was told a moment ago. Dropped when the project it arrived on is no longer the open one. Exported for tests.
  */
 export function flushCorePlaybackEvents(): void {
   const p = pendingPlaybackEvents;
@@ -1036,10 +1032,15 @@ export function flushCorePlaybackEvents(): void {
   for (const [kind, { notices, count }] of p.byKind) {
     const banner = playbackEventsBanner(kind, notices, names, count);
     if (!banner) continue;
-    events = [...events.filter((e) => e.kind !== kind), { kind, count, banner, last: notices[notices.length - 1], at: p.deps.now().toISOString() }];
+    const now = p.deps.now();
+    const before = playbackEventsTold.get(kind);
+    const quiet = before?.projectId === p.projectId && Math.abs(now.getTime() - before.at) < PLAYBACK_EVENT_QUIET_MS;
+    const counted = quiet ? (events.find((e) => e.kind === kind)?.count ?? 0) : 0;
+    events = [...events.filter((e) => e.kind !== kind), { kind, count: counted + count, banner, last: notices[notices.length - 1], at: now.toISOString() }];
+    if (quiet) continue;
+    playbackEventsTold.set(kind, { projectId: p.projectId, at: now.getTime() });
     told.push(banner);
   }
-  if (told.length === 0) return;
   updateCurrentCoreProject({ playbackEvents: events });
   for (const b of told) toastBanner(p.deps, b);
 }
@@ -1641,7 +1642,6 @@ async function adopt(
   dropPendingPlaybackEvents();
   noteProjectAdopted();
   setCurrentCoreProject(state);
-  clipsUnheardSupported = head.data.clipsUnheard !== undefined;
   applySnapshotPlayback(d, head.data);
   lastCommitRefreshAt = d.now().getTime();
   attachEvents(d);

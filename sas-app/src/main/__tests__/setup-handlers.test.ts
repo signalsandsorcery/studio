@@ -606,7 +606,7 @@ describe('setup-handlers', () => {
 
       expect(result).toEqual({
         success: false,
-        error: 'Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.',
+        error: 'Deck B (the performance deck) is retired; use loop-a / the scene transport.',
         code: 'DECK_B_RETIRED',
       });
       // (the IPC wrapper's own gates may read the bound project; the load itself reads nothing: deck-load-identity.s468)

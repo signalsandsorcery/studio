@@ -559,7 +559,7 @@ describe('§2 rows', () => {
 
   it('D-452: a panel data value naming a file on this Mac is left out and reported, never carried', () => {
     const p = build();
-    expect(p.report.notCarried.find((n) => n.what === 'panel data values naming files on this Mac (left out, D-452)')?.count).toBe(1);
+    expect(p.report.notCarried.find((n) => n.what === 'panel data values naming files on this Mac (left out)')?.count).toBe(1);
     // every byte but protectedRoots (which names the v1 folders by design: stage B refuses a destination under them)
     const all = planFiles(p).filter((f) => f.rel !== 'plan/plan.json').map((f) => f.bytes.toString('utf8')).concat(canonicalJson({ ...p.plan, protectedRoots: [] })).join('\n');
     expect(all).not.toContain(fx.root);
@@ -949,7 +949,7 @@ describe('S-558: the legacy engine built-ins and samplers (with the red team fix
     const p = build(RUN, editWithDrums());
     expect(ncOf(p)['frozen tracks whose bypass flags could not be read (their effects carried on)']).toBeUndefined(); // every slot paired
     const different = Object.fromEntries(p.report.different.map((d) => [d.what, d]));
-    expect(different['frozen tracks arrive live, unfrozen (D-455)']?.detail).toBe('Pad; Drums');
+    expect(different['frozen tracks arrive live, unfrozen']?.detail).toBe('Pad; Drums');
     const e = editWithDrums();
     const drums = (e.tracks as Array<{ attrs: Record<string, string>; plugins: unknown[] }>).find((t) => t.attrs.sasTrackId === DRUMS);
     drums?.plugins.push({ position: 6, attrs: { type: 'chorus', name: 'Chorus', enabled: '0' }, state: null, curves: [] });
@@ -965,7 +965,7 @@ describe('S-558: the legacy engine built-ins and samplers (with the red team fix
   });
 
   it('S2: automation on a built-in or an external is counted and named (deferred, D-436)', () => {
-    expect(ncOf(build(RUN, editWithDrums()))['plugin parameter automation (deferred, D-436)']).toMatchObject({ count: 2, detail: 'Loop: Delay (2)' });
+    expect(ncOf(build(RUN, editWithDrums()))['plugin parameter automation (deferred)']).toMatchObject({ count: 2, detail: 'Loop: Delay (2)' });
   });
 
   it('S5: a stale Edit sampler behind a DB VST is never inserted; reported by name', () => {
@@ -1044,7 +1044,7 @@ describe('re-read AMEND: A1 name binding, A2/A3 v1 pairChain, NITs', () => {
     const p = build(RUN, e);
     expect((chainOf(p, 'Pad')[0] as { $external: { legacy: { name: string } } }).$external.legacy.name).toBe('Vital');
     expect(diffOf(p)['tracks matched to the Edit by their name (no stamp), as v1 does']?.detail).toBe('Pad');
-    expect(diffOf(p)['tracks with no instrument get the default Surge XT (S-332)']).toBeUndefined();
+    expect(diffOf(p)['tracks with no instrument get the default Surge XT']).toBeUndefined();
   });
 
   it('A1: a name that is not unique on the Edit side binds nothing (v1 refuses a greedy name bind); the Edit tracks are reported by name', () => {
@@ -1243,7 +1243,7 @@ describe('E1 follow-up (mgmt 11-12): pool tracks, and drops split by what v1 pla
     expect(extName(chain[0])).toBe('Vital');
     expect(chain.some((c) => c.type === 'sampler')).toBe(false);
     expect(diffOf(p)[UNHEARD]?.detail).toContain('Perc: Sampler (v1 hears Vital)');
-    expect(diffOf(p)["instruments that differ from the DB record (S-307): the Edit copy's instrument is used"]?.detail ?? '').not.toContain('Perc');
+    expect(diffOf(p)["instruments that differ from the DB record: the Edit copy's instrument is used"]?.detail ?? '').not.toContain('Perc');
   });
 
   it('stacked enabled samplers: v1 hears the last (each clears the buffer); it is carried with ITS sounds, the others are differences', () => {
@@ -1575,7 +1575,7 @@ describe('S-627: v1 volume lanes, derived (Animate fades) or the user\'s', () =>
     const rep = new Report();
     expect(readVolumeLane([{ attrs: { type: 'volume' }, curves: [{ attrs: { paramID: 'volume' }, points: [] }] }], 'T', rep)).toBeNull();
     expect(readVolumeLane([{ attrs: { type: 'volume' }, curves: [{ attrs: { paramID: 'p0' }, points: [{ attrs: { t: '0', v: '1' } }] }] }], 'T', rep)).toBeNull();
-    expect(rep.items('not').map((i) => i.what)).toEqual(['plugin parameter automation (deferred, D-436)']);
+    expect(rep.items('not').map((i) => i.what)).toEqual(['plugin parameter automation (deferred)']);
     expect(readVolumeLane([{ attrs: { type: 'volume' }, curves: [{ attrs: { paramID: 'volume' }, points: [{ attrs: { t: '0', v: '1', c: '0.0' } }] }] }], 'T', rep)).toEqual({ points: [[0, 1]], curved: false });
   });
 });

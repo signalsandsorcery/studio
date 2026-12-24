@@ -213,7 +213,7 @@ describe('through the real requireConsent (electron mocked)', () => {
   });
 
   it('the dialog: [Allow always, Allow once, Don\'t allow], Don\'t allow the default and cancel; button 0 persists', async () => {
-    mockGetAllWindows.mockReturnValue([{ isDestroyed: (): boolean => false }]);
+    mockGetAllWindows.mockReturnValue([{ isDestroyed: (): boolean => false, isVisible: (): boolean => true }]);
     mockShowMessageBox.mockResolvedValueOnce({ response: 0 });
     expect(await real().decide(ask(A, 'https://example.com'))).toBe(true);
     const opts = mockShowMessageBox.mock.calls[0][1];
@@ -230,7 +230,7 @@ describe('through the real requireConsent (electron mocked)', () => {
   });
 
   it('Don\'t allow (button 2) → denied for the session', async () => {
-    mockGetAllWindows.mockReturnValue([{ isDestroyed: (): boolean => false }]);
+    mockGetAllWindows.mockReturnValue([{ isDestroyed: (): boolean => false, isVisible: (): boolean => true }]);
     mockShowMessageBox.mockResolvedValueOnce({ response: 2 });
     const c = real();
     expect(await c.decide(ask(A, 'https://example.com'))).toBe(false);
@@ -239,7 +239,7 @@ describe('through the real requireConsent (electron mocked)', () => {
   });
 
   it('a request without choices keeps the v1 dialog and result exactly ({ approved } only, Cancel / Allow)', async () => {
-    mockGetAllWindows.mockReturnValue([{ isDestroyed: (): boolean => false }]);
+    mockGetAllWindows.mockReturnValue([{ isDestroyed: (): boolean => false, isVisible: (): boolean => true }]);
     mockShowMessageBox.mockResolvedValueOnce({ response: 1 });
     expect(await requireConsent({ action: 'Read directory', reason: 'r', details: { path: '/tmp' } })).toEqual({ approved: true });
     expect(mockShowMessageBox.mock.calls[0][1]).toMatchObject({ buttons: ['Cancel', 'Allow'], defaultId: 1, cancelId: 0, message: 'Read directory' });

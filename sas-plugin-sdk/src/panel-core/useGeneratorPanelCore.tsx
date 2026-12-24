@@ -36,6 +36,7 @@ import type { DrawerTab } from '../components/TrackDrawer';
 import { type GeneratorTrackState, newTrackState, carryTrackViewState, keepNewerEdits, keepNewerRows } from './track-state';
 import { usePromptDrafts } from './prompt-drafts';
 import { useSoundEdits } from './sound-edits';
+import { useGenerationStops } from '../hooks/useGenerationStops';
 import { generationBlockedBy, trackDataKey } from './panel-helpers';
 import { runLinkedBroadcast, LINKED_APPLY_VERDICT_TIMEOUT_MS, type GroupBroadcastProgress } from './linked-broadcast';
 import { runGenerationTurn } from './generation-progress';
@@ -292,6 +293,7 @@ export function useGeneratorPanelCore({
   /** Notes that were drawn but not saved yet, by track: each is saved a moment after the last change. */
   const unsavedNotes = useRef<Record<string, StoreSoon>>({});
   const promptDrafts = usePromptDrafts(host, activeSceneId);
+  const generationStops = useGenerationStops(host);
   const soundEdits = useSoundEdits();
   const mixEdits = useSoundEdits();
   const orderEdits = useSoundEdits();
@@ -507,7 +509,8 @@ export function useGeneratorPanelCore({
           tracksChanged.emit();
         }
       } catch (error: unknown) {
-        console.error(`[${logTag}] Failed to load tracks:`, error);
+        // Closed meanwhile: there is nothing to load, and nothing went wrong.
+        if ((error as { code?: unknown } | null)?.code !== 'NO_PROJECT') console.error(`[${logTag}] Failed to load tracks:`, error);
       } finally {
         // Only clear the loading indicator if no newer loadTracks took over.
         if (tracksLoadedForSceneRef.current === sceneAtStart) {
@@ -1007,6 +1010,7 @@ export function useGeneratorPanelCore({
   const handleDeleteTrack = useCallback(
     async (trackId: string): Promise<void> => {
       const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+      generationStops.stop(trackId);
       try {
         await edit.deleteTrack(trackId);
         // Clean up prompt from scene data (stable DB UUID key)
@@ -1021,7 +1025,7 @@ export function useGeneratorPanelCore({
         host.showToast('error', 'Failed to delete track', msg);
       }
     },
-    [host, activeSceneId, promptDrafts],
+    [host, activeSceneId, promptDrafts, generationStops],
   );
 
   // --- Update prompt (debounced save) -----------------------------------
@@ -1173,9 +1177,9 @@ export function useGeneratorPanelCore({
   useEffect(() => {
     resolvedGenericGroupsRef.current = resolvedGenericGroups;
   }, [resolvedGenericGroups]);
-  const makeServices = useCallback((): GenerationServices => {
+  const makeServices = useCallback((onHost: GenerationServices['host'] = host): GenerationServices => {
     return {
-      host,
+      host: onHost,
       activeSceneId,
       tracks: tracksRef.current,
       updateTrack,
@@ -1186,7 +1190,7 @@ export function useGeneratorPanelCore({
       trackDataKey,
       markEditLoaded,
       createFamilyTrack: (nameSuffix = '') =>
-        host.createTrack({
+        onHost.createTrack({
           name: `${identity.trackNamePrefix}-${Date.now()}${nameSuffix}`,
           ...adapter.createTrackOptions(),
         }),
@@ -1469,6 +1473,7 @@ export function useGeneratorPanelCore({
         ),
       );
 
+      const run = generationStops.begin(trackId);
       try {
         // runGenerationTurn emits the started step, forwards every strategy
         // report into this track's generationStep, and null-clears in its
@@ -1478,9 +1483,10 @@ export function useGeneratorPanelCore({
             setTracks((prev) =>
               prev.map((t) => (t.handle.id === trackId ? { ...t, generationStep: step } : t)),
             ),
-          run: (reportStep) => adapter.generation.generate(track, { ...makeServices(), reportStep }),
+          run: (reportStep) => adapter.generation.generate(track, { ...makeServices(run.host), reportStep }),
         });
       } catch (error: unknown) {
+        if (run.wasStopped(error)) return; // the row clears below; the track keeps what it had
         const msg = error instanceof Error ? error.message : 'Generation failed';
         setTracks((prev) =>
           prev.map((t) =>
@@ -1489,6 +1495,7 @@ export function useGeneratorPanelCore({
         );
         host.showToast('error', 'Generation failed', msg);
       } finally {
+        run.end();
         // Safety net alongside the strategies' own success patches (which
         // carry hasMidi/editNotes/etc.) — double-clearing is idempotent, and
         // no path can leave a stuck "generating" row.
@@ -1499,7 +1506,7 @@ export function useGeneratorPanelCore({
         );
       }
     },
-    [host, adapter, tracks, isAuthenticated, makeServices],
+    [host, adapter, tracks, isAuthenticated, makeServices, generationStops],
   );
 
   // --- Mute/Solo/Volume/Pan -----------------------------------------------
@@ -1992,6 +1999,7 @@ export function useGeneratorPanelCore({
       cleanupKeySuffixes: string[],
     ): Promise<void> => {
       const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+      for (const { engineId } of members) generationStops.stop(engineId);
       for (const member of members) {
         try {
           await edit.deleteTrack(member.engineId);
@@ -2008,7 +2016,7 @@ export function useGeneratorPanelCore({
       setTracks((prev) => prev.filter((t) => !gone.has(t.handle.id)));
       await loadTracks(true);
     },
-    [host, activeSceneId, loadTracks],
+    [host, activeSceneId, loadTracks, generationStops],
   );
 
   // --- Bundled per-track handlers (group render contexts + shell rows) -----
@@ -2018,6 +2026,7 @@ export function useGeneratorPanelCore({
       generate: (trackId: string) => {
         void handleGenerate(trackId);
       },
+      stopGenerating: generationStops.stop,
       shuffle: (trackId: string) => {
         void handleShuffle(trackId);
       },

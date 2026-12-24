@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 /**
- * S-135: what a generated `sas <group> <verb>` actually SENDS. The generated
+ * what a generated `sas <group> <verb>` actually SENDS. The generated
  * commands could not pass objects / arrays (`sas arrangement copy --region …`,
  * `layer --gain-envelope …`) or boolean false, and ignored --idempotency-key.
  * Real Commander parsing of real argv; only the HTTP client, the printer and
@@ -108,7 +108,7 @@ async function run(...args) {
     }
     return mockSent[0]?.params ?? {};
 }
-describe('generated commands send objects, arrays and false (S-135)', () => {
+describe('generated commands send objects, arrays and false', () => {
     it('an array of objects as JSON; an object as JSON', async () => {
         const params = await run('--gain-envelope', '[{"beat":0,"db":0},{"beat":16,"db":-12}]', '--region', '{"instance":"Verse (1)","fromBar":1}');
         expect(params.gainEnvelope).toEqual([{ beat: 0, db: 0 }, { beat: 16, db: -12 }]);
@@ -141,7 +141,7 @@ describe('parseStructuredFlag', () => {
         expect((0, generated_commands_1.parseStructuredFlag)('{"a":1}', { type: 'array' }, 'tracks')).toEqual({ ok: false, message: '--tracks takes a JSON list ([…])' });
     });
 });
-describe('renamed commands keep their old verb as a hidden alias (S-135)', () => {
+describe('renamed commands keep their old verb as a hidden alias', () => {
     beforeEach(() => {
         (0, generated_commands_1.saveManifest)([
             {

@@ -65,6 +65,7 @@ export type CoreSceneKind =
 
 /** A chain slot: its common fields typed, the kind's own fields kept as sent. */
 export interface CoreSlot {
+  /** `external`, `sampler`, `ducker`, `motion`, or `builtin`: an effect of an old project (an older engine's word is read as this). */
   type: string;
   id: string;
   enabled: boolean;
@@ -335,7 +336,8 @@ function slot(v: unknown, path: string): CoreSlot {
   const o = obj(v, path);
   const fields: Record<string, unknown> = {};
   for (const [k, val] of Object.entries(o)) if (k !== 'type' && k !== 'id' && k !== 'enabled') fields[k] = val;
-  return { type: str(o, 'type', path), id: id(o, 'id', path), enabled: bool(o, 'enabled', path), fields };
+  const type = str(o, 'type', path);
+  return { type: type === 'tracktion' ? 'builtin' : type, id: id(o, 'id', path), enabled: bool(o, 'enabled', path), fields };
 }
 
 function chain(o: Record<string, unknown>, path: string): CoreSlot[] {

@@ -300,7 +300,7 @@ function sinceSection(s: BriefingSnapshot): string {
   lines.push(
     s.intentLogAvailable
       ? line(s.intentLogInSong ? '- user actions since then: the intent log (in the song) holds them' : '- user actions since then: the intent log (session_intents) holds them')
-      : line('- user actions since then: not tracked yet; the intent log arrives with S-387')
+      : line('- user actions since then: not tracked yet')
   );
   return fitSection(heading, lines, BRIEFING_BUDGETS.sinceLastRun);
 }
@@ -317,7 +317,7 @@ function pointersSection(s: BriefingSnapshot): string {
     line(`- parent goal: ${s.parent ? `${s.parent.id} "${oneLine(s.parent.title)}" [${s.parent.status}]` : 'none'}`),
     line(`- pinned checkpoints: ${pinned.length > 0 ? pinned.join(', ') : 'none'}`),
     ...children.map((c: GoalHead): string => line(`- sub-goal ${c.id} "${oneLine(c.title)}" [${c.status}]`)),
-    '- run records: none yet (runs arrive with S-392)',
+    '- run records: none yet',
     line(`- full ledger: sas goal show --goal ${s.head.id}`),
   ];
   return fitSection('## Pointers', lines, BRIEFING_BUDGETS.pointers);

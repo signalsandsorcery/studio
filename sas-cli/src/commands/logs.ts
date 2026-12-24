@@ -15,7 +15,7 @@ export function registerLogsCommand(program: Command): void {
     .command('path')
     .description('Show log file locations')
     .action(async () => {
-      const client = new SASClient();
+      const client = new SASClient(program.opts());
       const result = await client.get<{ main: string; renderer: string; userDataPath: string }>(
         '/logs/paths'
       );

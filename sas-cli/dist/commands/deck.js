@@ -16,11 +16,11 @@ const eventsource_1 = __importDefault(require("eventsource"));
 const client_1 = require("../client");
 const output_1 = require("../output");
 const config_1 = require("../config");
-// D-674: Deck B (loop-b, the performance deck) is retired; the app refuses it with DECK_B_RETIRED.
+// Deck B (loop-b, the performance deck) is retired; the app refuses it with DECK_B_RETIRED.
 const VALID_DECK_IDS = ['loop-a'];
 function assertValidDeckId(value) {
     if (value === 'loop-b') {
-        console.error("Deck B (loop-b, the performance deck) is retired (D-674); use loop-a.");
+        console.error("Deck B (loop-b, the performance deck) is retired; use loop-a.");
         process.exit(2);
     }
     if (!VALID_DECK_IDS.includes(value)) {
@@ -31,7 +31,7 @@ function assertValidDeckId(value) {
 function registerDeckCommand(program) {
     const deck = program
         .command('deck')
-        .description('Deck playback control (loop-a; Deck B is retired, D-674). Use when the user says "play the deck", "stop loop A", "mute the deck", or "stop everything".');
+        .description('Deck playback control (loop-a; Deck B is retired). Use when the user says "play the deck", "stop loop A", "mute the deck", or "stop everything".');
     deck.addHelpText('after', `\nExamples\n` +
         `  sas deck play loop-a                    # start the scene deck\n` +
         `  sas deck stop loop-a\n` +

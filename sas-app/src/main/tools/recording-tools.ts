@@ -29,6 +29,7 @@ import {
 import {
   autoCalibrateInputGain,
 } from '../services/input-calibration-service';
+import { LATENCY_CALIBRATION_OFF } from '../../shared/latency-calibration';
 import { clearCoreRecordingInputClip } from '../services/core-recording-clip-clear';
 import { recordingMonitoringResult } from './core/core-recording-monitoring-handlers';
 import { recordingClipClearResult } from './core/core-recording-clip-handlers';
@@ -350,11 +351,11 @@ export const input_set_latency: ToolDefinition = {
   name: 'input_set_latency', scope: 'project', deferLoading: true,
   emits: ['settings:changed'],
   cli: { command: 'input set-latency', examples: ['sas run input_set_latency -p samples=512'] },
-  description: `Set the machine-global recording latency offset durably through the core engine. Requires an open core project. Manual samples must be a numeric integer from 0 through 2147483647. Microphone probing is unavailable; probe=true is explicitly refused without capture.
+  description: `Set the machine-global recording latency offset durably through the core engine. Requires an open core project. Manual samples must be a numeric integer from 0 through 2147483647. ${LATENCY_CALIBRATION_OFF} So probe=true is refused, without listening.
 OUTPUTS: success → { changes: { samples, mode: 'manual', persisted: true } }. Failures preserve errorDetails describing applied/persisted uncertainty; never replay or roll back an uncertain write automatically.`,
   inputSchema: { type: 'object', properties: {
     samples: { type: 'number', description: 'Nonnegative integer sample offset, maximum 2147483647.' },
-    probe: { type: 'boolean', description: 'Unavailable on the core route; true is explicitly refused.' },
+    probe: { type: 'boolean', description: 'Not available yet: true is refused, and the saved value stays.' },
   }, required: [] },
   async handler(params): Promise<OperationResult> { return recordingLatencyResult(params); },
 };
@@ -399,7 +400,7 @@ export const recording_attach: ToolDefinition = {
   name: 'recording_attach',
   scope: 'project',
   deferLoading: true,
-  cli: { command: 'recording attach', examples: ['sas run recording_attach -p sessionId=<sid> -p chunkIndex=1 -p trackId=<track id>'] },
+  cli: { command: 'recording attach', examples: ['sas run recording_attach -p sessionId=<sid> -p chunkIndex=1 -p trackId=<trackId>'] },
   description: `Place one recorded chunk on a track as a clip (the recording store imports it into the project and records where it went).
 
 WHEN TO USE: after recording_stop, once per chunk you keep. When every chunk of the take is attached, the take leaves the recording store.

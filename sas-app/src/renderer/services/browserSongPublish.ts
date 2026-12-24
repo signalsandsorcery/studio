@@ -8,7 +8,7 @@
  */
 import type { SceneCatalog } from '@signalsandsorcery/arranger-contract';
 import { makeMaster } from '../../shared/audio/master';
-import { writePlayerSong, type SongPiece } from '../../shared/sasplay/player-song';
+import { pieceName, writePlayerSong, type SongPiece } from '../../shared/sasplay/player-song';
 import { bridgeAudition, bridgeBars, bridgeContext, bridgeRequest, chordForService, readBridge, type BridgeContext, type SongBridge, type SongPlace } from '../../shared/sasplay/song-bridge';
 import type { ArrangementIpcReply } from '../../shared/types/arrangement-editor.types';
 import { MOST_SONG_BYTES, type PublishedSong, type MadeTransition, type PublishedSongState, type SongJoin, type SongPublishing, type SongPublishRequest, type TransitionWish } from '../../shared/types/song-publish.types';
@@ -77,10 +77,7 @@ export function songPieces(plan: Pick<SongPlan, 'project' | 'lowered' | 'bpm' | 
   const { markers } = plan.lowered;
   const starts = markers.map(({ startBeat }, index) => (index ? Math.round(startBeat * beat) : 0));
   return markers.map((marker, index) => {
-    const scene = plan.project.scenes[marker.sceneId]?.name ?? '';
-    // A section without a name of its own has its scene's name and a number.
-    const own = marker.label.startsWith(`${scene} `) && /^\d+$/.test(marker.label.slice(scene.length + 1)) ? scene : marker.label;
-    return { name: own, start: starts[index], end: starts[index + 1] ?? soundFrames, bar: barsToQn(1, marker.meter) * beat };
+    return { name: pieceName(marker.label, plan.project.scenes[marker.sceneId]?.name ?? ''), start: starts[index], end: starts[index + 1] ?? soundFrames, bar: barsToQn(1, marker.meter) * beat };
   });
 }
 

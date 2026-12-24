@@ -306,7 +306,7 @@ describe('D-674: Deck B is retired on core projects too', () => {
     ];
     for (const [name, params] of calls) {
       const r = await run(name, params);
-      expect([name, r.success, r.error, r.message]).toEqual([name, false, 'DECK_B_RETIRED', 'Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.']);
+      expect([name, r.success, r.error, r.message]).toEqual([name, false, 'DECK_B_RETIRED', 'Deck B (the performance deck) is retired; use loop-a / the scene transport.']);
     }
     expect(fake.deckCalls).toEqual([]);
     expect(fake.bounces).toEqual([]);
@@ -404,7 +404,7 @@ describe('the Load button (deck-assignment:load-scene-to-deck)', () => {
   it('D-674: a loop-b load is refused with DECK_B_RETIRED before anything reaches the core', async () => {
     expect(await loadSceneToDeck({ deckId: 'loop-b', sceneId: IDS.chorus }, { emitEvents: false })).toEqual({
       success: false,
-      error: 'Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.',
+      error: 'Deck B (the performance deck) is retired; use loop-a / the scene transport.',
       code: 'DECK_B_RETIRED',
     });
     expect(fake.deckCalls).toEqual([]);

@@ -10,7 +10,16 @@ import { defaultSlotName } from '../tools/lib/resolver-source';
 
 const isClassId = (name: string): boolean => /^[0-9a-f]{32}$/i.test(name);
 
+/** By document: a change makes a new one, and notices come in bursts. */
+const known = new WeakMap<CoreProjectModel, CoreNoticeNames>();
+
 export function coreNoticeNames(model: CoreProjectModel): CoreNoticeNames {
+  let names = known.get(model);
+  if (!names) known.set(model, (names = readNames(model)));
+  return names;
+}
+
+function readNames(model: CoreProjectModel): CoreNoticeNames {
   const bySlot = new Map<string, CorePluginRecord>();
   const byClass = new Map<string, CorePluginRecord>();
   const tracks: CoreTrack[] = model.decks.flatMap((deck) => deck.scenes.flatMap((scene) => scene.tracks));

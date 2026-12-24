@@ -20,7 +20,7 @@ import type {
   BulkAddPlaceholderTrack,
   InstrumentDescriptor,
 } from '@signalsandsorcery/plugin-sdk';
-import { TrackRow, mySoundsPort, PanelMasterStrip, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
+import { StopGeneratingButton, TrackRow, useGenerationStops, mySoundsPort, PanelMasterStrip, PanelMasterStripPlace, usePanelBus, usePromptDrafts, useSoundEdits, type DrawerTab, useSceneState, useAnySolo, useSoundHistory, useTrackReorder, type TrackRowDragProps, type TrackSoundHistory, SorceryProgressBar, formatConcurrentTracks, ImportTrackModal, useTrackLevels, CrossfadeTrackRow, TransitionDesigner, EQUAL_POWER_GAIN, parseCrossfadePairs, asCrossfadeMeta, soundIdentity, buildCrossfadeInpaintPrompt, buildCrossfadeVolumeCurves, type CrossfadeSlot, type CrossfadeSelection, type CrossfadeMeta, type CrossfadePairMeta, FadeTrackRow, parseFades, asFadeMeta, buildFadeVolumeCurve, type FadeDirection, type FadeGesture, type FadeMeta, type FadeEntry, type FadeSelection, panelClipEndSeconds, panelQuarterNotesPerBar, panelMeter } from '@signalsandsorcery/plugin-sdk';
 import { buildDrumSystemPrompt } from './src/drum-system-prompt';
 import { buildDrumUserPrompt } from './src/drum-user-prompt';
 // Phase 0.8: role taxonomy is FS-discovered via kitResolver.getDiscoveredRoles()
@@ -185,6 +185,8 @@ interface FillRowState {
   /** A member lost its source groove track and no same-role replacement exists. */
   orphaned: boolean;
   busy: boolean;
+  /** Busy with a new version of itself, which can be stopped. */
+  generating?: boolean;
 }
 
 export function DrumGeneratorPanel({
@@ -1109,7 +1111,7 @@ export function DrumGeneratorPanel({
   // same MIDI → copy kits → equal-power volumes → persist. LIFO rollback. Throws
   // on failure so the modal surfaces it.
   const handleCreateCrossfade = useCallback(
-    async (origin: CrossfadeSelection, target: CrossfadeSelection): Promise<void> => {
+    async (origin: CrossfadeSelection, target: CrossfadeSelection, runHost: PluginHost = host): Promise<void> => {
       const scene = activeSceneId;
       const fromSceneId = sceneContext?.transitionFromSceneId ?? '';
       const toSceneId = sceneContext?.transitionToSceneId ?? '';
@@ -1146,7 +1148,7 @@ export function DrumGeneratorPanel({
           targetNotes: targetMidi.clips[0]?.notes ?? [],
           percussive: true,
         });
-        const llm = await host.generateWithLLM({
+        const llm = await runHost.generateWithLLM({
           system: buildDrumSystemPrompt(availableRoles, panelMeter(mc)),
           user: userPrompt,
           responseFormat: 'json',
@@ -1167,9 +1169,9 @@ export function DrumGeneratorPanel({
         };
 
         // 2. Create the two layer tracks (drum tracks have no synth; sampler below).
-        const top = await host.createTrack({ name: `drum-${Date.now()}-xf-o` });
+        const top = await runHost.createTrack({ name: `drum-${Date.now()}-xf-o` });
         created.push(top);
-        const bottom = await host.createTrack({ name: `drum-${Date.now()}-xf-t` });
+        const bottom = await runHost.createTrack({ name: `drum-${Date.now()}-xf-t` });
         created.push(bottom);
         if (role) {
           await host.setTrackRole(top.id, role).catch(() => {});
@@ -1177,8 +1179,8 @@ export function DrumGeneratorPanel({
         }
 
         // 3. SAME MIDI on both layers.
-        await host.writeMidiClip(top.id, clip);
-        await host.writeMidiClip(bottom.id, clip);
+        await runHost.writeMidiClip(top.id, clip);
+        await runHost.writeMidiClip(bottom.id, clip);
 
         // 4. Copy each source kit sample onto its layer (exact sound; persist by
         // the NEW track's dbId — engineToDbIdRef isn't populated until reload).
@@ -1230,7 +1232,7 @@ export function DrumGeneratorPanel({
   // the source on the populated endpoint and ∅ on the other; the kit sample is
   // copied from the source; the gesture sets the volume-curve depth. LIFO rollback.
   const handleCreateFade = useCallback(
-    async (selection: FadeSelection, direction: FadeDirection, gesture: FadeGesture): Promise<void> => {
+    async (selection: FadeSelection, direction: FadeDirection, gesture: FadeGesture, runHost: PluginHost = host): Promise<void> => {
       const scene = activeSceneId;
       const fromSceneId = sceneContext?.transitionFromSceneId ?? '';
       const toSceneId = sceneContext?.transitionToSceneId ?? '';
@@ -1264,7 +1266,7 @@ export function DrumGeneratorPanel({
           targetNotes: direction === 'in' ? srcNotes : [],
           percussive: true,
         });
-        const llm = await host.generateWithLLM({
+        const llm = await runHost.generateWithLLM({
           system: buildDrumSystemPrompt(availableRoles, panelMeter(mc)),
           user: userPrompt,
           responseFormat: 'json',
@@ -1279,12 +1281,12 @@ export function DrumGeneratorPanel({
         const clip: MidiClipData = { startTime: 0, endTime: panelClipEndSeconds(mc), tempo: mc.bpm, notes };
 
         // 2. Create ONE track (drum tracks have no synth; sampler below).
-        const track = await host.createTrack({ name: `drum-${Date.now()}-fade-${direction}` });
+        const track = await runHost.createTrack({ name: `drum-${Date.now()}-fade-${direction}` });
         created.push(track);
         if (role) await host.setTrackRole(track.id, role).catch(() => {});
 
         // 3. MIDI.
-        await host.writeMidiClip(track.id, clip);
+        await runHost.writeMidiClip(track.id, clip);
 
         // 4. Copy the source kit sample (persist by the NEW track's dbId).
         let soundLabel = 'default';
@@ -1502,8 +1504,10 @@ export function DrumGeneratorPanel({
   }, [onLoading, isLoadingTracks, tracks, isBulkActive]);
 
   // --- Delete track -----------------------------------------------------
+  const generationStops = useGenerationStops(host);
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
     const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+    generationStops.stop(trackId);
     try {
       const wasHat = hatArticulationForRole(roleByEngineIdRef.current.get(trackId)) !== null;
       const wasTom = tomDepthForRole(roleByEngineIdRef.current.get(trackId)) !== null;
@@ -1528,7 +1532,7 @@ export function DrumGeneratorPanel({
       const msg = error instanceof Error ? error.message : 'Unknown error';
       host.showToast('error', 'Failed to delete track', msg);
     }
-  }, [host, activeSceneId, runHatInterplay, runTomInterplay, promptDrafts]);
+  }, [host, activeSceneId, runHatInterplay, runTomInterplay, promptDrafts, generationStops]);
 
   // --- Drum fills: generate / regenerate / delete -----------------------
   // Take-it-or-leave-it: a fill is kept, regenerated whole (optional
@@ -1591,18 +1595,23 @@ export function DrumGeneratorPanel({
     try {
       let generated = 0;
       for (let i = 0; i < count; i++) {
+        const run = generationStops.begin('fills', 'panel');
         try {
           // Context rebuilt per fill: existingFills grows, so each call's
           // variety block sees the fills generated before it.
           const ctx = await buildFillContext(prompt);
-          await generateAndMaterializeFill(host, ctx);
+          await generateAndMaterializeFill(run.host, ctx);
           generated += 1;
         } catch (err) {
+          if (run.wasStopped(err)) break;
           const msg = err instanceof Error ? err.message : String(err);
           host.showToast('error', 'Fill generation failed', msg);
           // Out of track slots — no point retrying; earlier fills stand.
           if (err instanceof FillGenerationError && msg.includes('track slots')) break;
+        } finally {
+          run.end();
         }
+        if (run.stopAsked()) break;
       }
       if (generated > 0) {
         try {
@@ -1617,26 +1626,29 @@ export function DrumGeneratorPanel({
     } finally {
       setIsAddingFill(false);
     }
-  }, [host, activeSceneId, isAddingFill, isAuthenticated, buildFillContext, regroupFillsFromScene, loadTracks]);
+  }, [host, activeSceneId, isAddingFill, isAuthenticated, buildFillContext, regroupFillsFromScene, loadTracks, generationStops]);
 
   const handleRegenerateFill = useCallback(async (fillId: string, prompt: string | null): Promise<void> => {
     if (!activeSceneId) return;
-    setFills(prev => prev.map(f => (f.fillId === fillId ? { ...f, busy: true } : f)));
+    setFills(prev => prev.map(f => (f.fillId === fillId ? { ...f, busy: true, generating: true } : f)));
+    const run = generationStops.begin(`fill:${fillId}`, 'panel');
     try {
       const ctx = await buildFillContext(prompt);
       const parsed = ctx.existingFills.find(f => f.fillId === fillId);
       if (!parsed) throw new Error('Fill no longer exists — reload the scene');
       const handles = await host.getPluginTracks();
       const engineByDb = new Map(handles.map(h => [h.dbId, h.id]));
-      await regenerateFill(host, ctx, parsed, engineByDb);
+      await regenerateFill(run.host, ctx, parsed, engineByDb, run.commit);
       await regroupFillsFromScene();
       await loadTracks(true);
       host.showToast('success', 'Fill regenerated');
     } catch (err) {
-      host.showToast('error', 'Fill regeneration failed', err instanceof Error ? err.message : String(err));
-      setFills(prev => prev.map(f => (f.fillId === fillId ? { ...f, busy: false } : f)));
+      if (!run.wasStopped(err)) host.showToast('error', 'Fill regeneration failed', err instanceof Error ? err.message : String(err));
+      setFills(prev => prev.map(f => (f.fillId === fillId ? { ...f, busy: false, generating: false } : f)));
+    } finally {
+      run.end();
     }
-  }, [host, activeSceneId, buildFillContext, regroupFillsFromScene, loadTracks]);
+  }, [host, activeSceneId, buildFillContext, regroupFillsFromScene, loadTracks, generationStops]);
 
   const handleDeleteFill = useCallback(async (fill: FillRowState): Promise<void> => {
     if (!activeSceneId) return;
@@ -1802,6 +1814,7 @@ export function DrumGeneratorPanel({
       t.handle.id === trackId ? { ...t, isGenerating: true, error: null, generationProgress: 0 } : t
     ));
 
+    const run = generationStops.begin(trackId);
     try {
       const musicalContext = await host.getMusicalContext();
       // Pin every sibling drum layer as a budget-exempt REFERENCE track.
@@ -1832,7 +1845,7 @@ export function DrumGeneratorPanel({
         targetRole: track.role || null,
       });
 
-      const llmResult = await host.generateWithLLM({
+      const llmResult = await run.host.generateWithLLM({
         // Phase 0.8: roles are FS-discovered now. Pass the live list so the
         // LLM picks from real on-disk folder names (e.g. "kick", "hat-closed")
         // instead of the old grouped taxonomy ("kicks", "hats", ...).
@@ -1874,7 +1887,7 @@ export function DrumGeneratorPanel({
         tempo: musicalContext.bpm,
         notes: processedNotes,
       };
-      await host.writeMidiClip(trackId, clipData);
+      await run.host.writeMidiClip(trackId, clipData);
 
       const genDbId = engineToDbIdRef.current.get(trackId) ?? trackId;
       // Validate the LLM-emitted role against the live FS-discovered list
@@ -1992,13 +2005,15 @@ export function DrumGeneratorPanel({
       if (soundProblem) host.showToast('warning', 'The pattern has no new sound', soundProblem);
       else host.showToast('success', 'Drum pattern generated');
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : 'Generation failed';
+      const msg = run.wasStopped(error) ? null : error instanceof Error ? error.message : 'Generation failed';
       setTracks(prev => prev.map(t =>
         t.handle.id === trackId ? { ...t, isGenerating: false, error: msg, generationProgress: 0 } : t
       ));
-      host.showToast('error', 'Generation failed', msg);
+      if (msg !== null) host.showToast('error', 'Generation failed', msg);
+    } finally {
+      run.end();
     }
-  }, [host, tracks, isAuthenticated, activeSceneId, availableRoles, kitResolver, soundHistory, isTransitionScene, runHatInterplay, runTomInterplay, soundEdits]);
+  }, [host, tracks, isAuthenticated, activeSceneId, availableRoles, kitResolver, soundHistory, isTransitionScene, runHatInterplay, runTomInterplay, soundEdits, generationStops]);
 
   // --- Mute/Solo/Volume/Pan -----------------------------------------------
   const handleMuteToggle = useCallback((trackId: string): void => {
@@ -2569,6 +2584,7 @@ export function DrumGeneratorPanel({
             ]}
             onCreateCrossfade={handleCreateCrossfade}
             onCreateFade={handleCreateFade}
+            canStop
             familyLabel="Drums"
             testIdPrefix="drums-transition-designer"
           />
@@ -2578,6 +2594,7 @@ export function DrumGeneratorPanel({
         <div className="text-sas-muted text-xs text-center py-4">Loading tracks...</div>
       ) : (
         <>
+          {panelBus.supported && activeSceneId && !panelBus.bus && <PanelMasterStripPlace />}
           {panelBus.supported && panelBus.bus && (
             <PanelMasterStrip
               bus={panelBus.bus}
@@ -2673,19 +2690,18 @@ export function DrumGeneratorPanel({
             >
               Fills · one per loop
             </span>
-            <button
+            {isAddingFill ? <StopGeneratingButton onStop={() => generationStops.stop('fills')} title="Stop. Fills that are made stay." /> : <button
               data-testid="drum-fills-add"
               onClick={() => { void handleGenerateFills(1, null); }}
               disabled={
-                isAddingFill ||
                 tracks.length + fillMemberCountRef.current >= MAX_TRACKS ||
                 !tracks.some(t => t.hasMidi && t.role)
               }
               className="px-1.5 py-0.5 text-[10px] rounded-sm border border-sas-border text-sas-muted hover:text-sas-accent hover:border-sas-accent disabled:opacity-40 disabled:cursor-not-allowed"
               title="Generate one more fill from the current groove"
             >
-              {isAddingFill ? 'Generating…' : '＋ Add fill'}
-            </button>
+              ＋ Add fill
+            </button>}
           </div>
           {fills.length === 0 ? (
             <button
@@ -2777,7 +2793,7 @@ export function DrumGeneratorPanel({
               </span>
             )}
           </div>
-          <button
+          {fill.generating ? <StopGeneratingButton onStop={() => generationStops.stop(`fill:${fill.fillId}`)} title="Stop. The fill stays as it is." /> : <button
             data-testid={`drum-fill-regen-${fill.fillId}`}
             onClick={() => {
               setFillPromptOpenFor(promptOpen ? null : fill.fillId);
@@ -2788,7 +2804,7 @@ export function DrumGeneratorPanel({
             title="Regenerate this whole fill (optionally describe it)"
           >
             {fill.busy ? '…' : '⟳'}
-          </button>
+          </button>}
           <button
             data-testid={`drum-fill-delete-${fill.fillId}`}
             onClick={() => { void handleDeleteFill(fill); }}
@@ -2815,6 +2831,7 @@ export function DrumGeneratorPanel({
               autoFocus
             />
             <button
+              data-testid={`drum-fill-regen-go-${fill.fillId}`}
               onClick={() => {
                 setFillPromptOpenFor(null);
                 void handleRegenerateFill(fill.fillId, fillPromptText.trim() || null);
@@ -2856,6 +2873,7 @@ export function DrumGeneratorPanel({
         estimatedGenerationMs={ESTIMATED_GENERATION_MS}
         onPromptChange={(prompt: string) => handlePromptChange(track.handle.id, prompt)}
         onGenerate={() => handleGenerate(track.handle.id)}
+        onStopGenerating={() => generationStops.stop(track.handle.id)}
         onShuffle={() => handleShuffle(track.handle.id)}
         onCopy={() => handleCopy(track.handle.id)}
         onDelete={() => handleDeleteTrack(track.handle.id)}

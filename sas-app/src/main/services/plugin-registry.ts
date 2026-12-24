@@ -10,6 +10,7 @@
  * Mirrors the ToolRegistry pattern but for UI generator plugins.
  */
 
+import { contributeAgentSkills, withdrawAgentSkills } from './skill-loader';
 import type Database from 'better-sqlite3';
 import type {
   GeneratorPlugin,
@@ -96,7 +97,24 @@ export class PluginRegistry {
     };
 
     this.plugins.set(plugin.id, registration);
+    this.notLoaded.delete(plugin.id);
     console.log(`[PluginRegistry] Registered plugin: ${plugin.id} (${manifest.displayName})`);
+  }
+
+  /** Registered by registerFailed: there is no code behind them to turn on. */
+  private readonly notLoaded = new Set<string>();
+
+  /** Whether this one is only in the list because it could not be loaded. */
+  isNotLoaded(pluginId: string): boolean {
+    return this.notLoaded.has(pluginId);
+  }
+
+  /** A plugin that is there and can't run: it stays in the list with its reason, and is never activated or shown. */
+  registerFailed(manifest: PluginManifest, error: string, options?: { sortOrder?: number }): void {
+    const none = async (): Promise<void> => undefined;
+    this.register({ ...manifest, activate: none, deactivate: none, getUIComponent: () => () => null, getSettingsSchema: () => null }, manifest, { ...options, enabled: false });
+    Object.assign(this.plugins.get(manifest.id)!, { status: 'failed', error });
+    this.notLoaded.add(manifest.id);
   }
 
   /**
@@ -149,6 +167,8 @@ export class PluginRegistry {
           console.warn(`[PluginRegistry] Failed to collect skills from ${pluginId}: ${msg}`);
         }
       }
+
+      await contributeAgentSkills(pluginId, reg.plugin, this.registeredSkillToolsByPlugin.get(pluginId) ?? []);
 
       console.log(`[PluginRegistry] Activated plugin: ${pluginId}`);
     } catch (error: unknown) {
@@ -318,6 +338,7 @@ export class PluginRegistry {
       reg.host = null;
       this.pluginSkills.delete(pluginId);
       this.unregisterSkillTools(pluginId);
+      withdrawAgentSkills(pluginId);
     }
   }
 
@@ -342,6 +363,8 @@ export class PluginRegistry {
     if (!reg) {
       throw new Error(`[PluginRegistry] Plugin not registered: ${pluginId}`);
     }
+
+    if (enabled && this.notLoaded.has(pluginId)) throw new Error(`${reg.manifest.displayName} can't be turned on: ${reg.error}`);
 
     if (!enabled && reg.status === 'active') {
       await this.deactivate(pluginId);

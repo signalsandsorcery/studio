@@ -176,7 +176,7 @@ async function gatewayFetch(path: string, init: RequestInit): Promise<Response> 
     if (!response.ok) recordDiagnostic('api_error', response.status);
     return response;
   } catch (error) {
-    recordDiagnostic('api_error', 0);
+    if (!init.signal?.aborted) recordDiagnostic('api_error', 0);
     throw error;
   } finally {
     recordDiagnostic('api_duration', performance.now() - started);
@@ -782,10 +782,24 @@ function pickLocalProjectFile(): Promise<PickedProjectFile> {
   });
 }
 
+/** What the AI service is being asked, by the name the panel gave it: Stop cuts that request off. */
+const asking = new Map<string, AbortController>();
+async function stoppable<T>(options: unknown, ask: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const id = String((options as { generationId?: unknown } | undefined)?.generationId ?? crypto.randomUUID());
+  const request = new AbortController();
+  asking.set(id, request);
+  try {
+    return await ask(request.signal);
+  } finally {
+    asking.delete(id);
+  }
+}
+
 async function callGatewayJson(
   path: string,
   body?: Record<string, unknown>,
   method: 'GET' | 'POST' = body ? 'POST' : 'GET',
+  signal?: AbortSignal,
 ): Promise<{
   success: boolean;
   data?: unknown;
@@ -805,6 +819,7 @@ async function callGatewayJson(
   try {
     const res = await account.send(hdr, (signIn) => gatewayFetch(path, {
       method,
+      ...(signal ? { signal } : {}),
       headers: {
         'Content-Type': 'application/json',
         ...signIn,
@@ -1783,6 +1798,7 @@ function createBrowserElectronAPI() {
   });
   const recorder: BrowserRecorder = new BrowserRecorder({
     context: () => audioEngine.ensureContext(),
+    contextNow: () => audioEngine.contextNow(),
     save: keepAudio,
     makeRoom: (recording) => lostTakes.makeRoom(recording),
     pass: (wrapped) => audioEngine.pass(wrapped),
@@ -2874,6 +2890,11 @@ function createBrowserElectronAPI() {
         subscribeBrowserSurgeStatus(cb as ((status: unknown) => void) | undefined, noopUnsub),
     },
     pluginHost: {
+      stopGeneration: async (_pluginId: string, generationId: string) => {
+        const request = asking.get(generationId);
+        request?.abort();
+        return request !== undefined;
+      },
       invoke: async (
         pluginId?: string,
         method?: string,
@@ -2920,7 +2941,8 @@ function createBrowserElectronAPI() {
           }
           if (method === 'scanInstrumentLibrary' && isOwnSoundPath(args?.[0])) return ownSamples.library(args[0]);
           if (method === 'listSceneAudioTracks') {
-            const audio = activeSceneId ? plugins.listSceneTracks(activeSceneId).filter(t => t.contentType === 'sample' || t.contentType === 'audio') : [];
+            const sceneId = typeof args?.[0] === 'string' ? args[0] : activeSceneId;
+            const audio = sceneId ? plugins.listSceneTracks(sceneId).filter(t => t.contentType === 'sample' || t.contentType === 'audio') : [];
             return audio.sort((a, b) => Number(a.contentType === 'audio') - Number(b.contentType === 'audio'))
               .map(({ id, name, contentType, pluginId: owner }) => ({ dbId: id, name, kind: contentType, pluginId: owner }));
           }
@@ -3112,7 +3134,7 @@ function createBrowserElectronAPI() {
               ...(sc?.contractPrompt ? ['- Scene Contract: ' + sc.contractPrompt] : []),
             ];
             const model = resolveModelId();
-            const result = await callGatewayJson('/v1/gemini/chat/completions', {
+            const result = await stoppable(args?.[1], (signal) => callGatewayJson('/v1/gemini/chat/completions', {
               model,
               messages: [
                 { role: 'system', content: req.system },
@@ -3121,7 +3143,7 @@ function createBrowserElectronAPI() {
               ...(req.maxTokens ? { max_tokens: req.maxTokens } : {}),
               thinking_level: typeof req.thinkingLevel === 'string'
                 ? req.thinkingLevel.toLowerCase() : GEMINI_THINKING.GENERATION_DEFAULT,
-            });
+            }, 'POST', signal));
             const content = (result.data as {choices?: {message?: {content?: string}}[]} | undefined)?.choices?.[0]?.message?.content;
             if (!result.success || !content) throw new Error(result.error || 'The AI service sent no notes. Try again, or describe the part in other words.');
             return { content, model, tokensUsed: 0 };
@@ -3136,7 +3158,7 @@ function createBrowserElectronAPI() {
           if (!args?.[0]) return { candidates: [] };
           if ((await getAuthHeader()).Authorization) {
             const { model, body } = browserToolBody(args[0] as Parameters<typeof browserToolBody>[0]);
-            const result = await callGatewayJson(geminiNativeGenerateContentPath(resolveModelId(model)), body);
+            const result = await stoppable(args[1], (signal) => callGatewayJson(geminiNativeGenerateContentPath(resolveModelId(model)), body, 'POST', signal));
             if (!result.success) throw new Error(result.error || 'The AI service sent no answer. Try again.');
             return result.data;
           }

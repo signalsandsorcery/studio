@@ -60,7 +60,6 @@ export const CLEAN_EVENTS: ReadonlySet<string> = new Set<string>([
 export const RESET_EVENTS: ReadonlySet<string> = new Set<string>([
   'project:created',
   'project:switched',
-  'project:imported',
 ]);
 
 /**

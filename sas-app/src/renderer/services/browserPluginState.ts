@@ -960,7 +960,7 @@ export class BrowserPluginStateStore {
         return { handled: true, result: this.removeTrack(pluginId, trackId, activeSceneId) };
       }
       case 'listSceneTracks':
-        return { handled: true, result: this.listSceneTracks(activeSceneId) };
+        return { handled: true, result: this.listSceneTracks(typeof args[0] === 'string' ? args[0] : activeSceneId) };
       case 'getSceneTracks':
       case 'getPluginTracks':
         return { handled: true, result: this.getSceneTracks(pluginId, activeSceneId) };
@@ -1070,9 +1070,11 @@ export class BrowserPluginStateStore {
         const current = getWebSynthPresetById(String(track.meta?.presetId ?? '')) ?? fallback;
         // The shared SDK owns the history and retries on category exhaustion.
         const excluded = new Set(Array.isArray(args[1]) ? args[1] : []);
-        const choices = getWebSynthPresets(fallback.category)
-          .filter(p => p.id !== current.id && !excluded.has(p.name));
-        if (!choices.length) throw new Error('There is no other sound of this kind to change to.');
+        const others = getWebSynthPresets(fallback.category).filter(p => p.id !== current.id);
+        if (!others.length) throw new Error('There is no other sound of this kind to change to.');
+        const choices = others.filter(p => !excluded.has(p.name));
+        // The panels know these words (`isExhaustedError`): every sound was tried, so they ask again from the start.
+        if (!choices.length) throw new Error('No presets available: every sound of this kind was tried.');
         const next = choices[Math.floor(Math.random() * choices.length)];
         this.updateTrack(pluginId, track.id, { meta: { presetId: next.id } }, activeSceneId);
         return { handled: true, result: { presetName: next.name, presetCategory: next.category } };

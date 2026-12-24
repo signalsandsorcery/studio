@@ -1,0 +1,4 @@
+#!/bin/sh
+# The sas command: Studio's own program runs it, so no Node.js is needed.
+studio=/opt/signals-and-sorcery
+ELECTRON_RUN_AS_NODE=1 exec "$studio/signals-and-sorcery" "$studio/resources/app.asar/dist/cli/sas.js" "$@"

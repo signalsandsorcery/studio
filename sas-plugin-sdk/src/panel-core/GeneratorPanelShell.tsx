@@ -23,7 +23,7 @@ import { ImportTrackModal } from '../components/ImportTrackModal';
 import { mySoundsPort } from '../components/MySounds';
 import { TransitionDesigner } from '../components/TransitionDesigner';
 import { SorceryProgressBar } from '../components/SorceryProgressBar';
-import { PanelMasterStrip } from '../components/PanelMasterStrip';
+import { PanelMasterStrip, PanelMasterStripPlace } from '../components/PanelMasterStrip';
 import { GroupCollapseChevron } from '../components/GroupCollapseChevron';
 import { usePanelBus } from '../hooks/usePanelBus';
 import type { CrossfadeSlot } from '../crossfade-meta';
@@ -362,6 +362,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
         estimatedGenerationMs: identity.estimatedGenerationMs,
         onPromptChange: (prompt: string) => handlers.promptChange(id, prompt),
         onGenerate: () => handlers.generate(id),
+        onStopGenerating: () => handlers.stopGenerating(id),
         onShuffle: () => handlers.shuffle(id),
         onCopy: () => handlers.copy(id),
         onDelete: () => handlers.delete(id),
@@ -624,6 +625,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
                 : undefined
             }
             fadeEstimateMs={adapter.transitionGroup?.fadeEstimateMs}
+            canStop={!adapter.transitionGroup}
             familyLabel={identity.familyLabel}
             testIdPrefix={`${identity.familyKey}-transition-designer`}
           />
@@ -634,6 +636,7 @@ export function GeneratorPanelShell({ core, slots }: GeneratorPanelShellProps): 
           <div className="text-sas-muted text-xs text-center py-4">Loading tracks...</div>
         ) : (
           <>
+            {panelBus.supported && activeSceneId && !panelBus.bus && <PanelMasterStripPlace />}
             {panelBus.supported && panelBus.bus && (
               // The ref gates the level subscription to on-screen strips —
               // a collapsed/scrolled-away panel unsubscribes and the engine

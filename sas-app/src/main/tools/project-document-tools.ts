@@ -353,14 +353,14 @@ export const project_open: ToolDefinition = {
   name: 'project_open',
   scope: 'project',
   deferLoading: true,
-  emits: ['project:created', 'project:imported', 'project:switched'],
+  emits: ['project:created', 'project:switched'],
   cli: {
     command: 'project open',
     examples: ['sas run project_open -p path="~/Music/Signals and Sorcery/New engine/MySet.sasproject"'],
   },
   description: `Open a project by path: a .sasproject package (the project format of the engine this app runs). It opens on the engine (outcome 'switched', kind 'core'), loaded and bound.
 
-A .sas document or a .sasproj file uses the retired engine format: it is refused (error LEGACY_REFUSED) before the file is read, and nothing is changed. Open its converted copy (a .sasproject) instead; this app ships no converter.
+A .sas document or a .sasproj file uses the retired engine format: it is refused (error LEGACY_REFUSED) before the file is read, and nothing is changed. This app ships no converter.
 
 A .sasplay song file saved by Studio on the Web opens as a NEW project (outcome 'imported'; the file is not changed); warnings names what did not come across, such as the tracks that need a sound.
 

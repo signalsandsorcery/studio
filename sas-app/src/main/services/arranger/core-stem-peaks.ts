@@ -61,12 +61,19 @@ function placeKey(sceneId: string, trackId: string): string {
   return `${sceneId}\u0000${trackId}`;
 }
 
+/** A layer's files in the package: the round that loops, and the one that is drawn. */
+export interface CoreMediaStem {
+  looped: string;
+  /** The first round of a layer that rings past its scene (`roles.cold`): the looped one has the ring in its first beats. */
+  drawn: string;
+}
+
 /**
- * The stem entries of `recipe` in the package's media index: `sceneId\u0000trackId` -> the package-relative cyclic
- * path. An absent, unreadable or foreign-schema index reads as none (the waveforms are drawing data only).
+ * The stem entries of `recipe` in the package's media index: `sceneId\u0000trackId` -> its package-relative paths.
+ * An absent, unreadable or foreign-schema index reads as none (the waveforms are drawing data only).
  */
-export function readCoreMediaStems(packagePath: string, recipe: string): Map<string, string> {
-  const out = new Map<string, string>();
+export function readCoreMediaStems(packagePath: string, recipe: string): Map<string, CoreMediaStem> {
+  const out = new Map<string, CoreMediaStem>();
   let raw: unknown;
   try {
     raw = JSON.parse(fs.readFileSync(path.join(packagePath, CORE_MEDIA_INDEX), 'utf8'));
@@ -80,9 +87,9 @@ export function readCoreMediaStems(packagePath: string, recipe: string): Map<str
   for (const e of raw.entries) {
     if (!isRecord(e) || e.kind !== 'stem' || e.recipe !== recipe) continue;
     if (typeof e.sceneId !== 'string' || typeof e.trackId !== 'string') continue;
-    const cyclic = isRecord(e.roles) ? e.roles.cyclic : undefined;
+    const { cyclic, cold } = isRecord(e.roles) ? e.roles : ({} as Record<string, unknown>);
     if (typeof cyclic !== 'string' || cyclic.length === 0) continue;
-    out.set(placeKey(e.sceneId, e.trackId), cyclic);
+    out.set(placeKey(e.sceneId, e.trackId), { looped: cyclic, drawn: typeof cold === 'string' && cold.length > 0 ? cold : cyclic });
   }
   return out;
 }
@@ -134,8 +141,9 @@ export async function coreArrangementPeaks(input: CorePeaksInput): Promise<Arran
     if (typeof v.sceneId === 'string') scenes.add(v.sceneId);
     if (isRecord(v.layers)) for (const trackId of Object.keys(v.layers)) guests.add(trackId);
   }
-  const stems = readCoreMediaStems(input.packagePath, input.recipe);
-  for (const [k, p] of input.session) stems.set(k, p);
+  const kept = readCoreMediaStems(input.packagePath, input.recipe);
+  const stems = new Map([...kept].map(([k, { drawn }]) => [k, drawn]));
+  for (const [k, p] of input.session) if (kept.get(k)?.looped !== p) stems.set(k, p);
 
   const only = input.req.trackIds ? new Set(input.req.trackIds) : null;
   const fine = input.req.fine === true;

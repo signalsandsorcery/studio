@@ -24,6 +24,8 @@ import { TICKS_PER_QUARTER, findCoreScene, type CoreClip, type CoreDocument, typ
 import { legacyFromCore } from '../core-chords';
 import { coreSceneGenre, coreTrackRole } from '../core-meta';
 import { corePluginRecords } from '../core-plugin-hosting';
+import { isCoreProjectSampleId } from '../core-project-samples';
+import { isLibraryEntryId } from '../loop-library-index';
 import { latestCoreMeasurements, saveCoreMeasurement, type CoreRenderCacheClient } from '../core-render-records';
 import { measureHonestRender, RENDER_MEASUREMENT_IDS, type AcousticAnalyzers } from './acoustic-measurements';
 import { honestMixRenderOptions, renderHonestMix, type HonestRenderEngine, type HonestRenderOutcome } from './eval-render';
@@ -77,11 +79,13 @@ function trackFacts(t: CoreTrack, notesOf: (clipId: string) => number): Record<s
   };
   if (sample !== null && typeof sample === 'object' && !Array.isArray(sample)) {
     const s = sample as Record<string, unknown>;
+    const id = typeof s.sampleId === 'string' ? s.sampleId : null;
     return {
       ...base,
       kind: 'sample',
-      sampleId: typeof s.sampleId === 'string' ? s.sampleId : null,
+      sampleId: id,
       sampleFilename: typeof s.filename === 'string' ? s.filename : null,
+      sampleOrigin: id === null ? null : isLibraryEntryId(id) ? 'pack' : isCoreProjectSampleId(id) ? 'import' : null,
     };
   }
   return {

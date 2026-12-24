@@ -42,6 +42,7 @@ import type {
   ResolvedTrackGroup,
 } from '@signalsandsorcery/plugin-sdk';
 import {
+  StopGeneratingButton,
   GeneratorPanelShell,
   useGeneratorPanelCore,
   createSurgeSoundAdapter,
@@ -149,23 +150,27 @@ function BassVoiceGroupRow({ group, ctx, sound }: BassVoiceGroupRowProps): React
           onChange={(e) => ctx.handlers.promptChange(anchorTrack.handle.id, e.target.value)}
           onKeyDown={promptEnterToGenerate(regenerate.request, generateDisabled)}
         />
-        <button
-          data-testid={`bass-group-generate-${group.groupId}`}
-          disabled={generateDisabled}
-          onClick={regenerate.request}
-          title={
-            anchorTrack.hasMidi
-              ? 'Regenerate the bassline — replaces the current MIDI'
-              : 'Generate the bassline'
-          }
-          className={`px-2 py-0.5 text-[10px] font-medium rounded-sm border transition-colors ${
-            generateDisabled
-              ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
-              : 'bg-sas-accent/10 border-sas-accent/30 text-sas-accent hover:bg-sas-accent/20'
-          }`}
-        >
-          {anchorTrack.isGenerating ? 'Generating…' : 'Generate'}
-        </button>
+        {anchorTrack.isGenerating ? (
+          <StopGeneratingButton onStop={() => ctx.handlers.stopGenerating(anchorTrack.handle.id)} />
+        ) : (
+          <button
+            data-testid={`bass-group-generate-${group.groupId}`}
+            disabled={generateDisabled}
+            onClick={regenerate.request}
+            title={
+              anchorTrack.hasMidi
+                ? 'Regenerate the bassline — replaces the current MIDI'
+                : 'Generate the bassline'
+            }
+            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm border transition-colors ${
+              generateDisabled
+                ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+                : 'bg-sas-accent/10 border-sas-accent/30 text-sas-accent hover:bg-sas-accent/20'
+            }`}
+          >
+            Generate
+          </button>
+        )}
         <button
           data-testid={`bass-group-mute-${group.groupId}`}
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}

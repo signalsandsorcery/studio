@@ -49,7 +49,7 @@ function studio(change: Partial<RecorderHost> = {}) {
   });
   Object.defineProperty(navigator, 'mediaDevices', { value: media, configurable: true });
   const recorder = new BrowserRecorder({
-    context: () => ctx as unknown as AudioContext, refusal: () => null,
+    context: () => ctx as unknown as AudioContext, contextNow: () => ctx as unknown as AudioContext, refusal: () => null,
     save: async (wav) => `file-${saved.push(wav)}`, ...change,
   }, 'worklet.js');
   const events: { panel: string; take: RecordingChunkFinalizedEvent }[] = [];

@@ -107,6 +107,12 @@ describe('a Web song file opened on Desktop', () => {
     expect(said.join()).not.toContain('Motion');
   });
 
+  it('says when the scene that was open in the song could not be chosen', async () => {
+    write();
+    const r = await openWebSong(file, undefined, deps({ activate: async () => ({ ok: false, error: 'no such scene' }) }));
+    expect(r).toMatchObject({ success: true, warnings: expect.arrayContaining(['The scene that was open in the song was not chosen: no such scene']) });
+  });
+
   it('gives the arrangement the new project\'s own id', async () => {
     write({ arrangement: arrangement() });
     let sent: Record<string, unknown> | null = null;

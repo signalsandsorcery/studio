@@ -84,6 +84,29 @@ describe('the waveforms of the lanes on Web', () => {
     expect(made).toHaveLength(5);
   });
 
+  it('are those of the notes as they are when it is made, and Undo brings the old ones back', async () => {
+    const { api, project, lead } = await song();
+    const now = (): string => JSON.stringify(getBrowserPluginStateStore().get(SYNTH, `track:${lead}:midi`, getBrowserPluginStateStore().listAllTracks()[0].sceneId));
+    const old = now();
+    const lanes = new LanePeaksCache(async () => sound(now() === old ? 0.5 : 0.25));
+    const drawn = async (asked = lanes.answer(project, 120, { trackIds: [lead] }, yes)) => ((await asked).tracks[lead] as ArrangementStemPeaks).levels[0].max[1];
+    const asked = lanes.answer(project, 120, { trackIds: [lead] }, yes);
+    await Promise.resolve();
+    await api.pluginHost.invoke(SYNTH, 'writeMidiClip', [lead, notes(72)]);
+    expect(await drawn(asked)).toBe(0.25);
+    await api.pluginHost.invoke(SYNTH, 'writeMidiClip', [lead, notes(60)]);
+    expect(await drawn()).toBe(0.5);
+  });
+
+  it('are made at the rate the song plays at, so that Play finds them made', async () => {
+    const { project, lead } = await song();
+    const made = jest.fn(async () => sound(0.5));
+    const lanes = new LanePeaksCache(made, () => 44_100);
+    const { tracks } = await lanes.answer(project, 120, { trackIds: [lead] }, yes);
+    expect(made).toHaveBeenCalledWith(expect.objectContaining({ id: lead }), expect.anything(), 120, 44_100);
+    expect(tracks[lead]).toHaveProperty('sampleRate', 44_100);
+  });
+
   it('come for a sample or a recording too, by its file', async () => {
     const { project, bass } = await song();
     const store = getBrowserPluginStateStore();

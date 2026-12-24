@@ -2,7 +2,8 @@
  * "Developer Tools — sas CLI" section of the Settings panel.
  *
  * Lets the user install, reinstall, or uninstall the `sas` command
- * line wrapper on macOS. Two install paths:
+ * line wrapper. On Windows that is Studio's folder on the user's own
+ * PATH, with no admin prompt. On macOS there are two install paths:
  *
  *   1. System-wide (admin prompt) → /usr/local/bin/sas. Works from
  *      any terminal out of the box.
@@ -35,6 +36,7 @@ type CliStatus =
       wrapperAppPath: string;
       wrapperCliEntry: string;
       requiresPathManualAdd: boolean;
+      hiddenBy?: string | null;
     }
   | {
       state: 'stale';
@@ -64,6 +66,7 @@ function getBridge(): CliBridge | null {
 }
 
 const IS_MAC = navigator.platform.toUpperCase().includes('MAC');
+const IS_WINDOWS = navigator.platform.toUpperCase().startsWith('WIN');
 
 export const CliIntegrationSection: React.FC = () => {
   const [status, setStatus] = useState<CliStatus | null>(null);
@@ -84,7 +87,7 @@ export const CliIntegrationSection: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (IS_MAC) refresh();
+    if (IS_MAC || IS_WINDOWS) refresh();
   }, [refresh]);
 
   const runSystemInstall = useCallback(
@@ -183,10 +186,10 @@ export const CliIntegrationSection: React.FC = () => {
     }
   }, [refresh]);
 
-  if (!IS_MAC) {
+  if (!IS_MAC && !IS_WINDOWS) {
     return (
       <div className="text-xs text-gray-400">
-        The `sas` CLI installer is currently macOS-only. On Windows and Linux, drive{' '}
+        On Linux the <code>sas</code> command comes with the .deb package. You can also drive{' '}
         {APP_DISPLAY_NAME} via the local HTTP API (<code>localhost:7655/api/v1/execute</code>)
         or MCP (<code>localhost:19100/sse</code>).
         <ToolPortNotice notice={toolPortTaken} />
@@ -199,7 +202,7 @@ export const CliIntegrationSection: React.FC = () => {
     <div className="space-y-3">
       <p className="text-xs text-gray-400">
         The <code>sas</code> command lets you drive {APP_DISPLAY_NAME} from any
-        terminal. Installing adds a small wrapper that runs the CLI through
+        terminal. {IS_WINDOWS ? 'Installing puts it on your own PATH; it runs' : 'Installing adds a small wrapper that runs the CLI'} through
         this app — <span className="italic">no Node.js required</span>.
       </p>
 
@@ -213,7 +216,7 @@ export const CliIntegrationSection: React.FC = () => {
             onClick={() => runSystemInstall('Install')}
             className="px-3 py-1.5 text-xs font-medium bg-primary hover:bg-primary-dark text-white rounded disabled:opacity-50"
           >
-            {busy ? 'Installing…' : 'Install CLI (admin required)'}
+            {busy ? 'Installing…' : IS_WINDOWS ? 'Install CLI' : 'Install CLI (admin required)'}
           </button>
         )}
         {offerFallback && (
@@ -309,6 +312,12 @@ const StatusLine: React.FC<{ status: CliStatus | null }> = ({ status }) => {
             {status.version ? <span className="ml-1 text-gray-500">({status.version})</span> : null}
             <span className="ml-1 text-gray-500">· {status.location === 'system' ? 'system-wide' : 'user-local'}</span>
           </p>
+          {status.hiddenBy && (
+            <p className="mt-1 text-yellow-300">
+              Another program has a command of this name, and it runs first: <code>{status.hiddenBy}</code>. The full path of
+              this one is <code>{status.installedAt}</code>.
+            </p>
+          )}
           {status.requiresPathManualAdd && (
             <p className="mt-1 text-yellow-300">
               Note: <code>~/.local/bin</code> isn&apos;t on PATH by default. Invoke by full

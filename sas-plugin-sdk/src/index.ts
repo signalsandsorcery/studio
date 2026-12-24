@@ -81,6 +81,7 @@ export type {
   // Agent auto-reveal (SDK 3.20.0): host → panel "show this track" requests.
   PluginRevealRequest,
   PluginRevealDrawerTab,
+  GenerationOptions,
   LLMGenerationRequest,
   LLMGenerationResult,
   // Tool-use LLM types — agentic plugins (chat panel, etc.) use these via
@@ -205,6 +206,8 @@ export { PluginError, STATE_NOT_APPLIED } from './types/plugin-sdk.types';
 // ============================================================================
 
 export { TrackRow, type SDKTrackRowProps } from './components/TrackRow';
+export { StopGeneratingButton } from './components/StopGeneratingButton';
+export { useGenerationStops, type GenerationRun, type GenerationStops } from './hooks/useGenerationStops';
 export {
   CrossfadeTrackRow,
   type CrossfadeTrackRowProps,
@@ -321,7 +324,7 @@ export {
   pitchToName,
 } from './components/PianoRollEditor';
 export { VolumeSlider } from './components/VolumeSlider';
-export { PanelMasterStrip, type PanelMasterStripProps } from './components/PanelMasterStrip';
+export { PanelMasterStrip, PanelMasterStripPlace, type PanelMasterStripProps } from './components/PanelMasterStrip';
 export { usePanelBus, type PanelBusMeterHandle, type UsePanelBusOptions, type UsePanelBusResult } from './hooks/usePanelBus';
 export { TrackExternalFxSection, type TrackExternalFxSectionProps } from './components/TrackExternalFxSection';
 export {

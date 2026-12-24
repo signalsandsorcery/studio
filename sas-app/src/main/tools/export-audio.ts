@@ -58,8 +58,8 @@ export const export_audio: ToolDefinition = {
   cli: {
     command: 'render export',
     examples: [
-      'sas render export --output-path /tmp/verse.wav',
-      'sas render export --scene-name Verse --output-path /tmp/verse.wav',
+      'sas render export --output /tmp/verse.wav',
+      'sas render export --scene-name Verse --output /tmp/verse.wav',
     ],
   },
   description: `Render a scene offline and save it as a WAV file at a user-specified path. Single-call answer to "export this as a WAV", "save the beat", "give me a bounce".

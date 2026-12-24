@@ -33,6 +33,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { SorceryProgressBar } from './SorceryProgressBar';
+import { StopGeneratingButton } from './StopGeneratingButton';
+import { useGenerationStops } from '../hooks/useGenerationStops';
 import { moveItem } from '../hooks/useTrackReorder';
 import type { PluginHost, SceneFamilyTrack } from '../types/plugin-sdk.types';
 import type { CrossfadeSelection } from './CrossfadeModal';
@@ -82,13 +84,19 @@ export interface TransitionDesignerProps {
    * one-sided sections (origin subjects fade out, target subjects fade in)
    * with no drag/gap/pairing. @since optional in SDK 2.41.0
    */
-  onCreateCrossfade?: (origin: CrossfadeSelection, target: CrossfadeSelection) => Promise<void>;
+  onCreateCrossfade?: (origin: CrossfadeSelection, target: CrossfadeSelection, runHost: PluginHost) => Promise<void>;
   /** Build a one-sided fade — the panel's existing handler. Should reject on failure. */
   onCreateFade: (
     selection: FadeSelection,
     direction: FadeDirection,
     gesture: FadeGesture,
+    runHost: PluginHost,
   ) => Promise<void>;
+  /**
+   * Shows Stop on a row while it is made. For panels that ask the AI service, and that use `runHost`, the last argument
+   * of the two callbacks above, for that request and for the tracks and notes that come of it. @since SDK 3.25.0
+   */
+  canStop?: boolean;
   /**
    * Collapse a column's family tracks into designer SUBJECTS (group families:
    * one cell per voice group, carrying the anchor's dbId). Applied per column
@@ -146,6 +154,7 @@ export function TransitionDesigner({
   onCreateAudioTransition,
   mapColumnSubjects,
   fadeEstimateMs,
+  canStop = false,
   familyLabel,
   testIdPrefix = 'transition-designer',
 }: TransitionDesignerProps): React.ReactElement {
@@ -161,6 +170,8 @@ export function TransitionDesigner({
   // In-flight creates, keyed by a STABLE row key (source dbIds, not index) so
   // several can run at once and a reorder mid-create still tracks the right row.
   const [creatingKeys, setCreatingKeys] = useState<Set<string>>(() => new Set());
+  const stops = useGenerationStops(host);
+  const allStopped = useRef(false);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   // Per one-sided-row audio effect (keyed by source dbId). Only meaningful when
   // onCreateAudioTransition is provided (audio panels).
@@ -370,6 +381,7 @@ export function TransitionDesigner({
         delete next[key];
         return next;
       });
+      const run = stops.begin(key, 'panel');
       try {
         if (row.type === 'crossfade') {
           const o = row.originId ? originByIdRef.current.get(row.originId) : undefined;
@@ -379,6 +391,7 @@ export function TransitionDesigner({
           await onCreateCrossfade(
             { dbId: o.dbId, name: o.name, role: o.role },
             { dbId: t.dbId, name: t.name, role: t.role },
+            run.host,
           );
         } else if (row.type === 'fade-out') {
           const o = row.originId ? originByIdRef.current.get(row.originId) : undefined;
@@ -387,7 +400,7 @@ export function TransitionDesigner({
           if (eff !== 'fade' && onCreateAudioTransition) {
             await onCreateAudioTransition({ dbId: o.dbId, name: o.name, role: o.role }, 'out', eff);
           } else {
-            await onCreateFade({ dbId: o.dbId, name: o.name, role: o.role }, 'out', defaultFadeGesture(o.role));
+            await onCreateFade({ dbId: o.dbId, name: o.name, role: o.role }, 'out', defaultFadeGesture(o.role), run.host);
           }
         } else {
           const t = row.targetId ? targetByIdRef.current.get(row.targetId) : undefined;
@@ -396,15 +409,16 @@ export function TransitionDesigner({
           if (eff !== 'fade' && onCreateAudioTransition) {
             await onCreateAudioTransition({ dbId: t.dbId, name: t.name, role: t.role }, 'in', eff);
           } else {
-            await onCreateFade({ dbId: t.dbId, name: t.name, role: t.role }, 'in', defaultFadeGesture(t.role));
+            await onCreateFade({ dbId: t.dbId, name: t.name, role: t.role }, 'in', defaultFadeGesture(t.role), run.host);
           }
         }
       } catch (err: unknown) {
-        setRowErrors((prev) => ({
+        if (!run.wasStopped(err)) setRowErrors((prev) => ({
           ...prev,
           [key]: err instanceof Error ? err.message : 'Failed to create transition.',
         }));
       } finally {
+        run.end();
         setCreatingKeys((prev) => {
           const next = new Set(prev);
           next.delete(key);
@@ -412,7 +426,7 @@ export function TransitionDesigner({
         });
       }
     },
-    [onCreateCrossfade, onCreateFade, onCreateAudioTransition],
+    [onCreateCrossfade, onCreateFade, onCreateAudioTransition, stops],
   );
 
   // Fire every eligible row through a bounded concurrency pool.
@@ -425,9 +439,10 @@ export function TransitionDesigner({
       return k !== null && !creatingKeysRef.current.has(k);
     });
     if (eligible.length === 0) return;
+    allStopped.current = false;
     let cursor = 0;
     const worker = async (): Promise<void> => {
-      while (cursor < eligible.length) {
+      while (cursor < eligible.length && !allStopped.current) {
         const row = eligible[cursor];
         cursor += 1;
         await createRow(row);
@@ -437,6 +452,14 @@ export function TransitionDesigner({
       Array.from({ length: Math.min(CREATE_ALL_CONCURRENCY, eligible.length) }, () => worker()),
     );
   }, [createRow, fadeOnly]);
+  /** Also those that wait for their turn are not made. */
+  const stopAll = (): void => {
+    allStopped.current = true;
+    for (const key of creatingKeysRef.current) stops.stop(key);
+  };
+  const stopRow = (key: string): React.ReactElement | null => canStop
+    ? <StopGeneratingButton onStop={() => stops.stop(key)} className="w-full px-2 py-0.5 text-[10px]" title="Stop. Nothing is added to the scene." />
+    : null;
 
   const fromLabel = fromName ?? 'origin';
   const toLabel = toName ?? 'target';
@@ -611,6 +634,7 @@ export function TransitionDesigner({
                 statusText="CREATING"
                 estimatedDurationMs={fadeEstimateMs ?? FADE_ESTIMATE_MS}
               />
+              {stopRow(key)}
             </div>
           ) : (
             <button
@@ -656,6 +680,12 @@ export function TransitionDesigner({
               >
                 {creatingKeys.size} creating…
               </span>
+            )}
+            {canStop && creatingKeys.size > 1 && (
+              <button type="button" data-testid={`${testIdPrefix}-stop-all`} onClick={stopAll} title="Stop all of them. Nothing more is added to the scene."
+                className="px-2 py-0.5 text-[10px] font-medium rounded-sm border bg-sas-panel border-sas-border text-sas-text hover:border-red-400 hover:text-red-400 whitespace-nowrap">
+                Stop all
+              </button>
             )}
             <button
               type="button"
@@ -727,6 +757,12 @@ export function TransitionDesigner({
             <span className="text-[10px] text-sas-accent whitespace-nowrap" data-testid={`${testIdPrefix}-creating-count`}>
               {creatingKeys.size} creating…
             </span>
+          )}
+          {canStop && creatingKeys.size > 1 && (
+            <button type="button" data-testid={`${testIdPrefix}-stop-all`} onClick={stopAll} title="Stop all of them. Nothing more is added to the scene."
+              className="px-2 py-0.5 text-[10px] font-medium rounded-sm border bg-sas-panel border-sas-border text-sas-text hover:border-red-400 hover:text-red-400 whitespace-nowrap">
+              Stop all
+            </button>
           )}
           <button
             type="button"
@@ -836,6 +872,7 @@ export function TransitionDesigner({
                             row.type === 'crossfade' ? CROSSFADE_ESTIMATE_MS : FADE_ESTIMATE_MS
                           }
                         />
+                        {stopRow(key)}
                       </div>
                     ) : (
                       <button

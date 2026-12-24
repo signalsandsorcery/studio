@@ -105,9 +105,9 @@ export class GeminiBackend implements AgentBackend {
     this.defaultModel = options.model ?? GEMINI_DEFAULT_MODEL;
   }
 
-  async complete(request: LLMToolUseRequest): Promise<LLMToolUseResponse> {
+  async complete(request: LLMToolUseRequest, signal?: AbortSignal): Promise<LLMToolUseResponse> {
     try {
-      return await this.host.generateWithLLMTools(request);
+      return await this.host.generateWithLLMTools(request, { signal });
     } catch (err) {
       throw classifyGeminiError(err);
     }

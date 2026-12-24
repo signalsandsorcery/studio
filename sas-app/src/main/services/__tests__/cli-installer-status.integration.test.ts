@@ -84,7 +84,12 @@ function wrapper(cliEntry: string, mode = 0o755) {
   write(mockUser, generateWrapperScript({ appExe: mockExe, cliEntry, version: '6.0.0-fixture' }), mode);
 }
 
-const fromSettings = async () => mockHandlers.get('cli:getStatus')!();
+/** As on a Mac, whose wrapper this is about; Windows is asked in another way (cli-installer-windows.ts). */
+const fromSettings = async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+  try { return await mockHandlers.get('cli:getStatus')!(); } finally { Object.defineProperty(process, 'platform', platform); }
+};
 
 beforeEach(() => {
   actualFs.rmSync(mockHome, { recursive: true, force: true });

@@ -259,6 +259,9 @@ export class PluginHostImplCore {
    *  the safe back-compat default enforced by assertSceneMeterSupported(). */
   protected readonly supportedTimeSignatures: string[] | '*' | undefined;
 
+  /** What the user picked in this plugin's open dialogs since the app started (plugin-reads.ts). */
+  readonly pickedPaths = new Set<string>();
+
   /** Engine track ID → DB UUID mapping, maintained by adoptSceneTracks() and createTrack() */
   protected readonly engineIdToDbId: Map<string, string> = new Map();
 

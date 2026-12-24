@@ -131,8 +131,8 @@ import {
   "version": "1.0.0",
   "description": "A custom generator plugin",
   "generatorType": "midi",
-  "main": "index.js",
-  "minHostVersion": "1.0.0",
+  "main": "dist/index.js",
+  "minHostVersion": "3.0.0",
   "capabilities": {
     "requiresLLM": true,
     "requiresSurgeXT": true
@@ -148,7 +148,7 @@ Generator types: `midi` | `audio` | `sample` | `hybrid`
 import type { GeneratorPlugin, PluginHost, PluginUIProps, PluginSettingsSchema, MusicalContext } from '@signalsandsorcery/plugin-sdk';
 import { MyPanel } from './components/Panel';
 
-export class MyPlugin implements GeneratorPlugin {
+export default class MyPlugin implements GeneratorPlugin {
   readonly id = '@my-org/my-plugin';
   readonly displayName = 'My Plugin';
   readonly version = '1.0.0';
@@ -223,18 +223,26 @@ export function MyPanel({ host, activeSceneId, isAuthenticated, isConnected }: P
 }
 ```
 
-### 4. Install the plugin
+### 4. Build and install the plugin
 
-Place the compiled plugin in:
+Export the class (or an instance of it) as the default export or as `plugin`. Build it to one CommonJS file, the `main`
+of `plugin.json`, with `react`, `react-dom` and `@signalsandsorcery/plugin-sdk` left out of the bundle: Studio gives the
+plugin its own. Everything else has to be in the file. The same file runs in Studio's main process, for `activate()`, and
+in its page, for the panel, so whatever stands at its top runs twice.
 
-```
-~/.signals-and-sorcery/plugins/my-plugin/
-  plugin.json
-  index.js
-  ...
-```
+Copy the folder with `plugin.json` and the built files into Studio's plugins folder (Settings, Manage Plugins, Open Folder):
 
-Restart Signals & Sorcery. The plugin appears in the workstation accordion.
+| OS | Plugins folder |
+|----|----------------|
+| macOS | `~/Library/Application Support/signals-and-sorcery/plugins/` |
+| Windows | `%APPDATA%\signals-and-sorcery\plugins\` |
+| Linux | `~/.local/share/signals-and-sorcery/plugins/` |
+
+A link to a folder elsewhere is not followed. Restart Studio. The plugin appears in the workstation accordion; one that
+can't be loaded is in the list under Manage Plugins with the reason.
+
+Studio can't call the actions of `getSkills()` of an installed plugin yet, and does not draw a form from
+`getSettingsSchema()`. The written know-how of `getAgentSkills()` is there for agents.
 
 ## PluginHost API Overview
 

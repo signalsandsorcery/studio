@@ -6,10 +6,9 @@
  * is free; only an existing track of ANOTHER plugin refuses a write.
  *
  * `anchorStatus` asks the host what it can through the listings plugins have:
- * the scene's readings (this plugin's scene data), this plugin's tracks and
- * every track of the ACTIVE scene (getPluginTracks, listSceneTracks,
- * listSceneAudioTracks), and this plugin's tracks in ANY scene
- * (listSceneFamilyTracks). The host stays the judge: a write the plugin thought
+ * the scene's readings (this plugin's scene data), this plugin's tracks
+ * (getPluginTracks, listSceneFamilyTracks) and every track of that scene
+ * (listSceneTracks, listSceneAudioTracks). The host stays the judge: a write the plugin thought
  * free is still refused (NOT_OWNED), and the callers say so in those words.
  */
 
@@ -56,20 +55,18 @@ export async function anchorStatus(host: unknown, sceneId: string, dbId: string,
   if (readings && readings.includes(dbId)) return 'current';
   const h = host as AnchorHost;
   const active = typeof h.getActiveSceneId === 'function' && h.getActiveSceneId() === sceneId;
-  if (active) {
-    const mine = typeof h.getPluginTracks === 'function' ? await h.getPluginTracks().catch(() => null) : null;
-    if (mine?.some((t) => t.dbId === dbId)) return 'ours';
-    const audio = typeof h.listSceneAudioTracks === 'function' ? await h.listSceneAudioTracks().catch(() => null) : null;
-    const a = audio?.find((t) => t.dbId === dbId);
-    if (a) return a.pluginId ? (a.pluginId === TEXT2VOICE_PLUGIN_ID ? 'ours' : 'foreign') : 'unknown';
-    const midi = typeof h.listSceneTracks === 'function' ? await h.listSceneTracks().catch(() => null) : null;
-    if (midi?.some((t) => t.dbId === dbId)) return mine ? 'foreign' : 'unknown';
-    if (midi && audio) return 'gone';
-  }
-  // Any scene: this plugin's own tracks there (the host narrows the family listing to the calling plugin's rows).
-  const family = typeof h.listSceneFamilyTracks === 'function' ? await h.listSceneFamilyTracks(sceneId).catch(() => null) : null;
-  if (family) return family.some((t) => t.dbId === dbId) ? 'ours' : 'gone';
-  return 'unknown';
+  // This plugin's own tracks there (the host narrows the family listing to the calling plugin's rows).
+  const lists: Array<Promise<ReadonlyArray<{ dbId: string }>> | undefined> = [active ? h.getPluginTracks?.() : undefined, h.listSceneFamilyTracks?.(sceneId)];
+  const own = (await Promise.all(lists.map((list) => list?.catch(() => null)))).filter((list) => !!list);
+  if (own.some((list) => list?.some((t) => t.dbId === dbId))) return 'ours';
+  // Every track there. A host before SDK 3.25 lists the active scene whatever it is asked for: a foreign track of
+  // another scene is then 'gone', and the host still refuses the write.
+  const audio = (await h.listSceneAudioTracks?.(sceneId).catch(() => null)) ?? null;
+  const a = audio?.find((t) => t.dbId === dbId);
+  if (a) return a.pluginId ? (a.pluginId === TEXT2VOICE_PLUGIN_ID ? 'ours' : 'foreign') : 'unknown';
+  const midi = (await h.listSceneTracks?.(sceneId).catch(() => null)) ?? null;
+  if (midi?.some((t) => t.dbId === dbId)) return own.length > 0 ? 'foreign' : 'unknown';
+  return (midi && audio) || own.length > 0 ? 'gone' : 'unknown';
 }
 
 /** The skip reason for a section an existing track of another plugin sings (the host's words). */

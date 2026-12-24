@@ -67,7 +67,7 @@ export const FIELD_KEYS = {
   'scene.name': { entity: 'scene', grain: 'property', path: 'name', doc: 'a scene display name' },
   'scene.bars': { entity: 'scene', grain: 'property', path: 'bars', doc: 'a scene loop length in bars' },
   'scene.timeSignature': { entity: 'scene', grain: 'property', path: 'timeSignature', doc: 'a scene meter' },
-  'scene.levelDb': { entity: 'scene', grain: 'property', path: 'levelDb', doc: 'a scene level (D-167: one level)' },
+  'scene.levelDb': { entity: 'scene', grain: 'property', path: 'levelDb', doc: 'a scene level (one level)' },
   'transition.create': { entity: 'scene', grain: 'entity', path: '', doc: 'a new transition scene between two scenes' },
   'transition.crossfade': { entity: 'scene', grain: 'property', path: 'crossfades', doc: 'a crossfade pair in a transition' },
   // tracks

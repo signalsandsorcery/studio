@@ -2,11 +2,11 @@
 import { smokeRequested } from './packaged-smoke-guard';
 import { readSmokeContract } from './packaged-smoke-contract';
 import { requirePassedSmokeReview } from './packaged-smoke-review';
-import { app } from 'electron';
+import { app, BrowserWindow, dialog } from 'electron';
 import { appImageSandboxRefusal, refuseStart, sandboxSwitchedOff } from './appimage-sandbox-guard';
 import { linuxGlibcRefusal } from './linux-glibc-guard';
 import { missingEngineRefusal } from './missing-engine-guard';
-import { enterServerMode, serverModeProblem, serverModeRequested } from './server-mode';
+import { answerUnseenDialogs, enterServerMode, serverModeProblem, serverModeRequested } from './server-mode';
 import { runStemModelCommand, stemModelCommand } from './stem-model-command';
 
 /**
@@ -25,11 +25,13 @@ async function enter(): Promise<void> {
   // #579: a Linux too old for the bundled engine (glibc below the floor) says so instead of failing to start it.
   const tooOld = linuxGlibcRefusal(process.platform);
   if (tooOld) { await refuseStart(tooOld); return; }
-  // E12: the headless server; its checks pass before anything else loads, and it sets the env the API reads.
+  // Without a window: its checks pass before anything else loads, and it sets the env the API reads.
   if (serverModeRequested(process.argv, process.env)) {
     const problem = serverModeProblem(process.platform, process.env, app.commandLine.getSwitchValue('ozone-platform'));
     if (problem) { await refuseStart(problem); return; }
     enterServerMode(process.env);
+    if (process.platform === 'darwin') app.setActivationPolicy('accessory'); // before the Dock hears of it
+    answerUnseenDialogs(dialog, () => BrowserWindow.getAllWindows().some((win) => !win.isDestroyed() && win.isVisible()));
   }
   if (!smokeRequested(process.env)) {
     const command = stemModelCommand(process.argv);

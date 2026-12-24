@@ -169,7 +169,7 @@ describe('S-680: a generated audio track arrives as its render', () => {
     expect(clip).toEqual(expect.objectContaining({ startFrames: 0, offsetFrames: 0, lengthFrames: null, gainDb: 0, tileToScene: false }));
     expect(p.files[clip?.file as string]).toBe(clones.find((x) => x.key === renderCloneKey(VOX_A))?.rel);
     expect(details(p.report.different, RENDER_CARRIED)).toContain('Vox A');
-    expect(details(p.report.different, 'tracks with no instrument get the default Surge XT (S-332)')).not.toContain('Vox');
+    expect(details(p.report.different, 'tracks with no instrument get the default Surge XT')).not.toContain('Vox');
   });
 
   it('a frozen one with its render: carried live on the render at its stored place, no convert.freeze (nothing to unfreeze into Surge)', () => {

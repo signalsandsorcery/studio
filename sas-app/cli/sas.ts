@@ -16,8 +16,12 @@
  * See Section 23.2 of docs-ai-planning/ai-orchestration-design.md for design.
  */
 
+import * as fs from 'fs';
+import * as path from 'path';
+import { quitApp, startApp } from './app-process';
+import { windowsCommand } from './windows-command';
 import { ApiClient, type ToolInfo } from './api-client';
-import { readDoorToken } from './door';
+import { readDoorToken, readDoorUrl } from './door';
 import { parseArgv, type InputSchema } from './argv';
 
 const PROGRAM = 'sas';
@@ -34,6 +38,7 @@ function extractTopFlags(argv: string[]): ParsedArgv {
   while (i < argv.length) {
     const t = argv[i];
     if (t === '--pretty') { out.flags.pretty = true; i++; continue; }
+    if (t === '--json' && !argv[i + 1]?.startsWith('{')) { i++; continue; } // it prints JSON anyway
     if (t === '--quiet') { out.flags.quiet = true; i++; continue; }
     if (t === '--help' || t === '-h') { out.flags.help = true; i++; continue; }
     if (t === '--api') { out.flags.baseUrl = argv[i + 1]; i += 2; continue; }
@@ -57,21 +62,31 @@ function topLevelHelp(): string {
 
 USAGE
   ${PROGRAM} <action> [--key value]...        Run a tool action by name
+  ${PROGRAM} run <action> [-p key=value]...   The same, as the app's hints write it
+  ${PROGRAM} <words> [--key value]...         The same, by its words (for example: ${PROGRAM} scene create)
   ${PROGRAM} list-actions                     List the curated tool actions
   ${PROGRAM} tool_search --query "<terms>"    Search for tools (incl. hidden ones) by topic
   ${PROGRAM} help [action]                    Show usage for a specific action
   ${PROGRAM} health                           Check that the API is reachable
+  ${PROGRAM} start [--no-window]              Start Studio and wait until it can work; without a window nothing is shown or asked
+  ${PROGRAM} quit                             Quit Studio as its menu does; the open song is kept
+  ${PROGRAM} command add|remove|status        Windows: put sas on your PATH, take it off, or say which sas runs
+  ${PROGRAM} status                           Say what runs: API, engine, database, sign-in, project
   ${PROGRAM} events stream                    Stream typed domain events (SSE)
   ${PROGRAM} jobs list [--status <s>]         List background jobs
   ${PROGRAM} jobs get <id>                    Get one job's state
   ${PROGRAM} jobs wait <id> [--timeout <ms>]  Long-poll until a job completes
   ${PROGRAM} jobs cancel <id>                 Cancel a running job
 
+ON EVERY ACTION
+  --idempotency-key <key>  Safe to repeat: the same key, action and parameters answer the first result
+
 GLOBAL FLAGS
   --pretty            Indent JSON output (default: compact, pipe-friendly)
   --quiet             Suppress error messages on stderr
-  --api <url>         Override API base URL (default $SAS_API_URL or http://localhost:7655)
+  --api <url>         Override API base URL (default $SAS_API_URL, or where Studio listens)
   -h, --help          Show this help
+  --version           Show Studio's version
 
 DISCOVERY
   list-actions shows the curated default surface. Many tools (deck control,
@@ -144,14 +159,23 @@ function camelToKebab(s: string): string {
   return s.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
 }
 
-async function findAction(client: ApiClient, name: string): Promise<ToolInfo | null> {
+/** The tool that the first words name, and what is left for it: its name, `run` and its name, or its command's words. */
+async function actionOf(client: ApiClient, words: readonly string[]): Promise<{ tool: ToolInfo | null; name: string; rest: string[] }> {
+  const [first = '', ...after] = words[0] === 'run' && words[1] !== undefined && !words[1].startsWith('-') ? words.slice(1) : words;
   // Include deferred tools so chat-plugin agents can invoke any tool they
   // discovered via tool_search. Without this, deferred tools like scene_create
   // resolve to "unknown action" even though /api/v1/actions?include_deferred=true
   // clearly advertises them. The user-facing `list-actions` command intentionally
   // keeps the curated surface (no include_deferred) to avoid clutter.
   const actions = await client.listActions({ includeDeferred: true });
-  return actions.find((a) => a.name === name) ?? null;
+  const named = actions.find((a) => a.name === first);
+  if (named) return { tool: named, name: first, rest: after };
+  for (let n = Math.min(4, words.length); n >= 1; n--) {
+    const said = words.slice(0, n).join(' ');
+    const tool = actions.find((a) => a.cli?.command === said);
+    if (tool) return { tool, name: tool.name, rest: words.slice(n) };
+  }
+  return { tool: null, name: first, rest: after };
 }
 
 /** The refusal code the registry answers for a tool the open project cannot run (core-tool-result.ts). */
@@ -211,8 +235,7 @@ async function cmdHelp(
     process.stdout.write(topLevelHelp());
     return 0;
   }
-  const action = rest[0];
-  const tool = await findAction(client, action);
+  const { tool, name: action } = await actionOf(client, rest);
   if (!tool) {
     process.stderr.write(`${PROGRAM}: unknown action: ${action}\n`);
     return 1;
@@ -224,6 +247,11 @@ async function cmdHelp(
 async function cmdHealth(client: ApiClient, pretty: boolean): Promise<number> {
   const result = await client.health();
   printJson(result, pretty);
+  return 0;
+}
+
+async function cmdStatus(client: ApiClient, pretty: boolean): Promise<number> {
+  printJson(await client.status(), pretty);
   return 0;
 }
 
@@ -283,11 +311,10 @@ async function cmdJobs(client: ApiClient, rest: string[], pretty: boolean): Prom
 
 async function cmdAction(
   client: ApiClient,
-  action: string,
-  rest: string[],
+  words: string[],
   flags: ParsedArgv['flags']
 ): Promise<number> {
-  const tool = await findAction(client, action);
+  const { tool, name: action, rest } = await actionOf(client, words);
   if (!tool) {
     // S-871 P12 (D-714, D-499): /actions leaves out the tools the open project cannot run (recording_start in the
     // preview). Ask the app anyway: its typed refusal (unsupported_in_core_project + words) beats "unknown action".
@@ -318,8 +345,15 @@ async function cmdAction(
   }
 
   // Warn about unknown flags but don't fail — schema may evolve faster than callers
-  if (parsed.unknownFlags.length > 0 && !flags.quiet) {
-    process.stderr.write(`${PROGRAM}: warning: unknown flags for ${action}: ${parsed.unknownFlags.join(' ')}\n`);
+  // Every tool takes it: the same key, tool and parameters answer the first result again.
+  const unknown = parsed.unknownFlags.filter((flag) => flag !== '--idempotency-key' && flag !== '--idempotencyKey');
+  if (unknown.length > 0 && !flags.quiet) {
+    process.stderr.write(`${PROGRAM}: warning: unknown flags for ${action}: ${unknown.join(' ')}\n`);
+  }
+
+  if (parsed.positionals.length > 0) {
+    printError(`${action} takes nothing for: ${parsed.positionals.join(' ')}. Name it with a flag; see '${PROGRAM} help ${action}'.`, flags.quiet);
+    return 2;
   }
 
   const result = await client.execute(action, parsed.params);
@@ -333,9 +367,18 @@ async function cmdAction(
   return 0;
 }
 
+/** Studio's version: this is part of it. */
+function version(): string {
+  let folder = __dirname;
+  while (!fs.existsSync(path.join(folder, 'package.json')) && path.dirname(folder) !== folder) folder = path.dirname(folder);
+  return (JSON.parse(fs.readFileSync(path.join(folder, 'package.json'), 'utf8')) as { version: string }).version;
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
+  if (argv.length === 1 && argv[0] === '--version') { process.stdout.write(`${version()}\n`); return 0; }
   const { flags, rest } = extractTopFlags([...argv]);
-  const client = new ApiClient(flags.baseUrl, readDoorToken());
+  const connect = (): ApiClient => new ApiClient(flags.baseUrl ?? process.env.SAS_API_URL ?? readDoorUrl(), readDoorToken());
+  const client = connect();
 
   if (rest.length === 0 || flags.help) {
     if (rest.length === 0 || (flags.help && rest.length === 0)) {
@@ -349,11 +392,15 @@ export async function main(argv: readonly string[]): Promise<number> {
 
   try {
     if (cmd === 'help') return await cmdHelp(client, tail, flags);
+    if (cmd === 'start') { printJson(await startApp(tail, connect), flags.pretty); return 0; }
+    if (cmd === 'quit' && tail.length === 0) { printJson(await quitApp(client), flags.pretty); return 0; }
+    if (cmd === 'command') { printJson(await windowsCommand(tail), flags.pretty); return 0; }
     if (cmd === 'health') return await cmdHealth(client, flags.pretty);
+    if (cmd === 'status' && tail.length === 0) return await cmdStatus(client, flags.pretty);
     if (cmd === 'list-actions') return await cmdListActions(client, flags.pretty);
     if (cmd === 'events') return await cmdEvents(client, tail);
     if (cmd === 'jobs') return await cmdJobs(client, tail, flags.pretty);
-    return await cmdAction(client, cmd, tail, flags);
+    return await cmdAction(client, rest, flags);
   } catch (err) {
     printError(err instanceof Error ? err.message : String(err), flags.quiet);
     return 1;

@@ -254,12 +254,13 @@ export const HOSTING_NOT_OWNED_REASON =
   'on projects made with the new engine a panel changes only the tracks it created; tracks of another panel, or made ' +
   'outside the panels, stay read-only to it';
 
-/** A track the panel owns (`meta['app.owner']`), or `NOT_OWNED` (an unknown track is NOT_OWNED, as the legacy host answers). */
+/** A track the panel owns (`meta['app.owner']`), or `NOT_OWNED`; `TRACK_NOT_FOUND` for one that is gone. */
 function ownedTrack(call: CoreHostingCall, trackId: unknown): { doc: CoreDocument; track: CoreTrack; scene: CoreScene } {
   const doc = docOrThrow();
   const id = typeof trackId === 'string' ? trackId : '';
   const place = id ? findCoreTrack(doc.project, id) : null;
-  if (!place || ownerOf(place.track) !== call.pluginId) {
+  if (!place) throw new PluginError('TRACK_NOT_FOUND', 'The track is not in the project any more.', { trackId: id });
+  if (ownerOf(place.track) !== call.pluginId) {
     throw new PluginError('NOT_OWNED', `Plugin "${call.pluginId}" does not own track "${id}": ${HOSTING_NOT_OWNED_REASON}`, {
       pluginId: call.pluginId,
       trackId: id,
@@ -2866,7 +2867,7 @@ const applyManagedFxPreset: CoreHostingHandler = async (call, args) => {
   if (!preset) throw new PluginError('ENGINE_ERROR', 'Limiter / Safety preset not found');
   await hostingWrite(call, 'applyManagedFxPreset', args, async (): Promise<void> => {
     const chain = trackNow(track.id).chain;
-    let index = chain.findIndex((sl) => sl.type === 'tracktion' && sl.fields.builtin === 'compressor');
+    let index = chain.findIndex((sl) => sl.type === 'builtin' && sl.fields.builtin === 'compressor');
     if (index >= 0) {
       if (!chain[index]!.enabled) {
         const r = await facade(call, 'plugin.setEnabled', { trackId: track.id, pluginIndex: index, enabled: true }, true);
@@ -2876,12 +2877,12 @@ const applyManagedFxPreset: CoreHostingHandler = async (call, args) => {
     } else {
       const order = FX_CHAIN_ORDER.compressor;
       const at = chain.findIndex((sl) => {
-        const cat = sl.type === 'tracktion' && typeof sl.fields.builtin === 'string' ? BUILTIN_CATEGORY[sl.fields.builtin] : undefined;
+        const cat = sl.type === 'builtin' && typeof sl.fields.builtin === 'string' ? BUILTIN_CATEGORY[sl.fields.builtin] : undefined;
         return cat !== undefined && (FX_CHAIN_ORDER as Record<string, number>)[cat]! > order;
       });
       const r = await facade(call, 'plugin.loadBuiltIn', { trackId: track.id, builtInName: 'compressor', ...(at >= 0 ? { index: at } : {}) }, true);
       if (!r.ok) throw coreFailure('Failed to arm safety limiter', r);
-      index = isRecord(r.data) && typeof r.data.index === 'number' ? r.data.index : trackNow(track.id).chain.findIndex((sl) => sl.type === 'tracktion' && sl.fields.builtin === 'compressor');
+      index = isRecord(r.data) && typeof r.data.index === 'number' ? r.data.index : trackNow(track.id).chain.findIndex((sl) => sl.type === 'builtin' && sl.fields.builtin === 'compressor');
       if (index < 0) throw new PluginError('ENGINE_ERROR', 'Failed to arm safety limiter: the compressor is not on the track after its load', { trackId: track.id });
     }
     const listed = await facadeRead('plugin.listParameters', { trackId: track.id, pluginIndex: index });

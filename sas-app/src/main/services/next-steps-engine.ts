@@ -560,7 +560,7 @@ const REGISTRY: Partial<Record<string, SuggestFn>> = {
   sas_apply_plan: () => [
     {
       description: 'Preview the result',
-      cli: 'sas preview <sceneId>',
+      cli: 'sas preview --scene-id <sceneId>',
       mcp: { tool: 'sas_render_preview', args: {} },
       priority: 'primary',
     },

@@ -496,7 +496,7 @@ export const plugin_install: ToolDefinition = {
   },
   description: `Install external plugin(s) from GitHub repository URL(s). Downloads and runs THIRD-PARTY code — the approval gate shows the URL(s) to the user before anything happens. Accepts a single repoUrl or a repoUrls batch (the batch mirrors the UI's "install missing plugins" flow when a .sasproj lists dependencies). A relaunch is required before an installed plugin's panel appears — tell the user to restart the app (packaged builds offer an in-app relaunch prompt); do NOT attempt to relaunch yourself.
 
-WHEN TO USE: User asks to install a plugin from a repo URL, or a project import reported missing plugin dependencies with source URLs.
+WHEN TO USE: User asks to install a plugin from a repo URL, or a project that was opened lacks plugins whose source URLs are known.
 WHEN NOT TO USE: For engine FX/instrument plugins (VST3/AU), use the rack tools — this installs SDK GeneratorPlugins only.
 INPUTS: repoUrl="https://github.com/user/repo" (single) OR repoUrls=[...] (batch). Exactly one of the two is required.
 OUTPUTS: success → { changes: { installed: [{pluginId, displayName}], failed: [{repoUrl, error}], requiresRestart: true } } with one plugin:installed event per installed plugin. Partial batch failures keep success=true with the failures listed; success=false only when EVERY install failed.

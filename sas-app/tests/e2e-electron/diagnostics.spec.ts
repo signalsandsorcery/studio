@@ -89,10 +89,9 @@ test.describe('Diagnostics in a disposable desktop profile', () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByText('Audio In / Out', { exact: true }).click();
     const calibrate = page.getByTestId('audio-routing-calibrate-button'), size = page.getByTestId('audio-routing-buffer-select');
-    await expect(calibrate, 'without an input there is nothing to measure').toBeDisabled();
     await page.getByTestId('audio-routing-input-select').selectOption('stand-in');
-    await calibrate.click();
-    await expect(page.getByText(/^This recording control is not available yet: .*latency calibration/)).toBeVisible();
+    await expect(calibrate, 'off with an input chosen too').toBeDisabled();
+    await expect(page.getByTestId('audio-routing-calibrate-off')).toContainText('can’t measure the delay. The saved value stays in use.');
     await expect(page.getByTestId('audio-routing-latency-display')).toHaveText('Latency: uncalibrated');
     await expect(size, 'it is shown, not chosen').toBeDisabled();
     const { audio } = await tool(page, 'system_get_health', {}) as unknown as { audio: { bufferSizeSamples: number } };

@@ -148,7 +148,7 @@ export async function renderVocalLineSkill(params: Record<string, unknown>, host
       message: 'This Text2Voice build cannot sing headlessly yet.',
       error: 'text2voice_skill_unavailable',
       remediation: mkRemediation('plugin_not_enabled', {
-        reason: 'The installed Text2Voice plugin does not export singTextFromParams (it arrives with render_vocal_line, S-871).',
+        reason: 'The installed Text2Voice plugin does not export singTextFromParams (it arrives with render_vocal_line).',
         fix: 'Update the Text2Voice plugin, or sing from its panel (Add Reading, then Sing).',
       }),
     };

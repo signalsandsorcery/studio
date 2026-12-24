@@ -565,9 +565,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
-  // CLI installer (macOS only — other platforms receive graceful fallbacks).
+  // CLI installer (macOS and Windows — Linux receives graceful fallbacks).
   //
-  // - install: admin-prompted system-wide install at /usr/local/bin/sas
+  // - install: admin-prompted system-wide install at /usr/local/bin/sas; on Windows the user's PATH, no prompt
   // - installUserLocal: no-admin fallback at ~/.local/bin/sas
   //   (not on PATH by default — UI explains)
   // - uninstall: removes whichever installation is present
@@ -1732,9 +1732,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openProject: (projectId: string) => ipcRenderer.invoke('binding:openProject', projectId),
     removeProject: (projectId: string) => ipcRenderer.invoke('binding:removeProject', projectId),
     newProject: (options?: { name?: string }) => ipcRenderer.invoke('binding:newProject', options),
-    importProject: () => ipcRenderer.invoke('project:import') as Promise<{
-      success: boolean; projectId?: string; projectName?: string; error?: string; warnings?: string[];
-    }>,
     // Export to Ableton: scene/project → WAV + MIDI + scene.json bundle folder
     // for the sas-ableton-extension. Folder destination is chosen via dialog.
     exportSceneToAbleton: (projectId: string, sceneId: string) =>
@@ -2136,6 +2133,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     /** Invoke a PluginHost method and return the result */
     invoke: (pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: string) =>
       ipcRenderer.invoke('pluginHost:invoke', pluginId, method, args, activeSceneId, ...stepArg(undoStep)),
+    /** Cut off a request to the AI service that the panel no longer waits for. */
+    stopGeneration: (pluginId: string, generationId: string) => ipcRenderer.invoke('pluginHost:stopGeneration', pluginId, generationId),
     /** Subscribe to plugin host events (trackStateChange, etc.) */
     subscribe: (pluginId: string, eventName: string, callback: (...args: unknown[]) => void) => {
       const channel = `pluginHost:event:${pluginId}:${eventName}`;
@@ -3108,9 +3107,6 @@ export interface ElectronAPI {
     removeProject: (projectId: string) => Promise<any>;
     // S-483: a core (.sasproject) project is created and opened in one step (kind 'core').
     newProject: (options?: { name?: string }) => Promise<{ success: boolean; error?: string; errorCode?: string; cancelled?: boolean; kind?: 'core'; projectId?: string; projectPath?: string; projectName?: string }>;
-    importProject: () => Promise<{
-      success: boolean; projectId?: string; projectName?: string; error?: string; warnings?: string[];
-    }>;
     // Export to Ableton (scene/project → WAV + MIDI + scene.json bundle folder)
     exportSceneToAbleton: (projectId: string, sceneId: string) => Promise<{
       success: boolean; outputDir?: string; sceneCount?: number; trackCount?: number; warnings: string[]; error?: string; canceled?: boolean;
@@ -3313,6 +3309,7 @@ export interface ElectronAPI {
   // Plugin Host Bridge — IPC proxy for PluginHost methods from renderer
   pluginHost: {
     invoke: (pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: string) => Promise<unknown>;
+    stopGeneration: (pluginId: string, generationId: string) => Promise<boolean>;
     subscribe: (pluginId: string, eventName: string, callback: (...args: unknown[]) => void) => () => void;
   };
 

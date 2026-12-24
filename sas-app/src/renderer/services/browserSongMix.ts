@@ -22,6 +22,7 @@ import { BrowserMixer } from './browserMixer';
 import { toPanelFxChain } from './browserPanelFx';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import type { BrowserProjectState } from './browserProjectPersistence';
+import type { Wanted } from './browserTrackRender';
 
 /** A track as the song plays it. */
 interface PlannedLayer {
@@ -142,22 +143,46 @@ export const breathe = (): Promise<void> => new Promise((resolve) => {
   port2.postMessage(null);
 });
 
+/** So many tracks are asked for at once. The threads that make them take them in this order. */
+const MAKE_AT_ONCE = 8;
+
 /** Make the sound of a part's layers. `missing` hears of a track that cannot be made; without it the song is refused. */
-export async function makePart(plan: SongPlan, part: SongPart, signal: AbortSignal, missing?: (error: TrackNotMade) => void): Promise<Layer[]> {
-  const made: Layer[] = [];
-  for (const { track, runs } of part.layers) {
-    await breathe();
-    signal.throwIfAborted();
-    try {
-      const sound = await keptLayer(track, plan.project.scenes[track.sceneId], plan.bpm, plan.sampleRate);
-      if (sound) made.push({ track, runs, sound });
-    } catch (error) {
-      if (!missing || !(error instanceof TrackNotMade)) throw error;
-      missing(error);
+export async function makePart(
+  plan: SongPlan, part: SongPart, { signal, turn }: Wanted, missing?: (error: TrackNotMade) => void,
+): Promise<Layer[]> {
+  const made: (Layer | null)[] = part.layers.map(() => null);
+  // Ends with `signal`, and when one track fails.
+  const work = new AbortController();
+  const end = (): void => work.abort(signal.reason);
+  signal.throwIfAborted();
+  signal.addEventListener('abort', end);
+  let next = 0;
+  const makeSome = async (): Promise<void> => {
+    while (next < part.layers.length) {
+      const at = next;
+      next += 1;
+      const { track, runs } = part.layers[at];
+      await breathe();
+      work.signal.throwIfAborted();
+      try {
+        const sound = await keptLayer(track, plan.project.scenes[track.sceneId], plan.bpm, plan.sampleRate, undefined, { signal: work.signal, turn });
+        if (sound) made[at] = { track, runs, sound };
+      } catch (error) {
+        if (missing && error instanceof TrackNotMade) missing(error);
+        else {
+          work.abort(error);
+          throw error;
+        }
+      }
     }
+  };
+  try {
+    await Promise.all(Array.from({ length: MAKE_AT_ONCE }, makeSome));
+  } finally {
+    signal.removeEventListener('abort', end);
   }
   signal.throwIfAborted();
-  return made;
+  return made.filter((layer) => layer !== null);
 }
 
 /** A sound in the graph: when it begins, on the context's clock, and what lets a loop fade. A ring has no such door. */
@@ -188,7 +213,10 @@ export function scheduleRun(
   const begin = Math.max(startFrame, fromFrame);
   if (begin >= endFrame) return;
   const time = (frame: number): number => (originFrame + frame) / ctx.sampleRate;
+  // A synth's sound has one channel. From here on it has two.
   const amp = ctx.createGain();
+  amp.channelCount = 2;
+  amp.channelCountMode = 'explicit';
   let playing = 0;
   const play = (buffer: AudioBuffer, first: number, door?: GainNode): AudioBufferSourceNode => {
     const source = ctx.createBufferSource();

@@ -129,7 +129,7 @@ class BrowserArrangement {
   private pending?: AbortController;
   private seconds = 0;
   private streaming = false;
-  private readonly lanes = new LanePeaksCache();
+  private readonly lanes = new LanePeaksCache(undefined, () => this.engine.soundRate());
   private meterTimer?: ReturnType<typeof setInterval>;
 
   constructor(

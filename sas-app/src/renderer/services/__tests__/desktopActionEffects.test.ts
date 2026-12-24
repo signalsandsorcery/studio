@@ -91,6 +91,9 @@ const SEEN: readonly (readonly [spec: string, title: string, actions: readonly s
   ['scene-copy', 'a double click on Duplicate makes one copy with its tracks in the source order', [
     'projectBinding.duplicateScene',
   ]],
+  ['stop-generating', 'by the row, by the sas command, and by deleting the track', [
+    'pluginHost.stopGeneration',
+  ]],
   ['two-studios', 'it works beside the first, says that it has no tool port, and an assistant reaches the first alone', [
     'setup.toolPortStatus',
   ]],
@@ -201,7 +204,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'a file, an import or an export, and no test opens it': [
     'appPaths.clearAbletonExports', 'appPaths.reveal', 'arrangement.chooseExportFolder',
     'arrangement.exportContext', 'binding.emptyCoreProjectTrash',
-    'binding.exportProjectToAbleton', 'binding.exportSceneToAbleton', 'binding.importProject',
+    'binding.exportProjectToAbleton', 'binding.exportSceneToAbleton',
     'binding.launchProject', 'binding.openProjectFile', 'binding.saveProject', 'bridge.install',
     'bridge.openScriptsFolder', 'bridge.uninstall', 'convertCopy.cancel', 'convertCopy.dryRun', 'convertCopy.make',
     'pluginHost:downloadFile', 'pluginHost:exportTrackAudio',
@@ -257,7 +260,7 @@ const UNSEEN: Readonly<Record<string, readonly string[]>> = {
   'does nothing on Desktop, whose page does not vanish under the musician; Web has the test': ['pluginHost:noteEdit'],
 };
 /** Lower it with every name that leaves UNSEEN. Raising it needs a reason that a reviewer accepts. */
-const UNSEEN_COUNT = 223;
+const UNSEEN_COUNT = 222;
 
 describe('every action on Desktop has a test that sees its effect, or is listed as unseen', () => {
   const seen = SEEN.flatMap(([, , actions]) => actions);

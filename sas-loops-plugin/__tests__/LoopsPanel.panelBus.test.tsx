@@ -69,6 +69,7 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
     mockUsePanelBusArgs.push({ host, sceneId });
     return mockPanelBus;
   },
+  PanelMasterStripPlace: () => <div data-testid="panel-master-strip-place" />,
   PanelMasterStrip: (props: Record<string, any>) => {
     mockStripRenders.push(props);
     return <div data-testid="panel-master-strip" />;
@@ -302,11 +303,14 @@ describe('LoopsPanel scene bus strip: when it shows', () => {
     expect(mockStripRenders).toHaveLength(0);
   });
 
-  it('is hidden until the first bus read comes back', async () => {
+  it('is hidden until the first bus read comes back, and its place above the rows is kept', async () => {
     mockPanelBus = makePanelBus({ bus: null });
     const host = makeHost();
     await mount(host);
     expect(screen.queryByTestId('panel-master-strip')).toBeNull();
+    const place = screen.getByTestId('panel-master-strip-place');
+    // eslint-disable-next-line no-bitwise
+    expect(place.compareDocumentPosition(screen.getByTestId('track-row')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('is absent under the no-scene and no-contract placeholders', async () => {

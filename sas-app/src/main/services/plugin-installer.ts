@@ -125,6 +125,10 @@ export async function installFromGitHub(repoUrl: string): Promise<PluginInstallR
       return fail(`Plugin "${manifest.id}" is already installed. Remove it first to reinstall.`);
     }
 
+    if (!fs.existsSync(path.join(tempDir, manifest.main))) {
+      return fail(`This repository has no built plugin: "${manifest.main}" is missing. Its author has to add the built files, or you build it yourself and copy the folder into the plugins folder.`);
+    }
+
     // 6. Move to plugins directory
     ensurePluginsDirectory();
     const pluginsDir = getPluginsDirectory();

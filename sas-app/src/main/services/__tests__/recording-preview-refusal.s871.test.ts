@@ -9,6 +9,7 @@
  *     is words (Settings shows it as it is), the typed code is `errorCode`;
  *   - panel host methods: startTrackRecording answers PluginError NOT_IMPLEMENTED in the preview's words.
  */
+import { LATENCY_CALIBRATION_OFF } from '../../../shared/latency-calibration';
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import type { IpcMainInvokeEvent } from 'electron';
 
@@ -119,13 +120,14 @@ describe('recording IPC refuses in words, the code in errorCode', () => {
     );
     for (const ch of PREVIEW_RECORDING_IPC_CHANNELS) {
       const handler = jest.fn((): string => 'captured the microphone');
+      const words = ch === 'audioRouting:probeMicLatency' ? LATENCY_CALIBRATION_OFF : RECORDING_PREVIEW_MESSAGE;
       await expect(gateIpcListener(ch, handler)(EVENT)).resolves.toEqual({
         success: false,
         ok: false,
-        error: RECORDING_PREVIEW_MESSAGE,
+        error: words,
         errorCode: 'unsupported_in_core_project',
-        message: RECORDING_PREVIEW_MESSAGE,
-        userMessage: RECORDING_PREVIEW_MESSAGE,
+        message: words,
+        userMessage: words,
       });
       expect(handler).not.toHaveBeenCalled();
     }
@@ -133,7 +135,7 @@ describe('recording IPC refuses in words, the code in errorCode', () => {
 
   it('on a core project the same channels answer the same words; the routing setup answers its own words', () => {
     setCurrentCoreProject(coreState());
-    for (const ch of PREVIEW_RECORDING_IPC_CHANNELS) expect(coreIpcRefusal(ch)).toMatchObject({ error: RECORDING_PREVIEW_MESSAGE, errorCode: 'unsupported_in_core_project' });
+    for (const ch of PREVIEW_RECORDING_IPC_CHANNELS) expect(coreIpcRefusal(ch)).toMatchObject({ error: ch === 'audioRouting:probeMicLatency' ? LATENCY_CALIBRATION_OFF : RECORDING_PREVIEW_MESSAGE, errorCode: 'unsupported_in_core_project' });
     for (const ch of ['audioDevice:setBufferSize', 'audioRouting:applyConfig', 'audioRouting:useSystemDefault']) {
       const r = coreIpcRefusal(ch);
       expect(r?.errorCode).toBe('unsupported_in_core_project');

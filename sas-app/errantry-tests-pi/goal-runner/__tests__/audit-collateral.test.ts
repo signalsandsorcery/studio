@@ -75,7 +75,7 @@ describe('detectCollateral', () => {
     const r = detectCollateral({ intents: rows, runId: 'run_1', projectId: 'p1', harnessIntentIds: new Set([rows[0].intentId]), forbidTools: [], manifest });
     expect(r).toEqual({
       ok: true,
-      intents: { total: 3, agent: 2, harness: 1, unattributed: 0, echoes: 0, byStatus: { applied: 3 } },
+      intents: { total: 3, agent: 2, harness: 1, unattributed: 0, echoes: 0, setup: 0, byStatus: { applied: 3 } },
       agentTools: { scene_create: 2 },
       findings: [],
       echoes: [],

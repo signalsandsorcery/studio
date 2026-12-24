@@ -113,7 +113,7 @@ export function AudioMethods<TBase extends GConstructor<EngineClientCore>>(Base:
     if (!res.ok) return res;
     const echo = (res.data as unknown as { sourceOffsetSamples?: unknown } | undefined)?.sourceOffsetSamples;
     if (typeof echo !== 'number' || echo <= 0) {
-      logSourceOffsetFallbackOnce('the engine did not echo it: older than S-475');
+      logSourceOffsetFallbackOnce('the engine did not echo it: an older engine');
       return { ...res, sourceOffsetSamples: 0 };
     }
     return { ...res, sourceOffsetSamples: echo };

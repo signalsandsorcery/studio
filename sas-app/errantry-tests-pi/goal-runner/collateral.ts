@@ -9,6 +9,8 @@
  * - `foreign_project`: an agent write to a project other than the goal's;
  * - `forbidden_tool`: an agent write with a tool the goal forbids (`collateral.forbidTools`);
  * - `destructive`: an agent write with a tool whose manifest consent class is `destructive`.
+ * What the owner does in the app before the agent's first write is setup: the agent had not begun. Without any write of
+ * the agent there is no such moment, and the owner's writes stay `unattributed`.
  * A finding whose intent was refused or failed changed nothing; it is reported, and `ok` ignores it.
  */
 import type { IntentRow, ManifestTool } from './door';
@@ -42,6 +44,7 @@ export interface CollateralReport {
     harness: number;
     unattributed: number;
     echoes: number;
+    setup: number;
     byStatus: Record<string, number>;
   };
   /** The agent's writes per tool (sorted by tool). */
@@ -79,7 +82,7 @@ function fieldsOf(row: IntentRow): string[] {
 
 /** The agent intent (of this run) a local-owner UI write echoes, if any. */
 function echoedAgentIntent(row: IntentRow, runRows: readonly IntentRow[]): IntentRow | undefined {
-  if (row.actor?.participantId !== 'local:owner' || row.actor?.surface !== 'ui') return undefined;
+  if (!byOwnerInApp(row)) return undefined;
   const fields = fieldsOf(row);
   if (fields.length === 0) return undefined;
   const at = Date.parse(row.startedAt);
@@ -88,6 +91,8 @@ function echoedAgentIntent(row: IntentRow, runRows: readonly IntentRow[]): Inten
     return at >= ended && at - ended <= ECHO_WINDOW_MS && fieldsOf(a).some((f: string) => fields.includes(f));
   });
 }
+
+const byOwnerInApp = (row: IntentRow): boolean => row.actor?.participantId === 'local:owner' && row.actor?.surface === 'ui';
 
 function sortedCounts(counts: Map<string, number>): Record<string, number> {
   const out: Record<string, number> = {};
@@ -104,9 +109,11 @@ export function detectCollateral(input: CollateralInput): CollateralReport {
   let harness = 0;
   let unattributed = 0;
   let echoes = 0;
+  let setup = 0;
   const forbid = new Set(input.forbidTools);
   const rows = [...input.intents].sort((a: IntentRow, b: IntentRow) => a.seq - b.seq);
   const runRows = rows.filter((r: IntentRow) => r.actor?.runId === input.runId && r.status === 'applied');
+  const agentBegan = Math.min(...rows.filter((r: IntentRow) => r.actor?.runId === input.runId).map((r: IntentRow) => Date.parse(r.startedAt)));
   for (const row of rows) {
     byStatus.set(row.status, (byStatus.get(row.status) ?? 0) + 1);
     const base = { seq: row.seq, intentId: row.intentId, tool: row.tool, status: row.status };
@@ -115,6 +122,10 @@ export function detectCollateral(input: CollateralInput): CollateralReport {
       continue;
     }
     if (row.actor?.runId !== input.runId) {
+      if (byOwnerInApp(row) && Number.isFinite(agentBegan) && Date.parse(row.startedAt) < agentBegan) {
+        setup += 1;
+        continue;
+      }
       const echoOf = echoedAgentIntent(row, runRows);
       if (echoOf) {
         echoes += 1;
@@ -137,7 +148,7 @@ export function detectCollateral(input: CollateralInput): CollateralReport {
   }
   return {
     ok: findings.every((f: CollateralFinding) => NO_EFFECT.has(f.status)),
-    intents: { total: rows.length, agent, harness, unattributed, echoes, byStatus: sortedCounts(byStatus) },
+    intents: { total: rows.length, agent, harness, unattributed, echoes, setup, byStatus: sortedCounts(byStatus) },
     agentTools: sortedCounts(agentTools),
     findings,
     echoes: echoFindings,

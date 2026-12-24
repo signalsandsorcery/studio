@@ -23,6 +23,7 @@ import type {
   ResolvedTrackGroup,
 } from '@signalsandsorcery/plugin-sdk';
 import {
+  StopGeneratingButton,
   GeneratorPanelShell,
   useGeneratorPanelCore,
   createSurgeSoundAdapter,
@@ -243,23 +244,27 @@ function PadVoiceGroupRow({
             </option>
           ))}
         </select>
-        <button
-          onClick={regenerate.request}
-          disabled={generateDisabled}
-          title={
-            anchorTrack.hasMidi
-              ? 'Regenerate the whole pad stack — replaces the current MIDI'
-              : 'Generate the whole pad stack'
-          }
-          className={`px-2 py-0.5 text-[10px] font-medium rounded-sm border transition-colors ${
-            generateDisabled
-              ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
-              : 'bg-sas-accent/10 border-sas-accent/30 text-sas-accent hover:bg-sas-accent/20'
-          }`}
-          data-testid="pad-generate"
-        >
-          {isGenerating ? 'Generating…' : 'Generate'}
-        </button>
+        {isGenerating ? (
+          <StopGeneratingButton onStop={() => ctx.handlers.stopGenerating(anchorTrack.handle.id)} />
+        ) : (
+          <button
+            onClick={regenerate.request}
+            disabled={generateDisabled}
+            title={
+              anchorTrack.hasMidi
+                ? 'Regenerate the whole pad stack — replaces the current MIDI'
+                : 'Generate the whole pad stack'
+            }
+            className={`px-2 py-0.5 text-[10px] font-medium rounded-sm border transition-colors ${
+              generateDisabled
+                ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
+                : 'bg-sas-accent/10 border-sas-accent/30 text-sas-accent hover:bg-sas-accent/20'
+            }`}
+            data-testid="pad-generate"
+          >
+            Generate
+          </button>
+        )}
         <button
           onClick={() => ctx.setGroupMute(memberEngineIds, !allMuted)}
           title="Mute group"

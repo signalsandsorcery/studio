@@ -296,6 +296,8 @@ export interface PanelGenerationStrategy {
 export interface CoreTrackHandlers {
   promptChange(trackId: string, prompt: string): void;
   generate(trackId: string): void;
+  /** @since SDK 3.25.0 */
+  stopGenerating(trackId: string): void;
   shuffle(trackId: string): void;
   /**
    * One-shot linked sync (@since SDK 2.48.0): broadcast the track's CURRENT

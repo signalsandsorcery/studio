@@ -207,7 +207,7 @@ export interface ProbeMicLatencyResult {
  *
  * S-866 K4b: the engine captures a short window from the configured input with no file (`audio.probeInputOnset`)
  * and answers the first frame whose channel-0 magnitude exceeds the threshold: the onset relative to the probe's
- * start, which we treat as the round-trip latency offset (none: 0). The offset is then persisted via the same path
+ * start, which we treat as the round-trip latency offset. The offset is then persisted via the same path
  * as audioDevice:setRecordingLatencyOffset (engine + electron-store). Nothing is recorded or written to disk.
  */
 export async function probeMicLatency(
@@ -228,7 +228,9 @@ export async function probeMicLatency(
 
     // Persist via the same path the explicit setter uses, so engine
     // + electron-store both update.
-    const offsetSamples = onset ?? 0;
+    // Nothing heard is no measurement: what was set before stays.
+    if (onset === null) return { samples: 0, error: 'No sound was heard, so the latency was not measured. The earlier value was kept.' };
+    const offsetSamples = onset;
     await engine.setRecordingLatencyOffsetSamples(offsetSamples);
     const { store } = await import('../config-store');
     store.set('audioDevice.recordingLatencyOffsetSamples', offsetSamples);

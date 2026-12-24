@@ -43,15 +43,17 @@ import {
   stempackRoleOfLayer,
   stempackTimeline,
   stempackTitleOf,
-  writeStempack,
   type StempackTimelineInput,
 } from '../../services/arranger/stempack-export';
+import { checkPlayerSong, type PlayerSongReport } from '../../services/arranger/player-song-export';
+import { writeInThread } from '../../services/arranger/song-files';
 import { failedTreatmentWarnings, parseFailedTreatments } from '../../services/core-treatment-notices';
 import { arrangementBusFxBanner, renderPluginWarnings, UNRESOLVED_PLUGIN_CODES, type CoreNoticeNames } from '../../services/core-playback-notices';
 import { coreNoticeNames } from '../../services/core-notice-names';
 import { activeCoreDocument } from '../../services/core-document-runtime';
 import { coreDiskSpace, diskSpaceMessage } from '../../../shared/disk-space-message';
-import { coreSceneCatalog, readCoreArrangement, sectionEndQn } from '../../services/core-arrangement-doc';
+import { inOrderHeard, layerSeconds, readyInTime, waitingPlay, whilePlayWaits } from '../../services/core-arrangement-ahead';
+import { coreSceneCatalog, readArrangedSong, readCoreArrangement, sectionEndQn } from '../../services/core-arrangement-doc';
 import {
   cancelCoreRender,
   coreArrangementPlay,
@@ -79,6 +81,7 @@ import {
   type CoreArrangementTarget,
   type CoreStemRenderOutcome,
   type CoreTransportResult,
+  type CoreLayer,
 } from '../../services/core-arrangement-transport';
 
 export type CoreTransportToolHandler = (params: Record<string, unknown>) => Promise<OperationResult>;
@@ -206,6 +209,8 @@ export interface CoreStemsReport {
   aborted?: boolean;
   /** S-533 (D-425): the plugins this run's layer renders played bypassed (their replies' `pluginNotices`). */
   pluginNotices: CoreStemRenderOutcome['pluginNotices'];
+  /** Layers that a Play need not wait for: {@link renderTheRest} renders them while it plays. */
+  left: CoreLayer[];
 }
 
 /**
@@ -219,13 +224,15 @@ function bypassedWarnings(doc: CoreDocument, notices: CoreStemsReport['pluginNot
 /**
  * Cue the arrangement, render and register every layer the cue reports missing or stale, cue again and count. Held
  * under the app's render lock (`arrangement-prep`): the deck starts are refused meanwhile, and the lock's engine half
- * (`arrangement.setRenderLock`) stops the arrangement while its stems render.
+ * (`arrangement.setRenderLock`) stops the arrangement while its stems render. They come in the order in which they are
+ * heard. Unless `whole`, it ends as soon as a Play waits and the rest will be there in time.
  */
 export async function ensureCoreStems(
   t: CoreArrangementTarget,
   report?: (done: number, total: number) => void,
   withLock: <T>(fn: () => Promise<T>) => Promise<T> = defaultLock,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  whole = true
 ): Promise<CoreTransportResult<CoreStemsReport>> {
   let cued = await cueCoreArrangement(t.arrangementId);
   if (!cued.ok) return cued;
@@ -242,10 +249,19 @@ export async function ensureCoreStems(
   let failed: CoreStemsReport['failed'] = [];
   let rendered = 0;
   let aborted = false;
+  let left: CoreLayer[] = [];
   let pluginNotices: CoreStemsReport['pluginNotices'] = [];
   if (need.length > 0 && signal?.aborted) aborted = true;
   else if (need.length > 0) {
-    const out = await withLock(() => renderCoreStems(need, { projectId: t.projectId, onProgress: report, ...(signal ? { signal } : {}) }));
+    const song = await readArrangedSong(cued.data);
+    const next = async (rest: readonly CoreLayer[]): Promise<CoreLayer | null> => {
+      if (!song) return rest[0] ?? null;
+      const play = waitingPlay();
+      const ordered = inOrderHeard(rest, song, play?.from ?? 0);
+      return !whole && play && readyInTime(ordered, layerSeconds()) ? null : ordered[0]!.layer;
+    };
+    const out = await withLock(() => renderCoreStems(need, { projectId: t.projectId, onProgress: report, next, ...(signal ? { signal } : {}) }));
+    left = out.left ?? [];
     rendered = out.registered.length;
     failed = out.failed;
     aborted = out.aborted === true;
@@ -264,8 +280,14 @@ export async function ensureCoreStems(
   }
   return {
     ok: true,
-    data: { rendered, failed, counts: coreStemCounts(after.data), planId: after.data.planId, state: after.data, pluginNotices, ...(aborted ? { aborted: true } : {}) },
+    data: { rendered, failed, counts: coreStemCounts(after.data), planId: after.data.planId, state: after.data, pluginNotices, left, ...(aborted ? { aborted: true } : {}) },
   };
+}
+
+/** Renders what a Play from there has to wait for; `left` is the rest. What was rendering beside the song gives way. */
+export async function prepareToPlay(t: CoreArrangementTarget, from: number): Promise<CoreTransportResult<CoreStemsReport>> {
+  (await import('../../services/core-arrangement-refresh')).stopRefreshingLayers();
+  return whilePlayWaits(from, () => ensureCoreStems(t, undefined, defaultLock, undefined, false));
 }
 
 /** True once another run's layer render has ended; false when there is none to wait for (or this run was cancelled). */
@@ -301,7 +323,7 @@ export async function startCoreArrangementStems(
   const tgt = targetOr('arrangement_start');
   if (!tgt.ok) return { ok: false, error: tgt.fail.message, remediation: tgt.fail.remediation };
   reportProgress(5, 'Reading which layer stems are missing or out of date');
-  const r = await ensureCoreStems(tgt.t, (done, total) => reportProgress(5 + Math.round((90 * done) / Math.max(1, total)), `Rendering layer stems (${done}/${total})`));
+  const r = await ensureCoreStems(tgt.t, (done, total) => reportProgress(5 + Math.round((90 * done) / Math.max(1, total)), `Rendering layer stems (${done}/${total})`), defaultLock, undefined, false);
   if (!r.ok) return { ok: false, error: r.error, remediation: remediationFor(r.errorCode, r.error, r.retryable) };
   const { counts } = r.data;
   const warnings = [...r.data.failed.map((f) => `The stem of track ${f.trackId} was not rendered: ${f.error}`), ...bypassedWarnings(tgt.t.doc, r.data.pluginNotices)];
@@ -315,7 +337,7 @@ export async function startCoreArrangementStems(
   }
   const partial = r.data.failed.length > 0;
   const end = await coreSongEndFrames(tgt.t, r.data.state);
-  reportProgress(100, partial ? `Arrangement partly ready: ${r.data.failed.length} layer stem(s) failed and play silent` : `Arrangement ready: ${counts.fresh}/${counts.total} layer stem(s) up to date`);
+  reportProgress(100, partial ? `Arrangement partly ready: ${r.data.failed.length} layer stem(s) failed and play silent` : `Arrangement ready: ${counts.fresh}/${counts.total} layer stem(s) up to date${r.data.left.length > 0 ? '; the rest are rendered while it plays' : ''}`);
   return {
     ok: true,
     data: {
@@ -348,16 +370,19 @@ const play: CoreTransportToolHandler = async (params) => {
   const { t } = tgt;
   // S-912 r2: an arrangement_start job still rendering the stems holds the render lock the core refuses play under;
   // the play waits for it (an agent calling start then play gets the play, not ARRANGEMENT_RENDER_LOCKED).
-  const { arrangingNow, waitForArrangementPrep } = await import('../../services/core-arrangement-ipc');
-  await waitForArrangementPrep(null);
+  const { arrangingNow, playsFrom, renderLeft, waitForArrangementPrep, without } = await import('../../services/core-arrangement-ipc');
+  const begins = await playsFrom(from);
+  await whilePlayWaits(begins, () => waitForArrangementPrep(null));
   // As the page's Play: what changed since the layers were rendered is heard, from the first bar on.
   const now = await coreArrangementState();
-  if (now.ok && !now.data.playing && !now.data.renderLock.held) await ensureCoreStems(t);
+  const made = now.ok && !now.data.playing && !now.data.renderLock.held ? await prepareToPlay(t, begins) : null;
+  const left = made?.ok ? made.data.left : [];
   const r = await coreArrangementPlay(t.arrangementId, typeof from === 'number' ? from : undefined);
+  if (r.ok) await arrangingNow(t.projectId);
+  await renderLeft(left);
   if (!r.ok) return coreRefusal(action, r);
-  await arrangingNow(t.projectId);
   const s = await coreArrangementState();
-  const warnings = s.ok ? silentWarning(s.data) : [];
+  const warnings = s.ok ? silentWarning(without(s.data, left)) : [];
   return {
     success: true,
     action,
@@ -577,7 +602,7 @@ const loopInstance: CoreTransportToolHandler = async (params) => {
 const CAP_FADE_SECONDS = 0.25;
 /** What an export may be asked for and does not make, in words. */
 const NOT_WRITTEN_WORDS: Readonly<Record<string, string>> = { ableton: 'the Ableton hand-off', score: 'export.json with the score' };
-const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack']);
+const CORE_EXPORT_KINDS = new Set(['mix', 'stems', 'editableStems', 'master', 'stempack', 'sasplay']);
 
 /**
  * S-877 (D-694 / D-698): what a stem package is made from that only the arrangement knows: its sections (instance ids,
@@ -770,7 +795,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
   if (params.score === true || params.scoreNotes === true) notDone.push('score');
   const notWritten = notDone.length === 0 ? '' : `Not written, this export cannot make it yet: ${notDone.map((k) => NOT_WRITTEN_WORDS[k] ?? k).join(' and ')}.`;
   if (doing.length === 0) {
-    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems and the stem package. ${notWritten}`);
+    return refuse(action, 'UNSUPPORTED', `On a project made with the new engine the export writes the mix, the master, the panel stems, the editable stems, the stem package and the playable song. ${notWritten}`);
   }
   if (activeCoreExport !== null || runningCoreRenderJobId() !== null) {
     const running = activeCoreExport?.jobId ?? null;
@@ -826,10 +851,13 @@ const exportTool: CoreTransportToolHandler = async (params) => {
         return invalid(action, parsed.message);
       }
       masterSpec = { ...resolveMaster(parsed.options), bitDepth: parsed.options.masterBitDepth, sampleRate: parsed.options.sampleRate ?? null };
+    }
+    const wantsSong = doing.includes('sasplay');
+    if (masterSpec || wantsSong) {
       tool = await mastering.tool();
       if (!tool) {
         release();
-        return refuse(action, 'AUDIO_TOOL_MISSING', 'sas-audio-tool is not installed: restart S&S, then export again (or export without the master).');
+        return refuse(action, 'AUDIO_TOOL_MISSING', `sas-audio-tool is not installed: restart S&S, then export again (or export without the ${masterSpec ? 'master' : 'playable song'}).`);
       }
     }
     const name = safeName(typeof params.name === 'string' && params.name.trim() !== '' ? params.name : `${t.doc.project.name || 'Project'} Bounce`);
@@ -842,7 +870,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
         try {
           // S-877 F6: with a stem package the package phase gets a real share of the bar (render ≤ 60, package 62-99)
           const wantsPack = doing.includes('stempack');
-          const P = wantsPack
+          const P = wantsPack || wantsSong
             ? { stems: [2, 20], render: [20, 60], resample: 60, master: 61, pack: [62, 99] }
             : { stems: [2, 40], render: [45, 95], resample: 96, master: 97, pack: [98, 99] };
           const span = (r: number[], f: number): number => r[0] + Math.round((r[1] - r[0]) * Math.max(0, Math.min(1, f)));
@@ -874,13 +902,17 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           const songSeconds = songEnd.data / Math.max(1, s.data.sampleRate);
           // S-877: the stem package's timeline is read before anything is written (a failure leaves no folder).
           let packTimeline: (StempackTimelineInput & { title: string }) | null = null;
-          if (wantsPack) {
+          if (wantsPack || wantsSong) {
+            let what = wantsPack ? 'STEMPACK_FAILED' : 'SASPLAY_FAILED';
             const tl = await stempackSource.timeline(t);
-            if (!tl.ok) return { ok: false, error: `STEMPACK_FAILED: ${tl.error} Nothing was exported.` };
+            if (!tl.ok) return { ok: false, error: `${what}: ${tl.error} Nothing was exported.` };
             try {
-              stempackTimeline(tl.data); // refuses what the format cannot carry, before the render
+              // Each refuses what its format cannot carry, before the render.
+              if (wantsPack) stempackTimeline(tl.data);
+              what = 'SASPLAY_FAILED';
+              if (wantsSong) checkPlayerSong(tl.data);
             } catch (err: unknown) {
-              return { ok: false, error: `STEMPACK_FAILED: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
+              return { ok: false, error: `${what}: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
             }
             packTimeline = tl.data;
           }
@@ -916,7 +948,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           // J10: the master is made from the mix, so the mix renders whenever a master is asked for (and is removed
           // afterwards when it was not asked for itself), as on the legacy engine.
           // S-877: the stem package is made from the mix (its fallback) and the panel stems (they sum to the mix).
-          const names = makeExportFileNamer(folder, name, doing.includes('mix') || masterSpec !== null || wantsPack, safeName);
+          const names = makeExportFileNamer(folder, name, doing.includes('mix') || masterSpec !== null || wantsPack || wantsSong, safeName);
           if (names.mixPath) outputs.push({ path: names.mixPath, kind: 'mix', label: 'Mix' });
           if (doing.includes('stems') || wantsPack) {
             const transient = doing.includes('stems') ? {} : { transient: true as const };
@@ -1121,6 +1153,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
           // S-877: the stem package, from the mix and the panel stems just rendered; a failed or cancelled package
           // fails the export and leaves no folder, as the master does.
           let stempack: Record<string, unknown> | null = null;
+          let song: PlayerSongReport | null = null;
           if (wantsPack && packTimeline && names.mixPath) {
             if (signal.aborted) {
               discard();
@@ -1150,7 +1183,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
             let packTool: AudioToolCommand | null = tool;
             run.phase = 'package';
             try {
-              const pack = await writeStempack({
+              const pack = await writeInThread('writeStempack', {
                 folder: path.join(folder, `${name} stempack`),
                 title: packTimeline.title,
                 mixWav: names.mixPath,
@@ -1198,7 +1231,28 @@ const exportTool: CoreTransportToolHandler = async (params) => {
               if (at >= 0) files.splice(at, 1);
             }
           }
-          // The mix stays only when it was asked for (the master or the stem package needed it).
+          if (wantsSong && packTimeline && names.mixPath && tool) {
+            const audioTool = tool;
+            run.phase = 'package';
+            try {
+              song = await writeInThread('writePlayerSongFile', {
+                file: path.join(folder, `${name}.sasplay`),
+                mixWav: names.mixPath,
+                timeline: packTimeline,
+                sceneNames: new Map(coreSceneCatalog(t.doc.project).scenes.map((x) => [String(x.id), x.name])),
+                resample: (input, output, rate, sig) => mastering.resample(audioTool, input, output, rate, sig),
+                master: async (input, output, targetLufs, ceilingDbtp, sig) => { await mastering.master(audioTool, { input, output, targetLufs, ceilingDbtp, bitDepth: 32 }, sig); },
+                signal,
+                onProgress: (f, what) => reportProgress(wantsPack ? P.pack[1] : span(P.pack, f), what),
+              });
+              files.push({ kind: 'sasplay', label: 'Playable song', path: song.path, bitDepth: 16, sampleRate: 48_000, peakDbfs: null });
+            } catch (err: unknown) {
+              discard();
+              if (signal.aborted) return { ok: false, error: CANCELLED_RENDER };
+              return { ok: false, error: `SASPLAY_FAILED: ${err instanceof Error ? err.message : String(err)} Nothing was exported.` };
+            }
+          }
+          // The mix stays only when it was asked for (the master, the stem package or the playable song needed it).
           if (!doing.includes('mix') && names.mixPath) {
             fs.rmSync(names.mixPath, { force: true });
             const at = files.findIndex((f) => f.kind === 'mix');
@@ -1221,6 +1275,7 @@ const exportTool: CoreTransportToolHandler = async (params) => {
                 sampleRate: s.data.sampleRate,
                 master,
                 stempack,
+                ...(song ? { sasplay: song } : {}),
                 nullTest: null,
                 monoContent: null,
                 abletonBundle: null,
@@ -1305,7 +1360,7 @@ const testTone: CoreTransportToolHandler = async (params) => {
   return {
     success: true,
     action,
-    message: `Test tone playing at ${r.frequency ?? frequency} Hz, level ${r.level ?? level}. On the Rust core it plays for 30 seconds through the preview player and stops by itself (KI-5).`,
+    message: `Test tone playing at ${r.frequency ?? frequency} Hz, level ${r.level ?? level}. On the Rust core it plays for 30 seconds through the preview player and stops by itself.`,
     changes: { trackId: r.trackId ?? 'preview', frequency: r.frequency ?? frequency, level: r.level ?? level, durationSeconds: 30 },
     events: [makeDomainEvent('transport:play', {})],
   };

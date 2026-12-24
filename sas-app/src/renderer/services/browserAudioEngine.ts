@@ -227,6 +227,8 @@ async function loadOwnSounds(ctx: AudioContext, tracks: ReadonlyMap<string, Trac
   return failed;
 }
 
+const RATE_KEY = 'sas-web-sound-rate';
+
 export class BrowserAudioEngine {
   /** Where a sample preview plays: into the master, past the scene's own fader. */
   public previewOutput(): AudioNode | null {
@@ -284,6 +286,16 @@ export class BrowserAudioEngine {
   private activeChordSources = new Set<ActiveAudioSource>();
   private stateListeners = new Set<(state: { playing: boolean; bpm: number; positionBeats: number }) => void>();
 
+  public contextNow(): AudioContext | null {
+    return this.ctx;
+  }
+
+  /** The loudspeaker's rate. Before anything was pressed it is the one of the last visit, because asking for it makes a context. */
+  public soundRate(): number {
+    const last = this.ctx ? NaN : Number(localStorage.getItem(RATE_KEY) ?? NaN);
+    return last >= 8000 && last <= 384_000 ? last : this.ensureContext()?.sampleRate ?? 48_000;
+  }
+
   public ensureContext(): AudioContext | null {
     if (this.ctx && this.ctx.state === 'closed') {
       this.ctx = null;
@@ -308,6 +320,7 @@ export class BrowserAudioEngine {
       if (!created) return null;
       this.ctx = created;
       this.watchContextState(created);
+      try { localStorage.setItem(RATE_KEY, String(created.sampleRate)); } catch { /* the next visit asks again */ }
       void this.load.attach(created).catch((error: unknown) => console.warn('[load watch]', error));
       this.voiceBus = this.ctx.createGain();
       this.voiceBus.gain.value = 1;

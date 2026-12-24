@@ -31,6 +31,7 @@ import type { SceneRenderRegister } from '../../audio-engine/engine-mixins/perfo
 import { activeCoreDocument, peekCoreDocumentStore } from './core-document-runtime';
 import { getKnownEngineSampleRate } from './engine-sample-rate';
 import { findCoreScene, type CoreDocument } from './core-document';
+import { noteLayerSeconds } from './core-arrangement-ahead';
 import { CORE_ARRANGEMENT_ABSENCE_WORDS, coreProjectArrangementId, readCoreArrangement, songEndQn, type CoreArrangementAbsence } from './core-arrangement-doc';
 import { PLAY_CANCELLED } from './play-cancelled';
 import { parseFailedTreatments, type CoreFailedTreatment } from './core-treatment-notices';
@@ -393,8 +394,20 @@ export interface CoreLoopApplied {
   endFrame: number;
 }
 
+/** A cue sets the loop it has just read: a loop that is set meanwhile waits, or it would be taken back. */
+let loopTurn: Promise<unknown> = Promise.resolve();
+function inLoopTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = loopTurn.then(work, work);
+  loopTurn = mine.catch(() => undefined);
+  return mine;
+}
+
 /** `setLoopRange` for the project's arrangement (it cues it first); `null` clears. */
-export async function coreArrangementSetLoop(arrangementId: string, range: { startFrame: number; endFrame: number } | null): Promise<CoreTransportResult<CoreLoopApplied>> {
+export function coreArrangementSetLoop(arrangementId: string, range: { startFrame: number; endFrame: number } | null): Promise<CoreTransportResult<CoreLoopApplied>> {
+  return inLoopTurn(() => setLoop(arrangementId, range));
+}
+
+async function setLoop(arrangementId: string, range: { startFrame: number; endFrame: number } | null): Promise<CoreTransportResult<CoreLoopApplied>> {
   return guarded(async () => {
     const r = await (await coreTransportEngine()).arrangementSetLoopRange(range ?? { clear: true }, arrangementId);
     if (!r.ok) return failOf(r, 'arrangement.setLoopRange failed');
@@ -427,13 +440,17 @@ export async function coreArrangementLevelStreaming(enabled: boolean): Promise<C
  * `setLoopRange` naming the arrangement: the loop the core already holds for it is set again, anything else clears
  * (a loop the core restored on reopen is the same arrangement's, so it is kept).
  */
-export async function cueCoreArrangement(arrangementId: string): Promise<CoreTransportResult<CoreArrangementState>> {
+export function cueCoreArrangement(arrangementId: string): Promise<CoreTransportResult<CoreArrangementState>> {
+  return inLoopTurn(() => cue(arrangementId));
+}
+
+async function cue(arrangementId: string): Promise<CoreTransportResult<CoreArrangementState>> {
   const before = await coreArrangementState();
   if (!before.ok) return before;
   const keep = before.data.arrangementId === arrangementId ? before.data.loopRange : null;
-  let cued = await coreArrangementSetLoop(arrangementId, keep);
+  let cued = await setLoop(arrangementId, keep);
   // The arrangement got shorter than the kept loop: the core refuses the range; clear it instead.
-  if (!cued.ok && keep !== null && cued.errorCode === 'INVALID_PARAMS') cued = await coreArrangementSetLoop(arrangementId, null);
+  if (!cued.ok && keep !== null && cued.errorCode === 'INVALID_PARAMS') cued = await setLoop(arrangementId, null);
   if (!cued.ok) return cued;
   return coreArrangementState();
 }
@@ -473,6 +490,8 @@ export interface CoreStemRenderOutcome {
   failed: Array<{ sceneId: string; trackId: string; errorCode: string; error: string }>;
   /** r3 (S-5): the job was cancelled between layers; the layers after it were not sent. */
   aborted?: boolean;
+  /** `next` ended it: these are still to be rendered. */
+  left?: CoreLayer[];
   /**
    * S-533 (S-530, D-425): the plugins each layer's render played bypassed (the reply's `pluginNotices`, render.rs:
    * an External the render's plugin host could not resolve, rendered as live plays it), by layer. Empty: none.
@@ -519,7 +538,11 @@ export interface RenderCoreStemsOptions {
   lagWaitMs?: number;
   /** r3 (red team S-5): checked before each layer; once aborted no further layer is sent. */
   signal?: AbortSignal;
+  /** The layer to render next, of those that are left; null ends here. Without it they come in the order given. */
+  next?: (left: readonly CoreLayer[]) => Promise<CoreLayer | null>;
 }
+
+export interface CoreLayer { sceneId: string; trackId: string }
 
 /**
  * S-664: the stems {@link renderCoreStems} registered in this session, by project then `sceneId\u0000trackId` (the
@@ -563,11 +586,20 @@ export async function renderCoreStems(
   const out: CoreStemRenderOutcome = { registered: [], failed: [], pluginNotices: [] };
   const engine = await coreTransportEngine();
   let done = 0;
-  for (const l of layers) {
+  const left: CoreLayer[] = [...layers];
+  while (left.length > 0) {
     if (opts.signal?.aborted) {
       out.aborted = true;
       break;
     }
+    const l = opts.next ? await opts.next(left) : left[0];
+    if (!l) {
+      out.left = left;
+      break;
+    }
+    if (opts.signal?.aborted) continue;
+    left.splice(left.indexOf(l), 1);
+    const began = performance.now();
     {
       const cur = await currentDocFor(opts.projectId, opts.lagWaitMs ?? STEM_VIEW_LAG_WAIT_MS);
       const options = cur.ok ? coreStemRenderOptions(cur.doc, l.sceneId, l.trackId) : null;
@@ -589,7 +621,8 @@ export async function renderCoreStems(
             if (regPath !== null) {
               let m = sessionStems.get(opts.projectId);
               if (!m) sessionStems.set(opts.projectId, (m = new Map()));
-              m.set(`${l.sceneId}\u0000${l.trackId}`, regPath);
+              // A layer that rings past its scene is drawn by its first round, where the engine names it.
+              m.set(`${l.sceneId}\u0000${l.trackId}`, strOrNull(reg.cold) ?? regPath);
             }
             const notices = parseRenderPluginNotices(d.pluginNotices);
             for (const n of notices) out.pluginNotices.push({ ...l, ...n });
@@ -610,6 +643,7 @@ export async function renderCoreStems(
         }
       }
     }
+    noteLayerSeconds((performance.now() - began) / 1000);
     done += 1;
     opts.onProgress?.(done, layers.length);
   }

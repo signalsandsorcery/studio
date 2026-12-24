@@ -27,6 +27,10 @@ import type { ApprovalPresence } from './approval-gate';
 type RecheckEvent = 'hide' | 'close';
 type ContentsEvent = 'render-process-gone' | 'destroyed';
 
+/** The window is on the screen or one click away: in the Dock, or the whole app is hidden (Cmd-H). */
+export const canBeSeen = (win: Pick<BrowserWindow, 'isVisible' | 'isMinimized'>, isAppHidden: () => boolean): boolean =>
+  win.isVisible() || win.isMinimized() || isAppHidden();
+
 /** Each probe guarded: a method that is missing or throws reads as "not attached". */
 function attached(win: BrowserWindow | null, isAppHidden: () => boolean): boolean {
   if (!win) return false;
@@ -34,7 +38,7 @@ function attached(win: BrowserWindow | null, isAppHidden: () => boolean): boolea
     if (win.isDestroyed()) return false;
     const contents = win.webContents;
     if (!contents || contents.isDestroyed() || contents.isCrashed()) return false;
-    return win.isVisible() || win.isMinimized() || isAppHidden();
+    return canBeSeen(win, isAppHidden);
   } catch {
     return false;
   }

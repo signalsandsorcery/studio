@@ -27,6 +27,7 @@
  * without a class (the approval gate, unfreeze confirmations, the sites the
  * seven classes do not cover yet) take the unchanged v1 path.
  */
+import { canBeSeen } from './approval-presence';
 import type { ConsentClass } from '../../shared/types/tool-registry.types';
 import { LOCAL_OWNER_ACTOR, SYSTEM_ACTOR, type Actor } from '../../shared/types/actor';
 import {
@@ -229,10 +230,14 @@ export async function requireConsent(req: ConsentRequest): Promise<ConsentResult
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const electron = require('electron') as typeof import('electron');
-      const mainWindow = electron.BrowserWindow.getAllWindows().find((w) => !w.isDestroyed());
+      const mainWindow = electron.BrowserWindow.getAllWindows()
+        .find((w) => !w.isDestroyed() && canBeSeen(w, () => process.platform === 'darwin' && electron.app.isHidden()));
       // S-645: the asker stopped waiting (e.g. while this request queued behind another prompt) → no dialog.
+      // A window nobody can see (closed to the Dock, or Studio runs without one) can't be answered in: refused at once.
       if (req.signal?.aborted === true || !mainWindow) {
         fallbackReason = 'headless';
+        const scope = currentConsentScope();
+        if (scope) scope.nobodyAsked = true;
       } else {
         const detailLines = Object.entries(req.details).map(
           ([k, v]) => `  ${k}: ${formatDetailValue(v)}`,

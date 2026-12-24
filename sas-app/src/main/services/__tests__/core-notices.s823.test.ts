@@ -113,11 +113,8 @@ describe('S823 actual session snapshot integration', () => {
     await coreDocumentStoreFor(client).resync();
     expect(playback()).toMatchObject({ issues: [{ kind: 'clipsUnheard' }] });
   });
-  it('empty snapshot suppresses old dual delivery while keeping unrelated notices', async () => {
+  it('an empty set takes away its own notices and no others', async () => {
     raw.schedule = { clipsUnheard: [] }; install(true); await open();
-    const count = toasts.length;
-    emit({ kind: 'notCompiled', items: [{ ...item, what: 'clipsDropped' }] });
-    expect(toasts).toHaveLength(count); expect(playback()).toMatchObject({ issues: [] });
     emit({ kind: 'pluginNotice', slotId: item.slotId, code: 'inputsRefused' });
     emit({ kind: 'clipsUnheard', items: [item] }); emit({ kind: 'clipsUnheard', items: [] });
     expect(playback()).toMatchObject({ issues: [{ kind: 'pluginNotice' }] });
@@ -135,12 +132,10 @@ describe('S823 actual session snapshot integration', () => {
     emit({ kind: 'clipsUnheard', items: [] });
     expect(playback()).toMatchObject({ issues: [] });
   });
-  it('switches projects without leaking support or live advisories to a legacy peer', async () => {
+  it('another project starts without the notices of the one before', async () => {
     install(false); await open(); emit({ kind: 'pluginNotice', slotId: item.slotId, code: 'inputsRefused' });
     raw = snapshot({ project: { ...songProject(), id: '0f0e0d0c-0b0a-4909-8807-060504030202' }, seq: 4, generation: 3 });
     currentPath = makePackage('Second'); await open();
     expect(playback()).toMatchObject({ issues: [] });
-    emit({ kind: 'notCompiled', items: [{ ...item, what: 'clipsDropped' }] });
-    expect(playback()).toMatchObject({ issues: [{ kind: 'clipsDropped' }] });
   });
 });

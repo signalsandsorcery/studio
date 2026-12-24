@@ -11,7 +11,7 @@ function registerStatusCommand(program) {
         .command('status')
         .description('Check system health (API, engine, database, auth)')
         .action(async () => {
-        const client = new client_1.SASClient();
+        const client = new client_1.SASClient(program.opts());
         const result = await client.get('/status');
         (0, output_1.printResult)(result, (data) => {
             if ((0, output_1.isJsonMode)())

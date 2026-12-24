@@ -136,7 +136,6 @@ export const CORE_AWARE_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'binding:newProject',
   'binding:removeProject',
   'project:open',
-  'project:import',
   'project:save',
   'project:saveAs',
   'undo:undo',
@@ -213,7 +212,6 @@ const READ_ONLY_SAFE_IPC_CHANNELS: ReadonlySet<string> = new Set([
   'binding:newProject',
   'binding:removeProject',
   'project:open',
-  'project:import',
   'project:saveAs',
   // S-572: Save runs on a read-only document too: its core handler writes nothing there and answers WHY in words
   // (the gate's refusal reached the renderer as the bare code "read_only_project").

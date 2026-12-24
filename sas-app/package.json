@@ -379,6 +379,12 @@
     },
     "win": {
       "target": "nsis",
+      "extraFiles": [
+        {
+          "from": "build/windows-command/",
+          "to": "bin/"
+        }
+      ],
       "icon": "build/icon.png",
       "files": [
         "package.json",
@@ -456,7 +462,8 @@
         "--depends=libc6 (>= 2.34)",
         "--depends=libgcc-s1 (>= 4.0)",
         "--depends=libstdc++6 (>= 11)",
-        "build/linux/signals-and-sorcery.service=/usr/lib/systemd/user/signals-and-sorcery.service"
+        "build/linux/signals-and-sorcery.service=/usr/lib/systemd/user/signals-and-sorcery.service",
+        "build/linux/sas=/usr/bin/sas"
       ],
       "afterInstall": "build/linux/after-install.tpl",
       "afterRemove": "build/linux/after-remove.tpl"

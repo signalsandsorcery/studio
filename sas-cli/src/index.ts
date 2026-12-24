@@ -50,7 +50,7 @@ program
   .option('--host <host>', 'API server host')
   .option('--port <port>', 'API server port', parseInt)
   .option('--token <token>', 'Auth token')
-  .option('--verbose', 'Verbose output')
+  .option('--verbose', 'Say each request to the app, on stderr')
   .option('--no-color', 'Disable colors')
   .hook('preAction', () => {
     const opts = program.opts();
@@ -79,7 +79,7 @@ registerSampleCommand(program);
 registerGenerateCommand(program);
 registerRenderCommand(program);
 registerTransportCommand(program);
-// S-871 P12: hand-written so it reaches the app's typed refusal even when the manifest leaves the tool out
+// hand-written so it reaches the app's typed refusal even when the manifest leaves the tool out
 registerRecordingCommand(program);
 registerActionCommands(program);
 registerEventsCommand(program);
@@ -119,6 +119,9 @@ const KNOWN_FLAGS = new Set([
   '-V', '--version', '-h', '--help',
 ]);
 
+/** The program's flags that take the next word. */
+const GLOBAL_WITH_VALUE = new Set(['--host', '--port', '--token']);
+
 function rewriteUnknownFlagsToKv(rest: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < rest.length; i++) {
@@ -148,9 +151,11 @@ function rewriteUnknownFlagsToKv(rest: string[]): string[] {
 }
 
 function maybeAutoRouteToRun(argv: string[]): string[] {
-  if (argv.length < 3) return argv;
-  const candidate = argv[2];
-  if (!candidate || candidate.startsWith('-')) return argv;
+  // The program's own flags may stand in front: `sas --json --port 7656 dsl_track_create --name Bass`.
+  let at = 2;
+  while (at < argv.length && argv[at].startsWith('-')) at += GLOBAL_WITH_VALUE.has(argv[at]) ? 2 : 1;
+  const candidate = argv[at];
+  if (!candidate) return argv;
   const knownCommands = new Set<string>();
   for (const cmd of program.commands) {
     knownCommands.add(cmd.name());
@@ -164,8 +169,8 @@ function maybeAutoRouteToRun(argv: string[]): string[] {
   if (!isAction) return argv;
   // sas dsl_track_create -p k=v             ->  sas run dsl_track_create -p k=v
   // sas add_instrument --name Bass --role bass  ->  sas run add_instrument name=Bass role=bass
-  const rest = rewriteUnknownFlagsToKv(argv.slice(3));
-  return [argv[0], argv[1], 'run', candidate, ...rest];
+  const rest = rewriteUnknownFlagsToKv(argv.slice(at + 1));
+  return [...argv.slice(0, at), 'run', candidate, ...rest];
 }
 
 program.parseAsync(maybeAutoRouteToRun(process.argv)).catch((err: unknown) => {

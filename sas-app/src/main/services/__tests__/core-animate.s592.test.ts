@@ -47,7 +47,7 @@ import { FakeAnimateCore } from './fixtures/core-animate-fake';
 import { installFakeCore, uninstallFakeCore } from './fixtures/core-s4-fake-core';
 import { IDS, PROJECT_REF_ID } from './fixtures/core-s3-transcripts';
 import { activeCoreDocument, peekCoreDocumentStore } from '../core-document-runtime';
-import { findCoreTrack, type CoreTrack } from '../core-document';
+import { findCoreScene, findCoreTrack, type CoreTrack } from '../core-document';
 import { IntentLog } from '../intent-log';
 import { initSidechainRefresh } from '../sidechain-refresh-service';
 import { DomainEventBus } from '../domain-event-bus';
@@ -305,6 +305,16 @@ describe('reads', () => {
     expect(rows.find((r) => r.dbId === IDS.bass)).toEqual({ dbId: IDS.bass, name: 'Bass', role: 'bass', hasMidi: true });
     expect(rows.find((r) => r.dbId === IDS.lead)?.hasMidi).toBe(false);
     expect(mockGetDatabase).not.toHaveBeenCalled();
+  });
+
+  it('listSceneTracks lists a scene that is not open by its id, and nothing for one that is not there', async () => {
+    const active = await run('listSceneTracks', []);
+    const other = (await run('listSceneTracks', [IDS.chorus])) as SceneTrackSummary[];
+    const inIt = findCoreScene(activeCoreDocument()!.doc.project, IDS.chorus)!.scene.tracks.map((t) => t.id);
+    expect(inIt.length).toBeGreaterThan(0);
+    expect(other.map((r) => r.dbId)).toEqual(inIt);
+    expect(await run('listSceneTracks', ['99999999-9999-4999-8999-999999999999'])).toEqual([]);
+    expect(await run('listSceneTracks', [IDS.verse])).toEqual(active);
   });
 
   it('sameVolumeLane compares as the core stores (clamped f32 dB, stable time order)', () => {

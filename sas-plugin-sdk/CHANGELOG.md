@@ -9,6 +9,18 @@ npm package version now tracks 1:1 (they historically diverged; converged at
 - **`PluginHost.timeStretchSample`** is marked `@deprecated`: it is retired, and the host refuses every call. Use `fitSampleToScene`.
 - **`executeAppTool` `opts.runId?`**, **`opts.request?`** and **`opts.askedAt?`**: the calls of one agent turn are
   one step for Undo, called by what the musician asked for, and its undo leaves alone what was changed after that. A host that does not know them ignores them.
+- **`PluginHost.listSceneTracks?(sceneId?)`** and **`listSceneAudioTracks?(sceneId?)`**: the tracks of a scene that is not
+  open. Without `sceneId`, the active scene as before. An older host ignores it: a plugin that relies on it asks for 3.25.0.
+- Written down now, done by the host for long: **`requiresRuntime?`** (plugin and manifest), **`PluginHost.reportProgress?`**,
+  **`InstrumentDescriptor.version?`**, `source_bpm?` of the time-stretch step of `processAudio`, and the `PluginErrorCode`s
+  `PLUGIN_NOT_INSTALLED`, `NO_PROJECT` and `NOT_IMPLEMENTED`.
+- **`useGenerationStops(host)`** and **`StopGeneratingButton`**: Stop for what a panel generates. `begin(trackId)` gives the
+  host for one run, and `stop(trackId)` ends its request to the AI service; `begin(name, 'panel')` is for something that is
+  no track yet. Tracks that a stopped run made are taken out again, unless their notes or sound are being written.
+- **`PanelMasterStripPlace`**: keeps the place of `PanelMasterStrip` while the bus is being read, so that the track rows do
+  not move when the strip comes. The panel shell uses it.
+- **`TransitionDesigner` `canStop?`**: Stop on each row while it is made, and "Stop all". `onCreateCrossfade` and
+  `onCreateFade` get the host of the run as their last argument; use it for the request, the tracks and their notes.
 - **`PluginHost.noteEdit?(method, args)`**: a panel says which edit it will make in a moment (words being typed, a phrase
   being drawn), so that it is not lost when the page is gone first. The answer takes the note back. It is no edit and
   no Undo step. Absent, or doing nothing, on a host whose page does not vanish.

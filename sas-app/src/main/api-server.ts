@@ -1,4 +1,5 @@
 import { smokeRequested } from './packaged-smoke-guard';
+import { isLocalOrigin, onlyFromHere } from './local-hosts';
 import { smokeApiBoundary, type SmokeApiIntegration } from './packaged-smoke-api';
 import { guardToolExecutionResult, type ToolExecutionPolicy } from './services/tool-execution-policy';
 /**
@@ -119,6 +120,8 @@ interface ExecuteRequest {
 
 const DEFAULT_PORT = 7655;
 const MAX_PORT_RETRIES = 5;
+/** This computer only, unless opened to the network on purpose. */
+const bindHost = (): string => process.env.SAS_API_BIND_HOST || '127.0.0.1';
 
 export class SASApiServer {
   private app = express();
@@ -129,6 +132,7 @@ export class SASApiServer {
   private domainEventUnsubscribe: (() => void) | null = null;
   /** S-390: the visible command layer's uiEvents (presence) on the SSE channel `uiEvent`. */
   private uiEventUnsubscribe: (() => void) | null = null;
+  private quit: (() => void) | null = null;
   private mutationBroadcaster: ((event: string, data: unknown) => void) | null = null;
   private domainEventBroadcaster: ((event: DomainEvent) => void) | null = null;
   /** S-387: write the door's `api.json` (shared/paths `getRuntimeDir`) once listening (the app enables it; tests never do). */
@@ -184,6 +188,11 @@ export class SASApiServer {
     });
   }
 
+  /** What `POST /quit` does: the same quit as the menu's. */
+  setQuit(quit: () => void): void {
+    this.quit = quit;
+  }
+
   /**
    * Set a callback to broadcast state mutations to the renderer (via IPC).
    * Called from index.ts after mainWindow is available.
@@ -221,14 +230,13 @@ export class SASApiServer {
     // clients (CLI, push-bridge, curl) use localhost and are unaffected.
     // Set SAS_API_BIND_HOST to expose deliberately (e.g. a hardware bridge on
     // another device).
-    const bindHost = process.env.SAS_API_BIND_HOST || '127.0.0.1';
     // Express calls this back for a failed listen too, with the error (the 'error' handler below tries the next port).
-    this.server = this.app.listen(this.port, bindHost, (failed?: Error) => {
+    this.server = this.app.listen(this.port, bindHost(), (failed?: Error) => {
       if (failed) return;
-      console.log(`[SASApiServer] Listening on ${bindHost}:${this.port} (auth ${apiAuthMode()})`);
+      console.log(`[SASApiServer] Listening on ${bindHost()}:${this.port} (auth ${apiAuthMode()})`);
       if (this.discoveryFileEnabled) {
         try {
-          const written = ApiDoor.getInstance().writeDiscoveryFile({ host: bindHost, port: this.port });
+          const written = ApiDoor.getInstance().writeDiscoveryFile({ host: bindHost(), port: this.port });
           console.log(`[SASApiServer] Door published at ${written}`);
         } catch (err: unknown) {
           console.error('[SASApiServer] Could not write the discovery file:', this.errMsg(err));
@@ -286,6 +294,7 @@ export class SASApiServer {
   // -----------------------------------------------------------------------
 
   private setupMiddleware(): void {
+    this.app.use(onlyFromHere(bindHost));
     if (this.smoke) {
       const boundary = smokeApiBoundary(this.smoke);
       this.app.use(express.json({ limit: '1mb', verify: boundary.verify }));
@@ -302,7 +311,7 @@ export class SASApiServer {
     // dev renderer, local web tooling) are echoed back.
     this.app.use((req: Request, res: Response, next: NextFunction) => {
       const origin = req.headers.origin;
-      if (origin && /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)) {
+      if (origin && isLocalOrigin(origin)) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
       }
@@ -367,6 +376,14 @@ export class SASApiServer {
     v1.get('/status', async (_req: Request, res: Response) => {
       const { collectSystemStatus, systemStatusDeps } = await import('./services/system-status');
       res.json(this.ok(collectSystemStatus(systemStatusDeps())));
+    });
+
+    // Quit, as from the menu: the open song is kept. Answered before it begins, because the answer can't come after it.
+    v1.post('/quit', (_req: Request, res: Response) => {
+      const { quit } = this;
+      if (!quit) { res.status(503).json(this.fail('This app can not be quit from here.')); return; }
+      res.on('finish', () => quit());
+      res.status(202).json(this.ok({ quitting: true, pid: process.pid }));
     });
 
     // Actions — list registered tools with schemas.

@@ -34,7 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 /**
- * S-388: `sas goal …` / `sas memory …` come from the goal ledger tools' `cli.command` in the app's
+ * `sas goal …` / `sas memory …` come from the goal ledger tools' `cli.command` in the app's
  * manifest. Real Commander parsing of real argv against a manifest fixture that mirrors the tools'
  * schemas (sas-app/src/main/tools/goal-tools.ts); only the HTTP client and process.exit are faked.
  * Also: `sas goal current --brief` prints the briefing bytes (the tool returns it as the message with
@@ -138,7 +138,7 @@ async function run(...argv) {
     }
     return mockSent[0];
 }
-describe('sas goal / sas memory (S-388)', () => {
+describe('sas goal / sas memory', () => {
     it('cli.command places the tools under the goal and memory groups', () => {
         expect((0, generated_commands_1.inferGrouping)(MANIFEST[0])).toEqual({ group: 'goal', verb: 'create' });
         expect((0, generated_commands_1.inferGrouping)(MANIFEST[3])).toEqual({ group: 'memory', verb: 'write' });

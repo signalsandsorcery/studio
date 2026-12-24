@@ -200,7 +200,7 @@ export class ClaudeCodeDriver implements Driver {
       const base = { turns: parsed?.turns ?? 0, costUsd: parsed?.costUsd ?? null, claim };
       if (out.aborted) return { ...base, status: 'timeout', detail: 'wall clock ran out; claude was stopped' };
       if (!parsed) return { ...base, status: 'error', detail: `claude exited ${String(out.exitCode)} without a JSON result: ${out.stderr.slice(0, 500)}` };
-      if (out.exitCode !== 0 || parsed.isError) return { ...base, status: 'error', detail: `claude exited ${String(out.exitCode)}${parsed.isError ? ' (is_error)' : ''}` };
+      if (out.exitCode !== 0 || parsed.isError) return { ...base, status: 'error', detail: `claude exited ${String(out.exitCode)}${parsed.isError ? ` (is_error): ${parsed.text.slice(0, 500)}` : ''}` };
       return { ...base, status: 'completed' };
     } finally {
       await proxy.close();

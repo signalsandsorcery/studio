@@ -41,6 +41,7 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
     return require('react').createElement('div', { 'data-testid': 'track-row' });
   },
   PanelMasterStrip: () => null,
+  PanelMasterStripPlace: () => null,
   mySoundsPort: () => undefined,
   ImportTrackModal: () => null,
   CrossfadeTrackRow: () => null,
@@ -51,6 +52,7 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   useAnySolo: () => false,
   usePromptDrafts: () => mockPromptDrafts,
   useSoundEdits: () => mockSoundEdits,
+  useGenerationStops: () => ({ begin: jest.fn(), stop: jest.fn() }),
   useSoundHistory: () => mockSoundHistory,
   useTrackReorder: () => mockReorder,
   useTrackLevels: () => null,

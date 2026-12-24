@@ -1,7 +1,7 @@
 /** Publish… in the Arranger: what is sent to the music site, transitions between sections, the link, the list of songs, and Take down. Both services are this test's own. */
-import { createHash } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { test, expect, type WebLabDiagnostics } from '../e2e-electron/fixtures/web-fixture';
+import { readSong, spoiled } from '../e2e-electron/player-file';
 import { launchStudio, startArrangement } from './helpers/studio-harness';
 
 const BASS = '@signalsandsorcery/bass-generator';
@@ -13,11 +13,6 @@ type Lab = { electronAPI: {
     createScene(name: string): Promise<{ success: boolean; sceneId: string }>;
   };
 } };
-interface Manifest {
-  requiredFeatures: string[];
-  assets: Record<string, { path: string; frames: number; sha256: string; provenance?: object }>;
-  song: { scenes: Record<string, { displayName: string; asset: string }> };
-}
 interface Sent { headers: Record<string, string>; bytes: Buffer }
 
 /** A music site that takes every song, and says "checking" the first time it is asked. */
@@ -70,16 +65,6 @@ async function open(page: Page, url: string, signedIn = true): Promise<void> {
   await page.getByTestId('arrangement-publish').click();
 }
 
-function read({ bytes }: Sent): { manifest: Manifest; files: Map<string, Buffer> } {
-  const files = new Map<string, Buffer>();
-  for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50;) {
-    const [size, name] = [bytes.readUInt32LE(at + 18), bytes.readUInt16LE(at + 26)];
-    files.set(bytes.subarray(at + 30, at + 30 + name).toString(), bytes.subarray(at + 30 + name, at + 30 + name + size));
-    at += 30 + name + size;
-  }
-  return { files, manifest: JSON.parse(files.get('manifest.json')!.toString()) as Manifest };
-}
-
 test('song-publish: the song goes to the music site for people with the link, and is taken down again @web', async ({ page, webLabUrl, diagnostics }) => {
   test.setTimeout(180_000);
   const seen = await site(page);
@@ -94,11 +79,11 @@ test('song-publish: the song goes to the music site for people with the link, an
 
   expect(seen.songs).toHaveLength(1);
   expect(seen.songs[0].headers).toMatchObject({ 'content-type': 'application/vnd.sasplay', 'x-song-title': 'Night Drive', 'x-song-visibility': 'unlisted' });
-  const { manifest, files } = read(seen.songs[0]);
+  const { manifest, files } = readSong(seen.songs[0].bytes);
   const scenes = Object.values(manifest.song.scenes);
   expect(scenes.length).toBeGreaterThanOrEqual(3);
   expect(scenes.map(({ displayName }) => displayName)).toContain('Drop');
-  for (const { path, sha256 } of Object.values(manifest.assets)) expect(createHash('sha256').update(files.get(path)!).digest('hex')).toBe(sha256);
+  expect(spoiled({ manifest, files })).toEqual([]);
   // A scene without sound would be a few hundred bytes.
   for (const { asset } of scenes) expect(files.get(manifest.assets[asset].path)!.length).toBeGreaterThan(20_000);
 
@@ -218,7 +203,7 @@ test('song-publish: a transition is made from the music on both sides, heard, ch
   await expect(page.getByTestId('publish-size')).toContainText('The song is 0:20 long');
   await page.getByTestId('publish-start').click();
   await expect(page.getByTestId('publish-done')).toBeVisible({ timeout: 120_000 });
-  const { manifest } = read(seen.songs[0]);
+  const { manifest } = readSong(seen.songs[0].bytes);
   const made = Object.values(manifest.assets).filter((asset) => asset.provenance);
   expect(made).toHaveLength(1);
   expect(made[0].provenance).toMatchObject({ model: 'stand-in', prompt: 'Inpaint the silent bars.' });

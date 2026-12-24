@@ -145,4 +145,25 @@ describe('parseArgv', () => {
       expect(r.unknownFlags).toContain('--undeclared');
     });
   });
+
+  describe('what a musician or an agent types', () => {
+    const schema: InputSchema = { type: 'object', required: ['sceneId', 'newName'], properties: {
+      sceneId: { type: 'string', aliases: ['scene'] }, newName: { type: 'string' }, muted: { type: 'boolean' }, take: { type: ['number', 'string'] }, gainDb: { type: ['number', 'null'] },
+      zones: { type: 'array', items: { type: 'object' } }, names: { type: 'array', items: { type: 'string' } },
+    } };
+
+    it('takes the word after a switch when it says true or false', () => {
+      expect(parseArgv(['--muted', 'false', '--take', '2'], schema).params).toEqual({ muted: false, take: 2 });
+      expect(parseArgv(['--muted', 'true', '--no-muted'], schema).params).toEqual({ muted: false });
+    });
+    it('gives plain words to what the tool can not do without, and hands back the rest', () => {
+      expect(parseArgv(['Verse', 'Verse A', 'more'], schema)).toMatchObject({ params: { sceneId: 'Verse', newName: 'Verse A' }, positionals: ['more'] });
+      expect(parseArgv(['Intro', '--scene', 'Verse'], schema).params).toEqual({ scene: 'Verse', newName: 'Intro' });
+    });
+    it('reads -p, lists and objects as JSON, and values of more than one kind', () => {
+      expect(parseArgv(['-p', 'names=["a","b"]', '-p', 'newName=[x]', '-p', 'gainDb=null', '-p', 'take=auto'], schema).params).toEqual({ names: ['a', 'b'], newName: '[x]', gainDb: null, take: 'auto' });
+      expect(parseArgv(['--zones', '{"k":1}', '--zones', '{"k":2}'], schema).params).toEqual({ zones: [{ k: 1 }, { k: 2 }] });
+      expect(() => parseArgv(['-p', 'names'], schema)).toThrow('key=value');
+    });
+  });
 });

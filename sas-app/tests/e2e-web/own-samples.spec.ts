@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Page, TestInfo } from '@playwright/test';
 import { test, expect } from '../e2e-electron/fixtures/web-fixture';
 import { deck, pulseLoop } from '../flows/sample-track';
-import { apiReady, type Studio } from '../flows/studio-page';
+import { apiReady, openPanel, type Studio } from '../flows/studio-page';
 import { openNewProject } from './helpers/page-host';
 
 const DRUMS = '@signalsandsorcery/drum-generator';
@@ -136,12 +136,14 @@ test('own samples: an instrument takes its key from the file name and plays; one
   const play = () => page.evaluate(() => (window as unknown as { electronAPI: { deck: { play(d: string): Promise<unknown> } } }).electronAPI.deck.play('loop-a'));
   // Alone, it either refuses Play in these words or plays silence and says so; beside a sound that works it is named.
   const answer = JSON.stringify(await play());
-  if (!answer.includes('import the file again')) await expect(page.getByText(/import the file again/).first()).toBeVisible({ timeout: 15_000 });
+  if (!answer.includes('import the file again')) await expect(page.getByText(/import the file again/).locator('visible=true').first()).toBeVisible({ timeout: 15_000 });
   await deck(page, 'stop');
   const beside = await call<{ id: string }>(page, DRUMS, 'createTrack', { name: 'Kick', role: 'kick' });
   await call(page, DRUMS, 'writeMidiClip', beside.id, beats);
   await deck(page, 'play');
-  await expect(page.getByText(/import the file again/).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/One track is silent/).locator('visible=true').first(), 'on top of the page').toBeVisible({ timeout: 15_000 });
+  await openPanel(page, 'instruments');
+  await expect(page.getByTestId('sdk-track-sound-notice').filter({ visible: true }), 'and in its row').toContainText('import the file again');
   await expect.poll(() => loudest(page, DRUMS, beside.id), { timeout: 20_000 }).toBeGreaterThan(-30);
   await deck(page, 'stop');
 });

@@ -99,9 +99,9 @@ export function isInsideSasFolder(p: string, homeDir: string, platform: NodeJS.P
  * it would lie inside the S&S folder (the launch is then refused, never sent to the C++ engine's folder).
  */
 export function ensureCoreRenderCacheDir(dir: string, homeDir: string): string {
-  if (isInsideSasFolder(dir, homeDir)) throw new Error(`the new engine's render cache ${dir} is inside the S&S folder: refused (S-553)`);
+  if (isInsideSasFolder(dir, homeDir)) throw new Error(`the new engine's render cache ${dir} is inside the S&S folder: refused`);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const real = fs.realpathSync(dir);
-  if (isInsideSasFolder(real, homeDir)) throw new Error(`the new engine's render cache ${real} is inside the S&S folder: refused (S-553)`);
+  if (isInsideSasFolder(real, homeDir)) throw new Error(`the new engine's render cache ${real} is inside the S&S folder: refused`);
   return real;
 }

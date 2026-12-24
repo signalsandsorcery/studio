@@ -39,6 +39,9 @@ describe('BrowserPluginStateStore', () => {
 
     const allSceneTracks = store.invoke('@signalsandsorcery/drum-generator', 'listSceneTracks', [], 'scene-1');
     expect((allSceneTracks.result as Array<unknown>).length).toBe(2);
+    // A scene that is not open, by its id.
+    expect(store.invoke('@signalsandsorcery/drum-generator', 'listSceneTracks', ['scene-1'], 'scene-2').result).toEqual(allSceneTracks.result);
+    expect(store.invoke('@signalsandsorcery/drum-generator', 'listSceneTracks', ['scene-3'], 'scene-1').result).toEqual([]);
 
     const updated = store.invoke(
       '@signalsandsorcery/drum-generator',

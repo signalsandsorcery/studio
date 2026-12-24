@@ -130,7 +130,7 @@ export async function renderSong(
 const CUT_FRAMES = 96;
 /** Add one part of the song from `start` on, with what its notes and effects hold after it, to `audio`: nothing from `end` on. */
 async function mixInto(audio: AudioBuffer, plan: SongPlan, part: SongPart, signal: AbortSignal, start: number, end: number): Promise<void> {
-  const layers = await makePart(plan, part, signal);
+  const layers = await makePart(plan, part, { signal, turn: 'later' });
   // The effects hold the sound back a little: that much more is made, and left out of the file.
   const wait = Math.ceil(RATE * MOST_LATENCY_SECONDS);
   const frames = Math.min(part.end + RING_SECONDS * RATE, audio.length, end) - start;

@@ -6,6 +6,7 @@ import {
   PluginError,
   type PluginTransportState,
   type PluginTrackLevel,
+  type GenerationOptions,
   type LLMGenerationRequest,
   type LLMGenerationResult,
   type LLMToolUseRequest,
@@ -21,6 +22,7 @@ import {
   type HostCapabilities,
 } from '../../../shared/types/plugin-sdk.types';
 import { LLMService } from '../llm-service';
+import { generationSignal, withGenerationSignal } from '../generations';
 import { resolveModelId } from '../../config/llm-models';
 import { toPosixPath } from '../../../shared/paths';
 import { presetCategoryOf } from '../../../shared/utils/preset-category';
@@ -229,7 +231,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
       };
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
-      fireAnalytics((a) =>
+      if (!generationSignal()?.aborted) fireAnalytics((a) =>
         a.trackGenerationFailed(this.pluginId, error instanceof Error ? error.name : 'exception')
       );
       if (msg.includes('daily_limit_exceeded') || msg.includes('Daily token quota')) {
@@ -242,7 +244,7 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     }
   }
 
-  async generateWithLLMTools(request: LLMToolUseRequest): Promise<LLMToolUseResponse> {
+  async generateWithLLMTools(request: LLMToolUseRequest, options?: GenerationOptions): Promise<LLMToolUseResponse> {
     this.assertCapability('requiresLLM');
     const llm = LLMService.getInstance();
     if (!llm.isAvailable()) {
@@ -250,7 +252,8 @@ export function HostServiceMethods<TBase extends GConstructor<PluginHostImplCore
     }
 
     try {
-      return await llm.generateWithTools(request);
+      const ask = (): Promise<LLMToolUseResponse> => llm.generateWithTools(request);
+      return await (options?.signal ? withGenerationSignal(options.signal, ask) : ask());
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes('daily_limit_exceeded') || msg.includes('Daily token quota')) {

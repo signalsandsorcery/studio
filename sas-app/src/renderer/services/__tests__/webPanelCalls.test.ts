@@ -14,8 +14,8 @@ const PLUGIN = '@signalsandsorcery/bass-generator';
 /** Every call the panels' host can send, read from the host itself, so a new one is checked without a change here. */
 const sent = ((): string[] => {
   const source = fs.readFileSync(path.resolve(__dirname, '../renderer-plugin-host.ts'), 'utf8');
-  const sites = source.match(/this\.invoke\b/g) ?? [];
-  const names = [...source.matchAll(/this\.invoke(?:<(?:[^()]|\([^()]*\))*?>)?\(\s*'([\w.]+)'/g)].map((m) => m[1]);
+  const sites = source.match(/this\.(?:invoke|generate)\b/g) ?? [];
+  const names = [...source.matchAll(/this\.(?:invoke|generate)(?:<(?:[^()]|\([^()]*\))*?>)?\(\s*'([\w.]+)'/g)].map((m) => m[1]);
   expect(names.length).toBeGreaterThanOrEqual(sites.length - 2);
   // Messages are sent past `invoke`, so that a panel never waits for them.
   const messages = [...source.matchAll(/pluginHost\.invoke\(this\.pluginId, '(\w+)'/g)].map((m) => m[1]);
@@ -33,6 +33,7 @@ const BUILT_AND_EMPTY_HERE: Readonly<Record<string, string>> = {
   getPluginSampleTracks: 'The scene has no sample track.',
   stopPreview: 'No preview is playing.',
   listSceneAudioTracks: 'The scene has no loop and no audio track.',
+  listSceneTracks: 'The scene has no track.',
   getSceneData: 'Nothing was saved under this key.',
   getPluginPresets: 'There is no preset category "no-such-track".',
   getTrackLevels: 'Nothing is playing.',

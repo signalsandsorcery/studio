@@ -81,8 +81,8 @@ export interface AgentBackend {
   readonly compactionModel: string;
   readonly capabilities: AgentBackendCapabilities;
   /**
-   * Complete one request. MUST throw `BackendError` (never raw provider
+   * Complete one request. `signal` ends it when the turn is stopped. MUST throw `BackendError` (never raw provider
    * errors) so the loop's recovery policy stays structural.
    */
-  complete(request: LLMToolUseRequest): Promise<LLMToolUseResponse>;
+  complete(request: LLMToolUseRequest, signal?: AbortSignal): Promise<LLMToolUseResponse>;
 }

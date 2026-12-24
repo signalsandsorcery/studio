@@ -365,6 +365,8 @@ export class AgentLoop {
   private abortReason: AbortReason | null = null;
   /** Resolves the in-flight run's abort race. Non-null only while running. */
   private fireAbort: (() => void) | null = null;
+  /** Ends the run's requests to the model. */
+  private requests = new AbortController();
   private readonly turnBudgetMs: number;
   /** A tool-surface swap that arrived while running; applied at run end. */
   private pendingToolSurface: { tools: LLMTool[]; executor: ToolExecutor } | null = null;
@@ -397,9 +399,9 @@ export class AgentLoop {
    * Errantry bridge unsticking a hung prior run). No-op when idle — a stop
    * that races a completed turn must never poison the next one.
    *
-   * Semantics: the loop stops WAITING, it does not kill work. An in-flight
-   * LLM call or tool handler keeps running detached (same contract as the
-   * in-process tool watchdog); its effects surface via the mutation
+   * Semantics: a request to the model is cut off. A tool handler is not: the
+   * loop stops WAITING for it, and it keeps running detached (same contract
+   * as the in-process tool watchdog); its effects surface via the mutation
    * broadcast + next turn's ambient refresh. Conversation history is closed
    * in a provider-valid shape: any functionCall parts already recorded get
    * synthetic "stopped" functionResponses, and the turn ends with a model
@@ -410,6 +412,7 @@ export class AgentLoop {
     if (this.abortReason) return; // already stopping
     this.abortReason = reason;
     this.fireAbort?.();
+    this.requests.abort();
   }
 
   /** Drop conversation history (user "clear", project switch, Errantry
@@ -519,6 +522,7 @@ export class AgentLoop {
       fire = (): void => resolve('aborted');
     });
     this.fireAbort = fire;
+    this.requests = new AbortController();
     // Turn wall-clock budget — safety net for wedged tools/providers.
     const budgetTimer = setTimeout(() => this.abort('budget'), this.turnBudgetMs);
     (budgetTimer as { unref?: () => void }).unref?.();
@@ -659,7 +663,7 @@ export class AgentLoop {
       emit({ type: 'llm_call_start', iteration });
       try {
         try {
-          response = await raceAbort(this.backend.complete(request));
+          response = await raceAbort(this.backend.complete(request, this.requests.signal));
         } catch (err) {
           // The backend classifies provider failures into structural kinds
           // (BackendError.kind) — the loop's recovery policy keys on those,
@@ -681,7 +685,7 @@ export class AgentLoop {
               this.backend.complete({
                 ...request,
                 contents: [...this.contents],
-              }),
+              }, this.requests.signal),
             );
           } else {
             throw err;
@@ -694,7 +698,7 @@ export class AgentLoop {
       }
       // Stopped while the provider was thinking. No model turn was recorded,
       // so contents still ends at the user turn — finishAborted's model ack
-      // keeps it valid. The abandoned provider call continues detached.
+      // keeps it valid. The request itself was cut off by abort().
       if (response === 'aborted') return finishAborted(iteration);
       // Track context pressure for the start-of-turn compaction trigger.
       if (typeof response.usageMetadata?.promptTokenCount === 'number') {
@@ -1028,7 +1032,7 @@ export class AgentLoop {
       ],
       toolConfig: { functionCallingConfig: { mode: 'NONE' } },
       generationConfig: { maxOutputTokens: COMPACTION_MAX_OUTPUT_TOKENS, temperature: 0.2 },
-    });
+    }, this.requests.signal);
     const parts = response.candidates[0]?.content.parts ?? [];
     const text = parts
       .filter(hasText)

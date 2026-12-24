@@ -1,4 +1,3 @@
-import { LegacyDatabaseRetiredError } from '../../music-engine/legacy-db-retirement';
 import { ipcMain } from 'electron';
 import { userIntentHandler } from '../services/user-intent';
 
@@ -71,9 +70,7 @@ export function registerPackHandlers(): void {
         installed: flagInstalled && dbSampleCount > 0,
       };
     } catch (error) {
-      // The library was the retired music DB's (D-672): the same answer (and no self-heal of the flag), without the
-      // error line at boot.
-      if (!(error instanceof LegacyDatabaseRetiredError)) console.error('[IPC] Failed to check installation:', error);
+      console.error('[IPC] Failed to check installation:', error);
       return { flagInstalled: false, dbSampleCount: 0, installed: false };
     }
   });

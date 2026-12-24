@@ -559,6 +559,18 @@ describe('the session keeps the live notices on the open core project', () => {
     expect(getCurrentCoreProject()?.notices.map((n) => n.kind)).toEqual(['zoneOverBudget', 'zoneOverBudget', 'pluginNotResolved', 'zoneOverBudget']);
   });
 
+  it('more audio than stays in memory: 83 notices are one line in the header, no toast, and one entry in the history', async () => {
+    await open([]);
+    const over = (unwiredBytes: number) => ({ ...notResolved, params: { kind: 'audioOverBudget', unwiredBytes, budget: 512 } });
+    engine.emit(notResolved);
+    for (let i = 1; i <= 83; i += 1) engine.emit(over(i));
+    expect(toasts).toHaveLength(1);
+    expect(getCurrentCoreProject()?.playbackIssues).toHaveLength(2);
+    expect(getCurrentCoreProject()?.notices.map((n) => [n.kind, n.unwiredBytes])).toEqual([['pluginNotResolved', undefined], ['audioOverBudget', 83]]);
+    engine.emit(over(0));
+    expect(getCurrentCoreProject()?.playbackIssues?.map((i) => i.kind)).toEqual(['pluginNotResolved']);
+  });
+
   it('a plugin issue clears once its slot is gone from the document (at the next commit, and in the header at once)', async () => {
     await open([]);
     engine.emit(notResolved);

@@ -167,6 +167,7 @@ describe('TransitionDesigner', () => {
     expect(onCreateCrossfade).toHaveBeenCalledWith(
       { dbId: 'o1', name: 'Kick', role: 'kicks' },
       { dbId: 't1', name: 'Snare', role: 'snare' },
+      expect.anything()
     );
   });
 
@@ -186,7 +187,7 @@ describe('TransitionDesigner', () => {
     await waitFor(() => expect(screen.getByTestId('transition-designer-type-0').textContent).toContain('Fade out'));
     fireEvent.click(screen.getByTestId('transition-designer-create-0'));
     await waitFor(() => expect(onCreateFadeOut).toHaveBeenCalledTimes(1));
-    expect(onCreateFadeOut).toHaveBeenCalledWith({ dbId: 'o1', name: 'Hats', role: 'hats' }, 'out', 'build');
+    expect(onCreateFadeOut).toHaveBeenCalledWith({ dbId: 'o1', name: 'Hats', role: 'hats' }, 'out', 'build', expect.anything());
     unmount();
 
     const fadeInHost = makeHost({ origin: [], target: [{ dbId: 't1', name: 'Pad', role: 'pads' }] });
@@ -195,7 +196,7 @@ describe('TransitionDesigner', () => {
     await waitFor(() => expect(screen.getByTestId('transition-designer-type-0').textContent).toContain('Fade in'));
     fireEvent.click(screen.getByTestId('transition-designer-create-0'));
     await waitFor(() => expect(onCreateFadeIn).toHaveBeenCalledTimes(1));
-    expect(onCreateFadeIn).toHaveBeenCalledWith({ dbId: 't1', name: 'Pad', role: 'pads' }, 'in', 'volume');
+    expect(onCreateFadeIn).toHaveBeenCalledWith({ dbId: 't1', name: 'Pad', role: 'pads' }, 'in', 'volume', expect.anything());
   });
 
   it('hides sources already consumed by a committed crossfade/fade', async () => {
@@ -310,8 +311,9 @@ describe('TransitionDesigner', () => {
     expect(onCreateCrossfade).toHaveBeenCalledWith(
       { dbId: 'o1', name: 'A', role: 'bass' },
       { dbId: 't1', name: 'C', role: 'bass' },
+      expect.anything()
     );
-    expect(onCreateFade).toHaveBeenCalledWith({ dbId: 'o2', name: 'B', role: 'keys' }, 'out', 'build');
+    expect(onCreateFade).toHaveBeenCalledWith({ dbId: 'o2', name: 'B', role: 'keys' }, 'out', 'build', expect.anything());
   });
 
   it('with onCreateAudioTransition, a one-sided row offers an effect selector and dispatches the chosen effect', async () => {
@@ -337,7 +339,7 @@ describe('TransitionDesigner', () => {
     expect(onCreateAudioTransition).toHaveBeenCalledWith(
       { dbId: 'o1', name: 'Conga', role: undefined },
       'out',
-      'stutter',
+      'stutter'
     );
     expect(onCreateFade).not.toHaveBeenCalled();
   });
@@ -360,7 +362,7 @@ describe('TransitionDesigner', () => {
     await waitFor(() => expect(screen.getByTestId('transition-designer-effect-0')).toBeTruthy());
     fireEvent.click(screen.getByTestId('transition-designer-create-0'));
     await waitFor(() => expect(onCreateFade).toHaveBeenCalledTimes(1));
-    expect(onCreateFade).toHaveBeenCalledWith({ dbId: 't1', name: 'Break', role: undefined }, 'in', 'build');
+    expect(onCreateFade).toHaveBeenCalledWith({ dbId: 't1', name: 'Break', role: undefined }, 'in', 'build', expect.anything());
     expect(onCreateAudioTransition).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { describe, expect, it } from '@jest/globals';
-import { applyPlaybackNotice, parseRenderPluginNotices, playbackNoticeForCapabilities, renderPluginWarnings } from '../core-playback-notices';
+import { applyPlaybackNotice, parseRenderPluginNotices, renderPluginWarnings } from '../core-playback-notices';
 import type { CoreProjectNotice } from '../core-project-state';
 
 const item = { slotId: 'slot', trackId: 'track', count: 2, reason: 'no inputs' };
@@ -16,19 +16,6 @@ describe('S823 whole-set notices', () => {
     expect(applyPlaybackNotice(second.issues, set([]), null)!.issues).toEqual(advisory);
     expect(applyPlaybackNotice(first, set([item]), null)!.toast).toBeNull();
     expect(applyPlaybackNotice(first, set([{ ...item, count: 3 }]), null)!.issues[1].total).toBe(3);
-  });
-  it('legacy/new dual delivery does not tell twice and preserves unrelated compile items', () => {
-    const legacy: CoreProjectNotice = { kind: 'notCompiled', items: [{ ...item, what: 'clipsDropped' }] };
-    expect(playbackNoticeForCapabilities(legacy, false)).toBe(legacy);
-    expect(playbackNoticeForCapabilities(legacy, true)).toBeNull();
-    const first = applyPlaybackNotice([], legacy, null)!;
-    expect(first.issues).toHaveLength(1);
-    const next = applyPlaybackNotice(first.issues, set([item]), null)!;
-    expect(next.issues).toHaveLength(1);
-    expect(next.issues[0].kind).toBe('clipsUnheard');
-    expect(next.toast).toBeNull();
-    const other = { what: 'streamed', reason: 'streamed audio' };
-    expect(playbackNoticeForCapabilities({ ...legacy, items: [{ ...item, what: 'clipsDropped' }, other] }, true)?.items).toEqual([other]);
   });
 });
 

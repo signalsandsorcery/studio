@@ -17,6 +17,7 @@ const mockGetAllWindows = jest.fn<() => unknown[]>();
 jest.mock('electron', () => ({
   dialog: { showMessageBox: (w: unknown, o: Record<string, unknown>) => mockShowMessageBox(w, o) },
   BrowserWindow: { getAllWindows: () => mockGetAllWindows() },
+  app: { isHidden: () => false },
 }));
 
 import { ToolRegistry } from '../tool-registry';
@@ -47,8 +48,8 @@ const webTool: ToolDefinition = {
   },
 };
 
-function liveWindow(): { isDestroyed: () => boolean } {
-  return { isDestroyed: () => false };
+function liveWindow(): { isDestroyed: () => boolean; isVisible: () => boolean } {
+  return { isDestroyed: () => false, isVisible: () => true };
 }
 function intents(): IntentRecord[] {
   return IntentLog.getInstance().query({});
@@ -109,6 +110,17 @@ describe('consent classes at the registry gate (S-392)', () => {
       expect(mockShowMessageBox).not.toHaveBeenCalled();
       expect(decisions()[0]).toMatchObject({ actor: SYSTEM_ACTOR, params: { decision: 'denied', resolution: 'headless' } });
       expect(getConsentAuditLog()[0]).toMatchObject({ approved: false, fallbackReason: 'headless', consentClass: 'web' });
+    });
+
+    it('a window nobody can see is not asked in: refused at once, and it does not say that a person declined', async () => {
+      mockGetAllWindows.mockReturnValue([{ isDestroyed: () => false, isVisible: () => false, isMinimized: () => false }]);
+      const r = await registry.execute('fetch_thing', {}, { actor: AGENT });
+      expect(mockShowMessageBox).not.toHaveBeenCalled();
+      expect(r).toMatchObject({ success: false, error: 'consent_denied', message: "'fetch_thing' needs approval, but no one could be asked (Studio has no window open). Nothing was run.",
+        remediation: { reason: 'Studio has no window open to ask in.' } });
+      mockGetAllWindows.mockReturnValue([liveWindow()]);
+      mockShowMessageBox.mockResolvedValueOnce({ response: 0 });
+      expect(await registry.execute('fetch_thing', {}, { actor: AGENT })).toMatchObject({ error: 'consent_denied', message: 'denied' });
     });
 
     it('ERRANTRY_AUTO_CONSENT=1 still approves without a dialog', async () => {

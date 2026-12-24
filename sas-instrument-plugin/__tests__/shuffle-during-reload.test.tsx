@@ -42,7 +42,9 @@ const mockPromptDrafts = {
 jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   TrackRow: (props: Row) => { mockRow = props; return null; },
   useSoundEdits: () => mockSoundEdits,
+  useGenerationStops: () => ({ begin: jest.fn(), stop: jest.fn() }),
   PanelMasterStrip: () => null,
+  PanelMasterStripPlace: () => null,
   mySoundsPort: () => undefined,
   ImportTrackModal: () => null,
   CrossfadeTrackRow: () => null,

@@ -4377,7 +4377,7 @@ export const LoopWorkstation: React.FC<LoopWorkstationProps> = ({ deckId, expand
           onToggle={(): void => setUnownedExpanded((v: boolean) => !v)}
         />
 
-        {/* External Plugins — dynamically loaded from ~/.signals-and-sorcery/plugins/ */}
+        {/* External Plugins — from the plugins folder (main/services/plugin-loader.ts) */}
         {externalPlugins.map((ep) => (
           <PluginAccordionSection
             key={ep.info.id}

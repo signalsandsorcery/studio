@@ -32,6 +32,7 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   // (no strip, no bus reads); LoopsPanel.panelBus.test.tsx covers the strip.
   usePanelBus: () => ({ supported: false, bus: null }),
   PanelMasterStrip: () => null,
+  PanelMasterStripPlace: () => null,
 }));
 
 jest.mock('react-icons/gi', () => ({

@@ -45,6 +45,8 @@ import { launchBatchIdMinter } from '../../audio-engine/arrangement-batch-ids';
 import type { ArrangementUndoTop } from '../../audio-engine/arrangement-doc-rpc';
 import { coreAssetKinds, type CoreAssetKinds } from './core-mix-assets';
 import { coreScenes, type CoreArrangementListing, type CoreDocument, type CoreProjectModel, type CoreTrack } from './core-document';
+import type { Song } from './core-arrangement-ahead';
+import type { CoreArrangementState } from './core-arrangement-transport';
 import { activeCoreDocument } from './core-document-runtime';
 import { getCurrentCoreProject, type CoreProjectState } from './core-project-state';
 import type { CoreWriteResult } from './core-intents';
@@ -239,6 +241,16 @@ export async function readCoreArrangement(): Promise<CoreArrangementReadResult> 
       placements: placementsFromSummary(r.data.doc, summary),
     },
   };
+}
+
+/** Where the open project's sections lie, for the order in which its layers are heard; null when it cannot be read. */
+export async function readArrangedSong(s: Pick<CoreArrangementState, 'sampleRate' | 'loopRange'>): Promise<Song | null> {
+  // Without it the layers are rendered all the same, in the order they came.
+  const read = await readCoreArrangement().catch(() => null);
+  const bpm = activeCoreDocument()?.doc.project.tempo;
+  if (!read?.ok || !bpm) return null;
+  const { loopRange: loop, sampleRate } = s;
+  return { sections: read.data.summary, bpm, loop: loop && sampleRate > 0 ? { start: loop.startFrame / sampleRate, end: loop.endFrame / sampleRate } : null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

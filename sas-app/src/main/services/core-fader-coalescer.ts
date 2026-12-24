@@ -22,6 +22,7 @@
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
+import { pageWrite } from './page-writes';
 
 /** At most one send per lane per this many ms. */
 export const FADER_COALESCE_MS = 30;
@@ -131,7 +132,7 @@ export function coalesceFaderTick(fader: string, context: string, args: unknown[
     l.waiting.push({ resolve, reject });
   });
   schedule(key, lane);
-  return p;
+  return pageWrite(p);
 }
 
 /** R4: a programmatic (non-coalesced) set of this fader ends its current drag: the next tick starts a new gesture. */

@@ -153,7 +153,7 @@ function _resetManifestStaleWarningForTests() {
     manifestStalenessHandled = false;
 }
 /**
- * Default request headers. S-392: `SAS_RUN_ID` binds every call of this invocation to an open run (the app records it
+ * Default request headers. `SAS_RUN_ID` binds every call of this invocation to an open run (the app records it
  * as `X-SAS-Run-Id`; an unknown run is answered with an `X-SAS-Run-Warning` header, never refused).
  */
 function requestHeaders(token, env = process.env) {
@@ -188,6 +188,20 @@ class SASClient {
             timeout,
             headers: requestHeaders(token),
         });
+        if (opts?.verbose)
+            this.sayRequests(`http://${host}:${port}`);
+    }
+    /** `--verbose`: each request and what came of it, on stderr, so the output stays as it is. */
+    sayRequests(server) {
+        const begun = new WeakMap();
+        const say = (config, outcome) => {
+            if (!config)
+                return;
+            const ms = Date.now() - (begun.get(config) ?? Date.now());
+            console.error(`${(config.method ?? 'get').toUpperCase()} ${server}/api/v1${config.url ?? ''} -> ${outcome} in ${ms} ms`);
+        };
+        this.http.interceptors.request.use((config) => { begun.set(config, Date.now()); return config; });
+        this.http.interceptors.response.use((res) => { say(res.config, String(res.status)); return res; }, (err) => { say(err.config, String(err.response?.status ?? err.code ?? err.message)); return Promise.reject(err); });
     }
     /** Extract X-Tool-Manifest-Hash from response headers + stash on this client. */
     rememberManifestHash(headers) {

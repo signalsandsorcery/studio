@@ -393,6 +393,7 @@ describe('the transport tools', () => {
   it('status: not cued, then cued with its stems and position', async () => {
     const before = await H.arrangement_status({});
     expect(before.changes).toMatchObject({ arrangeMode: false, playing: false, position: null, arrangement: { arrangementId: ARR } });
+    await startCoreArrangementStems(ARR, false, 3, () => undefined);
     await H.arrangement_play({});
     const after = await H.arrangement_status({});
     expect(after.changes).toMatchObject({ arrangeMode: true, playing: true, stems: { total: layerCount(), missing: 0, upToDate: true } });
@@ -678,7 +679,7 @@ describe('the test tone and the output pair (Family E)', () => {
   it('test tone: the core\'s preview tone (30 s, KI-5)', async () => {
     const r = await H.audio_test_tone({ frequency: 1000, level: 0.2 });
     expect(r).toMatchObject({ success: true, changes: { trackId: 'preview', frequency: 1000, level: 0.2, durationSeconds: 30 } });
-    expect(r.message).toMatch(/30 seconds .* stops by itself \(KI-5\)/);
+    expect(r.message).toMatch(/30 seconds .* stops by itself/);
     expect((await H.audio_test_tone({ frequency: 5 })).error).toBe('INVALID_PARAMS');
     expect(fake.calls.filter((c) => c.method === 'audio.testTone')).toHaveLength(1);
   });

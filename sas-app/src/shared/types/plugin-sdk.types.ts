@@ -7,6 +7,7 @@
  */
 
 import type { ComponentType, ReactNode } from 'react';
+import type { AgentSkillManifest, AgentSkillMetadata, LLMModelRole, PluginAgentSkill } from '@signalsandsorcery/plugin-sdk';
 
 // ============================================================================
 // Core Plugin Interface
@@ -649,6 +650,9 @@ export interface GeneratorPlugin {
    * and become available to AI agents for orchestration.
    */
   getSkills?(): PluginSkill[];
+
+  /** Know-how for agents that this plugin brings (SDK 3.20.0): listed and loaded beside the built-in skills. */
+  getAgentSkills?(): PluginAgentSkill[];
 }
 
 // ============================================================================
@@ -1219,8 +1223,9 @@ export interface PluginHost {
    * lazily discover available samples without round-tripping each
    * folder through `getSamples`.
    *
-   * Plugins MUST NOT use this to read paths outside their declared
-   * sample roots — the host may add path validation in a later release.
+   * An installed plugin may read the sample packs, its own data directory and
+   * what the user picked in its `showOpenDialog` since the app started; any
+   * other path throws `VALIDATION_ERROR`.
    *
    * @since SDK 1.2.0
    */
@@ -1236,8 +1241,9 @@ export interface PluginHost {
    * (`<id>.txt`). Plugins parse the returned string themselves so the
    * host stays content-agnostic.
    *
-   * Plugins MUST NOT use this to read paths outside their declared
-   * sample roots — the host may add path validation in a later release.
+   * An installed plugin may read the sample packs, its own data directory and
+   * what the user picked in its `showOpenDialog` since the app started; any
+   * other path throws `VALIDATION_ERROR`, as does a file above 16 MB.
    *
    * @since SDK 1.4.0
    */
@@ -1499,8 +1505,12 @@ export interface PluginHost {
    * Lists the scene's MIDI/instrument tracks (the `tracks` table) only. For
    * its sample and audio tracks (loops, imported or recorded audio), see
    * `listSceneAudioTracks`.
+   *
+   * `sceneId` (@since SDK 3.25.0): the tracks of that scene instead, active or
+   * not; [] for a scene that is not there. An older host ignores it and lists
+   * the active scene, so a plugin that relies on it asks for 3.25.0.
    */
-  listSceneTracks?(): Promise<SceneTrackSummary[]>;
+  listSceneTracks?(sceneId?: string): Promise<SceneTrackSummary[]>;
 
   /**
    * The ACTIVE scene's sample and audio tracks: loops from the sample
@@ -1514,10 +1524,11 @@ export interface PluginHost {
    * MIDI to read: `readImportableTrackMidi` doesn't apply to these tracks.
    *
    * Returns [] when no project or scene is bound. Optional: feature-check
-   * with `hasSceneAudioTracks`.
+   * with `hasSceneAudioTracks`. `sceneId` (@since SDK 3.25.0): as in
+   * `listSceneTracks`.
    * @since SDK 3.24.0
    */
-  listSceneAudioTracks?(): Promise<SceneAudioTrackSummary[]>;
+  listSceneAudioTracks?(sceneId?: string): Promise<SceneAudioTrackSummary[]>;
 
   /**
    * Read a specific scene's musical key (tonic + mode) by db id. Labels the
@@ -1830,7 +1841,7 @@ export interface PluginHost {
   // --- LLM Access (metered, authenticated) ---
 
   /** Generate text/JSON via the host's authenticated LLM service. */
-  generateWithLLM(request: LLMGenerationRequest): Promise<LLMGenerationResult>;
+  generateWithLLM(request: LLMGenerationRequest, options?: GenerationOptions): Promise<LLMGenerationResult>;
 
   /**
    * Generate with native tool-use (function calling). Used by agentic plugins
@@ -1844,7 +1855,7 @@ export interface PluginHost {
    *
    * Available since SDK 2.4.0.
    */
-  generateWithLLMTools(request: LLMToolUseRequest): Promise<LLMToolUseResponse>;
+  generateWithLLMTools(request: LLMToolUseRequest, options?: GenerationOptions): Promise<LLMToolUseResponse>;
 
   /**
    * Resolve absolute paths for spawning the bundled `sas` CLI as a subprocess.
@@ -2467,7 +2478,7 @@ export interface PluginHost {
   // --- Audio Generation (Phase 2) ---
 
   /** Invoke the host's audio texture generation pipeline. */
-  generateAudioTexture(request: PluginAudioTextureRequest): Promise<PluginAudioTextureResult>;
+  generateAudioTexture(request: PluginAudioTextureRequest, options?: GenerationOptions): Promise<PluginAudioTextureResult>;
 
   // --- Audio Cue Points + Offset (Migration 060) ---
 
@@ -3750,6 +3761,18 @@ export interface PluginRevealRequest {
   requestId?: string;
 }
 
+/**
+ * What a panel says of a request to the AI service.
+ *
+ * @since SDK 3.25.0
+ */
+export interface GenerationOptions {
+  /** The track it is for. When that track is deleted, the request ends by itself. */
+  trackId?: string;
+  /** Ends the request: it throws `CANCELLED`. */
+  signal?: AbortSignal;
+}
+
 // ============================================================================
 // LLM Types
 // ============================================================================
@@ -3874,7 +3897,7 @@ export interface LLMToolUseRequest {
    * Model ROLE (`best` / `lightweight`, SDK 3.17.0 `LLM_MODEL`) or a raw
    * Gemini id; resolved by `LLMService` via `resolveModelId`.
    */
-  model: string;
+  model: LLMModelRole | string;
   /** Conversation so far, including any tool-result turns. */
   contents: LLMContent[];
   /** System prompt as Gemini-native systemInstruction. */
@@ -4845,24 +4868,7 @@ export interface PluginAppToolResult {
 // `fs_read_file` / `shell_exec` (Level 3).
 // ============================================================================
 
-export interface AgentSkillMetadata {
-  /** kebab-case identifier; must match the skill's directory name. */
-  name: string;
-  /** One-line description the agent uses to decide when to load the skill. */
-  description: string;
-  /** Any additional frontmatter keys author included. */
-  [key: string]: unknown;
-}
-
-export interface AgentSkillManifest {
-  metadata: AgentSkillMetadata;
-  /** Markdown body of SKILL.md (everything after the closing `---`). */
-  body: string;
-  /** Absolute path to a built-in skill's directory (Level-3 files). Absent for plugin skills (SDK 3.20.0). */
-  rootDir?: string;
-  /** Absolute path to a built-in skill's SKILL.md. Absent for plugin skills (SDK 3.20.0). */
-  skillMdPath?: string;
-}
+export type { AgentSkillCategory, AgentSkillManifest, AgentSkillMetadata, PluginAction, PluginAgentSkill, SoundHistoryEntry } from '@signalsandsorcery/plugin-sdk';
 
 // ============================================================================
 // Plugin Registry Types (used by host internals)

@@ -322,13 +322,15 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
 
           // Signed: the host persists it as given (the OffsetScrubber
           // shows the calibrated trim).
-          const takeOffset = takeOffsets[i];
+          let takeOffset = takeOffsets[i];
 
           if (takeOffset !== 0) {
             try {
               await edit.setAudioOffsetSamples(handle.id, takeOffset);
             } catch (offsetErr) {
               console.warn('[RecorderPanel] setAudioOffsetSamples failed:', offsetErr);
+              takeOffset = 0; // where it really is
+              setError(`${label} is in the scene, but not lined up with the music: its start could not be moved.`);
             }
           }
 
@@ -650,16 +652,20 @@ export const RecorderPanel: React.FC<PluginUIProps> = ({
   // committed value.
   const handleTakeOffsetChange = useCallback(
     async (trackId: string, offsetSamples: number): Promise<void> => {
-      setTakes((prev) =>
-        prev.map((t) => (t.trackId === trackId ? { ...t, offsetSamples } : t))
+      const was = takes.find((t) => t.trackId === trackId)?.offsetSamples ?? 0;
+      const show = (offset: number): void => setTakes((prev) =>
+        prev.map((t) => (t.trackId === trackId ? { ...t, offsetSamples: offset } : t))
       );
+      show(offsetSamples);
       try {
         await host.setAudioOffsetSamples(trackId, offsetSamples);
       } catch (err) {
+        show(was);
+        setError('The take could not be moved.');
         console.warn('[RecorderPanel] setAudioOffsetSamples failed:', err);
       }
     },
-    [host]
+    [takes, host]
   );
 
   // FX button on a take row — open/close the SDK track drawer (FX tab).

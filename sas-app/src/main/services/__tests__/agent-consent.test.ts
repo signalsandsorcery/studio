@@ -27,8 +27,8 @@ import {
   _resetConsentAuditLogForTests,
 } from '../agent-consent';
 
-function liveWindow(): { isDestroyed: () => boolean } {
-  return { isDestroyed: () => false };
+function liveWindow(): { isDestroyed: () => boolean; isVisible: () => boolean } {
+  return { isDestroyed: () => false, isVisible: () => true };
 }
 
 describe('requireConsent', () => {

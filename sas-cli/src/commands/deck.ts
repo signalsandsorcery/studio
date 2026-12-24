@@ -18,13 +18,13 @@ import {
 } from '../output';
 import { getConfig } from '../config';
 
-// D-674: Deck B (loop-b, the performance deck) is retired; the app refuses it with DECK_B_RETIRED.
+// Deck B (loop-b, the performance deck) is retired; the app refuses it with DECK_B_RETIRED.
 const VALID_DECK_IDS = ['loop-a'] as const;
 type DeckId = (typeof VALID_DECK_IDS)[number];
 
 function assertValidDeckId(value: string): asserts value is DeckId {
   if (value === 'loop-b') {
-    console.error("Deck B (loop-b, the performance deck) is retired (D-674); use loop-a.");
+    console.error("Deck B (loop-b, the performance deck) is retired; use loop-a.");
     process.exit(2);
   }
   if (!VALID_DECK_IDS.includes(value as DeckId)) {
@@ -45,7 +45,7 @@ export function registerDeckCommand(program: Command): void {
   const deck = program
     .command('deck')
     .description(
-      'Deck playback control (loop-a; Deck B is retired, D-674). Use when the user says "play the deck", "stop loop A", "mute the deck", or "stop everything".',
+      'Deck playback control (loop-a; Deck B is retired). Use when the user says "play the deck", "stop loop A", "mute the deck", or "stop everything".',
     );
   deck.addHelpText(
     'after',

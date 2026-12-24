@@ -199,11 +199,6 @@ describe('the core is the only engine (S-880 P10b: no selector)', () => {
     for (const [name, m] of Object.entries(projectBindingService)) expect([name, m.mock?.calls.length ?? 0]).toEqual([name, 0]);
     expect(session.saveCoreProject).not.toHaveBeenCalled();
   });
-
-  it('legacy import refuses before opening a dialog', async () => {
-    expect(await call('project:import')).toEqual({ success: false, error: 'Made with the legacy engine; not available in this mode.' });
-    expect(dialog.showOpenDialog).not.toHaveBeenCalled();
-  });
 });
 
 describe('core projects', () => {
@@ -296,6 +291,8 @@ describe('core projects', () => {
 
   it('non-core folder refuses before any legacy document read', async () => {
     (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [scratch] } as never);
+    expect(await call('project:open')).toMatchObject({ success: false, errorCode: 'NOT_A_PACKAGE', error: expect.stringContaining('.sasproject') });
+    (dialog.showOpenDialog as jest.Mock).mockResolvedValue({ canceled: false, filePaths: [path.join(scratch, 'Old Song.sasproj')] } as never);
     expect(await call('project:open')).toMatchObject({ success: false, error: session.REFUSE_LEGACY_IN_CORE_ONLY });
     expect(switchToProjectById).not.toHaveBeenCalled();
   });
@@ -549,13 +546,5 @@ describe('core projects', () => {
     expect(await call('binding:getState')).toMatchObject({ success: true, state: 'UNBOUND', boundProject: null, canOperate: false, requiredAction: 'none' });
     expect(await call('binding:launchProject')).toEqual({ success: false, error: 'No project is open.' });
     for (const ch of ['binding:bind', 'binding:bindWithPath', 'binding:unbind', 'binding:getBoundProject']) expect(handlers.has(ch)).toBe(false);
-  });
-});
-
-describe('legacy import', () => {
-
-  it('import of a .sas is refused before any dialog', async () => {
-    expect(await call('project:import')).toEqual({ success: false, error: 'Made with the legacy engine; not available in this mode.' });
-    expect(dialog.showOpenDialog).not.toHaveBeenCalled();
   });
 });

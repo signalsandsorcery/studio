@@ -145,7 +145,7 @@ describe('S-686 2: a file path as an object KEY is a path, as a string value is'
     // the key maps to entity data (so before S-686 the value went to stage B, whose D-452 fence refused it)
     expect(mapLegacyPanelKey(MIX, 'project', '', 'durationCache', [])).not.toBeNull();
     expect(byCommand(p, 'entity.setData').some((i) => String(i.params.key).endsWith('durationCache'))).toBe(false);
-    expect(p.report.notCarried.find((d) => d.what === 'panel data values naming files on this Mac (left out, D-452)')?.count).toBeGreaterThanOrEqual(1);
+    expect(p.report.notCarried.find((d) => d.what === 'panel data values naming files on this Mac (left out)')?.count).toBeGreaterThanOrEqual(1);
     expect(canonicalJson(p.plan.intents)).not.toContain('/Users/someone/sample.wav');
   });
 });

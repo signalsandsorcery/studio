@@ -14,6 +14,7 @@ import { getCurrentCoreProject } from '../../services/core-project-state';
 import { currentCoreWrite, runInCoreWrite } from '../../services/core-write-context';
 import { runCoreRouted } from '../../services/core-routed-call';
 import { startAsyncJob } from '../../services/async-job-helper';
+import { generationSignal } from '../../services/generations';
 import { getCurrentExecuteContext, runInExecuteContext } from '../../services/execute-context';
 import { mkRemediation, remediationToSuggestion } from '../../services/next-steps-engine';
 import { coreGenerationContextForScene } from '../../services/core-plugin-hosting';
@@ -59,15 +60,17 @@ function job(name: string, params: Params, work: (check: Check) => Promise<Opera
   const ctx = currentCoreWrite();
   const executeCtx = getCurrentExecuteContext();
   if (!ctx || !executeCtx) return failure(name, 'Generation requires the tool registry write context.');
+  /** Also between its steps a cancelled job goes no further. */
+  const alive: Check = () => { check(); generationSignal()?.throwIfAborted(); };
   const deps = Array.isArray(params.dependsOn) && params.dependsOn.every((v): v is string => typeof v === 'string') ? params.dependsOn : undefined;
   return startAsyncJob({
     toolName: name, metadata: { projectId: getCurrentCoreProject()?.id, track: params.track },
     etaSeconds: { min: 5, max: name === 'generate_scene_midi_bulk' ? 300 : 45 },
     blockingDownstream: ['play_scene'], resultLabel: name,
     ...(deps ? { dependsOn: deps } : {}),
-  }, async () => runInCoreGenerationGuard(check, () => runInExecuteContext(executeCtx, () => runInCoreWrite(ctx, () => runCoreRouted(name, async () => {
-    check();
-    const result = await work(check);
+  }, async () => runInCoreGenerationGuard(alive, () => runInExecuteContext(executeCtx, () => runInCoreWrite(ctx, () => runCoreRouted(name, async () => {
+    alive();
+    const result = await work(alive);
     return result.success ? { ok: true, data: result } : { ok: false, error: result.error ?? result.message, remediation: result.remediation };
   })))));
 }

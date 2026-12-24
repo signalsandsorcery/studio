@@ -8,6 +8,7 @@
 import type { ArrangementDoc } from '@signalsandsorcery/arranger-contract';
 import { PeakCollector, type StemPeaksData } from '../../shared/audio/peak-levels';
 import type { ArrangementPeaksReply, ArrangementPeaksRequest } from '../../shared/types/arrangement-editor.types';
+import { songHasIts } from './browserTrackRender';
 import { keptLayer, layerSource } from './browserLayerSound';
 import { getBrowserPluginStateStore, type BrowserPluginTrack } from './browserPluginState';
 import type { BrowserProjectState, BrowserSceneRecord } from './browserProjectPersistence';
@@ -37,7 +38,11 @@ export class LanePeaksCache {
   private count = 0;
   private last: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly render: Render = async (...layer) => (await keptLayer(...layer))?.loop ?? null) {}
+  /** `rate`: the rate the song plays at. A sound that was drawn is then the one that Play needs, and is not made again. */
+  constructor(
+    private readonly render: Render = async (...layer) => (await keptLayer(...layer))?.loop ?? null,
+    private readonly rate: () => number = () => RATE,
+  ) {}
 
   clear(): void {
     this.kept.clear();
@@ -82,12 +87,16 @@ export class LanePeaksCache {
     if (kept?.from === from) return kept;
     // Between two layers the page gets its turn: rendering one keeps it busy.
     await new Promise((resolve) => setTimeout(resolve, 0));
+    await songHasIts();
+    // That can take seconds. What was changed meanwhile is drawn as it is now, and kept under what it is made from.
+    if (JSON.stringify(layerSource(track)) !== JSON.stringify(source)) return this.layer(track, scene, bpm);
     try {
-      const sound = await this.render(track, scene, bpm, RATE);
+      const sampleRate = this.rate();
+      const sound = await this.render(track, scene, bpm, sampleRate);
       if (!sound) return null;
       const peaks = new PeakCollector(sound.length);
       for (let c = 0; c < sound.numberOfChannels; c++) peaks.add(0, sound.getChannelData(c), sound.length);
-      const made = { from, key: `web-${(this.count += 1)}`, peaks: { loopFrames: sound.length, sampleRate: RATE, levels: peaks.levels() } };
+      const made = { from, key: `web-${(this.count += 1)}`, peaks: { loopFrames: sound.length, sampleRate, levels: peaks.levels() } };
       this.kept.set(track.id, made);
       return made;
     } catch (error) {

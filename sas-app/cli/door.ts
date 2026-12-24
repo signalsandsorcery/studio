@@ -73,6 +73,12 @@ export function discoveryFilePath(env: NodeJS.ProcessEnv = process.env): string 
   return discoveryFileCandidates(env)[0];
 }
 
+/** Where the running app listens, when it had to take another port than its usual one; undefined when no file says so. */
+export function readDoorUrl(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const port = (readDiscoveryFile(env) as { port?: unknown } | undefined)?.port;
+  return typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536 ? `http://127.0.0.1:${port}` : undefined;
+}
+
 export function readDoorToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const fromEnv = env.SAS_API_TOKEN;
   if (fromEnv && fromEnv.trim() !== '') return fromEnv.trim();

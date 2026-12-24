@@ -1,12 +1,12 @@
 /**
  * @jest-environment node
  *
- * Windows plays 64 tracks with plugins at once, all scenes counted. The engine names each silent one
+ * Windows plays a limited number of tracks with plugins at once, all scenes counted. The engine names each silent one
  * (`pluginChainLoadUnavailable`, code `tooManyPluginTracks`) and says when it plays (`pluginResolved`). The musician
  * gets one notice that counts them, not one for each.
  */
 import { describe, expect, it } from '@jest/globals';
-import { applyPlaybackNotice, pruneResolvedIssues, type CoreNoticeNames, type CorePlaybackIssue } from '../core-playback-notices';
+import { applyPlaybackNotice, playbackEventsBanner, pruneResolvedIssues, type CoreNoticeNames, type CorePlaybackIssue } from '../core-playback-notices';
 
 const names = (gone: string[] = []): CoreNoticeNames => ({
   track: () => null,
@@ -25,6 +25,21 @@ function told(ids: string[]): { issues: CorePlaybackIssue[]; toasts: string[] } 
   }
   return { issues, toasts };
 }
+
+describe('many tracks with plugins that all play', () => {
+  const near = { kind: 'audioNearLimit', code: 'manyPluginTracks', reason: 'a larger audio buffer helps' };
+
+  it('is told as an event with a way out that the app has, and nothing is held', () => {
+    const step = applyPlaybackNotice([], near, names())!;
+    expect(step.issues).toEqual([]);
+    expect(step.toast?.message).toMatch(/may break up\. Freeze some of them.*Renders are not affected\.$/);
+    expect(step.toast?.message).not.toMatch(/buffer/);
+  });
+
+  it('says nothing for a cause it does not know', () => {
+    expect(playbackEventsBanner('audioNearLimit', [{ ...near, code: 'other' }], names())).toBeNull();
+  });
+});
 
 describe('more tracks with plugins than Windows plays at once', () => {
   it('is one notice that names the first track, counts the others and says what helps', () => {

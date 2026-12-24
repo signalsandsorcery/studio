@@ -38,13 +38,22 @@ describe('UI echo of an agent intent (scope-matched)', () => {
     ['outside the window', row('deck:setActiveScene', owner, ECHO_WINDOW_MS + 1000, ['project.activeScene'])],
     ['a different field', row('track:setMute', owner, 500, ['track.mute'])],
     ['no declared field', row('store:delete', owner, 500, null)],
-    ['BEFORE the agent intent ended', row('deck:setActiveScene', owner, -1000, ['project.activeScene'])],
+    ['BEFORE the agent intent ended', row('deck:setActiveScene', owner, 10, ['project.activeScene'])],
     ['not the local owner at the UI', row('deck:setActiveScene', { ...owner, surface: 'plugin' }, 500, ['project.activeScene'])],
   ])('%s → still unattributed collateral', (_label, other) => {
     const a = row('scene_activate', agent, 0, ['project.activeScene']);
     const r = run([a, other]);
     expect(r.ok).toBe(false);
     expect(r.intents).toMatchObject({ unattributed: 1, echoes: 0 });
+  });
+
+  it('what the owner does in the app before the first write of the agent is setup; another participant\'s write is not', () => {
+    const scene = row('scene:create', owner, -1000, null);
+    const a = row('scene_activate', agent, 0, ['project.activeScene']);
+    expect(run([scene, a])).toMatchObject({ ok: true, findings: [], intents: { setup: 1, unattributed: 0 } });
+    const plugin = row('scene:create', { ...owner, surface: 'plugin' }, -1000, null);
+    expect(run([plugin, a])).toMatchObject({ ok: false, intents: { setup: 0, unattributed: 1 } });
+    expect(run([scene])).toMatchObject({ ok: false, intents: { setup: 0, unattributed: 1 } });
   });
 
   it('only an APPLIED intent of THIS run can be echoed', () => {

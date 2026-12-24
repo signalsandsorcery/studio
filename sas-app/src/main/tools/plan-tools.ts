@@ -31,7 +31,7 @@ export const sas_create_plan: ToolDefinition = {
   cli: {
     command: 'plan create',
     examples: [
-      'sas plan "make me a chill lo-fi beat"',
+      'sas run sas_create_plan -p intent="make me a chill lo-fi beat"',
       'sas plan create --type scene_create --vibe lo-fi --bars 4',
     ],
   },
@@ -84,7 +84,7 @@ export const sas_validate_plan: ToolDefinition = {
   readOnly: true,
   cli: {
     command: 'validate',
-    examples: ['sas validate plan.json', 'cat plan.json | sas validate -'],
+    examples: ['sas run sas_validate_plan -p plan="$(cat plan.json)"'],
   },
   description: `Validate a Plan against current project state. Returns
 PlanValidationResult: errors block apply; warnings don't.
@@ -128,9 +128,8 @@ export const sas_apply_plan: ToolDefinition = {
   cli: {
     command: 'apply',
     examples: [
-      'sas apply plan.json',
-      'sas apply plan.json --auto-checkpoint',
-      'sas apply plan.json --dry-run',
+      'sas run sas_apply_plan -p plan="$(cat plan.json)"',
+      'sas run sas_apply_plan -p plan="$(cat plan.json)" -p dryRun=true',
     ],
   },
   description: `Execute a Plan. Auto-creates a checkpoint pre-apply (per

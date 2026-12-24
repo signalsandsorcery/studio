@@ -67,6 +67,7 @@ function makeDirent(name: string, isDir: boolean): import('fs').Dirent {
   } as unknown as import('fs').Dirent;
 }
 jest.mock('fs/promises', () => ({
+  realpath: async () => { throw new Error('ENOENT'); }, // the tree is not on disk
   readdir: jest.fn().mockImplementation(async (...args: unknown[]) => {
     // Production walks with path.join(), which produces '\'-separated child
     // paths on Windows; the tree is keyed by posix strings, so normalize the

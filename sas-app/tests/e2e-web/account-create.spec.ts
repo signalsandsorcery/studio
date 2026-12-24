@@ -69,6 +69,27 @@ test('account-create: the model hears what kind of sound a synth part asks for, 
   expect(JSON.stringify(answer)).toContain('durationBeats');
 });
 
+test('account-create: Stop cuts the request to the model off, and the track keeps its notes @web', async ({ page, webLabUrl }) => {
+  await signedIn(page, webLabUrl, () => ({ notes: [] }));
+  // The model thinks for ever.
+  let asked = 0;
+  await page.route(/\/v1\/gemini\/chat\/completions/, () => { asked += 1; });
+  const cutOff: string[] = [];
+  page.on('requestfailed', (request) => { if (request.url().includes('/v1/gemini/')) cutOff.push(request.failure()?.errorText ?? ''); });
+  const { id, sceneId } = await kick(page);
+  await openPanel(page, 'drums');
+  const row = page.locator(`[data-testid="sdk-track-row-wrapper"][data-track-id="${id}"]`);
+  await row.getByPlaceholder(/describe/i).fill('busier');
+  await row.getByTestId('sdk-generate-button').click();
+  await page.getByTestId('track-regenerate-confirm-confirm').click();
+  await expect.poll(() => asked).toBe(1);
+  await row.getByTestId('sdk-stop-generating').click();
+  await expect.poll(() => cutOff.length, { message: 'the service sees it' }).toBe(1);
+  await expect(row.getByTestId('sdk-generate-button')).toBeEnabled();
+  expect((await invoke<{ notes: Note[] }>(page, DRUMS, 'readMidiNotes', [id], sceneId)).notes.map(({ startBeat }) => startBeat)).toEqual([0, 2.75, 8]);
+  expect(asked, 'nothing asks again').toBe(1);
+});
+
 test('account-create: three fills answer the groove, differ from one another and stay after a reload @web', async ({ page, webLabUrl }) => {
   const prompts = await signedIn(page, webLabUrl, (_, count) => ({
     name: `Rush ${count}`, lengthBars: 1, parts: [{ role: 'kicks', notes: [note(60, 0), note(60, 15), note(60, 15.5)] }],

@@ -1,6 +1,7 @@
 /** The whole Stems panel on a small studio: a texture is made, trimmed, moved and split, and all of it is kept. */
 import type { ComponentType } from 'react';
 import { GeneratorStudio } from '../../sas-plugin-sdk/test-support/generator-studio';
+import { canBeStopped } from '../../sas-plugin-sdk/test-support/can-be-stopped';
 import Plugin from '../index';
 
 const Panel = new Plugin().getUIComponent() as ComponentType<never>;
@@ -157,3 +158,5 @@ it('mute and solo go back when the engine refuses, and a deleted track takes its
   await studio.wordsSaved();
   expect([studio.tracks, studio.data]).toEqual([[], {}]);
 });
+
+describe('while a texture is made', () => canBeStopped({ studio: () => studio, generate: () => studio.texture('rain'), button: 'audio-generate-button' }));

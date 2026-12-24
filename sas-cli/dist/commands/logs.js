@@ -14,7 +14,7 @@ function registerLogsCommand(program) {
         .command('path')
         .description('Show log file locations')
         .action(async () => {
-        const client = new client_1.SASClient();
+        const client = new client_1.SASClient(program.opts());
         const result = await client.get('/logs/paths');
         (0, output_1.printResult)(result, (data) => {
             return [

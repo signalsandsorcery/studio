@@ -48,6 +48,7 @@ import type {
   PluginRevealRequest,
   InstrumentLibraryScan,
   ScanInstrumentLibraryOptions,
+  GenerationOptions,
   LLMGenerationRequest,
   LLMGenerationResult,
   LLMToolUseRequest,
@@ -600,12 +601,12 @@ export class RendererPluginHost implements PluginHost {
   async listSceneFamilyTracks(sceneDbId: string): Promise<SceneFamilyTrack[]> {
     return this.invoke<SceneFamilyTrack[]>('listSceneFamilyTracks', sceneDbId);
   }
-  async listSceneTracks(): Promise<SceneTrackSummary[]> {
-    return this.invoke<SceneTrackSummary[]>('listSceneTracks');
+  async listSceneTracks(...scene: [sceneId?: string]): Promise<SceneTrackSummary[]> {
+    return this.invoke<SceneTrackSummary[]>('listSceneTracks', ...scene);
   }
   /** The scene's sample + audio tracks (@since SDK 3.24.0). */
-  async listSceneAudioTracks(): Promise<SceneAudioTrackSummary[]> {
-    return this.invoke<SceneAudioTrackSummary[]>('listSceneAudioTracks');
+  async listSceneAudioTracks(...scene: [sceneId?: string]): Promise<SceneAudioTrackSummary[]> {
+    return this.invoke<SceneAudioTrackSummary[]>('listSceneAudioTracks', ...scene);
   }
   async getSceneKey(sceneDbId: string): Promise<{ key: string; mode: string } | null> {
     return this.invoke<{ key: string; mode: string } | null>('getSceneKey', sceneDbId);
@@ -910,11 +911,32 @@ export class RendererPluginHost implements PluginHost {
   }
 
   // --- LLM ---
-  async generateWithLLM(request: LLMGenerationRequest): Promise<LLMGenerationResult> {
-    return this.invoke<LLMGenerationResult>('generateWithLLM', request);
+  /** Asks the AI service. The panel stops waiting the moment it says so, and the app cuts the request off. */
+  private async generate<T>(method: string, request: unknown, { trackId, signal }: GenerationOptions = {}): Promise<T> {
+    const generationId = crypto.randomUUID();
+    const answer = (): Promise<T> => this.invoke<T>(method, request, { generationId, ...(trackId ? { trackId } : {}) });
+    if (!signal) return answer();
+    const stopped = (): PluginError => new PluginError('CANCELLED', 'Generating was stopped.', { reason: 'STOPPED', ...(trackId ? { trackId } : {}) });
+    if (signal.aborted) throw stopped();
+    let stop = (): void => undefined;
+    const end = new Promise<never>((_, reject) => {
+      stop = (): void => {
+        void window.electronAPI.pluginHost.stopGeneration?.(this.pluginId, generationId).catch(() => undefined);
+        reject(stopped());
+      };
+    });
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      return await Promise.race([answer(), end]);
+    } finally {
+      signal.removeEventListener('abort', stop);
+    }
   }
-  async generateWithLLMTools(request: LLMToolUseRequest): Promise<LLMToolUseResponse> {
-    return this.invoke<LLMToolUseResponse>('generateWithLLMTools', request);
+  async generateWithLLM(request: LLMGenerationRequest, options?: GenerationOptions): Promise<LLMGenerationResult> {
+    return this.generate<LLMGenerationResult>('generateWithLLM', request, options);
+  }
+  async generateWithLLMTools(request: LLMToolUseRequest, options?: GenerationOptions): Promise<LLMToolUseResponse> {
+    return this.generate<LLMToolUseResponse>('generateWithLLMTools', request, options);
   }
   async isLLMAvailable(): Promise<boolean> {
     return this.invoke<boolean>('isLLMAvailable');
@@ -1259,8 +1281,8 @@ export class RendererPluginHost implements PluginHost {
   }
 
   // --- Audio Generation ---
-  async generateAudioTexture(request: PluginAudioTextureRequest): Promise<PluginAudioTextureResult> {
-    return this.invoke<PluginAudioTextureResult>('generateAudioTexture', request);
+  async generateAudioTexture(request: PluginAudioTextureRequest, options?: GenerationOptions): Promise<PluginAudioTextureResult> {
+    return this.generate<PluginAudioTextureResult>('generateAudioTexture', request, options);
   }
 
   // --- Vocal rendering (@since SDK 3.4.0) ---

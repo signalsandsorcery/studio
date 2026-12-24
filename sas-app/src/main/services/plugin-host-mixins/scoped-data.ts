@@ -123,7 +123,9 @@ export function ScopedDataMethods<TBase extends GConstructor<PluginHostImplCore>
       const result = mainWindow
         ? await dialog.showOpenDialog(mainWindow, dialogOptions)
         : await dialog.showOpenDialog(dialogOptions);
-      return result.canceled ? null : result.filePaths;
+      if (result.canceled) return null;
+      for (const file of result.filePaths) this.pickedPaths.add(file);
+      return result.filePaths;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new PluginError('ENGINE_ERROR', `Failed to show open dialog: ${msg}`);

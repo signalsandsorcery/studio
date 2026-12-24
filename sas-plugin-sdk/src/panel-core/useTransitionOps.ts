@@ -79,11 +79,13 @@ export interface UseTransitionOpsInputs {
 export interface TransitionOps {
   isCreatingCrossfade: boolean;
   isCreatingFade: boolean;
-  handleCreateCrossfade(origin: CrossfadeSelection, target: CrossfadeSelection): Promise<void>;
+  /** `runHost`: the host of a run that Stop ends (the board hands it on). */
+  handleCreateCrossfade(origin: CrossfadeSelection, target: CrossfadeSelection, runHost?: PluginHost): Promise<void>;
   handleCreateFade(
     selection: FadeSelection,
     direction: FadeDirection,
     gesture: FadeGesture,
+    runHost?: PluginHost,
   ): Promise<void>;
   handleCrossfadeMute(pair: ResolvedCrossfadePair): void;
   handleCrossfadeSolo(pair: ResolvedCrossfadePair): void;
@@ -191,7 +193,7 @@ export function useTransitionOps({
   // surfaces it.
   const [isCreatingCrossfade, setIsCreatingCrossfade] = useState(false);
   const handleCreateCrossfade = useCallback(
-    async (origin: CrossfadeSelection, target: CrossfadeSelection): Promise<void> => {
+    async (origin: CrossfadeSelection, target: CrossfadeSelection, runHost: PluginHost = host): Promise<void> => {
       const scene = activeSceneId;
       const fromSceneId = sceneContext?.transitionFromSceneId ?? '';
       const toSceneId = sceneContext?.transitionToSceneId ?? '';
@@ -232,7 +234,7 @@ export function useTransitionOps({
           originNotes: originMidi.clips[0]?.notes ?? [],
           targetNotes: targetMidi.clips[0]?.notes ?? [],
         });
-        const llm = await host.generateWithLLM({
+        const llm = await runHost.generateWithLLM({
           system: adapter.buildSystemPrompt(host.getValidRoles(), panelMeter(mc)),
           user: userPrompt,
           responseFormat: 'json',
@@ -253,12 +255,12 @@ export function useTransitionOps({
         };
 
         // 2. Create the two layer tracks (family default instrument; sound copied below).
-        const top = await host.createTrack({
+        const top = await runHost.createTrack({
           name: `${identity.trackNamePrefix}-${Date.now()}-xf-o`,
           ...adapter.createTrackOptions(),
         });
         created.push(top);
-        const bottom = await host.createTrack({
+        const bottom = await runHost.createTrack({
           name: `${identity.trackNamePrefix}-${Date.now()}-xf-t`,
           ...adapter.createTrackOptions(),
         });
@@ -269,8 +271,8 @@ export function useTransitionOps({
         }
 
         // 3. SAME MIDI on both layers.
-        await host.writeMidiClip(top.id, clip);
-        await host.writeMidiClip(bottom.id, clip);
+        await runHost.writeMidiClip(top.id, clip);
+        await runHost.writeMidiClip(bottom.id, clip);
 
         // 4. Copy each source sound onto its layer (exact sound — no shuffle).
         // The adapter's copySnapshot persists the copy as the layer's durable
@@ -358,6 +360,7 @@ export function useTransitionOps({
       selection: FadeSelection,
       direction: FadeDirection,
       gesture: FadeGesture,
+      runHost: PluginHost = host,
     ): Promise<void> => {
       const scene = activeSceneId;
       const fromSceneId = sceneContext?.transitionFromSceneId ?? '';
@@ -396,7 +399,7 @@ export function useTransitionOps({
           originNotes: direction === 'out' ? srcNotes : [],
           targetNotes: direction === 'in' ? srcNotes : [],
         });
-        const llm = await host.generateWithLLM({
+        const llm = await runHost.generateWithLLM({
           system: adapter.buildSystemPrompt(host.getValidRoles(), panelMeter(mc)),
           user: userPrompt,
           responseFormat: 'json',
@@ -417,7 +420,7 @@ export function useTransitionOps({
         };
 
         // 2. Create ONE track (family default instrument; sound copied below).
-        const track = await host.createTrack({
+        const track = await runHost.createTrack({
           name: `${identity.trackNamePrefix}-${Date.now()}-fade-${direction}`,
           ...adapter.createTrackOptions(),
         });
@@ -425,7 +428,7 @@ export function useTransitionOps({
         if (role) await host.setTrackRole(track.id, role).catch(() => {});
 
         // 3. MIDI.
-        await host.writeMidiClip(track.id, clip);
+        await runHost.writeMidiClip(track.id, clip);
 
         // 4. Copy the source sound (exact sound — no shuffle). copySnapshot
         // persists it as the layer's durable identity for the drift re-sync.

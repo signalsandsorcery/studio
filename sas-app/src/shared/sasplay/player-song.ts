@@ -50,6 +50,9 @@ export interface FinishedSong {
   bpm: number;
 }
 
+/** A section without a name of its own has its scene's name and a number: then it is told as the scene. */
+export const pieceName = (label: string, scene: string): string => (label.startsWith(`${scene} `) && /^\d+$/.test(label.slice(scene.length + 1)) ? scene : label);
+
 /** As many pieces as the player takes: short neighbours become one, a long piece or a song of one or two is cut at a bar. */
 export function fitPieces(pieces: readonly SongPiece[]): SongPiece[] {
   if (!pieces.length) throw Error('Add a section to publish the arrangement.');

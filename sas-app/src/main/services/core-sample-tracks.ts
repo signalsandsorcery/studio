@@ -240,11 +240,12 @@ const getSampleTrackInfo: CoreHostingHandler = async (_call, [dbId]) => {
   };
 };
 
-/** The legacy listSceneAudioTracks: the ACTIVE scene's sample and audio tracks, any panel's, read-only. */
-const listSceneAudioTracks: CoreHostingHandler = async (call): Promise<SceneAudioTrackSummary[]> => {
+/** The legacy listSceneAudioTracks: the sample and audio tracks of the ACTIVE scene, or of the one named; any panel's, read-only. */
+const listSceneAudioTracks: CoreHostingHandler = async (call, [named]): Promise<SceneAudioTrackSummary[]> => {
   const doc = activeCoreDocument()?.doc;
-  if (!doc || !call.activeSceneId) return [];
-  const scene = findCoreScene(doc.project, call.activeSceneId)?.scene;
+  const sceneId = typeof named === 'string' ? named : call.activeSceneId;
+  if (!doc || !sceneId) return [];
+  const scene = findCoreScene(doc.project, sceneId)?.scene;
   if (!scene) return [];
   const lib = await library();
   const samples: SceneAudioTrackSummary[] = [];

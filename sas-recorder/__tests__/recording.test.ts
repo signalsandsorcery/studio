@@ -257,6 +257,15 @@ it('says so when nothing was recorded, or a take could not be put into the scene
   expect(studio.said()).toBe('writeAudioClip refused');
 });
 
+it('says so when a take is in the scene but its start could not be moved', async () => {
+  studio.refuse.add('setAudioOffsetSamples');
+  await studio.record();
+  await studio.stop();
+  expect(studio.takes()).toHaveLength(1);
+  expect(studio.offsets).toEqual({});
+  expect(studio.said()).toBe('Take 1 · chunk 1 is in the scene, but not lined up with the music: its start could not be moved.');
+});
+
 it('a deleted take is gone, and its number is not given to the next one', async () => {
   await studio.record();
   studio.tell('boundary', { boundaryHostTimeNs: 5 });

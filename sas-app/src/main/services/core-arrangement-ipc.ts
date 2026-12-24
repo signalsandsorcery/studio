@@ -24,8 +24,10 @@ import {
   framesPerBeat,
   layersNeedingStems,
   type CoreArrangementState,
+  type CoreLayer,
   type CoreTransportResult,
 } from './core-arrangement-transport';
+import { whilePlayWaits } from './core-arrangement-ahead';
 import { findCoreTrack } from './core-document';
 import { readCoreArrangement, sectionEndQn } from './core-arrangement-doc';
 import { ENGINE_BUSY_HANDOFF, HANDOFF_BUSY_REFUSED_MESSAGE, isHandoffBusy } from '../../audio-engine/engine-busy';
@@ -135,6 +137,13 @@ export const CORE_LOCK_SETTLE_MS = 3_000;
 
 export const PLAY_WAITS_FOR_STEMS_WORDS = "Rendering the arrangement's layer stems; it plays when they are ready.";
 
+/** Where Play begins: where it was asked to, or at the playhead, or at the start when the song has ended. */
+export async function playsFrom(fromSeconds?: number): Promise<number> {
+  if (fromSeconds !== undefined) return fromSeconds;
+  const at = await coreArrangementPosition();
+  return at.ok && at.data.positionSeconds < at.data.lengthSeconds ? at.data.positionSeconds : 0;
+}
+
 /** A Stop (or another Play) moves this: a Play still waiting for its stems does not start afterwards. */
 let playGen = 0;
 
@@ -176,7 +185,8 @@ export async function arrangingNow(projectId: string): Promise<void> {
  * `arrangement:play` → `true` (the core answers once it plays). S-525 (red team S-8): never a silent Play without a
  * word. S-912 r2: Play waits for what it needs, as the legacy Play (S-115): a stems job under way (Render stale,
  * `arrangement_start`) is waited for, and layers with no stem or an outdated one are rendered first (the app's render lock stops the
- * decks), then it plays: Render and Play, or Play alone, is one action. Only when no layer could be rendered is Play
+ * decks), then it plays: Render and Play, or Play alone, is one action. It waits only until the rest will be ready before
+ * it is heard; that is rendered while the song plays. Only when no layer could be rendered is Play
  * refused as `STEMS_PENDING`; when some still have none it plays and `userMessage` names the silent layers. A Stop
  * while it waits cancels it (`PLAY_CANCELLED`, a calm notice).
  */
@@ -187,7 +197,9 @@ export async function coreIpcPlay(fromSeconds?: number): Promise<ArrangementIpcR
   if (!t.ok) return { ok: false, error: t.error };
   const gen = ++playGen;
   const pending = (): void => broadcaster('arrangement:playback-event', { type: 'play-pending', message: PLAY_WAITS_FOR_STEMS_WORDS });
-  if (!(await waitForArrangementPrep(gen, pending))) return cancelledReply();
+  const from = await playsFrom(fromSeconds);
+  if (!(await whilePlayWaits(from, () => waitForArrangementPrep(gen, pending)))) return cancelledReply();
+  let left: readonly CoreLayer[] = [];
   let words: string | null = null;
   // Cued anew: the plan the engine holds can be from before an edit made while composing, and then calls an old layer fresh.
   let cued = await cueCoreArrangement(t.target.arrangementId);
@@ -197,13 +209,17 @@ export async function coreIpcPlay(fromSeconds?: number): Promise<ArrangementIpcR
     const nameOf = (trackId: string): string | null => findCoreTrack(t.target.doc.project, trackId)?.track.name ?? null;
     if (layersNeedingStems(cued.data).length > 0) {
       pending();
-      const { ensureCoreStems } = await import('../tools/core/core-transport-handlers');
-      const made = await ensureCoreStems(t.target);
-      if (gen !== playGen) return cancelledReply();
+      const { prepareToPlay } = await import('../tools/core/core-transport-handlers');
+      const made = await prepareToPlay(t.target, from);
+      if (made.ok) left = made.data.left;
+      if (gen !== playGen) {
+        await renderLeft(left);
+        return cancelledReply();
+      }
       if (made.ok) cued = await cueCoreArrangement(t.target.arrangementId);
     }
     if (cued.ok) {
-      const { total, silent } = silentLayersOf(cued.data, nameOf);
+      const { total, silent } = silentLayersOf(without(cued.data, left), nameOf);
       if (total > 0 && silent.length >= total) return refused('STEMS_PENDING', `STEMS_PENDING: ${total} layer stem(s) are missing`, STEMS_PENDING_WORDS);
       words = silentLayersWords(silent);
     }
@@ -211,9 +227,21 @@ export async function coreIpcPlay(fromSeconds?: number): Promise<ArrangementIpcR
   let r = await coreArrangementPlay(t.target.arrangementId, fromSeconds);
   // The song has ended: Play starts it again.
   if (!r.ok && r.errorCode === 'ARRANGEMENT_AT_END' && fromSeconds === undefined) r = await coreArrangementPlay(t.target.arrangementId, 0);
+  if (r.ok) await arrangingNow(t.target.projectId);
+  await renderLeft(left);
   if (!r.ok) return failReply(r);
-  await arrangingNow(t.target.projectId);
   return words ? { ok: true, data: true, userMessage: words } : { ok: true, data: true };
+}
+
+/** The layers a Play did not wait for. */
+export async function renderLeft(left: readonly CoreLayer[]): Promise<void> {
+  if (left.length > 0) (await import('./core-arrangement-pane')).renderWhilePlaying(left);
+}
+
+/** The state without these layers. */
+export function without(s: CoreArrangementState, layers: readonly CoreLayer[]): CoreArrangementState {
+  const ids = new Set(layers.map(({ trackId }) => trackId));
+  return { ...s, tracks: s.tracks.filter(({ trackId }) => !ids.has(trackId)), missingStems: s.missingStems.filter(({ trackId }) => !ids.has(trackId)) };
 }
 
 export async function coreIpcStop(returnToStart: boolean): Promise<Done> {

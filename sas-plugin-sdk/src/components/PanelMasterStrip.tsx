@@ -168,6 +168,17 @@ export interface PanelMasterStripProps {
   onMotionTargetChange?: (target: PanelBusMotionState['target']) => void;
 }
 
+/** As high as the strip is on a computer's screen with all its controls in one row: its place is kept for it. */
+const STRIP_MIN_HEIGHT = 'min-h-[53px]';
+
+/**
+ * The strip's place while the bus is being read. Without it the strip pushes the track rows down when it comes, away
+ * from under the pointer of a musician who has just taken hold of a slider.
+ */
+export function PanelMasterStripPlace(): React.ReactElement {
+  return <div data-testid="panel-master-strip-place" aria-hidden="true" className={STRIP_MIN_HEIGHT} />;
+}
+
 export function PanelMasterStrip({
   bus,
   levels = null,
@@ -235,7 +246,7 @@ export function PanelMasterStrip({
       data-testid="panel-master-strip"
       role="group"
       aria-label="Panel mix bus"
-      className={`flex flex-col gap-1 px-2 py-1.5 rounded-sm border border-sas-border border-l-2 border-l-sas-accent/50 bg-sas-accent/5 transition-opacity ${
+      className={`${STRIP_MIN_HEIGHT} flex flex-col justify-center gap-1 px-2 py-1.5 rounded-sm border border-sas-border border-l-2 border-l-sas-accent/50 bg-sas-accent/5 transition-opacity ${
         soloedOut ? 'opacity-40' : ''
       }`}
     >

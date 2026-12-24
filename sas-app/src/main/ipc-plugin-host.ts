@@ -6,21 +6,25 @@
  */
 
 import { assertCoreOperationCurrent } from './services/core-operation-guard';
-import { ipcMain, type BrowserWindow } from 'electron';
+import { randomUUID } from 'crypto';
+import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { PluginRegistry } from './services/plugin-registry';
 import { PluginHostImpl } from './services/plugin-host-impl';
 import type { UnsubscribeFn } from '../shared/types/plugin-sdk.types';
 import { gateHostMethod, assertHostSceneAfterWait, projectKindKey } from './services/project-write-gate';
 import { encodePluginErrorForIpc, PLUGIN_ERROR_IPC_KEY } from '../shared/plugin-error-ipc';
 import { PluginError } from '../shared/types/plugin-sdk.types';
+import { isLegacyDatabaseRetiredError } from '../music-engine/legacy-db-retirement';
 import { pluginHostIntentHandler } from './services/user-intent';
 import { HOST_METHOD_TOOL_MAP } from './tools/plugin-host-coverage-ledger';
 import { isCoreProjectOpen, isCoreProjectOpening } from './services/core-project-state';
 import { coreGestureGroup, type CoreFaderKind, coreQuietMeterAnswer, dispatchCoreHostMethod, projectChangedError, type CoreHostCall } from './services/core-host-methods';
 import { coalesceFaderTick, endFaderDrag } from './services/core-fader-coalescer';
+import { pageWrite } from './services/page-writes';
 import { pageUndoStep } from './services/core-write-context';
 import { getCurrentExecuteContext } from './services/execute-context';
 import { classifyHostMethodForCore } from './services/plugin-host-core-classification';
+import { generationStopped, runGeneration, stopGenerations } from './services/generations';
 import { onHostCapabilitiesChanged } from './services/host-capabilities';
 import { wirePanelBusStreamWindow } from './services/panel-bus-level-stream';
 
@@ -51,6 +55,18 @@ const CORE_FADER_METHODS: ReadonlyMap<string, CoreFaderKind> = new Map<string, C
   ['setPanelBusSidechain', 'duck'],
   ['setPanelBusMotion', 'motion'],
 ]);
+
+/** What a panel stores of the musician's work as it goes, sliders aside; short writes, which Undo waits for (page-writes.ts). */
+const STORING_METHODS: ReadonlySet<string> = new Set([
+  'writeMidiClip', 'clearMidi', 'setSceneData', 'deleteSceneData', 'setProjectData', 'setAudioOffsetSamples', 'setTrackVolumeAutomation', 'setAnimation',
+]);
+
+type HostInvoke = (event: IpcMainInvokeEvent, pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: unknown) => Promise<unknown>;
+/** Runs a panel's call; the musician's next Undo waits for one that stores something. */
+const noted = (invoke: HostInvoke): HostInvoke => (event, pluginId, method, ...rest) => {
+  const answer = invoke(event, pluginId, method, ...rest);
+  return CORE_FADER_METHODS.has(method) || STORING_METHODS.has(method) ? pageWrite(answer) : answer;
+};
 
 /**
  * What names one slider beyond its method and first argument, or null when the call is no slider tick. A Duck tick is
@@ -253,6 +269,9 @@ export const LOCK_FREE_METHODS: ReadonlySet<string> = new Set([
   'getTrackFreezeState',
 ]);
 
+/** What asks the AI service for something: it can be stopped while it runs (generations.ts). */
+const GENERATING_METHODS: ReadonlySet<string> = new Set(['generateWithLLM', 'generateWithLLMTools', 'generateAudioTexture']);
+
 /**
  * Wall-clock floor (ms) for logging a `pluginHost:invoke`.
  *
@@ -420,6 +439,24 @@ async function runPrelude(
  * coalesced fader's drag number (its D26 gesture); `step` is the undo step the page named, which goes before it.
  */
 function dispatchHostMethod(host: PluginHostImpl, pluginId: string, method: string, args: unknown[], kindAtStart: string, drag?: number, step?: string): unknown {
+  const dispatch = (): unknown => dispatchOnce(host, pluginId, method, args, kindAtStart, drag, step);
+  if (!GENERATING_METHODS.has(method)) return dispatch();
+  const { generationId, trackId } = (args[1] ?? {}) as { generationId?: unknown; trackId?: unknown };
+  return runGeneration({
+    id: typeof generationId === 'string' ? generationId : randomUUID(), pluginId, method,
+    ...(typeof trackId === 'string' ? { trackId } : {}),
+  }, async () => dispatch());
+}
+
+/** What the host answers when no project is open, in each of its wordings. A refusal with a reason of its own keeps it. */
+function askedWithoutProject(error: unknown): boolean {
+  if (isLegacyDatabaseRetiredError(error)) return true;
+  const { code, message = '', details } = (error ?? {}) as { code?: unknown; message?: string; details?: { reason?: unknown } };
+  if (details?.reason !== undefined) return false;
+  return code === 'NO_PROJECT' || message.startsWith('NO_PROJECT') || (code === 'NO_ACTIVE_SCENE' && message.startsWith('No project is bound'));
+}
+
+function dispatchOnce(host: PluginHostImpl, pluginId: string, method: string, args: unknown[], kindAtStart: string, drag?: number, step?: string): unknown {
   assertCoreOperationCurrent();
   // An `as-is` method touches no project data (plugin-host-core-classification.ts), so it runs whichever project is open.
   if (projectKindKey() !== kindAtStart && classifyHostMethodForCore(method).core !== 'as-is') {
@@ -587,7 +624,7 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
     'pluginHost:invoke',
     // r3 (R5): on a core project a fader tick opens no user intent of its own: a superseded value was never sent, so
     // only the coalesced send is recorded (by the registry, under the core project's ref).
-    pluginHostIntentHandler((m: string): boolean => isMutatingHostMethod(m) && !(isCoreProjectOpen() && CORE_FADER_METHODS.has(m)), async (_event, pluginId: string, method: string, args: unknown[], activeSceneId?: string | null, undoStep?: unknown): Promise<unknown> => {
+    pluginHostIntentHandler((m: string): boolean => isMutatingHostMethod(m) && !(isCoreProjectOpen() && CORE_FADER_METHODS.has(m)), noted(async (_event, pluginId, method, args, activeSceneId, undoStep) => {
       const startedAt = Date.now();
       // S-497 r2: the project the call started on (red team S1).
       const kindAtStart = projectKindKey();
@@ -631,8 +668,11 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
         // S-349: Electron passes only an Error's message across invoke, so a PluginError's code and details
         // never reached the plugin. A PluginError is answered as an envelope the renderer host turns back into
         // the SDK's PluginError; anything else rejects as before.
-        const envelope = encodePluginErrorForIpc(error);
+        // A panel that asks once more while its project closes is told so, and nothing went wrong that a log should hold.
+        const closed = !isCoreProjectOpen() && askedWithoutProject(error);
+        const envelope = encodePluginErrorForIpc(closed ? new PluginError('NO_PROJECT', 'No project is open.') : error);
         if (!envelope) throw error;
+        if (closed) return envelope;
         const { code, message } = envelope[PLUGIN_ERROR_IPC_KEY];
         // S-497 r2 (red team S2), r3 (R6): on a core project a refusal repeated for the same (plugin, method, code,
         // track) is logged once per 10 s, not per poll; on legacy projects every failure is logged as before.
@@ -650,8 +690,12 @@ export function registerPluginHostHandlers(getMainWindow: () => BrowserWindow | 
       } finally {
         logSlowInvoke(pluginId, method, Date.now() - startedAt);
       }
-    })
+    }))
   );
+
+  // A panel stopped waiting for what it generates: the request to the AI service is cut off too.
+  ipcMain.handle('pluginHost:stopGeneration', (_event, pluginId: string, generationId: string): boolean =>
+    stopGenerations((one) => one.id === generationId && one.pluginId === pluginId, (one) => generationStopped('Generating was stopped.', 'STOPPED', one.trackId)).length > 0);
 
   // ─── Event subscription ───────────────────────────────────────────
   ipcMain.handle(

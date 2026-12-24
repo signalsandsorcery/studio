@@ -43,7 +43,8 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
     'arrangement_set_loop', 'arrangement_set_scene_gain', 'arrangement_set_track_mute', 'arrangement_set_track_solo',
     'arrangement_split', 'arrangement_stop',
   ]],
-  ['app-care', 'a restarted engine is another one and plays the same song', ['audio_engine_restart']],
+  ['app-care', 'is another one and plays the same song', ['audio_engine_restart']],
+  ['match-levels', 'the scenes are heard equally loud; Undo, Redo, a second press, and a press while it plays', ['arrangement_normalize_kick_levels']],
   ['app-care', 'the log is emptied, and the bundle for a fault report is one zip file', ['logs_clear', 'diagnostics_save_bundle']],
   ['panel-settings', 'the open panel shows what a tool has set, also after a reopen, and Undo takes it back', ['panel_settings_set']],
   ['transitions', 'a crossfade goes from one scene\'s loop to the other\'s, a fade out ends in silence, both are saved and undone', [
@@ -131,9 +132,10 @@ export const SEEN_ELSEWHERE: readonly (readonly [spec: string, title: string, to
   ['recording-tools', 'the input is chosen and metered, a take is recorded, placed, heard and kept, and its recording is deleted', [
     'audio_set_input_device', 'input_monitoring_start', 'input_monitoring_stop', 'input_set_latency', 'recording_attach', 'recording_audio_delete', 'recording_session_retire', 'recording_start', 'recording_stop',
   ]],
-  ['arranger-tools', 'pickup bars, linked and kept sections, loop starts, names and rows, by tools: heard, or seen on the page', [
-    'arrangement_move_row', 'arrangement_set_instance', 'arrangement_set_pickup',
+  ['arranger-tools', 'pickup bars, linked and kept sections and their names, by tools: heard, or seen on the page', [
+    'arrangement_set_instance', 'arrangement_set_pickup',
   ]],
+  ['arranger-tools', 'where a layer\'s loop starts, and the order of the rows, by tools: heard, or seen on the page', ['arrangement_move_row']],
   ['everyday-tools', 'an audio track says where its sound lies, is deleted by a tool, and Undo brings it back', ['audio_track_delete', 'track_audio_cues']],
   ['everyday-tools', 'the test tone is heard at the level asked for, and stops', ['audio_test_tone']],
   ['everyday-tools', 'the input\'s clip light stays on after an overload until a tool clears it', ['recording_clear_input_clip_indicator']],

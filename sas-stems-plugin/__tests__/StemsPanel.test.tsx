@@ -64,6 +64,8 @@ jest.mock('@signalsandsorcery/plugin-sdk', () => ({
   // disabled in tests (the mock host has no getTrackLevels → supportsMeters is
   // false), so these can be inert stubs — they just need to exist as callables.
   useTrackLevels: () => null,
+  useGenerationStops: (host: unknown) => ({ begin: () => ({ host, wasStopped: () => false, end: () => undefined }), stop: () => undefined }),
+  StopGeneratingButton: () => null,
   useAnySolo: () => false,
   TrackMeterStrip: () => null,
   OffsetScrubber: () => null,

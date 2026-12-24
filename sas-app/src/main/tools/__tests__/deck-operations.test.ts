@@ -187,7 +187,7 @@ describe('Deck Tools', () => {
     it('D-674: loop-b is refused with DECK_B_RETIRED and nothing runs (no play path, no engine)', async () => {
       const result = await deck_play.handler({ deckId: 'loop-b' });
       expect(result).toMatchObject({ success: false, error: 'DECK_B_RETIRED' });
-      expect(result.message).toBe('Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.');
+      expect(result.message).toBe('Deck B (the performance deck) is retired; use loop-a / the scene transport.');
       expect(result.remediation).toMatchObject({ category: 'unsupported_value', retryable: false });
       expect(mockRunDeckPlay).not.toHaveBeenCalled();
       expect(mockPerformanceDeckPlay).not.toHaveBeenCalled();

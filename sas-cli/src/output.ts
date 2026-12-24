@@ -140,7 +140,7 @@ export type RemediationCategory =
   | 'deck_busy'
   | 'concurrent_mutation_rejected'
   | 'approval_denied'
-  /** S-645: an irreversible call needed approval and no app window was attached to ask (`APPROVAL_REQUIRED`). */
+  /** an irreversible call needed approval and no app window was attached to ask (`APPROVAL_REQUIRED`). */
   | 'approval_required'
   | 'consent_denied'
   | 'ui_unavailable'

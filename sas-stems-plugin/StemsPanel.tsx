@@ -9,7 +9,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { GiSoundWaves } from 'react-icons/gi';
 import type { PluginUIProps, PluginHost, PluginTrackHandle, PluginTrackRuntimeState, PluginCuePoints, PluginTrimWindow, TrackLevelsHandle } from '@signalsandsorcery/plugin-sdk';
-import { VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
+import { StopGeneratingButton, useGenerationStops, VolumeSlider, PanSlider, TrackExternalFxSection, SorceryProgressBar, OffsetScrubber, ImportTrackModal, ConfirmDialog, useAnySolo, TrackMeterStrip, useTrackLevels } from '@signalsandsorcery/plugin-sdk';
 import { TrimEditorDrawer } from './TrimEditorDrawer';
 
 // ============================================================================
@@ -339,8 +339,10 @@ export function StemsPanel({
   }, [host, activeSceneId, isConnected, isAuthenticated, tracks.length, onExpandSelf]);
 
   // ─── Delete track ────────────────────────────────────────────────
+  const generationStops = useGenerationStops(host);
   const handleDeleteTrack = useCallback(async (trackId: string): Promise<void> => {
     const edit = host.asOneUndoStep?.() ?? host; // one deletion is one Undo step
+    generationStops.stop(trackId);
     try {
       await edit.deleteTrack(trackId);
       clearTimeout(unsavedWords.current[trackId]?.timer);
@@ -355,7 +357,7 @@ export function StemsPanel({
       const msg = error instanceof Error ? error.message : 'Unknown error';
       host.showToast('error', 'Failed to delete track', msg);
     }
-  }, [host, activeSceneId]);
+  }, [host, activeSceneId, generationStops]);
 
   // ─── Update description (debounced save) ─────────────────────────
   const handleDescriptionChange = useCallback((trackId: string, description: string): void => {
@@ -388,10 +390,11 @@ export function StemsPanel({
       t.handle.id === trackId ? { ...t, isGenerating: true } : t
     ));
 
+    const run = generationStops.begin(trackId);
     try {
-      const result = await host.generateAudioTexture({ prompt: track.description });
+      const result = await run.host.generateAudioTexture({ prompt: track.description });
       // Write generated audio to the track
-      await host.writeAudioClip(trackId, result.filePath);
+      await run.host.writeAudioClip(trackId, result.filePath);
       // Set default volume to match other track types
       await host.setTrackVolume(trackId, 0.75);
       // Mute newly generated tracks by default — matches the synth generator
@@ -471,10 +474,13 @@ export function StemsPanel({
       setTracks(prev => prev.map(t =>
         t.handle.id === trackId ? { ...t, isGenerating: false } : t
       ));
+      if (run.wasStopped(error)) return;
       const msg = error instanceof Error ? error.message : 'Generation failed';
       host.showToast('error', 'Generation failed', msg);
+    } finally {
+      run.end();
     }
-  }, [host, tracks, isAuthenticated]);
+  }, [host, tracks, isAuthenticated, generationStops]);
 
   // ─── Mute/Solo/Volume ────────────────────────────────────────────
   const handleMuteToggle = useCallback((trackId: string): void => {
@@ -770,6 +776,7 @@ export function StemsPanel({
             stemSplitterAvailable={stemSplitterAvailable}
             onDescriptionChange={handleDescriptionChange}
             onGenerate={handleGenerate}
+            onStopGenerating={generationStops.stop}
             onDelete={handleDeleteTrack}
             onMuteToggle={handleMuteToggle}
             onSoloToggle={handleSoloToggle}
@@ -801,6 +808,7 @@ interface AudioTrackRowProps {
   stemSplitterAvailable: boolean;
   onDescriptionChange: (trackId: string, description: string) => void;
   onGenerate: (trackId: string) => void;
+  onStopGenerating: (trackId: string) => void;
   onDelete: (trackId: string) => void;
   onMuteToggle: (trackId: string) => void;
   onSoloToggle: (trackId: string) => void;
@@ -827,6 +835,7 @@ function AudioTrackRow({
   stemSplitterAvailable,
   onDescriptionChange,
   onGenerate,
+  onStopGenerating,
   onDelete,
   onMuteToggle,
   onSoloToggle,
@@ -978,21 +987,23 @@ function AudioTrackRow({
         </div>
 
         {/* Generate button */}
-        <button
-          data-testid="audio-generate-button"
-          onClick={() => onGenerate(handle.id)}
-          disabled={isGenerating || !description.trim()}
-          className={`w-14 rounded-sm text-xs font-medium transition-colors flex-shrink-0 relative z-10 border self-stretch flex items-center justify-center ${
-            isGenerating
-              ? 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
-              : description.trim()
+        {isGenerating ? (
+          <StopGeneratingButton onStop={() => onStopGenerating(handle.id)} className="w-14 text-xs flex-shrink-0 relative z-10 self-stretch" />
+        ) : (
+          <button
+            data-testid="audio-generate-button"
+            onClick={() => onGenerate(handle.id)}
+            disabled={!description.trim()}
+            className={`w-14 rounded-sm text-xs font-medium transition-colors flex-shrink-0 relative z-10 border self-stretch flex items-center justify-center ${
+              description.trim()
                 ? 'bg-sas-accent/20 border-sas-accent text-sas-accent hover:bg-sas-accent hover:text-sas-bg'
                 : 'bg-sas-panel border-sas-border text-sas-muted/50 cursor-not-allowed'
-          }`}
-          title={isGenerating ? 'Generating...' : 'Generate Audio'}
-        >
-          {isGenerating ? <span className="animate-spin">...</span> : 'Create'}
-        </button>
+            }`}
+            title="Generate Audio"
+          >
+            Create
+          </button>
+        )}
 
         {/* Mute/Solo buttons */}
         <div className="flex flex-col gap-0.5 flex-shrink-0 relative z-10 self-stretch justify-center">

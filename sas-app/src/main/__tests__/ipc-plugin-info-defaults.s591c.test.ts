@@ -71,8 +71,8 @@ describe('S-591C: plugin:list / plugin:get answer the manifest defaults only', (
     const list = ipcHandlers['plugin:list'](null) as PluginInfo[];
     expect(list.map((p) => [p.id, p.sourceUrl, p.installMethod, p.rendererUrl])).toEqual([
       ['@sas/built', null, 'builtin', null],
-      ['@user/external', 'https://example.com/user/external', 'manual', 'sas-plugin://@user/external/dist/ui.bundle.js'],
-      ['@user/no-repo', null, 'manual', null],
+      ['@user/external', 'https://example.com/user/external', 'manual', 'sas-plugin://plugins/@user/external/dist/ui.bundle.js'],
+      ['@user/no-repo', null, 'manual', 'sas-plugin://plugins/@user/no-repo/index.js?panelOf=%40user%2Fno-repo'],
     ]);
     expect(mockGetDatabase).not.toHaveBeenCalled();
   });

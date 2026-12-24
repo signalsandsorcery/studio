@@ -100,7 +100,9 @@ export function describeFileFailure(name: string, reason: 'missing' | 'empty' | 
 /** Read one file through the host and say whether it is usable text. Never throws for a bad file. */
 export async function readLyricFile(host: TextFileHost, path: string): Promise<ReadLyricFile> {
   const name = fileName(path) || path;
-  const raw = await host.readTextFile(path).catch(() => null);
+  let why = '';
+  const raw = await host.readTextFile(path).catch((error: unknown) => { why = error instanceof Error ? error.message : String(error); return null; });
+  if (why) return { path, name, ok: false, reason: 'missing', message: `“${name}” could not be read: ${why}` };
   if (raw === null || raw === undefined) return { path, name, ok: false, reason: 'missing', message: describeFileFailure(name, 'missing') };
   const check = checkTextFile(raw);
   if (!check.ok) return { path, name, ok: false, reason: check.reason, message: describeFileFailure(name, check.reason) };

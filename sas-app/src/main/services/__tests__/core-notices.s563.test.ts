@@ -259,7 +259,6 @@ const FAKE: Record<string, CoreProjectNotice> = {
 const WORDS: Record<string, [string, CoreProjectBanner['severity']]> = {
   arrangementJournalLate: ['Saving an arrangement change', 'info'],
   audioCollecting: ['Copying audio into the project', 'info'],
-  audioOverBudget: ['Playback memory full', 'warning'],
   audioUnavailable: ["Audio file can't be read", 'warning'],
   audioUndecodable: ["Audio file can't be played", 'warning'],
   blobCorrupt: ['Audio file damaged', 'error'],
@@ -272,6 +271,7 @@ const WORDS: Record<string, [string, CoreProjectBanner['severity']]> = {
   replaceLeftover: ["The replaced project wasn't fully deleted", 'warning'],
   mediaIndexRefused: ['Saved renders not reused', 'info'],
   memoryPressure: ['Your Mac is low on memory', 'warning'],
+  audioOverBudget: ['Large song', 'info'],
   mlockRefused: ['Some audio not kept ready', 'warning'],
   nonFiniteSamples: ['Damaged samples silenced', 'warning'],
   notCompiled: ["Some parts don't play yet", 'warning'],
@@ -299,7 +299,7 @@ const WORDS: Record<string, [string, CoreProjectBanner['severity']]> = {
 function wordsFor(n: CoreProjectNotice, prev: CorePlaybackIssue[] = []): CoreProjectBanner | null {
   if (isEngineNotice(n)) return engineNoticeBanner(n);
   const step = applyPlaybackNotice(prev, n, names());
-  if (step) return step.toast;
+  if (step) return step.toast ?? (n.kind === 'audioOverBudget' ? step.issues[0]?.banner ?? null : null); // a quiet line, no toast
   return noticeBanner(n);
 }
 
@@ -386,22 +386,31 @@ describe('S-563: every core notice kind has words or a reason', () => {
     const owner = 'aaaaaaaa-aaaa-4aaa-8aaa-0000000000b1';
     const items = [
       { what: 'external', slotId: 'dddddddd-dddd-4ddd-8ddd-0000000000a1', ownerId: owner, instrument: true, reason: 'external' },
-      { what: 'clipsDropped', slotId: 'x', trackId: owner, count: 2, reason: 'dropped' },
+      { what: 'builtinFx', slotId: 'x', ownerId: owner, builtin: 'reverb', reason: 'builtin' },
       { what: 'streamed', sample: 'audio/x.wav', slotId: 'y', trackId: owner, reason: 'streamed' },
       { what: 'streamed', sample: 'audio/z.wav', slotId: 'z', trackId: 'aaaaaaaa-aaaa-4aaa-8aaa-0000000000b2', reason: 'streamed' },
     ];
     const step = applyPlaybackNotice([], { kind: 'notCompiled', items }, names());
-    // S-821 (S-796 D9): only the clipsDropped advisory is held (core-notices.s821); the rest are told, not held
-    expect(step?.issues.map((i) => i.key)).toEqual(['clipsDropped:x']);
+    expect(step?.issues).toEqual([]);
     expect(step?.toast?.message).toBe(
-      '"Diva" on "Bass" isn\'t loaded in the new engine yet, so its notes are silent. The audio on "Bass" isn\'t heard: its first plugin is an instrument that takes no audio input. Move the instrument to a track of its own, or remove it, to hear the clips. A sample in the sampler on "Bass" is too large to keep in memory, so its notes are silent. And 1 more. Renders sound the same as live playback.'
+      '"Diva" on "Bass" isn\'t loaded, so its notes are silent. The built-in reverb on "Bass" is from an older version of Studio and isn\'t played any more, so the sound passes through it. A sample in the sampler on "Bass" is too large to keep in memory, so its notes are silent. And 1 more. Renders sound the same as live playback.'
     );
     expect(applyPlaybackNotice([], { kind: 'notCompiled', items: [items[0]] }, names())?.toast?.message).toMatch(/so its notes are silent\. Renders sound the same as live playback\.$/);
     // S-605: S-593 streams long clips; an older core's `streamedClip` item has no words of its own any more.
     const old = applyPlaybackNotice([], { kind: 'notCompiled', items: [{ what: 'streamedClip', clipId: 'c1', trackId: owner }] }, names());
-    expect(old?.toast?.message).toBe('Part of the project is not played by the new engine yet. Renders sound the same as live playback.');
+    expect(old?.toast?.message).toBe('A part of the project is not played. Renders sound the same as live playback.');
     expect(old?.toast?.message).not.toMatch(/32 MB/);
     expect(applyPlaybackNotice([], { kind: 'notCompiled', items: [] }, names())?.toast).toBeNull();
+  });
+
+  it('a bus effect that the arrangement leaves out: why, and whether an export has it', () => {
+    const left = (...items: object[]): string | undefined =>
+      applyPlaybackNotice([], { kind: 'notCompiled', items: items.map((i) => ({ what: 'arrangementBusFx', busKey: 's|@signalsandsorcery/drum-generator', fxIndex: 0, ...i })) }, null)?.toast?.message;
+    const plugin = { slotId: 'a', kind: 'external', pluginId: 'VST3-Big Room-1234-5678', reason: 'not enough memory' };
+    expect(left(plugin)).toBe('There is not enough memory to play this arrangement\'s bus effect "Big Room" on the drum bus, so its bus plays without it. Close other apps, then reopen the project. Exports have it.');
+    for (const kind of ['builtin', 'tracktion']) {
+      expect(left({ slotId: 'b', kind, pluginId: 'reverb' })).toBe('This arrangement\'s built-in bus effect "Reverb" on the drum bus isn\'t played in arrangements, live or in exports: its bus plays without it.');
+    }
   });
 
   it('compileFailed for the arrangement says so', () => {
@@ -427,15 +436,28 @@ describe('S-563: the noisy kinds are rate-limited', () => {
     expect(c?.issues[0].shas).toEqual([SHA_A, SHA_B]);
   });
 
-  it('audioOverBudget and mlockRefused: told when first seen, then held quietly', () => {
+  it('audioOverBudget: 83 notices are one quiet line, which goes when nothing is over any more', () => {
+    let issues: CorePlaybackIssue[] = [];
+    for (let i = 1; i <= 83; i += 1) {
+      const step = applyPlaybackNotice(issues, { ...FAKE.audioOverBudget, unwiredBytes: i * MB }, names())!;
+      expect(step.toast).toBeNull();
+      issues = step.issues;
+    }
+    expect(issues).toHaveLength(1);
+    expect(playbackSummary(issues)).toMatchObject({ severity: 'info', title: 'Large song', sticky: false, message: expect.stringMatching(/All of it plays/) });
+    expect(playbackSummary(issues)!.message).not.toMatch(/\d/);
+    expect(applyPlaybackNotice(issues, { ...FAKE.audioOverBudget, unwiredBytes: 0 }, names())).toEqual({ issues: [], toast: null });
+  });
+
+  it('mlockRefused: told when first seen, then held quietly', () => {
     let issues: CorePlaybackIssue[] = [];
     const told: string[] = [];
-    for (const n of [FAKE.audioOverBudget, { ...FAKE.audioOverBudget, unwiredBytes: 20 * MB }, FAKE.mlockRefused, { ...FAKE.mlockRefused, sha: SHA_B }]) {
+    for (const n of [FAKE.mlockRefused, { ...FAKE.mlockRefused, sha: SHA_B }]) {
       const s = applyPlaybackNotice(issues, n, names());
       issues = s?.issues ?? issues;
       if (s?.toast) told.push(s.toast.title);
     }
-    expect(told).toEqual(['Playback memory full', 'Some audio not kept ready']);
+    expect(told).toEqual(['Some audio not kept ready']);
     expect(issues.find((i) => i.key === 'mlockRefused')?.banner.message).toMatch(/^macOS refused the memory to keep 2 audio files ready/);
   });
 
@@ -601,15 +623,20 @@ describe('S-563: the session tells the new kinds', () => {
       ['arrangementBusFxLoading', 1],
     ]);
     expect(events.map((e) => e.banner.message)).toEqual(toasts.map((t) => t.message));
-    // A second burst replaces the kind's last event (one per kind, bounded).
+    // A plug-in that moves by itself makes one burst after another. They are counted, and told again after a while.
+    const kinds = (): Array<[string, number]> => (coreProjectStatus(getCurrentCoreProject() ?? cur).playbackEvents as Array<{ kind: string; count: number }>).map((e) => [e.kind, e.count]);
+    for (let i = 0; i < 20; i++) {
+      nowMs += 150;
+      engine.emit(ev({ ...FAKE.busFxEditDropped }));
+      flushCorePlaybackEvents();
+    }
+    expect(toasts).toHaveLength(2);
+    expect(kinds()).toEqual([['arrangementBusFxLoading', 1], ['busFxEditDropped', 84]]);
+    nowMs += 5000;
     engine.emit(ev({ ...FAKE.busFxEditDropped, kept: 'arrangement' }));
     flushCorePlaybackEvents();
     expect(toasts.map((t) => t.title)).toEqual(['Bus effect edits not kept', 'Bus effects still loading', 'Bus effect edit not kept']);
-    const again = coreProjectStatus(getCurrentCoreProject() ?? cur).playbackEvents as Array<{ kind: string; count: number }>;
-    expect(again.map((e) => [e.kind, e.count])).toEqual([
-      ['arrangementBusFxLoading', 1],
-      ['busFxEditDropped', 1],
-    ]);
+    expect(kinds()).toEqual([['arrangementBusFxLoading', 1], ['busFxEditDropped', 1]]);
   });
 
   it('S-860c: stemPluginUnavailable names the track and the plugin from the held document, kept with its names', async () => {

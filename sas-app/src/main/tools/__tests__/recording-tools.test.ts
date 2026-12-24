@@ -61,6 +61,7 @@ jest.mock('../../index', () => ({
   store: { set: (...args: unknown[]) => mockStoreSet(...args) },
 }));
 
+import { LATENCY_CALIBRATION_OFF } from '../../../shared/latency-calibration';
 import * as path from 'path';
 import {
   recording_start,
@@ -338,7 +339,7 @@ describe('input_set_latency direct core manual handler', () => {
     expect(mockGetEngine).not.toHaveBeenCalled();
   });
   it.each([{ probe: true }, { probe: 'true', captureMs: 400 }, { probe: true, threshold: 0.1 }])('refuses probe %p without capture', async params => {
-    expect(await input_set_latency.handler(params)).toMatchObject({ success: false, error: 'NOT_AVAILABLE' });
+    expect(await input_set_latency.handler(params)).toMatchObject({ success: false, error: 'NOT_AVAILABLE', message: expect.stringContaining(LATENCY_CALIBRATION_OFF) as string });
     expect(mockGetEngine).not.toHaveBeenCalled();
   });
   it.each([{}, { samples: 64, probe: true }, { samples: 64, probe: 'false' }])('rejects invalid mode %p', async params => {

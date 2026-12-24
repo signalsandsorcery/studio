@@ -60,14 +60,16 @@ class ScriptedBackend implements AgentBackend {
     requiresStringEnums: false,
   };
   readonly requests: LLMToolUseRequest[] = [];
+  readonly signals: (AbortSignal | undefined)[] = [];
   private readonly script: Array<() => Promise<LLMToolUseResponse>>;
 
   constructor(script: Array<() => Promise<LLMToolUseResponse>>) {
     this.script = script;
   }
 
-  complete(request: LLMToolUseRequest): Promise<LLMToolUseResponse> {
+  complete(request: LLMToolUseRequest, signal?: AbortSignal): Promise<LLMToolUseResponse> {
     this.requests.push(request);
+    this.signals.push(signal);
     const step = this.script.shift();
     if (!step) return Promise.resolve(textResponse('done'));
     return step();
@@ -147,6 +149,8 @@ describe('AgentLoop.abort', () => {
     const second = await loop.run('and now?');
     expect(second.aborted).toBeUndefined();
     expect(second.text).toBe('second turn ok');
+    // The first request was cut off, and the next turn's is not.
+    expect(backend.signals.map((signal) => signal?.aborted)).toEqual([true, false]);
     assertProviderValid(loop.getHistorySnapshot());
   });
 

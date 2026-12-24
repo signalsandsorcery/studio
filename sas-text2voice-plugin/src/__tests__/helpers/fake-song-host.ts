@@ -21,6 +21,8 @@ export interface FakeOptions {
   others?: Record<string, string>;
   /** The ACTIVE scene's MIDI/instrument tracks (listSceneTracks). */
   activeSceneTracks?: string[];
+  /** Other plugins' MIDI/instrument tracks in the other scenes. */
+  foreignByScene?: Record<string, string[]>;
   /** This plugin's tracks per scene (listSceneFamilyTracks). */
   familyByScene?: Record<string, string[]>;
   doc?: SongLyrics | null;
@@ -83,8 +85,8 @@ export function fakeSongHost(opts: FakeOptions) {
     getActiveSceneId: () => opts.activeSceneId,
     getPluginTracks: async () =>
       (opts.familyByScene?.[opts.activeSceneId] ?? []).map((dbId) => ({ id: `e-${dbId}`, name: 'voice', dbId })),
-    listSceneTracks: async () =>
-      [...(opts.familyByScene?.[opts.activeSceneId] ?? []), ...(opts.activeSceneTracks ?? [])].map((dbId) => ({ dbId, name: 't', hasMidi: true })),
+    listSceneTracks: async (sceneId = opts.activeSceneId) =>
+      [...(opts.familyByScene?.[sceneId] ?? []), ...(sceneId === opts.activeSceneId ? opts.activeSceneTracks ?? [] : opts.foreignByScene?.[sceneId] ?? [])].map((dbId) => ({ dbId, name: 't', hasMidi: true })),
     listSceneAudioTracks: async () => [],
     listSceneFamilyTracks: async (sceneId: string) => (opts.familyByScene?.[sceneId] ?? []).map((dbId) => ({ dbId, name: 'voice' })),
     generateWithLLMTools: async (req: LLMToolUseRequest): Promise<LLMToolUseResponse> => {

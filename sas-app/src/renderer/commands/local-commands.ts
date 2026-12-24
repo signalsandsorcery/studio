@@ -33,7 +33,7 @@ export interface LocalCommandDeps {
  * two in step).
  */
 export const DECK_B_RETIRED_CODE = 'DECK_B_RETIRED';
-export const DECK_B_RETIRED_MESSAGE = 'Deck B (the performance deck) is retired (D-674); use loop-a / the scene transport.';
+export const DECK_B_RETIRED_MESSAGE = 'Deck B (the performance deck) is retired; use loop-a / the scene transport.';
 
 const NO_ARGS: UiArgsSchema = { type: 'object', properties: {} };
 
@@ -110,7 +110,7 @@ export function createLocalCommands(deps: LocalCommandDeps): CommandDefinition[]
       descriptor: local('ui.deck.follow', 'Follow scene on deck', {
         type: 'object',
         properties: {
-          deck: { type: 'string', description: "UI deck: 'left' (Deck B, 'right', is retired, D-674)", enum: ['left'] },
+          deck: { type: 'string', description: "UI deck: 'left' (Deck B, 'right', is retired)", enum: ['left'] },
           sceneId: { type: 'string', description: "Scene id ('' clears)" },
         },
         required: ['deck'],

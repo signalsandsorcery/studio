@@ -25,6 +25,8 @@ export interface ToolInfo {
     required?: string[];
   };
   prerequisites?: ReadonlyArray<string>;
+  /** The words the tool goes by, for example `bus set-fx`. */
+  cli?: { command?: string };
   outputs?: {
     type: 'object';
     properties?: Record<string, { type?: string; description?: string; source?: string }>;
@@ -96,6 +98,18 @@ export class ApiClient {
     const env = await this.request<ApiEnvelope<{ status: string; timestamp: string }>>('/api/v1/health');
     if (!env.data) throw new Error('Health endpoint returned no data');
     return env.data;
+  }
+
+  /** One line for each part of the app: `{ api: { ok }, engine: { ok }, … }`. */
+  async status(): Promise<Record<string, { ok: boolean }>> {
+    return (await this.request<ApiEnvelope<Record<string, { ok: boolean }>>>('/api/v1/status')).data ?? {};
+  }
+
+  /** Asks Studio to quit; it answers before it does. */
+  async quit(): Promise<{ pid: number }> {
+    const { data } = await this.request<ApiEnvelope<{ pid: number }>>('/api/v1/quit', { method: 'POST' });
+    if (!data) throw new Error('Studio did not say that it quits.');
+    return data;
   }
 
   async listActions(options: { includeDeferred?: boolean } = {}): Promise<ToolInfo[]> {
