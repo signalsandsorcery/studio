@@ -2867,7 +2867,7 @@ const applyManagedFxPreset: CoreHostingHandler = async (call, args) => {
   if (!preset) throw new PluginError('ENGINE_ERROR', 'Limiter / Safety preset not found');
   await hostingWrite(call, 'applyManagedFxPreset', args, async (): Promise<void> => {
     const chain = trackNow(track.id).chain;
-    let index = chain.findIndex((sl) => sl.type === 'tracktion' && sl.fields.builtin === 'compressor');
+    let index = chain.findIndex((sl) => sl.type === 'builtin' && sl.fields.builtin === 'compressor');
     if (index >= 0) {
       if (!chain[index]!.enabled) {
         const r = await facade(call, 'plugin.setEnabled', { trackId: track.id, pluginIndex: index, enabled: true }, true);
@@ -2877,12 +2877,12 @@ const applyManagedFxPreset: CoreHostingHandler = async (call, args) => {
     } else {
       const order = FX_CHAIN_ORDER.compressor;
       const at = chain.findIndex((sl) => {
-        const cat = sl.type === 'tracktion' && typeof sl.fields.builtin === 'string' ? BUILTIN_CATEGORY[sl.fields.builtin] : undefined;
+        const cat = sl.type === 'builtin' && typeof sl.fields.builtin === 'string' ? BUILTIN_CATEGORY[sl.fields.builtin] : undefined;
         return cat !== undefined && (FX_CHAIN_ORDER as Record<string, number>)[cat]! > order;
       });
       const r = await facade(call, 'plugin.loadBuiltIn', { trackId: track.id, builtInName: 'compressor', ...(at >= 0 ? { index: at } : {}) }, true);
       if (!r.ok) throw coreFailure('Failed to arm safety limiter', r);
-      index = isRecord(r.data) && typeof r.data.index === 'number' ? r.data.index : trackNow(track.id).chain.findIndex((sl) => sl.type === 'tracktion' && sl.fields.builtin === 'compressor');
+      index = isRecord(r.data) && typeof r.data.index === 'number' ? r.data.index : trackNow(track.id).chain.findIndex((sl) => sl.type === 'builtin' && sl.fields.builtin === 'compressor');
       if (index < 0) throw new PluginError('ENGINE_ERROR', 'Failed to arm safety limiter: the compressor is not on the track after its load', { trackId: track.id });
     }
     const listed = await facadeRead('plugin.listParameters', { trackId: track.id, pluginIndex: index });

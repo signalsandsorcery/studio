@@ -55,19 +55,11 @@
  *       - `arrangementBusFxLoading {items: [{what: "arrangementBusFx", slotId}]}` (arr_play.rs, a held play past its
  *         8 s bound): the arrangement plays while those bus chains still load, their buses silent until ready. The
  *         core sends no "ready" notice, so it is an event, not a held issue.
- *   - S-821 (core `l2-package` aaa830a2, S-796 D9 and S-799 R5):
- *       - `notCompiled` item `{what: "clipsDropped", slotId, trackId, count, reason}` (play.rs, ext_plugins.rs
- *         `clips_unheard`): an ADVISORY, never a refusal. The track's first plugin is an enabled External with no audio
- *         input and no dry path, so the track's audio clips feed nothing and are not heard, live and in renders, as in
- *         C++. Its old meaning (S-805: any External head dropped the clips) is retired. It is a held issue per slot
- *         ({@link CLIPS_UNHEARD_KIND}), so project_get_status `playback.issues` reads it (D-499); the core sends no
- *         "heard again" notice, so the app drops it when the document no longer has that slot enabled at the head of
- *         that track with audio clips (an instrument's dry mix turned up is not seen: the issue then stays until the
- *         project reopens).
- *       - a render's `pluginNotices` gain two codes besides the scan codes: `builtinNotRendered` (bounce.rs R5
- *         `Approximate`: a legacy-engine built-in such as a reverb, delay, chorus, phaser or 4-band EQ, rendered as a
- *         pass-through) and `clipsDropped` (render_job.rs, the same advisory as live). Neither refuses the render;
- *         {@link renderPluginWarnings} names each in its own words.
+ *   - `clipsUnheard {items: [{slotId, trackId, count}]}`: the whole set of tracks whose first plugin takes no audio input,
+ *     so their audio clips are not heard, live and in renders. An advisory, never a refusal; held until the next set.
+ *   - A render's `pluginNotices` have two codes besides the scan codes: `builtinNotRendered` (a built-in effect of an old
+ *     project, rendered as a pass-through) and `clipsDropped` (the same advisory as `clipsUnheard`). Neither refuses the
+ *     render; {@link renderPluginWarnings} names each in its own words.
  *   - D-418: projects of the legacy engine: nothing changes; only the core sends these kinds.
  *
  *   - `pluginChainLoadUnavailable` with `code: "tooManyPluginTracks"` (Windows only: the plugin host has a limited
@@ -148,7 +140,7 @@ export const PLAYBACK_NOTICE_KINDS: ReadonlySet<string> = new Set([
  * S-761: the playback kinds that are one-off events (told once, nothing held), so a headless read shows their words on
  * the notice itself ({@link playbackEventBanner}; project_get_status's `notices[].banner`).
  */
-export const PLAYBACK_EVENT_KINDS: ReadonlySet<string> = new Set(['busFxEditDropped', 'arrangementBusFxLoading', 'audioNearLimit']);
+export const PLAYBACK_EVENT_KINDS: ReadonlySet<string> = new Set(['busFxEditDropped', 'arrangementBusFxLoading', 'audioNearLimit', 'pluginStateLost']);
 
 /** The key of the zones' one issue. */
 export const ZONES_ISSUE_KEY = 'zoneOverBudget';
@@ -175,7 +167,7 @@ export interface CorePlaybackIssue {
   files?: string[];
   /** S-719: the arrangement bus effects' issue: each effect the arrangement does not play, in arrival order. */
   busFx?: ArrangementBusFxRef[];
-  /** S-821: a {@link CLIPS_UNHEARD_KIND} issue's track (its head slot is `slotIds[0]`). */
+  /** A `clipsUnheard` issue's track (its first plugin's slot is `slotIds[0]`). */
   trackId?: string;
 }
 
@@ -198,11 +190,6 @@ export interface CoreNoticeNames {
   slot(slotId: string): CoreNoticeSlot | null;
   /** S-719: whether the slot is enabled (null: not in the document; absent: not known). */
   enabled?(slotId: string): boolean | null;
-  /**
-   * S-821: the track's first plugin when it is enabled and the track holds audio clips (what D9's advisory names),
-   * else null; absent: not known.
-   */
-  audioHead?(trackId: string): string | null;
 }
 
 /** A bus as the musician knows it: by the panel whose tracks go through it. Its own kind (`midi`, `audio`) names no panel. */
@@ -217,13 +204,10 @@ export function noticeNamesOf(model: CoreProjectModel, slotName: (slot: CoreSlot
   const tracks = new Map<string, string>();
   const slots = new Map<string, CoreNoticeSlot>();
   const enabled = new Map<string, boolean>();
-  const heads = new Map<string, string>();
   for (const deck of model.decks) {
     for (const scene of deck.scenes) {
       for (const t of scene.tracks) {
         tracks.set(t.id, t.name);
-        const head = t.chain[0];
-        if (head && head.enabled && t.audioClips.length > 0) heads.set(t.id, head.id);
         for (const s of t.chain) {
           slots.set(s.id, { plugin: slotName(s), type: s.type, owner: quoted(t.name), ...(isInstrument?.(s) ? { instrument: true } : {}) });
           enabled.set(s.id, s.enabled);
@@ -242,7 +226,6 @@ export function noticeNamesOf(model: CoreProjectModel, slotName: (slot: CoreSlot
     track: (id: string): string | null => tracks.get(id) ?? null,
     slot: (id: string): CoreNoticeSlot | null => slots.get(id) ?? null,
     enabled: (id: string): boolean | null => enabled.get(id) ?? null,
-    audioHead: (id: string): string | null => heads.get(id) ?? null,
   };
 }
 
@@ -499,8 +482,7 @@ export function applyPlaybackNotice(prev: readonly CorePlaybackIssue[], n: CoreP
   if (!banner) return null;
   const slotId = str(n.slotId);
   if (n.kind === 'pluginChainLoadUnavailable' && n.code === TOO_MANY_PLUGIN_TRACKS_KEY && slotId) return silentTrackStep(prev, slotId, names);
-  // An edit lost is an event, not a state: told once, nothing held.
-  if (n.kind === 'pluginStateLost' || !slotId) return { issues: [...prev], toast: banner };
+  if (!slotId) return { issues: [...prev], toast: banner };
   const code = n.kind === 'pluginNotResolved' || n.kind === 'pluginNotice' ? str(n.code) : null;
   const key = n.kind === 'pluginNotice' ? `${n.kind}:${slotId}:${code ?? ''}` : `${n.kind}:${slotId}`;
   return put(prev, { key, kind: n.kind, slotIds: [slotId], banner, ...(code ? { code } : {}), ...(n.kind === 'pluginNotResolved' ? { row: pluginNotResolvedRow(n, names) } : {}) });
@@ -643,23 +625,22 @@ function notCompiledSentence(item: Record<string, unknown>, names: CoreNoticeNam
     case 'external': {
       const what = capital(slotPhrase(str(item.slotId), str(item.ownerId), names));
       return item.instrument === true
-        ? `${what} isn't loaded in the new engine yet, so its notes are silent.`
-        : `${what} isn't loaded in the new engine yet, so the sound passes through it.`;
+        ? `${what} isn't loaded, so its notes are silent.`
+        : `${what} isn't loaded, so the sound passes through it.`;
     }
-    case 'tracktionFx': {
+    case 'builtinFx':
+    case 'tracktionFx': { // the word of an older engine
       const s = str(item.slotId) && names ? names.slot(str(item.slotId) as string) : null;
       const owner = s?.owner ?? trackName(item.ownerId);
       const fx = str(item.builtin) ?? 'built-in effect';
-      return `The built-in ${fx}${owner ? ` on ${owner}` : ''} isn't played by the new engine yet, so the sound passes through it.`;
+      return `The built-in ${fx}${owner ? ` on ${owner}` : ''} is from an older version of Studio and isn't played any more, so the sound passes through it.`;
     }
     case 'streamed': {
       const owner = trackName(item.trackId);
       return `A sample in the sampler${owner ? ` on ${owner}` : ''} is too large to keep in memory, so its notes are silent.`;
     }
-    case CLIPS_UNHEARD_KIND:
-      return clipsUnheardSentence(str(item.slotId), str(item.trackId), names, 'live');
     default:
-      return 'Part of the project is not played by the new engine yet.';
+      return 'A part of the project is not played.';
   }
 }
 
@@ -689,10 +670,8 @@ function notCompiledStep(prev: readonly CorePlaybackIssue[], n: CoreProjectNotic
   const items = notCompiledItems(n);
   const fx = arrangementBusFxItems(items);
   const other = notCompiledBanner(items.filter((i) => i.what !== ARRANGEMENT_BUS_FX_WHAT), names);
-  // S-821: each clipsDropped item is also held (until the document no longer has that head), so a headless read sees it
-  const held = withClipsUnheard(prev, items, names);
-  if (fx.length === 0) return { issues: held, toast: other };
-  const step = busFxStep(held, fx, names);
+  if (fx.length === 0) return { issues: [...prev], toast: other };
+  const step = busFxStep(prev, fx, names);
   const toast = other && step.toast ? { ...other, message: `${other.message} ${step.toast.message}` } : (other ?? step.toast);
   return { issues: step.issues, toast };
 }
@@ -833,15 +812,6 @@ function runtimeStep(prev: readonly CorePlaybackIssue[], n: CoreProjectNotice, n
 const ARRANGEMENT_BUS_FX_WHAT = 'arrangementBusFx';
 export const ARRANGEMENT_BUS_FX_ISSUE_KEY = ARRANGEMENT_BUS_FX_WHAT;
 
-/**
- * Whether an arrangement export plays the External bus effects the live arrangement does not. False on `l2-package`
- * 2295b26e: arr_render.rs plays no bus FX either ("until bus FX are hosted on the arrangement's buses", KI-22; S-715
- * render and S-716 live are not built). Flip it when S-715 lands. It never applies to a legacy-engine built-in: none is
- * created on an arrangement bus, live or rendered (compile/src/arrangement/mod.rs `ArrNotCompiled`; C++ `createBusFx`
- * makes External plugins only), so built-ins always have their own sentence ({@link arrangementBusFxBanner}).
- */
-export const ARRANGEMENT_BUS_FX_IN_EXPORTS = false;
-
 /** One bus effect the arrangement does not play: an `arrangementBusFx` item, or a `getState.buses[].fx` entry. */
 export interface ArrangementBusFxRef {
   /** The core's identity for it (arr_play.rs `not_compiled_items`): the slot, else `<busKey>#<fxIndex>`. Never shown. */
@@ -884,9 +854,11 @@ const BUILTIN_FX_NAMES: Readonly<Record<string, string>> = {
 
 const UUID_LIKE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
 
-/** A legacy-engine built-in (see the exact kind check below): never played in arrangements, so never "yet" and never in exports. */
+/** What the engine calls a built-in effect of an old project; `tracktion` is an older engine's word for it. */
+const BUILTIN_KINDS: ReadonlySet<string> = new Set(['builtin', 'tracktion']);
+
 function isBuiltin(r: ArrangementBusFxRef): boolean {
-  return r.kind === 'tracktion';
+  return r.kind !== null && BUILTIN_KINDS.has(r.kind);
 }
 
 /**
@@ -903,7 +875,7 @@ function plainFxName(r: ArrangementBusFxRef): string | null {
 /** An effect's name from the core's `pluginId` alone (no document), quoted, or null: never an id. */
 function busFxNameOf(pluginId: string | null, kind: string | null): string | null {
   if (!pluginId) return null;
-  if (kind === 'tracktion') {
+  if (kind !== null && BUILTIN_KINDS.has(kind)) {
     const known = BUILTIN_FX_NAMES[pluginId];
     return known ? quoted(known) : /^[a-z][a-z0-9]*$/i.test(pluginId) ? quoted(capital(pluginId)) : null;
   }
@@ -946,16 +918,11 @@ function busFxSubject(fx: readonly ArrangementBusFxRef[], names: CoreNoticeNames
 }
 
 /**
- * The words for the arrangement bus effects that do not play (one issue for all of them), or null for none. Two
- * kinds, two sentences: an External is not played by the new engine YET (S-715 render, S-716 live; `inExports` once
- * renders host them); a legacy-engine built-in is never played in arrangements (its reason in the core), so no "yet",
- * and `inExports` never applies to it.
+ * The words for the arrangement bus effects that do not play (one issue for all of them), or null for none. A plugin is
+ * left out live only when there is no memory for the arrangement's own copy of it; an export has it. A built-in effect of
+ * an old project is played in arrangements neither live nor in exports.
  */
-export function arrangementBusFxBanner(
-  fx: readonly ArrangementBusFxRef[],
-  names: CoreNoticeNames | null,
-  inExports: boolean = ARRANGEMENT_BUS_FX_IN_EXPORTS
-): CoreProjectBanner | null {
+export function arrangementBusFxBanner(fx: readonly ArrangementBusFxRef[], names: CoreNoticeNames | null): CoreProjectBanner | null {
   if (fx.length === 0) return null;
   const externals = fx.filter((r) => !isBuiltin(r));
   const builtins = fx.filter(isBuiltin);
@@ -963,11 +930,8 @@ export function arrangementBusFxBanner(
   if (externals.length > 0) {
     const one = externals.length === 1;
     const subject = busFxSubject(externals, names, "This arrangement's", 'bus effect');
-    const without = one ? 'its bus plays without it' : 'their buses play without them';
     sentences.push(
-      inExports
-        ? `${subject} ${one ? 'plays' : 'play'} in exports, but not yet in live playback on the new engine: live, ${without}.`
-        : `${subject} ${one ? "isn't" : "aren't"} played by the new engine yet, live or in exports: ${without}.`
+      `There is not enough memory to play ${subject.charAt(0).toLowerCase()}${subject.slice(1)}, so ${one ? 'its bus plays without it' : 'their buses play without them'}. Close other apps, then reopen the project. Exports have ${one ? 'it' : 'them'}.`
     );
   }
   if (builtins.length > 0) {
@@ -977,7 +941,7 @@ export function arrangementBusFxBanner(
   }
   return {
     severity: 'warning',
-    title: inExports && externals.length > 0 ? 'Bus effects not in live playback' : "Bus effects don't play in the arrangement",
+    title: "Bus effects don't play in the arrangement",
     message: sentences.join(' '),
     sticky: false,
   };
@@ -1087,6 +1051,11 @@ export function playbackEventsBanner(kind: string, ns: readonly CoreProjectNotic
             sticky: false,
           }
         : null;
+    case 'pluginStateLost': {
+      const first = same[0] ? pluginBanner(same[0], names) : null;
+      const more = new Set(same.map((n) => str(n.slotId))).size - 1;
+      return first && more > 0 ? { ...first, message: `${first.message} The same happened to ${more} more plugin${more === 1 ? '' : 's'}.` } : first;
+    }
     default:
       return null;
   }
@@ -1100,7 +1069,7 @@ export function playbackEventBanner(n: CoreProjectNotice, names: CoreNoticeNames
 /** S-761: a burst of one event kind as the session keeps it (the last burst per kind; never in `notices`). */
 export interface CorePlaybackEvent {
   kind: string;
-  /** How many notices the burst carried. */
+  /** How many notices came since the kind was last told. */
   count: number;
   banner: CoreProjectBanner;
   /** The burst's last notice, as the core sent it. */
@@ -1403,9 +1372,7 @@ function resolveIssues(prev: readonly CorePlaybackIssue[], slotId: string | null
     if (i.kind === 'pluginNotice' && i.slotIds.includes(slotId)) return code === null || i.code !== code;
     if (i.kind === 'clipsUnheard') return true;
     if (i.key === ZONES_ISSUE_KEY || i.key !== `${i.kind}:${slotId}`) return true;
-    // S-821 red team F3: D9's advisory is not a live chain's; the core never raises it again after a resolve, so only
-    // the document drops it (pruneResolvedIssues), never a code-less `pluginResolved {slotId}`
-    if (code === null) return i.kind === CLIPS_UNHEARD_KIND;
+    if (code === null) return false;
     if (i.kind === code) return false;
     return !(i.kind === 'pluginNotResolved' && (i.code === undefined || i.code === code));
   });
@@ -1429,11 +1396,6 @@ export function pruneResolvedIssues(issues: readonly CorePlaybackIssue[], names:
       const now = keepSilentTracks(i, names, (id) => names.slot(id) !== null);
       if (now !== i) changed = true;
       if (now) keep.push(now);
-      continue;
-    }
-    // S-821: the advisory holds while that slot is still the enabled head of that track with audio clips
-    if (i.kind === CLIPS_UNHEARD_KIND && i.trackId && names.audioHead && names.audioHead(i.trackId) !== i.slotIds[0]) {
-      changed = true;
       continue;
     }
     if (i.key === ZONES_ISSUE_KEY || i.slotIds.length === 0 || i.slotIds.some((id) => names.slot(id) !== null)) keep.push(i);
@@ -1518,8 +1480,8 @@ export type RenderPurpose = 'export' | 'freeze';
  * slot). None refuses the render:
  *   - a scan code: `PLUGIN_BYPASSED: "TAL-BassLine-101" on "Bass" isn't in this Mac's plugin list (...), so the
  *     render played it bypassed, as live playback does.`
- *   - S-821 `builtinNotRendered`: `BUILTIN_NOT_RENDERED: The built-in "Reverb" on "Bass" isn't rendered by the new
- *     engine yet, so the render passed the sound through it, as live playback does. The result is approximate.`
+ *   - `builtinNotRendered`: `BUILTIN_NOT_RENDERED: The built-in "Reverb" on "Bass" is from an older version of Studio and
+ *     isn't played any more, so the sound passed through it, as it does live.`
  *   - S-821 `clipsDropped`: `CLIPS_NOT_HEARD: The audio on "Bass" isn't heard: its first plugin, ...`.
  */
 export function renderPluginWarnings(notices: readonly CoreRenderPluginNotice[], names: CoreNoticeNames | null, purpose: RenderPurpose = 'export'): string[] {
@@ -1533,7 +1495,7 @@ export function renderPluginWarnings(notices: readonly CoreRenderPluginNotice[],
       out.push(`${BUILTIN_NOT_RENDERED_WARNING}: ${builtinNotRenderedSentence(n.slotId, n.ownerId, names)}`);
       continue;
     }
-    if (n.code === CLIPS_UNHEARD_KIND) {
+    if (n.code === CLIPS_UNHEARD_CODE) {
       out.push(`${CLIPS_NOT_HEARD_WARNING}: ${clipsUnheardSentence(n.slotId, n.ownerId, names, 'render')}`);
       continue;
     }
@@ -1592,8 +1554,8 @@ export function renderNoticeWarnings(notices: unknown): string[] {
 // S-821: the core's S-796 D9 advisory and S-799 R5's approximate built-ins
 // ---------------------------------------------------------------------------------------------------------------
 
-/** The `notCompiled` item `what`, the render notice `code` and the held issue's kind of D9's advisory. */
-export const CLIPS_UNHEARD_KIND = 'clipsDropped';
+/** The render notice `code` of a track whose audio clips its first plugin can't take. */
+const CLIPS_UNHEARD_CODE = 'clipsDropped';
 
 /** The render notice `code` of a built-in rendered as a pass-through (bounce.rs `BUILTIN_NOT_RENDERED`). */
 export const BUILTIN_NOT_RENDERED_CODE = 'builtinNotRendered';
@@ -1618,25 +1580,11 @@ function builtinNotRenderedSentence(slotId: string, ownerId: string | null, name
   const ownerTrack = ownerId && names ? names.track(ownerId) : null;
   const owner = s?.owner ?? (ownerTrack ? quoted(ownerTrack) : null);
   const what = s ? `The built-in ${quoted(s.plugin)}` : 'A built-in effect';
-  return `${what}${owner ? ` on ${owner}` : ''} isn't rendered by the new engine yet, so the render passed the sound through it, as live playback does. The result is approximate.`;
+  return `${what}${owner ? ` on ${owner}` : ''} is from an older version of Studio and isn't played any more, so the sound passed through it, as it does live.`;
 }
 
 function clipsUnheardBanner(slotId: string, trackId: string | null, names: CoreNoticeNames | null): CoreProjectBanner {
   return { severity: 'warning', title: "A track's audio isn't heard", message: clipsUnheardSentence(slotId, trackId, names, 'live'), sticky: false };
-}
-
-/** The held issues with each `clipsDropped` item of a `notCompiled` notice held (told by the notice's own toast). */
-function withClipsUnheard(prev: readonly CorePlaybackIssue[], items: readonly Record<string, unknown>[], names: CoreNoticeNames | null): CorePlaybackIssue[] {
-  let out = [...prev];
-  for (const i of items) {
-    if (i.what !== CLIPS_UNHEARD_KIND) continue;
-    const slotId = str(i.slotId);
-    if (!slotId) continue;
-    const trackId = str(i.trackId);
-    const issue: CorePlaybackIssue = { key: `${CLIPS_UNHEARD_KIND}:${slotId}`, kind: CLIPS_UNHEARD_KIND, slotIds: [slotId], banner: clipsUnheardBanner(slotId, trackId, names), ...(trackId ? { trackId } : {}) };
-    out = [...out.filter((x) => x.key !== issue.key), issue];
-  }
-  return out;
 }
 
 /** S-844: successful preparation can carry advisories; an unknown code implies no load/playback failure. */
@@ -1647,17 +1595,10 @@ function pluginAdvisorySentence(slotId: string | null, ownerId: string | null, c
   return `${what}: plugin advisory${code ? ` (${code})` : ''}${reason ? `: ${reason}` : '.'}`;
 }
 
-/** S-823: suppress only the deprecated item, never unrelated compile warnings. */
-export function playbackNoticeForCapabilities(notice: CoreProjectNotice, clipsUnheardSupported: boolean): CoreProjectNotice | null {
-  if (!clipsUnheardSupported || notice.kind !== 'notCompiled') return notice;
-  const items = notCompiledItems(notice).filter((item) => item.what !== CLIPS_UNHEARD_KIND);
-  return items.length > 0 ? { ...notice, items } : null;
-}
-
 /** S-823: the set is authoritative, including an empty set; other project issues survive. */
 function replaceClipsUnheard(prev: readonly CorePlaybackIssue[], value: unknown, names: CoreNoticeNames | null): PlaybackNoticeStep {
   if (!Array.isArray(value)) return { issues: [...prev], toast: null };
-  const kept = prev.filter((i) => i.kind !== 'clipsUnheard' && i.kind !== CLIPS_UNHEARD_KIND);
+  const kept = prev.filter((i) => i.kind !== 'clipsUnheard');
   const next: CorePlaybackIssue[] = [];
   for (const item of value) {
     if (item === null || typeof item !== 'object' || Array.isArray(item)) continue;
@@ -1669,6 +1610,6 @@ function replaceClipsUnheard(prev: readonly CorePlaybackIssue[], value: unknown,
     if (next.some((i) => i.key === key)) continue;
     next.push({ key, kind: 'clipsUnheard', slotIds: [slotId], ...(trackId ? { trackId } : {}), total: num(r.count) ?? 0, banner: clipsUnheardBanner(slotId, trackId, names) });
   }
-  const changed = next.filter((i) => !prev.some((old) => ((old.key === i.key && old.total === i.total) || (old.kind === CLIPS_UNHEARD_KIND && old.trackId === i.trackId && old.slotIds[0] === i.slotIds[0])) && sameBanner(old.banner, i.banner)));
+  const changed = next.filter((i) => !prev.some((old) => old.key === i.key && old.total === i.total && sameBanner(old.banner, i.banner)));
   return { issues: [...kept, ...next], toast: playbackSummary(changed) };
 }

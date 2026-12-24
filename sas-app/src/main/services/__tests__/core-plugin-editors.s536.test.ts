@@ -53,7 +53,7 @@ import { defaultSlotName } from '../../tools/lib/resolver-source';
 import { activeCoreDocument } from '../core-document-runtime';
 import { LibraryIndex } from '../../library/library-index';
 import { makeCoreProjectClient, type CoreProjectEngine } from '../core-project-client';
-import { _resetCoreProjectSessionForTests, openCoreProject, setCoreProjectSessionDeps, type CoreProjectSessionDeps, type CoreSessionToast } from '../core-project-session';
+import { _resetCoreProjectSessionForTests, coreProjectStatus, flushCorePlaybackEvents, openCoreProject, setCoreProjectSessionDeps, type CoreProjectSessionDeps, type CoreSessionToast } from '../core-project-session';
 import { parseCoreSnapshot } from '../core-document';
 
 type Json = Record<string, unknown>;
@@ -789,6 +789,8 @@ describe('the session tells the editor events and the S-541 notices on the open 
   it('S-541: pluginStateLost is a one-off toast naming the plugin and the track; nothing is held', async () => {
     await open();
     session.emit({ name: 'projectNotice', params: { kind: 'pluginStateLost', slotId: SLOT, reason: 'noAnswer' } });
+    flushCorePlaybackEvents();
+    expect((coreProjectStatus(getCurrentCoreProject()!).playbackEvents as unknown[])).toMatchObject([{ kind: 'pluginStateLost', count: 1, banner: { title: 'Plugin edit lost' } }]);
     expect(toasts.map((t) => [t.title, t.message])).toEqual([['Plugin edit lost', '"Diva" on "Bass": an unsaved change in its window couldn\'t be kept; it has its last saved settings.']]);
     expect(getCurrentCoreProject()?.playbackIssues ?? []).toEqual([]);
   });

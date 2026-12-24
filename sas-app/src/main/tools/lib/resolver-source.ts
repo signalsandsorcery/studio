@@ -176,7 +176,7 @@ export function defaultSlotName(slot: CoreSlot, scanName?: (identifier: string) 
     if (parts.length >= 4) return parts.slice(1, -2).join('-');
     return identifier || 'Plugin';
   }
-  if (slot.type === 'tracktion') {
+  if (slot.type === 'builtin') {
     const b = typeof f.builtin === 'string' ? f.builtin : '';
     return BUILTIN_NAMES[b] ?? b ?? 'Plugin';
   }
