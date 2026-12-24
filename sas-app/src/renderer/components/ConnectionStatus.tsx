@@ -132,7 +132,8 @@ const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ onOpenAgentWorkflow
           getStatusColor('connecting')
         }`} />
         <span className="font-medium">
-          <span className="sm:hidden">{compactStatusText}</span>
+          {/* On a phone the green dot is enough; a word stands there only when something is wrong */}
+          <span className={allConnected ? 'hidden' : 'sm:hidden'}>{compactStatusText}</span>
           <span className="hidden sm:inline">{fullStatusText}</span>
         </span>
         <svg

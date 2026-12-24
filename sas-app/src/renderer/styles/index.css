@@ -810,6 +810,29 @@ button:not(:disabled):active {
 
 /* Phones (<sm) */
 @media (max-width: 639px) {
+  /* Whatever has no size of its own below is big enough for a finger. The timeline has rows of its own height. */
+  :where(:is(button, select, summary, a[role="button"]):not(.arranger-timeline *)) {
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  :where(button:not(.arranger-timeline *):has(> svg:only-child)) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* An iPhone zooms the page into a field with smaller letters than these, and stays there. */
+  input:is([type="text"], [type="search"], [type="number"], [type="email"], :not([type])),
+  textarea {
+    font-size: 16px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    font-size: 12px;
+  }
+
   /*
    * A track on a phone (TrackRow, so every panel has it): four columns of one width. The description with Create at its
    * end, then name, volume and pan, then the other buttons, all of one height and wide enough for a finger.
@@ -1015,6 +1038,16 @@ button:not(:disabled):active {
   [data-testid="panel-master-strip"] button {
     min-width: 40px;
     min-height: 40px;
+  }
+
+  /* A long scene name does not push the buttons beside it into a second line. */
+  [data-testid="accordion-header-scenes"],
+  [data-testid="accordion-header-scenes"] span {
+    min-width: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* The buttons in the title of a panel */

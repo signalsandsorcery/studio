@@ -146,3 +146,36 @@ test('a notice at the bottom leaves Play free @web @mobile', async ({ page }) =>
   const [over, play] = [await notice.boundingBox(), await page.getByTestId('deck-play-button').boundingBox()];
   expect(over && play && over.y + over.height <= play.y, JSON.stringify([over, play])).toBe(true);
 });
+
+test('beside the panels too, what a finger has to hit is big enough, and nothing overlaps @web @mobile', async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page, 360);
+  const seen = async (where: string) => {
+    const all = (await page.evaluate(() => [...document.querySelectorAll('button, select')]
+      .filter(one => one.checkVisibility({ visibilityProperty: true }) && !one.closest('.arranger-timeline'))
+      .map(one => { const { x, y, width, height } = one.getBoundingClientRect(); return { name: one.getAttribute('data-testid') || one.getAttribute('aria-label') || one.textContent?.trim() || '?', x, y, width, height }; })
+      .filter(one => one.width > 0)));
+    expect(all.length, where).toBeGreaterThan(5);
+    expect(all.filter(one => one.height < 35.5 || one.width < 35.5).map(one => `${one.name} ${one.width}x${one.height}`), `${where}: big enough`).toEqual([]);
+    expect(all.filter(one => one.x < -1 || one.x + one.width > 361).map(one => one.name), `${where}: on the screen`).toEqual([]);
+    expect((await sideways(page)).filter(over => over > 0), `${where}: nothing goes sideways`).toEqual([]);
+    // An iPhone zooms into a field with smaller letters.
+    expect(await page.evaluate(() => [...document.querySelectorAll('input[type="text"], textarea')].filter(one => parseFloat(getComputedStyle(one).fontSize) < 16).length), `${where}: letters`).toBe(0);
+  };
+  await seen('the first page');
+  const [menu, status] = [await page.getByRole('button', { name: 'Project' }).first().boundingBox(), await page.getByTestId('connection-status-pill').boundingBox()];
+  expect(Math.abs((menu?.y ?? 0) - (status?.y ?? 99)), 'the bar at the top is one line').toBeLessThan(10);
+
+  await withTrack(page, 'drums');
+  await page.getByTestId('accordion-section-drums').getByTestId('sdk-plugin-button').click();
+  await seen('the sound of a track');
+
+  await page.getByTestId('deck-collapse-arranger').first().click();
+  const compose = page.getByRole('button', { name: 'Hide composer' }).first();
+  if (await compose.isVisible()) await compose.click();
+  await page.getByTestId('arrangement-start').click();
+  await expect(page.locator('.arranger-timeline')).toBeVisible({ timeout: 20000 });
+  await seen('the Arranger');
+  const rows = await page.locator('.arranger-timeline').getByRole('button', { name: /^(mute|solo)/i }).evaluateAll(all => all.map(one => one.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x, y, width, height })));
+  expect(rows.some((a, i) => rows.slice(i + 1).some(b => a.x < b.x + b.width - 1 && b.x < a.x + a.width - 1 && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1)), 'M and S of the rows stand apart').toBe(false);
+});
