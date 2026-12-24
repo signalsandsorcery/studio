@@ -15,7 +15,7 @@ Signals & Sorcery Studio runs the same React renderer and shared pure TypeScript
 | **External Tools & Bridge** | Local `sas` CLI HTTP door, DAW bridge, Ableton export, local app logs / Open Folder | Hidden in browser mode; cloud/gateway calls only (`/v1/gemini/chat/completions`, etc.) |
 | **Window Chrome** | Frameless desktop window controls (`—`, `□`, `×`) and macOS 80px traffic-light padding | Standard browser chrome; desktop window controls & macOS padding hidden |
 | **Settings Sections** | Full desktop settings (Audio In/Out, `sas` CLI, Diagnostics, Troubleshooting, File Locations, App Logs, Open Folder, AI Agent Workflows) | Desktop-only sections hidden; browser-relevant settings shown |
-| **Responsive Layout** | Desktop window sizing | Desktop + mobile `390×844` responsive layout (`overflowX=false`, compact `Connected` badge, `>= 36px` tap targets) |
+| **Responsive Layout** | Desktop window sizing | Desktop + mobile `390×844` responsive layout (`overflowX=false`, a green dot for `Connected`, `>= 36px` tap targets) |
 | **Auth Flow** | Desktop OAuth / Clerk callback via deep link | Browser Clerk JS session with in-place `clerk.signOut()` and `TitleBar` Account / `Logout` dropdown |
 | **Offline / Unauthenticated Generation** | Requires signed-in gateway session | Contract prompt supports deterministic offline fallback when signed out; drum/panel `Create` uses deterministic offline MIDI pattern fallback |
 | **Undo / Redo** | Native core document history stack | Bounded 50-entry browser snapshot stack synced to Web Audio & `edit:undo-changed` |
@@ -71,7 +71,7 @@ Every shared UI and music-workflow behavior:
 - Desktop window controls (`minimize` / `maximize` / `close`) & macOS traffic-light padding
 
 ### 3. Web-Only Additions (`@web-only` / `@mobile`)
-- Mobile `390×844` viewport (`overflowX=false`, `Connected` badge `<= 390px`, `FX +` unclipped, `>= 36px` tap targets)
+- Mobile `390×844` viewport (`overflowX=false`, the dot for `Connected` `<= 390px`, `FX +` unclipped, `>= 36px` tap targets)
 - Hidden desktop-only chrome (`hasWindowControls=false`, `0` Ableton export buttons, desktop Settings sections hidden)
 - `.sasplay` ZIP export/import round-trip & malformed ZIP rejection (`../evil.txt`, bad CRC32, duplicate entries, untrimmed `__proto__`)
 - `opfs://browser-packs` empty-library handling (zero `TypeError`)
